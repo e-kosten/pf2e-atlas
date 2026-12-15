@@ -34,7 +34,7 @@ test(
         Object.assign(window, { atlasTagMeasurementEvidence: evidence });
         new MutationObserver(() => {
           for (const tag of document.querySelectorAll<HTMLElement>(
-            '[data-list-tag][aria-hidden="true"]',
+            '[data-saved-tag][aria-hidden="true"]',
           )) {
             if (getComputedStyle(tag).visibility !== "hidden")
               evidence.visibleHiddenTags.push(tag.textContent ?? "");
@@ -570,6 +570,9 @@ test("directory row actions stay reachable at phone width and retain focus after
 }, info) => {
   const slug = `compact-directory-${info.project.name}-${Date.now()}`;
   const name = `Northern Watchtower Expedition and Supplies ${slug}`;
+  const tags = [
+    "Hekat-Senu • Expedition planning for the northern watchtower and temple",
+  ];
   const description =
     "Routes through the pass and supplies for the next expedition. ".repeat(5);
   const { list } = await (
@@ -577,14 +580,14 @@ test("directory row actions stay reachable at phone width and retain focus after
       data: {
         slug,
         name,
-        tags: ["session prep"],
+        tags,
         description: `**Watchtower.** ${description}`,
       },
     })
   ).json();
   const { encounter } = await (
     await page.request.post("/api/encounters", {
-      data: { name: slug },
+      data: { name: slug, tags },
     })
   ).json();
   try {
@@ -613,43 +616,49 @@ test("directory row actions stay reachable at phone width and retain focus after
       await expect(page.getByRole("columnheader", { name: sample.wide })).toHaveCount(
         0,
       );
+      await expect(
+        row.getByRole("button", { name: "+1 more", exact: true }),
+      ).toBeVisible();
+      const table = page.locator(".entity-index-page__table");
+      await expect
+        .poll(() => table.evaluate((node) => node.scrollWidth - node.clientWidth))
+        .toBeLessThanOrEqual(1);
       const editName = `Edit ${sample.name}`;
       const edit = page.getByRole("button", { name: editName, exact: true });
       await expect(edit).toBeInViewport({ ratio: 1 });
-      if (sample.route === "/encounters") {
-        const more = row.getByRole("button", {
-          name: `More actions for ${sample.name}`,
-          exact: true,
-        });
-        await expect(more).toBeInViewport({ ratio: 1 });
-        await activate(more, info);
-        const menu = page.getByRole("menu", {
-          name: `More actions for ${sample.name}`,
-        });
-        await expect(
-          menu.getByRole("menuitem", { name: "Archive encounter" }),
-        ).toBeInViewport({ ratio: 1 });
-        const remove = menu.getByRole("menuitem", { name: "Delete encounter" });
-        await expect(remove).toBeInViewport({ ratio: 1 });
-        await activate(remove, info);
-        const confirmation = page.getByRole("dialog", {
-          name: `Delete ${sample.name}?`,
-        });
-        await expect(
-          confirmation.getByRole("button", { name: "Delete", exact: true }),
-        ).toBeVisible();
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await activate(
-          confirmation.getByRole("button", { name: "Cancel", exact: true }),
-          info,
-        );
-        await expect(confirmation).toBeHidden();
-        await expect(more).toBeFocused();
-        await page.setViewportSize({ width: 320, height: 700 });
-        await expect(page.getByRole("columnheader", { name: sample.wide })).toHaveCount(
-          0,
-        );
-      }
+      const kind = sample.route === "/lists" ? "list" : "encounter";
+      const more = page.getByRole("button", {
+        name: `More actions for ${sample.name}`,
+        exact: true,
+      });
+      await expect(more).toBeInViewport({ ratio: 1 });
+      await activate(more, info);
+      const menu = page.getByRole("menu", {
+        name: `More actions for ${sample.name}`,
+      });
+      await expect(
+        menu.getByRole("menuitem", { name: `Archive ${kind}` }),
+      ).toBeInViewport({ ratio: 1 });
+      const remove = menu.getByRole("menuitem", { name: `Delete ${kind}` });
+      await expect(remove).toBeInViewport({ ratio: 1 });
+      await activate(remove, info);
+      const confirmation = page.getByRole("dialog", {
+        name: `Delete ${sample.name}?`,
+      });
+      await expect(
+        confirmation.getByRole("button", { name: "Delete", exact: true }),
+      ).toBeVisible();
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await activate(
+        confirmation.getByRole("button", { name: "Cancel", exact: true }),
+        info,
+      );
+      await expect(confirmation).toBeHidden();
+      await expect(more).toBeFocused();
+      await page.setViewportSize({ width: 320, height: 700 });
+      await expect(page.getByRole("columnheader", { name: sample.wide })).toHaveCount(
+        0,
+      );
       if (sample.route === "/lists") {
         const excerpt = row.getByText(/^Watchtower\. Routes/);
         const updated = row.getByText(/^Updated /);
@@ -691,3 +700,124 @@ test("directory row actions stay reachable at phone width and retain focus after
     await page.request.delete(`/api/lists/${list.list_key}`);
   }
 });
+
+test("directory labels survive archive, copied filters and reuse on another kind", async ({
+  page,
+}, info) => {
+  const id = `campaign-${info.project.name}-${Date.now()}`;
+  const tag = `Watch & Ward #${id}`;
+  const { list } = await (
+    await page.request.post("/api/lists", { data: { name: id, slug: id, tags: [tag] } })
+  ).json();
+  const { encounter } = await (
+    await page.request.post("/api/encounters", { data: { name: id } })
+  ).json();
+  try {
+    const filters = new URLSearchParams({ q: id, tag, exclude_tag: "prep" });
+    const menu = page.getByRole("button", {
+      name: `More actions for ${id}`,
+      exact: true,
+    });
+    const all = page.getByRole("tab", { name: /\bAll$/ });
+    const active = page.getByRole("tab", { name: /\bActive$/ });
+    await page.goto(`/lists?${filters}&include_archived=true`);
+    await expect(all).toHaveAttribute("aria-selected", "true");
+    await expect(page).toHaveURL(
+      (url) =>
+        url.searchParams.get("view") === "all" &&
+        !url.searchParams.has("include_archived"),
+    );
+    await activate(active, info);
+    await activate(menu, info);
+    await activate(page.getByRole("menuitem", { name: "Archive list" }), info);
+    await expect(menu).toBeHidden();
+    await expect(active).toBeFocused();
+    await page.goBack();
+    await expect(all).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("row").filter({ has: menu })).toContainText("Archived");
+    await page.goForward();
+    await expect(active).toHaveAttribute("aria-selected", "true");
+    await expect(menu).toBeHidden();
+
+    await page.goto(`/encounters?q=${id}`);
+    await activate(page.getByRole("button", { name: `Edit ${id}`, exact: true }), info);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const field = dialog.getByRole("combobox", { name: "Tags" });
+    await activate(field, info);
+    await field.fill("watch");
+    await activate(
+      page.getByText(tag, { exact: true }).filter({ visible: true }),
+      info,
+    );
+    await field.press("Escape");
+    await activate(dialog.getByRole("button", { name: "Save", exact: true }), info);
+    await expect(dialog).toBeHidden();
+    await page.goto(`/encounters?${filters}&view=all`);
+    await activate(menu, info);
+    await activate(page.getByRole("menuitem", { name: "Archive encounter" }), info);
+    const row = page.getByRole("row").filter({ has: menu });
+    await expect(row).toContainText("Archived");
+    await expect(menu).toBeFocused();
+    await page.reload();
+    await expect(row).toContainText("Archived");
+    await expect(page).toHaveURL(
+      (url) =>
+        url.searchParams.get("tag") === tag &&
+        url.searchParams.get("exclude_tag") === "prep",
+    );
+    await activate(menu, info);
+    await activate(page.getByRole("menuitem", { name: "Restore encounter" }), info);
+    await expect(row).not.toContainText("Archived");
+    await expect(menu).toBeFocused();
+    await noPageOverflow(page);
+  } finally {
+    await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
+    await page.request.delete(`/api/lists/${list.list_key}`);
+  }
+});
+
+test(
+  "an archive in another tab clears the picker selection and keeps the note",
+  { tag: "@engine" },
+  async ({ page, context }, info) => {
+    const name = `selection-${info.project.name}-${Date.now()}`;
+    const { list } = await (
+      await page.request.post("/api/lists", { data: { name, slug: name } })
+    ).json();
+    const other = await context.newPage();
+    try {
+      await page.goto(`/records/${sentinel}`);
+      await activate(
+        page.getByRole("button", { name: "Add to list or encounter" }),
+        info,
+      );
+      const dialog = page.getByRole("dialog", { name: "Add to…" });
+      const selector = dialog.getByRole("combobox", { name: "Saved list" });
+      await activate(selector, info);
+      await selector.fill(name);
+      await selector.press("Enter");
+      const add = dialog.getByRole("button", { name: "Add", exact: true });
+      await expect(add).toBeEnabled();
+      await activate(dialog.getByRole("button", { name: "Add a note" }), info);
+      const note = dialog.getByRole("textbox", { name: "Note", exact: true });
+      await replaceMarkdown(note, "Keep this draft");
+      await other.goto(`/lists?q=${name}`);
+      const menu = other.getByRole("button", { name: `More actions for ${name}` });
+      await activate(menu, info);
+      await activate(other.getByRole("menuitem", { name: "Archive list" }), info);
+      await expect(menu).toBeHidden();
+      // Headless pages can remain visible simultaneously. Exercise the same
+      // refresh as returning to the picker in a foreground browser.
+      await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      await expect(add).toBeDisabled();
+      await expect(
+        dialog.locator(".record-destination-picker__select"),
+      ).not.toContainText(name);
+      expect(await markdownSource(note)).toBe("Keep this draft");
+      await noPageOverflow(page);
+    } finally {
+      await other.close();
+      await page.request.delete(`/api/lists/${list.list_key}`);
+    }
+  },
+);

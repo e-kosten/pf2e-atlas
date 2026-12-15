@@ -45,10 +45,24 @@ to insert the link, or press Escape to keep what you typed. **Open full search**
 carries your text into the full picker. To link words you've already written,
 select them and choose the **Record link** icon in the toolbar.
 
-When you're done with a list for now, open **Edit list**, check **Archived** and
-save. Archived lists are hidden from Lists and the **Add to list** picker. Turn
-on **Show archived** in Lists or follow the list's existing link to open it.
-Clear **Archived** and save to put the list back in the default view.
+## Find and archive lists and encounters
+
+Open **Lists** or **Encounters** and search by name. Choose **Active**,
+**Archived** or **All** to change which results you see. To put something away,
+open **⋯** on its row and choose **Archive list** or **Archive encounter**.
+Choose **Restore** from the same menu under **Archived** to bring it back.
+You can also use the actions menu while the list or encounter is open.
+Archived destinations disappear from the add picker. Existing links still work.
+
+Use **Tags** when creating or editing a list or encounter, including **Create & add**
+from a record. Type a label and press Enter, or pick a suggestion. A tag like
+`Hekat-Senu` on a list also appears as a suggestion for encounters. Archived
+items still contribute suggestions. Removing a label affects only the item you
+edit. The suggestion disappears when you remove its last use.
+
+To narrow the directory, include or exclude tags. Choices come from the current
+tab in that directory. Including several tags matches any of them. Excluding
+a tag hides every result with it. Filters stay in the link when you change tabs.
 
 ## Prepare and run an encounter
 

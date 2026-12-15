@@ -444,6 +444,7 @@ test("archive and restore a list from its aligned settings dialog", async ({
   ).json();
   try {
     await page.goto("/lists");
+    await page.getByRole("textbox", { name: "Search saved lists" }).fill(name);
     const edit = page.getByRole("button", { name: `Edit ${name}`, exact: true });
     await activate(edit, info);
     const editor = page.getByRole("dialog", { name: "Edit list", exact: true });
@@ -474,15 +475,15 @@ test("archive and restore a list from its aligned settings dialog", async ({
     await activate(save, info);
     await expect(editor).toBeHidden();
     await expect(edit).toBeHidden();
-    const show = page.getByRole("checkbox", { name: "Show archived", exact: true });
-    await expect(show).toBeFocused();
-    await show.check();
+    const show = page.getByRole("tab", { name: /\bAll$/ });
+    await expect(page.getByRole("tab", { name: /\bActive$/ })).toBeFocused();
+    await activate(show, info);
     await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText(
       "Archived",
     );
 
     await page.reload();
-    await expect(show).toBeChecked();
+    await expect(show).toHaveAttribute("aria-selected", "true");
     await expect(edit).toBeVisible();
     await page.goto(`/lists/${slug}`);
     await expect(

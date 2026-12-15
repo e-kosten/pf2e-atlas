@@ -1,18 +1,13 @@
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
-import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
+import { SavedTagField } from "../saved-tags/SavedTagField";
 import { MarkdownEditor } from "../../shared/documents/MarkdownEditor";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox, Form, Input, Select, Space } from "antd";
+import { Button, Checkbox, Form, Input, Space } from "antd";
 import { Trash2 } from "lucide-react";
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  deleteSavedList,
-  getSavedListHeader,
-  updateSavedList,
-} from "../../api/atlasApi";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { getSavedListHeader, updateSavedList } from "../../api/atlasApi";
 import type {
-  SavedListDetailView,
   SavedListSummaryView,
   UpdateSavedListRequest,
 } from "../../generated/atlas";
@@ -20,12 +15,8 @@ import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { SavedEditConflictReview } from "../../shared/feedback/SavedEditConflictReview";
 import { savedEditConflictFields } from "../../shared/feedback/savedEditConflict";
 import { listNameConflictHelp } from "./listNameConflict";
-import { normalizeOptionalText, normalizeTags, savedListTagOptions } from "./listUtils";
-import {
-  invalidateSavedListQueries,
-  updateSavedListIndexes,
-  useSavedLists,
-} from "./savedListQueries";
+import { normalizeTags, sameTags } from "../../shared/savedTags";
+import { publishSavedList, removeSavedList } from "./savedListQueries";
 import { formatDate } from "../../shared/ui/formatDate";
 import { DangerActionButton } from "../../shared/ui/actions/DangerActionButton";
 import { AtlasModal } from "../../shared/ui/overlays/AtlasModal";
@@ -69,13 +60,6 @@ function listQuery(listRef: string) {
   };
 }
 
-function sameTags(left: string[], right: string[]) {
-  const normalized = normalizeTags(right);
-  return (
-    left.length === normalized.length && left.every((tag, i) => tag === normalized[i])
-  );
-}
-
 export function EditListModal(props: EditListModalProps) {
   return <ListEditor key={props.listRef} {...props} />;
 }
@@ -100,7 +84,6 @@ function ListEditor({
   const formId = useId();
   const [form] = Form.useForm<EditListFormValues>();
   const client = useQueryClient();
-  const lists = useSavedLists({ includeArchived: true });
   const [edits, setEdits] = useState<Edits>({});
   const [review, setReview] = useState<Review>();
   const shown = useRef(saved);
@@ -125,15 +108,6 @@ function ListEditor({
       ...(!archiveDirty && { archived: saved.archived }),
     });
   }, [archiveDirty, descriptionDirty, form, nameDirty, saved, tagsDirty]);
-  const tagOptions = useMemo(
-    () =>
-      savedListTagOptions(lists.data?.lists ?? []).map((tag) => ({
-        label: tag,
-        value: tag,
-      })),
-    [lists.data?.lists],
-  );
-
   async function refreshReview(conflicts: Field[]) {
     const loading: Review = { fields: conflicts, status: "loading" };
     setReview(loading);
@@ -159,37 +133,11 @@ function ListEditor({
     onSettled: () => {
       saving.current = false;
     },
-    onSuccess: async (view) => {
-      // Keep confirmed settings visible even if the following refresh fails.
-      await Promise.all([
-        client.cancelQueries({ queryKey: ["saved-lists"] }),
-        client.cancelQueries({ queryKey: listQuery(listKey).queryKey, exact: true }),
-        client.cancelQueries({
-          queryKey: ["saved-list"],
-          predicate: ({ state }) =>
-            (state.data as SavedListDetailView | undefined)?.list?.list_key ===
-            view.list.list_key,
-        }),
-      ]);
-      client.setQueryData(listQuery(listKey).queryKey, view.list);
-      updateSavedListIndexes(client, view.list);
-      client.setQueriesData<SavedListDetailView>(
-        { queryKey: ["saved-list"] },
-        (current) =>
-          current?.list.list_key === view.list.list_key
-            ? { ...current, list: view.list }
-            : current,
-      );
-      return invalidateSavedListQueries(client, [
-        listRef,
-        view.list.list_key,
-        view.list.slug,
-      ]);
-    },
+    onSuccess: (view) => publishSavedList(client, view.list, listRef),
   });
   const deleteListMutation = useMutation({
-    mutationFn: () => deleteSavedList(listKey),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["saved-lists"] }),
+    retry: false,
+    mutationFn: () => removeSavedList(client, listKey, initialList.slug),
   });
 
   function changeValues(changes: Partial<EditListFormValues>) {
@@ -373,15 +321,7 @@ function ListEditor({
           <Form.Item label="Description" name="description">
             <MarkdownEditor label="Description" />
           </Form.Item>
-          <Form.Item label="Tags" name="tags">
-            <Select
-              {...searchableSelectProps}
-              mode="tags"
-              showSearch={{ optionFilterProp: "label" }}
-              options={tagOptions}
-              tokenSeparators={[","]}
-            />
-          </Form.Item>
+          <SavedTagField open={open} />
           <Form.Item name="archived" valuePropName="checked">
             <Checkbox>Archived</Checkbox>
           </Form.Item>
@@ -445,4 +385,9 @@ function ListEditor({
 function displaySetting(value: boolean | string | string[] | null | undefined): string {
   if (typeof value === "boolean") return value ? "Archived" : "Active";
   return (Array.isArray(value) ? value.join(", ") : value) || "None";
+}
+
+function normalizeOptionalText(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }

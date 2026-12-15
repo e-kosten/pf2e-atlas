@@ -1,9 +1,10 @@
+import { DisplayChip } from "../../shared/ui/DisplayChip";
 import { returnToOrigin } from "../../app/contextualBack";
 import { MarkdownDocument } from "../../shared/documents/MarkdownDocument";
 import { AtlasDrawer } from "../../shared/ui/overlays/AtlasDrawer";
 import { useAtlasRouter } from "../../app/router";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
-import { DisplayChip } from "../../shared/ui/DisplayChip";
+import { ArchiveBadge } from "../directory/DirectoryActions";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { isPrimaryActivation } from "../../app/navigation";
@@ -24,6 +25,9 @@ export function ListBrowseHeader({
   editPreparing,
   editing,
   onRetry,
+  onArchive,
+  archivePending,
+  refreshOutcome,
 }: {
   error?: Error | null;
   list: SavedListSummaryView | undefined;
@@ -33,14 +37,28 @@ export function ListBrowseHeader({
   editPreparing?: boolean;
   editing?: boolean;
   onRetry: () => void;
+  onArchive?: (opener: HTMLElement) => void;
+  archivePending?: boolean;
+  refreshOutcome?: "saved" | "uncertain" | "changed";
 }) {
   const atlasRouter = useAtlasRouter();
   const actionsTrigger = useRef<HTMLButtonElement>(null);
-  const paused = useSavedWritesPaused();
+  const paused = useSavedWritesPaused() || archivePending;
   const errorNotice = error ? (
     <ErrorNotice
       error={error}
-      title={list ? "Unable to refresh this list" : "Unable to load this list"}
+      outcome={refreshOutcome}
+      title={
+        refreshOutcome === "saved"
+          ? "Saved, but this list could not refresh"
+          : refreshOutcome === "uncertain"
+            ? "Archive change could not be confirmed"
+            : refreshOutcome === "changed"
+              ? "Archive status changed and this list could not refresh"
+              : list
+                ? "Unable to refresh this list"
+                : "Unable to load this list"
+      }
       action={<Button onClick={onRetry}>Retry list</Button>}
     />
   ) : null;
@@ -51,9 +69,7 @@ export function ListBrowseHeader({
           list && (
             <>
               {list.name}
-              {list.archived && (
-                <DisplayChip className="list-archive-badge">Archived</DisplayChip>
-              )}
+              {list.archived && <ArchiveBadge />}
             </>
           )
         }
@@ -97,14 +113,21 @@ export function ListBrowseHeader({
                     label="List actions"
                     appearance="outlined"
                     trigger={actionsTrigger}
-                    loading={editPreparing}
+                    loading={editPreparing || archivePending}
                     items={[
                       { key: "edit", label: "Edit list", disabled: paused },
                       ...(!editing && copy
                         ? [{ key: "copy", label: "Copy link" }]
                         : []),
+                      { type: "divider" },
+                      {
+                        key: "archive",
+                        label: list.archived ? "Restore list" : "Archive list",
+                        disabled: paused || editing || !!error || !onArchive,
+                      },
                     ]}
                     onAction={(key, opener) => {
+                      if (key === "archive") onArchive?.(opener);
                       if (key === "edit") onEdit(opener);
                       if (key === "copy") copy?.();
                     }}

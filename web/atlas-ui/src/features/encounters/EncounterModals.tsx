@@ -1,3 +1,5 @@
+import { SavedTagField } from "../saved-tags/SavedTagField";
+import { normalizeTags } from "../../shared/savedTags";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { MarkdownEditor } from "../../shared/documents/MarkdownEditor";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
@@ -30,6 +32,7 @@ import type {
 
 type CreateEncounterForm = {
   name: string;
+  tags?: string[];
 };
 
 export function CreateEncounterModal({
@@ -46,7 +49,8 @@ export function CreateEncounterModal({
   const [form] = Form.useForm<CreateEncounterForm>();
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (values: CreateEncounterForm) => createEncounter({ name: values.name }),
+    mutationFn: (values: CreateEncounterForm) =>
+      createEncounter({ name: values.name, tags: normalizeTags(values.tags) }),
     onSuccess: async (view) => {
       await queryClient.invalidateQueries({ queryKey: ["encounters"] });
       form.resetFields();
@@ -66,7 +70,11 @@ export function CreateEncounterModal({
       open={open}
       onCancel={close}
       confirmDiscard={{
-        when: () => Boolean(form.getFieldValue("name")?.trim()),
+        when: () =>
+          Boolean(
+            form.getFieldValue("name")?.trim() ||
+            normalizeTags(form.getFieldValue("tags")).length,
+          ),
         onDiscard: close,
       }}
       confirmLoading={mutation.isPending}
@@ -98,6 +106,7 @@ export function CreateEncounterModal({
         >
           <Input {...literalInputProps} />
         </Form.Item>
+        <SavedTagField open={open} />
       </Form>
     </EncounterModal>
   );
@@ -267,6 +276,7 @@ export function EditEncounterForm({
         <Form.Item name="description" label="Description">
           <Input />
         </Form.Item>
+        <SavedTagField open />
         <Form.Item name="note" label="Note">
           <MarkdownEditor label="Note" expandedTitle="Encounter note" />
         </Form.Item>

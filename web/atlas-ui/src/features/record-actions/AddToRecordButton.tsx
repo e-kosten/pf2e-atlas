@@ -1,3 +1,6 @@
+import { SavedTagField } from "../saved-tags/SavedTagField";
+import { normalizeTags } from "../../shared/savedTags";
+import { useConfirmDangerAction } from "../../shared/ui/actions/useConfirmDangerAction";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
 import { AtlasApiError, isUnconfirmedMutation } from "../../api/apiError";
@@ -147,7 +150,10 @@ function AddToRecordModal({
       noteEditor.current?.focus();
     }
   }, [noteOpen]);
-  const [form] = Form.useForm<EncounterRecordAddForm & { name?: string }>();
+  const [form] = Form.useForm<
+    EncounterRecordAddForm & { name?: string; tags?: string[] }
+  >();
+  const discardTags = useConfirmDangerAction();
   const choiceInput = useRef<RefSelectProps>(null);
   const nameInput = useRef<InputRef>(null);
   const newButton = useRef<HTMLAnchorElement | HTMLButtonElement>(null);
@@ -175,11 +181,14 @@ function AddToRecordModal({
   const [unconfirmedCreation, setUnconfirmedCreation] =
     useState<CreateEncounterWithAdditionRequest | null>(null);
   const frozen = Boolean(unconfirmed || unconfirmedCreation);
+  const hasDraftTags = () =>
+    creating && normalizeTags(form.getFieldValue("tags")).length > 0;
   const hasUnsavedDraft = () =>
     !frozen &&
     Boolean(
       noteDraft.trim() ||
-      (kind === "list" && creating && form.getFieldValue("name")?.trim()),
+      hasDraftTags() ||
+      (creating && form.getFieldValue("name")?.trim()),
     );
   const createdDestination = useRef<Destination | null>(null);
   const lists = useSavedLists({ enabled: open && kind === "list" });
@@ -188,15 +197,31 @@ function AddToRecordModal({
     queryFn: getEncounters,
     enabled: open && kind === "encounter",
   });
+  const catalog = kind === "list" ? lists : encounters;
+  const destinations: Destination[] =
+    kind === "list"
+      ? (lists.data?.lists ?? [])
+          .filter((list) => !list.archived)
+          .map((list) => ({
+            key: list.list_key,
+            name: list.name,
+            slug: list.slug,
+          }))
+      : (encounters.data?.encounters ?? [])
+          .filter((encounter) => !encounter.archived)
+          .map((encounter) => ({
+            key: encounter.encounter_key,
+            name: encounter.name,
+            slug: encounter.slug,
+          }));
+  // A recovery request owns its original destination, even if the directory
+  // has not seen the new list yet or an encounter has since been archived.
+  const current = destinations.find((item) => item.key === selection?.key);
   const selected =
-    kind === "encounter" &&
-    !frozen &&
-    encounters.data &&
-    !encounters.data.encounters.some(
-      (row) => row.encounter_key === selection?.key && !row.archived,
-    )
-      ? null
-      : selection;
+    unconfirmed?.destination ??
+    current ??
+    (createdList || !catalog.isSuccess ? selection : null);
+  if (selection && !selected) setSelected(null);
   const encounterKey =
     open && kind === "encounter" && !creating ? selected?.key : undefined;
   const encounter = useQuery({
@@ -286,21 +311,6 @@ function AddToRecordModal({
     newEncounter &&
     (!reviewed || (scenario && !reviewed.projected.prepared_creature_choice));
   const listBlocked = listCreateUncertain && !directoryChecked;
-  const catalog = kind === "list" ? lists : encounters;
-  const destinations: Destination[] =
-    kind === "list"
-      ? (lists.data?.lists ?? []).map((list) => ({
-          key: list.list_key,
-          name: list.name,
-          slug: list.slug,
-        }))
-      : (encounters.data?.encounters ?? [])
-          .filter((encounter) => !encounter.archived)
-          .map((encounter) => ({
-            key: encounter.encounter_key,
-            name: encounter.name,
-            slug: encounter.slug,
-          }));
   const choices =
     selected && !destinations.some((item) => item.key === selected.key)
       ? [selected, ...destinations]
@@ -311,7 +321,15 @@ function AddToRecordModal({
   }));
   const submit = useMutation({
     retry: false,
-    mutationFn: async ({ name, note }: { name?: string; note?: string }) => {
+    mutationFn: async ({
+      name,
+      note,
+      tags,
+    }: {
+      name?: string;
+      note?: string;
+      tags: string[];
+    }) => {
       let destination = unconfirmed?.destination ?? selected;
       if (unconfirmedCreation || (newEncounter && name)) {
         let request = unconfirmedCreation;
@@ -326,6 +344,7 @@ function AddToRecordModal({
               reviewed.projected.prepared_creature_choice;
           request = {
             name,
+            ...(tags.length && { tags }),
             addition: recordAdditionRequest(addition),
             expected_artifact_generation: reviewed.artifact_generation,
           };
@@ -356,7 +375,7 @@ function AddToRecordModal({
       if (creating && kind === "list" && name) {
         setDirectoryChecked(false);
         try {
-          const view = await createSavedList({ name, tags: [] });
+          const view = await createSavedList({ name, tags });
           setListCreateUncertain(false);
           destination = {
             key: view.list.list_key,
@@ -452,6 +471,8 @@ function AddToRecordModal({
     },
     onError: () => {
       if (createdDestination.current) {
+        // Only the attachment needs retrying. The new list already owns these fields.
+        if (creating) form.resetFields(["name", "tags"]);
         setSelected(createdDestination.current);
         setCreating(false);
         setCreatedList(true);
@@ -464,9 +485,29 @@ function AddToRecordModal({
   const nameConflict =
     creating && kind === "list" ? listNameConflictHelp(submit.error) : undefined;
   const run = (name?: string) => {
-    if (inFlight.current) return;
+    if (inFlight.current || paused || (!frozen && !creating && !selected)) return;
     inFlight.current = true;
-    submit.mutate({ name, note: noteDraft.trim() ? noteDraft : undefined });
+    submit.mutate({
+      name,
+      tags: normalizeTags(form.getFieldValue("tags")),
+      note: noteDraft.trim() ? noteDraft : undefined,
+    });
+  };
+  const leaveCreation = (change: () => void) => {
+    if (inFlight.current || frozen) return;
+    if (!hasDraftTags()) {
+      change();
+      return;
+    }
+    discardTags.confirm({
+      title: "Discard new " + kind + " details?",
+      content: "The new name and tags will be discarded.",
+      okText: "Discard",
+      onConfirm: () => {
+        form.resetFields(["name", "tags"]);
+        change();
+      },
+    });
   };
   const changeMode = (next: boolean) => {
     if (inFlight.current) return;
@@ -548,7 +589,10 @@ function AddToRecordModal({
       footer={(_, { OkBtn, CancelBtn }) => (
         <div className="record-destination-picker__footer">
           {creating && !frozen && (
-            <Button disabled={submit.isPending} onClick={() => changeMode(false)}>
+            <Button
+              disabled={submit.isPending}
+              onClick={() => leaveCreation(() => changeMode(false))}
+            >
               Choose existing {kind}
             </Button>
           )}
@@ -559,6 +603,7 @@ function AddToRecordModal({
         </div>
       )}
     >
+      {discardTags.dialog}
       {record && (
         <Typography.Text className="record-destination-picker__record">
           {record.title}
@@ -568,18 +613,19 @@ function AddToRecordModal({
         <Tabs
           activeKey={kind}
           animated={false}
-          onChange={(value) => {
-            if (inFlight.current) return;
-            createdDestination.current = null;
-            setKind(value as DestinationKind);
-            setSelected(null);
-            setCreating(false);
-            setCreatedList(false);
-            setListCreateUncertain(false);
-            setDirectoryChecked(false);
-            form.resetFields();
-            submit.reset();
-          }}
+          onChange={(value) =>
+            leaveCreation(() => {
+              createdDestination.current = null;
+              setKind(value as DestinationKind);
+              setSelected(null);
+              setCreating(false);
+              setCreatedList(false);
+              setListCreateUncertain(false);
+              setDirectoryChecked(false);
+              form.resetFields();
+              submit.reset();
+            })
+          }
           items={[
             {
               key: "list",
@@ -602,6 +648,7 @@ function AddToRecordModal({
           disabled={paused || submit.isPending || frozen}
           onFinish={({ name }) => {
             if (
+              paused ||
               frozen ||
               listBlocked ||
               waitingForDraft ||
@@ -616,23 +663,26 @@ function AddToRecordModal({
           }}
         >
           {creating ? (
-            <Form.Item
-              style={{ marginBottom: 0 }}
-              name="name"
-              label={kind === "list" ? "New list name" : "New encounter name"}
-              help={nameConflict}
-              validateStatus={nameConflict ? "error" : undefined}
-              rules={[{ required: true, whitespace: true, message: "Enter a name." }]}
-            >
-              <Input
-                {...literalInputProps}
-                ref={nameInput}
-                aria-invalid={nameConflict ? true : undefined}
-                onChange={() => {
-                  if (nameConflict) submit.reset();
-                }}
-              />
-            </Form.Item>
+            <>
+              <Form.Item
+                style={{ marginBottom: 0 }}
+                name="name"
+                label={kind === "list" ? "New list name" : "New encounter name"}
+                help={nameConflict}
+                validateStatus={nameConflict ? "error" : undefined}
+                rules={[{ required: true, whitespace: true, message: "Enter a name." }]}
+              >
+                <Input
+                  {...literalInputProps}
+                  ref={nameInput}
+                  aria-invalid={nameConflict ? true : undefined}
+                  onChange={() => {
+                    if (nameConflict) submit.reset();
+                  }}
+                />
+              </Form.Item>
+              <SavedTagField open={open} />
+            </>
           ) : (
             <>
               <div className="record-destination-picker__choices">

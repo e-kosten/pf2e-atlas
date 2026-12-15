@@ -19,7 +19,8 @@ import { Dice5, Play } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { getEncounterConditionDefinitions } from "../../api/atlasApi";
 import { useEncounterStrike } from "./useEncounterStrike";
-import { useArchiveError } from "./encounterSummary";
+import { useArchiveError } from "../directory/archiveAction";
+import { ArchiveBadge } from "../directory/DirectoryActions";
 import { useEncounterMutations } from "./useEncounterMutations";
 import { useEncounterQuery } from "./useEncounterQuery";
 import { EncounterInspectorPane } from "./EncounterInspectorPane";
@@ -394,7 +395,16 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
       >
         <div>
           <WorkspaceContextBar
-            title={encounterSummary?.name ?? "Encounter"}
+            title={
+              encounterSummary?.archived ? (
+                <>
+                  {encounterSummary.name}
+                  <ArchiveBadge />
+                </>
+              ) : (
+                (encounterSummary?.name ?? "Encounter")
+              )
+            }
             actions={
               encounterSummary && (
                 <CopyEntityLink

@@ -176,7 +176,6 @@
   text-align: right;
 }
 
-.encounter-row-actions,
 .encounter-roster__actions {
   display: inline-flex;
   align-items: center;
