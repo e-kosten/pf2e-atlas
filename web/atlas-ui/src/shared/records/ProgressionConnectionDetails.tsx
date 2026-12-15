@@ -15,6 +15,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { LoadingStatus } from "../ui/LoadingStatus";
+import { CompanionPaths } from "./CompanionPaths";
 import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
 import {
@@ -154,10 +155,12 @@ export function ProgressionConnectionDetails({
                   const printed = distinctPrintedLevel(route);
                   const qualification = occurrence?.qualification;
                   const additional = qualification
-                    ? routeRequirements(qualification.route_requirements)
+                    ? routeRequirements(
+                        qualification.normal_entry ?? qualification.route_requirements,
+                      )
                     : [];
-                  const normal = qualification?.normal_entry
-                    ? routeRequirements(qualification.normal_entry)
+                  const independent = qualification?.normal_entry
+                    ? routeRequirements(qualification.route_requirements)
                     : [];
                   const source = occurrence && qualificationSource(occurrence);
                   const description =
@@ -179,6 +182,12 @@ export function ProgressionConnectionDetails({
                           }),
                         ]}
                       />
+                      {"companion_provider" in route && route.companion_provider && (
+                        <CompanionPaths
+                          provider={route.companion_provider}
+                          onReference={onReference}
+                        />
+                      )}
                       {accessRouteNotes(route).map((note, index) => (
                         <div className="progression-graph__meta" key={index}>
                           {note}
@@ -197,13 +206,13 @@ export function ProgressionConnectionDetails({
                               />
                             </>
                           )}
-                          {normal.length > 0 && (
+                          {independent.length > 0 && (
                             <>
                               <div className="progression-graph__meta">
-                                If you take {from.label} normally, also requires
+                                Without assuming normal entry
                               </div>
                               <AccessRequirements
-                                requirements={normal}
+                                requirements={independent}
                                 onReference={onReference}
                               />
                             </>

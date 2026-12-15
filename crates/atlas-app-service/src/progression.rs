@@ -27,7 +27,7 @@ use atlas_app_model::{
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
 use atlas_record::progression::access::{ARCHETYPES_JOURNAL, AccessMechanism};
-use atlas_record::progression::companions::{RouteKind, catalogs};
+use atlas_record::progression::companions::{RouteKind, RouteStep, catalogs};
 use atlas_record::progression::{
     Attribute, CastingRequirement, DistinctSkillSet, PrerequisiteExpression, ProficiencyRank,
     ProficiencySubject, ProgressionRecord, SkillGroup, SpellQualification, TraditionSkillSource,
@@ -83,6 +83,7 @@ impl AtlasAppService {
             request.read,
             Some(request.artifact_generation),
             request.list_page,
+            request.omit_companion_acquisition,
             execution,
         )
     }
@@ -94,7 +95,7 @@ impl AtlasAppService {
         expected_generation: Option<String>,
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionView> {
-        self.read_progression_page(subject, read, expected_generation, false, execution)
+        self.read_progression_page(subject, read, expected_generation, false, false, execution)
     }
 
     fn read_progression_page(
@@ -103,6 +104,7 @@ impl AtlasAppService {
         read: ProgressionRead,
         expected_generation: Option<String>,
         list_page: bool,
+        omit_companion_acquisition: bool,
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionView> {
         let limit = progression_page_limit(&read, list_page)?;
@@ -241,10 +243,11 @@ impl AtlasAppService {
                     offset,
                 },
             };
-            let companion_acquisition = companion_acquisition(
-                retrieval,
-                companion_capabilities(&result, access.capabilities),
-            )?;
+            let companion_acquisition = if omit_companion_acquisition {
+                Vec::new()
+            } else {
+                companion_acquisition(retrieval, companion_capabilities(&result, access.capabilities))?
+            };
             Ok(ProgressionView {
                 record: ProgressionRecordView {
                     navigation: navigation(&record.key, retrieval),
@@ -1360,6 +1363,39 @@ fn linked_name_range(
     (matches.next().is_none() && changed(&range)).then_some(range)
 }
 
+fn companion_edge(kind: RouteKind) -> atlas_app_model::CompanionEdgeView {
+    use atlas_app_model::CompanionEdgeView;
+    match kind {
+        RouteKind::Choice => CompanionEdgeView::Choice,
+        RouteKind::Grant => CompanionEdgeView::Grant,
+        // The checked Leshy Companion boon offers the feat at level 2.
+        RouteKind::SpecialChoice => CompanionEdgeView::SpecialChoice { level: 2 },
+    }
+}
+
+fn companion_route(
+    provider: &RecordKey,
+    path: &[RouteStep],
+    option: impl Fn(&RecordKey) -> Option<CompanionOptionView>,
+) -> Option<CompanionRouteView> {
+    let (last, preceding) = path.split_last()?;
+    if &last.target != provider || path.windows(2).any(|pair| pair[0].target != pair[1].source) {
+        return None;
+    }
+    let first = path.first()?;
+    let mut steps = vec![option(&first.source)?];
+    for edge in preceding {
+        let mut step = option(&edge.target)?;
+        step.incoming = Some(companion_edge(edge.kind));
+        steps.push(step);
+    }
+    Some(CompanionRouteView {
+        special: first.kind == RouteKind::SpecialChoice,
+        steps,
+        terminal: companion_edge(last.kind),
+    })
+}
+
 fn companion_acquisition(
     retrieval: &AtlasRetrievalService,
     capabilities: BTreeSet<CompanionCapability>,
@@ -1412,6 +1448,7 @@ fn companion_acquisition(
     let option = |key: &RecordKey, label| -> Option<CompanionOptionView> {
         let summary = summaries.get(key)?;
         Some(CompanionOptionView {
+            incoming: None,
             navigation: navigation(key, retrieval),
             title: summary.name.as_value()?.clone(),
             contexts: Vec::new(),
@@ -1436,29 +1473,9 @@ fn companion_acquisition(
                         .paths
                         .into_iter()
                         .filter_map(|path| {
-                            let first = path.first()?;
-                            let special = first.kind == RouteKind::SpecialChoice;
-                            let mut steps = vec![option(
-                                &first.source,
-                                catalog.note(&first.source).map(str::to_owned),
-                            )?];
-                            for edge in path {
-                                let caption = match edge.kind {
-                                    RouteKind::Choice => {
-                                        Some(catalog.note(&edge.target).map_or_else(
-                                            || "Choose".to_owned(),
-                                            |note| format!("Choose · {note}"),
-                                        ))
-                                    }
-                                    RouteKind::SpecialChoice => {
-                                        Some("Select as a 2nd-level class feat".to_owned())
-                                    }
-                                    RouteKind::Grant if edge.target == provider.key => continue,
-                                    RouteKind::Grant => None,
-                                };
-                                steps.push(option(&edge.target, caption)?);
-                            }
-                            Some(CompanionRouteView { special, steps })
+                            companion_route(&provider.key, &path, |key| {
+                                option(key, catalog.note(key).map(str::to_owned))
+                            })
                         })
                         .collect();
                     Some(CompanionProviderView {
@@ -1607,6 +1624,73 @@ pub(crate) fn graph_preparation() -> atlas_search::test_support::ReferencePrepar
 mod tests {
     use super::*;
     use atlas_record::progression::TextRange;
+
+    #[test]
+    fn companion_routes_preserve_each_endpoint_and_action_once() {
+        use atlas_app_model::CompanionEdgeView::{Choice, Grant, SpecialChoice};
+        let key = |value| RecordKey::parse(value).unwrap();
+        let provider = key("feats-srd:7y1BCJLrdk9mKXlc");
+        let druid = key("classes:7s57JDCaiYYCAdFx");
+        let order = key("classfeatures:8STJEFVJISujgpMR");
+        let leaf = key("classfeatures:u4nlOzPj2WHkIj9l");
+        let boon = key("pathfinder-society-boons:Mu5GQ9ZEz3geAYxK");
+        let edge = |source: &RecordKey, target: &RecordKey, kind| RouteStep {
+            source: source.clone(),
+            target: target.clone(),
+            kind,
+        };
+        let project = |path: &[RouteStep]| {
+            companion_route(&provider, path, |key| {
+                Some(CompanionOptionView {
+                    navigation: crate::definitions::record_navigation(
+                        key.clone(),
+                        Vec::new(),
+                        "fixture",
+                    ),
+                    title: "Option".to_owned(),
+                    level: None,
+                    label: None,
+                    contexts: Vec::new(),
+                    incoming: None,
+                })
+            })
+        };
+        let path = [
+            edge(&druid, &order, RouteKind::Grant),
+            edge(&order, &leaf, RouteKind::Choice),
+            edge(&leaf, &provider, RouteKind::Grant),
+        ];
+        for (path, expected) in [
+            (
+                &path[..],
+                vec![
+                    (druid.to_string(), None),
+                    (order.to_string(), Some(Grant)),
+                    (leaf.to_string(), Some(Choice)),
+                ],
+            ),
+            (&path[2..], vec![(leaf.to_string(), None)]),
+        ] {
+            let projected = project(path).unwrap();
+            assert!(!projected.special);
+            assert_eq!(projected.terminal, Grant);
+            assert_eq!(
+                projected
+                    .steps
+                    .iter()
+                    .map(|step| (step.navigation.record_key.clone(), step.incoming))
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+        let special = project(&[edge(&boon, &provider, RouteKind::SpecialChoice)]).unwrap();
+        assert!(special.special);
+        assert_eq!(special.steps.len(), 1);
+        assert_eq!(special.steps[0].navigation.record_key, boon.to_string());
+        assert_eq!(special.terminal, SpecialChoice { level: 2 });
+        assert!(project(&path[..2]).is_none());
+        assert!(project(&[path[0].clone(), path[2].clone()]).is_none());
+    }
 
     #[test]
     fn record_hint_requires_a_verified_scheduled_grant() {
@@ -1791,6 +1875,7 @@ mod tests {
                     record_key: key.to_string(),
                     artifact_generation: focused.artifact_generation.clone(),
                     list_page: true,
+                    omit_companion_acquisition: false,
                     read,
                 },
                 &ReadExecutionContext::uncancellable(),

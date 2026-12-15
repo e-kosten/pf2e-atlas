@@ -203,6 +203,9 @@ pub struct ProgressionRequest {
     pub artifact_generation: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub list_page: bool,
+    /// Skip the separate provider directory when the caller follows typed subjects.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omit_companion_acquisition: bool,
     pub read: ProgressionRead,
 }
 
@@ -426,7 +429,7 @@ pub enum ProgressionPathAccessKind {
     },
     RankIncrease {},
     Reference {},
-    CompanionAccess {},
+    CompanionAccess { companion_provider: Box<CompanionProviderView> },
     HeritageChoice {},
 }
 
@@ -1169,7 +1172,19 @@ pub struct CompanionProviderView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompanionRouteView {
     pub special: bool,
+    /// Starting option followed by each intermediate destination.
     pub steps: Vec<CompanionOptionView>,
+    /// The final destination is the enclosing provider record.
+    pub terminal: CompanionEdgeView,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CompanionEdgeView {
+    Grant,
+    Choice,
+    SpecialChoice { level: u8 },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1184,6 +1199,9 @@ pub struct CompanionOptionContextView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompanionOptionView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub incoming: Option<CompanionEdgeView>,
     pub navigation: RecordNavigationView,
     pub title: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

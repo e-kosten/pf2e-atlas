@@ -3340,6 +3340,77 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
 }
 
 #[tokio::test]
+async fn progression_directory_opt_out_preserves_the_familiar_requirement() {
+    use atlas_record::progression::{ProgressionIndex, prepare};
+    use atlas_search::test_support::record;
+    let provider = record(
+        "feats-srd",
+        "Item",
+        json!({
+            "_id":"bcxIg7wi8ZAhvhOD","type":"feat","name":"Familiar",
+            "system":{"category":"class","level":{"value":1}}
+        }),
+    );
+    let mut dependent = record(
+        "feats-srd",
+        "Item",
+        json!({
+            "_id":"familiarfixture1","type":"feat","name":"Enhanced Familiar",
+            "system":{"category":"class","level":{"value":2},"prerequisites":{"value":[{"value":"a familiar"}]}}
+        }),
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    for entry in [&provider, &dependent] {
+        index.insert(&entry.record, &entry.source_path);
+    }
+    dependent.progression = prepare(
+        &dependent.record,
+        &dependent.source_path,
+        &index,
+        &dependent.content,
+    );
+    let fixture =
+        Fixture::with_reference_data(false, None, Some(true), 16, vec![provider, dependent]);
+    let key = "feats-srd:familiarfixture1";
+    let (status, detail) = fixture
+        .json(
+            Method::POST,
+            "/api/records/detail",
+            Some(json!({"record_key":key})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    for kind in ["overview", "graph_root", "prerequisites"] {
+        let mut expected = None;
+        for omit in [None, Some(false), Some(true)] {
+            let mut request = json!({"record_key":key,"artifact_generation":detail["artifact_generation"],"read":{"kind":kind}});
+            if let Some(value) = omit {
+                request["omit_companion_acquisition"] = json!(value);
+            }
+            let (status, mut view) = fixture
+                .json(Method::POST, "/api/records/progression", Some(request))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{view}");
+            let directory = view
+                .as_object_mut()
+                .unwrap()
+                .remove("companion_acquisition");
+            if omit == Some(true) {
+                assert!(directory.is_none());
+            } else {
+                assert_eq!(
+                    directory.expect("default directory")[0]["providers"][0]["record"]["navigation"]
+                        ["record_key"],
+                    "feats-srd:bcxIg7wi8ZAhvhOD"
+                );
+            }
+            assert_eq!(view["result"]["prerequisites"].as_array().unwrap().len(), 1);
+            assert_eq!(expected.get_or_insert_with(|| view.clone()), &view);
+        }
+    }
+}
+
+#[tokio::test]
 async fn progression_transport_checks_root_and_generation() {
     let fixture = Fixture::new();
     let (status, detail) = fixture

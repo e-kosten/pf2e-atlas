@@ -724,27 +724,9 @@ fn companion_link(
     neighbor: ProgressionSubjectView,
     provider: &atlas_app_model::CompanionProviderView,
 ) -> ProgressionGraphLinkView {
-    let mut notes = provider.record.label.iter().cloned().collect::<Vec<_>>();
-    for route in &provider.routes {
-        if !route.steps.is_empty() {
-            notes.push(
-                route
-                    .steps
-                    .iter()
-                    .map(|step| {
-                        step.label.as_ref().map_or_else(
-                            || step.title.clone(),
-                            |label| format!("{} ({label})", step.title),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" → "),
-            );
-        }
-    }
     link(
         neighbor,
-        ProgressionPathAccessKind::CompanionAccess {},
+        ProgressionPathAccessKind::CompanionAccess { companion_provider: Box::new(provider.clone()) },
         if provider.special {
             "Special companion access"
         } else {
@@ -752,7 +734,7 @@ fn companion_link(
         },
         None,
         Origin::Pair(anchor),
-        notes,
+        vec![],
         retrieval,
     )
 }
@@ -831,7 +813,11 @@ fn link(
             let mut pair = [anchor, other];
             pair.sort_unstable();
             let [a, b] = pair;
-            (format!("{kind:?}:{}:{a}{b}", a.len()), None)
+            let name = match &kind {
+                ProgressionPathAccessKind::CompanionAccess { .. } => "CompanionAccess".to_owned(),
+                _ => format!("{kind:?}"),
+            };
+            (format!("{name}:{}:{a}{b}", a.len()), None)
         }
     };
     let evidence_location = evidence.clone().map(crate::projection::content_location);
@@ -1240,9 +1226,11 @@ mod tests {
             let ProgressionPathAccessView::Relation(route) = route else {
                 panic!("expected companion link")
             };
-            assert_eq!(route.kind, ProgressionPathAccessKind::CompanionAccess {});
+            let ProgressionPathAccessKind::CompanionAccess { companion_provider: provider } = &route.kind else { panic!("expected companion provider") };
+            assert!(provider.special);
+            assert!(route.notes.is_empty());
             assert_eq!(route.label, "Special companion access");
-            assert_eq!(route.notes, ["While in Calistria’s grace"]);
+            assert_eq!(provider.record.label.as_deref(),Some("While in Calistria’s grace"));
         }
     }
 

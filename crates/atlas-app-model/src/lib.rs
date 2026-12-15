@@ -98,7 +98,7 @@ pub use condition_events::{
 };
 mod progression;
 pub use progression::{
-    CompanionAcquisitionView, CompanionOptionContextView, CompanionOptionView,
+    CompanionAcquisitionView, CompanionEdgeView, CompanionOptionContextView, CompanionOptionView,
     CompanionProviderView, CompanionRouteView, PROGRESSION_PAGE_SIZE, ProgressionAccessContextView,
     ProgressionAccessEntryView, ProgressionAccessEvidenceView, ProgressionAccessMechanismView,
     ProgressionAccessOccurrenceView, ProgressionAccessPageView, ProgressionAccessPoolKind,

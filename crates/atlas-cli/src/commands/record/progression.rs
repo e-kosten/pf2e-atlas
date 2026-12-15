@@ -700,6 +700,42 @@ impl<'a> Connections<'a> {
     }
 }
 
+fn print_companion_paths(provider: &atlas_app_model::CompanionProviderView) {
+    use atlas_app_model::CompanionEdgeView;
+    let record = &provider.record;
+    for context in &record.contexts {
+        line(4, &context.label);
+    }
+    if let Some(label) = &record.label {
+        line(4, label);
+    }
+    let action = |edge| match edge {
+        CompanionEdgeView::Choice => "choose".to_owned(),
+        CompanionEdgeView::Grant => "grants".to_owned(),
+        CompanionEdgeView::SpecialChoice { level } => {
+            format!("select as a level {level} class feat")
+        }
+    };
+    for route in &provider.routes {
+        let mut steps = route
+            .steps
+            .iter()
+            .map(|step| {
+                let mut name = title_at_level(&step.title, step.level);
+                if let Some(edge) = step.incoming {
+                    name = format!("{} {name}", action(edge));
+                }
+                if let Some(note) = &step.label {
+                    name.push_str(&format!(" ({note})"));
+                }
+                name
+            })
+            .collect::<Vec<_>>();
+        steps.push(format!("{} {}", action(route.terminal), record.title));
+        line(4, &steps.join(" → "));
+    }
+}
+
 fn connection_rows(
     page: &ProgressionGraphPageView,
     direction: ProgressionPathDirection,
@@ -797,6 +833,11 @@ fn connection_rows(
         let covered = !incoming && neighbor.offer_covers_tree();
         print_routes(neighbor.routes.into_iter(), context, followup);
         for relation in neighbor.relations {
+            if let atlas_app_model::ProgressionPathAccessKind::CompanionAccess {companion_provider} = &relation.kind {
+                line(4, &relation.label);
+                print_companion_paths(companion_provider);
+                continue;
+            }
             if let Some(view) = relation.outcome().map(|o| &o.presentation)
                 && let Layout::Schedule { stage } = &view.layout
             {
