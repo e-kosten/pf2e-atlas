@@ -9,6 +9,7 @@ fn manual(max: Option<i64>, current: Option<i64>) -> (FixtureWorker, String, Str
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "HP actions".into(),
             description: None,
             note: None,
@@ -543,6 +544,7 @@ fn hp_receipt_does_not_depend_on_postcommit_reference_hydration() {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "HP receipt".into(),
             description: None,
             note: None,
@@ -587,6 +589,7 @@ fn derived_maximum_reuses_existing_deficit_policy() {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "HP provenance".into(),
             description: None,
             note: None,
@@ -656,6 +659,7 @@ fn healing_overflow_and_wrong_encounter_owner_do_not_write() {
     let other = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Other".into(),
             description: None,
             note: None,
@@ -680,6 +684,7 @@ fn same_value_exact_current_correction_marks_derived_hp_edited() {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Same value".into(),
             description: None,
             note: None,
@@ -862,6 +867,7 @@ fn omitted_atomic_fields_preserve_derived_provenance_and_supplied_same_values_ma
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Atomic provenance".into(),
             description: None,
             note: None,

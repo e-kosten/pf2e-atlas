@@ -16,6 +16,7 @@ impl EncountersWrite<'_> {
                 db,
                 self.owner_id,
                 NewEncounter {
+                    tags: vec![],
                     slug: slug.clone(),
                     name: root.name.clone(),
                     description: root.description.clone(),
@@ -42,6 +43,7 @@ pub(super) fn write_document(
     document: &EncounterDocument,
     tracker_positions: Option<&std::collections::BTreeMap<String, Vec<i64>>>,
 ) -> LocalStateResult<()> {
+    tags::insert(db, id, &document.tags)?;
     for participant in &document.snapshot.participants {
         let positions =
             tracker_positions.and_then(|positions| positions.get(&participant.participant_key));

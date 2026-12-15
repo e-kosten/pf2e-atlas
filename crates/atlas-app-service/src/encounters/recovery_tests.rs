@@ -37,6 +37,7 @@ fn resting_creature(extra_items: Vec<serde_json::Value>) -> (FixtureWorker, Enco
     let worker = &fixture.worker;
     let encounter = worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Overnight rules".into(),
             description: None,
             note: None,
@@ -362,6 +363,7 @@ fn next_turn_retry_after_reset_or_rest_recovers_before_source_and_revision_guard
         let worker = &fixture.worker;
         let key = worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Turn receipt lifetime".into(),
                 description: None,
                 note: None,
@@ -386,6 +388,7 @@ fn next_turn_retry_after_reset_or_rest_recovers_before_source_and_revision_guard
             .update_encounter(
                 &key,
                 UpdateEncounterRequest {
+                    tags: None,
                     archived: Some(FieldEdit {
                         expected: false,
                         value: true,

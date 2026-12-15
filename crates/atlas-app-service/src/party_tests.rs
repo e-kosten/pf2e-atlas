@@ -93,6 +93,7 @@ fn party(
 fn encounter(service: &crate::AtlasAppService) -> String {
     service
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: format!("Encounter {}", next_id()),
             description: None,
             note: None,

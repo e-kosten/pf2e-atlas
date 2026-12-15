@@ -24,6 +24,7 @@ const ARCHIVED_LIST_VERSION: &str = "2.0";
 const ADJUSTMENT_ARCHIVE_VERSION: &str = "3.0";
 const CHARACTER_VERSION: &str = "4.0";
 const FULL_PATHBUILDER_VERSION: &str = "5.0";
+const ENCOUNTER_TAG_VERSION: &str = "8.0";
 const ENCOUNTER_ARCHIVE_VERSION: &str = "7.0";
 const ENCOUNTER_CREATION_VERSION: &str = "6.0";
 
@@ -120,7 +121,9 @@ impl WorkspaceArchive {
         let reference_config = read_requested_reference_config_snapshot(snapshot)
             .map_err(message)?
             .map(ReferenceConfig::from);
-        let version = if saved.has_current_encounter_archive_flags() {
+        let version = if saved.has_encounter_tags() {
+            ENCOUNTER_TAG_VERSION
+        } else if saved.has_current_encounter_archive_flags() {
             ENCOUNTER_ARCHIVE_VERSION
         } else if saved.has_encounter_creation_receipts() {
             ENCOUNTER_CREATION_VERSION
@@ -203,6 +206,9 @@ impl WorkspaceArchive {
         if major == 1 && saved.has_archived_lists() {
             return Err("Archived lists require workspace archive version 2.0 or later".into());
         }
+        if major < 8 && saved.has_encounter_tags() {
+            return Err("Encounter tags require workspace archive version 8.0 or later".into());
+        }
         if major < 6 && saved.has_encounter_creation_receipts() {
             return Err(
                 "Encounter creation receipts require workspace archive version 6.0 or later".into(),
@@ -276,7 +282,7 @@ fn validate_version(version: &str) -> Result<u32, String> {
         .split_once('.')
         .and_then(|(major, minor)| Some((component(major)?, component(minor)?)))
         .ok_or_else(|| format!("Invalid workspace archive version {version:?}"))?;
-    if !matches!(major, 1..=7) {
+    if !matches!(major, 1..=8) {
         return Err(format!("Unsupported workspace archive version {version}"));
     }
     Ok(major)
@@ -410,6 +416,61 @@ mod tests {
     }
 
     #[test]
+    fn mixed_encounters_restore_tags_by_identity_and_reject_version_downgrades() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = initialize_workspace(dir.path().join("source.sqlite")).unwrap();
+        let target = initialize_workspace(dir.path().join("target.sqlite")).unwrap();
+        let write = source.write(WORKSPACE_SCHEMA_VERSION).unwrap();
+        let encounters = LocalStateWrite::for_local(&write).unwrap().encounters();
+        let create = |name: &str, tags| {
+            encounters
+                .create(atlas_local_state::NewEncounter {
+                    slug: name.into(),
+                    name: name.into(),
+                    tags,
+                    description: None,
+                    note: None,
+                })
+                .unwrap()
+                .encounter_key
+        };
+        let tagged = create("patrol", vec!["Forest".into(), "Old Keep".into()]);
+        let plain = create("village", vec![]);
+        write.commit().unwrap();
+        let raw = capture_json(runtime(source.path()).capture_workspace_archive().unwrap());
+        assert_eq!(raw["version"], "8.0");
+        let list = raw["saved"]["owners"][0]["encounters"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        let entry = list
+            .iter()
+            .position(|row| row["snapshot"]["encounter"]["encounter_key"] == tagged)
+            .unwrap();
+        assert_eq!(list[entry]["tags"], json!(["Forest", "Old Keep"]));
+        assert!(list[1 - entry].get("tags").is_none());
+        let read =
+            |value: &Value| WorkspaceArchive::read(serde_json::to_vec(value).unwrap().as_slice());
+        let mut old = raw.clone();
+        old["version"] = "7.0".into();
+        assert!(read(&old).err().unwrap().contains("version 8.0"));
+        let mut bad = raw.clone();
+        bad["saved"]["owners"][0]["encounters"][entry]["tags"] = json!(["Forest", "forest"]);
+        assert!(read(&bad).is_err());
+        let restored = runtime(target.path());
+        let preflight = restored.preflight_workspace_restore().unwrap();
+        restored
+            .restore_workspace_archive(&read(&raw).unwrap(), &preflight, false)
+            .unwrap();
+        let snapshot = target.read(WORKSPACE_SCHEMA_VERSION).unwrap();
+        let encounters = LocalStateRead::for_local(&snapshot).unwrap().encounters();
+        assert_eq!(encounters.tags(&tagged).unwrap(), ["Forest", "Old Keep"]);
+        assert!(encounters.tags(&plain).unwrap().is_empty());
+        assert_eq!(
+            capture_json(WorkspaceArchive::capture(&snapshot).unwrap()),
+            raw
+        );
+    }
+
+    #[test]
     fn historical_encounter_creation_receipt_requires_archive_six_and_blocks_a_second_restore() {
         let dir = tempfile::tempdir().unwrap();
         let source = initialize_workspace(dir.path().join("source.sqlite")).unwrap();
@@ -418,6 +479,7 @@ mod tests {
         let encounters = LocalStateWrite::for_local(&write).unwrap().encounters();
         let key = encounters
             .create(atlas_local_state::NewEncounter {
+                tags: vec![],
                 slug: "patrol".into(),
                 name: "Patrol".into(),
                 description: None,

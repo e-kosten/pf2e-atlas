@@ -31,6 +31,7 @@ pub struct Encounter {
 /// Encounter metadata and its saved roster size, without participant detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EncounterWithParticipantCount {
+    pub tags: Vec<String>,
     pub encounter: Encounter,
     pub participant_count: u32,
     pub current_turn_participant_name: Option<String>,
@@ -277,6 +278,7 @@ pub struct EncounterTurnState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewEncounter {
+    pub tags: Vec<String>,
     pub slug: String,
     pub name: String,
     pub description: Option<String>,
@@ -285,6 +287,7 @@ pub struct NewEncounter {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateEncounter {
+    pub tags: Option<Vec<String>>,
     pub round_duration_seconds: Option<i64>,
     pub encounter_key: String,
     pub slug: String,

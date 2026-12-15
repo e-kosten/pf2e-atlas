@@ -78,11 +78,18 @@ impl AtlasAppService {
     ) -> AppServiceResult<CreatedEncounterAdditionView> {
         let name = request.name.trim().to_owned();
         crate::saved_edit::require_name(&name, "Encounter")?;
-        let digest = crate::characters::intent_digest(&(
+        let tags = atlas_local_state::normalize_saved_tags(request.tags);
+        let intent = (
             &name,
             &request.addition,
             &request.expected_artifact_generation,
-        ))?;
+        );
+        // Existing receipts used the original three-part intent for untagged creates.
+        let digest = if tags.is_empty() {
+            crate::characters::intent_digest(&intent)?
+        } else {
+            crate::characters::intent_digest(&("tagged-encounter", intent, &tags))?
+        };
         let id = request.addition.request_id.clone();
         let recover = || {
             self.with_state(|session| {
@@ -103,6 +110,7 @@ impl AtlasAppService {
                     return Ok(result);
                 }
                 let encounter = store.create(NewEncounter {
+                    tags,
                     slug: derive_slug(&name),
                     name,
                     description: None,

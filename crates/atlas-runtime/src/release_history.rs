@@ -106,6 +106,12 @@ pub(crate) const RELEASE_HISTORY: MigrationHistory<'static> = MigrationHistory {
             sql: include_str!("../../atlas-index/src/progression_edges.sql"),
             backfill: None,
         },
+        Migration {
+            version: 57,
+            name: "encounter-tags",
+            sql: include_str!("../../atlas-local-state/src/release/encounter_tags.sql"),
+            backfill: None,
+        },
     ],
     baseline_provenance: Some(PROVENANCE),
 };

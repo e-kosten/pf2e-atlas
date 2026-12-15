@@ -170,6 +170,7 @@ mod tests {
         let service = &fixture.worker;
         let key = service
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Event guards".into(),
                 description: None,
                 note: None,

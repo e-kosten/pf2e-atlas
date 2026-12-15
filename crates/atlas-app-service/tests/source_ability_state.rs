@@ -64,6 +64,7 @@ fn fixture_with_items(
     .unwrap();
     let key = service
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Source state".into(),
             description: None,
             note: None,

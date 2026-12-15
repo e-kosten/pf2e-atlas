@@ -19,6 +19,7 @@ use crate::{RecordPresentationView, RecordSummaryView};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct EncounterSummaryView {
+    pub tags: Vec<String>,
     pub round_duration_seconds: i64,
     pub encounter_key: String,
     pub slug: String,
@@ -51,6 +52,7 @@ pub struct EncounterSettingsView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct EncounterSettingsMetadataView {
+    pub tags: Vec<String>,
     pub encounter_key: String,
     pub slug: String,
     pub name: String,
@@ -464,6 +466,8 @@ pub enum EncounterParticipantStatusView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct CreateEncounterRequest {
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -515,6 +519,13 @@ pub struct EncounterReferenceRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub struct UpdateEncounterRequest {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::field_edit::optional_edit"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub tags: Option<crate::FieldEdit<Vec<String>>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

@@ -688,6 +688,7 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Large owned encounter".into(),
             description: None,
             note: None,

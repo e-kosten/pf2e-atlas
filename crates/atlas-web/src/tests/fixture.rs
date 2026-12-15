@@ -344,6 +344,7 @@ impl Fixture {
         .unwrap();
         let encounter_key = service
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Ambush".into(),
                 description: None,
                 note: None,

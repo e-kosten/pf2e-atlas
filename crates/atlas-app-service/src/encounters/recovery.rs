@@ -326,6 +326,7 @@ mod tests {
         let w = &f.worker;
         let key = w
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Recovery".into(),
                 description: None,
                 note: None,

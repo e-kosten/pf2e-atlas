@@ -10,6 +10,7 @@ fn fixture() -> (FixtureWorker, String, String, String) {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Timing".into(),
             description: None,
             note: None,
@@ -1545,6 +1546,7 @@ fn set_round_seconds(
     f.worker.update_encounter(
         &view.encounter.encounter_key,
         UpdateEncounterRequest {
+            tags: None,
             slug: None,
             name: None,
             description: None,
@@ -1616,7 +1618,7 @@ fn custom_round_lengths_preserve_elapsed_seconds_and_turn_count_trackers() {
         Some(2)
     );
     f.worker
-        .edit_encounter_metadata(&key, None, Some(Some("Unrelated edit".into())), None)
+        .edit_encounter_metadata(&key, None, Some(Some("Unrelated edit".into())), None, None)
         .unwrap();
     assert_eq!(
         f.worker

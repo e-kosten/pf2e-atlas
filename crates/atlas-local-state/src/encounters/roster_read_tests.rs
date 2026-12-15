@@ -111,6 +111,7 @@ fn batched_roster_preserves_child_order_empty_values_and_other_encounter_isolati
     connection.execute("INSERT INTO encounter_expended_spells VALUES(?1,'z')", [id])?;
     connection.execute("INSERT INTO encounter_expended_spells VALUES(?1,'a')", [id])?;
     store.encounters().create(NewEncounter {
+        tags: vec![],
         slug: "other".into(),
         name: "Other".into(),
         description: None,

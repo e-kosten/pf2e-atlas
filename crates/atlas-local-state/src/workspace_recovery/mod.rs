@@ -70,6 +70,11 @@ impl SavedWorkspace {
             [],
             |row| row.get::<_, bool>(0),
         )?;
+        let has_encounter_tags = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='encounter_tags')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?;
         let has_creation_receipts = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='encounter_creation_receipts')",
             [],
@@ -87,7 +92,13 @@ impl SavedWorkspace {
             .into_iter()
             .map(|(id, key, name)| {
                 let lists = List::capture(db, id, has_archive_column)?;
-                let encounters = RecoveryEncounter::capture_all(db, id, has_adjustment_table, has_encounter_archive_column)?;
+                let encounters = RecoveryEncounter::capture_all(
+                    db,
+                    id,
+                    has_adjustment_table,
+                    has_encounter_archive_column,
+                    has_encounter_tags,
+                )?;
                 keys.extend(lists.iter().flat_map(List::record_keys).map(str::to_owned));
                 markdown_keys.extend(
                     lists
@@ -147,6 +158,12 @@ impl SavedWorkspace {
             references,
             condition_floor: condition_floor(db)?,
         })
+    }
+
+    pub fn has_encounter_tags(&self) -> bool {
+        self.owners
+            .iter()
+            .any(|owner| owner.encounters.iter().any(RecoveryEncounter::has_tags))
     }
 
     pub fn has_current_encounter_archive_flags(&self) -> bool {

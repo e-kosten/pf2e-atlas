@@ -280,6 +280,7 @@ mod tests {
         let encounter = fixture
             .worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Source casting advice".into(),
                 description: None,
                 note: None,
