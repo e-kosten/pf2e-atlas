@@ -1,0 +1,108 @@
+import { accessGroups, groupLabel, type AccessItem } from "./progressionAccessGroups";
+import type { ProgressionAccessOccurrenceView as Occurrence } from "../../generated/atlas";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { useState } from "react";
+import { ProgressionAccessRows } from "./ProgressionAccessRows";
+
+function item(
+  id: string,
+  mechanism: Occurrence["mechanism"],
+  route_level?: Occurrence["route_level"],
+) {
+  const route: Occurrence = {
+    id,
+    label: "Class feat",
+    provider: id,
+    target: "feat",
+    kind: "offer",
+    printed_level: 2,
+    mechanism,
+    route_level,
+  };
+  return { route };
+}
+it("keeps level roles and exact dedication keys separate even with identical captions", () => {
+  const native = Array.from({ length: 7 }, (_, i) =>
+    item(String(i), { kind: "class_feat" }, { kind: "printed" }),
+  );
+  const archetypes = [4, 6, 6, 6, 6].map((level, i) =>
+    item(
+      "archetype" + i,
+      { kind: "archetype_feat", skill_feat: false },
+      { kind: "offered", level },
+    ),
+  );
+  const multi = Array.from({ length: 14 }, (_, i) =>
+    item("multi" + i, {
+      kind: "multiclass_feat",
+      selector: {
+        dedication: "dedication" + (i % 7),
+        selector_level: i < 7 ? 4 : 6,
+        repeatable: i >= 7,
+        occurrence_id: String(i),
+      } as Extract<Occurrence["mechanism"], { kind: "multiclass_feat" }>["selector"],
+    }),
+  );
+  const fixed = item("fixed", { kind: "fixed_grant" }, { kind: "granted", level: 4 });
+  const rows = [...native, ...archetypes, fixed, ...multi];
+  const groups = accessGroups(rows, (x) => x);
+  expect(groups.map((g) => g.items.length)).toEqual([7, 1, 4, 1, 14]);
+  expect(groupLabel(groups[1], false)).toBe("Archetypes (1) · Offered at level 4");
+  expect(groups[0].mixedKinds).toBe(false);
+  expect(groups.flatMap((g) => g.items)).toEqual(rows);
+  expect(groups[4].dedications?.get("dedication1")).toEqual([multi[1], multi[8]]);
+  expect(groupLabel(groups[4], false)).toBe(
+    "Multiclass · 14 options from 7 dedications",
+  );
+  expect(accessGroups(rows.slice(0, 8), (x) => x)).toHaveLength(0);
+});
+
+const people = Array.from(
+  { length: 21 },
+  (_, i) =>
+    ({
+      id: String(i),
+      identity: {
+        category: "character_background",
+        kind: "Background",
+        source: "Core",
+      },
+      route: { kind: "skill_grant", label: "Grants", id: String(i) },
+    }) satisfies AccessItem & { id: string },
+);
+function Training({ count, partial }: { count: number; partial: boolean }) {
+  const [expanded, set] = useState<string[]>([]);
+  return (
+    <ProgressionAccessRows
+      items={people.slice(0, count)}
+      className="list"
+      rowKey={(item) => item.id}
+      describe={(item) => item}
+      state={{
+        scope: "training",
+        expanded,
+        setExpanded: (key, open) => set(open ? [key] : []),
+        partial,
+      }}
+      renderRow={({ id }, onFocus) => (
+        <li key={id} onFocusCapture={onFocus}>
+          <button>Item {id}</button>
+        </li>
+      )}
+    />
+  );
+}
+it("keeps the focused occurrence mounted when the next page crosses the threshold", () => {
+  const { rerender } = render(<Training count={8} partial />);
+  const button = screen.getByRole("button", { name: "Item 2" });
+  fireEvent.focus(button);
+  rerender(<Training count={10} partial />);
+  expect(screen.getByRole("button", { name: "Item 2" })).toBe(button);
+  const group = screen.getByRole("button", { name: "Backgrounds · 10 loaded" });
+  expect(group).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(group);
+  expect(screen.queryByText("Item 2")).toBeNull();
+  rerender(<Training count={21} partial={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "Backgrounds · 21" }));
+  expect(screen.getByText("Item 20")).toBeVisible();
+});

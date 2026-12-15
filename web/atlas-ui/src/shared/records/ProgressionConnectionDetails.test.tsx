@@ -96,6 +96,50 @@ it("keeps ordinary and special paths under one provider with separate navigation
   expect(read).toHaveBeenCalledWith(expect.anything(), step.navigation);
 });
 
+it("presents shared steps once and keeps a restriction on its own choice", () => {
+  const order = {
+    title: "Druidic Order",
+    navigation: rootNavigation("classfeatures:8STJEFVJISujgpMR"),
+  };
+  const routes = ["Leaf Order", "Spore Order"].map((title, i) => ({
+    special: false,
+    terminal: { kind: "grant" as const },
+    steps: [
+      order,
+      {
+        title,
+        navigation: rootNavigation("classfeatures:order" + i),
+        incoming: { kind: "choice" as const },
+        label: i === 1 ? "Fungus leshy" : undefined,
+      },
+    ],
+  }));
+  details(
+    {
+      id: "companion",
+      kind: "companion_access",
+      label: "Companion access",
+      companion_provider: {
+        special: false,
+        record: {
+          title: "Leshy Familiar",
+          navigation: rootNavigation("feats-srd:7y1BCJLrdk9mKXlc"),
+        },
+        routes,
+      },
+    },
+    "Leshy Familiar",
+    "A familiar",
+  );
+  expect(screen.getByRole("link", { name: "Druidic Order" })).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Leaf Order" }).closest("li"),
+  ).not.toHaveTextContent("Fungus leshy");
+  expect(
+    screen.getByRole("link", { name: "Spore Order" }).closest("li"),
+  ).toHaveTextContent("Fungus leshy");
+});
+
 const clause = (name: string, id: string): ProgressionRequirementView => ({
   path: id,
   label: name,

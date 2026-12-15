@@ -728,7 +728,7 @@ fn print_companion_paths(provider: &atlas_app_model::CompanionProviderView) {
             .steps
             .iter()
             .map(|step| {
-                let mut name = title_at_level(&step.title, step.level);
+                let mut name = title_at_level(&step.title, step.level.filter(|level| *level > 0));
                 if let Some(edge) = step.incoming {
                     name = format!("{} {name}", action(edge));
                 }
@@ -738,7 +738,12 @@ fn print_companion_paths(provider: &atlas_app_model::CompanionProviderView) {
                 name
             })
             .collect::<Vec<_>>();
-        steps.push(format!("{} {}", action(route.terminal), record.title));
+        steps.push(match route.terminal {
+            CompanionEdgeView::SpecialChoice { level } => {
+                format!("select {} as a level {level} class feat", record.title)
+            }
+            terminal => format!("{} {}", action(terminal), record.title),
+        });
         line(4, &steps.join(" → "));
     }
 }

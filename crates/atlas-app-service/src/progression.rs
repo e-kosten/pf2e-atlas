@@ -806,7 +806,7 @@ fn record_identity(record: &SourceRecordSummary) -> atlas_app_model::Progression
         .or_else(|| record.source_type.as_value().map(String::as_str))
         .unwrap_or("record");
     let category = match kind {
-        "background" => Category::Background,
+        "background" => Category::CharacterBackground,
         "class" => Category::Class,
         "class_feature" => Category::ClassFeature,
         "ancestry" => Category::Ancestry,

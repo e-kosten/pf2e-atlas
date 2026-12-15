@@ -30,11 +30,11 @@ export function recordCaptions(rows: readonly NamedRecord[], parent?: NamedRecor
     if (row.identity) kinds.add(row.identity.kind);
     remember(row);
   }
-  return ({ label, identity }: NamedRecord) => {
+  return ({ label, identity }: NamedRecord, mixedKinds = kinds.size > 1) => {
     if (!identity) return;
     if ((byKind.get(JSON.stringify([label, identity.kind]))?.size ?? 0) > 1)
       return `${identity.kind} · ${identity.source}`;
-    if (kinds.size > 1 || label === parent?.label || (names.get(label)?.size ?? 0) > 1)
+    if (mixedKinds || label === parent?.label || (names.get(label)?.size ?? 0) > 1)
       return identity.kind;
   };
 }

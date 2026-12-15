@@ -516,7 +516,6 @@ function initialProgressionGraph(root: ProgressionGraphRoot) {
       root.recordRoot.result.prerequisites,
       root.detail.record.title,
       root.detail.record.level ?? undefined,
-      root.recordRoot.record.identity,
     );
     const incoming = startupIncomingPage(root.detail, root.incoming);
     return incoming

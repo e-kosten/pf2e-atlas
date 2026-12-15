@@ -1124,6 +1124,21 @@
   margin-block-start: var(--space-micro);
   padding-inline-start: var(--progression-branch-inset);
 }
+.progression-graph__connection-routes .record-progression__acquisition-routes {
+  font-size: 0.875rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.progression-graph__connection-routes .record-progression__acquisition-routes > li {
+  margin-block-start: var(--space-control);
+  border-block-start: 1px solid var(--line);
+  padding-block-start: var(--space-control);
+}
+.progression-graph__connection-routes .record-progression__acquisition-routes ul {
+  padding-inline-start: 1.25rem;
+}
 .record-progression__companion-option,
 .record-progression__route-step {
   display: inline-flex;
@@ -1145,6 +1160,18 @@
 }
 .record-progression__companion-meta {
   color: var(--muted);
+}
+.progression-access-heading {
+  color: var(--muted);
+  padding-block: var(--space-control);
+}
+.progression-access-heading .ant-btn {
+  max-inline-size: 100%;
+  height: auto;
+  min-height: 2rem;
+  text-align: start;
+  white-space: normal;
+  font-weight: 600;
 }
 .record-progression__companion-level {
   font-variant-numeric: tabular-nums;

@@ -144,6 +144,10 @@ export function ProgressionConnectionDetails({
             {routes.length > 0 && (
               <ul className="progression-graph__rows progression-graph__connection-routes">
                 {routes.map((route) => {
+                  const provider =
+                    "companion_provider" in route
+                      ? route.companion_provider
+                      : undefined;
                   const ruleLink = connectionRuleLink(route);
                   const reading =
                     ruleLink && unreadRuleLinks.delete(ruleLinkKey(ruleLink))
@@ -171,21 +175,27 @@ export function ProgressionConnectionDetails({
                     !sharedOffer || !showTargetLevel || printed !== targetLevel;
                   return (
                     <li key={route.id} data-inspector-row={route.id}>
-                      <ProgressionRelationshipIdentity
-                        title={<strong>{description}</strong>}
-                        facts={[
-                          ...(route.label === description || route.kind === "effect"
-                            ? []
-                            : [route.label]),
-                          ...progressionLevelFacts(route, {
-                            printed: showPrintedLevel ? printed : null,
-                          }),
-                        ]}
-                      />
-                      {"companion_provider" in route && route.companion_provider && (
-                        <CompanionPaths
-                          provider={route.companion_provider}
-                          onReference={onReference}
+                      {provider ? (
+                        <>
+                          {provider.record.level != null && (
+                            <div className="progression-graph__meta">
+                              Level {provider.record.level}
+                            </div>
+                          )}
+                          <CompanionPaths
+                            provider={provider}
+                            onReference={onReference}
+                          />
+                        </>
+                      ) : (
+                        <ProgressionRelationshipIdentity
+                          title={<strong>{description}</strong>}
+                          facts={[
+                            ...(route.label === description || route.kind === "effect" ? [] : [route.label]),
+                            ...progressionLevelFacts(route, {
+                              printed: showPrintedLevel ? printed : null,
+                            }),
+                          ]}
                         />
                       )}
                       {accessRouteNotes(route).map((note, index) => (

@@ -1,6 +1,8 @@
 import { Fragment, type MouseEvent } from "react";
 import type {
   CompanionEdgeView,
+  CompanionOptionView,
+  CompanionRouteView,
   CompanionProviderView,
   RecordNavigationView,
 } from "../../generated/atlas";
@@ -49,6 +51,52 @@ function edgeLabel(edge: CompanionEdgeView, terminal = false) {
   }
 }
 
+// Only combine sibling choices with the same complete path before the choice
+// and the same terminal grant. Keep restrictions on the individual options.
+function groupPaths(routes: CompanionRouteView[]) {
+  const groups = new Map<
+    string,
+    {
+      steps: CompanionOptionView[];
+      choices: CompanionOptionView[];
+      route: CompanionRouteView;
+    }
+  >();
+  for (const route of routes) {
+    const { steps, terminal, special } = route;
+    const last = steps[steps.length - 1];
+    const choice =
+      !special && terminal.kind === "grant" && last?.incoming?.kind === "choice"
+        ? last
+        : undefined;
+    const prefix = choice ? steps.slice(0, -1) : steps;
+    const key = JSON.stringify([prefix, !!choice, terminal, special]);
+    const group = groups.get(key) ?? { steps: prefix, choices: [], route };
+    if (choice) group.choices.push(choice);
+    groups.set(key, group);
+  }
+  return [...groups.entries()];
+}
+
+function Step({
+  step,
+  onReference,
+}: {
+  step: CompanionOptionView;
+  onReference: ReadHandler;
+}) {
+  const { navigation, level, title, label } = step;
+  return (
+    <>
+      <OptionLink navigation={navigation} label={title} onReference={onReference} />
+      {level != null && level > 0 && (
+        <span className="record-progression__companion-level"> (level {level})</span>
+      )}
+      {label && <span className="record-progression__companion-meta"> · {label}</span>}
+    </>
+  );
+}
+
 // The provider is the heading (List) or the selected endpoint (Graph).
 export function CompanionPaths({
   provider,
@@ -78,47 +126,56 @@ export function CompanionPaths({
       )}
       {routes.length > 0 && (
         <ul className="record-progression__acquisition-routes">
-          {routes.map(({ steps, terminal, special }) => (
-            <li
-              key={JSON.stringify([
-                steps.map((step) => [step.navigation.record_key, step.incoming]),
-                terminal,
-              ])}
-            >
-              {special && <strong>Special access · </strong>}
-              {steps.map(({ navigation, incoming, level, title, label }) => (
-                <Fragment key={navigation.record_key}>
-                  {incoming && (
+          {groupPaths(routes).map(
+            ([
+              id,
+              {
+                steps,
+                choices,
+                route: { terminal, special },
+              },
+            ]) => (
+              <li key={id}>
+                {special && <strong>Special access · </strong>}
+                {steps.map((step) => (
+                  <Fragment key={step.navigation.record_key}>
+                    {step.incoming && (
+                      <span className="record-progression__companion-meta">
+                        {" "}
+                        → {edgeLabel(step.incoming)}{" "}
+                      </span>
+                    )}
+                    <Step step={step} onReference={onReference} />
+                  </Fragment>
+                ))}
+                {choices.length > 1 ? (
+                  <>
+                    <div>Choose one to gain this option</div>
+                    <ul>
+                      {choices.map((choice) => (
+                        <li key={choice.navigation.record_key}>
+                          <Step step={choice} onReference={onReference} />
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <>
+                    {choices.length === 1 && (
+                      <>
+                        {" "}
+                        → choose <Step step={choices[0]} onReference={onReference} />
+                      </>
+                    )}
                     <span className="record-progression__companion-meta">
                       {" "}
-                      → {edgeLabel(incoming)}{" "}
+                      → {edgeLabel(terminal, true)}
                     </span>
-                  )}
-                  <OptionLink
-                    navigation={navigation}
-                    label={title}
-                    onReference={onReference}
-                  />
-                  {level != null && level > 0 && (
-                    <span className="record-progression__companion-level">
-                      {" "}
-                      (level {level})
-                    </span>
-                  )}
-                  {label && (
-                    <span className="record-progression__companion-meta">
-                      {" "}
-                      · {label}
-                    </span>
-                  )}
-                </Fragment>
-              ))}
-              <span className="record-progression__companion-meta">
-                {" "}
-                → {edgeLabel(terminal, true)}
-              </span>
-            </li>
-          ))}
+                  </>
+                )}
+              </li>
+            ),
+          )}
         </ul>
       )}
     </>
