@@ -15,7 +15,7 @@ export function cardLabel(item: GraphItem) {
 
 export function cardMetadata(item: GraphItem) {
   if (item.level != null) return `Level ${item.level}`;
-  if (item.kind === "unresolved") return "Source text";
+  if (item.kind === "authored_text") return "Source text";
 }
 
 export async function measureProgressionCards(

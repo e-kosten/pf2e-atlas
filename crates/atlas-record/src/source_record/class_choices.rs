@@ -21,9 +21,15 @@ pub(crate) fn unconditional(
 }
 
 pub(crate) fn pending_choice(choice: &ChoiceSetRule) -> bool {
+    pending_on_branch(choice)
+        && (matches!(choice.predicate, SourcePresence::Missing)
+            || choice.predicate.as_value().is_some_and(Vec::is_empty))
+}
+
+pub(crate) fn pending_on_branch(choice: &ChoiceSetRule) -> bool {
     unconditional(
         &choice.ignored,
-        &choice.predicate,
+        &SourcePresence::Missing,
         &choice.requires_equipped,
         &choice.requires_investment,
     ) && !matches!(choice.actor_flag, SourcePresence::Value(true))

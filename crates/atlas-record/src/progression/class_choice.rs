@@ -63,6 +63,15 @@ impl ClassChoice {
         }
     }
 
+    pub(super) fn is_muse_title(title: &str) -> bool {
+        CLASS_CHOICES.iter().any(|choice| {
+            choice.tag == "bard-muse"
+                && choice
+                    .bare_title(title)
+                    .is_some_and(|name| !name.is_empty())
+        })
+    }
+
     pub(super) fn for_requirement(title: &str, owner_traits: &[String]) -> Option<&'static Self> {
         CLASS_CHOICES.iter().find(|choice| {
             choice.bare_title(title).is_some()

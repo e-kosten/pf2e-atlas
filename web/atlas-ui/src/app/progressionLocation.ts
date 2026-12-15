@@ -1,7 +1,4 @@
-import type {
-  ProgressionBrowseCategory,
-  ProgressionGraphSubject,
-} from "../generated/atlas";
+import type { ProgressionBrowseCategory, ProgressionSubject } from "../generated/atlas";
 import type { AtlasSearchParams } from "./urlState";
 
 export type ProgressionMode = "list" | "graph";
@@ -43,7 +40,7 @@ export function progressionResultsSearch(
 
 export type ProgressionLocation =
   | {
-      subject?: ProgressionGraphSubject;
+      subject?: ProgressionSubject;
       mode?: ProgressionMode;
       results?: ProgressionResults;
       invalid?: false;
@@ -62,7 +59,7 @@ function encodeRequirement(key: string) {
 }
 
 export function progressionSearch(
-  subject: ProgressionGraphSubject,
+  subject: ProgressionSubject,
   mode?: ProgressionMode,
 ): AtlasSearchParams {
   return {

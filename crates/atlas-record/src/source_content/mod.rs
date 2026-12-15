@@ -46,7 +46,10 @@ pub use model::{
 };
 pub use parse_diagnostics::{ContentParseDiagnostics, DroppedContentMacro};
 pub use parser::LocalizationResolver;
-pub use preparation::{is_safe_content_url, prepare_reference_definition, prepare_source_content};
+pub use preparation::{
+    is_intact_prepared_text, is_safe_content_url, prepare_reference_definition,
+    prepare_source_content,
+};
 pub use text_projection::plain_text as prepared_plain_text;
 
 mod excerpt;

@@ -1,8 +1,11 @@
 import type { ProgressionPathAccessView } from "../../generated/atlas";
+import { routeLevel } from "./progressionAccessPresentation";
 import type { GraphRelation } from "./progressionGraphModel";
 
 type ConnectionRole =
-  ProgressionPathAccessView["kind"] | "prerequisite" | "alternative" | "reference";
+  | Exclude<ProgressionPathAccessView["kind"], "skill_grant">
+  | "prerequisite"
+  | "alternative";
 
 export type ConnectionTreatment = ConnectionRole | "multiple";
 
@@ -20,11 +23,15 @@ export const connectionStyles = {
   multiple: { label: "Multiple types", dash: "4 2 1 2 1 3" },
 } satisfies Record<ConnectionTreatment, { label: string; dash: string | undefined }>;
 
+export function connectionRole(route: ProgressionPathAccessView) {
+  return route.kind === "skill_grant" ? "grant" : route.kind;
+}
+
 export function connectionRoles(edge: GraphRelation): ConnectionRole[] {
   if (edge.reference) return ["reference"];
   const roles = new Set<ConnectionRole>();
   if (!edge.accessOnly) roles.add(edge.alternative ? "alternative" : "prerequisite");
-  for (const route of edge.access ?? []) roles.add(route.kind);
+  for (const route of edge.access ?? []) roles.add(connectionRole(route));
   return [...roles];
 }
 
@@ -35,7 +42,10 @@ export function connectionTreatment(edge: GraphRelation): ConnectionTreatment {
   return roles.length > 1 ? "multiple" : roles[0];
 }
 
-export function accessLabel({ kind, label, level }: ProgressionPathAccessView) {
+export function accessLabel(route: ProgressionPathAccessView) {
+  const { label } = route;
+  const kind = connectionRole(route);
+  const level = routeLevel(route);
   const phrase = {
     grant: "Grants",
     declared_grant: "Declares a grant",

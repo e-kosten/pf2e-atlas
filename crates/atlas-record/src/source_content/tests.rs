@@ -137,6 +137,39 @@ fn unavailable_reference_labels_preserve_authored_names_and_diagnostic_identity(
 }
 
 #[test]
+fn intact_prepared_text_requires_readable_words_but_no_link() {
+    let explicit = prepare("@UUID[missing]{Authored label}");
+    assert_eq!(
+        explicit.references[0].resolution,
+        ContentReferenceResolution::Unresolved
+    );
+    assert!(is_intact_prepared_text(&explicit.text));
+    for raw in [
+        "<img src='systems/pf2e/missing.webp'>",
+        "a member of <img src='systems/pf2e/missing.webp' alt='Order'>",
+        "use <span class='action-glyph'>unknown</span>",
+    ] {
+        let prepared = prepare(raw);
+        assert!(!prepared.text.is_empty());
+        assert!(!is_intact_prepared_text(&prepared.text), "{raw}");
+    }
+    assert!(is_intact_prepared_text(
+        &prepare("use <span class='action-glyph'>R</span>").text
+    ));
+    let missing = prepare("a member of @UUID[Compendium.pf2e.feats-srd.Item.abcdefghijklmnop]");
+    assert!(missing.text.contains("Reference unavailable"));
+    for text in [
+        missing.text.as_str(),
+        " ",
+        "@UUID[missing]",
+        "one @Check[skill",
+        "[[/r 1d6]]",
+    ] {
+        assert!(!is_intact_prepared_text(text), "{text}");
+    }
+}
+
+#[test]
 fn reference_bindings_check_all_visible_facts_without_inventing_hidden_markers() {
     let content=prepare_source_content(locator(),"<p data-visibility='gm'>@UUID[secret]</p><p>@UUID[public]{Public} <a href='javascript:alert(1)'>Blocked</a> <a href='https://example.com'>External</a></p>",ContentAudience {include_gm:false,include_owner:false,implicit_check_dc:ContentVisibilityRule::None},ContentVisibilityRule::All,None,None,
 &crate::source_content::FormulaContext::default(),).unwrap();

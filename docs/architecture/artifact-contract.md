@@ -359,6 +359,16 @@ reference can serve reads. It preserves saved work and reuses compatible text
 and embeddings. Ordinary relationships retain their authored references and
 declared grant evidence.
 
+Progression recipe `record-progression/v11` stores class selector exclusions
+in the existing access mechanism. A v10 workspace requires source preparation
+with compatible PF2e inputs. Run `atlas setup --check` to inspect the plan,
+then `atlas setup` to refresh. This can take several minutes. Compatible
+passages and embeddings are reusable. The workspace schema and saved entity
+IDs stay unchanged. An older reader cannot use the refreshed reference.
+Keep a consistent pre-upgrade workspace backup for a downgrade or use a
+separate workspace with a compatible reference. Restoring an older workspace
+also restores its saved state as of the backup.
+
 Catalog v24 updates **Has progression** to express verified relationship
 participation. Heritage choices and native ancestry feat access derive from
 admitted heritage, ancestry, category and trait projections. The offline

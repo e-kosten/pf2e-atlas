@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type {
   ProgressionGraphPageView,
-  ProgressionSubjectView,
+  ProgressionSubjectResponse,
 } from "../src/generated/atlas";
 import { decodeFilterUrl } from "../src/shared/filters/filterUrl";
 
@@ -13,7 +13,7 @@ async function simulateLaterMedicinePage(page: Page) {
       return route.fallback();
     if (read.kind === "overview") {
       const response = await route.fetch();
-      const view: ProgressionSubjectView = await response.json();
+      const view: ProgressionSubjectResponse = await response.json();
       if (view.result.kind !== "overview")
         throw new Error("Expected a subject overview");
       const outgoing = view.result.outgoing;
@@ -101,12 +101,12 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
       return route.fallback();
     if (read.kind === "overview") {
       const response = await route.fetch();
-      const view: ProgressionSubjectView = await response.json();
+      const view: ProgressionSubjectResponse = await response.json();
       if (view.result.kind !== "overview")
         throw new Error("Expected a subject overview");
       const incoming = view.result.incoming;
       const [first, second, third] = incoming.links.filter(
-        ({ route }) => route.kind === "grant",
+        ({ route }) => route.kind === "skill_grant",
       );
       if (!first || !second || !third)
         throw new Error("Expected at least three Medicine grant routes");
@@ -114,7 +114,14 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
       incoming.next_offset = 100;
       laterProvider = {
         ...third,
-        route: { ...third.route, kind: "declared_grant" },
+        route: {
+          id: third.route.id,
+          kind: "declared_grant",
+          label: "Declared grant",
+          provider: third.neighbor.navigation!.record_key,
+          target: key,
+          mechanism: { kind: "declared_grant", declaration: null },
+        },
       };
       return route.fulfill({ response, json: view });
     }
@@ -715,6 +722,33 @@ test("links class advancement choices to the matching feat search", async ({
       expect.objectContaining({ kind: "compare", field: "level", op: "lte", value: 2 }),
     ]),
   });
+});
+
+test("keeps Aiuvarin and Elf feat selections independent across Graph and List", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=heritages%3AN36ZR4lh9eCazDaN");
+  const elf = page.getByRole("region", { name: "Elf feats", exact: true });
+  const aiuvarin = page.getByRole("region", { name: "Aiuvarin feats", exact: true });
+  await elf.getByRole("combobox", { name: "Elf feat level" }).click();
+  await page.getByRole("option", { name: "Level 17", exact: true }).click();
+  const elfLevel = elf.getByRole("list", { name: "Level 17", exact: true });
+  await expect(elfLevel).toHaveAttribute("data-progression-feat-level", "17");
+  await expect(aiuvarin.getByText("Any level", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Level 17", exact: true }),
+  ).toBeHidden();
+  await aiuvarin.getByRole("combobox", { name: "Aiuvarin feat level" }).click();
+  await page.getByRole("option", { name: "Level 5", exact: true }).click();
+  const aiuvarinLevel = aiuvarin.getByRole("list", { name: "Level 5", exact: true });
+  await expect(aiuvarinLevel).toHaveAttribute("data-progression-feat-level", "5");
+  await expect(elfLevel).toHaveAttribute("data-progression-feat-level", "17");
+
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page.locator(".progression-graph__viewport")).toBeVisible();
+  await page.getByText("List", { exact: true }).click();
+  await expect(elfLevel).toHaveAttribute("data-progression-feat-level", "17");
+  await expect(aiuvarinLevel).toHaveAttribute("data-progression-feat-level", "5");
 });
 
 test("browses a complete printed class feat level and preserves it after reading", async ({
@@ -1334,9 +1368,37 @@ test("stacked inline graph leaves room to see and reach its inspector", async ({
   await expect(relayout).toBeFocused();
 });
 
+test("keeps the original subject link beside a guarded alternative", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=feats-srd%3A4MUbwilvb9dI0X59&view=list",
+  );
+  const row = page
+    .getByRole("region", { name: "Archetype feats" })
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: "Lightning Snares", exact: true }) })
+    .last();
+  await expect(row).toContainText(
+    "Master in Crafting or Master in Survival if you’re a ranger",
+  );
+  const link = row.getByRole("link", { name: "Master in Crafting", exact: true });
+  await expect(link).toHaveAttribute("href", /[?&]requirement=/);
+  await link.click();
+  await expect(page).toHaveURL(/[?&]requirement=/);
+  await expect(
+    page.getByRole("heading", { name: "Master in Crafting", exact: true }).first(),
+  ).toBeVisible();
+});
+
 test("groups archetype offers by offered level and opens the feat record", async ({
   page,
 }) => {
+  const initialReads: { kind?: string; pool?: { kind?: string } }[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/records/progression"))
+      initialReads.push(request.postDataJSON().read);
+  });
   const root = "/characters/progression?record=";
   await page.goto(`${root}feats-srd%3A5npovgLMUlvtot2J`);
   const feats = page.getByRole("region", { name: "Archetype feats" });
@@ -1344,6 +1406,14 @@ test("groups archetype offers by offered level and opens the feat record", async
   await expect(
     feats.getByRole("heading", { name: "Level 4", exact: true }),
   ).toBeVisible();
+  expect(initialReads.filter(({ kind }) => kind === "feat_groups")).toEqual([
+    {
+      kind: "feat_groups",
+      pool: { kind: "archetype" },
+      selection: { kind: "any" },
+      offset: 0,
+    },
+  ]);
   const combatGrab = feats
     .getByRole("list", { name: "Level 4", exact: true })
     .locator(":scope > li")
@@ -1711,6 +1781,13 @@ test("prepares the expired default class feat groups before leaving Results", as
     name: "Eternal Boost",
     exact: true,
   });
+  // Eternal Boost is visible in both views. Wait for the default groups
+  // to leave the page before advancing their inactive cache timer.
+  const firstLevelFeat = page.getByRole("link", {
+    name: "Advanced Weaponry",
+    exact: true,
+  });
+  await expect(firstLevelFeat).toHaveCount(0);
   await expect(levelTwentyFeat).toBeVisible();
   await page.clock.fastForward(301_000);
   await page.getByRole("link", { name: "Back to results" }).click();
@@ -1737,9 +1814,7 @@ test("prepares the expired default class feat groups before leaving Results", as
       0,
     );
     release.resolve();
-    await expect(
-      page.getByRole("link", { name: "Advanced Weaponry", exact: true }),
-    ).toBeVisible();
+    await expect(firstLevelFeat).toBeVisible();
   } finally {
     release.resolve();
   }
@@ -2123,4 +2198,49 @@ test("Back restores a later connection page after the query cache expires", asyn
   ).toBeVisible();
   await page.goBack();
   await expect(opener).toBeFocused();
+});
+
+test("shows the declared specialization in List and Graph when the receiving flag differs", async ({
+  page,
+}) => {
+  const clown = "/characters/progression?record=backgrounds%3ADHrzVqB8f1ed3zTk";
+  await page.goto(clown + "&view=list");
+  await expect(page.getByText("Comedy (preselected)", { exact: true })).toBeVisible();
+  await page.goto(clown + "&view=graph");
+  await page
+    .getByRole("button", { name: "Details for Virtuosic Performer", exact: true })
+    .press("Enter");
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  await expect(
+    details.getByText("Comedy (preselected)", { exact: true }),
+  ).toBeVisible();
+  await expect(details).not.toContainText("Trained in Performance");
+});
+
+test("keeps two evolution conditions distinct within one source section", async ({
+  page,
+}) => {
+  for (const title of ["Lantern Beam", "Lantern Strobe"]) {
+    await page.goto(
+      "/characters/progression?record=heritages%3AWyw1tkO0e199Wm8o&view=graph",
+    );
+    await page
+      .getByRole("button", { name: `Details for ${title}`, exact: true })
+      .click();
+    const details = page.getByRole("complementary", {
+      name: "Selected graph connection",
+    });
+    await expect(details).toContainText(
+      `Granted while you have the ${title} evolution`,
+    );
+    const link = details.getByRole("link", { name: "Read requirements rule" });
+    await expect(link).toHaveAttribute("href", /heritages:Wyw1tkO0e199Wm8o\?at=/);
+    await link.click();
+    const section = page
+      .locator(".prepared-content")
+      .filter({ has: page.locator("[data-atlas-passage-target]") });
+    await expect(section.getByRole("link", { name: title, exact: true })).toBeVisible();
+  }
 });

@@ -339,7 +339,7 @@
 .progression-graph__node[data-kind="any_of"] .progression-graph__label {
   font-size: 0.7rem;
 }
-.progression-graph__node[data-kind="unresolved"] {
+.progression-graph__node[data-kind="unavailable"] {
   border-style: dashed;
 }
 .progression-graph__node[data-selected],

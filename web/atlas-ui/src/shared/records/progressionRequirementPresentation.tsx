@@ -1,13 +1,17 @@
+import {
+  requirementChildren,
+  walkProgressionRequirements,
+} from "./progressionRequirements";
 import { Fragment, type ReactNode } from "react";
 import type { ProgressionRequirementView } from "../../generated/atlas";
 
 export function flatPrerequisites(entries: ProgressionRequirementView[]) {
   const [first] = entries;
   if (entries.length !== 1) return;
-  if (first.kind === "all_of") {
-    if (first.children.every(({ children }) => children.length === 0))
-      return first.children;
-  } else if (first.children.length === 0) {
+  if (first.body.kind === "all_of") {
+    if (first.body.children.every((entry) => requirementChildren(entry).length === 0))
+      return first.body.children;
+  } else if (requirementChildren(first).length === 0) {
     return entries;
   }
 }
@@ -18,7 +22,15 @@ export function requirementPhrase(
   conjunction: "and" | "or" = "and",
 ): ReactNode {
   return nodes.map((item, index) => {
-    const { children } = item;
+    // A summary cannot replace an addressable prerequisite in workspace prose.
+    const members = requirementChildren(item);
+    const children =
+      item.label_is_summary &&
+      !Array.from(walkProgressionRequirements(members)).some(
+        (child) => child.subject_key || child.navigation,
+      )
+        ? []
+        : members;
     // Keep nested alternatives and conjunctions readable as units inside another group.
     const grouped = nodes.length > 1 && children.length > 1;
     const last = index === nodes.length - 1;
@@ -33,7 +45,7 @@ export function requirementPhrase(
             {requirementPhrase(
               children,
               renderLeaf,
-              item.kind === "any_of" ? "or" : "and",
+              item.body.kind === "any_of" ? "or" : "and",
             )}
             {grouped && ")"}
           </>

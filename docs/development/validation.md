@@ -33,6 +33,51 @@ For storage, search or ingest changes, account for required migrations,
 generated artifacts, fixture/index refreshes and setup notes. Passing tests do
 not by themselves prove these obligations complete.
 
+## Progression route audit
+
+Use the private full-corpus workspace to compare route qualifications across
+List, Graph, exact selections, grouped offers and incoming provider reads. Run
+from the checkout with the matching source pin and a compatible task index.
+
+```sh
+ATLAS_AUDIT_INDEX="$PWD/.atlas/workspace.sqlite" \
+ATLAS_AUDIT_SOURCE="/path/to/pinned/pf2e" \
+ATLAS_AUDIT_CANDIDATE="$(git rev-parse HEAD)" \
+ATLAS_AUDIT_REPORT="$PWD/.atlas/route-qualification.json" \
+cargo test --locked -p atlas-app-service --lib progression:: -- --ignored --nocapture
+```
+
+Use the local PF2e checkout matching the index for `ATLAS_AUDIT_SOURCE`.
+The ignored tests also compare choice captions to the pinned English catalog
+and print SQL and content read counts for representative pages. Compare counts
+on the same pages and generation. Inspect new label keys and changes to parent
+predicates before accepting a source update. For changed grant choices,
+compare the provider's literal or prompt, the receiving choice and the written
+grant separately. Inspect both acquisition contexts for every changed
+qualification. Check for distinct branch passages and compare award counts
+and evidence in both directions, including repeated grants to the same target.
+
+For a preparation recipe change, compare an upgraded private copy with a
+fresh preparation at the same source pin. Compare records by key and edges
+by source and target keys, field, ordinal and occurrence. Local SQLite IDs
+can differ. Across generations, match awards by provider, target and their
+source witnesses. Account for merged witnesses, distinct repeat awards and
+changes to pool membership in both directions, including Search. Check
+saved entities, interrupted preparation and retry before refreshing a preview.
+
+Set `ATLAS_AUDIT_BASELINE` to a prior report from the same generation and
+report format to check for lost occurrences, policies, readings and conditions. Use separate output
+paths for the two runs. Inspect the exact routes behind changes in predicate
+families, runtime automation and unconfirmed remainders. Inspect `details`
+by occurrence and surface for differences in printed and offered levels,
+selector identity, notes and source navigation. An opt-in reverse ancestry
+read includes pool evidence that an ordinary provider summary may omit.
+Compare `text_leaves`
+by owning record and ordered clause path, including records outside access
+routes. Check labels, source locations and the counts of authored and
+unavailable leaves separately from route occurrences. The audit checks
+projection consistency. It cannot decide tabletop rules from automation alone.
+
 ## Local Rust gate
 
 Rust workspace tests are the primary validation surface. Add or update behavioral

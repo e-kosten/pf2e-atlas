@@ -185,15 +185,113 @@ to typed skill ranks in either direction. The requirements scope pages outgoing
 dependents for either subject type. A record's incoming authored prerequisites
 use the focused prerequisite read, which preserves the full grouping tree.
 
-The app service projects each dependent with the occurrence paths that connect
-it to the matching requirements. List and Graph retain those witnesses. A feat
-can appear as both a dependent and an offering. Forward access pools project
-the requirements of each item on the selected page. Reverse provider
-summaries declare omitted coverage. Class and multiclass feat providers use
-the same indexed eligibility as Graph and relationship-scoped Search. Their
-List presentation paginates offer and grant rows before loading provider
-details. Heritage routes retain their projected requirements. Browser layout, disclosure state and navigation remain in the
-frontend. The CLI owns its terminal presentation and continuation arguments.
+The app service projects each dependent with its exact prerequisite paths.
+Every node carries a tagged `body`. Only groups contain children. Mechanical
+leaves carry typed operands alongside a readable label, path and source
+location. The record layer distinguishes intact authored text
+from unresolved markup and placeholders. The API represents these as
+`authored_text` and `unavailable` respectively. Matching labels never prove
+a prerequisite or create a link.
+
+List, Graph and CLI identify each directed access occurrence within a reference
+generation. The same ordered `routes` appear on a neighbor row whether it is
+a pool option or a record connection. Each occurrence owns its mechanism,
+levels, notes, evidence and qualification. Two offers with the same endpoints
+can differ in level or source. The target owns its printed level. The tagged
+route level either refers to that value or supplies the level at which the
+offer, grant or requirement applies. The selector owns its own level.
+The listing of a selector and the expansion of that selector to a concrete
+class feat also have distinct identities. A printed feat level cap governs
+pool membership. The half-level rule affects prerequisite context. Selector
+facts and authored notes are independent. Preparation binds class feat
+exclusions to known root traits. An unbound restriction produces a diagnostic
+and withholds that pool. The same membership predicate checks a selected
+pool and its reverse providers, availability and Search before pagination.
+Native class access remains independent.
+
+Finder and Graph share a subject summary. A condition can mention a record
+without making that record the subject. Use the opaque requirement key when
+present. For record leaves, the qualification describes what the reference
+means, independently of display suffixes. A graph visit indexes clauses by
+owner and path, access by occurrence ID and other relationships by their own
+IDs. Grouping connectors by direction and endpoints preserves these identities
+so the inspector can explain a prerequisite and several offers together.
+Details and connector inspection resolve the same logical rows from the
+current visit. Expanding a branch changes which lines are drawn. A selected
+row is resolved again by identity when its underlying evidence changes.
+
+The domain defines the operands shared by the source interpreter and the app.
+The record interpreter checks fields, grant declarations and scoped exceptions.
+The app service batches the selected evidence, qualifies against the same
+requirement bodies it returns, then adds reading destinations. Captions do
+not participate in comparisons of choice producers and options.
+
+Each page selects members before loading details. It shares ordinary prerequisite
+trees, summaries and attributed journal fields across selected endpoints.
+Matched paths and offer evidence belong to individual rows. A reverse provider
+summary can omit the provider's tree while retaining the route qualification.
+No page data survives a reference generation change.
+
+A feat’s normal prerequisites belong to its own record. Each projected
+qualification has an independent result and an optional override for taking
+the provider normally. For example, Three Clear Breaths already requires the
+Constitution score needed for Fast Recovery. A later grant cannot assume that
+score still holds. A prerequisite must be established in every alternative
+before the route can discharge it. Typed record identity, authored spans and
+scoped exceptions determine proof independently of title and link formatting.
+
+A source declaration can corroborate an award or specify a selection.
+The declared-grant page includes every declaration for each selected neighbor.
+A single matching item and a nonduplicating rule can identify one award when
+the timing, activation and selected output agree. Keep both witnesses and
+qualify the award once. Competing rules, later grants and ambiguous selections
+stay separate.
+
+The granting rule owns the selection. Its literal value, reference to a
+previous prompt or use of a player-chosen Lore remains independent of
+the receiving item's automation. An exact receiver binding can support
+award reconciliation. A conflicting written selection prevents that
+deduction and suppresses the caption. An unresolved selection retains
+the rule location. An evolution or enhancement condition identifies the
+specific option added by the provider and the linked branch that grants
+the action. Offering the option does not select it.
+
+Scoped exceptions operate on matching prerequisite clauses. A waiver removes
+that obligation. An equivalence satisfies a specific premise for one target.
+A guarded substitution adds an alternative while retaining the original rank.
+These operations affect only the route’s residual tree. Ordinary prerequisite
+edges and independent access keep the source requirements.
+
+At grant time a checked award can establish named training from an
+unconditional same-actor grant, the same sentence or the same selected branch. The interpreter requires an unambiguous
+declaration and linked target and retains the source location. Choice-based
+training proves only what every possible outcome supports, unless the grant
+condition selects an exact option from the same earlier prompt. For example,
+either Arcana or Nature meets a requirement for a Recall Knowledge skill.
+These proofs apply at read time and leave the index of fixed training intact.
+A later grant cannot rely on acquisition training. A rechecked skill junction
+can use an upgrade active under that same junction selection. For rank predicates the service checks the
+whole provider tree against the ranks allowed by each trigger branch.
+If neither arm of an alternative fits, unrelated entry requirements cannot
+discharge a target clause.
+
+The checked declaration owns its automation flags and timing independently of
+its predicate. Atlas preserves explicitly requested reevaluation even when
+the declaration fails Foundry’s joint validation. A checked choice carries
+its producer, option and parent predicate. Parent choices constrain valid
+paths without introducing extra prerequisite premises. The app service resolves
+the English captions by exact source key. When an expression cannot be described
+faithfully, use a unique attributed passage or open the provider. See the
+[route audit](../development/validation.md#progression-route-audit) for checks
+when updating the source.
+
+A family read returns family-specific details and a `feat_pools` array. Each
+descriptor supplies the grouped request pool and ordered selections. The first
+selection covers all levels. An unlisted level is a separate selection. Class
+and ancestry feats use printed levels. Archetypes use offered levels. Heritage
+pools retain their own trait identity and source evidence. The browser owns
+section order, selected level and navigation. The embedded reader and CLI
+can discover access through the overview without fetching family details.
 
 Standalone record Progression List opts into a 72-entry page budget for its
 ordinary bounded reads. Exact class feat levels retain their larger 96-entry
@@ -207,10 +305,10 @@ heritage, and archetype use the same browser contract. Membership and
 printed or offered level are selected before the service hydrates the page's
 prerequisites and evidence. A continuation can extend a group without repeating
 its heading. Advancement choices use the class slot's maximum level for Search.
-Structured browsing returns complete ordered directory groups per category. The
-ancestry directory reports exact heritage counts, and the selected ancestry's
-family read carries the heritage record identities. Mixed subject search
-retains its separate continuation.
+Structured browsing returns complete ordered directory groups per
+category. The ancestry directory reports exact heritage counts, and the selected
+ancestry's family read carries the heritage record identities. Mixed subject
+search retains its separate continuation.
 
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement

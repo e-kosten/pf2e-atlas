@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import type {
   ProgressionRequest,
   ProgressionSubjectRequest,
-  ProgressionSubjectView,
+  ProgressionSubjectResponse,
   ProgressionView,
 } from "../src/generated/atlas";
 
@@ -150,17 +150,8 @@ async function routesThroughCards(canvas: Locator) {
     return [
       ...root.querySelectorAll<SVGPathElement>(".x6-edge path[stroke-width='1.5']"),
     ].flatMap((stroke) => {
-      const id = stroke.closest(".x6-edge")!.getAttribute("data-cell-id")!;
-      const parts = JSON.parse(id) as string[];
-      // Expression routes, access, reference links, and simplified joins.
-      const [source, target] =
-        parts.length === 4
-          ? parts.slice(2)
-          : parts[0] === "access"
-            ? parts.slice(1)
-            : parts[0].startsWith("record:")
-              ? parts
-              : [parts[1], JSON.parse(parts[0])[3]];
+      const { source, target } = stroke.dataset;
+      if (!source || !target) throw new Error("Missing painted connector endpoints");
       const transform = stroke.getScreenCTM()!;
       const length = stroke.getTotalLength();
       const crossed = new Set<string | null>();
@@ -212,13 +203,19 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
     if (result.kind !== "graph")
       throw new Error("Expected incoming progression paths.");
     const offering = result.page.record_routes?.find(
-      ({ record }) => record.navigation.record_key === WRESTLER,
-    )?.access[0];
+      ({ navigation }) => navigation.record_key === WRESTLER,
+    )?.routes?.[0];
     expect(offering).toMatchObject({
-      level: 4,
-      feat_level: 2,
-      evidence: { field: "/text/content" },
-      evidence_location: { field: "/text/content" },
+      route_level: { kind: "offered", level: 4 },
+      mechanism: { kind: "archetype_feat" },
+      printed_level: 2,
+      evidence: expect.arrayContaining([
+        expect.objectContaining({
+          kind: "archetype_listing",
+          navigation: expect.objectContaining({ field: "/text/content" }),
+          location: expect.objectContaining({ field: "/text/content" }),
+        }),
+      ]),
     });
     const entry = page.getByRole("complementary", { name: "Selected graph entry" });
     await expect(graphConnection(page, /^Fighter offers at level 2/)).toBeVisible();
@@ -235,7 +232,7 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
     );
     await dialog.getByRole("button", { name: "Fit View" }).tap();
     const path = dialog.locator(
-      `.x6-edge[data-cell-id*='record:${WRESTLER}'] path[stroke-width='1.5']`,
+      `.x6-edge path[data-source='record:${WRESTLER}'][stroke-width='1.5']`,
     );
     const { x, y } = await path.evaluate((element) => {
       const svg = element as SVGPathElement;
@@ -460,9 +457,14 @@ test("shows a source-text card's known dependent without empty inspector section
     "/records/feats-srd:dMzUm4TJ7KeX2DLR?record_view=explore&record_tab=progression&record_progression_view=graph",
   );
   const canvas = page.locator(".progression-graph__viewport");
-  await canvas
-    .getByRole("button", { name: "member of the Pure Legion", exact: true })
-    .press("Enter");
+  const node = canvas.locator('[data-kind="authored_text"]');
+  const card = node.getByRole("button", {
+    name: "member of the Pure Legion",
+    exact: true,
+  });
+  await expect(card).toContainText("Source text");
+  await expect(node).toHaveCSS("border-style", "solid");
+  await card.press("Enter");
 
   const inspector = graphEntry(page);
   const dependents = inspector.getByRole("region", {
@@ -614,6 +616,104 @@ test("keeps separate graph visits to the same record URL independent", async ({
   ).toBeVisible();
 });
 
+test("keeps grant and offer levels distinct from the target's printed level", async ({
+  page,
+}) => {
+  const providers = graphEntry(page).getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  async function inspect(
+    provider: string,
+    timing: string,
+    printed: number,
+    note?: string,
+  ) {
+    const row = providers
+      .getByRole("listitem")
+      .filter({
+        has: page.getByRole("button", { name: `Details for ${provider}`, exact: true }),
+      })
+      .filter({ has: page.getByText(timing, { exact: true }) });
+    const printedFact = `Printed level ${printed}`;
+    await expect(row.getByText(printedFact, { exact: true })).toBeVisible();
+    await row
+      .getByRole("button", { name: `Details for ${provider}`, exact: true })
+      .press("Enter");
+    const details = page.getByRole("complementary", {
+      name: "Selected graph connection",
+    });
+    for (const fact of [timing, printedFact, ...(note ? [note] : [])]) {
+      await expect(details.getByText(fact, { exact: true })).toBeVisible();
+    }
+    await details.getByRole("button", { name: "Close connection" }).press("Enter");
+  }
+  const view =
+    "?record_view=explore&record_tab=progression&record_progression_view=graph";
+  await page.goto(`/records/classfeatures:JCqACxgrm5ixX0Jy${view}`);
+  await inspect("Champion", "Grants at level 11", 3);
+  await page.goto(`/records/feats-srd:ZOr1FUlpJj1q6q3H${view}`);
+  await inspect("Chelaxian Scion Dedication", "Offers at level 4", 6, "Leroung");
+  await inspect("Chelaxian Scion Dedication", "Offers at level 8", 6, "Charthagnion");
+});
+
+test("keeps Champion Resiliency's offer and extra requirement when drawing a single prerequisite", async ({
+  page,
+}) => {
+  const champion = "feats-srd:0YjetnLVIUz9zQt5";
+  await page.goto(
+    `/records/${champion}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const entry = graphEntry(page);
+  const name = "Champion Resiliency";
+  const hp = /class granting no more Hit Points per level than 8/i;
+  async function checkOffer(region: string, peer: string) {
+    const offers = entry.getByRole("region", { name: region, exact: true });
+    const button = offers.getByRole("button", {
+      name: `Details for ${peer}`,
+      exact: true,
+    });
+    await button.press("Enter");
+    const details = page.getByRole("complementary", {
+      name: "Selected graph connection",
+    });
+    await expect(details.getByText(/Offers at level 4/i)).toBeVisible();
+    await expect(details.getByText(hp)).toBeVisible();
+    await expect(
+      details.getByRole("link", { name: "Read rule", exact: true }),
+    ).toHaveAttribute("href", /journals/);
+    await details.getByRole("button", { name: "Close connection" }).press("Enter");
+    await expect(button).toBeFocused();
+  }
+  const required = entry.getByRole("region", { name: "Required by", exact: true });
+  await checkOffer("Access routes", name);
+  await showGraphRoute(required, name);
+  await checkOffer("Access routes", name);
+  await required
+    .getByRole("button", { name: `Follow ${name} in graph`, exact: true })
+    .press("Enter");
+  await checkOffer("Available through", "Champion Dedication");
+  const prerequisites = entry.getByRole("region", {
+    name: "Prerequisites",
+    exact: true,
+  });
+  await prerequisites
+    .getByRole("button", {
+      name: /Show class granting no more Hit Points per level than 8/i,
+    })
+    .press("Enter");
+  await expect(
+    prerequisites.getByRole("button", {
+      name: /Follow class granting no more Hit Points per level than 8/i,
+    }),
+  ).toBeVisible();
+  await checkOffer("Available through", "Champion Dedication");
+  await entry
+    .getByRole("button", { name: "Collapse prerequisites", exact: true })
+    .press("Enter");
+  await checkOffer("Available through", "Champion Dedication");
+});
+
 test("shows the shared Medic connection as a prerequisite with offer details", async ({
   page,
 }) => {
@@ -653,7 +753,7 @@ test("shows the shared Medic connection as a prerequisite with offer details", a
   const sourceBox = (await source.boundingBox())!;
   expect(sourceBox.y).toBeGreaterThanOrEqual(labelBox.y + labelBox.height);
   const connection = page.locator(
-    `.x6-edge[data-cell-id*='record:${MEDIC}'][data-cell-id$='"record:${DOCTORS_VISITATION}"]']`,
+    `.x6-edge:has(path[data-source='record:${MEDIC}'][data-target='record:${DOCTORS_VISITATION}'])`,
   );
   await expect(connection).toHaveCount(1);
   const selectedPath = connection.locator("path.progression-graph__selected-connector");
@@ -1104,10 +1204,10 @@ test("keeps a selected Medic connector when its offer arrives later", async ({
         const view: ProgressionView = await response.json();
         if (view.result.kind !== "graph") throw new Error("Expected incoming paths.");
         const medic = view.result.page.record_routes?.find(
-          ({ record }) => record.navigation.record_key === MEDIC,
+          ({ navigation }) => navigation.record_key === MEDIC,
         );
         if (!medic) throw new Error("Expected the Medic offer.");
-        medic.access = [];
+        medic.routes = [];
         await route.fulfill({ response, json: view });
         return;
       }
@@ -1122,7 +1222,7 @@ test("keeps a selected Medic connector when its offer arrives later", async ({
     );
     const canvas = page.locator(".progression-graph__viewport");
     const connector = canvas.locator(
-      `.x6-edge[data-cell-id*='record:${MEDIC}'][data-cell-id$='"record:${DOCTORS_VISITATION}"]']`,
+      `.x6-edge:has(path[data-source='record:${MEDIC}'][data-target='record:${DOCTORS_VISITATION}'])`,
     );
     const path = connector.locator("path[stroke-width='1.5']");
     await canvas
@@ -1171,9 +1271,9 @@ test("loads a direct connector's offer from its target while a different card is
       const view: ProgressionView = await response.json();
       if (view.result.kind !== "graph") throw new Error("Expected outgoing Graph.");
       const doctor = view.result.page.record_routes?.find(
-        ({ record }) => record.navigation.record_key === DOCTORS_VISITATION,
+        ({ navigation }) => navigation.record_key === DOCTORS_VISITATION,
       );
-      if (doctor) doctor.access = [];
+      if (doctor) doctor.routes = [];
       return route.fulfill({ response, json: view });
     }
     if (record_key === DOCTORS_VISITATION && read.direction === "incoming") {
@@ -1191,12 +1291,15 @@ test("loads a direct connector's offer from its target while a different card is
         return route.fulfill({ response, json: view });
       }
       const medic = view.result.page.record_routes?.find(
-        ({ record }) => record.navigation.record_key === MEDIC,
+        ({ navigation }) => navigation.record_key === MEDIC,
       );
-      if (!medic?.access[0]) throw new Error("Expected the Medic offer.");
+      if (!medic?.routes?.[0]) throw new Error("Expected the Medic offer.");
       view.result.offset = read.offset;
-      medic.access[0].level = 6;
-      medic.access[0].feat_level = 4;
+      const listing = medic.routes[0];
+      if (listing.mechanism.kind !== "archetype_feat")
+        throw new Error("Expected an archetype listing.");
+      listing.route_level = { kind: "offered", level: 6 };
+      listing.printed_level = 4;
       return route.fulfill({ response, json: view });
     }
     await route.continue();
@@ -1217,7 +1320,7 @@ test("loads a direct connector's offer from its target while a different card is
       graphEntry(page).getByRole("heading", { name: "Battle Medicine" }),
     ).toBeVisible();
     const connector = canvas.locator(
-      `.x6-edge[data-cell-id*='record:${MEDIC}'][data-cell-id$='"record:${DOCTORS_VISITATION}"]'] path[stroke-width='1.5']`,
+      `.x6-edge:has(path[data-source='record:${MEDIC}'][data-target='record:${DOCTORS_VISITATION}']) path[stroke-width='1.5']`,
     );
     const point = await connector.evaluate((element) => {
       const path = element as SVGPathElement;
@@ -1289,6 +1392,29 @@ test("keeps focus on a painted prerequisite row while its inspected relationship
   } finally {
     release.resolve();
   }
+});
+
+test("keeps keyboard focus when Show draws a referenced spell", async ({ page }) => {
+  await page.goto(
+    `/records/${INTERWEAVE_DISPEL}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  await page
+    .locator(".progression-graph__viewport")
+    .getByRole("button", { name: "Dispel Magic in your spell repertoire", exact: true })
+    .press("Enter");
+  const references = graphEntry(page).getByRole("region", {
+    name: "Referenced record",
+    exact: true,
+  });
+  await references
+    .getByRole("button", { name: "Show Dispel Magic in graph", exact: true })
+    .press("Enter");
+  await expect(
+    references.getByRole("button", {
+      name: "Follow Dispel Magic in graph",
+      exact: true,
+    }),
+  ).toBeFocused();
 });
 
 test("keeps focus on a referenced record’s Follow button while its details load", async ({
@@ -1407,11 +1533,12 @@ test("traces one painted connector and preserves the graph view on selection", a
         x,
         y,
         id: edge.getAttribute("data-cell-id"),
+        target: path.dataset.target,
         path: path.getAttribute("d")!,
       };
     }),
   );
-  const joinToRecord = connectors.find(({ id }) => id?.endsWith(`"record:${MEDIC}"]`))!;
+  const joinToRecord = connectors.find(({ target }) => target === `record:${MEDIC}`)!;
   const camera = await graphCamera(canvas);
   const highlight = canvas.locator(".progression-graph__selected-connector");
   const card = (await canvas
@@ -1495,7 +1622,7 @@ test("selects a short connector next to a card on a phone", async ({
     const dialog = page.getByRole("dialog", { name: "Progression graph" });
     await dialog.getByRole("button", { name: "Fit View" }).tap();
     const path = dialog.locator(
-      `.x6-edge[data-cell-id$='"record:${MEDIC}"]'] path[stroke-width='1.5']`,
+      `.x6-edge path[data-target='record:${MEDIC}'][stroke-width='1.5']`,
     );
     const { x, y } = await path.evaluate((element) => {
       const svg = element as SVGPathElement;
@@ -1709,7 +1836,10 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   });
   const edges = canvas.locator(".x6-edge");
   const height = () =>
-    trained.locator("..").evaluate((element) => element.offsetHeight);
+    trained.locator("..").evaluate((element) => {
+      if (!(element instanceof HTMLElement)) throw new Error("Expected a card");
+      return element.offsetHeight;
+    });
   await expect(trained).toBeInViewport();
   const before = await height();
   const edgeCount = await edges.count();
@@ -1804,7 +1934,7 @@ test("keeps the first grant page visible and retries a failed continuation", asy
 }) => {
   const firstPageSize = 12;
   let fail = true;
-  let continuation: ProgressionSubjectView | undefined;
+  let continuation: ProgressionSubjectResponse | undefined;
   await page.route("**/api/progression/subject", async (route) => {
     const { key, read }: ProgressionSubjectRequest = route.request().postDataJSON();
     if (
@@ -1817,7 +1947,7 @@ test("keeps the first grant page visible and retries a failed continuation", asy
     }
     if (read.offset === 0) {
       const response = await route.fetch();
-      const view: ProgressionSubjectView = await response.json();
+      const view: ProgressionSubjectResponse = await response.json();
       if (view.result.kind !== "connections")
         throw new Error("Expected a page of Medicine providers");
       const { links } = view.result.page;
@@ -3532,7 +3662,7 @@ test("expands prerequisites only and keeps access separate from dependents", asy
     has: page.getByRole("link", { name: "Holistic Care", exact: true }),
   });
   await expect(holistic).toContainText(
-    "Prerequisites Trained in Diplomacy and Treat Condition",
+    "Also requires Trained in Diplomacy and Treat Condition",
   );
   await expect(
     pool
@@ -3982,8 +4112,9 @@ test("leaves room for arrowheads on War Mage's crowded downstream row", async ({
         .map((node) => [node.dataset.graphNode, node.getAttribute("aria-label")]),
     );
     return [...root.querySelectorAll(".x6-edge")].flatMap((edge) => {
-      const id = JSON.parse(edge.getAttribute("data-cell-id") ?? "[]");
-      const label = targetIds.get(id[3]);
+      const label = targetIds.get(
+        edge.querySelector<SVGPathElement>("path[data-target]")?.dataset.target,
+      );
       if (!label) return [];
       const path = edge.querySelector("path[marker-end]")?.getAttribute("d");
       const commands = path?.match(/[MLC][^MLC]+/g);
@@ -4083,10 +4214,7 @@ test("keeps the join feeders away from the arrowheads in the expanded Medic and 
       }),
     );
     return paths.flatMap((path) => {
-      const id = JSON.parse(
-        path.closest(".x6-edge")?.getAttribute("data-cell-id") ?? "[]",
-      );
-      const label = targetIds.get(id[3]);
+      const label = targetIds.get(path.dataset.target);
       if (!label || !path.hasAttribute("marker-end")) return [];
       const length = path.getTotalLength();
       const tip = path.getPointAtLength(length);

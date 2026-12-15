@@ -41,12 +41,10 @@ export function distinctRuleLinks(
 export function connectionRuleLink(
   route: ProgressionPathAccessView,
 ): RuleLink | undefined {
-  if (
-    route.kind !== "offer" ||
-    (route.label !== "Archetype feat" && route.label !== "Skill feat")
-  )
-    return;
-  const navigation = route.evidence;
+  if (route.kind !== "offer" || route.mechanism.kind !== "archetype_feat") return;
+  const [listing] = route.evidence ?? [];
+  if (listing?.kind !== "archetype_listing") return;
+  const { navigation } = listing;
   if (navigation && isJournalPassage(navigation)) {
     return { navigation, label: "Read rule" };
   }

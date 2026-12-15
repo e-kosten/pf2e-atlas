@@ -1,7 +1,8 @@
 //! Read-time progression connections shared by graph pages and query membership.
 use crate::{
-    IndexError, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
-    progression::{FeatLevelSelection, indexed_key, page, query_limit},
+    FeatLevelSelection, IndexError, IndexedFeatAccess, ProgressionPage,
+    SourceRelationshipDirection, SqliteIndexReader,
+    progression::{indexed_key, page, query_limit},
     progression_families::{admitted_pack, native_ancestry_definitions},
     query::compiler::parameter,
 };
@@ -78,6 +79,8 @@ pub enum ProgressionPathRoute {
         evidence: Option<SourceContentLocator>,
         mechanism: Option<Box<AccessMechanism>>,
         ancestry_trait: Option<String>,
+        target_level: Option<u8>,
+        authored_target: Option<RecordKey>,
     },
 }
 
@@ -90,7 +93,7 @@ pub struct ProgressionPathNeighbor {
 #[derive(Debug, Default)]
 pub struct ClassFeatProviders {
     pub native_classes: Vec<RecordKey>,
-    pub multiclass: Vec<FeatAccess>,
+    pub multiclass: Vec<IndexedFeatAccess>,
 }
 
 pub(crate) fn compile_progression_from(
@@ -271,7 +274,7 @@ fn connection_sql(
     if let Some(packs) = packs.filter(|_| offers) {
         let class_feats = class_feat_membership_sql(&packs, parameters)?;
         definitions.push(format!("class_feats AS {materialized} ({class_feats})"));
-        let selector = multiclass_selector_sql("a.mechanism", "f.level");
+        let selector = multiclass_selector_sql("a.mechanism", "a.source");
         let ancestry_feat = ancestry_feat_sql("r");
         branches.push(format!(
             "SELECT class_id,feat_id,'class_feat','class',level,NULL,NULL,NULL,NULL,NULL,NULL,NULL
@@ -281,7 +284,6 @@ fn connection_sql(
                 json_extract(a.mechanism,'$.selector_level'),a.locator,NULL,a.mechanism,NULL,a.target
          FROM explicit_access a JOIN class_feats f ON f.class_id=a.target
          WHERE json_extract(a.mechanism,'$.kind')='multiclass_pool'
-           AND a.source<>f.feat_id
            AND {selector}
          UNION ALL
          SELECT pool.record_id,r.record_id,'ancestry_feat',
@@ -349,7 +351,7 @@ pub(crate) fn class_feat_membership_sql(
     let feat_pack = admitted_pack("f", packs);
     let class_feat = class_feat_sql("f");
     Ok(format!(
-        "SELECT cl.record_id AS class_id,f.record_id AS feat_id,f.level
+        "SELECT cl.record_id AS class_id,f.record_id AS feat_id,f.key AS feat_key,f.level
          FROM ({classes}) cl
          CROSS JOIN trait_members t ON t.value=cl.slug AND t.owners_json='[]'
          CROSS JOIN records f ON f.key=t.record_key
@@ -357,12 +359,11 @@ pub(crate) fn class_feat_membership_sql(
     ))
 }
 
+#[derive(Debug, Clone, Copy)]
 pub enum ClassFeatSelection<'a> {
     List(FeatLevelSelection),
-    Pool {
-        maximum: Option<u8>,
-        exclude: Option<&'a RecordKey>,
-    },
+    Native,
+    Multiclass(&'a IndexedFeatAccess),
 }
 
 const CLASS_FEAT_LEVEL: &str =
@@ -386,11 +387,18 @@ pub(crate) fn ancestry_feat_sql(record: &str) -> String {
     )
 }
 
-pub(crate) fn multiclass_selector_sql(mechanism: &str, level: &str) -> String {
+/// Both indexed edges and a bound selector use the same membership test,
+/// before paging. Only traits belonging to the root feat can exclude it.
+pub(crate) fn multiclass_selector_sql(mechanism: &str, provider_id: &str) -> String {
     format!(
-        "(json_extract({mechanism},'$.maximum_feat_level') IS NULL
-          OR (typeof({level})='integer' AND {level} BETWEEN 0 AND 255
-              AND {level}<=json_extract({mechanism},'$.maximum_feat_level')))"
+        "f.feat_id <> {provider_id}
+         AND (json_extract({mechanism},'$.maximum_feat_level') IS NULL
+              OR ({CLASS_FEAT_LEVEL}) <= json_extract({mechanism},'$.maximum_feat_level'))
+         AND NOT EXISTS (
+             SELECT 1 FROM json_each({mechanism},'$.excluded_traits') excluded
+             CROSS JOIN trait_members t ON t.record_key=f.feat_key AND t.owners_json='[]'
+                                       AND t.value=excluded.value
+         )"
     )
 }
 
@@ -436,17 +444,27 @@ impl SqliteIndexReader {
                 };
                 (filter, format!("({CLASS_FEAT_LEVEL}) NULLS LAST,"))
             }
-            ClassFeatSelection::Pool { maximum, exclude } => {
-                let mut filter = String::new();
-                if let Some(maximum) = maximum {
-                    let maximum = parameter(&mut parameters, i64::from(maximum).into());
-                    filter = format!("AND ({CLASS_FEAT_LEVEL}) <= {maximum}");
+            ClassFeatSelection::Native => (String::new(), "f.level IS NULL,f.level,".into()),
+            ClassFeatSelection::Multiclass(route) => {
+                if route.fact.target != *key
+                    || !matches!(route.fact.mechanism, AccessMechanism::MulticlassPool { .. })
+                {
+                    return Err(IndexError::Invalid("invalid class feat selector".into()));
                 }
-                if let Some(exclude) = exclude {
-                    let exclude = parameter(&mut parameters, exclude.to_string().into());
-                    filter.push_str(&format!(" AND r.key<>{exclude}"));
-                }
-                (filter, "f.level IS NULL,f.level,".into())
+                let mechanism = parameter(
+                    &mut parameters,
+                    serde_json::to_string(&route.fact.mechanism)?.into(),
+                );
+                let provider =
+                    parameter(&mut parameters, route.fact.source.record.to_string().into());
+                let predicate = multiclass_selector_sql(
+                    &mechanism,
+                    &format!("(SELECT record_id FROM records WHERE key={provider})"),
+                );
+                (
+                    format!("AND {predicate}"),
+                    "f.level IS NULL,f.level,".into(),
+                )
             }
         };
         let requested = parameter(&mut parameters, (requested as i64).into());
@@ -480,7 +498,7 @@ impl SqliteIndexReader {
         // relation targets the concrete feat that each class selector can offer.
         // Resolve provider summaries from the anchored edge rows.
         let sql = format!(
-            "SELECT e.kind,provider.key,e.evidence,authored.key,e.mechanism
+            "SELECT e.kind,provider.key,e.evidence,authored.key,e.mechanism,e.witness
              FROM ({edges}) e CROSS JOIN records provider ON provider.record_id=e.source
              LEFT JOIN records authored ON authored.record_id=e.authored_target
              WHERE e.target=(SELECT record_id FROM records WHERE key={target})
@@ -496,10 +514,13 @@ impl SqliteIndexReader {
             } else {
                 let source: String = row.get(2)?;
                 let mechanism: String = row.get(4)?;
-                providers.multiclass.push(FeatAccess {
-                    source: serde_json::from_str(&source)?,
-                    target: indexed_key(row.get(3)?)?,
-                    mechanism: serde_json::from_str(&mechanism)?,
+                providers.multiclass.push(IndexedFeatAccess {
+                    occurrence_id: row.get(5)?,
+                    fact: FeatAccess {
+                        source: serde_json::from_str(&source)?,
+                        target: indexed_key(row.get(3)?)?,
+                        mechanism: serde_json::from_str(&mechanism)?,
+                    },
                 });
             }
         }
@@ -540,8 +561,10 @@ impl SqliteIndexReader {
                 ORDER BY r.level IS NULL,r.level,r.name_lookup_key,r.key LIMIT {limit} OFFSET {offset}
              )
              SELECT n.key,e.kind,e.witness,e.level,e.feat_level,e.selector_level,e.evidence,e.occurrence_path,
-                    e.mechanism,e.ancestry_trait
+                    e.mechanism,e.ancestry_trait,target.level,authored.key
              FROM neighbors n JOIN edges e ON e.{far}=n.record_id
+             JOIN records target ON target.record_id=e.target
+             LEFT JOIN records authored ON authored.record_id=e.authored_target
              ORDER BY n.level IS NULL,n.level,n.name_lookup_key,n.key,e.kind,e.witness"
         );
         self.count_statement();
@@ -585,6 +608,11 @@ fn path_route(row: &Row<'_>) -> Result<ProgressionPathRoute, IndexError> {
         evidence: evidence.as_deref().map(serde_json::from_str).transpose()?,
         mechanism: mechanism.as_deref().map(serde_json::from_str).transpose()?,
         ancestry_trait: row.get(9)?,
+        target_level: route_level(row, 10)?,
+        authored_target: row
+            .get::<_, Option<String>>(11)?
+            .map(indexed_key)
+            .transpose()?,
     })
 }
 

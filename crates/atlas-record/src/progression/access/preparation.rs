@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub struct AccessPreparation {
+    pub unbound_selectors: BTreeSet<RecordKey>,
     journal: Vec<JournalOffers>,
     class_archetypes: ClassArchetypeAccess,
     feats: BTreeMap<RecordKey, Feat>,
@@ -149,7 +150,7 @@ impl AccessPreparation {
                     .into_iter()
                     .find_map(|prefix| class.strip_prefix(prefix))?;
                 let class = class.split_once(" feat")?.0;
-                ClassSelector::read(record, content, class, level)
+                ClassSelector::read(record, content, class, level, &mut self.unbound_selectors)
                     .map(|selector| (class.to_owned(), selector))
             })
         } else {
@@ -268,6 +269,7 @@ impl AccessPreparation {
                             dedication: owner.clone(),
                             selector_level: selector.level,
                             maximum_feat_level: selector.maximum,
+                            excluded_traits: selector.excluded_traits.clone(),
                             effective_level: selector.effective.clone(),
                             repeatable: selector.repeatable,
                             option_tag: dedication.option_tag.clone(),

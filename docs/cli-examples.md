@@ -206,6 +206,10 @@ atlas record progression 'Medic Dedication' --direction pool --pool archetype-fe
 atlas record progression 'Elven Lore' --direction available-through
 atlas record progression Dwarf --direction outgoing-connections
 atlas record progression 'Battle Medicine' --direction incoming-connections --json
+atlas record progression 'Inventor Dedication' --direction pool --pool fixed-grants
+atlas record progression 'Raging Intimidation' --direction outgoing-connections
+atlas record progression 'Willowshore Urchin' --direction outgoing-connections --json
+atlas record progression Clown --direction outgoing-connections --json
 ```
 
 The overview shows prerequisites, direct dependents, routes to the selected record,
@@ -214,8 +218,66 @@ in the overview. An entry can appear as both a direct dependent and an access
 offering, with different evidence in each section. For compact provider summaries,
 open the provider to read its prerequisites. The incoming and outgoing connection
 previews link to the first page of the corresponding connection routes. Those
-routes cover access, grants, and named-record connections. Follow the requirement
-command for the full prerequisite tree or the witnesses for qualified dependents.
+routes cover access, grants, and named-record connections. Access rows show the
+extra requirements for the stated route. For example, Inventor Dedication grants
+Inventor with its usual prerequisite waived, and Raging Intimidation shows when
+it grants Intimidating Glare. Open the destination's prerequisite read for its full
+normal requirement tree.
+
+In JSON, inspect each entry’s `routes` array. Use each occurrence’s `id`
+to distinguish offers within the returned reference generation. Read
+`printed_level` for the feat’s own level. If `route_level.kind` is
+`printed`, the route uses that value. For `offered`, `granted` and `required`,
+read `route_level.level`. An absent `route_level` supplies no separate
+grouping level. For example, Chelaxian Scion Dedication offers Knowledge
+is Power at level 4 through Leroung and at level 8 through Charthagnion.
+The feat itself is level 6. Each offer has its own notes and evidence and
+can link to a specific passage.
+
+For example, Dendrologist grants Terrain Expertise once. Both declarations
+appear in `evidence`. Its `grant_choices` contains a literal `forest` for
+the `terrain` flag. A `from_choice` selection identifies the producing rule
+and its candidate values. For Clown, the literal value `comedy` tells you
+which performance the background grants. It makes no promise about whether
+Foundry can apply that selection automatically.
+
+A `chosen_lore` selection uses the player's Lore subcategory. A
+`kinetic_element` selection identifies the prompt that chooses one of the
+character's kinetic elements. For `unresolved`, follow the rule evidence.
+The `allow_duplicate` flag describes automation and cannot by itself tell
+you how many awards the source grants.
+
+Check the grant's `mechanism.declaration.expression` separately for its
+trigger. For example, Lantern Surki grants Lantern Beam while the
+`evolution` option with value `lantern-beam` is selected. Lantern Strobe
+has its own evolution. The two references have different occurrence paths
+within one source section.
+
+Read `qualification.route_requirements` for the route alone. When taking the
+provider normally, use `normal_entry` if present. It appears only when that
+changes the result. An omitted qualification means the read skipped this step.
+
+| Result | How to read it |
+| --- | --- |
+| `covered` | The route leaves no additional prerequisites. |
+| `waived` | An explicit exception waives the usual prerequisites. |
+| `required` | Show the remaining requirements, keeping groups of alternatives together. |
+| `conditional` | The source leaves applicability unstated. Keep these clauses separate from mandatory requirements. |
+| `incomplete` | Part of the wording is missing. The `disposition` tells you whether the group is applicable or conditional. |
+
+Follow `body.children` on an `all_of` or `any_of` group. A leaf with `body.kind` set to `authored_text` has readable wording in `label`,
+such as “a bloodline that corresponds with a creature trait”. A leaf with
+`body.kind` set to `unavailable` lacks intact wording. Mechanical leaves carry
+typed facts. Each leaf retains its clause path and source location.
+
+For declared grants, `mechanism.declaration` contains Foundry automation
+flags, timing and an optional expression. A null declaration means the source
+could not be checked. An absent expression on a checked declaration means
+there is no predicate. Automation flags alone establish neither a character
+prerequisite nor a tabletop duration. For Willowshore Urchin, the expression
+for Charming Liar preserves the choice between No Adjustment and Family →
+Typical. The option identities and parent selection are separate from the
+English description.
 
 Use an exact unambiguous name or a canonical record key. On a page with more
 results, run the printed continuation or execute that page's JSON `next_args`

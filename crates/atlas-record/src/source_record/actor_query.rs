@@ -1,5 +1,6 @@
 //! Borrowed authored Actor facts. No Foundry runtime preparation occurs here.
 use super::{SourceFieldView, SourceNodeView};
+use atlas_domain::ActorSave;
 use atlas_foundry_model::{ActorSourcePF2e, ItemSourcePF2e, generated::*};
 use serde_json::Number;
 
@@ -11,15 +12,6 @@ macro_rules! actor_projection {
             _ => SourceFieldView::NotApplicable,
         }
     };
-}
-
-/// Named authored save, never an Army maneuver/morale substitute.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ActorSave {
-    Fortitude,
-    Reflex,
-    Will,
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -1,5 +1,7 @@
 use super::nodes::{actor_fields, item_fields};
-use super::{FieldAvailability, ItemSourceView, SourceFieldView, SourceNodeView};
+use super::{
+    FieldAvailability, ItemSourceView, SourceBackedRecord, SourceFieldView, SourceNodeView,
+};
 use crate::source_content::{
     ContentReferenceResolution, ContentReferenceResolver, SourceContentLocator,
 };
@@ -298,6 +300,26 @@ fn collect_declared_grants(
         }
     }
 
+    collect_feature_grants(item, &mut add);
+}
+
+/// Check an exact intrinsic feature declaration already admitted as a grant relationship.
+pub(crate) fn declares_feature_at(record: &SourceBackedRecord, field: &str) -> bool {
+    if !field.starts_with("/system/items/") {
+        return false;
+    }
+    let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
+        return false;
+    };
+    let mut matched = false;
+    collect_feature_grants(item, &mut |path, _| matched |= path == field);
+    matched
+}
+
+fn collect_feature_grants(
+    item: ItemSourceView<'_>,
+    add: &mut impl FnMut(&str, SourceFieldView<'_, &String>),
+) {
     match item {
         ItemSourceView::AncestrySource(source) => {
             if let Some(items) = SourceFieldView::from(&source.system)
@@ -305,7 +327,7 @@ fn collect_declared_grants(
                 .value()
             {
                 for (name, entry) in &items.entries {
-                    add_feature(name, (&entry.uuid).into(), &mut add);
+                    add_feature(name, (&entry.uuid).into(), add);
                 }
             }
         }
@@ -315,7 +337,7 @@ fn collect_declared_grants(
                 .value()
             {
                 for (name, entry) in &items.entries {
-                    add_feature(name, (&entry.uuid).into(), &mut add);
+                    add_feature(name, (&entry.uuid).into(), add);
                 }
             }
         }
@@ -325,7 +347,7 @@ fn collect_declared_grants(
                 .value()
             {
                 for (name, entry) in &items.entries {
-                    add_feature(name, (&entry.uuid).into(), &mut add);
+                    add_feature(name, (&entry.uuid).into(), add);
                 }
             }
         }

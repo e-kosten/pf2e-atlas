@@ -387,7 +387,7 @@ pub enum RecordRefResolutionView {
 
 /// Product content address; persisted source addresses retain their storage vocabulary.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContentLocationView {
     pub record: atlas_domain::RecordKey,
     #[serde(rename = "embedded_path")]

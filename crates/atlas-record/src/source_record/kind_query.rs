@@ -4,7 +4,7 @@ use super::{
     SourceContentStatus, SourceFieldView, SourceNodeView,
 };
 use crate::source_content::{ContentInteractionKind, ContentVisibilityRule};
-use atlas_domain::RecordKey;
+use atlas_domain::{ClassProficiency, RecordKey};
 use atlas_foundry_model::{
     ActorSourcePF2e, RuleSource, SourceContext, SourcePresence, SourceValue, generated::*,
 };
@@ -177,19 +177,6 @@ fn visit_skill_choices(
             visit(upgrade, choice, options, skills);
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ClassProficiency {
-    Simple,
-    Martial,
-    Advanced,
-    Unarmed,
-    Unarmored,
-    Light,
-    Medium,
-    Heavy,
 }
 
 pub const PROFICIENCY_RANKS: [&str; 5] = ["untrained", "trained", "expert", "master", "legendary"];

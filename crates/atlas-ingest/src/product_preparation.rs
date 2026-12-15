@@ -829,6 +829,9 @@ pub(crate) fn prepare(
         }
     }
     consume_batch(&mut batch).map_err(index)?;
+    for key in &access.unbound_selectors {
+        tracing::warn!(target:"atlas_build_diagnostic",stage="feat_access",record=%key,"Unbound selector restriction. Skipping multiclass pool");
+    }
     let (routes, missing_owners, unavailable) = access
         .routes()
         .map_err(atlas_index::IndexError::from)

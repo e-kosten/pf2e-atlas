@@ -824,7 +824,7 @@ fn stale_progression_recipe_blocks_reference_reads_until_setup_can_retry() {
     let mut context = atlas_index::read_stored_reference_context(write.connection())
         .unwrap()
         .unwrap();
-    context.progression_recipe = "record-progression/v8".into();
+    context.progression_recipe = "record-progression/v10".into();
     let json = serde_json::to_string(&context).unwrap();
     write
         .connection()

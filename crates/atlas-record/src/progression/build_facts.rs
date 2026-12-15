@@ -67,38 +67,6 @@ pub enum BuildFact {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AttackScope {
-    Build,
-    Permanent,
-    WerecreatureAnimal,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UnarmedAttack {
-    Antler,
-    Claw,
-    Fangs,
-    Horn,
-    Jaws,
-    NagajiVenomousSpit,
-    Quill,
-    Tail,
-    Talon,
-    Tongue,
-    Tusk,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChampionReactionEffect {
-    Any,
-    AllyResistanceToEnemyDamage,
-    ExtraStrikeDamage,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CountedBuildFacts {
@@ -119,3 +87,5 @@ pub enum CountedBuildFacts {
     AvailableStances,
     AncestryFeatPools,
 }
+
+pub use atlas_domain::{AttackScope, ChampionReactionEffect, UnarmedAttack};

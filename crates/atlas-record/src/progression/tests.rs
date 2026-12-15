@@ -8,6 +8,7 @@ mod reviewed;
 use super::*;
 use crate::source_content::{ContentAudience, ContentVisibilityRule};
 use crate::source_record::{SourceReferenceIndex, prepare_record_content};
+use atlas_domain::{ActorSave, ClassProficiency};
 use atlas_foundry_model::{SourceContext, admit_document_source};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -21,6 +22,56 @@ fn record(pack: &str, source: Value) -> SourceBackedRecord {
     )
     .unwrap();
     SourceBackedRecord::new(pack, admission.model.unwrap()).unwrap()
+}
+
+/// Stored clauses keep their source order. Graph keys additionally strip
+/// wording, canonicalize sets, and scope context-dependent requirements.
+#[test]
+fn indexed_requirements_preserve_storage_and_subject_keys() {
+    let owner = "feats-srd:MappedRank000001".parse().unwrap();
+    let rank =
+        r#"{"kind":"proficiency","minimum":"expert","subject":{"kind":"skill","name":"Crafting"}}"#;
+    let companion = r#"{"capability":"animal_companion","kind":"companion"}"#;
+    assert_eq!(
+        skill_rank_subject_key(
+            ProficiencySubject::Skill {
+                name: "Crafting".into()
+            },
+            ProficiencyRank::Expert,
+        )
+        .unwrap(),
+        rank
+    );
+    assert_eq!(
+        companion_subject_key(CompanionCapability::AnimalCompanion).unwrap(),
+        companion
+    );
+
+    for (stored, key) in [
+        (
+            r#"{"kind":"proficiency","subject":{"kind":"skill","name":"Crafting"},"minimum":"expert"}"#,
+            rank,
+        ),
+        (
+            r#"{"kind":"companion","capability":"animal_companion","label":"Animal companion"}"#,
+            companion,
+        ),
+        (
+            r#"{"kind":"casting","requirement":{"kind":"qualified","criterion":{"kind":"class_spell_list","traditions":["primal","divine"]},"label":"Divine or primal"}}"#,
+            r#"{"kind":"casting","requirement":{"criterion":{"kind":"class_spell_list","traditions":["divine","primal"]},"kind":"qualified"}}"#,
+        ),
+        (
+            r#"{"kind":"build_condition","condition":{"kind":"selection","requirement":{"kind":"kinetic_element_count","count":{"kind":"at_least","count":2}}},"label":"Two elements"}"#,
+            r#"{"condition":{"kind":"selection","requirement":{"count":{"count":2,"kind":"at_least"},"kind":"kinetic_element_count"}},"context_owner":"feats-srd:MappedRank000001","kind":"build_condition"}"#,
+        ),
+    ] {
+        let expression: PrerequisiteExpression = serde_json::from_str(stored).unwrap();
+        assert_eq!(serde_json::to_string(&expression).unwrap(), stored);
+        assert_eq!(
+            expression.progression_subject(&owner).unwrap(),
+            Some(ProgressionSubject::Requirement(key.into()))
+        );
+    }
 }
 
 #[test]
@@ -1939,4 +1990,454 @@ fn nested_requirement_nodes_share_the_published_paths_and_alternative_context() 
             .map(|(path, _, _)| path)
             .collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
+    use atlas_domain::{GrantComparison, GrantExpression as Gate};
+    let provider = record(
+        "backgrounds",
+        json!({
+            "_id":"FirstBackground1","name":"House","type":"background","system":{
+                "description":{"value":"<p><strong>Surtova</strong>: Your motto is \"Family.\" You're trained in the Deception skill and the Politics Lore skill. You gain the @UUID[Compendium.pf2e.feats-srd.Item.Charming Liar] skill feat.</p>"},
+                "rules":[
+                    {"key":"ChoiceSet","flag":"house","rollOption":"house","choices":[{"label":"Surtova","value":"surtova"}]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Charming Liar","predicate":["house:surtova"]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":["house:missing"]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Scare to Death","reevaluateOnUpdate":true,"predicate":["skill:intimidation:rank:4"]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":[{"or":[{"gte":["skill:society:rank",1]},{"not":"class:wizard"}]}]},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":[{"gte":["skill:society:rank",1],"extra":true}]}
+                ]
+            }
+        }),
+    );
+    let check = |index| {
+        declared_grant_condition(&provider, &format!("/system/rules/{index}/uuid")).unwrap()
+    };
+    let selected = check(1);
+    assert_eq!(selected.reevaluate_on_update, None);
+    assert_eq!(
+        selected.condition,
+        Some(Gate::Choice {
+            producer: 0,
+            option: 0,
+            value: "surtova".into(),
+            label_token: Some("Surtova".into()),
+            label: None,
+            parent: None,
+        })
+    );
+    let training = |branch: Option<&Gate>| {
+        access::qualification::training_at_grant(
+            &provider,
+            "/system/rules/1/uuid",
+            &RecordKey::parse("feats-srd:B6HbYsLBWb1RR6Fx").unwrap(),
+            "Charming Liar",
+            branch,
+        )
+    };
+    assert_eq!(
+        training(selected.condition.as_ref()).skills[0].subject,
+        ProficiencySubject::Skill {
+            name: "Deception".into()
+        }
+    );
+    assert!(training(check(2).condition.as_ref()).skills.is_empty());
+    assert!(training(None).skills.is_empty());
+    assert!(matches!(check(2).condition, Some(Gate::Unsupported { .. })));
+    assert_eq!(check(3).reevaluate_on_update, Some(true));
+    assert!(matches!(
+        check(3).condition,
+        Some(Gate::SkillRank {
+            rank: ProficiencyRank::Legendary,
+            comparison: GrantComparison::Exact,
+            ..
+        })
+    ));
+    let Some(Gate::Any { children: arms }) = check(4).condition else {
+        panic!("lost alternative")
+    };
+    assert!(matches!(
+        arms.as_slice(),
+        [
+            Gate::SkillRank {
+                comparison: GrantComparison::AtLeast,
+                ..
+            },
+            Gate::Not { .. }
+        ]
+    ));
+    assert!(matches!(check(5).condition, Some(Gate::Unsupported { .. })));
+}
+
+#[test]
+fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
+    use atlas_domain::{GrantExpression as Gate, UnsupportedGrantReason as Reason};
+    let check = |rules: serde_json::Value| {
+        let provider = record(
+            "backgrounds",
+            json!({
+                "_id":"FirstBackground1","name":"House","type":"background","system":{"rules": rules}
+            }),
+        );
+        declared_grant_condition(&provider, "/system/rules/0/uuid")
+            .unwrap()
+            .condition
+            .unwrap()
+    };
+    let mut input = json!([
+        {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":["variant:family:typical"]},
+        {"key":"ChoiceSet","rollOption":"variant","flag":"same","choices":[{"value":"none","label":"No Adjustment"},{"value":"family","label":"Family"}]},
+        {"key":"ChoiceSet","rollOption":"variant:family","flag":"same","choices":[{"value":"typical","label":"Typical"}],"predicate":["variant:family"]},
+        {"key":"ChoiceSet","rollOption":"variant:other","flag":"same","choices":[{"value":"typical","label":"Different"}]}
+    ]);
+    let parent = |rules| {
+        let Gate::Choice {
+            producer: 2,
+            option: 0,
+            parent: Some(parent),
+            ..
+        } = check(rules)
+        else {
+            panic!("wrong nested choice")
+        };
+        *parent
+    };
+    assert!(
+        matches!(parent(input.clone()), Gate::Choice {producer:1,option:1,label_token:Some(label), ..} if label=="Family")
+    );
+    input[2]["predicate"] = json!([{"or":["variant:family",{"not":"variant:none"}]}]);
+    assert!(
+        matches!(parent(input.clone()), Gate::Any { children: branches } if matches!(branches.as_slice(), [Gate::Choice{..},Gate::Not {..}]))
+    );
+    input[2]["predicate"] = json!(["variant:family:typical"]);
+    assert!(matches!(
+        parent(input.clone()),
+        Gate::Unsupported {
+            reason: Reason::CyclicChoice
+        }
+    ));
+    input[3]["rollOption"] = json!("variant:family");
+    assert!(matches!(
+        check(input.clone()),
+        Gate::Unsupported {
+            reason: Reason::AmbiguousChoice
+        }
+    ));
+    input[3]["rollOption"] = json!("different");
+    input[2]["ignored"] = json!(true);
+    assert!(matches!(
+        check(input.clone()),
+        Gate::Unsupported {
+            reason: Reason::InactiveChoice
+        }
+    ));
+    input[2]["ignored"] = json!(false);
+    input[2]["choices"] =
+        json!([{"value":"typical","label":"One"},{"value":"typical","label":"Two"}]);
+    assert!(matches!(
+        check(input.clone()),
+        Gate::Unsupported {
+            reason: Reason::AmbiguousChoice
+        }
+    ));
+    input[2]["choices"] = json!("skills");
+    assert!(matches!(check(input), Gate::Unsupported { .. }));
+    assert!(matches!(
+        check(json!([
+            {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":["first"]},
+            {"key":"ChoiceSet","flag":"shared","choices":[{"value":"first","label":"One"}]},
+            {"key":"ChoiceSet","flag":"shared","choices":[{"value":"second","label":"Two"}]},
+            {"key":"RollOption","option":"{item|flags.system.rulesSelections.shared}"}
+        ])),
+        Gate::Unsupported {
+            reason: Reason::AmbiguousFlag
+        }
+    ));
+}
+
+#[test]
+fn grant_timing_keeps_explicit_flags_and_checks_before_in_memory_defaults() {
+    let check = |mut rule: Value| {
+        rule["key"] = json!("GrantItem");
+        rule["uuid"] = json!("Compendium.pf2e.feats-srd.Item.Other");
+        let provider = record(
+            "backgrounds",
+            json!({
+                "_id":"FirstBackground1","name":"House","type":"background","system":{"rules":[rule]}
+            }),
+        );
+        declared_grant_condition(&provider, "/system/rules/0/uuid")
+    };
+    for (rule, memory, reevaluate, effective) in [
+        (json!({}), None, None, Some(false)),
+        (
+            json!({"inMemoryOnly":false,"reevaluateOnUpdate":false}),
+            Some(false),
+            Some(false),
+            Some(false),
+        ),
+        (json!({"inMemoryOnly":true}), Some(true), None, Some(true)),
+        (
+            json!({"inMemoryOnly":true,"reevaluateOnUpdate":false}),
+            Some(true),
+            Some(false),
+            Some(true),
+        ),
+        (
+            json!({"inMemoryOnly":true,"predicate":["class:bard"]}),
+            Some(true),
+            None,
+            Some(true),
+        ),
+        (json!({"reevaluateOnUpdate":true}), None, Some(true), None),
+        (
+            json!({"reevaluateOnUpdate":true,"inMemoryOnly":true,"predicate":[]}),
+            Some(true),
+            Some(true),
+            None,
+        ),
+        (
+            json!({"reevaluateOnUpdate":true,"predicate":["class:bard"]}),
+            None,
+            Some(true),
+            Some(true),
+        ),
+    ] {
+        let grant = check(rule.clone()).unwrap();
+        assert_eq!(grant.in_memory_only, memory);
+        assert_eq!(grant.reevaluate_on_update, reevaluate);
+        assert_eq!(
+            grant.condition.is_some(),
+            rule["predicate"]
+                .as_array()
+                .is_some_and(|tests| !tests.is_empty())
+        );
+        assert_eq!(grant.rechecks(), effective, "{rule}");
+    }
+    assert!(check(json!({"reevaluateOnUpdate":"yes"})).is_none());
+    assert!(check(json!({"inMemoryOnly":null})).is_none());
+}
+
+#[test]
+fn a_declared_literal_survives_a_failed_receiver_check_without_merging() {
+    use atlas_domain::GrantChoice;
+    let options = json!({"key":"ChoiceSet","flag":"color","choices":[{"value":"red","label":"Red"},{"value":"blue","label":"Blue"}]});
+    let target = record(
+        "feats-srd",
+        json!({"type":"feat","_id":"ColorTarget00001","name":"Tint","system":{"rules":[options.clone()]}}),
+    );
+    let read = |mut rules: Vec<Value>, choice: &str, duplicate: bool, level: u8| {
+        let idx = rules.len();
+        rules.push(json!({"key":"GrantItem","allowDuplicate":duplicate,"preselectChoices":{"color":choice},"uuid":"Compendium.pf2e.feats-srd.Item.Tint"}));
+        let owner = record(
+            "backgrounds",
+            json!({"type":"background","_id":"PriorBackground1","name":"Painter","system":{
+            "items":{"ref":{"level":level,"name":"Tint","uuid":"Compendium.pf2e.feats-srd.Item.Tint"}},"rules":rules
+            }}),
+        );
+        let mut checked =
+            declared_grant_condition(&owner, &format!("/system/rules/{idx}/uuid")).unwrap();
+        checked.check_receiver(&target);
+        let merged = checked.corroborates(&owner, "/system/items/ref/uuid");
+        (
+            checked
+                .choices
+                .into_iter()
+                .map(|s| s.output)
+                .collect::<Vec<_>>(),
+            merged,
+        )
+    };
+    let (choices, merged) = read(vec![], "red", false, 1);
+    assert!(merged);
+    assert!(matches!(&choices[..],[GrantChoice::Literal{value,..}] if value=="red"));
+    assert!(!read(vec![], "red", false, 2).1);
+    assert!(!read(vec![], "red", true, 1).1);
+    let (other, merged) = read(vec![], "green", false, 1);
+    assert!(!merged);
+    assert!(matches!(&other[..],[GrantChoice::Literal{value,..}] if value=="green"));
+    let path = "{item|flags.system.rulesSelections.color}";
+    let (bound, merged) = read(vec![options.clone()], path, false, 1);
+    assert!(!merged);
+    assert!(
+        matches!(&bound[..],[GrantChoice::FromChoice{producer:0,values,..}] if values==&["red","blue"])
+    );
+    let mut gated = options.clone();
+    gated["predicate"] = json!(["class:example"]);
+    for (rules, choice) in [
+        (vec![], path),
+        (vec![options.clone(), options.clone()], path),
+        (vec![gated], path),
+        (
+            vec![options],
+            "{item|flags.system.rulesSelections.color.value}",
+        ),
+    ] {
+        let (unresolved, merged) = read(rules, choice, false, 1);
+        assert!(!merged);
+        assert!(matches!(&unresolved[..],[GrantChoice::Unresolved{flag}] if flag=="color"));
+    }
+}
+
+#[test]
+fn only_an_unconditional_upgrade_from_the_bound_choice_establishes_training() {
+    for (binding, gated, expected) in [
+        ("option", false, true),
+        ("unrelated", false, false),
+        ("option", true, false),
+    ] {
+        let mut upgrade = json!({"key":"ActiveEffectLike","mode":"upgrade","path":format!("system.skills.{{item|flags.system.rulesSelections.{binding}}}.rank"),"value":1});
+        if gated {
+            upgrade["predicate"] = json!(["class:wizard"]);
+        }
+        let source = record(
+            "backgrounds",
+            json!({"_id":"PriorBackground2","name":"Student","type":"background","system":{"rules":[
+               {"key":"ChoiceSet","flag":"option","choices":[{"value":"stealth","label":"Stealth"},{"value":"society","label":"Society"}]},upgrade
+            ]}}),
+        );
+        assert!(fixed_skill_grants(&source).is_empty());
+        assert!(skill_grants_at_award(&source, Some(1)).choices.is_empty());
+        let grants = skill_grants_at_award(&source, Some(2));
+        assert_eq!(grants.choices.len(), usize::from(expected));
+        if let Some(grant) = grants.choices.first() {
+            assert_eq!(grant.producer, 0);
+            assert_eq!(grant.options.len(), 2);
+            assert_eq!(grant.field, "/system/rules/1");
+        }
+    }
+}
+
+// Binding failure, ambiguous prose and conflicting prose are different cases.
+#[test]
+fn written_selections_belong_only_to_the_linked_award() {
+    use atlas_domain::GrantChoice;
+    let check = |suffix: &str, flag: &str, value: &str| {
+        let target = record(
+            "feats-srd",
+            json!({"type":"feat","_id":"ColorTarget00001","name":"Tint","system":{"rules":[
+                {"key":"ChoiceSet","flag":"color","choices":[{"label":"Red","value":"red"}]}
+            ]}}),
+        );
+        let link = "Compendium.pf2e.feats-srd.Item.Tint";
+        let owner = record(
+            "backgrounds",
+            json!({"type":"background","name":"Painter","_id":"PriorBackground1","system":{
+                "description":{"value":format!("<p>You gain the @UUID[{link}]{suffix}</p>")},
+                "rules":[{"key":"GrantItem","uuid":link,"preselectChoices":{(flag):value},"allowDuplicate":false}],
+                "items":{"ref":{"level":1,"name":"Tint","uuid":link}}
+            }}),
+        );
+        let field = "/system/rules/0/uuid";
+        let mut checked = declared_grant_condition(&owner, field).unwrap();
+        let declared = checked.choices[0].output.clone();
+        checked.check_receiver(&target);
+        assert_eq!(declared, checked.choices[0].output);
+        let merged = checked.corroborates(&owner, "/system/items/ref/uuid");
+        (checked.choices.remove(0), merged)
+    };
+    let (choice, merged) = check("{Tint (Red)} skill feat.", "wrong", "red");
+    assert!(choice.has_caption() && !merged);
+    assert!(matches!(choice.output,GrantChoice::Literal{value,..} if value=="red"));
+    for suffix in [
+        " feat. You gain the @UUID[Compendium.pf2e.feats-srd.Item.Other] feat, and you must choose red as your chosen color.",
+        " feat and the @UUID[other] feat, and you must choose red as your chosen color.",
+    ] {
+        assert!(!check(suffix, "wrong", "red").0.has_caption());
+    }
+    let (conflict, merged) = check("{Tint (Blue)} skill feat.", "color", "red");
+    assert!(!conflict.has_caption() && !merged);
+    assert!(matches!(
+        check(" feat for the chosen Lore.", "color", "lore")
+            .0
+            .output,
+        GrantChoice::ChosenLore { .. }
+    ));
+    assert!(!check(" feat.", "color", "lore").0.has_caption());
+}
+
+#[test]
+fn dynamic_selections_keep_their_own_producer_and_trigger() {
+    use atlas_domain::GrantChoice;
+    for (prompt, trigger, ignored, known) in [
+        ("expand", "expand", false, true),
+        ("expand", "fork", false, false),
+        ("fork", "fork", false, false),
+        ("expand", "expand", true, false),
+    ] {
+        let src = record(
+            "classfeatures",
+            json!({"type":"feat","_id":"OptionSource0001","name":"Channel","system":{"rules":[
+                {"key":"ChoiceSet","flag":"method","rollOption":"method","choices":[{"label":"Expand","value":"expand"},{"label":"Fork","value":"fork"}]},
+                {"key":"ChoiceSet","flag":"element","ignored":ignored,"choices":"flags.system.kineticist.elements","predicate":[format!("method:{prompt}")]},
+                {"key":"GrantItem","uuid":"Compendium.pf2e.classfeatures.Item.Channel","predicate":[format!("method:{trigger}")],"preselectChoices":{"element":"{item|flags.system.rulesSelections.element}"}}
+            ]}}),
+        );
+        let grant = declared_grant_condition(&src, "/system/rules/2/uuid").unwrap();
+        assert_eq!(
+            matches!(
+                grant.choices[0].output,
+                GrantChoice::KineticElement { producer: 1, .. }
+            ),
+            known
+        );
+    }
+}
+
+#[test]
+fn an_offered_evolution_is_a_condition_only_on_its_exact_award() {
+    use atlas_domain::{GrantExpression as E, GrantOption};
+    let option = json!({"key":"ActiveEffectLike","mode":"add","path":"flags.system.surki.evolutions","value":{"label":"Choice","value":"option"}});
+    let check = |mut rules: Vec<Value>, predicate: Value, action: &str| {
+        let index = rules.len();
+        rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.actionspf2e.Item.Reaction","predicate":[predicate],"reevaluateOnUpdate":true}));
+        let src = record(
+            "heritages",
+            json!({"type":"heritage","_id":"OptionSource0001","name":"Alternative","system":{"description":{"value":format!("<ul><li><strong>Evolution</strong> You gain the @UUID[Compendium.pf2e.actionspf2e.Item.{action}] reaction.</li></ul>")},"rules":rules}}),
+        );
+        declared_grant_condition(&src, &format!("/system/rules/{index}/uuid"))
+            .unwrap()
+            .condition
+            .unwrap()
+    };
+    let on = json!("evolution:option");
+    assert!(
+        matches!(check(vec![option.clone()],on.clone(),"Reaction"),E::Option{family:GrantOption::Evolution,producer:Some(0),value,..} if value=="option")
+    );
+    assert!(
+        matches!(check(vec![option.clone()],json!({"not":"evolution:option"}),"Reaction"),E::Not{child} if matches!(*child,E::Unsupported{..}))
+    );
+    for expr in [
+        check(vec![], on.clone(), "Reaction"),
+        check(vec![option.clone()], on.clone(), "Something Else"),
+        check(vec![option.clone()], json!("evolution:other"), "Reaction"),
+        check(vec![option.clone(), option], on, "Reaction"),
+    ] {
+        assert!(matches!(expr, E::Unsupported { .. }));
+    }
+}
+
+#[test]
+fn matching_rechecked_training_excludes_other_branches_and_acquisition() {
+    use atlas_domain::{GrantExpression, GrantOption};
+    let provider = record(
+        "classfeatures",
+        json!({"_id":"ProviderGates001","type":"feat","name":"Air Gate","system":{"rules":[
+            {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.arcana.rank","value":1},
+            {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","predicate":["junction:water:skill"],"value":1},
+            {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.stealth.rank","predicate":["junction:air:skill"],"value":1},
+            {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.society.rank","predicate":["junction:air:skill","class:rogue"],"value":1}
+        ]}}),
+    );
+    let condition = GrantExpression::Option {
+        family: GrantOption::Junction,
+        value: "air:skill".into(),
+        producer: None,
+        label_token: None,
+    };
+    let matched = skill_grants_while_selected(&provider, &condition);
+    assert_eq!(matched.len(), 1);
+    assert_eq!(matched[0].field, "/system/rules/2");
+    assert_eq!(fixed_skill_grants(&provider)[0].field, "/system/rules/0");
 }

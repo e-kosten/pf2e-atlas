@@ -1714,7 +1714,6 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     // Give the checked fixture's linked feature a prerequisite and progression.
     detail.progression = {
       has_prerequisite_dependents: false,
-      has_access: false,
       inline_links: [],
     };
     detail.presentation.content.push({
@@ -1770,10 +1769,14 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
         },
         prerequisites: [
           {
-            kind: "proficiency",
+            body: {
+              kind: "proficiency",
+              minimum: "trained",
+              rank_label: "Trained",
+              subject: { kind: "skill", name: "Medicine" },
+            },
             path: "/medicine",
             label: "Trained in Medicine",
-            children: [],
           },
         ],
         required_by: { entries: [] },

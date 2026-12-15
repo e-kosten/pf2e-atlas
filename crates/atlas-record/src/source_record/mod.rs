@@ -38,9 +38,10 @@ mod traversal;
 
 pub use actor_presentation::SourceNpcAdjustment;
 pub use actor_query::{
-    ActorIwrEntries, ActorIwrEntry, ActorIwrKind, ActorIwrType, ActorQueryView, ActorSave,
-    ActorSpeedEntry, ActorSpeeds,
+    ActorIwrEntries, ActorIwrEntry, ActorIwrKind, ActorIwrType, ActorQueryView, ActorSpeedEntry,
+    ActorSpeeds,
 };
+pub use atlas_domain::{ActorSave, ClassProficiency};
 pub use availability::{FieldAvailability, SourceFieldView};
 pub use content::{
     RecordLocalizationOccurrence, SourceContentFormat, SourceContentOutcome, SourceContentRole,
@@ -51,12 +52,12 @@ pub use core_sections::{CoreSearchSelection, core_search_selection};
 pub use identity::{SourceIdentityError, source_record_key};
 pub use item_query::{PhysicalBaseType, spell_casting_form};
 pub use kind_query::{
-    AttributeSlotFacts, BackgroundSkillChoice, ClassProficiency, PROFICIENCY_RANKS, SpellRange,
-    hazard_disable_skills,
+    AttributeSlotFacts, BackgroundSkillChoice, PROFICIENCY_RANKS, SpellRange, hazard_disable_skills,
 };
 pub use model::{SourceBackedRecord, SourceRecordConstructionError, source_owned_document_count};
 pub use nodes::{ItemSourceView, SourceNodeView};
 pub use query::{SourceQueryView, source_family_record_kind};
+pub(crate) use relationships::declares_feature_at;
 pub use relationships::{
     SourceRelationshipKind, SourceRelationshipOccurrence, resolve_source_relationships,
 };

@@ -38,6 +38,12 @@ pub struct CheckedProgressionGrant {
     occurrence_id: i64,
 }
 
+impl CheckedProgressionGrant {
+    pub fn occurrence_id(&self) -> i64 {
+        self.occurrence_id
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum GrantScope {
     All,
@@ -62,7 +68,7 @@ struct CheckedGrantBatch {
 #[derive(Default)]
 pub(crate) struct ProgressionGrantCache {
     batches: RefCell<BTreeMap<GrantScope, CheckedGrantBatch>>,
-    class_sources: RefCell<BTreeMap<RecordKey, SourceBackedRecord>>,
+    provider_sources: RefCell<BTreeMap<RecordKey, Arc<SourceBackedRecord>>>,
 }
 
 struct GrantCandidate {
@@ -229,10 +235,10 @@ impl SqliteIndexReader {
             });
         }
 
-        let mut class_sources = self.progression_grants.class_sources.borrow_mut();
+        let mut providers = self.progression_grants.provider_sources.borrow_mut();
         let mut grants = Vec::new();
         candidates.retain(|key, entries| {
-            if let Some(source) = class_sources.get(key) {
+            if let Some(source) = providers.get(key) {
                 grants.extend(entries.drain(..).filter_map(|entry| entry.check(source)));
                 false
             } else {
@@ -253,9 +259,14 @@ impl SqliteIndexReader {
                         "progression grant provider differs from its candidate".into(),
                     )
                 })?;
+                let before = grants.len();
                 grants.extend(entries.into_iter().filter_map(|entry| entry.check(&source)));
-                if source.key().pack().as_str() == "classes" {
-                    class_sources.insert(source.key().clone(), source);
+                // Reuse only admitted incident providers. A broad search over
+                // all grant candidates must not retain the corpus of feat bodies.
+                if source.key().pack().as_str() == "classes"
+                    || (key.is_some() && before < grants.len() && providers.len() < 256)
+                {
+                    providers.insert(source.key().clone(), Arc::new(source));
                 }
             }
         }
@@ -263,9 +274,36 @@ impl SqliteIndexReader {
         Ok(grants)
     }
 
+    /// Share bodies already decoded by the checked-grant reader in this
+    /// snapshot. Fetch only remaining providers selected for qualification.
+    pub fn progression_grant_sources(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<BTreeMap<RecordKey, Arc<SourceBackedRecord>>, IndexError> {
+        if keys.len() > 256 {
+            return Err(IndexError::Limit(
+                "grant provider batch exceeds 256 records".into(),
+            ));
+        }
+        let providers = self.progression_grants.provider_sources.borrow();
+        let mut selected = BTreeMap::new();
+        let mut missing = Vec::new();
+        for key in keys {
+            if let Some(source) = providers.get(key) {
+                selected.insert(key.clone(), Arc::clone(source));
+            } else {
+                missing.push(key.clone());
+            }
+        }
+        for source in self.read_source_records(&missing)? {
+            selected.insert(source.key().clone(), Arc::new(source));
+        }
+        Ok(selected)
+    }
+
     /// Read feat slot levels from the same verified class body used to check its grants.
     pub fn progression_class_feat_levels(&self, key: &RecordKey) -> Result<Vec<u64>, IndexError> {
-        let mut classes = self.progression_grants.class_sources.borrow_mut();
+        let mut classes = self.progression_grants.provider_sources.borrow_mut();
         let source = match classes.entry(key.clone()) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
@@ -281,7 +319,7 @@ impl SqliteIndexReader {
                 let source = self.read_source_record(key)?.ok_or_else(|| {
                     IndexError::Invalid("verified progression class has no source snapshot".into())
                 })?;
-                entry.insert(source)
+                entry.insert(Arc::new(source))
             }
         };
         let SourceNodeView::Item(ItemSourceView::ClassSource(class)) =

@@ -698,6 +698,18 @@ export interface ActorPresentationView {
   weaknesses: FactViewVecIwrEntryView;
 }
 
+/**
+ * Named authored save, never an Army maneuver/morale substitute.
+ */
+export type ActorSave = typeof ActorSave[keyof typeof ActorSave];
+
+
+export const ActorSave = {
+  fortitude: 'fortitude',
+  reflex: 'reflex',
+  will: 'will',
+} as const;
+
 export interface CharacterPartyTarget {
   expected_revision: number;
   party_key: string;
@@ -1552,6 +1564,149 @@ export interface ArmyReferenceView {
   weaknesses: FactViewVecIwrEntryView;
 }
 
+export type AttackScope = typeof AttackScope[keyof typeof AttackScope];
+
+
+export const AttackScope = {
+  build: 'build',
+  permanent: 'permanent',
+  werecreature_animal: 'werecreature_animal',
+} as const;
+
+export type Attribute = typeof Attribute[keyof typeof Attribute];
+
+
+export const Attribute = {
+  strength: 'strength',
+  dexterity: 'dexterity',
+  constitution: 'constitution',
+  intelligence: 'intelligence',
+  wisdom: 'wisdom',
+  charisma: 'charisma',
+} as const;
+
+export type SpellTradition = typeof SpellTradition[keyof typeof SpellTradition];
+
+
+export const SpellTradition = {
+  arcane: 'arcane',
+  divine: 'divine',
+  occult: 'occult',
+  primal: 'primal',
+} as const;
+
+export type CastingMode = typeof CastingMode[keyof typeof CastingMode];
+
+
+export const CastingMode = {
+  prepared: 'prepared',
+  repertoire: 'repertoire',
+} as const;
+
+export type RankComparison = typeof RankComparison[keyof typeof RankComparison];
+
+
+export const RankComparison = {
+  exact: 'exact',
+  at_least: 'at_least',
+} as const;
+
+/**
+ * A vocabulary identity, separate from a Foundry document's pack and ID.
+ */
+export type TraitKey = string;
+
+export interface InnateSpellOrigin {
+  ancestry: TraitKey;
+  heritage_allowed: boolean;
+}
+
+export type SpellGrant = typeof SpellGrant[keyof typeof SpellGrant];
+
+
+export const SpellGrant = {
+  bloodline: 'bloodline',
+  curriculum: 'curriculum',
+  devotion: 'devotion',
+  domain: 'domain',
+  initial_revelation: 'initial_revelation',
+  order: 'order',
+  warden: 'warden',
+} as const;
+
+export type ProficiencyRank = typeof ProficiencyRank[keyof typeof ProficiencyRank];
+
+
+export const ProficiencyRank = {
+  trained: 'trained',
+  expert: 'expert',
+  master: 'master',
+  legendary: 'legendary',
+} as const;
+
+export type CastingCriterion = {
+  kind: 'class_spell_list';
+  /**
+     * @minItems 2
+     * @maxItems 2
+     */
+  traditions: SpellTradition[];
+} | {
+  kind: 'class_casting_tradition';
+  /**
+     * @minItems 2
+     * @maxItems 2
+     */
+  traditions: SpellTradition[];
+} | {
+  kind: 'class_repertoire';
+} | {
+  kind: 'uniform_daily_preparation';
+} | {
+  kind: 'mode';
+  mode: CastingMode;
+} | {
+  kind: 'cast_tradition';
+  traditions: SpellTradition[];
+} | {
+  comparison: RankComparison;
+  from_slots: boolean;
+  kind: 'cast_rank';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  any_of: TraitKey[];
+  kind: 'cast_with_trait';
+} | {
+  kind: 'innate_spell';
+  origin?: InnateSpellOrigin | null;
+  traditions: SpellTradition[];
+} | {
+  kind: 'innate_shares_focus_tradition';
+  origin: InnateSpellOrigin;
+} | {
+  grant: SpellGrant;
+  kind: 'granted_spell';
+} | {
+  kind: 'can_lead_known_ritual';
+} | {
+  kind: 'has_spellbook';
+} | {
+  kind: 'spell_attack_and_dc_proficiency';
+  minimum: ProficiencyRank;
+} | {
+  kind: 'summon_in_spellbook_or_repertoire';
+};
+
+export type ChampionReactionEffect = typeof ChampionReactionEffect[keyof typeof ChampionReactionEffect];
+
+
+export const ChampionReactionEffect = {
+  any: 'any',
+  ally_resistance_to_enemy_damage: 'ally_resistance_to_enemy_damage',
+  extra_strike_damage: 'extra_strike_damage',
+} as const;
+
 export interface CharacterPartyView {
   name: string;
   party_key: string;
@@ -2018,6 +2173,20 @@ export interface ClassJournalView {
   starting_skills?: RecordNavigationView | null;
 }
 
+export type ClassProficiency = typeof ClassProficiency[keyof typeof ClassProficiency];
+
+
+export const ClassProficiency = {
+  simple: 'simple',
+  martial: 'martial',
+  advanced: 'advanced',
+  unarmed: 'unarmed',
+  unarmored: 'unarmored',
+  light: 'light',
+  medium: 'medium',
+  heavy: 'heavy',
+} as const;
+
 export interface ReferenceFilterActionView {
   label: string;
   predicate: QueryPredicate;
@@ -2109,6 +2278,37 @@ export interface CompanionAcquisitionView {
   label: string;
   providers: CompanionProviderView[];
 }
+
+export type CompanionAttackName = typeof CompanionAttackName[keyof typeof CompanionAttackName];
+
+
+export const CompanionAttackName = {
+  antlers: 'antlers',
+  claw: 'claw',
+  fangs: 'fangs',
+  fist: 'fist',
+  foot: 'foot',
+  head: 'head',
+  hoof: 'hoof',
+  horn: 'horn',
+  jaws: 'jaws',
+  pincer: 'pincer',
+  tail: 'tail',
+  talon: 'talon',
+} as const;
+
+export type CompanionKind = typeof CompanionKind[keyof typeof CompanionKind];
+
+
+export const CompanionKind = {
+  animal: 'animal',
+  construct: 'construct',
+  dragon_animal: 'dragon_animal',
+  eidolon: 'eidolon',
+  phantom_eidolon: 'phantom_eidolon',
+  united: 'united',
+  pet: 'pet',
+} as const;
 
 export interface CompatibilityConflict {
   message: string;
@@ -3214,6 +3414,22 @@ export type DiscoverFilterValuesRequest = {
   text?: string | null;
 };
 
+export type DistinctSkillSet = typeof DistinctSkillSet[keyof typeof DistinctSkillSet];
+
+
+export const DistinctSkillSet = {
+  arcana_or_nature: 'arcana_or_nature',
+  magical_traditions: 'magical_traditions',
+} as const;
+
+export type DivineFont = typeof DivineFont[keyof typeof DivineFont];
+
+
+export const DivineFont = {
+  heal: 'heal',
+  harm: 'harm',
+} as const;
+
 export interface EncounterDifficultyBudgetView {
   label: string;
   xp: number;
@@ -3310,6 +3526,26 @@ export interface DraftEncounterPreviewView {
   current: EncounterDifficultyView;
   projected: EncounterDifficultyView;
 }
+
+export type Element = typeof Element[keyof typeof Element];
+
+
+export const Element = {
+  air: 'air',
+  earth: 'earth',
+  fire: 'fire',
+  metal: 'metal',
+  water: 'water',
+  wood: 'wood',
+} as const;
+
+export type ElementalPhilosophy = typeof ElementalPhilosophy[keyof typeof ElementalPhilosophy];
+
+
+export const ElementalPhilosophy = {
+  'elemental-cycle': 'elemental-cycle',
+  'inner-sea-elementalism': 'inner-sea-elementalism',
+} as const;
 
 export interface EmbeddedActivityAddress {
   owner: OwnedContentLocator;
@@ -5318,6 +5554,124 @@ export interface FlatCheckRollView {
   success: boolean;
 }
 
+/**
+ * What an award specifies, independent of whether automation applies it. Producer ordinals are scoped to the granting item.
+ * Values identify options, they do not assert that every option is available.
+ */
+export type GrantChoice = {
+  flag: string;
+  kind: 'literal';
+  value: string;
+} | {
+  flag: string;
+  kind: 'from_choice';
+  /** @minimum 0 */
+  producer: number;
+  values: string[];
+} | {
+  flag: string;
+  kind: 'chosen_lore';
+} | {
+  flag: string;
+  kind: 'kinetic_element';
+  /** @minimum 0 */
+  producer: number;
+} | {
+  flag: string;
+  kind: 'unresolved';
+};
+
+export type GrantComparison = typeof GrantComparison[keyof typeof GrantComparison];
+
+
+export const GrantComparison = {
+  exact: 'exact',
+  at_least: 'at_least',
+  above: 'above',
+  below: 'below',
+  at_most: 'at_most',
+} as const;
+
+export type GrantOption = typeof GrantOption[keyof typeof GrantOption];
+
+
+export const GrantOption = {
+  class: 'class',
+  feat: 'feat',
+  feature: 'feature',
+  heritage: 'heritage',
+  familiar: 'familiar',
+  junction: 'junction',
+  evolution: 'evolution',
+  enhancement: 'enhancement',
+  runtime: 'runtime',
+} as const;
+
+export type UnsupportedGrantReason = typeof UnsupportedGrantReason[keyof typeof UnsupportedGrantReason];
+
+
+export const UnsupportedGrantReason = {
+  grant_activation: 'grant_activation',
+  predicate_limit: 'predicate_limit',
+  dynamic_operand: 'dynamic_operand',
+  predicate_operator: 'predicate_operator',
+  cyclic_choice: 'cyclic_choice',
+  evolution_branch: 'evolution_branch',
+  enhancement_branch: 'enhancement_branch',
+  roll_option: 'roll_option',
+  ambiguous_flag: 'ambiguous_flag',
+  inactive_choice: 'inactive_choice',
+  dynamic_choice: 'dynamic_choice',
+  invalid_choice_predicate: 'invalid_choice_predicate',
+  ambiguous_choice: 'ambiguous_choice',
+  numeric_operand: 'numeric_operand',
+} as const;
+
+export type GrantExpression = {
+  comparison: GrantComparison;
+  kind: 'skill_rank';
+  rank: ProficiencyRank;
+  skill: string;
+} | {
+  comparison: GrantComparison;
+  kind: 'level';
+  /** @minimum 0 */
+  level: number;
+} | {
+  family: GrantOption;
+  kind: 'option';
+  label_token?: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  producer?: number | null;
+  value: string;
+} | {
+  kind: 'choice';
+  /** Optional caption added for display. Compare choices by producer and option. */
+  label?: string;
+  label_token?: string;
+  /** @minimum 0 */
+  option: number;
+  parent?: GrantExpression;
+  /** @minimum 0 */
+  producer: number;
+  value: string;
+} | {
+  children: GrantExpression[];
+  kind: 'all';
+} | {
+  children: GrantExpression[];
+  kind: 'any';
+} | {
+  child: GrantExpression;
+  kind: 'not';
+} | {
+  kind: 'unsupported';
+  reason: UnsupportedGrantReason;
+};
+
 export type HpLifecycleRequiredFactView = typeof HpLifecycleRequiredFactView[keyof typeof HpLifecycleRequiredFactView];
 
 
@@ -5435,11 +5789,31 @@ export interface InitiativeRollView {
   rolls: ParticipantRollView[];
 }
 
+export type ItemChoiceRequirement = typeof ItemChoiceRequirement[keyof typeof ItemChoiceRequirement];
+
+
+export const ItemChoiceRequirement = {
+  swimming_animal_aquatic: 'swimming_animal_aquatic',
+  iruxi_fangs: 'iruxi_fangs',
+  iruxi_claw: 'iruxi_claw',
+  iruxi_tail: 'iruxi_tail',
+  tsukumogami_metal_or_ceramic: 'tsukumogami_metal_or_ceramic',
+  witch_living_hair: 'witch_living_hair',
+} as const;
+
 export interface JournalPageSearchResultView {
   category: string;
   navigation: RecordNavigationView;
   title: string;
 }
+
+export type KitsuneForm = typeof KitsuneForm[keyof typeof KitsuneForm];
+
+
+export const KitsuneForm = {
+  fox: 'fox',
+  tailless: 'tailless',
+} as const;
 
 export interface LevelOverrideInputView {
   /** @nullable */
@@ -5470,6 +5844,17 @@ export interface LexicalOptions {
   match?: LexicalMatch;
 }
 
+export type MagaambyanBranch = typeof MagaambyanBranch[keyof typeof MagaambyanBranch];
+
+
+export const MagaambyanBranch = {
+  cascade_bearers: 'cascade_bearers',
+  emerald_boughs: 'emerald_boughs',
+  rain_scribes: 'rain_scribes',
+  tempest_sun_mages: 'tempest_sun_mages',
+  uzunjati: 'uzunjati',
+} as const;
+
 export type MatchPreviewView = {
   blocks: string[];
   kind: 'text';
@@ -5483,6 +5868,23 @@ export interface NamedCreatureLinksView {
   base?: RecordTitleLinkView;
   named: RecordTitleLinkView[];
 }
+
+export type NamedSpellAccess = {
+  kind: 'in_repertoire';
+} | {
+  kind: 'from_spell_slot';
+} | {
+  grant: SpellGrant;
+  kind: 'granted';
+};
+
+export type NecromancerSelector = typeof NecromancerSelector[keyof typeof NecromancerSelector];
+
+
+export const NecromancerSelector = {
+  grim_fascination: 'grim_fascination',
+  fatal_method: 'fatal_method',
+} as const;
 
 export interface PartySummaryView {
   /** @minimum 0 */
@@ -5746,52 +6148,526 @@ export interface PreviewImportDetailsRequest {
   json: string;
 }
 
+export type SkillGroup = typeof SkillGroup[keyof typeof SkillGroup];
+
+
+export const SkillGroup = {
+  any_skill: 'any_skill',
+  any_lore: 'any_lore',
+  terrain_lore: 'terrain_lore',
+  recall_knowledge: 'recall_knowledge',
+  decipher_writing: 'decipher_writing',
+} as const;
+
+/**
+ * A choice of tradition selects Arcana (arcane), Nature (primal), Occultism
+ * (occult), or Religion (divine). Bloodrager only allows arcane or divine.
+ */
+export type TraditionSkillSource = typeof TraditionSkillSource[keyof typeof TraditionSkillSource];
+
+
+export const TraditionSkillSource = {
+  bloodrager_tradition: 'bloodrager_tradition',
+  sorcerer_bloodline: 'sorcerer_bloodline',
+  summoner_eidolon: 'summoner_eidolon',
+  witch_patron: 'witch_patron',
+} as const;
+
+export type ProficiencySubject = {
+  kind: 'skill';
+  name: string;
+} | {
+  kind: 'lore';
+  name: string;
+} | {
+  group: SkillGroup;
+  kind: 'skill_group';
+} | {
+  kind: 'tradition_skill';
+  source: TraditionSkillSource;
+} | {
+  kind: 'perception';
+} | {
+  kind: 'saving_throw';
+  save: ActorSave;
+} | {
+  category: ClassProficiency;
+  kind: 'class_category';
+} | {
+  kind: 'martial_firearms';
+};
+
 export interface ProgressionAccessContextView {
   navigation: RecordNavigationView;
   role?: string;
   title: string;
 }
 
-export interface ProgressionAccessEvidenceView {
-  location: ContentLocationView;
-  navigation: RecordNavigationView;
-  /** @nullable */
-  occurrence?: string | null;
-  role: string;
-}
-
-export interface ProgressionAccessOfferingView {
-  /** @minimum 0 */
-  level: number;
-  notes: string[];
-  slot: string;
-}
-
-export type ProgressionRequirementKind = typeof ProgressionRequirementKind[keyof typeof ProgressionRequirementKind];
+export type ProgressionRecordQualification = typeof ProgressionRecordQualification[keyof typeof ProgressionRecordQualification];
 
 
-export const ProgressionRequirementKind = {
-  all_of: 'all_of',
-  any_of: 'any_of',
-  record: 'record',
-  proficiency: 'proficiency',
-  attribute_minimum: 'attribute_minimum',
-  casting: 'casting',
-  companion: 'companion',
-  condition: 'condition',
-  unresolved: 'unresolved',
+export const ProgressionRecordQualification = {
+  plain: 'plain',
+  qualified_identity: 'qualified_identity',
+  muse: 'muse',
+  other: 'other',
 } as const;
 
-export interface ProgressionRequirementView {
+export type SpellQualification = typeof SpellQualification[keyof typeof SpellQualification];
+
+
+export const SpellQualification = {
+  cantrip: 'cantrip',
+  focus: 'focus',
+} as const;
+
+export type ProgressionCastingRequirementView = {
+  kind: 'focus_pool';
+} | {
+  kind: 'spell_slots';
+} | {
+  kind: 'spells';
+} | {
+  kind: 'focus_spells';
+} | {
+  kind: 'spellcasting_class_feature';
+} | {
+  access?: NamedSpellAccess | null;
+  kind: 'named_spell';
+  qualification?: SpellQualification | null;
+  record_key: string;
+} | {
+  criterion: CastingCriterion;
+  kind: 'qualified';
+};
+
+export type SelectedClassOption = typeof SelectedClassOption[keyof typeof SelectedClassOption];
+
+
+export const SelectedClassOption = {
+  animistic_practice: 'animistic_practice',
+  champion_cause: 'champion_cause',
+  druid_order: 'druid_order',
+  oracle_mystery: 'oracle_mystery',
+  rogue_racket: 'rogue_racket',
+  class_archetype: 'class_archetype',
+} as const;
+
+export type ProgressionFeatCategory = typeof ProgressionFeatCategory[keyof typeof ProgressionFeatCategory];
+
+
+export const ProgressionFeatCategory = {
+  ancestry: 'ancestry',
+  ancestry_feature: 'ancestry_feature',
+  bonus: 'bonus',
+  calling: 'calling',
+  class: 'class',
+  class_feature: 'class_feature',
+  curse: 'curse',
+  deity_boon: 'deity_boon',
+  general: 'general',
+  pfs_boon: 'pfs_boon',
+  skill: 'skill',
+} as const;
+
+export type ProgressionCountSubjectsView = {
+  kind: 'owned_records';
+  options: string[];
+} | {
+  candidate: string;
+  dedication: string;
+  kind: 'other_archetype_class_feats';
+} | {
+  category?: ProgressionFeatCategory | null;
+  kind: 'owned_feats_with_traits';
+  traits: string[];
+} | {
+  kind: 'animist_stances';
+} | {
+  kind: 'available_stances';
+} | {
+  kind: 'ancestry_feat_pools';
+};
+
+export type ProgressionSize = typeof ProgressionSize[keyof typeof ProgressionSize];
+
+
+export const ProgressionSize = {
+  tiny: 'tiny',
+  small: 'small',
+  medium: 'medium',
+  large: 'large',
+  huge: 'huge',
+  gargantuan: 'gargantuan',
+} as const;
+
+export type ProgressionCompanionQualificationView = {
+  kind: 'mature';
+} | {
+  kind: 'advanced';
+} | {
+  kind: 'nimble_or_savage';
+} | {
+  kind: 'specialized';
+} | {
+  kind: 'minimum_size';
+  size: ProgressionSize;
+} | {
+  kind: 'horse';
+} | {
+  kind: 'wings';
+} | {
+  any_of: CompanionAttackName[];
+  kind: 'unarmed_attack_name';
+} | {
+  any_of: string[];
+  kind: 'unarmed_attack_trait';
+} | {
+  kind: 'damaging_support_benefit';
+} | {
+  kind: 'mount_special_ability';
+};
+
+export type ProgressionQualifiedSubject = {
+  base: string;
+  kind: 'weapon_base';
+} | {
+  any_of: string[];
+  kind: 'armor_bases';
+} | {
+  kind: 'any_weapon';
+} | {
+  kind: 'any_weapon_or_unarmed';
+} | {
+  any_of: string[];
+  kind: 'weapons_in_groups';
+  /** @nullable */
+  usage?: string | null;
+} | {
+  bases: string[];
+  groups: string[];
+  kind: 'weapons_by_base_or_group';
+} | {
+  kind: 'unconventional_weaponry_selection';
+} | {
+  kind: 'any_saving_throw';
+};
+
+export type Werecreature = typeof Werecreature[keyof typeof Werecreature];
+
+
+export const Werecreature = {
+  werebat: 'werebat',
+  werebear: 'werebear',
+  wereboar: 'wereboar',
+  werecrocodile: 'werecrocodile',
+  weremoose: 'weremoose',
+  wererat: 'wererat',
+  wereshark: 'wereshark',
+  weretiger: 'weretiger',
+  werewolf: 'werewolf',
+} as const;
+
+export type TraditionSelector = typeof TraditionSelector[keyof typeof TraditionSelector];
+
+
+export const TraditionSelector = {
+  sorcerer_bloodline: 'sorcerer_bloodline',
+  witch_patron: 'witch_patron',
+} as const;
+
+export type ProgressionMovement = typeof ProgressionMovement[keyof typeof ProgressionMovement];
+
+
+export const ProgressionMovement = {
+  burrow: 'burrow',
+  climb: 'climb',
+  fly: 'fly',
+  swim: 'swim',
+} as const;
+
+export type ProgressionSanctification = typeof ProgressionSanctification[keyof typeof ProgressionSanctification];
+
+
+export const ProgressionSanctification = {
+  holy: 'holy',
+  unholy: 'unholy',
+} as const;
+
+export type UnarmedAttack = typeof UnarmedAttack[keyof typeof UnarmedAttack];
+
+
+export const UnarmedAttack = {
+  antler: 'antler',
+  claw: 'claw',
+  fangs: 'fangs',
+  horn: 'horn',
+  jaws: 'jaws',
+  nagaji_venomous_spit: 'nagaji_venomous_spit',
+  quill: 'quill',
+  tail: 'tail',
+  talon: 'talon',
+  tongue: 'tongue',
+  tusk: 'tusk',
+} as const;
+
+export type ProgressionConditionView = {
+  class: string;
+  kind: 'class_is';
+} | {
+  kind: 'class_option';
+  record_key: string;
+  selector: SelectedClassOption;
+} | {
+  excluded: string;
+  kind: 'heritage_except';
+} | {
+  comparison: RankComparison;
+  /** @minimum 0 */
+  count: number;
+  kind: 'count';
+  subjects: ProgressionCountSubjectsView;
+} | {
+  font: DivineFont;
+  kind: 'has_font';
+} | {
+  font: DivineFont;
+  kind: 'deity_offers_font';
+} | {
+  companion: CompanionKind;
+  kind: 'has_companion';
+  qualification?: ProgressionCompanionQualificationView | null;
+} | {
+  companion: CompanionKind;
+  comparison: RankComparison;
+  /** @minimum 0 */
+  count: number;
+  kind: 'companion_count';
+} | {
+  kind: 'qualified_proficiency';
+  minimum: ProficiencyRank;
+  subject: ProgressionQualifiedSubject;
+} | {
+  kind: 'werecreature';
+  werecreature_type: Werecreature;
+} | {
+  accepted_philosophies: ElementalPhilosophy[];
+  element: Element;
+  kind: 'elemental_philosophy';
+} | {
+  comparison: RankComparison;
+  /** @minimum 0 */
+  count: number;
+  kind: 'kinetic_element_count';
+} | {
+  kind: 'necromancer_option';
+  record_key: string;
+  selector: NecromancerSelector;
+} | {
+  branch: MagaambyanBranch;
+  kind: 'magaambyan_affiliation';
+} | {
+  kind: 'versatile_heritage';
+} | {
+  ancestry: string;
+  kind: 'heritage_of_ancestry';
+} | {
+  form: KitsuneForm;
+  kind: 'kitsune_alternate_form';
+} | {
+  choice: ItemChoiceRequirement;
+  kind: 'item_choice';
+  source: string;
+} | {
+  kind: 'any_oracle_mystery';
+} | {
+  any_of: SpellTradition[];
+  kind: 'tradition';
+  selector: TraditionSelector;
+} | {
+  kind: 'sense';
+  sense: string;
+} | {
+  kind: 'size';
+  size: ProgressionSize;
+} | {
+  kind: 'has_speed';
+  movement: ProgressionMovement;
+} | {
+  kind: 'lacks_speed';
+  movement: ProgressionMovement;
+} | {
+  /** @minimum 0 */
+  feet: number;
+  kind: 'minimum_speed';
+  movement: ProgressionMovement;
+} | {
+  kind: 'language';
+  language: string;
+} | {
+  kind: 'language_count';
+  /** @minimum 0 */
+  minimum: number;
+} | {
+  /** @minimum 0 */
+  hit_points: number;
+  kind: 'maximum_base_class_hp_per_level';
+} | {
+  kind: 'trait';
+  trait_key: string;
+} | {
+  comparison: RankComparison;
+  /** @minimum 0 */
+  count: number;
+  kind: 'known_diacritic_runes';
+} | {
+  kind: 'follows_a_deity';
+} | {
+  kind: 'no_patron_deity';
+} | {
+  deity: string;
+  kind: 'selected_deity';
+} | {
+  deity: string;
+  kind: 'worships';
+} | {
+  kind: 'follows_philosophy';
+  philosophy: string;
+} | {
+  deity: string;
+  kind: 'does_not_worship';
+} | {
+  kind: 'deity_offers_both_fonts';
+} | {
+  kind: 'deity_lists_sanctification';
+} | {
+  kind: 'is_sanctified';
+  sanctification: ProgressionSanctification;
+} | {
+  kind: 'lacks_sanctification';
+  sanctification: ProgressionSanctification;
+} | {
+  kind: 'neither_sanctification';
+} | {
+  any_of: UnarmedAttack[];
+  kind: 'unarmed_attack';
+  scope: AttackScope;
+} | {
+  kind: 'poison_strike_from_nagaji_heritage_or_feat';
+} | {
+  excluded: ProgressionSize;
+  kind: 'werecreature_animal_size_except';
+} | {
+  kind: 'werecreature_animal_speed';
+  movement: ProgressionMovement;
+} | {
+  kind: 'werecreature_animal_land_speed_only';
+} | {
+  kind: 'permanent_wings';
+} | {
+  kind: 'lacks_disease_and_poison_immunity';
+} | {
+  kind: 'lacks_traits';
+  traits: string[];
+} | {
+  action: string;
+  kind: 'lacks_action';
+} | {
+  kind: 'speak_with_animal_type';
+} | {
+  kind: 'advanced_alchemy';
+} | {
+  kind: 'rage_damage_type_changes_with_instinct';
+} | {
+  effect: ChampionReactionEffect;
+  kind: 'champion_reaction';
+} | {
+  kind: 'deity_favored_weapon_is_simple_or_unarmed';
+} | {
+  kind: 'deity_favored_weapon_proficiency';
+  minimum: ProficiencyRank;
+} | {
+  kind: 'deity_divine_skill_proficiency';
+  minimum: ProficiencyRank;
+} | {
+  kind: 'worships_psychopomp_usher';
+} | {
+  kind: 'initial_deed_draws_weapon';
+} | {
+  kind: 'initial_innovation_modification';
+} | {
+  kind: 'kinetic_aura_stance_impulse';
+} | {
+  kind: 'ancestry_weapon_access_from_feat';
+} | {
+  kind: 'sneak_attack_dice';
+  /** @minimum 0 */
+  minimum_d6: number;
+} | {
+  kind: 'precise_strike_finisher_dice';
+  /** @minimum 0 */
+  minimum_d6: number;
+} | {
+  kind: 'implement_grants_reaction';
+} | {
+  assurance: string;
+  kind: 'assurance_in_recall_knowledge_skill';
+  minimum: ProficiencyRank;
+};
+
+export type ProgressionRequirementBody = {
   children: ProgressionRequirementView[];
-  companion?: CompanionCapability;
+  kind: 'all_of';
+} | {
+  children: ProgressionRequirementView[];
+  kind: 'any_of';
+} | {
+  kind: 'authored_text';
+} | {
+  kind: 'unavailable';
+} | {
+  kind: 'record';
+  qualification: ProgressionRecordQualification;
+  record_key: string;
+} | {
+  kind: 'proficiency';
+  minimum: ProficiencyRank;
+  rank_label: string;
+  subject: ProficiencySubject;
+} | {
+  kind: 'distinct_skills';
+  /**
+     * @minItems 2
+     * @maxItems 2
+     */
+  minimums: ProficiencyRank[];
+  skills: DistinctSkillSet;
+} | {
+  attribute: Attribute;
+  kind: 'attribute_minimum';
+  minimum: number;
+} | {
+  kind: 'casting';
+  requirement: ProgressionCastingRequirementView;
+} | {
+  capability: CompanionCapability;
+  kind: 'companion';
+} | {
+  condition: ProgressionConditionView;
+  kind: 'condition';
+};
+
+export interface ProgressionRequirementView {
+  body: ProgressionRequirementBody;
   has_prerequisites?: boolean;
-  kind: ProgressionRequirementKind;
   label: string;
+  /** A readable rendering of this whole group is already present in label. */
+  label_is_summary?: boolean;
   /** Authored text following the linked label, rendered outside the link. */
   link_suffix?: string;
   navigation?: RecordNavigationView;
   path: string;
+  source_location?: ContentLocationView;
   /** Stable typed identity for graph traversal, separate from the authored path. */
   subject_key?: string;
 }
@@ -5812,32 +6688,217 @@ export type ProgressionRequirementCoverage = {
   kind: 'omitted';
 };
 
-export interface ProgressionAccessEntryView {
-  context: ProgressionAccessContextView[];
-  evidence?: ProgressionAccessEvidenceView[];
+export type ProgressionRouteEvidenceKind = typeof ProgressionRouteEvidenceKind[keyof typeof ProgressionRouteEvidenceKind];
+
+
+export const ProgressionRouteEvidenceKind = {
+  archetype_listing: 'archetype_listing',
+  class_choice: 'class_choice',
+  class_archetype_rule: 'class_archetype_rule',
+  multiclass_selector: 'multiclass_selector',
+  ancestry_pool: 'ancestry_pool',
+  grant: 'grant',
+  route_prerequisite_rule: 'route_prerequisite_rule',
+  training: 'training',
+} as const;
+
+export interface ProgressionRouteEvidenceView {
+  kind: ProgressionRouteEvidenceKind;
+  location: ContentLocationView;
+  navigation?: RecordNavigationView;
+  /** @nullable */
+  occurrence?: string | null;
+}
+
+export type ProgressionAccessRole = typeof ProgressionAccessRole[keyof typeof ProgressionAccessRole];
+
+
+export const ProgressionAccessRole = {
+  offer: 'offer',
+  grant: 'grant',
+  required_dedication: 'required_dedication',
+  declared_grant: 'declared_grant',
+} as const;
+
+export type ProgressionPrerequisiteLevelView = {
+  authored_text: string;
+  kind: 'half_character_level';
+};
+
+export interface ProgressionSelectorView {
+  authored_notes: string[];
+  class: string;
+  dedication: string;
+  evidence: ProgressionRouteEvidenceView;
+  excluded_traits: string[];
   /**
      * @minimum 0
      * @nullable
      */
-  feat_level?: number | null;
+  maximum_feat_level?: number | null;
+  /** The checked selector declaration, distinct from any listing of the selector. */
+  occurrence_id: string;
+  prerequisite_level?: ProgressionPrerequisiteLevelView | null;
+  repeatable: boolean;
+  requires_bard_muse: boolean;
+  /** @minimum 0 */
+  selector_level: number;
+}
+
+export type ProgressionGrantTriggerTiming = typeof ProgressionGrantTriggerTiming[keyof typeof ProgressionGrantTriggerTiming];
+
+
+export const ProgressionGrantTriggerTiming = {
+  on_grant: 'on_grant',
+  rechecked: 'rechecked',
+  unresolved: 'unresolved',
+} as const;
+
+export interface ProgressionGrantDeclarationView {
+  /** Display text only for a fully interpreted trigger. */
+  description?: string;
+  expression?: GrantExpression;
+  /** Authored automation flags. Omission differs from an explicit false. */
+  in_memory_only?: boolean;
+  reevaluate_on_update?: boolean;
+  timing: ProgressionGrantTriggerTiming;
+}
+
+export type ProgressionAccessMechanismView = {
+  kind: 'class_feat';
+} | {
+  kind: 'archetype_feat';
+  skill_feat: boolean;
+} | {
+  kind: 'class_choice';
+} | {
+  kind: 'class_archetype_choice';
+} | {
+  kind: 'required_dedication';
+} | {
+  kind: 'multiclass_feat';
+  selector: ProgressionSelectorView;
+} | {
+  kind: 'ancestry_feat';
+  /** The pool name on opted-in reverse ancestry reads. */
+  pool?: string;
+  trait_key: string;
+} | {
+  kind: 'scheduled_grant';
+} | {
+  kind: 'fixed_grant';
+} | {
+  declaration: ProgressionGrantDeclarationView | null;
+  kind: 'declared_grant';
+};
+
+export type ProgressionRequirementDisposition = typeof ProgressionRequirementDisposition[keyof typeof ProgressionRequirementDisposition];
+
+
+export const ProgressionRequirementDisposition = {
+  applicable: 'applicable',
+  conditional: 'conditional',
+} as const;
+
+export type ProgressionResidualView = {
+  kind: 'covered';
+} | {
+  kind: 'waived';
+} | {
+  kind: 'required';
+  requirements: ProgressionRequirementView[];
+} | {
+  kind: 'conditional';
+  requirements: ProgressionRequirementView[];
+} | {
+  disposition: ProgressionRequirementDisposition;
+  kind: 'incomplete';
+  requirements: ProgressionRequirementView[];
+};
+
+export type ProgressionRoutePrerequisitePolicy = typeof ProgressionRoutePrerequisitePolicy[keyof typeof ProgressionRoutePrerequisitePolicy];
+
+
+export const ProgressionRoutePrerequisitePolicy = {
+  applies: 'applies',
+  waived: 'waived',
+  adjusted: 'adjusted',
+  unresolved: 'unresolved',
+} as const;
+
+export interface ProgressionRouteQualificationView {
+  evidence?: ProgressionRouteEvidenceView[];
+  /** Present only when normal entry into the provider supplies additional facts. */
+  normal_entry?: ProgressionResidualView;
+  prerequisite_policy: ProgressionRoutePrerequisitePolicy;
+  route_requirements: ProgressionResidualView;
+  waived_requirements?: ProgressionRequirementView[];
+}
+
+export type ProgressionRouteLevelView = {
+  kind: 'printed';
+} | {
+  kind: 'offered';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'granted';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'required';
+  /** @minimum 0 */
+  level: number;
+};
+
+export interface ProgressionAccessOccurrenceView {
+  /** The effective duplicate policy of a checked GrantItem. */
+  allow_duplicate?: boolean;
+  evidence?: ProgressionRouteEvidenceView[];
+  grant_choices?: GrantChoice[];
+  /** Opaque occurrence identity in the response's reference generation. */
+  id: string;
+  kind: ProgressionAccessRole;
+  label: string;
+  mechanism: ProgressionAccessMechanismView;
+  notes?: string[];
+  /**
+     * The target's level regardless of the direction of the read.
+     * @minimum 0
+     * @nullable
+     */
+  printed_level?: number | null;
+  provider: string;
+  /** Conditions for this occurrence. Omitted when the read did not project them. */
+  qualification?: ProgressionRouteQualificationView;
+  /** The level used by this route. Selectors carry their own level and limits. */
+  route_level?: ProgressionRouteLevelView;
+  target: string;
+}
+
+export interface ProgressionAccessEntryView {
+  context: ProgressionAccessContextView[];
   id: string;
   /**
-     * The route's level, if this is an exact offering or grant.
+     * Printed level of the displayed record. Offers and grants can have different levels.
      * @minimum 0
      * @nullable
      */
   level?: number | null;
   navigation: RecordNavigationView;
-  notes: string[];
-  offerings?: ProgressionAccessOfferingView[];
   requirements: ProgressionRequirementCoverage;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  selector_level?: number | null;
-  slot: string;
+  routes: ProgressionAccessOccurrenceView[];
+  /** A selector offered by this record. Concrete choices carry their selector on the route. */
+  selector?: ProgressionSelectorView;
   title: string;
+}
+
+export interface ProgressionAccessEvidenceView {
+  location: ContentLocationView;
+  navigation: RecordNavigationView;
+  /** @nullable */
+  occurrence?: string | null;
+  role: string;
 }
 
 export interface ProgressionAccessPageView {
@@ -5867,14 +6928,7 @@ export interface ProgressionAccessPoolView {
   kind: ProgressionAccessPoolKind;
   label: string;
   notes: string[];
-}
-
-export interface ProgressionAncestryEvidenceView {
-  location: ContentLocationView;
-  pool: string;
-  provider: string;
-  source: RecordNavigationView;
-  trait_key: string;
+  selector?: ProgressionSelectorView;
 }
 
 export interface ProgressionEntryView {
@@ -5884,13 +6938,12 @@ export interface ProgressionEntryView {
   level?: number;
   navigation: RecordNavigationView;
   requirements: ProgressionRequirementView[];
+  routes?: ProgressionAccessOccurrenceView[];
   title: string;
   witnesses: ProgressionWitnessView[];
 }
 
 export interface ProgressionPageView {
-  /** Present only on opted-in reverse ancestry reads. */
-  ancestry_evidence?: ProgressionAncestryEvidenceView[];
   entries: ProgressionEntryView[];
   /** @minimum 0 */
   next_offset?: number;
@@ -5926,7 +6979,7 @@ export const ProgressionConnectionScope = {
   rank_changes: 'rank_changes',
 } as const;
 
-export type ProgressionGraphSubject = {
+export type ProgressionSubject = {
   kind: 'record';
   record_key: string;
 } | {
@@ -5934,8 +6987,8 @@ export type ProgressionGraphSubject = {
   kind: 'requirement';
 };
 
-export interface ProgressionGraphNodeView {
-  kind: ProgressionRequirementKind;
+export interface ProgressionSubjectView {
+  fact?: ProgressionRequirementBody;
   label: string;
   /**
      * @minimum 0
@@ -5943,7 +6996,7 @@ export interface ProgressionGraphNodeView {
      */
   level?: number | null;
   navigation?: RecordNavigationView | null;
-  subject: ProgressionGraphSubject;
+  subject: ProgressionSubject;
 }
 
 export interface ProgressionDirectoryEntryView {
@@ -5953,7 +7006,7 @@ export interface ProgressionDirectoryEntryView {
   /** @minimum 0 */
   heritage_count: number;
   journal?: RecordNavigationView | null;
-  node: ProgressionGraphNodeView;
+  node: ProgressionSubjectView;
   /** @nullable */
   source?: string | null;
 }
@@ -5964,52 +7017,31 @@ export interface ProgressionDirectoryGroupView {
   label: string;
 }
 
-export interface ProgressionHeritageAccessView {
-  /** @items.minimum 0 */
-  feat_levels: (number | null)[];
-  source: ProgressionAccessEvidenceView;
-  trait_key: string;
-}
-
-export type ProgressionFamilyView = {
+export type ProgressionFamilyDetails = {
   advancement: ClassAdvancementView;
   explorable_features: string[];
-  /** @items.minimum 0 */
-  feat_levels: (number | null)[];
   journal?: RecordNavigationView | null;
   kind: 'class';
 } | {
-  choices: ProgressionGraphNodeView[];
-  /** @items.minimum 0 */
-  feat_levels: (number | null)[];
+  choices: ProgressionSubjectView[];
   kind: 'ancestry';
 } | {
-  access_evidence: ProgressionHeritageAccessView[];
   kind: 'heritage';
-  parent?: ProgressionGraphNodeView | null;
+  parent?: ProgressionSubjectView | null;
   versatile: boolean;
 } | {
   kind: 'archetype';
-  /** @items.minimum 0 */
-  offered_levels: number[];
 } | {
   kind: 'other';
 };
 
-export interface ProgressionFeatGroupView {
-  entries: ProgressionAccessEntryView[];
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level: number | null;
-}
+export type ProgressionPoolLevelKind = typeof ProgressionPoolLevelKind[keyof typeof ProgressionPoolLevelKind];
 
-export interface ProgressionFeatGroupPageView {
-  groups: ProgressionFeatGroupView[];
-  /** @minimum 0 */
-  next_offset?: number;
-}
+
+export const ProgressionPoolLevelKind = {
+  printed: 'printed',
+  offered: 'offered',
+} as const;
 
 export type ProgressionFeatGroupPool = {
   kind: 'class';
@@ -6032,6 +7064,35 @@ export type ProgressionFeatGroupSelection = {
   kind: 'unlisted';
 };
 
+export interface ProgressionFeatPoolView {
+  label: string;
+  level_kind: ProgressionPoolLevelKind;
+  pool: ProgressionFeatGroupPool;
+  /** Any comes first, then ascending levels and Unlisted when present. */
+  selections: ProgressionFeatGroupSelection[];
+  source?: ProgressionAccessEvidenceView | null;
+}
+
+export interface ProgressionFamilyView {
+  details: ProgressionFamilyDetails;
+  feat_pools: ProgressionFeatPoolView[];
+}
+
+export interface ProgressionFeatGroupView {
+  entries: ProgressionAccessEntryView[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level: number | null;
+}
+
+export interface ProgressionFeatGroupPageView {
+  groups: ProgressionFeatGroupView[];
+  /** @minimum 0 */
+  next_offset?: number;
+}
+
 export type ProgressionFinderInput = {
   kind: 'search';
   text: string;
@@ -6051,11 +7112,11 @@ export type ProgressionMatchView = {
   /** @nullable */
   description?: string | null;
   kind: 'subject';
-  node: ProgressionGraphNodeView;
+  node: ProgressionSubjectView;
 } | {
   kind: 'skill';
   label: string;
-  ranks: ProgressionGraphNodeView[];
+  ranks: ProgressionSubjectView[];
 };
 
 export interface ProgressionFinderView {
@@ -6073,25 +7134,16 @@ export type ProgressionPathAccessKind = typeof ProgressionPathAccessKind[keyof t
 
 
 export const ProgressionPathAccessKind = {
-  offer: 'offer',
-  grant: 'grant',
-  required_dedication: 'required_dedication',
-  declared_grant: 'declared_grant',
+  skill_grant: 'skill_grant',
   rank_increase: 'rank_increase',
   reference: 'reference',
   companion_access: 'companion_access',
   heritage_choice: 'heritage_choice',
 } as const;
 
-export interface ProgressionPathAccessView {
-  additional_evidence?: RecordNavigationView[];
+export interface ProgressionRelatedSubjectView {
   evidence?: RecordNavigationView | null;
   evidence_location?: ContentLocationView;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  feat_level?: number | null;
   id: string;
   kind: ProgressionPathAccessKind;
   label: string;
@@ -6101,21 +7153,13 @@ export interface ProgressionPathAccessView {
      */
   level?: number | null;
   notes?: string[];
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  selector_level?: number | null;
 }
+
+export type ProgressionPathAccessView = ProgressionAccessOccurrenceView | ProgressionRelatedSubjectView;
 
 export interface ProgressionGraphLinkView {
-  neighbor: ProgressionGraphNodeView;
+  neighbor: ProgressionSubjectView;
   route: ProgressionPathAccessView;
-}
-
-export interface ProgressionPathEntryView {
-  access: ProgressionPathAccessView[];
-  record: ProgressionEntryView;
 }
 
 export interface ProgressionGraphPageView {
@@ -6126,7 +7170,7 @@ export interface ProgressionGraphPageView {
      * @nullable
      */
   next_offset?: number | null;
-  record_routes?: ProgressionPathEntryView[];
+  record_routes?: ProgressionEntryView[];
 }
 
 export interface ProgressionInlineLinkView {
@@ -6156,32 +7200,6 @@ export type ProgressionPoolId = {
 } | {
   access_pool: ProgressionAccessPoolKind;
   kind: 'access';
-} | {
-  kind: 'class_feat_level';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
-} | {
-  kind: 'native_ancestry_feat_level';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
-} | {
-  kind: 'archetype_feat_level';
-  /** @minimum 0 */
-  level: number;
-} | {
-  kind: 'heritage_feat_level';
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level?: number | null;
-  trait_key: string;
 };
 
 export interface ProgressionPoolPageView {
@@ -6285,8 +7303,7 @@ export interface ProgressionRequest {
 
 export type ProgressionResult = ProgressionOverviewView & {
   kind: 'overview';
-} | {
-  contents: ProgressionFamilyView;
+} | ProgressionFamilyView & {
   kind: 'family';
 } | {
   kind: 'prerequisites';
@@ -6313,12 +7330,16 @@ export type ProgressionResult = ProgressionOverviewView & {
   offset: number;
   page: ProgressionGraphPageView;
   scope?: ProgressionConnectionScope | null;
-  subject: ProgressionGraphSubject;
+  subject: ProgressionSubject;
 } | ProgressionPoolPageView & {
   kind: 'pool';
 } | {
   kind: 'feat_groups';
+  /** @minimum 0 */
+  offset: number;
   page: ProgressionFeatGroupPageView;
+  pool: ProgressionFeatGroupPool;
+  selection: ProgressionFeatGroupSelection;
 };
 
 export type ProgressionSubjectRead = {
@@ -6342,7 +7363,7 @@ export type ProgressionSubjectResult = {
   context?: string | null;
   incoming: ProgressionGraphPageView;
   kind: 'overview';
-  node: ProgressionGraphNodeView;
+  node: ProgressionSubjectView;
   outgoing: ProgressionGraphPageView;
 } | {
   direction: ProgressionPathDirection;
@@ -6353,7 +7374,7 @@ export type ProgressionSubjectResult = {
   scope?: ProgressionConnectionScope | null;
 };
 
-export interface ProgressionSubjectView {
+export interface ProgressionSubjectResponse {
   artifact_generation: string;
   key: string;
   result: ProgressionSubjectResult;
@@ -10822,7 +11843,7 @@ export const getProgressionSubjectUrl = () => {
   return `/api/progression/subject`
 }
 
-export const progressionSubject = async (progressionSubjectRequest: ProgressionSubjectRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<ProgressionSubjectView> => {
+export const progressionSubject = async (progressionSubjectRequest: ProgressionSubjectRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<ProgressionSubjectResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -10838,7 +11859,7 @@ export const progressionSubject = async (progressionSubjectRequest: ProgressionS
     }
     return headers;
   };
-return fetchGenerated<ProgressionSubjectView>(getProgressionSubjectUrl(),
+return fetchGenerated<ProgressionSubjectResponse>(getProgressionSubjectUrl(),
   {
     ...options,
     method: 'POST',

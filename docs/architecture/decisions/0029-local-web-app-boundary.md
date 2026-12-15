@@ -254,6 +254,17 @@ The incoming Records page uses a separate scoped read and can recover
 independently. Opening the reader loads record detail and uses its own
 presentation contract.
 
+Progression consumers read tagged requirement bodies and complete access
+occurrences. Scoped Graph links also admit relationships such as references
+and rank increases. Keep these distinct from acquisition when changing the
+wire types. One occurrence may have several declaration witnesses. Preserve
+them when projecting an award in either direction. Keep choice operands,
+guarded alternatives and route levels typed so consumers never need to parse
+labels or opaque keys. Regenerate the HTTP client, update the CLI and
+exercise the focused reads together.
+The [runtime description](../runtime.md) covers the identity and evidence
+each read preserves.
+
 Participant PATCH permits an explicit Elite or Weak variant only for creatures.
 On a legacy hazard or PC, omitting the variant preserves it and an explicit
 Normal repairs it while preserving HP values and origin. These request checks

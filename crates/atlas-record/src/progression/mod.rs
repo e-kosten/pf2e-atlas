@@ -1,17 +1,21 @@
 //! Root character-building progression prepared against a complete source inventory.
 pub mod access;
+mod awards;
+pub use awards::GrantSelection;
 mod build_condition;
 mod build_facts;
 mod casting_requirement;
 mod class_choice;
 pub mod class_sources;
 pub mod companions;
+mod grant_predicate;
 mod mappings;
 mod parse;
 mod subjects;
 pub use subjects::{
-    DeclaredGrantCondition, FixedSkillGrant, ProgressionSubject, companion_subject_key,
-    declared_grant_condition, fixed_skill_grants, skill_rank_subject_key,
+    AwardSkills, CheckedDeclaredGrant, FixedSkillGrant, ProgressionSubject, SkillChoiceGrant,
+    companion_subject_key, declared_grant_condition, fixed_skill_grants, skill_grants_at_award,
+    skill_grants_while_selected, skill_rank_subject_key,
 };
 #[cfg(test)]
 mod tests;
@@ -19,8 +23,14 @@ mod title;
 
 use crate::source_content::{PreparedSourceContent, SourceContentLocator, prepared_plain_text};
 use crate::source_record::{
-    ActorSave, ClassProficiency, ItemSourceView, SourceBackedRecord, SourceContentOutcome,
-    SourceContentRole, SourceContentStatus, SourceFieldView, SourceNodeView,
+    ItemSourceView, SourceBackedRecord, SourceContentOutcome, SourceContentRole,
+    SourceContentStatus, SourceFieldView, SourceNodeView,
+};
+pub use atlas_domain::{
+    Attribute, CastingCriterion, CastingMode, CompanionAttackName, CompanionKind, DistinctSkillSet,
+    DivineFont, InnateSpellOrigin, NamedSpellAccess, ProficiencyRank, ProficiencySubject,
+    RankComparison, SelectedClassOption, SkillGroup, SpellGrant, SpellQualification,
+    SpellTradition, TraditionSkillSource,
 };
 use atlas_domain::{CompanionCapability, RecordKey, TraitKey};
 use atlas_foundry_model::{
@@ -28,19 +38,15 @@ use atlas_foundry_model::{
     generated::{FeatSystemSourceCategory, JSONValue, SourceFromSchemaAELikeSchemaMode},
 };
 pub use build_condition::{
-    BuildCondition, CharacterRequirement, CompanionAttackName, CompanionKind,
-    CompanionQualification, ConditionReference, CountRequirement, DivineFont, DivineRequirement,
-    Element, ElementalPhilosophy, ItemChoiceRequirement, KitsuneForm, MagaambyanBranch,
-    NecromancerSelector, QualifiedCompanionRequirement, QualifiedProficiencySubject,
-    SelectedClassOption, SelectionRequirement, TraditionSelector, Werecreature,
+    BuildCondition, CharacterRequirement, CompanionQualification, ConditionReference,
+    CountRequirement, DivineRequirement, Element, ElementalPhilosophy, ItemChoiceRequirement,
+    KitsuneForm, MagaambyanBranch, NecromancerSelector, QualifiedCompanionRequirement,
+    QualifiedProficiencySubject, SelectionRequirement, TraditionSelector, Werecreature,
 };
 pub use build_facts::{
     AttackScope, BuildFact, ChampionReactionEffect, CountedBuildFacts, UnarmedAttack,
 };
-pub use casting_requirement::{
-    CastingCriterion, CastingMode, CastingRequirement, InnateSpellOrigin, NamedSpellAccess,
-    RankComparison, SpellGrant, SpellQualification, SpellTradition,
-};
+pub use casting_requirement::CastingRequirement;
 use class_choice::ClassChoice;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -182,67 +188,6 @@ pub const STANDARD_SKILLS: &[&str] = &[
     "Survival",
     "Thievery",
 ];
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ProficiencySubject {
-    Skill { name: String },
-    Lore { name: String },
-    SkillGroup { group: SkillGroup },
-    TraditionSkill { source: TraditionSkillSource },
-    Perception,
-    SavingThrow { save: ActorSave },
-    ClassCategory { category: ClassProficiency },
-    MartialFirearms,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SkillGroup {
-    AnySkill,
-    AnyLore,
-    TerrainLore,
-    RecallKnowledge,
-    DecipherWriting,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DistinctSkillSet {
-    ArcanaOrNature,
-    MagicalTraditions,
-}
-
-/// A choice of tradition selects Arcana (arcane), Nature (primal), Occultism
-/// (occult), or Religion (divine). Bloodrager only allows arcane or divine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TraditionSkillSource {
-    BloodragerTradition,
-    SorcererBloodline,
-    SummonerEidolon,
-    WitchPatron,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProficiencyRank {
-    Trained,
-    Expert,
-    Master,
-    Legendary,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Attribute {
-    Strength,
-    Dexterity,
-    Constitution,
-    Intelligence,
-    Wisdom,
-    Charisma,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AncestryFeatAccess {
@@ -407,11 +352,11 @@ impl ProgressionCandidate {
                     .value()
                     .is_some_and(|traits| traits.iter().any(|key| key == "stance")),
             class_choices,
-            item_choices: ItemChoiceRequirement::declared_choices(record.key(), item),
+            item_choices: build_condition::declared_choices(record.key(), item),
             selected_class_options: if class_feature
                 && record.key().pack().as_str() == "classfeatures"
             {
-                SelectedClassOption::declared_tags(item)
+                build_condition::declared_tags(item)
             } else {
                 Vec::new()
             },

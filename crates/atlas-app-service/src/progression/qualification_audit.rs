@@ -1,0 +1,553 @@
+//! Opt-in audit of the real app-service readers on a private reference workspace.
+use super::*;
+use atlas_app_model::{
+    ProgressionAccessOccurrenceView as Route, ProgressionConnectionScope as Scope,
+};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+#[derive(Default)]
+struct Audit {
+    routes: BTreeMap<String, Value>,
+    details: BTreeMap<String, BTreeMap<String, Value>>,
+    text_leaves: BTreeMap<String, Vec<ProgressionRequirementView>>,
+    surfaces: BTreeMap<String, BTreeSet<String>>,
+    issues: BTreeSet<String>,
+    counts: BTreeMap<String, usize>,
+}
+
+impl Audit {
+    fn observe(&mut self, route: &Route, surface: &str) {
+        let mechanism = serde_json::to_value(&route.mechanism).unwrap();
+        let kind = mechanism["kind"].as_str().unwrap();
+        let witness = serde_json::to_string(&(
+            &route.provider,
+            &route.target,
+            kind,
+            route
+                .evidence
+                .iter()
+                .map(|e| (&e.location, &e.occurrence))
+                .collect::<Vec<_>>(),
+            &route.id,
+        ))
+        .unwrap();
+        let mut qualification = serde_json::to_value(&route.qualification).unwrap();
+        if qualification.is_null() {
+            self.issues
+                .insert(format!("Missing qualification {witness}"));
+        }
+        if kind == "declared_grant" {
+            if mechanism["declaration"].is_null() {
+                self.issues.insert(format!("Missing declaration {witness}"));
+            }
+            qualification["declaration"] = mechanism["declaration"].clone();
+        }
+        let mut details = serde_json::to_value(route).unwrap();
+        details.as_object_mut().unwrap().remove("qualification");
+        self.details
+            .entry(witness.clone())
+            .or_default()
+            .insert(surface.into(), details);
+        let surfaces = self.surfaces.entry(witness.clone()).or_default();
+        if !surfaces.insert(surface.to_string()) {
+            self.issues.insert(format!("Repeated {surface} {witness}"));
+        }
+        if let Some(prior) = self.routes.get(&witness) {
+            if prior != &qualification {
+                self.issues
+                    .insert(format!("Inconsistent projection {witness}"));
+            }
+            return;
+        }
+        self.routes.insert(witness, qualification);
+    }
+
+    /// Check standalone clauses too, including records with no indexed access routes.
+    fn check_text(&mut self, reader: &AtlasRetrievalService, keys: &[RecordKey]) {
+        use atlas_app_model::ProgressionRequirementBody as Kind;
+        let projection = RequirementProjection::load(reader, keys).unwrap();
+        for (key, record) in &projection.records {
+            let (tree, _) = projection.tree(key);
+            let mut pending: Vec<_> = tree.iter().rev().collect();
+            let mut leaves = Vec::new();
+            for (index, clause) in record.requirements.iter().enumerate() {
+                clause.visit_nodes(index, |expression, path, _, _| {
+                    let PrerequisiteExpression::Unresolved { text } = expression else {
+                        return;
+                    };
+                    let leaf = loop {
+                        let node = pending.pop().expect("missing source clause");
+                        if matches!(node.body, Kind::AuthoredText {} | Kind::Unavailable {}) {
+                            break node;
+                        }
+                        pending.extend(node.children().iter().rev());
+                    };
+                    assert_eq!(&leaf.label, text, "{key}");
+                    assert_eq!(leaf.path, path, "{key}");
+                    assert_eq!(
+                        leaf.source_location,
+                        Some(crate::projection::content_location(clause.locator.clone()))
+                    );
+                    assert!(leaf.subject_key.is_none() && leaf.navigation.is_none());
+                    let category = match leaf.body {
+                        Kind::AuthoredText {} => "text/authored",
+                        Kind::Unavailable {} => "text/unavailable",
+                        _ => panic!("incorrect source clause fact for {key} {path}"),
+                    };
+                    *self.counts.entry(category.into()).or_default() += 1;
+                    leaves.push(leaf.clone());
+                });
+            }
+            if !leaves.is_empty() {
+                self.text_leaves.insert(key.to_string(), leaves);
+            }
+        }
+    }
+
+    fn check_graph(
+        &mut self,
+        reader: &AtlasRetrievalService,
+        key: &RecordKey,
+        direction: ProgressionPathDirection,
+        scope: Scope,
+    ) {
+        let surface = format!("{direction:?}/{scope:?}");
+        self.check_pages(&surface, |offset, limit| {
+            let page =
+                graph::record_paths(reader, key, direction, offset, Some(scope), limit).unwrap();
+            let routes = page
+                .record_routes
+                .into_iter()
+                .flat_map(|row| row.routes)
+                .chain(
+                    page.links
+                        .into_iter()
+                        .filter_map(|link| link.route.into_occurrence()),
+                )
+                .collect();
+            (routes, page.next_offset)
+        });
+    }
+
+    // Only multi-page reads can change membership across the two page budgets.
+    fn check_pages(
+        &mut self,
+        surface: &str,
+        read: impl Fn(usize, usize) -> (Vec<Route>, Option<usize>),
+    ) {
+        let collect = |limit| {
+            let mut offset = 0;
+            let mut routes = Vec::new();
+            loop {
+                let (page, next) = read(offset, limit);
+                routes.extend(page);
+                let Some(next) = next else { break };
+                assert!(next > offset, "stalled {surface}");
+                offset = next;
+            }
+            (routes, offset)
+        };
+        let (routes, last) = collect(PAGE_SIZE);
+        if last > 0 {
+            let (list, _) = collect(LIST_PAGE_SIZE);
+            assert_eq!(
+                routes, list,
+                "List and embedded pages disagree on {surface}"
+            );
+            *self.counts.entry(format!("paged/{surface}")).or_default() += 1;
+        }
+        for route in &routes {
+            self.observe(route, surface);
+        }
+    }
+
+    fn check_families(&mut self, reader: &AtlasRetrievalService, record: &SourceRecordSummary) {
+        use ProgressionFeatGroupSelection as Selection;
+        for descriptor in directory::family(reader, record).unwrap().feat_pools {
+            let pool = descriptor.pool;
+            let read = |selection, list_page| {
+                let mut offset = 0;
+                let mut rows = Vec::new();
+                loop {
+                    let request = ProgressionRead::FeatGroups {
+                        pool: pool.clone(),
+                        selection,
+                        offset,
+                    };
+                    let limit = progression_page_limit(&request, list_page).unwrap();
+                    let page =
+                        access::feat_groups(reader, record, pool.clone(), selection, offset, limit)
+                            .unwrap();
+                    for group in page.groups {
+                        match selection {
+                            Selection::Any {} => {}
+                            Selection::Level { level } => assert_eq!(group.level, Some(level)),
+                            Selection::Unlisted {} => assert_eq!(group.level, None),
+                        }
+                        rows.extend(group.entries.into_iter().map(|entry| (group.level, entry)));
+                    }
+                    let Some(next) = page.next_offset else { break };
+                    assert_eq!(next, offset + limit);
+                    assert_eq!(next, rows.len());
+                    offset = next;
+                }
+                assert!(!rows.is_empty());
+                rows
+            };
+            let [Selection::Any {}, exact @ ..] = descriptor.selections.as_slice() else {
+                panic!("missing Any selection for {} {pool:?}", record.key);
+            };
+            let all = read(Selection::Any {}, true);
+            assert_eq!(
+                all,
+                read(Selection::Any {}, false),
+                "group paging for {} {pool:?}",
+                record.key
+            );
+            for list_page in [false, true] {
+                let partitions = exact
+                    .iter()
+                    .flat_map(|&selection| read(selection, list_page))
+                    .collect::<Vec<_>>();
+                assert_eq!(all, partitions, "partitions for {} {pool:?}", record.key);
+                let surface = if list_page { "Grouped" } else { "Family" };
+                let rows = if list_page { &all } else { &partitions };
+                for route in rows.iter().flat_map(|(_, row)| &row.routes) {
+                    self.observe(route, surface);
+                }
+            }
+        }
+        self.check_pages("Ancestry", |offset, limit| {
+            let page = ancestry_routes(reader, record, offset, true, limit).unwrap();
+            (
+                page.entries
+                    .into_iter()
+                    .flat_map(|entry| entry.routes)
+                    .collect(),
+                page.next_offset,
+            )
+        });
+    }
+
+    fn check_lists(&mut self, reader: &AtlasRetrievalService, record: &SourceRecordSummary) {
+        let routes = |page: ProgressionAccessPageView| {
+            (
+                page.entries
+                    .into_iter()
+                    .flat_map(|entry| entry.routes)
+                    .collect(),
+                page.next_offset,
+            )
+        };
+        for pool in access::pools(reader, record).unwrap() {
+            self.check_pages("Pool", |offset, limit| {
+                routes(access::from_pool(reader, record, pool.kind, offset, limit).unwrap())
+            });
+        }
+        self.check_pages("Providers", |offset, limit| {
+            routes(access::reverse(reader, record, offset, limit).unwrap())
+        });
+    }
+}
+
+fn has_unavailable_leaf(nodes: &Value) -> bool {
+    nodes.as_array().into_iter().flatten().any(|node| {
+        node["body"]["kind"] == "unavailable" || has_unavailable_leaf(&node["body"]["children"])
+    })
+}
+
+fn families(expr: &Value, counts: &mut BTreeMap<String, usize>) {
+    if expr.is_null() {
+        return;
+    }
+    let kind = expr["kind"].as_str().unwrap();
+    let detail = ["reason", "family", "comparison"]
+        .iter()
+        .find_map(|key| expr[*key].as_str())
+        .unwrap_or("group");
+    *counts
+        .entry(format!("predicate/{kind}/{detail}"))
+        .or_default() += 1;
+    families(&expr["child"], counts);
+    for child in expr["children"].as_array().into_iter().flatten() {
+        families(child, counts);
+    }
+}
+
+fn passage(qualification: &Value) -> bool {
+    qualification["evidence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|e| !e["navigation"]["passage"].is_null())
+}
+
+#[test]
+#[ignore = "requires an explicit private full-corpus index"]
+fn audit_route_qualification() {
+    let path = PathBuf::from(std::env::var_os("ATLAS_AUDIT_INDEX").expect("ATLAS_AUDIT_INDEX"));
+    let output = PathBuf::from(std::env::var_os("ATLAS_AUDIT_REPORT").expect("ATLAS_AUDIT_REPORT"));
+    let workspace = atlas_runtime::Workspace::at(&path).unwrap();
+    let read = workspace
+        .read(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
+        .unwrap();
+    let keys = read.connection().prepare(
+        "SELECT key FROM records WHERE source_type IN ('class','feat','background','ancestry','heritage')
+         OR record_id IN (SELECT record_id FROM relationship_occurrences WHERE kind='DeclaredGrant' AND owners_json='[]')
+         OR record_id IN (SELECT target_record_id FROM relationship_occurrences WHERE kind='DeclaredGrant' AND owners_json='[]')
+         OR record_id IN (SELECT owner_record_id FROM progression_edges WHERE kind='feat_access')
+         OR record_id IN (SELECT target_record_id FROM progression_edges WHERE kind='feat_access') ORDER BY key"
+    ).unwrap().query_map([], |row| row.get::<_,String>(0)).unwrap()
+        .map(|row| RecordKey::parse(&row.unwrap()).unwrap()).collect::<Vec<_>>();
+    drop(read);
+    let shards = std::thread::scope(|scope| {
+        let handles = keys
+            .chunks(keys.len().div_ceil(6))
+            .map(|chunk| {
+                let path = path.clone();
+                scope.spawn(move || {
+                    let runtime =
+                        atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
+                            overrides: atlas_runtime::AtlasPathOverrides {
+                                index_path: Some(path),
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        })
+                        .unwrap();
+                    let reader = AtlasRetrievalService::from_index(
+                        runtime.open_index().unwrap(),
+                        atlas_domain::SearchProfileId::new("bge-base"),
+                        None,
+                    )
+                    .unwrap();
+                    let mut audit = Audit::default();
+                    for (index, batch) in chunk.chunks(64).enumerate() {
+                        if index % 8 == 0 {
+                            eprintln!("{} {}/{}", chunk[0], index * 64, chunk.len());
+                        }
+                        let records = reader
+                            .get_records(GetRecordsRequest { record_keys: batch })
+                            .unwrap()
+                            .records;
+                        assert_eq!(records.len(), batch.len());
+                        audit.check_text(&reader, batch);
+                        for record in &records {
+                            for direction in [
+                                ProgressionPathDirection::Outgoing,
+                                ProgressionPathDirection::Incoming,
+                            ] {
+                                for scope in
+                                    [Scope::Records, Scope::DeclaredGrants, Scope::NativeAncestry]
+                                {
+                                    audit.check_graph(&reader, &record.key, direction, scope);
+                                }
+                            }
+                            audit.check_lists(&reader, record);
+                            audit.check_families(&reader, record);
+                        }
+                    }
+                    (reader.artifact_generation().unwrap(), audit)
+                })
+            })
+            .collect::<Vec<_>>();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let generation = shards[0].0.clone();
+    let mut audit = Audit::default();
+    for (snapshot, shard) in shards {
+        assert_eq!(generation, snapshot);
+        audit.issues.extend(shard.issues);
+        audit.text_leaves.extend(shard.text_leaves);
+        for (key, details) in shard.details {
+            audit.details.entry(key).or_default().extend(details);
+        }
+        for (category, count) in shard.counts {
+            *audit.counts.entry(category).or_default() += count;
+        }
+        for (key, record) in shard.routes {
+            if let Some(previous) = audit.routes.insert(key.clone(), record.clone())
+                && previous != record
+            {
+                audit
+                    .issues
+                    .insert(format!("Inconsistent projection {key}"));
+            }
+        }
+        for (key, surfaces) in shard.surfaces {
+            audit.surfaces.entry(key).or_default().extend(surfaces);
+        }
+    }
+    let mut branch_sources = BTreeSet::new();
+    for (key, qualification) in &audit.routes {
+        let witness: Value = serde_json::from_str(key).unwrap();
+        let kind = witness[2].as_str().unwrap();
+        let details = &audit.details[key];
+        let mut printed_levels = details.values().map(|route| &route["printed_level"]);
+        if let Some(level) = printed_levels.next()
+            && printed_levels.any(|other| other != level)
+        {
+            audit
+                .issues
+                .insert(format!("Different printed levels for {key}"));
+        }
+        let residual = &qualification["route_requirements"]["kind"];
+        for context in ["route_requirements", "normal_entry"] {
+            let result = &qualification[context];
+            if result["kind"] == "incomplete" && !has_unavailable_leaf(&result["requirements"]) {
+                audit.issues.insert(format!(
+                    "Intact wording marked incomplete in {context} {key}"
+                ));
+            }
+        }
+        let condition = &qualification["declaration"]["expression"]["kind"];
+        let policy = &qualification["prerequisite_policy"];
+        *audit
+            .counts
+            .entry(format!("{kind}/{policy}/{residual}/{condition}"))
+            .or_default() += 1;
+        let expr = &qualification["declaration"]["expression"];
+        families(expr, &mut audit.counts);
+        let has_passage = passage(qualification);
+        if matches!(expr["family"].as_str(), Some("evolution" | "enhancement")) {
+            // Distinct branch references can share a section address.
+            let evidence = qualification["evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| !e["navigation"]["passage"].is_null())
+                .expect("authored branch passage");
+            let path = evidence["occurrence"]
+                .as_str()
+                .expect("authored branch reference");
+            assert!(
+                branch_sources.insert((witness[0].as_str().unwrap().to_owned(), path)),
+                "reused branch reference {key}"
+            );
+        }
+        let target = witness[1].as_str().unwrap().split(':').next().unwrap();
+        let provider = witness[0].as_str().unwrap().split(':').next().unwrap();
+        let coverage = if has_passage {
+            "passage"
+        } else if expr.is_null() {
+            "no_trigger"
+        } else if qualification["declaration"]["description"].is_string() {
+            "interpreted"
+        } else if target == "conditionitems" || provider.ends_with("-effects") {
+            "runtime_automation"
+        } else {
+            "missing_condition"
+        };
+        if coverage == "missing_condition"
+            || residual.is_null()
+            || (matches!(
+                expr["reason"].as_str(),
+                Some("evolution_branch" | "enhancement_branch")
+            ) && !has_passage)
+            || matches!(
+                expr["reason"].as_str(),
+                Some(
+                    "unreadable_declaration"
+                        | "predicate_operator"
+                        | "predicate_limit"
+                        | "cyclic_choice"
+                )
+            )
+        {
+            audit.issues.insert(format!("Missing coverage {key}"));
+        }
+        *audit
+            .counts
+            .entry(format!("coverage/{coverage}"))
+            .or_default() += 1;
+        if let Some(normal) = qualification["normal_entry"]["kind"].as_str() {
+            *audit
+                .counts
+                .entry(format!("normal_entry/{normal}"))
+                .or_default() += 1;
+        }
+        let surfaces = &audit.surfaces[key];
+        for surface in surfaces {
+            *audit
+                .counts
+                .entry(format!("surface/{surface}"))
+                .or_default() += 1;
+        }
+        if surfaces.contains("Grouped") != surfaces.contains("Family") {
+            audit
+                .issues
+                .insert(format!("Grouped and exact level pages disagree for {key}"));
+        }
+        for scope in ["DeclaredGrants", "Records", "NativeAncestry"] {
+            if surfaces.contains(&format!("Incoming/{scope}"))
+                != surfaces.contains(&format!("Outgoing/{scope}"))
+            {
+                audit.issues.insert(format!("Direction mismatch {key}"));
+            }
+        }
+    }
+    let pin: Value = serde_json::from_str(include_str!(
+        "../../../../dev-tools/source-contracts/source-pin.json"
+    ))
+    .unwrap();
+    let report = json!({
+        "pin":pin["commit"],"generation": generation,
+        "candidate":std::env::var("ATLAS_AUDIT_CANDIDATE").unwrap(),
+        "seeds":keys.len(),"total":audit.routes.len(),"counts":audit.counts,
+        "text_leaves":audit.text_leaves,"details":audit.details,
+        "issues":audit.issues,"surfaces":audit.surfaces,"routes":audit.routes
+    });
+    eprintln!(
+        "{} routes, {} issues: {:?}",
+        audit.routes.len(),
+        audit.issues.len(),
+        audit.counts
+    );
+    std::fs::write(output, serde_json::to_vec(&report).unwrap()).unwrap();
+    if let Some(path) = std::env::var_os("ATLAS_AUDIT_BASELINE") {
+        let baseline: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(baseline["generation"], report["generation"]);
+        let prior = baseline["routes"].as_object().unwrap();
+        let lost = prior
+            .keys()
+            .filter(|key| !audit.routes.contains_key(*key))
+            .collect::<Vec<_>>();
+        eprintln!(
+            "{} new routes, {} missing",
+            audit.routes.len() + lost.len() - prior.len(),
+            lost.len()
+        );
+        assert!(lost.is_empty(), "missing witnesses: {:?}", lost.first());
+        for (key, before) in prior {
+            let after = &audit.routes[key];
+            assert!(
+                !passage(before)
+                    || passage(after)
+                    || after["declaration"]["description"].is_string(),
+                "lost passage {key}"
+            );
+            assert!(
+                before["declaration"]["description"].is_null()
+                    || after["declaration"]["description"].is_string()
+                    || passage(after),
+                "lost condition {key}"
+            );
+            assert!(
+                before["prerequisite_policy"] == "unresolved"
+                    || after["prerequisite_policy"] != "unresolved",
+                "lost policy {key}"
+            );
+        }
+        let changed = audit
+            .routes
+            .iter()
+            .filter(|(key, route)| baseline["routes"][key] != **route)
+            .count();
+        eprintln!("{changed} changed qualifications");
+    }
+    assert!(audit.issues.is_empty());
+}

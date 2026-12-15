@@ -1,3 +1,4 @@
+import { requirementChildren } from "./progressionRequirements";
 import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Empty, Segmented, type TooltipProps } from "antd";
@@ -64,6 +65,7 @@ import {
 } from "./progressionGraphSession";
 import {
   inspectorGroups,
+  inspectorRowKey,
   inspectorRowPresentation,
   inspectorRowNode,
   type InspectorRow,
@@ -881,7 +883,7 @@ function GraphWorkspace({
   ) {
     rememberConnectionOrigin(trigger);
     enterConnection.current = "entry";
-    if ("choice" in row) graph.selectRelationship({ direction, row });
+    if ("choice" in row) graph.selectRelationship(direction, inspectorRowKey(row));
     else if (row.connector) graph.selectConnector(row.connector);
   }
 
@@ -1470,12 +1472,13 @@ function InspectionRows({
                 operationFor={operationFor}
               />
             )}
-            {choice?.kind === "prerequisite" && choice.clause.children.length > 0 && (
-              <AccessRequirements
-                requirements={choice.clause.children}
-                onReference={onReference}
-              />
-            )}
+            {choice?.kind === "prerequisite" &&
+              requirementChildren(choice.clause).length > 0 && (
+                <AccessRequirements
+                  requirements={requirementChildren(choice.clause)}
+                  onReference={onReference}
+                />
+              )}
             {operation?.status === "failed" && (
               <GraphActionError error={operation.error} />
             )}

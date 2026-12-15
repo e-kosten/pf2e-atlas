@@ -822,7 +822,7 @@ pub(crate) async fn find_progression_subjects(
     ))
 }
 
-#[utoipa::path(post, path = "/api/progression/subject", operation_id = "progressionSubject", request_body = atlas_app_model::ProgressionSubjectRequest, responses((status = 200, description = "Progression requirement and its connections", body = atlas_app_model::ProgressionSubjectView), (status = 409, description = "Reference generation or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(post, path = "/api/progression/subject", operation_id = "progressionSubject", request_body = atlas_app_model::ProgressionSubjectRequest, responses((status = 200, description = "Progression requirement and its connections", body = atlas_app_model::ProgressionSubjectResponse), (status = 409, description = "Reference generation or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn progression_subject(
     State(state): State<AtlasWebState>,
     payload: Result<Json<atlas_app_model::ProgressionSubjectRequest>, JsonRejection>,

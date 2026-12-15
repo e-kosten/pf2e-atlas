@@ -1,6 +1,7 @@
+import { qualificationSource } from "./progressionAccessPresentation";
 import { expect, it } from "vitest";
 import type {
-  ProgressionPathAccessView,
+  ProgressionAccessOccurrenceView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import { connectionRuleLink, distinctRuleLinks } from "./progressionRuleLinks";
@@ -28,8 +29,27 @@ function passage(label: string, index: number): RecordNavigationView {
   };
 }
 
-function offer(evidence: RecordNavigationView): ProgressionPathAccessView {
-  return { id: "offer", kind: "offer", label: "Archetype feat", evidence };
+function offer(evidence: RecordNavigationView): ProgressionAccessOccurrenceView {
+  return {
+    id: "offer",
+    kind: "offer",
+    provider: "provider",
+    target: "target",
+    label: "Renamed listing",
+    route_level: { kind: "offered", level: 4 },
+    mechanism: { kind: "archetype_feat", skill_feat: false },
+    evidence: [
+      {
+        kind: "archetype_listing",
+        location: {
+          record: evidence.record_key,
+          embedded_path: evidence.embedded_path,
+          field: "/text/content",
+        },
+        navigation: evidence,
+      },
+    ],
+  };
 }
 
 it("requires a checked rule passage for an archetype offer", () => {
@@ -43,7 +63,12 @@ it("requires a checked rule passage for an archetype offer", () => {
     label: "Read rule",
   });
   expect(
-    connectionRuleLink({ ...offer(exact), label: "Ancestry feat" }),
+    connectionRuleLink({
+      ...offer(exact),
+      route_level: { kind: "printed" },
+      mechanism: { kind: "ancestry_feat", trait_key: "elf" },
+      label: "Archetype feat",
+    }),
   ).toBeUndefined();
 });
 
@@ -51,7 +76,12 @@ it("rejects heritage description and structural ancestry witnesses as secondary 
   const heritage = { ...journal, record_key: "heritages:example", embedded_path: [] };
   for (const field of ["/system/description/value", "/system/ancestry/slug", null]) {
     expect(
-      connectionRuleLink({ ...offer({ ...heritage, field }), label: "Ancestry feat" }),
+      connectionRuleLink({
+        ...offer({ ...heritage, field }),
+        route_level: { kind: "printed" },
+        mechanism: { kind: "ancestry_feat", trait_key: "elf" },
+        label: "Ancestry feat",
+      }),
     ).toBeUndefined();
   }
 });
@@ -68,4 +98,28 @@ it("keeps distinct passages within a journal and suppresses repeated reading tar
   expect(distinctRuleLinks(links, first).map(({ navigation }) => navigation)).toEqual([
     second,
   ]);
+});
+
+it("preserves training provenance without trying to open a structural field", () => {
+  const exact = passage("Additional Feats", 1);
+  const route = offer(exact);
+  const training = {
+    kind: "training" as const,
+    location: { record: route.provider, embedded_path: [], field: "/system/rules/1" },
+  };
+  route.qualification = {
+    route_requirements: { kind: "covered" },
+    prerequisite_policy: "applies",
+    evidence: [training],
+  };
+  expect(qualificationSource(route)).toBeUndefined();
+  route.qualification.evidence = [
+    training,
+    {
+      kind: "route_prerequisite_rule",
+      location: { ...training.location, field: "/text/content" },
+      navigation: exact,
+    },
+  ];
+  expect(qualificationSource(route)).toEqual(exact);
 });
