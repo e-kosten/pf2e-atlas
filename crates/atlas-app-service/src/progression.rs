@@ -1639,6 +1639,11 @@ fn record_title(summary: &SourceRecordSummary) -> String {
 }
 
 fn display_level(summary: &SourceRecordSummary) -> Option<u8> {
+    // Search summaries also expose spell ranks through the numeric level field.
+    // Only levels can describe the printed level of a progression subject.
+    if summary.level_basis == Some(atlas_domain::SourceLevelBasis::SpellRank) {
+        return None;
+    }
     summary
         .level
         .as_value()

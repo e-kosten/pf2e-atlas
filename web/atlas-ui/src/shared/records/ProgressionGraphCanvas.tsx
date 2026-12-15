@@ -780,6 +780,8 @@ export function ProgressionGraphCanvas({
             old.targetHandle !== edge.targetHandle
           ) {
             const { source, target, vertices, router, connector } = geometry;
+            cell.attr("line/data-source", edge.source);
+            cell.attr("line/data-target", edge.target);
             cell.setSource(source);
             cell.setTarget(target);
             cell.setVertices(vertices);
@@ -800,6 +802,8 @@ export function ProgressionGraphCanvas({
                 vectorEffect: "non-scaling-stroke",
               },
               line: {
+                "data-source": edge.source,
+                "data-target": edge.target,
                 stroke: "var(--muted)",
                 strokeWidth: edgeStyle.strokeWidth,
                 strokeDasharray: dash,

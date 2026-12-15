@@ -385,6 +385,15 @@ fn audit_route_qualification() {
     for (key, qualification) in &audit.routes {
         let witness: Value = serde_json::from_str(key).unwrap();
         let kind = witness[2].as_str().unwrap();
+        let details = &audit.details[key];
+        let mut printed_levels = details.values().map(|route| &route["printed_level"]);
+        if let Some(level) = printed_levels.next()
+            && printed_levels.any(|other| other != level)
+        {
+            audit
+                .issues
+                .insert(format!("Different printed levels for {key}"));
+        }
         let residual = &qualification["route_requirements"]["kind"];
         for context in ["route_requirements", "normal_entry"] {
             let result = &qualification[context];

@@ -812,7 +812,7 @@ fn access_entry(row: &ProgressionAccessEntryView, context: RouteContext, followu
             .iter()
             .all(|route| route.target == row.navigation.record_key)
     {
-        line(4, &format!("Feat level {level}"));
+        line(4, &format!("Printed level {level}"));
     }
     for route in &row.routes {
         let level = route.level();
@@ -836,7 +836,7 @@ fn access_entry(row: &ProgressionAccessEntryView, context: RouteContext, followu
             && distinct
             && let Some(level) = route.printed_level
         {
-            line(4, &format!("Feat level {level}"));
+            line(4, &format!("Printed level {level}"));
         }
         if let Some(selector) = selector {
             line(

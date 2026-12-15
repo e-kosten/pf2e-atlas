@@ -279,7 +279,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
             .collect::<Vec<_>>(),
         [
             ("Class choice", Some(1)),
-            ("Fixed grant", Some(2)),
+            ("Granted by dedication", Some(2)),
             ("Class feat", Some(4)),
         ],
     );
@@ -905,4 +905,20 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         wire["qualification"]["route_requirements"]["requirements"][0]["label"],
         "Trained in Diplomacy"
     );
+}
+
+#[test]
+fn a_spell_rank_is_not_a_printed_progression_level() {
+    let (reader, _artifact, _) = reverse_provider_fixture(vec![]);
+    let mut summary = reader
+        .get_records(GetRecordsRequest {
+            record_keys: &[key(MEMBER)],
+        })
+        .unwrap()
+        .records
+        .pop()
+        .unwrap();
+    assert_eq!(display_level(&summary), Some(4));
+    summary.level_basis = Some(atlas_domain::SourceLevelBasis::SpellRank);
+    assert_eq!(display_level(&summary), None);
 }

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type {
   ProgressionGraphPageView,
-  ProgressionSubjectView,
+  ProgressionSubjectResponse,
 } from "../src/generated/atlas";
 import { decodeFilterUrl } from "../src/shared/filters/filterUrl";
 
@@ -13,7 +13,7 @@ async function simulateLaterMedicinePage(page: Page) {
       return route.fallback();
     if (read.kind === "overview") {
       const response = await route.fetch();
-      const view: ProgressionSubjectView = await response.json();
+      const view: ProgressionSubjectResponse = await response.json();
       if (view.result.kind !== "overview")
         throw new Error("Expected a subject overview");
       const outgoing = view.result.outgoing;
@@ -101,12 +101,12 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
       return route.fallback();
     if (read.kind === "overview") {
       const response = await route.fetch();
-      const view: ProgressionSubjectView = await response.json();
+      const view: ProgressionSubjectResponse = await response.json();
       if (view.result.kind !== "overview")
         throw new Error("Expected a subject overview");
       const incoming = view.result.incoming;
       const [first, second, third] = incoming.links.filter(
-        ({ route }) => route.kind === "grant",
+        ({ route }) => route.kind === "skill_grant",
       );
       if (!first || !second || !third)
         throw new Error("Expected at least three Medicine grant routes");
@@ -114,7 +114,14 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
       incoming.next_offset = 100;
       laterProvider = {
         ...third,
-        route: { ...third.route, kind: "declared_grant" },
+        route: {
+          id: third.route.id,
+          kind: "declared_grant",
+          label: "Declared grant",
+          provider: third.neighbor.navigation!.record_key,
+          target: key,
+          mechanism: { kind: "declared_grant", declaration: null },
+        },
       };
       return route.fulfill({ response, json: view });
     }

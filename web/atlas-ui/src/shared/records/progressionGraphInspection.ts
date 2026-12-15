@@ -341,6 +341,14 @@ export function inspectorRowNode(row: InspectorRow, direction: GraphDirection) {
 
 export function inspectorRowKey(row: InspectorRow) {
   if (!("choice" in row)) return row.id;
+  // Keep the mounted reference row and focus when its detailed read arrives.
+  // The route still has its own identity for selection and expansion.
+  if (
+    row.connector &&
+    row.choice.kind === "access" &&
+    row.choice.route.kind === "reference"
+  )
+    return row.connector;
   return row.choice.id;
 }
 

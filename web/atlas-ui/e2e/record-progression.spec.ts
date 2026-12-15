@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import type {
   ProgressionRequest,
   ProgressionSubjectRequest,
-  ProgressionSubjectView,
+  ProgressionSubjectResponse,
   ProgressionView,
 } from "../src/generated/atlas";
 
@@ -150,17 +150,8 @@ async function routesThroughCards(canvas: Locator) {
     return [
       ...root.querySelectorAll<SVGPathElement>(".x6-edge path[stroke-width='1.5']"),
     ].flatMap((stroke) => {
-      const id = stroke.closest(".x6-edge")!.getAttribute("data-cell-id")!;
-      const parts = JSON.parse(id) as string[];
-      // Expression routes, access, reference links, and simplified joins.
-      const [source, target] =
-        parts.length === 4
-          ? parts.slice(2)
-          : parts[0] === "access"
-            ? parts.slice(1)
-            : parts[0].startsWith("record:")
-              ? parts
-              : [parts[1], JSON.parse(parts[0])[3]];
+      const { source, target } = stroke.dataset;
+      if (!source || !target) throw new Error("Missing painted connector endpoints");
       const transform = stroke.getScreenCTM()!;
       const length = stroke.getTotalLength();
       const crossed = new Set<string | null>();
@@ -240,7 +231,7 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
     );
     await dialog.getByRole("button", { name: "Fit View" }).tap();
     const path = dialog.locator(
-      `.x6-edge[data-cell-id*='record:${WRESTLER}'] path[stroke-width='1.5']`,
+      `.x6-edge path[data-source='record:${WRESTLER}'][stroke-width='1.5']`,
     );
     const { x, y } = await path.evaluate((element) => {
       const svg = element as SVGPathElement;
@@ -663,7 +654,7 @@ test("shows the shared Medic connection as a prerequisite with offer details", a
   const sourceBox = (await source.boundingBox())!;
   expect(sourceBox.y).toBeGreaterThanOrEqual(labelBox.y + labelBox.height);
   const connection = page.locator(
-    `.x6-edge[data-cell-id*='record:${MEDIC}'][data-cell-id$='"record:${DOCTORS_VISITATION}"]']`,
+    `.x6-edge:has(path[data-source='record:${MEDIC}'][data-target='record:${DOCTORS_VISITATION}'])`,
   );
   await expect(connection).toHaveCount(1);
   const selectedPath = connection.locator("path.progression-graph__selected-connector");
@@ -1132,7 +1123,7 @@ test("keeps a selected Medic connector when its offer arrives later", async ({
     );
     const canvas = page.locator(".progression-graph__viewport");
     const connector = canvas.locator(
-      `.x6-edge[data-cell-id*='record:${MEDIC}'][data-cell-id$='"record:${DOCTORS_VISITATION}"]']`,
+      `.x6-edge:has(path[data-source='record:${MEDIC}'][data-target='record:${DOCTORS_VISITATION}'])`,
     );
     const path = connector.locator("path[stroke-width='1.5']");
     await canvas
@@ -1230,7 +1221,7 @@ test("loads a direct connector's offer from its target while a different card is
       graphEntry(page).getByRole("heading", { name: "Battle Medicine" }),
     ).toBeVisible();
     const connector = canvas.locator(
-      `.x6-edge[data-cell-id*='record:${MEDIC}'][data-cell-id$='"record:${DOCTORS_VISITATION}"]'] path[stroke-width='1.5']`,
+      `.x6-edge:has(path[data-source='record:${MEDIC}'][data-target='record:${DOCTORS_VISITATION}']) path[stroke-width='1.5']`,
     );
     const point = await connector.evaluate((element) => {
       const path = element as SVGPathElement;
@@ -1420,11 +1411,12 @@ test("traces one painted connector and preserves the graph view on selection", a
         x,
         y,
         id: edge.getAttribute("data-cell-id"),
+        target: path.dataset.target,
         path: path.getAttribute("d")!,
       };
     }),
   );
-  const joinToRecord = connectors.find(({ id }) => id?.endsWith(`"record:${MEDIC}"]`))!;
+  const joinToRecord = connectors.find(({ target }) => target === `record:${MEDIC}`)!;
   const camera = await graphCamera(canvas);
   const highlight = canvas.locator(".progression-graph__selected-connector");
   const card = (await canvas
@@ -1508,7 +1500,7 @@ test("selects a short connector next to a card on a phone", async ({
     const dialog = page.getByRole("dialog", { name: "Progression graph" });
     await dialog.getByRole("button", { name: "Fit View" }).tap();
     const path = dialog.locator(
-      `.x6-edge[data-cell-id$='"record:${MEDIC}"]'] path[stroke-width='1.5']`,
+      `.x6-edge path[data-target='record:${MEDIC}'][stroke-width='1.5']`,
     );
     const { x, y } = await path.evaluate((element) => {
       const svg = element as SVGPathElement;
@@ -1817,7 +1809,7 @@ test("keeps the first grant page visible and retries a failed continuation", asy
 }) => {
   const firstPageSize = 12;
   let fail = true;
-  let continuation: ProgressionSubjectView | undefined;
+  let continuation: ProgressionSubjectResponse | undefined;
   await page.route("**/api/progression/subject", async (route) => {
     const { key, read }: ProgressionSubjectRequest = route.request().postDataJSON();
     if (
@@ -1830,7 +1822,7 @@ test("keeps the first grant page visible and retries a failed continuation", asy
     }
     if (read.offset === 0) {
       const response = await route.fetch();
-      const view: ProgressionSubjectView = await response.json();
+      const view: ProgressionSubjectResponse = await response.json();
       if (view.result.kind !== "connections")
         throw new Error("Expected a page of Medicine providers");
       const { links } = view.result.page;
@@ -3995,8 +3987,9 @@ test("leaves room for arrowheads on War Mage's crowded downstream row", async ({
         .map((node) => [node.dataset.graphNode, node.getAttribute("aria-label")]),
     );
     return [...root.querySelectorAll(".x6-edge")].flatMap((edge) => {
-      const id = JSON.parse(edge.getAttribute("data-cell-id") ?? "[]");
-      const label = targetIds.get(id[3]);
+      const label = targetIds.get(
+        edge.querySelector<SVGPathElement>("path[data-target]")?.dataset.target,
+      );
       if (!label) return [];
       const path = edge.querySelector("path[marker-end]")?.getAttribute("d");
       const commands = path?.match(/[MLC][^MLC]+/g);
@@ -4096,10 +4089,7 @@ test("keeps the join feeders away from the arrowheads in the expanded Medic and 
       }),
     );
     return paths.flatMap((path) => {
-      const id = JSON.parse(
-        path.closest(".x6-edge")?.getAttribute("data-cell-id") ?? "[]",
-      );
-      const label = targetIds.get(id[3]);
+      const label = targetIds.get(path.dataset.target);
       if (!label || !path.hasAttribute("marker-end")) return [];
       const length = path.getTotalLength();
       const tip = path.getPointAtLength(length);
