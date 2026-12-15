@@ -1,8 +1,9 @@
+import { progressionScroller } from "./progressionScroller";
 import {
   ProgressionListContinuation,
   ProgressionListLayout,
   ProgressionListSection,
-} from "../../shared/records/ProgressionListLayout";
+} from "./ProgressionListLayout";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -23,46 +24,48 @@ import type {
 import {
   isArtifactGenerationChanged,
   boundReferenceMeta,
-} from "../../shared/queries/referenceQueries";
-import { LoadingStatus } from "../../shared/ui/LoadingStatus";
+} from "../queries/referenceQueries";
+import { LoadingStatus } from "../ui/LoadingStatus";
 import {
   ProgressionReadLink,
   ProgressionRelationshipIdentity,
-} from "../../shared/records/ProgressionRelationship";
-import { progressionLevelFacts } from "../../shared/records/progressionAccessPresentation";
+} from "./ProgressionRelationship";
+import { progressionLevelFacts } from "./progressionAccessPresentation";
 import {
   ProgressionModeControl,
   type WorkspaceProgressionLayout,
   type WorkspaceProgressionMode,
-} from "../../shared/records/ProgressionModeControl";
-import { ProgressionError } from "../../shared/records/ProgressionError";
-import { ProgressionSubjectLink } from "../../shared/records/ProgressionSubjectLink";
+} from "./ProgressionModeControl";
+import { ProgressionError } from "./ProgressionError";
+import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import {
   flatPrerequisites,
   requirementPhrase,
-} from "../../shared/records/progressionRequirementPresentation";
-import { accessLabel } from "../../shared/records/progressionGraphPresentation";
+} from "./progressionRequirementPresentation";
+import { accessLabel } from "./progressionGraphPresentation";
 import {
   followProgressionVisit,
   retainProgressionVisit,
   scopeProgressionVisit,
   progressionVisitKey,
-} from "../../shared/records/progressionVisit";
-import { useRecordReadingVisit } from "../../shared/records/recordExploreLocation";
-import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
+} from "./progressionVisit";
+import { useRecordReadingVisit } from "./recordExploreLocation";
+import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import {
   requirementConnectionsQuery,
   type RequirementOverview,
-} from "../../shared/records/recordExploreQueries";
+} from "./recordExploreQueries";
 
 const RequirementGraph = lazy(() =>
-  import("../../shared/records/ProgressionGraph").then((module) => ({
+  import("./ProgressionGraph").then((module) => ({
     default: module.RequirementProgressionGraph,
   })),
 );
 
 export function RequirementProgression({
   generation,
+  fillPane,
+  reloadLabel,
   overview,
   visit,
   transition,
@@ -70,6 +73,8 @@ export function RequirementProgression({
   renderLayout,
 }: {
   generation: string;
+  fillPane: boolean;
+  reloadLabel: string;
   overview: RequirementOverview;
   visit: string;
   transition: WorkspaceProgressionMode;
@@ -89,10 +94,7 @@ export function RequirementProgression({
   const references = overview.incoming.links.filter(
     (link) => link.route.kind === "reference",
   );
-  const getScroller = useCallback(
-    () => surface.current?.closest(".progression-page__main") ?? null,
-    [],
-  );
+  const getScroller = useCallback(() => progressionScroller(surface.current), []);
   const { mode, pending, error, onGraphPrepared } = transition;
   const staging = mode === "list" && Boolean(onGraphPrepared);
   useLayoutEffect(() => {
@@ -130,7 +132,7 @@ export function RequirementProgression({
           error={error}
           retry={transition.retry}
           onReload={onReload}
-          reloadLabel="Refresh reference data"
+          reloadLabel={reloadLabel}
         />
       )}
       {mode === "list" && (
@@ -174,22 +176,24 @@ export function RequirementProgression({
           }
         >
           <RequirementGraph
-            workspace
+            workspace={fillPane}
             generation={generation}
             overview={overview}
             visit={graphVisit}
             onFollow={(graph) =>
-              followProgressionVisit(
-                router,
-                client,
-                { readingVisit, workspaceVisit: visit, generation, subject },
-                { graph },
-              )
+              transition.follow
+                ? transition.follow({ graph })
+                : followProgressionVisit(
+                    router,
+                    client,
+                    { readingVisit, workspaceVisit: visit, generation, subject },
+                    { graph },
+                  )
             }
             surface={surface}
             getScroller={getScroller}
             onReload={onReload}
-            reloadLabel="Refresh reference data"
+            reloadLabel={reloadLabel}
             onList={(event) => changeView("list", event.currentTarget)}
             onPrepared={onGraphPrepared}
           />

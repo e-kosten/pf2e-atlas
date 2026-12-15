@@ -859,8 +859,7 @@ function GraphWorkspace({
   const { contents, layout } = frame;
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
   const navigation = item.navigation;
-  const pivot =
-    workspace && !connector && selected !== graph.rootId && graphSubject(item);
+  const pivot = !connector && selected !== graph.rootId && graphSubject(item);
   const hiding = graph.operation("hide");
   const upstream = graph.inspection.get("up");
   const downstream = graph.inspection.get("down");
@@ -1039,23 +1038,7 @@ function GraphWorkspace({
     >
       <div className="progression-graph__identity">
         <h4 ref={inspectorHeading} tabIndex={-1}>
-          {navigation && !workspace ? (
-            <AtlasLink
-              {...recordDestination({
-                recordKey: navigation.record_key,
-                selection: navigation,
-              })}
-              onClick={(event) => showReference(event, navigation)}
-            >
-              {item.linkLabel ?? item.label}
-            </AtlasLink>
-          ) : (
-            item.label
-          )}
-          {!workspace &&
-            navigation &&
-            item.linkLabel &&
-            item.label.slice(item.linkLabel.length)}
+          {item.label}
         </h4>
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
@@ -1066,7 +1049,7 @@ function GraphWorkspace({
               Explore from here
             </ProgressionSubjectLink>
           )}
-          {workspace && !connector && navigation && (
+          {!connector && navigation && (
             <AtlasLink
               {...recordDestination({
                 recordKey: navigation.record_key,

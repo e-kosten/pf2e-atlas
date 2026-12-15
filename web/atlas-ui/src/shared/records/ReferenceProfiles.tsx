@@ -1,3 +1,4 @@
+import { useContextualReader } from "./recordExploreLocation";
 import { Fragment } from "react";
 import { ReferenceValue, ReferenceValues } from "./ReferenceHelp";
 import {
@@ -339,6 +340,7 @@ function ClassBrowseLink({
   predicate: QueryPredicate;
   children: ReactNode;
 }) {
+  const contextual = useContextualReader();
   const profile = useSearchProfile();
   const router = useAtlasRouter();
   const route = searchDestination({
@@ -350,8 +352,10 @@ function ClassBrowseLink({
   return (
     <Typography.Link
       href={destinationHref(route)}
+      target={contextual ? "_blank" : undefined}
+      rel={contextual ? "noopener" : undefined}
       onClick={(event) => {
-        if (!isPrimaryActivation(event)) return;
+        if (contextual || !isPrimaryActivation(event)) return;
         event.preventDefault();
         void navigateDestination(
           route,

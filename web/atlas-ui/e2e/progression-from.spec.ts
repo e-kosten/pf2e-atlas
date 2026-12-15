@@ -140,12 +140,19 @@ test("a result level filter allows a lower-level prerequisite to connect the cha
     .or(page.getByRole("link", { name: "Open progression", exact: true }))
     .first()
     .click();
-  await expect(
-    page
-      .locator(".record-progression__view")
-      .getByText("Medic Dedication", { exact: true })
-      .first(),
-  ).toBeVisible();
+  const explore = page.getByRole("region", { name: "Explore record" });
+  const link = explore
+    .getByRole("region", { name: "Prerequisites", exact: true })
+    .getByRole("link", { name: "Medic Dedication", exact: true });
+  await expect(link).toBeVisible();
+  const origin = page.url();
+  await link.press("Enter");
+  await expect(explore.getByRole("region", { name: "Archetype feats" })).toBeVisible();
+  await expect(page).toHaveURL(origin);
+  await expect(visit).toBeVisible();
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expect(page).toHaveURL(origin);
 });
 
 test("an unavailable starting record remains editable beside another condition", async ({
@@ -399,6 +406,24 @@ test("Saved Lists restores combined connection types beside a Level limit", asyn
         String(type === "Offers" || type === "Grants"),
       );
     await field.press("Escape");
+    await restored.getByRole("button", { name: "Close", exact: true }).click();
+    await combatGrab.click();
+    await page.getByRole("link", { name: "Progression", exact: true }).click();
+    const explore = page.getByRole("region", { name: "Explore record" });
+    const wrestler = explore
+      .getByRole("link", { name: "Wrestler Dedication", exact: true })
+      .first();
+    await expect(wrestler).toBeVisible();
+    const origin = page.url();
+    await wrestler.click();
+    await expect(
+      explore.getByRole("region", { name: "Archetype feats" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(origin);
+    await page.goBack();
+    await expect(wrestler).toBeFocused();
+    await expect(titanWrestler).toBeVisible();
+    await expect(whirlingThrow).toHaveCount(0);
   } finally {
     const deleted = await page.request.delete(`/api/lists/${list.list_key}`);
     expect(deleted.ok()).toBeTruthy();

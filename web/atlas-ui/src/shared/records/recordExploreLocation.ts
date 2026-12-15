@@ -24,7 +24,17 @@ type RecordExploreLocation = {
 };
 
 export const ContextualRecordExploreLocation = createContext<
-  | (RecordExploreLocation & { contextual: { active: boolean; abilityKey?: string } })
+  | (RecordExploreLocation & {
+      contextual: {
+        active: boolean;
+        abilityKey?: string;
+        visit?: string;
+        registerNested: (
+          owns: import("../../app/contextualBack").DraftTraversal,
+        ) => () => void;
+        push: (id: string) => void;
+      };
+    })
   | undefined
 >(undefined);
 
@@ -47,6 +57,10 @@ export function recordReadingVisit(
 }
 
 /** Reading mode and the active exploration task travel with this history entry. */
+export function useContextualReader() {
+  return useContext(ContextualRecordExploreLocation)?.contextual;
+}
+
 export function useRecordExploreLocation() {
   const contextual = useContext(ContextualRecordExploreLocation);
   const route = useRouteExploreLocation();
@@ -74,7 +88,13 @@ function useRouteExploreLocation(): RecordExploreLocation {
         replace,
         hash: true,
         resetScroll: false,
-        state: true,
+        state: (state) => ({
+          ...state,
+          atlasEmbeddedProgression: replace
+            ? (state.atlasEmbeddedProgression ?? state.__TSR_key)
+            : undefined,
+          atlasProgressionFollow: undefined,
+        }),
       });
     },
     [router],

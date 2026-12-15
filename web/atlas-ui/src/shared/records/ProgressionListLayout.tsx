@@ -1,3 +1,4 @@
+import { progressionScroller } from "./progressionScroller";
 import {
   createContext,
   useCallback,
@@ -177,12 +178,21 @@ export function ProgressionListLayout({
 
   useLayoutEffect(() => {
     const body = reading.current;
-    const pane = body?.closest<HTMLElement>(".progression-page__main");
+    const pane = progressionScroller(body);
     if (!body || !pane) return;
     const measure = () => {
-      const space = pane.clientHeight + (compactSlot?.offsetHeight ?? 0);
+      // Only a sibling toolbar reduces the standalone scroll pane's height.
+      // Explore's toolbar scrolls with its content. Counting it here can make
+      // the outline repeatedly appear and disappear near the threshold.
+      const space =
+        pane.clientHeight +
+        (compactSlot?.parentElement === pane.parentElement
+          ? compactSlot.offsetHeight
+          : 0);
       const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const nextWide = pane.clientWidth >= 64 * rootSize && space >= 22 * rootSize;
+      const nextWide =
+        (layout.current?.parentElement?.clientWidth ?? pane.clientWidth) >=
+          64 * rootSize && space >= 22 * rootSize;
       setWide(nextWide);
       if (nextWide) setOpen(false);
       const bottomInset = parseFloat(getComputedStyle(pane).paddingBlockEnd);
@@ -202,6 +212,7 @@ export function ProgressionListLayout({
     const observer = new ResizeObserver(measure);
     observer.observe(body);
     observer.observe(pane);
+    if (layout.current?.parentElement) observer.observe(layout.current.parentElement);
     return () => observer.disconnect();
   }, [admitted, compactSlot, retaining, targets.length]);
 
@@ -227,7 +238,7 @@ export function ProgressionListLayout({
       reading.current?.querySelector<HTMLElement>("h2, h3") ??
       reading.current
         ?.closest(".progression-page__detail")
-        ?.querySelector<HTMLElement>("h1");
+        ?.querySelector<HTMLElement>("h1,h2");
     focusKey.current = undefined;
     fallback?.focus({ preventScroll: true });
   }, [admitted, retaining, targets, wide]);

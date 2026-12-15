@@ -374,6 +374,7 @@
   font-size: 0.75rem;
 }
 .progression-graph__inspector {
+  container: graph-inspector / inline-size;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -547,6 +548,13 @@
   grid-column: 2;
   display: grid;
   gap: 2px;
+}
+@container graph-inspector (width < 13rem) {
+  .progression-graph__section-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
 }
 .progression-graph__section-actions .ant-btn {
   min-inline-size: 5em;

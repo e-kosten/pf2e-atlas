@@ -4,6 +4,7 @@ import { useCallback, useEffectEvent, useLayoutEffect, useRef, useState } from "
 import { isPrimaryActivation } from "./navigation";
 import type { AtlasRouter } from "./router";
 
+export type DraftTraversal = (from: Entry, to: Entry) => boolean;
 type Entry = Pick<AtlasRouter["history"]["location"], "href" | "state">;
 
 export type ContextualStep = {
@@ -113,6 +114,8 @@ function retiredSteps(router: AtlasRouter) {
 }
 
 type FramePair<Frame> = {
+  baseKey?: string;
+  entryKey?: string;
   before: Frame;
   after: Frame;
   graph?: GraphOrigin;
@@ -208,6 +211,8 @@ export function useContextualBack<Frame>(
   const router = useRouter<AtlasRouter>({ warn: false });
   const [owner] = useState(() => crypto.randomUUID());
   const frames = useRef(new Map<string, FramePair<Frame>>());
+  // A closing drawer may retire its frames before native Back settles.
+  const returning = useRef(new Map<string, FramePair<Frame>>());
   const transitioning = useRef(new Set<string>());
   const [depth, setDepth] = useState(0);
   const onRestore = useEffectEvent(restore);
@@ -237,6 +242,14 @@ export function useContextualBack<Frame>(
     const entries = graphEntries(router);
     const unsubscribe = history.subscribe(({ action, location }) => {
       const top = latestStep(location);
+      if (
+        action.type === "PUSH" &&
+        top?.owner === owner &&
+        top.index === location.state.__TSR_index
+      ) {
+        const frame = frames.current.get(top.id);
+        if (frame && !frame.entryKey) frame.entryKey = entryKey(location);
+      }
       const accepted = top && entries.get(top.id);
       if (
         action.type === "PUSH" &&
@@ -354,6 +367,7 @@ export function useContextualBack<Frame>(
         graph: graphOrigin || previous?.graph === graph ? graph : undefined,
       };
       frames.current.set(step.id, {
+        baseKey: existingOrigin ? undefined : entryKey(location),
         before,
         after,
         index: step.index,
@@ -415,6 +429,44 @@ export function useContextualBack<Frame>(
         Math.abs(from.state.__TSR_index - to.state.__TSR_index) === 1 &&
         ((left && right) ||
           step.index - 1 === Math.min(from.state.__TSR_index, to.state.__TSR_index)),
+      );
+    },
+    [owner],
+  );
+
+  // Only the owner of the single added/removed live frame can prove this
+  // traversal stays in a draft. A matching ancestor also occurs on unrelated pushes.
+  const ownsTraversal = useCallback(
+    (from: Entry, to: Entry) => {
+      const backwards = from.state.__TSR_index > to.state.__TSR_index;
+      const [base, child] = backwards ? [to, from] : [from, to];
+      const step = latestStep(child);
+      if (
+        !step ||
+        step.owner !== owner ||
+        step.index !== child.state.__TSR_index ||
+        base.state.__TSR_index + 1 !== step.index ||
+        base.href !== child.href
+      )
+        return false;
+      const frame =
+        frames.current.get(step.id) ??
+        (backwards ? returning.current.get(step.id) : undefined);
+      if (
+        !frame ||
+        frame.index !== step.index ||
+        frame.baseHref !== base.href ||
+        frame.baseKey !== entryKey(base) ||
+        frame.entryKey !== entryKey(child)
+      )
+        return false;
+      const prefix = base.state.atlasContextualSteps ?? [];
+      const steps = child.state.atlasContextualSteps ?? [];
+      return (
+        steps.length === prefix.length + 1 &&
+        prefix.every(
+          (prev, i) => prev.id === steps[i]?.id && prev.owner === steps[i]?.owner,
+        )
       );
     },
     [owner],
@@ -521,6 +573,7 @@ export function useContextualBack<Frame>(
       onInterrupted?: () => void,
       graphHandoff?: { handle: string; remember: () => void },
     ) => {
+      returning.current.clear();
       if (!returnToOrigin && router) {
         for (const id of transitioning.current) graphEntries(router).delete(id);
         transitioning.current.clear();
@@ -546,7 +599,16 @@ export function useContextualBack<Frame>(
       graphHandoff?.remember();
       const graphFrames = [...frames.current].filter(([, frame]) => frame.graph);
       for (const [id] of graphFrames) transitioning.current.add(id);
+      const returningFrames = new Map<string, FramePair<Frame>>();
+      if (returnToOrigin && destination) {
+        for (const step of destination.suffix) {
+          const frame = frames.current.get(step.id);
+          if (frame) returningFrames.set(step.id, frame);
+        }
+        returning.current = returningFrames;
+      }
       const release = () => {
+        returningFrames.clear();
         if (!router) return;
         for (const [id] of graphFrames) {
           graphEntries(router).delete(id);
@@ -571,13 +633,13 @@ export function useContextualBack<Frame>(
         returnToOrigin &&
         returnToDepth(
           0,
-          graphFrames.length
+          graphFrames.length || returningFrames.size
             ? () => {
                 release();
                 onReturned?.();
               }
             : onReturned,
-          graphFrames.length
+          graphFrames.length || returningFrames.size
             ? () => {
                 release();
                 onInterrupted?.();
@@ -625,6 +687,7 @@ export function useContextualBack<Frame>(
     returnToPrevious,
     replaceFrame,
     containsTraversal,
+    ownsTraversal,
     cancelLatest,
     updateOrigin,
     available: Boolean(router),

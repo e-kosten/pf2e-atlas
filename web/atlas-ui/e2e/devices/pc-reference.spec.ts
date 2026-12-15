@@ -9,6 +9,7 @@ import type {
   PartyView,
   PcReferenceView,
   ProgressionRequest,
+  ProgressionSubjectResponse,
   ProgressionView,
   RecordDetailView,
 } from "../../src/generated/atlas";
@@ -1733,12 +1734,31 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
   const firstResponse = new Promise<void>((resolve) => {
     releaseFirst = resolve;
   });
+  await page.route("**/api/progression/subject", async (route) => {
+    const { artifact_generation, key } = route.request().postDataJSON();
+    const json: ProgressionSubjectResponse = {
+      artifact_generation,
+      key,
+      result: {
+        kind: "overview",
+        node: { label: "Trained in Medicine", subject: { kind: "requirement", key } },
+        incoming: { links: [], dependents: [] },
+        outgoing: { links: [], dependents: [] },
+      },
+    };
+    await route.fulfill({
+      json,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+    });
+  });
   await page.route("**/api/records/progression", async (route) => {
     const request: ProgressionRequest = route.request().postDataJSON();
     const headers = {
       "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
     };
-    if (++requests === 1) {
+    if (request.read.kind === "overview" && ++requests === 1) {
       await firstResponse;
       await route.fulfill({
         status: 500,
@@ -1759,28 +1779,39 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
           source_fingerprint: null,
         },
       },
-      result: {
-        kind: "overview",
-        access_pools: [],
-        ancestry_feat_pools: [],
-        available_through: {
-          access_providers: { entries: [] },
-          ancestry_routes: { entries: [] },
-        },
-        prerequisites: [
-          {
-            body: {
-              kind: "proficiency",
-              minimum: "trained",
-              rank_label: "Trained",
-              subject: { kind: "skill", name: "Medicine" },
-            },
-            path: "/medicine",
-            label: "Trained in Medicine",
-          },
-        ],
-        required_by: { entries: [] },
-      },
+      result:
+        request.read.kind === "family"
+          ? { kind: "family", details: { kind: "other" }, feat_pools: [] }
+          : request.read.kind === "graph"
+            ? {
+                ...request.read,
+                subject: { kind: "record", record_key: request.record_key },
+                page: { links: [], dependents: [] },
+              }
+            : {
+                kind: "overview",
+                workspace_header: { has_progression: true },
+                access_pools: [],
+                ancestry_feat_pools: [],
+                available_through: {
+                  access_providers: { entries: [] },
+                  ancestry_routes: { entries: [] },
+                },
+                prerequisites: [
+                  {
+                    body: {
+                      kind: "proficiency",
+                      minimum: "trained",
+                      rank_label: "Trained",
+                      subject: { kind: "skill", name: "Medicine" },
+                    },
+                    subject_key: "medicine-fixture",
+                    path: "/medicine",
+                    label: "Trained in Medicine",
+                  },
+                ],
+                required_by: { entries: [] },
+              },
     };
     await route.fulfill({ headers, json: result });
   });
@@ -1823,6 +1854,31 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     const progression = explore.getByRole("tab", { name: /\bProgression$/ });
     await expect(progression).toHaveAttribute("aria-selected", "true");
     if (!info.project.use.hasTouch) await expect(progression).toBeFocused();
+    const requirement = explore.getByRole("link", {
+      name: "Trained in Medicine",
+      exact: true,
+    });
+    await activate(requirement, info);
+    const heading = explore.getByRole("heading", {
+      name: "Trained in Medicine",
+      exact: true,
+    });
+    await expect(heading).toBeVisible();
+    const full = explore.getByRole("link", {
+      name: "Open full progression in new tab",
+    });
+    await expect(full).toHaveAttribute("target", "_blank");
+    await expect(full).toHaveAttribute("rel", /noopener/);
+    await expect(full).toHaveAttribute("href", /progression\?requirement=/);
+    await expect(page).toHaveURL(url);
+    await activate(reader.getByRole("button", { name: "Read document" }), info);
+    await expect(action).toBeVisible();
+    await page.goForward();
+    await expect(requirement).toBeVisible();
+    await page.goForward();
+    await expect(heading).toBeVisible();
+    await page.goBack();
+    await expect(requirement).toBeVisible();
     const similar = explore.getByRole("tab", { name: /\bSimilar$/ });
     await activate(similar, info);
     await expect(similar).toHaveAttribute("aria-selected", "true");

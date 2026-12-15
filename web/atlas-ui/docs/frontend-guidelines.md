@@ -1456,7 +1456,7 @@ Standalone Progression uses the contextual Drawer for both directory and
 subject rules links. An ordinary activation keeps the current finder or
 subject in place. Native links still open the exact journal page.
 
-Within the loaded Atlas tab, a successful switch to List or Graph sets the
+In standalone Progression, a successful switch to List or Graph sets the
 default for the next selection from Results. The switch works after browser
 Back as well as after the Results breadcrumb. A full reload starts with List.
 Existing subject visits and explicit links carry their own presentation. Keep
@@ -2174,6 +2174,18 @@ destinations. Compact table rows suit short progression values; prose-heavy roll
 tables need more cell spacing. Keep source-authored tables as tables.
 
 ### Standalone Progression
+
+Share the subject view with Explore. Only the standalone page owns the finder,
+results, page title and Characters menu return. Explore uses the reader’s
+reference handler and scroll container. Measure the available pane width
+separately from the scroll viewport. Prepare the selected subject and mode
+before replacing a usable tab or view. Cancel preparation on departure.
+
+Titles and **Explore from here** change the subject in the current host.
+Keep native progression destinations and expose a separate Read action for
+each available record. In Explore, **Read document** and sibling tabs stay
+with the original selection. **Open full progression** starts an independent
+standalone visit. During import review, open full-page destinations in new tabs.
 
 Use the shared List section and relationship row components for records and
 requirements. Put the title and Read action together, with level and qualifying

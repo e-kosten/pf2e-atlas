@@ -10,6 +10,7 @@ import {
   useEffectEvent,
   useId,
   useImperativeHandle,
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -54,12 +55,18 @@ type AbilityDocument = Pick<PcReferenceView, "sections" | "imported">;
 type AbilityFrame = {
   view: CharacterAbilityView;
   fromReview?: boolean;
-  explore?: { identity: string; tab?: RecordExploreTab };
+  explore?: {
+    identity: string;
+    tab?: RecordExploreTab;
+    visit?: string;
+    readDepth: number;
+  };
 };
 export type RuleLinksModalHandle = {
   review: (opener: HTMLElement) => void;
   find: (target: RuleLinkTarget) => void;
   retire: () => void;
+  retainsDraft: import("../../app/contextualBack").DraftTraversal;
 };
 
 export function hasImportedRuleLinks(doc?: AbilityDocument | null) {
@@ -155,6 +162,16 @@ export function CharacterRuleLinksModal({
       showFrame(next);
     },
     () => currentFrame.current,
+  );
+  const nestedHistory = useRef<RuleLinksModalHandle["retainsDraft"]>(undefined);
+  const registerNested = useCallback(
+    (owns: NonNullable<RuleLinksModalHandle["retainsDraft"]>) => {
+      nestedHistory.current = owns;
+      return () => {
+        if (nestedHistory.current === owns) nestedHistory.current = undefined;
+      };
+    },
+    [],
   );
   const retireHistory = abilityHistory.retire;
   useLayoutEffect(
@@ -272,6 +289,16 @@ export function CharacterRuleLinksModal({
   }
 
   useImperativeHandle(ref, () => ({
+    retainsDraft(from, to) {
+      return !!(
+        review &&
+        active &&
+        !busy &&
+        !reviewChangedGeneration &&
+        (abilityHistory.ownsTraversal(from, to) ||
+          (modalOpen && view?.kind === "read" && nestedHistory.current?.(from, to)))
+      );
+    },
     review(opener) {
       sheetOpener.current = { opener };
       open({ kind: "links" });
@@ -289,7 +316,7 @@ export function CharacterRuleLinksModal({
 
   function readDocument() {
     if (!exploring || !localFrame) return;
-    if (abilityHistory.back()) return;
+    if (explore && abilityHistory.returnToDepth(explore.readDepth)) return;
     const frame = { ...localFrame, explore: undefined };
     abilityHistory.replaceFrame(frame);
     showFrame(frame);
@@ -300,7 +327,15 @@ export function CharacterRuleLinksModal({
     if (mode === "read") {
       readDocument();
     } else if (modalOpen && localFrame && exploreIdentity && !exploring) {
-      const frame = { ...localFrame, explore: { identity: exploreIdentity, tab } };
+      const frame = {
+        ...localFrame,
+        explore: {
+          identity: exploreIdentity,
+          tab,
+          readDepth: abilityHistory.depth,
+          visit: crypto.randomUUID(),
+        },
+      };
       abilityHistory.enter(localFrame, frame);
       showFrame(frame);
     }
@@ -386,6 +421,20 @@ export function CharacterRuleLinksModal({
                   contextual: {
                     active: modalOpen && view?.kind === "read",
                     abilityKey: view?.abilityKey,
+                    visit: exploring ? explore?.visit : undefined,
+                    registerNested,
+                    push(visit) {
+                      if (
+                        !exploring ||
+                        !localFrame ||
+                        !explore ||
+                        currentFrame.current !== localFrame
+                      )
+                        return;
+                      const next = { ...localFrame, explore: { ...explore, visit } };
+                      abilityHistory.enter(localFrame, next);
+                      showFrame(next);
+                    },
                   },
                   mode: exploring ? "explore" : "read",
                   tab: exploring ? explore?.tab : undefined,

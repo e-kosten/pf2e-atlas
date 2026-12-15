@@ -1,5 +1,7 @@
+import { createDesktopTabHistory, retainsContextualDraft } from "./desktopTabHistory";
+import { useDesktopHistoryGuard } from "./DesktopTabContext";
 import { createMemoryHistory, RouterContextProvider } from "@tanstack/react-router";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { renderHook, act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { useContextualBack } from "./contextualBack";
 import { createAtlasRouter } from "./router";
@@ -119,4 +121,108 @@ test("one history serves Back, Forward, and a named return across nested views",
   await act(async () => history.back());
   expect(view).toHaveTextContent("Results");
   expect(history.canGoBack()).toBe(false);
+});
+
+test("only the live owner of an exact adjacent step can retain a draft", async () => {
+  const history = createMemoryHistory({ initialEntries: ["/search"] });
+  const router = createAtlasRouter(history);
+  const { result } = renderHook(
+    () => ({
+      ability: useContextualBack<boolean>(() => {}),
+      preview: useContextualBack<boolean>(() => {}),
+    }),
+    {
+      wrapper: ({ children }) => (
+        <RouterContextProvider router={router}>{children}</RouterContextProvider>
+      ),
+    },
+  );
+  const base = history.location;
+  act(() => {
+    result.current.ability.enter(false, true);
+  });
+  const ability = history.location;
+  act(() => {
+    result.current.preview.enter(false, true);
+  });
+  const preview = history.location;
+  const { ability: outer, preview: inner } = result.current;
+  expect(outer.ownsTraversal(ability, base)).toBe(true);
+  expect(outer.ownsTraversal(base, ability)).toBe(true);
+  expect(inner.ownsTraversal(preview, ability)).toBe(true);
+  expect(outer.ownsTraversal(preview, ability)).toBe(false);
+  expect(inner.ownsTraversal(preview, base)).toBe(false);
+  const foreign = { ...ability, state: { ...ability.state, __TSR_key: "foreign" } };
+  expect(outer.ownsTraversal(foreign, base)).toBe(false);
+  expect(inner.ownsTraversal(preview, foreign)).toBe(false);
+  expect(inner.ownsTraversal({ ...preview, href: "/lists" }, ability)).toBe(false);
+  await act(async () => history.back());
+  await act(async () => history.forward());
+  expect(inner.ownsTraversal(ability, history.location)).toBe(true);
+  act(() => inner.retire(false));
+  expect(inner.ownsTraversal(preview, ability)).toBe(false);
+  expect(inner.ownsTraversal(ability, preview)).toBe(false);
+});
+
+test("desktop draft guard checks every pivot on Read and blocks writes and foreign entries", async () => {
+  vi.stubGlobal("__ATLAS_DESKTOP_SETUP__", { historyNavigation: "windows" });
+  try {
+    const history = createDesktopTabHistory("/characters");
+    const router = createAtlasRouter(history);
+    let busy = false;
+    const { result } = renderHook(
+      () => {
+        const ability = useContextualBack<number>(() => {});
+        const preview = useContextualBack<number>(() => {});
+        useDesktopHistoryGuard(
+          () => (busy ? "pending" : "dirty"),
+          (from, to) =>
+            retainsContextualDraft(
+              history,
+              from,
+              to,
+              (a, b) => ability.ownsTraversal(a, b) || preview.ownsTraversal(a, b),
+            ),
+        );
+        return { ability, preview };
+      },
+      {
+        wrapper: ({ children }) => (
+          <RouterContextProvider router={router}>{children}</RouterContextProvider>
+        ),
+      },
+    );
+    const step = async (action: () => void, index: number) => {
+      await act(async () => {
+        action();
+      });
+      expect(history.location.state.__TSR_index).toBe(index);
+    };
+    await step(() => result.current.ability.enter(0, 1), 1);
+    await step(() => result.current.ability.enter(1, 2), 2);
+    await step(() => result.current.ability.enter(2, 3), 3);
+    await step(() => result.current.preview.enter(0, 1), 4);
+    busy = true;
+    await step(() => history.back(), 4);
+    busy = false;
+    await step(() => history.back(), 3);
+    await step(() => history.forward(), 4);
+    await step(() => history.back(), 3);
+    await step(() => result.current.ability.returnToDepth(1), 1);
+    await step(() => history.forward(), 2);
+    await step(() => history.forward(), 3);
+    await step(() => result.current.ability.returnToBase(), 0);
+    await step(() => history.forward(), 1);
+    await step(
+      () =>
+        history.push("/characters", {
+          atlasContextualSteps: history.location.state.atlasContextualSteps,
+        }),
+      2,
+    );
+    await step(() => history.back(), 2);
+    await step(() => history.go(-2), 2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
