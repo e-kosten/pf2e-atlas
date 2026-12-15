@@ -66,6 +66,7 @@ import { ExploreSearchAction } from "./ExploreSearchAction";
 import { CreatureScenarioChoices } from "./CreatureScenarioChoices";
 import { useRecordExploreLocation } from "./recordExploreLocation";
 import { ProgressionError } from "./ProgressionError";
+import { journalOverview } from "./RecordPresentation";
 import { EmbeddedProgression, useProgressionTab } from "./EmbeddedProgression";
 import {
   recordProgressionRoot,
@@ -134,6 +135,7 @@ export function RelatedRecords(props: ExploreProps) {
             children: (
               <EmbeddedProgression
                 detail={recordProgressionRoot(props.detail)}
+                headerRules={journalOverview(props.detail.presentation)?.navigation}
                 onReference={props.onReference}
                 onReload={props.onReload}
                 reloadLabel={props.reloadLabel}

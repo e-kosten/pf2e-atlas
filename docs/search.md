@@ -362,8 +362,12 @@ subject, or use the book beside it to read its rules in a drawer. In Graph,
 makes the selected subject the new starting point. Use **Back** to return to
 your previous subject.
 
-In Explore, **Read document** still opens the original record. **Open full
-progression** takes the current subject and view to the larger page. In the
+In Explore, **Read document** returns to the original record. After you
+choose another record as your subject, use **Read record** to open it in a
+drawer. If the record header already links to the class or archetype rules,
+use that link.
+
+**Open full progression** takes the current subject and view to the larger page. In the
 same tab it also carries your filters and expanded branches or graph position.
 During a Pathbuilder import it opens a new tab so your draft stays in place.
 New tabs and copied progression links carry the subject and List or Graph view

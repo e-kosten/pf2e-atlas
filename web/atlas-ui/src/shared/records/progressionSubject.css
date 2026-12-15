@@ -20,13 +20,14 @@
   padding-block: var(--space-group) var(--space-section);
 }
 
-.progression-page__detail[data-mode="list"]
-  :is(.progression-page__subject, .progression-page__list-controls) {
+.progression-page__detail[data-embedded="false"][data-mode="list"]
+  > .progression-page__subject,
+.progression-page__detail[data-mode="list"] .progression-page__list-controls {
   inline-size: min(100%, var(--progression-reading-width));
   margin-inline: auto;
 }
 
-.progression-page__detail[data-mode="list"]:has(
+.progression-page__detail[data-embedded="false"][data-mode="list"]:has(
     .progression-list-layout[data-outline="true"]
   )
   > .progression-page__subject {

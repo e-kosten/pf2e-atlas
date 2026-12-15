@@ -12,6 +12,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -97,7 +98,11 @@ import {
   type ProgressionRecordRoot,
   type RequirementOverview,
 } from "./recordExploreQueries";
-import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import { sameSelection } from "../filters/linkPredicates";
+import {
+  ProgressionActivation,
+  ProgressionSubjectLink,
+} from "./ProgressionSubjectLink";
 import "./progressionGraph.css";
 
 export { prepareProgressionGraph } from "./progressionGraphSession";
@@ -258,6 +263,7 @@ function GraphWorkspace({
   incomingError?: Error | null;
   retryIncoming?: () => Promise<ProgressionGraphPageView | undefined>;
 }) {
+  const readerSelection = useContext(ProgressionActivation)?.readerSelection;
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(root, visit, surface);
@@ -859,6 +865,8 @@ function GraphWorkspace({
   const { contents, layout } = frame;
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
   const navigation = item.navigation;
+  const alreadyReading =
+    readerSelection && navigation && sameSelection(navigation, readerSelection);
   const pivot = !connector && selected !== graph.rootId && graphSubject(item);
   const hiding = graph.operation("hide");
   const upstream = graph.inspection.get("up");
@@ -1049,7 +1057,7 @@ function GraphWorkspace({
               Explore from here
             </ProgressionSubjectLink>
           )}
-          {!connector && navigation && (
+          {!connector && navigation && !alreadyReading && (
             <AtlasLink
               {...recordDestination({
                 recordKey: navigation.record_key,

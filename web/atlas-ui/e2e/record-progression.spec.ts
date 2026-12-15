@@ -3853,9 +3853,35 @@ test("keeps the graph drawing as wide as its frame when reopening and resizing",
   const currentCamera = (await viewport.getAttribute("transform")) ?? "";
   expect(currentCamera).toBeTruthy();
   const reader = page.locator(".record-view__pane--document").filter({ has: graph });
+  const header = reader.locator(".progression-page__subject");
+  const mode = header.locator(".record-progression__mode");
+  await expect(
+    graphEntry(page).getByRole("heading", { name: "Medic Dedication" }),
+  ).toBeVisible();
+  await expect(graphEntry(page).getByRole("link", { name: "Read record" })).toHaveCount(
+    0,
+  );
+  await expect(
+    header.getByRole("link", { name: /Read record|Archetype rules/ }),
+  ).toHaveCount(0);
+  await expect(
+    reader
+      .locator(".record-reference__header")
+      .getByRole("link", { name: "Medic", exact: true }),
+  ).toBeVisible();
   const wide = await reader.evaluate(width);
-  await page.getByText("List", { exact: true }).click();
-  await expect.poll(() => reader.evaluate(width)).toBeLessThan(wide - 100);
+  const control = await mode.boundingBox();
+  await mode.getByText("List", { exact: true }).click();
+  const list = reader.locator(".progression-list-reading");
+  await expect(list).toBeVisible();
+  await reader.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished));
+  });
+  expect(await reader.evaluate(width)).toBe(wide);
+  expect(await mode.boundingBox()).toEqual(control);
+  const reading = (await list.boundingBox())!;
+  expect(reading.width).toBeLessThan(wide);
+  expect(reading.x + reading.width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0);
 
   await graph.click();
   await expect.poll(() => reader.evaluate(width)).toBeGreaterThan(wide - 2);
@@ -5026,6 +5052,71 @@ test("displays an explicit stance threshold and heritage exclusion as authored c
   }
 });
 
+test("embedded pivot stays visible while the full progression route loads", async ({
+  page,
+}) => {
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  await page.route(
+    /\/(?:ProgressionPage\.tsx|characters\.progression-[\w-]+\.js)(?:\?.*)?$/,
+    async (route) => {
+      started.resolve();
+      await release.promise;
+      await route.continue().catch(() => {});
+    },
+  );
+  await page.goto(
+    "/records/" + BATTLE_MEDICINE + "?record_view=explore&record_tab=progression",
+  );
+  await page
+    .getByRole("link", { name: "Medic Dedication", exact: true })
+    .first()
+    .click();
+  const header = page.locator(".record-workspace .progression-page__subject");
+  const subject = header.getByRole("heading", { name: "Medic Dedication" });
+  const full = header.getByRole("link", { name: "Open full progression" });
+  await expect(subject).toBeFocused();
+  await expect(header.getByRole("link", { name: "Read record" })).toHaveAttribute(
+    "href",
+    recordHref(MEDIC),
+  );
+  await expect(header.getByRole("link", { name: "Archetype rules" })).toBeVisible();
+  // Sample through the route commit. A settled assertion misses a one-frame
+  // switch to Read or to the original Battle Medicine progression.
+  const frames = await subject.evaluateHandle((heading) => {
+    const reader = heading.closest(".record-workspace")!;
+    const title = heading.textContent;
+    const samples = { visible: 0, missed: 0 };
+    function sample() {
+      if (!reader.isConnected) return;
+      if (heading.getClientRects().length && heading.textContent === title)
+        samples.visible++;
+      else samples.missed++;
+      requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+    return samples;
+  });
+  try {
+    await full.click();
+    await started.promise;
+    await expect
+      .poll(() => frames.evaluate((samples) => samples.visible))
+      .toBeGreaterThan(1);
+    await expect(subject).toBeVisible();
+    await expect(full).toHaveAttribute("href", recordHref(MEDIC));
+  } finally {
+    release.resolve();
+  }
+  await expect(
+    page.getByRole("heading", { name: "Medic Dedication", level: 1 }),
+  ).toBeVisible();
+  expect(await frames.evaluate((samples) => samples.missed)).toBe(0);
+  await page.goBack();
+  await expect(subject).toBeVisible();
+  await expect(full).toBeFocused();
+});
+
 test("embedded subjects preserve the record, tabs, exact links and independent level choices", async ({
   page,
 }) => {
@@ -5101,6 +5192,10 @@ test("embedded Graph separates Follow, a new root and a full-page inspection", a
     .press("Enter");
   await expect(selected).toBeFocused();
   await expect(full).toHaveAttribute("href", recordHref(MEDIC));
+  await expect(inspector.getByRole("link", { name: "Read record" })).toHaveAttribute(
+    "href",
+    recordHref(BATTLE_MEDICINE),
+  );
   const explore = inspector.getByRole("link", { name: "Explore from here" });
   await expect(explore).toHaveAttribute("href", /view=graph/);
   await explore.click();
@@ -5177,6 +5272,12 @@ test("embedded Fighter hands off displayed pages while another level is pending"
   );
   const feats = page.getByRole("region", { name: "Class feats" });
   const rows = feats.locator("[data-progression-feat-level='any'] > li");
+  await expect(page.getByRole("link", { name: "Full class rules" })).toBeVisible();
+  await expect(
+    page
+      .locator(".progression-page__subject")
+      .getByRole("link", { name: "Class rules" }),
+  ).toHaveCount(0);
   await expect(rows).toHaveCount(72);
   await feats.getByRole("button", { name: "More feats", exact: true }).click();
   await expect(rows).toHaveCount(117);

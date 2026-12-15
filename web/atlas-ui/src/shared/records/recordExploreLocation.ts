@@ -38,12 +38,26 @@ export const ContextualRecordExploreLocation = createContext<
   | undefined
 >(undefined);
 
+// During a lazy route change the next URL is published while the previous
+// reader is still on screen. Its mode, tab and history visit must move together.
+export function readerLocation({
+  location,
+  resolvedLocation,
+  matches,
+}: AtlasRouter["state"]) {
+  return location.pathname === "/characters/progression" &&
+    resolvedLocation &&
+    !matches.some((match) => match.routeId === "/characters/progression")
+    ? resolvedLocation
+    : location;
+}
+
 /** The reader and Atlas browser history use the same short-lived visit identity. */
 export function useRecordReadingVisit() {
   const router = useRouter({ warn: false }) ?? atlasRouter;
   return useRouterState({
     router,
-    select: ({ location }) => recordReadingVisit(router, location),
+    select: (state) => recordReadingVisit(router, readerLocation(state)),
   });
 }
 
@@ -70,7 +84,10 @@ export function useRecordExploreLocation() {
 function useRouteExploreLocation(): RecordExploreLocation {
   const contextRouter = useRouter({ warn: false });
   const router = contextRouter ?? atlasRouter;
-  const search = useRouterState({ router, select: (state) => state.location.search });
+  const search = useRouterState({
+    router,
+    select: (state) => readerLocation(state).search,
+  });
   const { view: mode = "read", tab, progressionGraph } = readingView(search);
   const resetPending = useRef(false);
   const update = useCallback(

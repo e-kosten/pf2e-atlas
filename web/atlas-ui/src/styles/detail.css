@@ -92,7 +92,7 @@
   .reference-reader--document .reference-reader__scroll > .detail-panel
 ):has(
   .record-workspace[data-reading-mode="explore"]
-    .record-progression__view[data-mode="graph"]
+    .progression-page__detail[data-embedded="true"]
 ) {
   --progression-frame-width: 86rem;
 }

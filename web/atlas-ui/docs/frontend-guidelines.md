@@ -2178,14 +2178,19 @@ tables need more cell spacing. Keep source-authored tables as tables.
 Share the subject view with Explore. Only the standalone page owns the finder,
 results, page title and Characters menu return. Explore uses the reader’s
 reference handler and scroll container. Measure the available pane width
-separately from the scroll viewport. Prepare the selected subject and mode
-before replacing a usable tab or view. Cancel preparation on departure.
+separately from the scroll viewport. Keep the Explore frame and view switch
+in place across List and Graph. Center the List and any outline within that
+frame. Prepare the selected subject and mode before replacing a usable tab
+or view. Cancel preparation on departure.
 
 Titles and **Explore from here** change the subject in the current host.
 Keep native progression destinations and expose a separate Read action for
 each available record. In Explore, **Read document** and sibling tabs stay
-with the original selection. **Open full progression** starts an independent
-standalone visit. During import review, open full-page destinations in new tabs.
+with the original selection. Omit duplicate Read and rules actions when the
+reader header already offers the same destination. **Open full progression**
+starts an independent standalone visit. Keep the current Explore subject
+visible until that page mounts. During import review, open full-page
+destinations in new tabs.
 
 Use the shared List section and relationship row components for records and
 requirements. Put the title and Read action together, with level and qualifying

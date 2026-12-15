@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { isCancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "@tanstack/react-router";
+import { useRouterState } from "@tanstack/react-router";
 import { progressionDestination } from "../../app/destinations";
 import { useAtlasRouter } from "../../app/router";
 import type { ProgressionMode } from "../../app/progressionLocation";
-import type { ProgressionSubject } from "../../generated/atlas";
+import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
 import { canFocusTabElement } from "../../app/DesktopTabContext";
 import {
   rejectedReferenceGeneration,
@@ -19,6 +19,7 @@ import {
 } from "./ProgressionWorkspace";
 import { ProgressionError } from "./ProgressionError";
 import {
+  readerLocation,
   useRecordExploreLocation,
   useRecordReadingVisit,
 } from "./recordExploreLocation";
@@ -50,6 +51,8 @@ type Snapshot = {
 };
 export type EmbeddedHost = {
   outer: boolean;
+  readerSelection: RecordNavigationView;
+  headerRules?: RecordNavigationView;
   newTab: boolean;
   back?: () => void;
   changeMode: (mode: ProgressionMode) => void;
@@ -69,7 +72,7 @@ export function useProgressionTab(
   const { contextual, tab, mode, setTab } = useRecordExploreLocation();
   const visit =
     contextual?.visit ??
-    router.state.location.state.atlasEmbeddedProgression ??
+    readerLocation(router.state).state.atlasEmbeddedProgression ??
     readingVisit;
   const { selected, artifact_generation: generation } = detail;
   const scoped = scopeProgressionVisit(router, visit);
@@ -176,11 +179,13 @@ export function useProgressionTab(
 
 export function EmbeddedProgression({
   detail,
+  headerRules,
   onReference,
   onReload,
   reloadLabel,
 }: {
   detail: ProgressionRecordRoot;
+  headerRules?: RecordNavigationView;
   onReference: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
@@ -192,23 +197,30 @@ export function EmbeddedProgression({
       onReference={onReference}
       generation={detail.artifact_generation}
     >
-      <ReaderSubject detail={detail} onReload={onReload} reloadLabel={reloadLabel} />
+      <ReaderSubject
+        detail={detail}
+        headerRules={headerRules}
+        onReload={onReload}
+        reloadLabel={reloadLabel}
+      />
     </ReferenceHelpProvider>
   );
 }
 
 function ReaderSubject({
   detail,
+  headerRules,
   onReload,
   reloadLabel = "Reload record",
 }: {
   detail: ProgressionRecordRoot;
+  headerRules?: RecordNavigationView;
   onReload?: () => void;
   reloadLabel?: string;
 }) {
   const router = useAtlasRouter();
   const client = useQueryClient();
-  const location = useLocation();
+  const location = useRouterState({ select: readerLocation });
   const readingVisit = useRecordReadingVisit();
   const { progressionGraph, contextual } = useRecordExploreLocation();
   const { selected, artifact_generation: generation } = detail;
@@ -283,6 +295,8 @@ function ReaderSubject({
   }
   const embedded: EmbeddedHost = {
     outer,
+    readerSelection: selected,
+    headerRules,
     newTab: !!contextual,
     back:
       position.previousIndex === index - 1 && router.history.canGoBack()

@@ -1,8 +1,10 @@
+import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
 import { progressionScroller } from "./progressionScroller";
 import "./progressionSubject.css";
 import { ProgressionListControls } from "./ProgressionListLayout";
-import { useLocation } from "@tanstack/react-router";
+import { useRouterState } from "@tanstack/react-router";
+import { readerLocation } from "./recordExploreLocation";
 import {
   queryOptions,
   useQuery,
@@ -285,7 +287,9 @@ export function ProgressionWorkspace({
   const router = useAtlasRouter();
   const tab = useDesktopTab();
   const tabId = tab?.id ?? "browser";
-  const route = useLocation();
+  const route = useRouterState({
+    select: (state) => (embedded ? readerLocation(state) : state.location),
+  });
   // A reader can refresh a changed generation independently of directory readiness.
   // Its mounted detail and rejected-generation signal own the active generation.
   const entry = route.state.__TSR_key ?? route.href;
@@ -882,6 +886,7 @@ export function ProgressionWorkspace({
     <ProgressionActivation
       value={{
         mode: finderOpen ? progressionPreferredMode(router) : currentMode,
+        readerSelection: embedded?.readerSelection,
         pending: livePending,
         activate: (intent) => void prepare(intent),
         cancel: cancelActivation,
@@ -1028,6 +1033,10 @@ function ProgressionSubjectHeader({
   const onReference = useReferenceRecordNavigation();
   const { message } = App.useApp();
   const Heading = embedded ? "h2" : "h1";
+  const rulesInHeader =
+    embedded?.headerRules &&
+    rules &&
+    sameSelection(rules.navigation, embedded.headerRules);
   const record =
     navigation &&
     recordDestination({ recordKey: navigation.record_key, selection: navigation });
@@ -1128,7 +1137,7 @@ function ProgressionSubjectHeader({
               }}
             />
           )}
-          {rules && (
+          {rules && !rulesInHeader && (
             <PaneIconLink
               outlined
               href={destinationHref(
@@ -1142,7 +1151,7 @@ function ProgressionSubjectHeader({
               icon={<BookOpen size={16} aria-hidden="true" />}
             />
           )}
-          {record && (
+          {record && !embedded?.outer && (
             <PaneIconLink
               outlined
               href={destinationHref(record)}
