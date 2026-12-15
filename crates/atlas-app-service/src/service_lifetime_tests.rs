@@ -40,6 +40,7 @@ fn command_reads_see_new_revision_and_preserve_saved_state() {
     let service = command(&artifact, AppServiceRetrievalMode::OnDemandNoQueryInference);
     let saved = service
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Saved".into(),
             description: None,
             note: None,
@@ -73,6 +74,7 @@ fn source_free_commands_work_in_empty_workspace_without_model_assets() {
     .unwrap();
     service
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Empty source".into(),
             description: None,
             note: None,

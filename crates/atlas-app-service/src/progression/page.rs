@@ -5,6 +5,7 @@ use super::{
     ProgressionWitnessView, RecordKey, RequirementProjection, SourceRecordSummary,
     condensable_match, graph,
 };
+use atlas_app_model::ProgressionRequirementCoverage;
 use atlas_record::progression::access::{
     JournalOffers,
     qualification::{ListingRule, listing_rules},
@@ -15,6 +16,7 @@ use atlas_record::source_content::{ContentReferenceOccurrence, SourceContentLoca
 pub(super) struct Selection {
     pub grants: super::qualification::Grants,
     pub neighbors: Vec<RecordKey>,
+    pub omit_witnesses: bool,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
     pub offers: Vec<SourceContentLocator>,
     /// Reverse ancestry can request only the raw evidence locations.
@@ -47,6 +49,7 @@ impl<'a> SelectedPage<'a> {
     ) -> AppServiceResult<Self> {
         let Selection {
             neighbors,
+            omit_witnesses,
             summaries,
             offers,
             ..
@@ -68,7 +71,18 @@ impl<'a> SelectedPage<'a> {
         let trees = endpoints
             .into_iter()
             .map(|key| {
-                let tree = projection.tree(&key);
+                let tree = if !omit_witnesses && remaining.contains_key(&key) {
+                    projection.tree(&key)
+                } else {
+                    // Proof inputs need the clauses but no display witnesses.
+                    projection
+                        .records
+                        .get(&key)
+                        .map(|record| {
+                            super::requirement_views(record, &projection, Some(&|_| false))
+                        })
+                        .unwrap_or_default()
+                };
                 (key, tree)
             })
             .collect();
@@ -87,6 +101,31 @@ impl<'a> SelectedPage<'a> {
 
     pub fn requirements(&self, key: &RecordKey) -> &[ProgressionRequirementView] {
         &self.trees[key].0
+    }
+
+    pub fn coverage(
+        &mut self,
+        key: &RecordKey,
+        anchor: &RecordKey,
+    ) -> ProgressionRequirementCoverage {
+        // Match only requirements on the displayed record that actually name
+        // the other endpoint. A reverse route does not reverse the proof.
+        let paths = self
+            .projection
+            .records
+            .get(key)
+            .into_iter()
+            .flat_map(|record| record.record_targets())
+            .filter(|target| target.target_key == anchor)
+            .map(|target| target.leaf_path)
+            .collect::<BTreeSet<_>>();
+        let (tree, witnesses, condensable_match) =
+            self.matched_tree(key, |path| paths.contains(path));
+        ProgressionRequirementCoverage::Included {
+            tree,
+            witnesses,
+            condensable_match,
+        }
     }
 
     pub fn matched_tree(

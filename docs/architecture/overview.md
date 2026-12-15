@@ -200,8 +200,12 @@ App-service owns product filter grouping and editor hints shared by CLI discover
 and the web builder, including compact collection controls and short choice lists.
 Product field discovery omits source UUID references and groups unit-specific
 effect duration fields into one editor control. The executable artifact catalog
-retains technical bindings. Applicability uses one family inventory under the
-committed filter, and Kind choices omit categories absent from the artifact.
+retains technical bindings. Applicability uses the family inventory under the
+supplied filter. The browser uses the committed filter for additions. When
+replacing a row under unnegated AND groups, it can request editor metadata for
+the remaining conditions, preserving fixed picker restrictions. If every field
+remains available, a required Kind can still narrow the menu through a second
+lookup. Kind choices omit categories absent from the artifact.
 The web builder presents authored ability and skill fields through Ability/Skill
 entity pickers, with a skill modifier/proficiency-rank choice. Proficiency operands
 use Untrained through Legendary labels. These controls retain the concrete typed

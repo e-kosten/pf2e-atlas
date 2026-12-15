@@ -4,8 +4,12 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import type { SavedListIndexView, SavedListSummaryView } from "../../generated/atlas";
-import { getSavedLists } from "../../api/atlasApi";
+import type {
+  SavedListDetailView,
+  SavedListIndexView,
+  SavedListSummaryView,
+} from "../../generated/atlas";
+import { getSavedLists, updateSavedList, deleteSavedList } from "../../api/atlasApi";
 
 export function invalidateSavedListQueries(
   client: QueryClient,
@@ -34,7 +38,14 @@ export function invalidateSavedListQueries(
     });
     return client.invalidateQueries({
       predicate: (query) => {
-        const [kind, scope] = query.queryKey;
+        const [kind, scope, target] = query.queryKey;
+        if (
+          kind === "settings-opening" &&
+          query.state.status === "pending" &&
+          typeof target === "string" &&
+          refs.has(target)
+        )
+          return true;
         if (kind === "saved-lists" || affectedDiscovery(query)) return true;
         return (
           (kind === "saved-list" ||
@@ -63,10 +74,7 @@ export function useSavedLists({
   });
 }
 
-export function updateSavedListIndexes(
-  client: QueryClient,
-  saved: SavedListSummaryView,
-) {
+function updateSavedListIndexes(client: QueryClient, saved: SavedListSummaryView) {
   for (const includeArchived of [false, true]) {
     client.setQueryData<SavedListIndexView>(
       savedListsKey(includeArchived),
@@ -86,4 +94,87 @@ export function updateSavedListIndexes(
       },
     );
   }
+}
+
+function ownsList(data: unknown, key: string) {
+  return (data as SavedListDetailView | undefined)?.list?.list_key === key;
+}
+
+async function cancelSavedReads(
+  client: QueryClient,
+  key: string,
+  ...aliases: string[]
+) {
+  const refs = new Set([key, ...aliases]);
+  await client.cancelQueries({
+    predicate: ({ queryKey: [kind, ref, target], state }) =>
+      kind === "saved-lists" ||
+      (kind === "settings-opening" &&
+        state.status === "pending" &&
+        typeof target === "string" &&
+        refs.has(target)) ||
+      ((kind === "saved-list-header" || kind === "saved-list") &&
+        typeof ref === "string" &&
+        refs.has(ref)) ||
+      (kind === "saved-list" && ownsList(state.data, key)),
+  });
+}
+
+export async function publishSavedList(
+  client: QueryClient,
+  saved: SavedListSummaryView,
+  ref: string,
+) {
+  // Publish the receipt before refreshing. A failed read cannot undo a confirmed change.
+  await cancelSavedReads(client, saved.list_key, ref, saved.slug);
+  client.setQueryData(["saved-list-header", saved.list_key], saved);
+  updateSavedListIndexes(client, saved);
+  client.setQueriesData<SavedListDetailView>(
+    {
+      queryKey: ["saved-list"],
+      predicate: ({ state }) => ownsList(state.data, saved.list_key),
+    },
+    (current) => current && { ...current, list: saved },
+  );
+  await invalidateSavedListQueries(client, [ref, saved.list_key, saved.slug]);
+}
+
+export async function toggleListArchive(
+  client: QueryClient,
+  list: SavedListSummaryView,
+) {
+  const view = await updateSavedList(list.list_key, {
+    archived: { expected: list.archived, value: !list.archived },
+  });
+  await publishSavedList(client, view.list, list.slug);
+}
+
+export async function refreshList(client: QueryClient, list: SavedListSummaryView) {
+  await cancelSavedReads(client, list.list_key, list.slug);
+  await invalidateSavedListQueries(client, [list.list_key, list.slug]);
+}
+
+export async function removeSavedList(client: QueryClient, key: string, slug: string) {
+  await deleteSavedList(key);
+  await cancelSavedReads(client, key, slug);
+  client.setQueriesData<SavedListIndexView>(
+    { queryKey: ["saved-lists"] },
+    (current) =>
+      current && {
+        ...current,
+        lists: current.lists.filter((row) => row.list_key !== key),
+      },
+  );
+  // Leave open editors mounted for draft recovery. Retire only idle snapshots.
+  client.removeQueries({
+    predicate: (query) => {
+      const [kind, ref] = query.queryKey;
+      return (
+        query.getObserversCount() === 0 &&
+        ((kind === "saved-list-header" && ref === key) ||
+          (kind === "saved-list" && (ref === key || ownsList(query.state.data, key))))
+      );
+    },
+  });
+  await invalidateSavedListQueries(client, [key, slug]);
 }

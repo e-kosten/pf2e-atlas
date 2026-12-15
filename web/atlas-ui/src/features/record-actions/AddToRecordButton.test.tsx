@@ -56,6 +56,7 @@ const encounter = {
   slug: "ambush",
   name: "Ambush",
   archived: false,
+  tags: [],
 };
 function setup(
   record = creature,
@@ -102,6 +103,108 @@ beforeEach(() => {
     has_scenario_uses: false,
   });
 });
+it("clears a stale list selection without losing the note or reselecting on restore", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const other = { ...list, list_key: "other", name: "Cavern", slug: "cavern" };
+  api.getSavedLists.mockResolvedValue({ lists: [list, other] });
+  api.addSavedListItem.mockResolvedValue({ ...other, outcome: "added" });
+  setup(creature, null, client);
+  const picker = screen.getByRole("combobox", { name: "Saved list" });
+  await waitFor(() => expect(picker).toBeEnabled());
+  fireEvent.mouseDown(picker);
+  fireEvent.click(await screen.findByText(list.name));
+  fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+  const note = screen.getByRole("textbox", { name: "Note" });
+  replaceMarkdown(note, "Keep the goblin");
+  const add = screen.getByRole("button", { name: "Add" });
+  expect(add).toBeEnabled();
+
+  const refresh = async () =>
+    act(async () => {
+      await client.invalidateQueries({ queryKey: ["saved-lists"] });
+    });
+  api.getSavedLists.mockRejectedValueOnce(new Error("Read failed"));
+  await refresh();
+  expect(await screen.findByText("Saved lists could not refresh")).toBeVisible();
+  expect(add).toBeEnabled();
+
+  api.getSavedLists.mockResolvedValueOnce({ lists: [other] });
+  await refresh();
+  await waitFor(() => expect(add).toBeDisabled());
+  expect(picker).toBeEnabled();
+  fireEvent.submit(picker.closest("form")!);
+  await refresh();
+  await waitFor(() =>
+    expect(client.getQueryData(["saved-lists"])).toEqual({ lists: [list, other] }),
+  );
+  expect(add).toBeDisabled();
+  expect(markdownSource(note)).toBe("Keep the goblin");
+  expect(api.addSavedListItem).not.toHaveBeenCalled();
+  fireEvent.mouseDown(picker);
+  fireEvent.click(await screen.findByText("Cavern"));
+  fireEvent.click(add);
+  await waitFor(() =>
+    expect(api.addSavedListItem).toHaveBeenCalledExactlyOnceWith(other.list_key, {
+      record_ref: creature.record_key,
+      note: "Keep the goblin",
+    }),
+  );
+});
+
+it("offers archived encounter labels for list creation but never as destinations", async () => {
+  api.getEncounters.mockResolvedValue({
+    encounters: [{ ...encounter, archived: true, tags: ["Expedition"] }],
+  });
+  api.createSavedList.mockResolvedValue({ list });
+  api.addSavedListItem.mockResolvedValue({ ...list, outcome: "added" });
+  setup();
+  expect(screen.queryByRole("combobox", { name: "Tags" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "New list" }));
+  const tags = screen.getByRole("combobox", { name: "Tags" });
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "New list name" })).toHaveFocus(),
+  );
+  fireEvent.mouseDown(tags);
+  fireEvent.change(tags, { target: { value: "Exp" } });
+  fireEvent.click(
+    await screen.findByText("Expedition", { selector: ":not([role=option])" }),
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "New list name" }), {
+    target: { value: list.name },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create & add" }));
+  await waitFor(() =>
+    expect(api.createSavedList).toHaveBeenCalledExactlyOnceWith({
+      name: list.name,
+      tags: ["Expedition"],
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("asks before leaving a tagged draft and never carries it between kinds", async () => {
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "New list" }));
+  const tags = screen.getByRole("combobox", { name: "Tags" });
+  fireEvent.change(tags, { target: { value: "City," } });
+  expect(await screen.findByText("City")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+  const switchKind = screen.getByRole("tab", { name: "Encounters" });
+  fireEvent.click(switchKind);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Discard new list details?",
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(screen.getByText("City")).toBeVisible();
+  fireEvent.click(switchKind);
+  fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+  fireEvent.click(await screen.findByRole("button", { name: "New encounter" }));
+  expect(screen.getByRole("combobox", { name: "Tags" })).toBeEnabled();
+  expect(screen.queryByText("City")).toBeNull();
+});
+
 it("removes an archived encounter from an open destination picker", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   api.getEncounters.mockResolvedValue({ encounters: [encounter] });
@@ -176,6 +279,10 @@ it("retains the reviewed creation request across a lost response and retries it 
   const submit = screen.getByRole("button", { name: "Create & add" });
   await waitFor(() => expect(submit).toBeEnabled());
   expect(screen.getByText("1 × Goblin")).toBeVisible();
+  const tags = screen.getByRole("combobox", { name: "Tags" });
+  fireEvent.change(tags, { target: { value: "Prep,prep," } });
+  expect(await screen.findByText("Prep")).toBeVisible();
+  expect(api.previewDraftEncounterAddition).toHaveBeenCalledOnce();
   fireEvent.click(submit);
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Encounter creation could not be confirmed",
@@ -192,6 +299,7 @@ it("retains the reviewed creation request across a lost response and retries it 
   );
   expect(api.createEncounterWithAddition).toHaveBeenCalledWith({
     name: "Ambush",
+    tags: ["Prep"],
     expected_artifact_generation: "generation",
     addition: {
       request_id: expect.any(String),
@@ -262,6 +370,25 @@ it("reuses the new list after its record attachment fails", async () => {
   expect(api.addSavedListItem.mock.calls[0]).toEqual(
     api.addSavedListItem.mock.calls[1],
   );
+});
+
+it("starts the next new list without the saved tags after an attachment failure", async () => {
+  api.createSavedList.mockResolvedValue({ list });
+  api.addSavedListItem.mockRejectedValueOnce(new Error("Disconnected"));
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "New list" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "New list name" }), {
+    target: { value: list.name },
+  });
+  fireEvent.change(screen.getByRole("combobox", { name: "Tags" }), {
+    target: { value: "Prep," },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create & add" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Ambush was created");
+  fireEvent.click(screen.getByRole("button", { name: "New list" }));
+  expect(screen.getByRole("textbox", { name: "New list name" })).toHaveValue("");
+  expect(screen.getByRole("combobox", { name: "Tags" })).toBeEnabled();
+  expect(screen.queryByText("Prep")).toBeNull();
 });
 
 it("cannot submit a stale hazard quantity while its replacement preview is pending", async () => {

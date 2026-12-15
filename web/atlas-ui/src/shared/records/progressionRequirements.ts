@@ -5,10 +5,7 @@ export function requirementChildren({ body }: ProgressionRequirementView) {
 }
 
 export function qualifiedRecord({ body }: ProgressionRequirementView) {
-  return (
-    body.kind === "record" &&
-    (body.qualification === "muse" || body.qualification === "other")
-  );
+  return body.kind === "record" && body.qualification === "other";
 }
 
 export function* walkProgressionRequirements(

@@ -274,6 +274,7 @@ fn encounter_metadata_patches_preserve_other_fields_and_validate_atomically() {
     let worker = fixture_worker().worker;
     let original = worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Bridge patrol".into(),
             description: Some("Bridge".into()),
             note: Some("Keep this note".into()),
@@ -281,6 +282,7 @@ fn encounter_metadata_patches_preserve_other_fields_and_validate_atomically() {
         .unwrap()
         .encounter;
     let request = || UpdateEncounterRequest {
+        tags: None,
         round_duration_seconds: None,
         slug: None,
         name: None,

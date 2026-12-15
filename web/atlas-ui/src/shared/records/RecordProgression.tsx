@@ -650,7 +650,6 @@ function ProgressionList({
                   <ProgressionResults
                     selection={selection}
                     context={withPrerequisites(root, selection, prerequisites)}
-                    direction="required_by"
                     excludeArchetypeOffers={additionalDependents}
                     initialPage={shownDependents}
                   />
@@ -674,10 +673,10 @@ function ProgressionList({
                 {showAncestryRoutes && (
                   <>
                     {bothAccessRoutes && <h3>Ancestry routes</h3>}
-                    <ProgressionResults
+                    <AccessResults
                       selection={selection}
                       context={root}
-                      direction="ancestry_routes"
+                      ancestryRoutes
                       initialPage={access}
                       moreLabel={bothAccessRoutes ? "More ancestry routes" : undefined}
                     />
@@ -1290,11 +1289,10 @@ function AncestryFeatPool({
     >
       <summary>{label}</summary>
       {expanded && (
-        <ProgressionResults
+        <AccessResults
           selection={selection}
           context={poolContext}
-          direction="pool"
-          traitKey={traitKey}
+          pool={{ kind: "ancestry", trait_key: traitKey }}
         />
       )}
     </details>
@@ -1410,6 +1408,18 @@ function AccessEntry({
     route && kind !== "feat" && distinctPrintedLevel(route) != null
       ? routeLevelFact(route)
       : undefined;
+  const ancestryPools =
+    kind === "access_providers"
+      ? [
+          ...new Set(
+            entry.routes.flatMap(({ mechanism }) =>
+              mechanism.kind === "ancestry_feat" && mechanism.pool
+                ? [`${mechanism.pool} feat pool`]
+                : [],
+            ),
+          ),
+        ]
+      : [];
   const detailsNotes = [...(route?.notes ?? []), ...(selector?.authored_notes ?? [])];
   const rowContext = { ...context, path: [...context.path, kind, entry.id] };
   return (
@@ -1419,13 +1429,16 @@ function AccessEntry({
         label={entry.title}
         navigation={entry.navigation}
         level={
-          kind === "feat" || !route || levelFact
+          kind === "feat" || levelFact
             ? undefined
-            : multiclass
+            : multiclass ||
+                ancestryPools.length ||
+                route?.mechanism.kind === "ancestry_feat"
               ? entry.level
-              : routeLevel(route)
+              : route && routeLevel(route)
         }
         facts={[
+          ...ancestryPools,
           ...(levelFact ? [levelFact] : []),
           ...progressionLevelFacts(multiclass ? undefined : route, {
             printed:
@@ -1437,7 +1450,9 @@ function AccessEntry({
           ...(selector ? selectorFacts(selector) : []),
         ]}
         metadata={
-          kind === "access_pool" || kind === "access_providers"
+          (kind === "access_pool" || kind === "access_providers") &&
+          !ancestryPools.length &&
+          route?.mechanism.kind !== "ancestry_feat"
             ? route?.label
             : undefined
         }
@@ -1479,12 +1494,14 @@ function AccessResults({
   selection,
   context,
   pool,
+  ancestryRoutes,
   initialPage,
   moreLabel = "Show more",
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
   pool?: ProgressionPoolId;
+  ancestryRoutes?: boolean;
   initialPage?: ProgressionAccessPageView;
   moreLabel?: string;
 }) {
@@ -1495,7 +1512,7 @@ function AccessResults({
   const options = progressionAccessQuery(
     selection.record_key,
     context.generation,
-    pool,
+    ancestryRoutes ? "ancestry_routes" : pool,
   );
   const query = useInfiniteQuery({
     ...options,
@@ -1564,8 +1581,6 @@ function AccessResults({
 function ProgressionResults({
   selection,
   context,
-  direction,
-  traitKey,
   moreLabel = "Show more",
   excludeArchetypeOffers,
   initialPage,
@@ -1575,18 +1590,12 @@ function ProgressionResults({
   initialPage?: ProgressionPageView;
   excludeArchetypeOffers?: boolean;
   moreLabel?: string;
-} & (
-  | { direction: "required_by" | "ancestry_routes"; traitKey?: never }
-  | { direction: "pool"; traitKey: string }
-)) {
+}) {
   const { generation } = context;
-  const accessRows = direction !== "required_by";
-  const read =
-    direction === "pool"
-      ? ({ kind: "pool", pool: { kind: "ancestry", trait_key: traitKey } } as const)
-      : direction === "required_by" && excludeArchetypeOffers
-        ? ({ kind: "required_by", exclude_archetype_offers: true } as const)
-        : { kind: direction };
+  const read = {
+    kind: "required_by",
+    ...(excludeArchetypeOffers ? { exclude_archetype_offers: true } : {}),
+  } as const;
   const options = progressionResultsQuery(selection.record_key, generation, read);
   const query = useInfiniteQuery({
     ...options,
@@ -1618,63 +1627,31 @@ function ProgressionResults({
         >
           {pages?.flatMap(({ page, companionAcquisition }) =>
             page.entries.map((entry) => {
-              const pools =
-                direction === "ancestry_routes"
-                  ? new Set(
-                      (entry.routes ?? []).flatMap(({ mechanism }) =>
-                        mechanism.kind === "ancestry_feat" && mechanism.pool
-                          ? [`${mechanism.pool} feat pool`]
-                          : [],
-                      ),
-                    )
-                  : undefined;
               return (
                 <li key={entry.navigation.record_key}>
                   <ProgressionReference
                     context={{
                       ...context,
                       companionAcquisition,
-                      path: [...context.path, direction, entry.navigation.record_key],
+                      path: [
+                        ...context.path,
+                        "required_by",
+                        entry.navigation.record_key,
+                      ],
                     }}
                     label={entry.title}
                     navigation={entry.navigation}
-                    requirements={accessRows ? undefined : entry.requirements}
-                    witnesses={accessRows ? undefined : entry.witnesses}
-                    condensableMatch={accessRows ? undefined : entry.condensable_match}
-                    details={
-                      accessRows && (
-                        <AccessQualifications
-                          occurrences={entry.routes ?? []}
-                          ordinaryRead={entry.navigation}
-                          incoming={direction === "ancestry_routes"}
-                          context={{
-                            ...context,
-                            companionAcquisition,
-                            path: [
-                              ...context.path,
-                              direction,
-                              entry.navigation.record_key,
-                            ],
-                          }}
-                        />
-                      )
-                    }
+                    requirements={entry.requirements}
+                    witnesses={entry.witnesses}
+                    condensableMatch={entry.condensable_match}
                     level={entry.level}
-                    facts={pools && [...pools]}
-                    direction={
-                      direction === "required_by" && entry.has_prerequisite_dependents
-                        ? "down"
-                        : undefined
-                    }
+                    direction={entry.has_prerequisite_dependents ? "down" : undefined}
                   />
                 </li>
               );
             }),
           )}
         </ul>
-      )}
-      {direction === "pool" && pages && entries.length === 0 && (
-        <p>No linked feats in this pool.</p>
       )}
       {query.isPending && <LoadingStatus label="Loading progression…" />}
       <ProgressionListContinuation
@@ -2177,7 +2154,6 @@ function ProgressionReference({
               <ProgressionResults
                 selection={navigation}
                 context={withPrerequisites(branch, navigation, requirements ?? [])}
-                direction="required_by"
               />
             </section>
           )}

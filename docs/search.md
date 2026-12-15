@@ -79,6 +79,13 @@ Advanced filters offer the same **Kind** choices. **Foundry document type** sele
 source documents such as Item or JournalEntry. **Foundry subtype** selects their
 authored subtype, such as feat or spell.
 
+When all conditions must match, **Add condition** offers fields for the current
+filters. To replace a condition, open its field menu. Atlas uses the other
+conditions to narrow your choices. For example, if you keep **Character
+advancement** and replace **Progression from**, hazard fields drop out of the
+menu. Replacing **Kind** itself lets you change the scope. Groups that allow
+alternatives or negate conditions keep the full menu.
+
 Add level, rarity or trait filters for requirements that matter to your game.
 For example, combine a creature idea with a level range suited to your party.
 Filters keep those requirements explicit while you experiment with the wording.
@@ -177,7 +184,11 @@ united companions. Open Progression for the full clause and its qualifications.
 In **Advanced → Relationships**, **Progression from** finds records downstream
 of a starting record. Choose which connections to follow.
 
-- **Prerequisites** follows exact named-record requirements.
+- **Prerequisites** follows named records and verified class selections.
+  Starting from Ruffian finds Brutal Beating, Vicious Debilitations and
+  Ambushing Knockdown. A selection can be one alternative in a larger
+  requirement. A mention alone adds no match. Existing saved searches
+  include these selections after the reference refresh.
 - **Offers** follows options you can choose. Wrestler Dedication offers Combat
   Grab at level 4. Combat Grab has printed level 2 for the Search Level filter.
   Ancestries and versatile heritages offer feats from their verified feat pools.

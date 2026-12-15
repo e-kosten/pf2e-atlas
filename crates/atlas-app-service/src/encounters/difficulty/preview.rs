@@ -226,6 +226,7 @@ mod tests {
         let encounter = f
             .worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Source-only difficulty".into(),
                 description: None,
                 note: None,

@@ -15,15 +15,14 @@ use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionCon
 use atlas_app_model::{
     AppError, AppErrorCode, AppRecoverableAction, CompanionAcquisitionView,
     CompanionOptionContextView, CompanionOptionView, CompanionProviderView, CompanionRouteView,
-    PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAccessOccurrenceView, ProgressionAccessPageView,
+    PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAccessOccurrenceView,
     ProgressionAvailableThroughView, ProgressionEntryView, ProgressionFeatGroupPool,
     ProgressionFeatGroupSelection, ProgressionInlineLinkView, ProgressionOverviewView,
-    ProgressionPageView, ProgressionPathDirection, ProgressionPoolContentsView, ProgressionPoolId,
-    ProgressionPoolPageView, ProgressionPoolView, ProgressionRead, ProgressionRecordView,
-    ProgressionRequest, ProgressionRequirementBody, ProgressionRequirementCoverage,
-    ProgressionRequirementView, ProgressionResult, ProgressionRulesView, ProgressionView,
-    ProgressionWitnessView, ProgressionWorkspaceHeaderView, RecordProgressionHintView,
-    RecordRefResolutionView,
+    ProgressionPageView, ProgressionPathDirection, ProgressionPoolId, ProgressionPoolPageView,
+    ProgressionPoolView, ProgressionRead, ProgressionRecordView, ProgressionRequest,
+    ProgressionRequirementBody, ProgressionRequirementView, ProgressionResult,
+    ProgressionRulesView, ProgressionView, ProgressionWitnessView, ProgressionWorkspaceHeaderView,
+    RecordProgressionHintView, RecordRefResolutionView,
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary, normalize_record_name};
 use atlas_record::progression::access::{ARCHETYPES_JOURNAL, AccessMechanism};
@@ -131,13 +130,15 @@ impl AtlasAppService {
                         "Progression record not found.",
                     )
                 })?;
+            let mut access = access::Projection::new(retrieval, read.include_entry_requirements());
             let result = match read {
                 ProgressionRead::Overview {
                     include_first_pool,
                     include_ancestry_evidence,
                     include_workspace_header,
+                    ..
                 } => ProgressionResult::Overview(Box::new(overview(
-                    retrieval,
+                    &mut access,
                     &record,
                     include_first_pool,
                     include_ancestry_evidence,
@@ -174,21 +175,25 @@ impl AtlasAppService {
                 }
                 ProgressionRead::AvailableThrough {
                     include_ancestry_evidence,
+                    ..
                 } => ProgressionResult::AvailableThrough(available_through(
-                    retrieval,
+                    &mut access,
                     &record,
                     include_ancestry_evidence,
                     limit,
                 )?),
-                ProgressionRead::AccessProviders { offset } => ProgressionResult::AccessProviders {
-                    page: access::reverse(retrieval, &record, offset, limit)?,
-                },
+                ProgressionRead::AccessProviders { offset, .. } => {
+                    ProgressionResult::AccessProviders {
+                        page: access::reverse(&mut access, &record, offset, limit)?,
+                    }
+                }
                 ProgressionRead::AncestryRoutes {
                     offset,
                     include_ancestry_evidence,
+                    ..
                 } => ProgressionResult::AncestryRoutes {
-                    page: ancestry_routes(
-                        retrieval,
+                    page: access::ancestry_routes(
+                        &mut access,
                         &record,
                         offset,
                         include_ancestry_evidence,
@@ -213,16 +218,17 @@ impl AtlasAppService {
                         scope,
                     }
                 }
-                ProgressionRead::Pool { pool, offset } => {
-                    ProgressionResult::Pool(pool_page(retrieval, &record, pool, offset, limit)?)
+                ProgressionRead::Pool { pool, offset, .. } => {
+                    ProgressionResult::Pool(pool_page(&mut access, &record, pool, offset, limit)?)
                 }
                 ProgressionRead::FeatGroups {
                     pool,
                     selection,
                     offset,
+                    ..
                 } => ProgressionResult::FeatGroups {
                     page: access::feat_groups(
-                        retrieval,
+                        &mut access,
                         &record,
                         pool.clone(),
                         selection,
@@ -234,8 +240,10 @@ impl AtlasAppService {
                     offset,
                 },
             };
-            let companion_acquisition =
-                companion_acquisition(retrieval, companion_capabilities(&result))?;
+            let companion_acquisition = companion_acquisition(
+                retrieval,
+                companion_capabilities(&result, access.capabilities),
+            )?;
             Ok(ProgressionView {
                 record: ProgressionRecordView {
                     navigation: navigation(&record.key, retrieval),
@@ -277,15 +285,16 @@ fn resolve_subject(
 }
 
 fn overview(
-    retrieval: &AtlasRetrievalService,
+    projection: &mut access::Projection<'_>,
     record: &SourceRecordSummary,
     include_first_pool: bool,
     include_ancestry_evidence: bool,
     include_workspace_header: bool,
     limit: usize,
 ) -> AppServiceResult<ProgressionOverviewView> {
-    let projection = RequirementProjection::load(retrieval, std::slice::from_ref(&record.key))?;
-    let ancestry_feat_pools = projection
+    let retrieval = projection.retrieval;
+    let requirements = RequirementProjection::load(retrieval, std::slice::from_ref(&record.key))?;
+    let ancestry_feat_pools = requirements
         .records
         .get(&record.key)
         .into_iter()
@@ -310,12 +319,12 @@ fn overview(
                     access_pool: pool.kind,
                 })
             })
-            .map(|pool| pool_page(retrieval, record, pool, 0, limit))
+            .map(|pool| pool_page(projection, record, pool, 0, limit))
             .transpose()?
     } else {
         None
     };
-    let prerequisites = projection.tree(&record.key).0;
+    let prerequisites = requirements.tree(&record.key).0;
     let required_by = dependents(retrieval, &record.key, 0, limit)?;
     let (incoming, outgoing) =
         if include_first_pool && retrieval.record_has_progression(&record.key)? {
@@ -346,7 +355,7 @@ fn overview(
         workspace_header,
         prerequisites,
         required_by,
-        available_through: available_through(retrieval, record, include_ancestry_evidence, limit)?,
+        available_through: available_through(projection, record, include_ancestry_evidence, limit)?,
         incoming,
         outgoing,
         ancestry_feat_pools,
@@ -462,64 +471,21 @@ fn path_page(
 }
 
 fn available_through(
-    retrieval: &AtlasRetrievalService,
+    projection: &mut access::Projection<'_>,
     record: &SourceRecordSummary,
     include_ancestry_evidence: bool,
     limit: usize,
 ) -> AppServiceResult<ProgressionAvailableThroughView> {
     Ok(ProgressionAvailableThroughView {
-        access_providers: access::reverse(retrieval, record, 0, limit)?,
-        ancestry_routes: ancestry_routes(retrieval, record, 0, include_ancestry_evidence, limit)?,
+        access_providers: access::reverse(projection, record, 0, limit)?,
+        ancestry_routes: access::ancestry_routes(
+            projection,
+            record,
+            0,
+            include_ancestry_evidence,
+            limit,
+        )?,
     })
-}
-
-fn ancestry_routes(
-    retrieval: &AtlasRetrievalService,
-    target: &SourceRecordSummary,
-    offset: usize,
-    include_evidence: bool,
-    limit: usize,
-) -> AppServiceResult<ProgressionPageView> {
-    let matches = retrieval.read_ancestry_feat_access(&target.key, offset, limit, true)?;
-    let mut members = Vec::new();
-    for (provider, witnesses) in matches.entries {
-        let mut occurrences = Vec::new();
-        let mut seen = Vec::new();
-        for witness in witnesses {
-            let identity = (witness.trait_key.clone(), witness.locator.clone());
-            if seen.contains(&identity) {
-                continue;
-            }
-            seen.push(identity);
-            let mut route =
-                occurrence::heritage_feat(&provider, &target.key, &witness, display_level(target));
-            if include_evidence
-                && let atlas_app_model::ProgressionAccessMechanismView::AncestryFeat {
-                    trait_key,
-                    pool,
-                } = &mut route.mechanism
-            {
-                *pool = Some(retrieval.trait_label(trait_key).unwrap_or(trait_key).into());
-            }
-            occurrences.push(route);
-        }
-        members.push(EntryInput {
-            key: provider,
-            routes: occurrences,
-            witnesses: Vec::new(),
-        });
-    }
-    render_page(
-        retrieval,
-        members,
-        offset,
-        matches.has_more,
-        None,
-        page::Selection {
-            omit_route_navigation: !include_evidence,
-            ..Default::default()
-        },
-    )
 }
 
 fn dependents(
@@ -551,48 +517,23 @@ fn dependents_excluding(
 }
 
 fn pool_page(
-    retrieval: &AtlasRetrievalService,
+    projection: &mut access::Projection<'_>,
     record: &SourceRecordSummary,
     pool: ProgressionPoolId,
     offset: usize,
     limit: usize,
 ) -> AppServiceResult<ProgressionPoolPageView> {
-    let contents = match &pool {
+    let retrieval = projection.retrieval;
+    let page = match &pool {
         ProgressionPoolId::Ancestry { trait_key } => {
             let pool_access = verify_heritage_feat_pool(retrieval, record, trait_key)?;
-            let targets = retrieval.read_ancestry_feat_pool(trait_key, offset, limit)?;
-            let members = targets
-                .entries
-                .into_iter()
-                .map(|target| {
-                    let route = occurrence::heritage_feat(&record.key, &target, &pool_access, None);
-                    EntryInput {
-                        key: target,
-                        routes: vec![route],
-                        witnesses: Vec::new(),
-                    }
-                })
-                .collect();
-            let mut page = render_page(
-                retrieval,
-                members,
-                offset,
-                targets.has_more,
-                None,
-                Default::default(),
-            )?;
-            for entry in &mut page.entries {
-                for route in &mut entry.routes {
-                    route.printed_level = entry.level;
-                }
-            }
-            ProgressionPoolContentsView::Ancestry { page }
+            access::heritage_feat_page(projection, record, &pool_access, None, offset, limit)?
         }
-        ProgressionPoolId::Access { access_pool } => ProgressionPoolContentsView::Access {
-            page: access::from_pool(retrieval, record, *access_pool, offset, limit)?,
-        },
+        ProgressionPoolId::Access { access_pool } => {
+            access::from_pool(projection, record, *access_pool, offset, limit)?
+        }
     };
-    Ok(ProgressionPoolPageView { pool, contents })
+    Ok(ProgressionPoolPageView { pool, page })
 }
 
 fn verify_heritage_feat_pool(
@@ -609,19 +550,6 @@ fn verify_heritage_feat_pool(
                 .find(|access| access.trait_key == trait_key)
         })
         .ok_or_else(|| AppServiceError::invalid_request("Ancestry feat pool is unavailable."))
-}
-
-fn access_companion_capabilities(page: &ProgressionAccessPageView) -> Vec<CompanionCapability> {
-    let mut capabilities = BTreeSet::new();
-    for entry in &page.entries {
-        if let ProgressionRequirementCoverage::Included { tree, .. } = &entry.requirements {
-            add_companion_capabilities(tree, &mut capabilities);
-        }
-        for route in &entry.routes {
-            add_route_companion_capabilities(route, &mut capabilities);
-        }
-    }
-    capabilities.into_iter().collect()
 }
 
 fn add_route_companion_capabilities(
@@ -648,7 +576,10 @@ fn add_companion_capabilities(
     }
 }
 
-fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapability> {
+fn companion_capabilities(
+    result: &ProgressionResult,
+    mut capabilities: BTreeSet<CompanionCapability>,
+) -> BTreeSet<CompanionCapability> {
     fn page(page: &ProgressionPageView, capabilities: &mut BTreeSet<CompanionCapability>) {
         for entry in &page.entries {
             add_companion_capabilities(&entry.requirements, capabilities);
@@ -657,47 +588,23 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
             }
         }
     }
-    fn pool(pool: &ProgressionPoolPageView, capabilities: &mut BTreeSet<CompanionCapability>) {
-        match &pool.contents {
-            ProgressionPoolContentsView::Ancestry { page: entries } => page(entries, capabilities),
-            ProgressionPoolContentsView::Access { page } => {
-                capabilities.extend(access_companion_capabilities(page));
-            }
-        }
-    }
-
-    let mut capabilities = BTreeSet::new();
     match result {
         ProgressionResult::Overview(overview) => {
             add_companion_capabilities(&overview.prerequisites, &mut capabilities);
             page(&overview.required_by, &mut capabilities);
-            page(
-                &overview.available_through.ancestry_routes,
-                &mut capabilities,
-            );
-            capabilities.extend(access_companion_capabilities(
-                &overview.available_through.access_providers,
-            ));
-            if let Some(preview) = &overview.pool_preview {
-                pool(preview, &mut capabilities);
-            }
         }
         ProgressionResult::Family(_) => {}
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => {
             add_companion_capabilities(prerequisites, &mut capabilities);
         }
-        ProgressionResult::RequiredBy { page: entries }
-        | ProgressionResult::AncestryRoutes { page: entries } => {
-            page(entries, &mut capabilities);
-        }
-        ProgressionResult::AvailableThrough(entries) => {
-            page(&entries.ancestry_routes, &mut capabilities);
-            capabilities.extend(access_companion_capabilities(&entries.access_providers));
-        }
-        ProgressionResult::AccessProviders { page } => {
-            capabilities.extend(access_companion_capabilities(page));
-        }
+        ProgressionResult::RequiredBy { page: entries } => page(entries, &mut capabilities),
+        // Access projections already collected ordinary and route capabilities.
+        ProgressionResult::AncestryRoutes { .. }
+        | ProgressionResult::AvailableThrough(_)
+        | ProgressionResult::AccessProviders { .. }
+        | ProgressionResult::Pool(_)
+        | ProgressionResult::FeatGroups { .. } => {}
         ProgressionResult::Graph { page: graph, .. } => {
             for entry in graph.dependents.iter().chain(&graph.record_routes) {
                 add_companion_capabilities(&entry.requirements, &mut capabilities);
@@ -709,17 +616,6 @@ fn companion_capabilities(result: &ProgressionResult) -> BTreeSet<CompanionCapab
                 .chain(graph.record_routes.iter().flat_map(|entry| &entry.routes))
             {
                 add_route_companion_capabilities(access, &mut capabilities);
-            }
-        }
-        ProgressionResult::Pool(entries) => pool(entries, &mut capabilities),
-        ProgressionResult::FeatGroups { page, .. } => {
-            for entry in page.groups.iter().flat_map(|group| &group.entries) {
-                if let ProgressionRequirementCoverage::Included { tree, .. } = &entry.requirements {
-                    add_companion_capabilities(tree, &mut capabilities);
-                }
-                for route in &entry.routes {
-                    add_route_companion_capabilities(route, &mut capabilities);
-                }
             }
         }
     }
@@ -812,22 +708,20 @@ pub(crate) fn record_hint(
                         spans
                             .entry((range.start, range.end))
                             .and_modify(|candidate| *candidate = None)
-                            .or_insert(Some((key, expression)));
+                            .or_insert(Some(key));
                     }
                 });
                 // One authored name can refer to multiple qualifying variants.
                 // Progression exposes each destination, and Read keeps that name as prose.
                 for ((start, end), candidate) in spans {
-                    let Some((record_key, expression)) = candidate else {
+                    let Some(record_key) = candidate else {
                         continue;
                     };
                     let Some(fragment) = text.get(start..end) else {
                         continue;
                     };
                     let title = titles.get(record_key);
-                    let written_name = title
-                        .and_then(|title| qualified_muse_name(expression, fragment, title))
-                        .map_or(fragment, |(name, _)| name);
+                    let written_name = fragment;
                     inline_links.push(ProgressionInlineLinkView {
                         field: clause.locator.field.clone(),
                         text: written_name.to_owned(),
@@ -986,7 +880,6 @@ fn render_page(
 }
 
 struct RequirementProjection<'a> {
-    clauses: requirement_facts::QualifiedClauses,
     retrieval: &'a AtlasRetrievalService,
     records: BTreeMap<RecordKey, ProgressionRecord>,
     titles: BTreeMap<RecordKey, String>,
@@ -1033,7 +926,6 @@ impl<'a> RequirementProjection<'a> {
         Ok((
             Self {
                 retrieval,
-                clauses: requirement_facts::QualifiedClauses::load(retrieval, &records)?,
                 records,
                 titles,
                 branches,
@@ -1056,10 +948,9 @@ impl<'a> RequirementProjection<'a> {
 fn finder_requirement_labels(
     retrieval: &AtlasRetrievalService,
     occurrences: &BTreeMap<RecordKey, BTreeMap<String, String>>,
-) -> AppServiceResult<Vec<(RecordKey, String, RequirementLabel)>> {
+) -> AppServiceResult<Vec<(Option<RecordKey>, String, RequirementLabel)>> {
     let owners = occurrences.keys().cloned().collect::<Vec<_>>();
     let records = retrieval.read_progressions(&owners)?;
-    let clauses = requirement_facts::QualifiedClauses::load(retrieval, &records)?;
     let mut leaves = Vec::new();
     let mut linked = BTreeSet::new();
     for (owner, record) in &records {
@@ -1070,7 +961,7 @@ fn finder_requirement_labels(
                     if let Some((target, _)) = expression.linked_record() {
                         linked.insert(target.clone());
                     }
-                    leaves.push((owner, key, expression, clauses.text(&clause.locator)));
+                    leaves.push((owner, key, expression));
                 }
             });
         }
@@ -1079,12 +970,16 @@ fn finder_requirement_labels(
     let mut projected = BTreeSet::new();
     Ok(leaves
         .into_iter()
-        .map(|(owner, key, expression, text)| {
+        .map(|(owner, key, expression)| {
             let mut view = requirement_label(expression, &titles);
             if projected.insert(key) {
-                view.fact = Some(requirement_facts::body(expression, text));
+                view.fact = Some(requirement_facts::body(expression));
             }
-            (owner.clone(), key.clone(), view)
+            (
+                expression.subject_context(owner).cloned(),
+                key.clone(),
+                view,
+            )
         })
         .collect())
 }
@@ -1131,13 +1026,7 @@ fn requirement_views(
     for (index, clause) in record.requirements.iter().enumerate() {
         clause.visit_nodes(index, |expression, path, depth, alternative| {
             finish_requirement_nodes(&mut stack, &mut roots, depth);
-            let mut node = rendered.node(
-                expression,
-                path,
-                alternative,
-                graph_match,
-                projection.clauses.text(&clause.locator),
-            );
+            let mut node = rendered.node(expression, path, alternative, graph_match);
             if let Ok(Some(atlas_record::progression::ProgressionSubject::Requirement(key))) =
                 expression.progression_subject(&clause.locator.record)
             {
@@ -1202,7 +1091,6 @@ impl RequirementViews<'_> {
         path: &str,
         alternative: bool,
         graph_match: Option<&dyn Fn(&str) -> bool>,
-        clause: Option<&str>,
     ) -> ProgressionRequirementView {
         use PrerequisiteExpression as Expr;
         let RequirementLabel {
@@ -1211,7 +1099,7 @@ impl RequirementViews<'_> {
             target,
             ..
         } = requirement_label(expression, self.titles);
-        let body = requirement_facts::body(expression, clause);
+        let body = requirement_facts::body(expression);
         let destination = target.as_ref().map(|key| navigation(key, self.retrieval));
         if graph_match.map_or(destination.is_some(), |matches| matches(path)) {
             self.witnesses.push(ProgressionWitnessView {
@@ -1366,9 +1254,6 @@ fn qualified_requirement_suffix<'a>(
     label: &'a str,
     title: &str,
 ) -> Option<&'a str> {
-    if let Some((_, suffix)) = qualified_muse_name(expression, label, title) {
-        return Some(suffix);
-    }
     if !matches!(
         expression,
         PrerequisiteExpression::BuildCondition { condition, .. }
@@ -1380,29 +1265,6 @@ fn qualified_requirement_suffix<'a>(
     let range = range?;
     let (name, suffix) = label.split_at_checked(range.end.checked_sub(range.start)?)?;
     (equal_case(name, title) && !suffix.is_empty()).then_some(suffix)
-}
-
-fn qualified_muse_name<'a>(
-    expression: &PrerequisiteExpression,
-    label: &'a str,
-    title: &str,
-) -> Option<(&'a str, &'a str)> {
-    let PrerequisiteExpression::Record {
-        record_key,
-        evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
-        ..
-    } = expression
-    else {
-        return None;
-    };
-    if record_key.pack().as_str() != "classfeatures" {
-        return None;
-    }
-    let (name, suffix) = label.split_at_checked(title.len())?;
-    (equal_case(name, title)
-        && suffix.starts_with(char::is_whitespace)
-        && suffix.trim().eq_ignore_ascii_case("muse"))
-    .then_some((name, suffix))
 }
 
 fn equal_case(first: &str, second: &str) -> bool {
@@ -1826,6 +1688,7 @@ mod tests {
 
         let overview = read(
             ProgressionRead::Overview {
+                include_entry_requirements: false,
                 include_first_pool: false,
                 include_ancestry_evidence: false,
                 include_workspace_header: false,
@@ -1897,6 +1760,7 @@ mod tests {
             )
         };
         let ProgressionResult::Overview(overview) = list(ProgressionRead::Overview {
+            include_entry_requirements: false,
             include_first_pool: false,
             include_ancestry_evidence: false,
             include_workspace_header: true,
@@ -1944,6 +1808,7 @@ mod tests {
     #[test]
     fn class_feat_page_admission_uses_the_selected_budget_for_continuations() {
         let grouped = |selection, offset| ProgressionRead::FeatGroups {
+            include_entry_requirements: false,
             pool: ProgressionFeatGroupPool::Class {},
             selection,
             offset,
@@ -1970,19 +1835,26 @@ mod tests {
     }
 
     #[test]
-    fn a_qualified_muse_links_only_the_verified_record_name() {
-        let expression = PrerequisiteExpression::Record {
-            record_key: "classfeatures:YMBsi4bndRAk5CX4".parse().unwrap(),
+    fn a_qualified_choice_links_only_the_verified_record_name() {
+        use atlas_record::progression::{BuildCondition, ConditionReference, SelectionRequirement};
+        let expression = PrerequisiteExpression::BuildCondition {
+            condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
+                selector: atlas_domain::SelectedClassOption::BardMuse,
+                option: ConditionReference {
+                    record_key: "classfeatures:YMBsi4bndRAk5CX4".parse().unwrap(),
+                    name_range: TextRange { start: 3, end: 10 },
+                },
+            }),
             label: "maestro muse".into(),
-            evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
-            text_range: Some(TextRange { start: 0, end: 12 }),
         };
         assert_eq!(
-            qualified_muse_name(&expression, "maestro muse", "Maestro"),
-            Some(("maestro", " muse"))
+            qualified_requirement_suffix(&expression, "maestro muse", "Maestro"),
+            Some(" muse")
         );
-        assert!(qualified_muse_name(&expression, "maestro muse", "Maestro Muse").is_none());
-        assert!(qualified_muse_name(&expression, "maestro muse", "Warrior").is_none());
+        assert_eq!(
+            qualified_requirement_suffix(&expression, "maestro muse", "Warrior"),
+            None
+        );
     }
 
     #[test]

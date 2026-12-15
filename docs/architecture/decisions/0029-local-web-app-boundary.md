@@ -265,6 +265,17 @@ them when projecting an award in either direction. Keep choice operands,
 guarded alternatives and route levels typed so consumers never need to parse
 labels or opaque keys. Regenerate the HTTP client, update the CLI and
 exercise the focused reads together.
+
+Protocol revision 44 uses the same access page for ancestry and other
+pools, including the overview preview. Read `pool` for identity and `page`
+for entries. Overview, Pool, FeatGroups, AvailableThrough, AccessProviders
+and AncestryRoutes default to `requirements.kind = omitted` on embedded rows.
+Set `include_entry_requirements` on the read to receive `included` with a
+tree, witnesses and any condensable match. An empty tree is a complete answer.
+Keep this flag in the query key and every continuation, independently of page
+size and ancestry evidence. A selected muse uses a `class_option` condition
+with selector `bard_muse`.
+
 The [runtime description](../runtime.md) covers the identity and evidence
 each read preserves.
 

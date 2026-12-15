@@ -15,6 +15,7 @@ pub(crate) fn initialize_schema(conn: &Connection) -> LocalStateResult<()> {
         include_str!("release/record_addition_receipts.sql"),
         include_str!("release/encounter_creation_receipts.sql"),
         include_str!("release/encounter_archiving.sql"),
+        include_str!("release/encounter_tags.sql"),
     ))?;
     Ok(())
 }
@@ -495,6 +496,7 @@ mod tests {
             })?;
             let encounters = EncountersWrite::from_connection(&tx, crate::store::local_owner(&tx)?);
             encounters.create(NewEncounter {
+                tags: vec![],
                 slug: "same-action".into(),
                 name: "Encounter".into(),
                 description: None,

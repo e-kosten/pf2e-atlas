@@ -1,5 +1,7 @@
 import {
   loadProgression,
+  progressionAccessQuery,
+  progressionFeatGroupsQuery,
   progressionListSelection,
   recordProgressionRoot,
 } from "./recordExploreQueries";
@@ -769,6 +771,59 @@ it("uses advertised pool identities, labels and selections with independent heri
   expect(empty.sections.some(({ kind }) => kind === "feats")).toBe(false);
 });
 
+it("keeps access evidence modes separate through continuation and rejects mismatched coverage", async () => {
+  const key = aiuvarin.record_key;
+  const pool = { kind: "ancestry", trait_key: "elf" } as const;
+  const access = (full: boolean) =>
+    progressionAccessQuery(key, "generation", pool, full);
+  const grouped = (full: boolean) =>
+    progressionFeatGroupsQuery(
+      key,
+      "generation",
+      { kind: "class" },
+      { kind: "any" },
+      full,
+    );
+  expect(access(true).queryKey).not.toEqual(access(false).queryKey);
+  expect(grouped(true).queryKey).not.toEqual(grouped(false).queryKey);
+  const client = new QueryClient();
+  for (const full of [false, true]) {
+    const entry = {
+      id: "one",
+      title: "One",
+      context: [],
+      level: 1,
+      navigation: ancestryFeat,
+      routes: [],
+    };
+    const included = { kind: "included" as const, tree: [], witnesses: [] };
+    const omitted = { kind: "omitted" } as const;
+    getProgression.mockImplementation(async (request: ProgressionRequest) => {
+      if (request.read.kind !== "pool") throw Error("wrong read");
+      const { offset, include_entry_requirements } = request.read;
+      expect(Boolean(include_entry_requirements)).toBe(full);
+      const requirements = full === offset < 2 ? included : omitted;
+      return response(request, {
+        kind: "pool",
+        pool,
+        page: { entries: [{ ...entry, requirements }], next_offset: offset + 1 },
+      });
+    });
+    const data = await client.fetchInfiniteQuery({ ...access(full), pages: 2 });
+    expect(data.pageParams).toEqual([0, 1]);
+    await expect(
+      loadProgression(
+        key,
+        "generation",
+        { kind: "pool", pool, offset: 2, include_entry_requirements: full },
+        new AbortController().signal,
+        true,
+      ),
+    ).rejects.toThrow("Invalid progression response");
+  }
+  client.clear();
+});
+
 it("rejects a page for a different heritage, level selection or offset", async () => {
   const read = {
     kind: "feat_groups",
@@ -860,20 +915,19 @@ it("loads a pool on demand and continues it with the returned offset", async () 
     return response(request, {
       kind: "pool",
       pool,
-      contents: {
-        kind: "ancestry",
-        page: {
-          entries: [
-            {
-              navigation: entry,
-              level: offset ? 5 : 1,
-              title: offset ? "Speaker in Training" : "Elven Instincts",
-              requirements: [],
-              witnesses: [],
-            },
-          ],
-          next_offset: offset ? undefined : 72,
-        },
+      page: {
+        entries: [
+          {
+            id: entry.record_key,
+            context: [],
+            routes: [],
+            navigation: entry,
+            level: offset ? 5 : 1,
+            title: offset ? "Speaker in Training" : "Elven Instincts",
+            requirements: { kind: "omitted" },
+          },
+        ],
+        next_offset: offset ? undefined : 72,
       },
     });
   });
@@ -1100,66 +1154,47 @@ it.each([
         {
           kind: "pool",
           pool: request.read.pool,
-          contents: {
-            kind: "access",
-            page: {
-              entries: [
-                {
-                  id: "test",
-                  title: "Familiar upgrade",
-                  navigation: speaker,
-                  level: 4,
+          page: {
+            entries: [
+              {
+                id: "test",
+                title: "Familiar upgrade",
+                navigation: speaker,
+                level: 4,
 
-                  context: [],
-                  requirements: {
-                    kind: "included",
-                    tree: [
-                      {
-                        body: {
-                          kind: "proficiency",
-                          minimum: "expert",
-                          rank_label: "Expert",
-                          subject: { kind: "skill", name: "Crafting" },
-                        },
-                        path: "/1",
-                        label: "Expert in Crafting",
-                      },
-                      ...routeRequirements,
-                    ],
-                    witnesses: [],
-                  },
-                  routes: [
-                    {
-                      id: "test-route",
-                      kind: "offer",
-                      label: "Archetype feat",
-                      notes: ["Requires Medic Dedication", "Requires Medic Dedication"],
-                      provider: heritage.record_key,
-                      target: speaker.record_key,
-                      route_level: { kind: "offered", level: 4 },
-                      mechanism: {
-                        kind: "archetype_feat",
-                        skill_feat: false,
-                      },
-                      printed_level: 4,
-                      qualification: {
-                        prerequisite_policy: policy,
-                        route_requirements:
-                          kind === "incomplete"
-                            ? {
-                                kind,
-                                requirements: routeRequirements,
-                                disposition:
-                                  policy === "applies" ? "applicable" : "conditional",
-                              }
-                            : { kind, requirements: routeRequirements },
-                      },
+                context: [],
+                requirements: { kind: "omitted" },
+                routes: [
+                  {
+                    id: "test-route",
+                    kind: "offer",
+                    label: "Archetype feat",
+                    notes: ["Requires Medic Dedication", "Requires Medic Dedication"],
+                    provider: heritage.record_key,
+                    target: speaker.record_key,
+                    route_level: { kind: "offered", level: 4 },
+                    mechanism: {
+                      kind: "archetype_feat",
+                      skill_feat: false,
                     },
-                  ],
-                },
-              ],
-              next_offset: null,
-            },
+                    printed_level: 4,
+                    qualification: {
+                      prerequisite_policy: policy,
+                      route_requirements:
+                        kind === "incomplete"
+                          ? {
+                              kind,
+                              requirements: routeRequirements,
+                              disposition:
+                                policy === "applies" ? "applicable" : "conditional",
+                            }
+                          : { kind, requirements: routeRequirements },
+                    },
+                  },
+                ],
+              },
+            ],
+            next_offset: null,
           },
         },
         {

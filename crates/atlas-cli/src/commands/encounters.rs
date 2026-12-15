@@ -93,6 +93,8 @@ enum EncounterCommand {
     #[command(about = "Create a saved encounter")]
     Create {
         name: String,
+        #[arg(long = "tag", help = "Tag this encounter. Repeat for multiple tags.")]
+        tags: Vec<String>,
         #[arg(long)]
         description: Option<String>,
         #[arg(long)]
@@ -188,9 +190,16 @@ impl From<Adjustment> for EncounterParticipantVariantView {
 
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("changes").required(true).multiple(true)
-    .args(["name", "description", "clear_description", "note", "clear_note"])))]
+    .args(["name", "description", "clear_description", "note", "clear_note", "tags", "clear_tags"])))]
 struct EditOptions {
     encounter: String,
+    #[arg(
+        long = "tag",
+        help = "Replace encounter tags. Repeat for multiple tags."
+    )]
+    tags: Vec<String>,
+    #[arg(long, conflicts_with = "tags", help = "Remove all encounter tags")]
+    clear_tags: bool,
     #[arg(long)]
     name: Option<String>,
     #[arg(long)]
@@ -315,6 +324,9 @@ pub(crate) fn run(args: EncountersArgs) -> Result<ExitCode, String> {
                         "{} · {} ({} participants){progress}{archived}",
                         encounter.slug, encounter.name, encounter.participant_count
                     );
+                    if !encounter.tags.is_empty() {
+                        println!("  Tags: {}", encounter.tags.join(", "));
+                    }
                 }
             }
         }
@@ -366,11 +378,13 @@ pub(crate) fn run(args: EncountersArgs) -> Result<ExitCode, String> {
             output::comparison(comparison, party, commands, json)?;
         }
         EncounterCommand::Create {
+            tags,
             name,
             description,
             note,
         } => {
             let view = view!(service.create_encounter(CreateEncounterRequest {
+                tags,
                 name,
                 description,
                 note
@@ -399,7 +413,8 @@ pub(crate) fn run(args: EncountersArgs) -> Result<ExitCode, String> {
                 &edit.encounter,
                 edit.name,
                 description,
-                note
+                note,
+                (edit.clear_tags || !edit.tags.is_empty()).then_some(edit.tags)
             ));
             if json {
                 write_json_data(&view)?;

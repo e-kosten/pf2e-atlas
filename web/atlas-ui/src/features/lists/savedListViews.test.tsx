@@ -1,4 +1,5 @@
 import { markdownSource, replaceMarkdown } from "../../test/markdownEditor";
+import { AtlasConnectionError } from "../../api/availability";
 import { AtlasApiError } from "../../api/apiError";
 import { recordDetailQueryOptions } from "../../shared/records/recordDetailQuery";
 import { RouterTestContext } from "../../test/router";
@@ -41,7 +42,7 @@ import { EditListModal } from "./EditListModal";
 import { useListSettingsOpening } from "./useListSettingsOpening";
 import { SettingsOpeningError } from "../../shared/ui/overlays/SettingsOpeningError";
 import { ListIndexView } from "./ListIndexView";
-import { savedListTagOptions } from "./listUtils";
+import { savedTagOptions } from "../../shared/savedTags";
 import { SearchProfileProvider } from "../../test/SearchProfileProvider";
 
 function ListSettingsFixture({ route }: { route: { slug: string } }) {
@@ -81,6 +82,7 @@ const apiMocks = vi.hoisted(() => ({
   getSavedListHeader: vi.fn(),
   getSavedListItemNote: vi.fn(),
   updateSavedListItemNote: vi.fn(),
+  getEncounters: vi.fn(),
   getSavedLists: vi.fn(),
   removeSavedListItem: vi.fn(),
   reorderSavedListItem: vi.fn(),
@@ -102,6 +104,7 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getSavedListHeader: apiMocks.getSavedListHeader,
   getSavedListItemNote: apiMocks.getSavedListItemNote,
   updateSavedListItemNote: apiMocks.updateSavedListItemNote,
+  getEncounters: apiMocks.getEncounters,
   getSavedLists: apiMocks.getSavedLists,
   removeSavedListItem: apiMocks.removeSavedListItem,
   reorderSavedListItem: apiMocks.reorderSavedListItem,
@@ -113,6 +116,7 @@ describe("list views", () => {
     vi.clearAllMocks();
     vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true, xl: true });
     history.replaceState(null, "", "/lists");
+    apiMocks.getEncounters.mockResolvedValue({ encounters: [] });
     apiMocks.getSavedLists.mockResolvedValue(savedListIndexFixture());
     apiMocks.getSavedList.mockResolvedValue(savedListDetailFixture());
     apiMocks.getSavedListHeader.mockResolvedValue(savedListDetailFixture().list);
@@ -206,7 +210,7 @@ describe("list views", () => {
 
     const listLink = (await screen.findByText("research")).closest("a");
     expect(listLink).not.toBeNull();
-    expect(screen.getByText("2 saved lists")).toBeInTheDocument();
+    expect(screen.getByText("2 active lists")).toBeInTheDocument();
     const controls = screen
       .getByRole("textbox", { name: "Search saved lists" })
       .closest<HTMLElement>(".primary-toolbar")!;
@@ -231,14 +235,14 @@ describe("list views", () => {
       lists: includeArchived ? [active, { ...archived, archived: true }] : [active],
     }));
     render(<ListIndexView route={{}} />, { wrapper: queryClientWrapper() });
-    await screen.findByText("1 saved list");
+    await screen.findByText("1 active list");
     const search = screen.getByRole("textbox", { name: "Search saved lists" });
     fireEvent.change(search, { target: { value: archived.name } });
     expect(await screen.findByText("Matches 0 of 1")).toBeVisible();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Show archived" }));
+    fireEvent.click(screen.getByRole("tab", { name: "All" }));
     expect(await screen.findByText("Matches 1 of 2")).toBeVisible();
     fireEvent.change(search, { target: { value: "" } });
-    expect(await screen.findByText("2 saved lists")).toBeVisible();
+    expect(await screen.findByText("2 lists")).toBeVisible();
   });
 
   it("routes from the saved-list index when clicking the row", async () => {
@@ -603,7 +607,7 @@ describe("list views", () => {
   });
 
   it("derives saved-list tag options from existing lists", () => {
-    expect(savedListTagOptions(savedListIndexFixture().lists)).toEqual([
+    expect(savedTagOptions(savedListIndexFixture().lists)).toEqual([
       "arc-one",
       "arc-two",
       "boss",
@@ -1400,6 +1404,78 @@ describe("list views", () => {
       expect(window.location.href).toBe(beforeEdit);
     },
   );
+
+  it("retains the confirmed list heading and refresh outcome across read retries", async () => {
+    const detail = savedListDetailFixture();
+    const list = { ...detail.list, archived: true };
+    apiMocks.updateSavedList.mockImplementationOnce(async () => {
+      apiMocks.filterSavedList
+        .mockRejectedValueOnce(new Error("Refresh failed"))
+        .mockRejectedValueOnce(new AtlasConnectionError(false, new Error("Offline")))
+        .mockResolvedValue({ ...detail, list });
+      return { list };
+    });
+    render(
+      <ListDetailView
+        route={{ slug: "research", selectedRecordKey: "actions:testAction1" }}
+      />,
+      { wrapper: queryClientWrapper() },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "List actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive list" }));
+    const message = "Saved, but this list could not refresh";
+    await screen.findByText(message);
+    expect(screen.getByText("Archived")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry list" }));
+    await waitFor(() =>
+      expect(screen.getByText(message)).toHaveAttribute("role", "status"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry list" }));
+    await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+    expect(apiMocks.updateSavedList).toHaveBeenCalledOnce();
+    expect(screen.getByText("Archived")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Test Action 1" })).toBeVisible();
+  });
+
+  it("archives and restores the open list with the same selected record and note draft", async () => {
+    const detail = savedListDetailFixture();
+    apiMocks.updateSavedList.mockImplementation(async (_key, { archived }) => {
+      const list = { ...detail.list, archived: archived.value };
+      apiMocks.filterSavedList.mockResolvedValue({ ...detail, list });
+      return { list };
+    });
+    render(
+      <ListDetailView
+        route={{ slug: "research", selectedRecordKey: "actions:testAction1" }}
+      />,
+      { wrapper: queryClientWrapper() },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add note" }));
+    replaceMarkdown(screen.getByRole("textbox", { name: "Note" }), "My draft");
+
+    for (const archived of [true, false]) {
+      const menu = screen.getByRole("button", { name: "List actions" });
+      fireEvent.click(menu);
+      fireEvent.click(
+        await screen.findByRole("menuitem", {
+          name: archived ? "Archive list" : "Restore list",
+        }),
+      );
+      await waitFor(() =>
+        expect(apiMocks.updateSavedList).toHaveBeenLastCalledWith("list_research", {
+          archived: { expected: !archived, value: archived },
+        }),
+      );
+      await waitFor(() => expect(!!screen.queryByText("Archived")).toBe(archived));
+      await waitFor(() => expect(menu).toHaveFocus());
+      expect(screen.getByRole("heading", { name: "Test Action 1" })).toBeVisible();
+      expect(markdownSource(screen.getByRole("textbox", { name: "Note" }))).toBe(
+        "My draft",
+      );
+    }
+    expect(apiMocks.updateSavedList).toHaveBeenCalledTimes(2);
+    expect(apiMocks.updateSavedListItemNote).not.toHaveBeenCalled();
+  });
 
   it("keeps the mounted list and note when another list claims the old slug", async () => {
     const wrapper = queryClientWrapper();

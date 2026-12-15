@@ -1,4 +1,4 @@
-import { DisplayChip } from "../../shared/ui/DisplayChip";
+import { DisplayChip } from "./DisplayChip";
 import { Button, Popover } from "antd";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -8,15 +8,17 @@ const measuredStyle: CSSProperties = { transitionProperty: "none" };
 const hiddenMeasuredStyle: CSSProperties = {
   ...measuredStyle,
   position: "absolute",
-  left: 0,
+  // Measure outside the scrollable area without clipping the visible focus ring.
+  insetInlineEnd: "100%",
+  width: "max-content",
   top: 0,
   visibility: "hidden",
 };
 
 /** Whole-chip metadata with one measured owner for index and detail density. */
-export function ListTagSummary({
+export function SavedTagSummary({
   tags,
-  label = "List tags",
+  label = "Tags",
   lines = 1,
 }: {
   tags: string[];
@@ -30,7 +32,7 @@ export function ListTagSummary({
   useLayoutEffect(() => {
     const node = summary.current;
     if (!node) return;
-    const chips = Array.from(node.querySelectorAll<HTMLElement>("[data-list-tag]"));
+    const chips = Array.from(node.querySelectorAll<HTMLElement>("[data-saved-tag]"));
     const measure = () => {
       const available = node.getBoundingClientRect().width;
       if (!available) return; // Hidden panes have no usable width yet.
@@ -62,11 +64,11 @@ export function ListTagSummary({
   if (!tags.length) return null;
   const hidden = tags.length - visible;
   return (
-    <div className="list-tag-summary" aria-label={label} ref={summary}>
+    <div className="saved-tag-summary" aria-label={label} ref={summary}>
       {tags.map((tag, index) => (
         <DisplayChip
           key={tag}
-          data-list-tag
+          data-saved-tag
           aria-hidden={index >= visible || undefined}
           style={index < visible ? measuredStyle : hiddenMeasuredStyle}
         >
@@ -80,7 +82,7 @@ export function ListTagSummary({
         placement="bottom"
         content={
           <div
-            className="list-tag-summary__all"
+            className="saved-tag-summary__all"
             aria-label={`All ${label.toLowerCase()}`}
             onClickCapture={(event) => event.stopPropagation()}
           >

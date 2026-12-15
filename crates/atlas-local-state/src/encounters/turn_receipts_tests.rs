@@ -370,6 +370,7 @@ fn receipt_recovery_scopes_shared_slugs_and_request_ids_to_the_owner() -> crate:
     let local = EncountersWrite::from_connection(&transaction, 7);
     let foreign = other.get("test")?.unwrap();
     let owned = local.create(NewEncounter {
+        tags: vec![],
         slug: foreign.slug.clone(),
         name: "Local encounter".into(),
         description: None,
@@ -500,6 +501,7 @@ fn a_turn_callback_cannot_tick_a_condition_in_another_encounter() -> crate::Loca
     let local = EncountersWrite::from_connection(&transaction, 1);
     let other = EncountersWrite::from_connection(&transaction, 2);
     let foreign = other.create(NewEncounter {
+        tags: vec![],
         slug: "test".into(),
         name: "Other encounter".into(),
         description: None,
@@ -586,6 +588,7 @@ fn archiving_mid_round_preserves_frozen_review_and_later_turns_stay_archived()
     let transaction = writer.transaction()?;
     let archived = EncountersWrite::from_connection(&transaction, 1)
         .update(UpdateEncounter {
+            tags: Some(vec!["Campaign".into()]),
             encounter_key: running.encounter_key,
             slug: running.slug,
             name: running.name,
@@ -615,5 +618,6 @@ fn archiving_mid_round_preserves_frozen_review_and_later_turns_stay_archived()
         Some(other.participant_key.as_str())
     );
     assert_eq!(next.round_number, archived.round_number + 1);
+    assert_eq!(read.tags(&next.encounter_key)?, ["Campaign"]);
     Ok(())
 }

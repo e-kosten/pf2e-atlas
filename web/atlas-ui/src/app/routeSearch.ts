@@ -4,7 +4,7 @@ import {
   progressionSearch,
 } from "./progressionLocation";
 import { redirect, type ParsedLocation } from "@tanstack/react-router";
-import { normalizeTags } from "../features/lists/listUtils";
+import { normalizeTagFilters } from "../shared/savedTags";
 import {
   decodeSearchStateFromParams,
   parseRandomSeed,
@@ -33,13 +33,13 @@ export type RouteSearchKind =
   | "progression"
   | "encounters"
   | "empty";
-export type ListIndexInput = {
+export type DirectoryInput = {
   query?: string;
   include?: string[];
   exclude?: string[];
-  includeArchived?: boolean;
+  view?: "active" | "archived" | "all";
 };
-export type EncounterIndexInput = { view?: "active" | "archived" };
+export type DirectoryKind = "lists" | "encounters";
 
 export class RouteSearchError extends Error {
   constructor(parameter: string) {
@@ -76,27 +76,26 @@ export function searchPage(search: AtlasSearchParams): number {
 
 function tags(search: AtlasSearchParams, key: string): string[] {
   const value = search[key];
-  return normalizeTags(
+  return normalizeTagFilters(
     Array.isArray(value) ? value : value === undefined ? [] : [value],
   );
 }
 
-export function listIndexSearch(search: AtlasSearchParams) {
+export function directorySearch(
+  kind: DirectoryKind,
+  search: AtlasSearchParams,
+): Required<DirectoryInput> {
+  const view = singleton(search, "view");
+  if (view !== undefined && view !== "active" && view !== "archived" && view !== "all")
+    throw new RouteSearchError("view");
+  const legacyAll =
+    kind === "lists" && singleton(search, "include_archived") === "true";
   return {
     query: singleton(search, "q")?.trim() ?? "",
     include: tags(search, "tag"),
     exclude: tags(search, "exclude_tag"),
-    includeArchived: singleton(search, "include_archived") === "true",
+    view: view ?? (legacyAll ? "all" : "active"),
   };
-}
-
-export function encounterIndexSearch(
-  search: AtlasSearchParams,
-): Required<EncounterIndexInput> {
-  const value = singleton(search, "view");
-  if (value !== undefined && value !== "active" && value !== "archived")
-    throw new RouteSearchError("view");
-  return { view: value === "archived" ? "archived" : "active" };
 }
 
 export type CharacterAbilityView =
@@ -174,16 +173,12 @@ export function canonicalRouteSearch(
       : progressionResultsSearch(state.results);
   }
   if (kind === "character") return characterAbilitySearch(characterAbilityView(search));
-  if (kind === "lists") {
-    const state = listIndexSearch(search);
+  if (kind === "lists" || kind === "encounters") {
+    const state = directorySearch(kind, search);
     if (state.query) result.q = state.query;
     if (state.include.length) result.tag = state.include;
     if (state.exclude.length) result.exclude_tag = state.exclude;
-    if (state.includeArchived) result.include_archived = "true";
-    return result;
-  }
-  if (kind === "encounters") {
-    if (encounterIndexSearch(search).view === "archived") result.view = "archived";
+    if (state.view !== "active") result.view = state.view;
     return result;
   }
   const isSearch = kind === "search" || kind === "search_record";

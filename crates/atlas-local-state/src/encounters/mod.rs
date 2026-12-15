@@ -1,6 +1,7 @@
 mod command_receipts;
 pub(crate) mod creation_receipts;
 pub(crate) mod portability;
+mod tags;
 pub use portability::{EncounterDocument, EncounterRecordSource};
 mod adjustments;
 pub use adjustments::{AdjustmentChange, AdjustmentTiming, EncounterAdjustment};

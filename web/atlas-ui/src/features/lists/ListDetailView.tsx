@@ -7,7 +7,7 @@ import type {
   FilterPanelState,
   SearchSubmission,
 } from "../../shared/filters/filterControls";
-import type { ReorderPlacement } from "../../generated/atlas";
+import type { ReorderPlacement, SavedListSummaryView } from "../../generated/atlas";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
 import { Alert, Grid } from "antd";
 import type { ListPageInput } from "../../app/destinations";
@@ -53,7 +53,13 @@ import {
 } from "../../shared/records/useReferenceReading";
 import { ListBrowseHeader } from "./ListBrowseHeader";
 import { ListItemsPane } from "./ListItemsPane";
-import { invalidateSavedListQueries } from "./savedListQueries";
+import { useArchiveAction } from "../directory/archiveAction";
+import { restoreOverlayFocus } from "../../shared/ui/overlays/restoreOverlayFocus";
+import {
+  invalidateSavedListQueries,
+  refreshList,
+  toggleListArchive,
+} from "./savedListQueries";
 import { sameResultSort } from "../../shared/search/searchIdentity";
 import { ResultSortControl } from "../../shared/search/ResultSortControl";
 import {
@@ -153,6 +159,17 @@ export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewPro
   }
   const listView = resolvedListKey ? list.data : undefined;
   const listIdentity = listView?.list;
+  const archiveOpener = useRef<HTMLElement | null>(null);
+  const archive = useArchiveAction({
+    save: (row: SavedListSummaryView) => toggleListArchive(queryClient, row),
+    refresh: (row) => refreshList(queryClient, row),
+    readError: () =>
+      queryClient.getQueryState(["saved-list", listRef, activeRequest])?.error,
+    observed: (row) =>
+      row.list_key === listIdentity?.list_key ? listIdentity.archived : undefined,
+    afterAction: () => restoreOverlayFocus(archiveOpener.current, undefined),
+  });
+  const refreshOutcome = archive.outcome;
   const selectedItem = listView?.items.find(
     (item) => item.record_key === route.selectedRecordKey,
   );
@@ -350,12 +367,26 @@ export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewPro
           list={listView?.list}
           loading={listLoading}
           onAddRecords={() => setAddOpen(true)}
+          archivePending={archive.pending}
+          onArchive={
+            listIdentity &&
+            !list.isPlaceholderData &&
+            !removeItem.isPending &&
+            !reorderItem.isPending
+              ? (opener) => {
+                  archiveOpener.current = opener;
+                  archive.run(listIdentity);
+                }
+              : undefined
+          }
+          refreshOutcome={refreshOutcome}
           editPreparing={editing.preparing}
           editing={editing.open || Boolean(onCloseDirectEditor)}
           onEdit={(opener) => {
             if (listIdentity) editing.begin(listIdentity.list_key, opener);
           }}
         />
+        {!refreshOutcome && archive.notice}
         {listView?.reference_error && (
           <Alert type="warning" title="Reference details could not be checked" />
         )}
@@ -491,6 +522,7 @@ export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewPro
             reorderError={reorderItem.error}
             mutating={
               paused ||
+              archive.pending ||
               reorderItem.isPending ||
               removeItem.isPending ||
               list.isPlaceholderData ||

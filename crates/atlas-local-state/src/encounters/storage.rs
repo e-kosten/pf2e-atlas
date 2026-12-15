@@ -41,7 +41,14 @@ pub(crate) fn insert_encounter(
             ],
         );
         match result {
-            Ok(_) => return Ok(encounter_key),
+            Ok(_) => {
+                super::tags::insert(
+                    connection,
+                    connection.last_insert_rowid(),
+                    &crate::normalize_saved_tags(encounter.tags),
+                )?;
+                return Ok(encounter_key);
+            }
             Err(rusqlite::Error::SqliteFailure(error, _))
                 if error.code == rusqlite::ErrorCode::ConstraintViolation =>
             {
@@ -85,9 +92,12 @@ pub(crate) fn list_with_participant_counts(
          GROUP BY encounter.id
          ORDER BY encounter.updated_at DESC, encounter.slug ASC",
     )?;
+    let mut tags = super::tags::for_directory(connection, owner_id)?;
     let rows = statement.query_map([owner_id], |row| {
+        let encounter = encounter_from_row(row)?;
         Ok(super::EncounterWithParticipantCount {
-            encounter: encounter_from_row(row)?,
+            tags: tags.remove(&encounter.encounter_key).unwrap_or_default(),
+            encounter,
             participant_count: row.get(14)?,
             current_turn_participant_name: row.get(15)?,
         })
@@ -143,10 +153,10 @@ pub(crate) fn update_encounter(
         ));
     }
     let now = now_rfc3339()?;
-    let result = connection.execute(
+    let result = connection.query_row(
         "UPDATE encounters
          SET slug = ?1, name = ?2, description = ?3, note = ?4, archived = ?5, updated_at = ?6, revision = revision + 1,round_duration_seconds=COALESCE(?8,round_duration_seconds)
-         WHERE encounter_key = ?7 AND owner_id = ?9",
+         WHERE encounter_key = ?7 AND owner_id = ?9 RETURNING id",
         params![
             encounter.slug,
             encounter.name,
@@ -158,9 +168,17 @@ pub(crate) fn update_encounter(
             encounter.round_duration_seconds,
             owner_id,
         ],
-    );
+        |row| row.get::<_, i64>(0),
+    ).optional();
     match result {
-        Ok(updated) => Ok(updated > 0),
+        Ok(Some(id)) => {
+            if let Some(tags) = encounter.tags {
+                connection.execute("DELETE FROM encounter_tags WHERE encounter_id=?1", [id])?;
+                super::tags::insert(connection, id, &crate::normalize_saved_tags(tags))?;
+            }
+            Ok(true)
+        }
+        Ok(None) => Ok(false),
         Err(rusqlite::Error::SqliteFailure(error, _))
             if error.code == rusqlite::ErrorCode::ConstraintViolation =>
         {

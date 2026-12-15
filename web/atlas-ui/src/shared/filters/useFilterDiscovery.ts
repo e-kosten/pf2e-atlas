@@ -1,7 +1,8 @@
-import { referenceQueryMeta } from "../queries/referenceQueries";
+import { referenceQueryMeta, boundReferenceMeta } from "../queries/referenceQueries";
 import { userErrorMessage } from "../feedback/errorMessages";
 import { isSharedFailure } from "../feedback/errorMessages";
 import {
+  hashKey,
   queryOptions,
   useQueries,
   useQuery,
@@ -10,7 +11,11 @@ import {
 } from "@tanstack/react-query";
 import { assertSearchIdentity } from "../search/searchIdentity";
 import { encodeFilterUrl } from "./filterUrl";
-import { commonCondition, replaceCommonCondition } from "./filterControls";
+import {
+  type FilterPanelState,
+  commonCondition,
+  replaceCommonCondition,
+} from "./filterControls";
 import {
   discoverFilterCounts,
   discoverFilterEditor,
@@ -64,6 +69,87 @@ function toolbarKindKey(filter: QueryPredicate | null): string {
   return JSON.stringify(filter ? terms(filter) : []);
 }
 
+async function readEditor(
+  filter: QueryPredicate | null | undefined,
+  generation: string | null | undefined,
+  signal: AbortSignal,
+  includeSearchToolbar = false,
+) {
+  const response = await discoverFilterEditor(
+    {
+      selected_field_ids: [],
+      include_search_toolbar: includeSearchToolbar || undefined,
+      filter: filter ?? undefined,
+      expected_artifact_generation: generation ?? undefined,
+    },
+    signal,
+  );
+  assertSearchIdentity(response, undefined, generation);
+  return response;
+}
+
+function excludedFields(editor: FilterEditorView) {
+  return new Set(
+    editor.groups.flatMap((group) =>
+      group.fields
+        .filter((field) => field.definition.scope === null && !field.applicable)
+        .map((field) => field.definition.id),
+    ),
+  );
+}
+
+/** An optional lookup for the open field menu, separate from the live editor. */
+export function useReplacementFields(
+  context: { filter: QueryPredicate; fallback: QueryPredicate | null } | null,
+  editor: FilterEditorView,
+  workspace: FilterPanelState,
+) {
+  const generation = editor.artifact_generation;
+  const parent = workspace.filterDiscoveryContext;
+  const active =
+    context &&
+    parent &&
+    !workspace.filterDiscoveryError &&
+    (!parent.expected_artifact_generation ||
+      parent.expected_artifact_generation === generation)
+      ? context
+      : null;
+  const known =
+    active &&
+    workspace.filterApplicabilityCurrent &&
+    !workspace.search.filterError &&
+    hashKey([active.filter]) === hashKey([parent?.filter])
+      ? excludedFields(editor)
+      : undefined;
+  const lookup = known ? (known.size ? null : active?.fallback) : active?.filter;
+  const fallback = known ? null : active?.fallback;
+  const query = useQuery({
+    queryKey: [
+      ...(workspace.filterCountQueryKey ?? ["filter-discovery"]),
+      "replacement-fields",
+      generation,
+      lookup,
+      fallback,
+    ],
+    enabled: !!lookup,
+    meta: boundReferenceMeta(generation),
+    retry: false,
+    staleTime: Infinity,
+    queryFn: async ({ signal }) => {
+      const excluded = excludedFields(await readEditor(lookup, generation, signal));
+      // Discovery permits every family when there are no matches. Retain an
+      // independent Kind restriction if it can still narrow the choices.
+      if (!excluded.size && fallback)
+        return excludedFields(await readEditor(fallback, generation, signal));
+      return excluded;
+    },
+  });
+  return {
+    pending: !!lookup && query.isPending,
+    excluded: lookup ? query.data : known,
+  };
+}
+
 export function useFilterDiscovery({
   context,
   enabled = true,
@@ -106,16 +192,12 @@ export function useFilterDiscovery({
             : previous
         : undefined,
     queryFn: async ({ signal }) => {
-      const response = await discoverFilterEditor(
-        {
-          selected_field_ids: [],
-          include_search_toolbar: includeSearchToolbar || undefined,
-          filter: context.filter ?? undefined,
-          expected_artifact_generation: context.expected_artifact_generation,
-        },
+      const response = await readEditor(
+        context.filter,
+        context.expected_artifact_generation,
         signal,
+        includeSearchToolbar,
       );
-      assertSearchIdentity(response, undefined, context.expected_artifact_generation);
       return { view: response, toolbarKey };
     },
   });

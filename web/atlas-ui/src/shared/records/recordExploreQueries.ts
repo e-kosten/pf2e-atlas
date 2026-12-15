@@ -13,6 +13,7 @@ import {
 } from "../../api/atlasApi";
 import type {
   ProgressionAccessPoolView,
+  ProgressionAccessEntryView,
   ProgressionConnectionScope,
   ProgressionFamilyDetails,
   ProgressionFamilyView,
@@ -63,12 +64,39 @@ function matchesProgressionRead<Read extends ProgressionRead>(
   read: Read,
 ): view is ProgressionResponse<Read["kind"]> {
   if (view.result.kind !== read.kind) return false;
+  const expected =
+    "include_entry_requirements" in read && read.include_entry_requirements
+      ? "included"
+      : "omitted";
+  const matches = (page: { entries: ProgressionAccessEntryView[] }) =>
+    page.entries.every(({ requirements }) => requirements?.kind === expected);
+  const result = view.result;
+  switch (result.kind) {
+    case "overview":
+    case "available_through": {
+      const available = result.kind === "overview" ? result.available_through : result;
+      if (!matches(available.access_providers) || !matches(available.ancestry_routes))
+        return false;
+      return (
+        result.kind !== "overview" ||
+        !result.pool_preview ||
+        matches(result.pool_preview.page)
+      );
+    }
+    case "access_providers":
+    case "ancestry_routes":
+      return matches(result.page);
+    case "pool":
+      return (
+        read.kind === "pool" && samePool(read.pool, result.pool) && matches(result.page)
+      );
+    case "feat_groups":
+      if (!result.page.groups.every(matches)) return false;
+  }
   if (read.kind === "family" && view.result.kind === "family")
     return view.result.feat_pools.every(
       ({ selections }) => selections[0]?.kind === "any",
     );
-  if (read.kind === "pool" && view.result.kind === "pool")
-    return samePool(read.pool, view.result.pool);
   if (read.kind === "feat_groups" && view.result.kind === "feat_groups") {
     const { pool, selection, offset, page } = view.result;
     if (
@@ -330,11 +358,18 @@ export function selectionLevel(
 export function progressionAccessQuery(
   recordKey: string,
   generation: string,
-  pool?: ProgressionPoolId,
+  source:
+    ProgressionPoolId | "ancestry_routes" | "access_providers" = "access_providers",
+  includeEntryRequirements = false,
 ) {
-  const read = pool
-    ? ({ kind: "pool", pool } as const)
-    : ({ kind: "access_providers" } as const);
+  const read = {
+    ...(source === "ancestry_routes"
+      ? ({ kind: source, include_ancestry_evidence: true } as const)
+      : source === "access_providers"
+        ? ({ kind: source } as const)
+        : ({ kind: "pool", pool: source } as const)),
+    ...(includeEntryRequirements ? { include_entry_requirements: true } : {}),
+  };
   const queryKey = ["progression", generation, recordKey, "pages", read, "list"];
   return infiniteQueryOptions({
     meta: boundReferenceMeta(generation),
@@ -350,15 +385,8 @@ export function progressionAccessQuery(
         signal,
         true,
       );
-      const page =
-        result.kind === "pool"
-          ? result.contents.kind === "access"
-            ? result.contents.page
-            : undefined
-          : result.page;
-      if (!page) throw invalidProgressionResponse();
       return {
-        page,
+        page: result.page,
         companionAcquisition: companion_acquisition ?? [],
         queryKey,
       };
@@ -497,7 +525,9 @@ export function progressionFeatGroupsQuery(
   generation: string,
   pool: ProgressionFeatGroupPool,
   selection: ProgressionFeatGroupSelection,
+  includeEntryRequirements = false,
 ) {
+  const detail = includeEntryRequirements ? { include_entry_requirements: true } : {};
   const queryKey = [
     "progression",
     generation,
@@ -505,6 +535,7 @@ export function progressionFeatGroupsQuery(
     "feat-groups",
     pool,
     selection,
+    ...(includeEntryRequirements ? [detail] : []),
   ];
   return infiniteQueryOptions({
     queryKey,
@@ -516,7 +547,7 @@ export function progressionFeatGroupsQuery(
       const { result, companion_acquisition } = await loadProgression(
         recordKey,
         generation,
-        { kind: "feat_groups", pool, selection, offset: pageParam },
+        { kind: "feat_groups", pool, selection, offset: pageParam, ...detail },
         signal,
         true,
       );
@@ -531,10 +562,10 @@ export function progressionFeatGroupsQuery(
   });
 }
 
-type ProgressionResultsRead =
-  | { kind: "required_by"; exclude_archetype_offers?: true }
-  | { kind: "ancestry_routes" }
-  | { kind: "pool"; pool: { kind: "ancestry"; trait_key: string } };
+type ProgressionResultsRead = {
+  kind: "required_by";
+  exclude_archetype_offers?: boolean;
+};
 
 export function progressionResultsQuery(
   recordKey: string,
@@ -554,21 +585,11 @@ export function progressionResultsQuery(
         {
           ...read,
           offset: pageParam,
-          ...(read.kind === "ancestry_routes"
-            ? { include_ancestry_evidence: true }
-            : {}),
         },
         signal,
         true,
       );
-      const page =
-        result.kind === "pool"
-          ? result.contents.kind === "ancestry"
-            ? result.contents.page
-            : undefined
-          : result.page;
-      if (!page) throw invalidProgressionResponse();
-      return { page, companionAcquisition: companion_acquisition ?? [] };
+      return { page: result.page, companionAcquisition: companion_acquisition ?? [] };
     },
     getNextPageParam: ({ page }) => page.next_offset ?? undefined,
   });

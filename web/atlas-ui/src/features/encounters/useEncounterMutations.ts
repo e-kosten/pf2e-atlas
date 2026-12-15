@@ -1,3 +1,4 @@
+import { isArchiveConflict } from "../directory/archiveAction";
 import { setEncounterArchived } from "./encounterSummary";
 import {
   useDesktopHistoryGuard,
@@ -500,7 +501,7 @@ function useEncounterMutationState<View extends EncounterSettingsView>(
           queryKey: ["encounter-adjustment-preview"],
         });
       const conflict =
-        (command.kind === "archive" && savedEditConflictFields(error) !== null) ||
+        (command.kind === "archive" && isArchiveConflict(error)) ||
         isEncounterConflict(error) ||
         (command.kind === "gm-adjustment" && isArtifactGenerationChanged(error));
       const uncertain =

@@ -279,8 +279,11 @@ remain strings, with repeated sort parameters in priority order. Existing filter
 codecs and backend validation keep their responsibilities. Criteria, exact
 selection/landing and section fragments remain distinct. Use `rank` for explicit
 casting rank, `at` for exact selection and `focus` for independent landing; the
-path owns record identity. Search `page`, list-index `q`/`tag`/`exclude_tag` and
-encounter `view=archived` are URL state. Owner-return context and transient
+path owns record identity. Search `page` and both saved directories' `q`, repeated `tag` and
+`exclude_tag`, and `view` are URL state. Omit Active, write `view=archived` or
+`view=all`, and normalize legacy `/lists?include_archived=true` to All unless
+a valid view is explicit. Keep literal case variants in filters. Push a history
+entry for a tab switch and replace it for live filter changes. Owner-return context and transient
 recovery notices use history state. Each route accepts only its own query schema;
 normalization replaces history, omits automatic defaults and retains explicit
 sort priority. Unknown paths show Link not found with Open Search. A page/profile-only change must preserve local reading
@@ -491,7 +494,15 @@ available width. The title link is the keyboard stop for opening a row. Keep
 other links and actions independently reachable. At intermediate widths, Saved
 Lists retain a short Updated date and one line of description when available.
 Keep a single set of interactive controls and preserve focus when a
-settings dialog spans a resize. List tags retain their measured disclosure.
+settings dialog spans a resize. List and encounter tags retain their measured
+disclosure. Offer Edit and a menu with Archive or Restore followed by Delete.
+Confirm deletion. After a row disappears, return focus to a nearby row action
+or the selected tab if there are no results.
+
+Filter inclusive summaries locally by archive tab before deriving counts and
+tag choices. Tag editors can suggest labels from both inclusive queries while
+open. Keep manual entry usable on a failed suggestion read. Keep ordinary add
+destinations active-only and clear stale selections on a successful refresh.
 Show a duplicate list name beside its field with a link to the conflicting list,
 including its archived status. Opening that list preserves the draft. Offer a
 reorder handle when the saved order contains at least two movable entries.

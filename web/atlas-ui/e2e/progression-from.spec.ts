@@ -433,3 +433,28 @@ test("Saved Lists restores combined connection types beside a Level limit", asyn
     expect(deleted.ok()).toBeTruthy();
   }
 });
+
+test("a verified class selection is a direct prerequisite after restoring Search", async ({
+  page,
+}) => {
+  await page.goto("/search");
+  const drawer = await openAdvanced(page);
+  await addCondition(drawer, "Progression from");
+  await setConnectionTypes(page, drawer, "Prerequisites");
+  await drawer.getByRole("button", { name: "Choose starting record" }).click();
+  await chooseStartingRecord(page, "classfeatures:3KPZ7svIO6kmmEKH", "Ruffian");
+  const results = page.getByRole("region", { name: "Search results" });
+  const verify = async () => {
+    for (const name of [
+      "Brutal Beating",
+      "Ambushing Knockdown",
+      "Vicious Debilitations",
+    ])
+      await expect(
+        results.getByRole("link", { name: new RegExp("^" + name) }),
+      ).toBeVisible();
+  };
+  await verify();
+  await page.reload();
+  await verify();
+});

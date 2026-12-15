@@ -118,7 +118,9 @@ import {
 import { encodeFilterUrl } from "./filterUrl";
 import { PrimaryToolbar } from "../ui/PrimaryToolbar";
 import { useFilterEditor } from "./useFilterEditor";
-import { existingClauseId } from "./useFilterDiscovery";
+import { isAdditivePath, replacementContext } from "./replacementContext";
+import { useDelayedLoading } from "../ui/LoadingStatus";
+import { existingClauseId, useReplacementFields } from "./useFilterDiscovery";
 import { isBuilderGroup, normalizeBuilderEdit } from "./builderEdits";
 import {
   LinkPicker,
@@ -1704,13 +1706,6 @@ function isPositiveConjunction(
     })
   );
 }
-function isAdditivePath(group: RuleGroupType, path: number[]): boolean {
-  if (group.combinator !== "and" || group.not) return false;
-  if (path.length <= 1) return true;
-  const [index, ...rest] = path;
-  const child = group.rules[index];
-  return !!child && "rules" in child && isAdditivePath(child, rest);
-}
 function contextualFieldLabel(field: FilterEditorFieldView) {
   switch (field.definition.id) {
     case "campaign_feature.category":
@@ -1750,10 +1745,12 @@ function filterFieldGroups(
   >,
   addingCondition: boolean,
   currentField?: string,
+  excluded?: ReadonlySet<string>,
 ): {
   label: string;
   options: FilterFieldOption[];
 }[] {
+  const currentMetric = currentField && actorMetricKind(currentField);
   const seenKinds = new Set<ActorMetricKind>();
   return [
     ...editor.groups
@@ -1773,7 +1770,13 @@ function filterFieldGroups(
                 field.definition.path !== "kind" ||
                 field.definition.choices.length !== 1) &&
               (scope === null || field.definition.field_type !== "collection") &&
-              (!addingCondition || !narrowFields || field.applicable) &&
+              (addingCondition
+                ? !narrowFields || field.applicable
+                : !excluded?.has(field.definition.id) ||
+                  field.definition.id === currentField ||
+                  field.unit_fields.some((unit) => unit.field_id === currentField) ||
+                  (currentMetric &&
+                    actorMetricKind(field.definition.id) === currentMetric)) &&
               (!field.unit_fields.length ||
                 field.unit_fields[0].field_id === field.definition.id),
           )
@@ -1862,29 +1865,25 @@ function filterFieldGroups(
   ];
 }
 function BuilderFieldSelector(props: FieldSelectorProps) {
-  const {
-    editor,
-    scope,
-    narrowFields,
-    relatedTarget,
-    allowRecordLinks,
-    allowProgressionFrom,
-  } = props.context as BuilderContext;
+  const context = props.context as BuilderContext;
+  const { editor, scope, query, relatedTarget, workspace } = context;
   const editing = useContext(RuleEditContext);
   const selectedKind = scope === null ? actorMetricKind(props.value ?? "~") : null;
   const addingCondition = !props.value || props.value === "~";
-  const groups = filterFieldGroups(
-    {
-      editor,
-      scope,
-      narrowFields,
-      relatedTarget,
-      allowRecordLinks,
-      allowProgressionFrom,
-    },
-    addingCondition,
-    props.value,
-  );
+  const [open, setOpen] = useState(false);
+  const projection =
+    open && !addingCondition && scope === null && !relatedTarget && editing
+      ? replacementContext(
+          query,
+          props.path,
+          editing.rule,
+          editor,
+          workspace.fixedFilter,
+        )
+      : null;
+  const { pending, excluded } = useReplacementFields(projection, editor, workspace);
+  const loading = useDelayedLoading(pending);
+  const groups = filterFieldGroups(context, addingCondition, props.value, excluded);
   const related = editor.groups.some((group) =>
     group.fields.some(
       (field) => field.definition.id === props.value && isEmbeddedEntryField(field),
@@ -1900,7 +1899,16 @@ function BuilderFieldSelector(props: FieldSelectorProps) {
         popup: { listItem: { whiteSpace: "normal", overflowWrap: "anywhere" } },
       }}
       showSearch={{ optionFilterProp: "searchText" }}
-      options={groups}
+      onOpenChange={setOpen}
+      loading={loading}
+      options={pending ? [] : groups}
+      notFoundContent={
+        pending ? (
+          <Typography.Text role="status">
+            {loading ? "Loading filters…" : null}
+          </Typography.Text>
+        ) : undefined
+      }
       labelRender={({ value, label }) => {
         const option = groups
           .flatMap((group) => group.options)

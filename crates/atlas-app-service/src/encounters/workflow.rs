@@ -46,6 +46,7 @@ pub(super) enum MaximumHpEdit {
 
 #[derive(Default)]
 struct EncounterMetadataEdit {
+    tags: Option<Vec<String>>,
     slug: Option<String>,
     name: Option<String>,
     description: Option<Option<String>>,
@@ -115,6 +116,7 @@ impl AtlasAppService {
                 .map(|row| {
                     encounter_summary(
                         row.encounter,
+                        row.tags,
                         row.participant_count,
                         row.current_turn_participant_name,
                     )
@@ -131,15 +133,15 @@ impl AtlasAppService {
         encounter_ref: &str,
     ) -> AppServiceResult<atlas_app_model::EncounterSettingsView> {
         self.with_state(|session| {
-            let encounter = session
-                .local_state()?
-                .encounters()
+            let store = session.local_state()?.encounters();
+            let encounter = store
                 .get(encounter_ref)?
                 .ok_or_else(|| encounter_not_found(encounter_ref))?;
             Ok(atlas_app_model::EncounterSettingsView {
                 revision: encounter.revision,
                 note: encounter.note,
                 encounter: atlas_app_model::EncounterSettingsMetadataView {
+                    tags: store.tags(&encounter.encounter_key)?,
                     encounter_key: encounter.encounter_key,
                     slug: encounter.slug,
                     name: encounter.name,
@@ -175,8 +177,15 @@ impl AtlasAppService {
         let encounter_ref = encounter_ref.to_owned();
         self.with_saved_detail(
             atlas_runtime::AtlasRuntime::record_detail_read,
-            move |state| encounter_roster(state, &encounter_ref),
-            move |mut detail, reference| {
+            move |state| {
+                let (detail, linked) = encounter_roster(state, &encounter_ref)?;
+                let tags = state
+                    .local_state()?
+                    .encounters()
+                    .tags(&detail.encounter.encounter_key)?;
+                Ok(((detail, tags), linked))
+            },
+            move |(mut detail, tags), reference| {
                 detail.encounter.difficulty_reference = super::difficulty::with_overrides(
                     detail.encounter.difficulty_reference,
                     overrides,
@@ -186,6 +195,7 @@ impl AtlasAppService {
                         return encounter_detail_view(
                             session.retrieval_mut(),
                             detail.encounter,
+                            tags,
                             detail.participants,
                             &scope,
                         );
@@ -198,6 +208,7 @@ impl AtlasAppService {
                 };
                 let mut view = super::projection::encounter_detail_from_records(
                     detail.encounter,
+                    tags,
                     detail.participants,
                     None,
                     Default::default(),
@@ -230,14 +241,17 @@ impl AtlasAppService {
         self.with_write(move |session| {
             require_name(&request.name, "Encounter")?;
             let slug = derive_slug(&request.name);
-            let encounter = session.local_state()?.encounters().create(NewEncounter {
+            let store = session.local_state()?.encounters();
+            let encounter = store.create(NewEncounter {
+                tags: request.tags,
                 slug,
                 name: request.name,
                 description: request.description,
                 note: request.note,
             })?;
+            let tags = store.tags(&encounter.encounter_key)?;
             Ok(EncounterCreateView {
-                encounter: encounter_summary(encounter, 0, None),
+                encounter: encounter_summary(encounter, tags, 0, None),
             })
         })
     }
@@ -263,9 +277,11 @@ impl AtlasAppService {
         name: Option<String>,
         description: Option<Option<String>>,
         note: Option<Option<String>>,
+        tags: Option<Vec<String>>,
     ) -> AppServiceResult<EncounterMutationView> {
-        self.save_encounter_metadata(encounter_ref, |_| {
+        self.save_encounter_metadata(encounter_ref, |_, _| {
             Ok(EncounterMetadataEdit {
+                tags,
                 name,
                 description,
                 note,
@@ -279,7 +295,7 @@ impl AtlasAppService {
         encounter_ref: &str,
         request: UpdateEncounterRequest,
     ) -> AppServiceResult<EncounterMutationView> {
-        self.save_encounter_metadata(encounter_ref, |current| {
+        self.save_encounter_metadata(encounter_ref, |current, saved_tags| {
             if current.encounter_key != encounter_ref {
                 return Err(encounter_not_found(encounter_ref));
             }
@@ -296,6 +312,9 @@ impl AtlasAppService {
             let note = request
                 .note
                 .map(|edit| check.value("note", &current.note, edit));
+            let tags = request
+                .tags
+                .map(|edit| check.value("tags", saved_tags, edit));
             let archived = request
                 .archived
                 .map(|edit| check.value("archived", &current.archived, edit));
@@ -308,6 +327,7 @@ impl AtlasAppService {
             });
             check.finish()?;
             Ok(EncounterMetadataEdit {
+                tags,
                 slug,
                 name,
                 description,
@@ -321,14 +341,19 @@ impl AtlasAppService {
     fn save_encounter_metadata(
         &self,
         encounter_ref: &str,
-        edit: impl FnOnce(&Encounter) -> AppServiceResult<EncounterMetadataEdit>,
+        edit: impl FnOnce(&Encounter, &Vec<String>) -> AppServiceResult<EncounterMetadataEdit>,
     ) -> AppServiceResult<EncounterMutationView> {
         self.with_write(|session| {
             let encounters = session.local_state()?.encounters();
             let current = encounters
                 .get(encounter_ref)?
                 .ok_or_else(|| encounter_not_found(encounter_ref))?;
-            let edit = edit(&current)?;
+            let saved_tags = encounters.tags(&current.encounter_key)?;
+            let edit = edit(&current, &saved_tags)?;
+            let tags = edit
+                .tags
+                .map(atlas_local_state::normalize_saved_tags)
+                .filter(|tags| *tags != atlas_local_state::normalize_saved_tags(saved_tags));
             if let Some(name) = &edit.name {
                 require_name(name, "Encounter")?;
             }
@@ -341,7 +366,8 @@ impl AtlasAppService {
                     .ok_or_else(|| encounter_not_found(encounter_ref))?;
                 super::timing::validate_round_clock(&snapshot, seconds)?;
             }
-            let changed = round_duration_seconds.is_some()
+            let changed = tags.is_some()
+                || round_duration_seconds.is_some()
                 || edit.slug.as_ref().is_some_and(|slug| slug != &current.slug)
                 || edit.name.as_ref().is_some_and(|name| name != &current.name)
                 || edit
@@ -353,6 +379,7 @@ impl AtlasAppService {
             if changed {
                 encounters
                     .update(LocalUpdateEncounter {
+                        tags,
                         encounter_key: current.encounter_key.clone(),
                         round_duration_seconds,
                         slug: edit.slug.unwrap_or(current.slug),
@@ -1390,6 +1417,7 @@ mod immunity_override_tests {
         let worker = crate::test_support::encounter_fixture_worker().worker;
         let encounter = worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Immunity override".into(),
                 description: None,
                 note: None,

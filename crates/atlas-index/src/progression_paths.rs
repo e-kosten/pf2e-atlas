@@ -11,6 +11,7 @@ use atlas_record::{
     progression::{
         access::{AccessMechanism, FeatAccess},
         class_sources::CLASSES,
+        selected_class_option,
     },
     source_content::SourceContentLocator,
 };
@@ -154,22 +155,83 @@ fn search_connections(
     parameters: &mut Vec<Value>,
 ) -> Result<String, IndexError> {
     let paths = connection_sql(reader, link_types, endpoint, parameters)?;
-    if link_types.contains(&ProgressionLinkType::Offers)
-        && let Some(packs) = reader
-            .map(SqliteIndexReader::family_pack_policy)
-            .transpose()?
-            .flatten()
-    {
+    let mut connections = format!("SELECT source,target FROM ({paths})");
+    let Some(reader) = reader else {
+        // Compilation without an admitted reference has only the named edges.
+        return Ok(connections);
+    };
+    let Some(packs) = reader.family_pack_policy()? else {
+        return Ok(connections);
+    };
+    if link_types.contains(&ProgressionLinkType::Prerequisites) {
+        let selections = reader.class_selection_pairs(endpoint.map(|(key, _)| key), &packs)?;
+        if !selections.is_empty() {
+            let input = parameter(parameters, serde_json::to_string(&selections)?.into());
+            connections.push_str(&format!(
+                " UNION ALL SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]')
+                  FROM json_each({input})"
+            ));
+        }
+    }
+    if link_types.contains(&ProgressionLinkType::Offers) {
         let packs = parameter(parameters, packs.into());
         let ancestry = native_ancestry_definitions(&packs);
         // The separate native Graph lane retains the heritage and feat witnesses.
-        Ok(format!(
-            "WITH {ancestry}
-             SELECT source,target FROM ({paths})
+        connections = format!(
+            "WITH {ancestry} {connections}
              UNION ALL SELECT source,target FROM native_ancestry_feats"
-        ))
-    } else {
-        Ok(format!("SELECT source,target FROM ({paths})"))
+        );
+    }
+    Ok(connections)
+}
+
+impl SqliteIndexReader {
+    /// Search can discover a dependent from the selected option. Graph keeps
+    /// the reference and the prerequisite as separate hops through the subject.
+    fn class_selection_pairs(
+        &self,
+        anchor: Option<&RecordKey>,
+        packs: &str,
+    ) -> Result<Vec<(i64, i64)>, IndexError> {
+        let mut parameters = vec![Value::from(packs.to_owned())];
+        let scope = if let Some(key) = anchor {
+            parameters.push(key.to_string().into());
+            "AND e.referenced_record_id=(SELECT record_id FROM records WHERE key=?2)"
+        } else {
+            ""
+        };
+        // Only prerequisite edges can have a referenced_record_id. This predicate
+        // uses the partial reference index even for unanchored traversal. Group
+        // before decoding so repeated references share a single subject check.
+        let sql = format!(
+            "WITH excluded(pack_id) AS MATERIALIZED (
+                 SELECT key FROM json_each(?1) WHERE value IS NOT 'pf2e'
+             )
+             SELECT e.referenced_record_id,s.key,e.source_subject,
+                    json_group_array(DISTINCT e.target_record_id)
+             FROM progression_edges e
+             JOIN records s ON s.record_id=e.referenced_record_id
+             JOIN records t ON t.record_id=e.target_record_id
+             WHERE e.referenced_record_id IS NOT NULL
+               AND e.referenced_record_id<>e.target_record_id {scope}
+               AND s.pack_id NOT IN excluded AND t.pack_id NOT IN excluded
+             GROUP BY e.referenced_record_id,e.source_subject",
+        );
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let mut rows = statement.query(params_from_iter(parameters))?;
+        let mut pairs = Vec::new();
+        while let Some(row) = rows.next()? {
+            let subject: String = row.get(2)?;
+            if let Some(option) = selected_class_option(&subject)
+                && option == indexed_key(row.get(1)?)?
+            {
+                let source = row.get(0)?;
+                let targets = serde_json::from_str::<Vec<i64>>(&row.get::<_, String>(3)?)?;
+                pairs.extend(targets.into_iter().map(|target| (source, target)));
+            }
+        }
+        Ok(pairs)
     }
 }
 

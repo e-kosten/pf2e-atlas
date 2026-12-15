@@ -155,7 +155,11 @@ export function inspectorRowPresentation(
     label: choice?.label ?? item.label,
     navigation:
       choice?.kind === "prerequisite" ? choice.clause.navigation : item.navigation,
-    level: accessRoute && "mechanism" in accessRoute ? undefined : item.level,
+    // Incoming prerequisite choices carry the dependent record’s level.
+    level:
+      choice?.kind === "prerequisite" || (accessRoute && "mechanism" in accessRoute)
+        ? undefined
+        : item.level,
     facts,
     description:
       context?.qualifier ??

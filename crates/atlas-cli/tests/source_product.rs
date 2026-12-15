@@ -3212,6 +3212,52 @@ fn install_encounter_guard(f: &Fixture) {
 }
 
 #[test]
+fn encounter_tags_support_creation_replacement_and_clear() {
+    let f = Fixture::new();
+    let created = f.data(&[
+        "encounters",
+        "create",
+        "Temple",
+        "--tag",
+        " Ruins ",
+        "--tag",
+        "ruins",
+        "--tag",
+        "Gate",
+        "--json",
+    ]);
+    let key = created["encounter"]["encounter_key"].as_str().unwrap();
+    assert_eq!(
+        created["encounter"]["tags"],
+        serde_json::json!(["Gate", "Ruins"])
+    );
+    for args in [&["encounters", "list"][..], &["encounters", "show", key]] {
+        let output = f.command(args, false);
+        assert!(output.status.success());
+        assert!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .contains("Tags: Gate, Ruins")
+        );
+    }
+    f.data(&["encounters", "edit", key, "--tag", "River", "--json"]);
+    f.data(&["encounters", "edit", key, "--name", "New Temple", "--json"]);
+    let index = f.data(&["encounters", "list", "--json"]);
+    assert_eq!(index["encounters"][0]["tags"], serde_json::json!(["River"]));
+    assert!(
+        !f.command(
+            &["encounters", "edit", key, "--tag", "X", "--clear-tags"],
+            false
+        )
+        .status
+        .success()
+    );
+    f.data(&["encounters", "edit", key, "--clear-tags", "--json"]);
+    let detail = f.data(&["encounters", "show", key, "--json"]);
+    assert_eq!(detail["encounter"]["tags"], serde_json::json!([]));
+}
+
+#[test]
 fn encounter_management_edits_metadata_and_removes_only_the_selected_copy() {
     let f = Fixture::new();
     install_encounter_guard(&f);

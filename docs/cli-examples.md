@@ -203,6 +203,7 @@ atlas record progression 'Medic Dedication'
 atlas record progression 'Battle Medicine' --direction required-by --json
 atlas record progression 'Medic Dedication' --direction prerequisites
 atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats
+atlas record progression 'Wrestler Dedication' --direction pool --pool archetype-feats --json --include-entry-requirements
 atlas record progression 'Elven Lore' --direction available-through
 atlas record progression Dwarf --direction outgoing-connections
 atlas record progression 'Battle Medicine' --direction incoming-connections --json
@@ -223,6 +224,14 @@ extra requirements for the stated route. For example, Inventor Dedication grants
 Inventor with its usual prerequisite waived, and Raging Intimidation shows when
 it grants Intimidating Glare. Open the destination's prerequisite read for its full
 normal requirement tree.
+
+For JSON access rows, the default `requirements.kind` is `omitted`. Add
+`--include-entry-requirements` to overview, pool or available-through reads
+to get the displayed record’s ordinary tree and matching paths alongside
+the route answer. On a reverse page this is the provider’s tree. The
+`included` result can have an empty `tree` or no matching witnesses.
+Pool entries are under `page.entries`, including ancestry pools. Follow
+`next_args` to retain the detail setting and generation.
 
 In JSON, inspect each entry’s `routes` array. Use each occurrence’s `id`
 to distinguish offers within the returned reference generation. Read
@@ -299,7 +308,8 @@ atlas search --where 'progression_from("feats-srd:wYerMk6F1RZb0Fwt", ["prerequis
 connection types (`prerequisites`, `offers`, `grants`, `required_dedications`),
 and a depth (`direct`, `any_depth`, or `indirect`). Each step can use any
 of the selected types. The indirect mode matches records whose shortest path
-under those types takes at least two steps.
+under those types takes at least two steps. Prerequisites includes a verified
+class selection as one step from the selected option.
 
 Use `feat.casting_prerequisites` to find authored casting requirements.
 Match the exact spell key and its access route in one condition. The
@@ -579,7 +589,7 @@ rule references while preserving participant names, levels and combat state.
 Create an encounter, add opponents, and inspect the roster and suggested award:
 
 ```bash
-atlas encounters create "Garden Sentries"
+atlas encounters create "Garden Sentries" --tag Garden --tag Patrol
 atlas encounters add garden-sentries --record PACK:ID --quantity 2 --adjustment weak
 atlas encounters list
 atlas encounters show garden-sentries --party-level 7 --party-size 4
@@ -617,7 +627,11 @@ atlas encounters add ENCOUNTER_KEY --record PACK:ID --quantity 2 --request-id UU
 ```
 
 Use `encounters edit garden-sentries --note 'Starts behind cover'` to change
-encounter metadata. Copy a participant key from `encounters show` to remove
+encounter metadata. `atlas encounters edit garden-sentries --tag Garden --tag Night`
+replaces all tags. Use `--clear-tags` to remove them all. Omit both options to
+leave tags unchanged. Both `list` and `show` display saved tags.
+
+Copy a participant key from `encounters show` to remove
 that instance with `encounters remove garden-sentries --participant KEY`.
 To delete the saved encounter, pass the same stable key to `encounters delete ENCOUNTER_KEY`. Keep this key for retries.
 
@@ -654,9 +668,9 @@ atlas encounters show garden-sentries-copy
 ```
 
 Export writes JSON to stdout by default. It preserves archive membership, the saved
-round and the current participant. Every new standalone encounter file uses
-version 4. To share one, the recipient needs Atlas 0.1.0 or another build that
-reads version 4. Atlas can still import encounter files in versions 1–3.
+round and the current participant. Encounters with tags require a reader that
+supports version 5. Untagged encounters export as version 4. Atlas still imports
+versions 1–4 as untagged encounters.
 When reference data is available, the export includes fingerprints for records
 linked in GM and participant notes. Detecting a content change on import
 requires the record’s original fingerprint.
@@ -705,10 +719,9 @@ encounters, and requested reference configuration. When a character has a
 complete Pathbuilder import, the archive includes the original JSON, including
 any biography and custom fields supplied by the player. Share these archives
 with people who should have access to that character data. It includes archived lists, archived
-encounters and the state needed to resume a running encounter. New backups
-containing encounters use workspace archive 7.0 and require a reader that
-supports that format. Backups
-containing archived lists require a version of Atlas that supports list
+encounters and the state needed to resume a running encounter. A backup with
+any tagged encounter requires a reader that supports workspace archive 8.0.
+Backups with only untagged encounters still use 7.0. Backups containing archived lists require a version of Atlas that supports list
 archiving. The archive contains saved display
 snapshots and record keys. Atlas prepares reference records, indexes, and
 embeddings separately.

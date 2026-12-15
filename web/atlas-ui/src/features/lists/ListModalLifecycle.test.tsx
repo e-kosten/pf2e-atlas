@@ -64,6 +64,7 @@ async function chooseList() {
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
   api.getSavedLists.mockResolvedValue(lists);
+  api.getEncounters.mockResolvedValue({ encounters: [] });
 });
 
 it("keeps a new-list draft during one pending submission and a failed attempt", async () => {

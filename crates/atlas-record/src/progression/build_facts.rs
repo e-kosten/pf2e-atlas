@@ -9,52 +9,18 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BuildFact {
-    UnarmedAttack {
-        scope: AttackScope,
-        any_of: Vec<UnarmedAttack>,
-    },
-    /// One Strike has poison damage and a Nagaji heritage or ancestry feat origin.
-    PoisonStrikeFromNagajiHeritageOrFeat,
     WerecreatureAnimalSizeExcept {
         excluded: PhysicalSystemSourceSize,
     },
     WerecreatureAnimalSpeed {
         movement: LabeledSpeedType,
     },
-    WerecreatureAnimalLandSpeedOnly,
-    PermanentWings,
-    LacksDiseaseAndPoisonImmunity,
     LacksTraits {
         traits: Vec<TraitKey>,
     },
     LacksAction {
         action: RecordKey,
     },
-    SpeakWithAnimalType,
-    AdvancedAlchemy,
-    RageDamageTypeChangesWithInstinct,
-    ChampionReaction {
-        effect: ChampionReactionEffect,
-    },
-    DeityFavoredWeaponIsSimpleOrUnarmed,
-    DeityFavoredWeaponProficiency {
-        minimum: ProficiencyRank,
-    },
-    DeityDivineSkillProficiency {
-        minimum: ProficiencyRank,
-    },
-    WorshipsPsychopompUsher,
-    InitialDeedDrawsWeapon,
-    InitialInnovationModification,
-    KineticAuraStanceImpulse,
-    AncestryWeaponAccessFromFeat,
-    SneakAttackDice {
-        minimum_d6: u8,
-    },
-    PreciseStrikeFinisherDice {
-        minimum_d6: u8,
-    },
-    ImplementGrantsReaction,
     Count {
         subjects: CountedBuildFacts,
         count: CountRequirement,
@@ -65,6 +31,8 @@ pub enum BuildFact {
         minimum: ProficiencyRank,
         name_range: TextRange,
     },
+    #[serde(untagged)]
+    Capability(atlas_domain::BuildCapability),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

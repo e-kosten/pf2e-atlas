@@ -1332,7 +1332,7 @@ async fn draft_preview_can_be_abandoned_or_committed_once() {
     assert_eq!(initial, after_preview);
     let mut addition = addition;
     addition["request_id"] = json!("create-with-two");
-    let request = json!({"name":"Patrol", "expected_artifact_generation":preview["artifact_generation"], "addition":addition});
+    let request = json!({"name":"Patrol", "tags":[" Prep ", "prep", "Ruins"], "expected_artifact_generation":preview["artifact_generation"], "addition":addition});
     let mut blank = request.clone();
     blank["name"] = json!("  ");
     let (status, body) = fixture
@@ -1362,6 +1362,35 @@ async fn draft_preview_can_be_abandoned_or_committed_once() {
     );
     let (_, roster) = fixture.json(Method::GET, &path, None).await;
     assert_eq!(roster["participants"].as_array().unwrap().len(), 2);
+    assert_eq!(roster["encounter"]["tags"], json!(["Prep", "Ruins"]));
+    let mut changed = request.clone();
+    changed["tags"] = json!(["Forest"]);
+    let (status, _) = fixture
+        .json(Method::POST, "/api/encounter-drafts/create", Some(changed))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = fixture
+        .json(
+            Method::PATCH,
+            &path,
+            Some(json!({
+                "tags":{"expected":["Prep","Ruins"],"value":["Updated"]}
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let mut equivalent = request.clone();
+    equivalent["tags"] = json!(["Ruins", "Prep"]);
+    let (_, replay) = fixture
+        .json(
+            Method::POST,
+            "/api/encounter-drafts/create",
+            Some(equivalent),
+        )
+        .await;
+    assert_eq!(first, replay);
+    let (_, after) = fixture.json(Method::GET, &path, None).await;
+    assert_eq!(after["encounter"]["tags"], json!(["Updated"]));
     fixture.json(Method::DELETE, &path, None).await;
     let (_, historical) = fixture
         .json(Method::POST, "/api/encounter-drafts/create", Some(request))
@@ -1520,6 +1549,82 @@ async fn archived_lists_are_opt_in_and_keep_their_owned_detail() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(invalid["code"], "invalid_request");
+}
+
+#[tokio::test]
+async fn encounter_tags_are_checked_across_settings_directory_and_roster() {
+    let fixture = Fixture::new();
+    let (status, original) = fixture
+        .json(
+            Method::POST,
+            "/api/encounters",
+            Some(json!({"name":"Temple","tags":[" Ruins ","", "Adventure", "ruins"]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{original}");
+    let tags = json!(["Adventure", "Ruins"]);
+    assert_eq!(original["encounter"]["tags"], tags);
+    let key = original["encounter"]["encounter_key"].as_str().unwrap();
+    let path = format!("/api/encounters/{key}");
+    let (status, _) = fixture
+        .json(
+            Method::PATCH,
+            &path,
+            Some(json!({"archived":{"expected":false,"value":true}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    for endpoint in [path.clone(), format!("{path}/settings")] {
+        let (_, view) = fixture.json(Method::GET, &endpoint, None).await;
+        assert_eq!(view["encounter"]["tags"], tags);
+        assert_eq!(view["encounter"]["archived"], true);
+    }
+    let (status, conflict) = fixture
+        .json(
+            Method::PATCH,
+            &path,
+            Some(json!({
+                "tags":{"expected":[],"value":["new"]},"name":{"expected":"Temple","value":"Wrong"}
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(conflict["details"]["fields"], json!(["tags"]));
+    for (endpoint, method, payload) in [
+        (
+            "/api/encounters",
+            Method::POST,
+            json!({"name":"Invalid","tags":null}),
+        ),
+        (path.as_str(), Method::PATCH, json!({"tags":null})),
+        (
+            path.as_str(),
+            Method::PATCH,
+            json!({"tags":{"expected":tags,"value":null}}),
+        ),
+    ] {
+        let (status, _) = fixture.json(method, endpoint, Some(payload)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let (_, directory) = fixture.json(Method::GET, "/api/encounters", None).await;
+    let row = directory["encounters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["encounter_key"] == key)
+        .unwrap();
+    assert_eq!(row["tags"], tags);
+    assert_eq!(row["name"], "Temple");
+    let (status, _) = fixture
+        .json(
+            Method::PATCH,
+            &path,
+            Some(json!({"tags":{"expected":tags,"value":[]}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, final_view) = fixture.json(Method::GET, &path, None).await;
+    assert_eq!(final_view["encounter"]["tags"], json!([]));
 }
 
 #[tokio::test]

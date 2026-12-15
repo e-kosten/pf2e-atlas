@@ -10,6 +10,7 @@ fn fixture_for(record_ref: &str) -> (FixtureWorker, String, String) {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "GM adjustments".into(),
             description: None,
             note: None,

@@ -10,7 +10,7 @@ impl EncountersRead<'_> {
         let id =
             storage::encounter_id(connection, self.owner_id, &snapshot.encounter.encounter_key)?
                 .ok_or_else(|| LocalStateError::EncounterNotFound(encounter_ref.into()))?;
-        capture_document(connection, id, snapshot.into(), Some(ENTRY_LIMIT))
+        capture_document(connection, id, snapshot.into(), true, Some(ENTRY_LIMIT))
     }
 }
 
@@ -18,6 +18,7 @@ pub(super) fn capture_document(
     connection: &Connection,
     id: i64,
     snapshot: ArchiveSnapshot,
+    has_tags_table: bool,
     limit: Option<usize>,
 ) -> LocalStateResult<EncounterDocument> {
     let baselines = rows(
@@ -108,8 +109,20 @@ pub(super) fn capture_document(
             .optional()?.map(|(request_id, requires_review, payload)| {
                 Ok::<_, LocalStateError>(Outgoing { request_id, requires_review, turn: decode(&payload, "outgoing turn")? })
             }).transpose()?;
+    let tags = if has_tags_table {
+        rows(
+            connection,
+            "SELECT tag FROM encounter_tags WHERE encounter_id=?1 ORDER BY tag COLLATE NOCASE,tag",
+            id,
+            limit,
+            |row| row.get(0),
+        )?
+    } else {
+        vec![]
+    };
     let document = EncounterDocument {
-        version: CURRENT_VERSION,
+        version: export_version(&tags),
+        tags,
         snapshot,
         baselines,
         pending,

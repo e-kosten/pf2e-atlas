@@ -395,10 +395,15 @@ test("both list creation forms accept Unicode display names and use their return
     );
     await activate(dialog.getByRole("button", { name: "New list", exact: true }), info);
     await dialog.getByRole("textbox", { name: "New list name" }).fill("海");
+    const tags = dialog.getByRole("combobox", { name: "Tags" });
+    await tags.fill("航海");
+    await tags.press("Enter");
+    await tags.press("Escape");
     const second = createResponse();
     await activate(dialog.getByRole("button", { name: "Create & add" }), info);
     const { list: recordList } = await (await second).json();
     created.push(recordList.list_key);
+    expect(recordList.tags).toEqual(["航海"]);
     expect(directoryList.slug).not.toBe(recordList.slug);
     await expect(dialog).toBeHidden();
     const saved = await (
@@ -2241,6 +2246,7 @@ test(
         ).ok(),
       ).toBeTruthy();
       await page.reload();
+      await page.getByRole("textbox", { name: "Search encounters" }).fill(name);
       const turn = "Round 1 · Meris’s turn";
       await expect(row).toContainText(turn);
       const menu = row.getByRole("button", { name: `More actions for ${name}` });
@@ -2449,6 +2455,9 @@ test("create-and-add keeps the footer aligned and keyboard actions reachable", a
       // contexts exercise these same controls with actual taps below.
       if (!info.project.use.hasTouch) {
         await name.press("Tab");
+        const tags = dialog.getByRole("combobox", { name: "Tags" });
+        await expect(tags).toBeFocused();
+        await tags.press("Tab");
         if (kind === "list") {
           const disclosure = dialog.getByRole("button", { name: "Add a note" });
           await expect(disclosure).toBeFocused();
@@ -2489,12 +2498,8 @@ test("create-and-add keeps the footer aligned and keyboard actions reachable", a
       );
       await expect(name).toHaveValue("Retained destination idea");
       await activate(cancel, info);
-      if (kind === "list") {
-        await expect(
-          dialog.getByRole("button", { name: "Keep editing" }),
-        ).toBeFocused();
-        await activate(dialog.getByRole("button", { name: "Discard" }), info);
-      }
+      await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+      await activate(dialog.getByRole("button", { name: "Discard" }), info);
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
     }
@@ -3538,6 +3543,71 @@ test("type and select a trait with the keyboard @engine", async ({ page }, info)
   await expect(
     page.getByRole("button", { name: /Remove included Magical/ }),
   ).toBeVisible();
+});
+
+test("replacement fields follow the remaining Kind even when refinements match nothing", async ({
+  page,
+}, info) => {
+  const kind = { kind: "in" as const, field: "kind", values: ["creature"] };
+  const filter = encodeFilterUrl({
+    kind: "all_of",
+    children: [
+      kind,
+      { kind: "compare", field: "level", op: "eq", value: 99 },
+      { kind: "compare", field: "rarity", op: "eq", value: "common" },
+    ],
+  });
+  await page.goto("/search?filter=" + filter);
+  await showSearchFilters(page, info);
+  await activate(
+    page.getByRole("button", { name: "Advanced filters", exact: true }),
+    info,
+  );
+  const drawer = page.getByRole("dialog", { name: "Advanced filters", exact: true });
+  const fields = drawer.getByRole("combobox", { name: "Filter field", exact: true });
+  await expect(fields).toHaveCount(3);
+  const original = page.url();
+  const requests: unknown[] = [];
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/api/filters/editor", async (route) => {
+    const request = route.request().postDataJSON();
+    if (!request.include_search_toolbar) {
+      requests.push(request.filter);
+      await gate.promise;
+    }
+    await route.continue();
+  });
+  const menu = page.locator(".ant-select-dropdown:visible");
+  const field = fields.nth(2);
+  await activate(field, info);
+  try {
+    await field.fill("Land Speed");
+    await expect(menu.getByRole("status")).toHaveText("Loading filters…");
+    await expect(menu.getByText("Land Speed", { exact: true })).toHaveCount(0);
+  } finally {
+    gate.resolve();
+  }
+  await expect(menu.getByText("Land Speed", { exact: true })).toBeVisible();
+  await expect(field).toHaveValue("Land Speed");
+  expect(requests).toMatchObject([
+    { kind: "all_of", children: [kind, { field: "level", value: 99 }] },
+    kind,
+  ]);
+  for (const label of ["Hazard Stealth", "Base Type"]) {
+    await field.fill(label);
+    await expect(menu.locator(".ant-select-item-option")).toHaveCount(0);
+  }
+  await field.press("Escape");
+  await expect(menu).toHaveCount(0);
+  expect(page.url()).toBe(original);
+  await activate(field, info);
+  await field.fill("Land Speed");
+  await activate(menu.getByText("Land Speed", { exact: true }), info);
+  await expect(
+    drawer.getByRole("textbox", { name: /^Land Speed( minimum)?$/ }),
+  ).toBeVisible();
+  expect(requests).toHaveLength(2);
+  await noPageOverflow(page);
 });
 
 test("long Boolean filter labels leave both controls reachable", async ({

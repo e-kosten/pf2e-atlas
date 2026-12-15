@@ -11,7 +11,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v11";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v12";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -903,7 +903,7 @@ mod tests {
         let expected = PrerequisiteExpression::Record {
             record_key: "heritages:AbyssalMerfolk01".parse().unwrap(),
             label: "Abyssal Merfolk".into(),
-            evidence: PrerequisiteEvidence::QualifiedTitle,
+            evidence: PrerequisiteEvidence::QualifiedIdentity,
             text_range: Some(TextRange {
                 start: 0,
                 end: "abyssal".len(),
@@ -1041,7 +1041,7 @@ mod tests {
         let (_dir, path) = build(&input);
         let c = Connection::open(&path).unwrap();
         let mut old = input.context.clone();
-        old.progression_recipe = "record-progression/v10".into();
+        old.progression_recipe = "record-progression/v11".into();
         let old_json = serde_json::to_string(&old).unwrap();
         c.execute(
             "UPDATE artifact_context SET context_hash=?1, context_json=?2",
@@ -1223,6 +1223,7 @@ mod tests {
         )]));
         let ancestry = "dwarfexample0001";
         let heritage = "heritageexact001";
+        let sibling = "heritageexact000";
         let versatile = "heritagevers0010";
         let feat = "dwarffeatexample";
         let conflicting = "wrongparent00001";
@@ -1253,7 +1254,9 @@ mod tests {
             }),
         ));
         for (id, slug, is_versatile) in [
+            // The lowest heritage key is deliberately inserted second.
             (heritage, "dwarf", false),
+            (sibling, "dwarf", false),
             (versatile, "dwarf", true),
             (conflicting, "elf", false),
         ] {
@@ -1301,13 +1304,19 @@ mod tests {
             outward
                 .entries
                 .iter()
-                .any(|edge| edge.neighbor == heritage && edge.ancestry_trait.is_none())
+                .any(|edge| edge.neighbor == heritage && edge.feat.is_none())
         );
-        assert!(
-            outward.entries.iter().any(
-                |edge| edge.neighbor == feat && edge.ancestry_trait.as_deref() == Some("dwarf")
-            )
-        );
+        let sibling = format!("items:{sibling}").parse::<RecordKey>().unwrap();
+        let offer = outward
+            .entries
+            .iter()
+            .find(|edge| edge.neighbor == feat)
+            .unwrap();
+        assert_eq!(offer.heritage, sibling);
+        let membership = offer.feat.as_ref().unwrap();
+        assert_eq!(membership.ancestry, ancestry);
+        assert_eq!(membership.target, feat);
+        assert_eq!(membership.trait_key, "dwarf");
         assert_eq!(
             reader.native_ancestry_feat_levels(&ancestry).unwrap(),
             vec![Some(3), None]
@@ -1326,8 +1335,8 @@ mod tests {
             .unwrap();
         assert!(!unlisted.has_more);
         assert_eq!(unlisted.entries[0].neighbor, feat);
-        assert_eq!(unlisted.entries[0].evidence, heritage);
-        assert_eq!(unlisted.entries[0].ancestry_trait.as_deref(), Some("dwarf"));
+        assert_eq!(unlisted.entries[0].heritage, sibling);
+        assert_eq!(unlisted.entries[0].feat, offer.feat);
         assert!(
             reader
                 .native_ancestry_feat_page(&ancestry, FeatLevelSelection::Level(Some(1)), 0, 1)
@@ -1399,7 +1408,7 @@ mod tests {
                 .entries
                 .is_empty()
         );
-        for endpoint in [heritage, feat] {
+        for endpoint in [heritage, sibling.clone(), feat.clone()] {
             assert!(reader.record_has_progression(&endpoint).unwrap());
             let inward = reader
                 .native_ancestry_connections(
@@ -1411,6 +1420,13 @@ mod tests {
                 .unwrap();
             assert_eq!(inward.entries.len(), 1);
             assert_eq!(inward.entries[0].neighbor, ancestry);
+            if endpoint == feat {
+                assert_eq!(inward.entries[0].heritage, sibling);
+                assert_eq!(inward.entries[0].feat, offer.feat);
+            } else {
+                assert_eq!(inward.entries[0].heritage, endpoint);
+                assert!(inward.entries[0].feat.is_none());
+            }
         }
         assert!(reader.record_has_progression(&ancestry).unwrap());
         assert!(!reader.record_has_progression(&unrelated).unwrap());
@@ -1453,6 +1469,136 @@ mod tests {
         }
         input.context.source_file_count = input.records.len();
         synchronize_fixture_terms(input);
+    }
+
+    #[test]
+    fn progression_from_projects_class_selections_only_in_search() {
+        use atlas_domain::{
+            ProgressionLinkType, QueryExpression, QueryPredicate, ResultSort, SortDirection,
+            SortField,
+        };
+        use atlas_record::progression::ProgressionSubject;
+        let option: RecordKey = "classfeatures:RuffianOption001".parse().unwrap();
+        let direct: RecordKey = "feats-srd:RacketFeat000001".parse().unwrap();
+        let indirect: RecordKey = "feats-srd:SecondFeat000001".parse().unwrap();
+        for denied in [None, Some("classfeatures"), Some("feats-srd")] {
+            let systems = denied
+                .into_iter()
+                .map(|pack| (pack.into(), Some("sf2e".into())))
+                .collect();
+            let (mut input, hash) = progression_fixture(systems);
+            let mut choice = record(
+                "classfeatures",
+                "Item",
+                json!({
+                    "_id":option.id().as_str(), "type":"feat", "name":"Ruffian",
+                    "system":{"category":"classfeature", "traits":{"value":["rogue"],"otherTags":["rogue-racket"]}}
+                }),
+            );
+            choice.preparation_context_hash.clone_from(&hash);
+            input.records.push(choice);
+            for (key, name, clauses) in [
+                (
+                    &direct,
+                    "First Feat",
+                    json!([{"value":"Ruffian racket"},{"value":"Ruffian Rogue"}]),
+                ),
+                (&indirect, "Second Feat", json!([{"value":"First Feat"}])),
+            ] {
+                let mut feat = record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":key.id().as_str(), "type":"feat", "name":name,
+                        "system":{"category":"class","traits":{"value":["rogue"]},"prerequisites":{"value":clauses}}
+                    }),
+                );
+                feat.preparation_context_hash.clone_from(&hash);
+                input.records.push(feat);
+            }
+            input.context.source_file_count = input.records.len();
+            synchronize_fixture_terms(&mut input);
+            let (_dir, path) = build(&input);
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let search = |query: &crate::ValidatedQuery| {
+                reader
+                    .eligible_keys(
+                        query,
+                        None,
+                        ResultSort::attribute(SortField::Name, SortDirection::Asc),
+                        0,
+                        10,
+                    )
+                    .unwrap()
+                    .keys
+            };
+            let from = |links, depth| {
+                let source = format!("progression_from('{option}', {links}, '{depth}')");
+                search(&crate::query::parse_where(&source).unwrap())
+            };
+            let picker = crate::query::validate_query(&QueryPredicate::new(
+                QueryExpression::ProgressionFromAnchor {
+                    link_types: [ProgressionLinkType::Prerequisites].into(),
+                },
+            ))
+            .unwrap();
+            assert_eq!(search(&picker).contains(&option), denied.is_none());
+            if denied.is_some() {
+                assert!(from("['prerequisites']", "direct").is_empty());
+                continue;
+            }
+            for (depth, expected) in [
+                ("direct", vec![direct.clone()]),
+                ("indirect", vec![indirect.clone()]),
+                ("any_depth", vec![direct.clone(), indirect.clone()]),
+            ] {
+                reader.reset_read_metrics();
+                assert_eq!(from("['prerequisites']", depth), expected);
+                assert_eq!(reader.read_metrics().sql_statements, 2);
+                assert_eq!(reader.read_metrics().source_body_decodes, 0);
+                assert_eq!(from("['prerequisites','offers']", depth), expected);
+            }
+            assert!(from("['offers','grants','required_dedications']", "direct").is_empty());
+            assert!(reader.record_has_progression(&option).unwrap());
+            assert!(
+                reader
+                    .read_progression_paths(&option, SourceRelationshipDirection::Outgoing, 0, 10)
+                    .unwrap()
+                    .entries
+                    .is_empty()
+            );
+            let requirements = reader
+                .read_progression(&direct)
+                .unwrap()
+                .unwrap()
+                .requirements;
+            let subject = |index: usize| {
+                requirements[index]
+                    .expression
+                    .progression_subject(&direct)
+                    .unwrap()
+                    .unwrap()
+            };
+            let ProgressionSubject::Requirement(key) = subject(0) else {
+                panic!("expected a selection")
+            };
+            assert_eq!(subject(1), ProgressionSubject::Requirement(key.clone()));
+            assert_eq!(
+                reader.read_subject_references(&key).unwrap(),
+                std::slice::from_ref(&option)
+            );
+            let required = reader
+                .read_prerequisite_dependents(&option, 0, 10)
+                .unwrap()
+                .entries;
+            let dependents = reader.read_subject_dependents(&key, 0, 10).unwrap().entries;
+            assert_eq!(required.len(), 1);
+            assert_eq!(dependents.len(), 1);
+            assert_eq!(required[0].record_key, direct);
+            assert_eq!(dependents[0].record_key, direct);
+            assert_eq!(required[0].leaf_paths, dependents[0].leaf_paths);
+            assert_eq!(required[0].leaf_paths.len(), 2);
+        }
     }
 
     #[test]

@@ -45,6 +45,7 @@ fn fixture_for_actor(
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Effective sources".into(),
             description: None,
             note: None,

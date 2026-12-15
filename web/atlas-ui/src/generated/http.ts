@@ -1585,6 +1585,97 @@ export const Attribute = {
   charisma: 'charisma',
 } as const;
 
+export type UnarmedAttack = typeof UnarmedAttack[keyof typeof UnarmedAttack];
+
+
+export const UnarmedAttack = {
+  antler: 'antler',
+  claw: 'claw',
+  fangs: 'fangs',
+  horn: 'horn',
+  jaws: 'jaws',
+  nagaji_venomous_spit: 'nagaji_venomous_spit',
+  quill: 'quill',
+  tail: 'tail',
+  talon: 'talon',
+  tongue: 'tongue',
+  tusk: 'tusk',
+} as const;
+
+export type ChampionReactionEffect = typeof ChampionReactionEffect[keyof typeof ChampionReactionEffect];
+
+
+export const ChampionReactionEffect = {
+  any: 'any',
+  ally_resistance_to_enemy_damage: 'ally_resistance_to_enemy_damage',
+  extra_strike_damage: 'extra_strike_damage',
+} as const;
+
+export type ProficiencyRank = typeof ProficiencyRank[keyof typeof ProficiencyRank];
+
+
+export const ProficiencyRank = {
+  trained: 'trained',
+  expert: 'expert',
+  master: 'master',
+  legendary: 'legendary',
+} as const;
+
+/**
+ * Build requirements that need neither a source span nor a catalog translation.
+ * The prepared fact and the public condition use the same tagged values.
+ */
+export type BuildCapability = {
+  any_of: UnarmedAttack[];
+  kind: 'unarmed_attack';
+  scope: AttackScope;
+} | {
+  kind: 'poison_strike_from_nagaji_heritage_or_feat';
+} | {
+  kind: 'werecreature_animal_land_speed_only';
+} | {
+  kind: 'permanent_wings';
+} | {
+  kind: 'lacks_disease_and_poison_immunity';
+} | {
+  kind: 'speak_with_animal_type';
+} | {
+  kind: 'advanced_alchemy';
+} | {
+  kind: 'rage_damage_type_changes_with_instinct';
+} | {
+  effect: ChampionReactionEffect;
+  kind: 'champion_reaction';
+} | {
+  kind: 'deity_favored_weapon_is_simple_or_unarmed';
+} | {
+  kind: 'deity_favored_weapon_proficiency';
+  minimum: ProficiencyRank;
+} | {
+  kind: 'deity_divine_skill_proficiency';
+  minimum: ProficiencyRank;
+} | {
+  kind: 'worships_psychopomp_usher';
+} | {
+  kind: 'initial_deed_draws_weapon';
+} | {
+  kind: 'initial_innovation_modification';
+} | {
+  kind: 'kinetic_aura_stance_impulse';
+} | {
+  kind: 'ancestry_weapon_access_from_feat';
+} | {
+  kind: 'sneak_attack_dice';
+  /** @minimum 0 */
+  minimum_d6: number;
+} | {
+  kind: 'precise_strike_finisher_dice';
+  /** @minimum 0 */
+  minimum_d6: number;
+} | {
+  kind: 'implement_grants_reaction';
+};
+
 export type SpellTradition = typeof SpellTradition[keyof typeof SpellTradition];
 
 
@@ -1632,16 +1723,6 @@ export const SpellGrant = {
   initial_revelation: 'initial_revelation',
   order: 'order',
   warden: 'warden',
-} as const;
-
-export type ProficiencyRank = typeof ProficiencyRank[keyof typeof ProficiencyRank];
-
-
-export const ProficiencyRank = {
-  trained: 'trained',
-  expert: 'expert',
-  master: 'master',
-  legendary: 'legendary',
 } as const;
 
 export type CastingCriterion = {
@@ -1697,15 +1778,6 @@ export type CastingCriterion = {
 } | {
   kind: 'summon_in_spellbook_or_repertoire';
 };
-
-export type ChampionReactionEffect = typeof ChampionReactionEffect[keyof typeof ChampionReactionEffect];
-
-
-export const ChampionReactionEffect = {
-  any: 'any',
-  ally_resistance_to_enemy_damage: 'ally_resistance_to_enemy_damage',
-  extra_strike_damage: 'extra_strike_damage',
-} as const;
 
 export interface CharacterPartyView {
   name: string;
@@ -2891,12 +2963,14 @@ export interface CreateEncounterRequest {
   name: string;
   /** @nullable */
   note?: string | null;
+  tags?: string[];
 }
 
 export interface CreateEncounterWithAdditionRequest {
   addition: AddEncounterRecordParticipantRequest;
   expected_artifact_generation: string;
   name: string;
+  tags?: string[];
 }
 
 export interface PartyMemberInput {
@@ -3885,6 +3959,7 @@ export interface EncounterSummaryView {
   round_duration_seconds: number;
   round_number: number;
   slug: string;
+  tags: string[];
   updated_at: string;
 }
 
@@ -4889,6 +4964,7 @@ export interface EncounterSettingsMetadataView {
   name: string;
   round_duration_seconds: number;
   slug: string;
+  tags: string[];
   updated_at: string;
 }
 
@@ -6209,7 +6285,6 @@ export type ProgressionRecordQualification = typeof ProgressionRecordQualificati
 export const ProgressionRecordQualification = {
   plain: 'plain',
   qualified_identity: 'qualified_identity',
-  muse: 'muse',
   other: 'other',
 } as const;
 
@@ -6250,6 +6325,13 @@ export const SelectedClassOption = {
   druid_order: 'druid_order',
   oracle_mystery: 'oracle_mystery',
   rogue_racket: 'rogue_racket',
+  bard_muse: 'bard_muse',
+  magus_hybrid_study: 'magus_hybrid_study',
+  alchemist_research_field: 'alchemist_research_field',
+  psychic_subconscious_mind: 'psychic_subconscious_mind',
+  cleric_doctrine: 'cleric_doctrine',
+  investigator_methodology: 'investigator_methodology',
+  inventor_innovation: 'inventor_innovation',
   class_archetype: 'class_archetype',
 } as const;
 
@@ -6394,24 +6476,11 @@ export const ProgressionSanctification = {
   unholy: 'unholy',
 } as const;
 
-export type UnarmedAttack = typeof UnarmedAttack[keyof typeof UnarmedAttack];
-
-
-export const UnarmedAttack = {
-  antler: 'antler',
-  claw: 'claw',
-  fangs: 'fangs',
-  horn: 'horn',
-  jaws: 'jaws',
-  nagaji_venomous_spit: 'nagaji_venomous_spit',
-  quill: 'quill',
-  tail: 'tail',
-  talon: 'talon',
-  tongue: 'tongue',
-  tusk: 'tusk',
-} as const;
-
-export type ProgressionConditionView = {
+/**
+ * Conditions that require a resolved record, normalized source vocabulary,
+ * count comparison, or a route-specific premise.
+ */
+export type ProgressionProjectedCondition = {
   class: string;
   kind: 'class_is';
 } | {
@@ -6549,23 +6618,11 @@ export type ProgressionConditionView = {
 } | {
   kind: 'neither_sanctification';
 } | {
-  any_of: UnarmedAttack[];
-  kind: 'unarmed_attack';
-  scope: AttackScope;
-} | {
-  kind: 'poison_strike_from_nagaji_heritage_or_feat';
-} | {
   excluded: ProgressionSize;
   kind: 'werecreature_animal_size_except';
 } | {
   kind: 'werecreature_animal_speed';
   movement: ProgressionMovement;
-} | {
-  kind: 'werecreature_animal_land_speed_only';
-} | {
-  kind: 'permanent_wings';
-} | {
-  kind: 'lacks_disease_and_poison_immunity';
 } | {
   kind: 'lacks_traits';
   traits: string[];
@@ -6573,47 +6630,12 @@ export type ProgressionConditionView = {
   action: string;
   kind: 'lacks_action';
 } | {
-  kind: 'speak_with_animal_type';
-} | {
-  kind: 'advanced_alchemy';
-} | {
-  kind: 'rage_damage_type_changes_with_instinct';
-} | {
-  effect: ChampionReactionEffect;
-  kind: 'champion_reaction';
-} | {
-  kind: 'deity_favored_weapon_is_simple_or_unarmed';
-} | {
-  kind: 'deity_favored_weapon_proficiency';
-  minimum: ProficiencyRank;
-} | {
-  kind: 'deity_divine_skill_proficiency';
-  minimum: ProficiencyRank;
-} | {
-  kind: 'worships_psychopomp_usher';
-} | {
-  kind: 'initial_deed_draws_weapon';
-} | {
-  kind: 'initial_innovation_modification';
-} | {
-  kind: 'kinetic_aura_stance_impulse';
-} | {
-  kind: 'ancestry_weapon_access_from_feat';
-} | {
-  kind: 'sneak_attack_dice';
-  /** @minimum 0 */
-  minimum_d6: number;
-} | {
-  kind: 'precise_strike_finisher_dice';
-  /** @minimum 0 */
-  minimum_d6: number;
-} | {
-  kind: 'implement_grants_reaction';
-} | {
   assurance: string;
   kind: 'assurance_in_recall_knowledge_skill';
   minimum: ProficiencyRank;
 };
+
+export type ProgressionConditionView = BuildCapability | ProgressionProjectedCondition;
 
 export type ProgressionRequirementBody = {
   children: ProgressionRequirementView[];
@@ -6878,6 +6900,7 @@ export interface ProgressionAccessOccurrenceView {
 
 export interface ProgressionAccessEntryView {
   context: ProgressionAccessContextView[];
+  has_prerequisite_dependents?: boolean;
   id: string;
   /**
      * Printed level of the displayed record. Offers and grants can have different levels.
@@ -6931,27 +6954,9 @@ export interface ProgressionAccessPoolView {
   selector?: ProgressionSelectorView;
 }
 
-export interface ProgressionEntryView {
-  condensable_match?: string;
-  has_prerequisite_dependents?: boolean;
-  /** @minimum 0 */
-  level?: number;
-  navigation: RecordNavigationView;
-  requirements: ProgressionRequirementView[];
-  routes?: ProgressionAccessOccurrenceView[];
-  title: string;
-  witnesses: ProgressionWitnessView[];
-}
-
-export interface ProgressionPageView {
-  entries: ProgressionEntryView[];
-  /** @minimum 0 */
-  next_offset?: number;
-}
-
 export interface ProgressionAvailableThroughView {
   access_providers: ProgressionAccessPageView;
-  ancestry_routes: ProgressionPageView;
+  ancestry_routes: ProgressionAccessPageView;
 }
 
 export type ProgressionBrowseCategory = typeof ProgressionBrowseCategory[keyof typeof ProgressionBrowseCategory];
@@ -7015,6 +7020,18 @@ export interface ProgressionDirectoryGroupView {
   entries: ProgressionDirectoryEntryView[];
   key: string;
   label: string;
+}
+
+export interface ProgressionEntryView {
+  condensable_match?: string;
+  has_prerequisite_dependents?: boolean;
+  /** @minimum 0 */
+  level?: number;
+  navigation: RecordNavigationView;
+  requirements: ProgressionRequirementView[];
+  routes?: ProgressionAccessOccurrenceView[];
+  title: string;
+  witnesses: ProgressionWitnessView[];
 }
 
 export type ProgressionFamilyDetails = {
@@ -7186,14 +7203,6 @@ export interface ProgressionPoolView {
   trait_key: string;
 }
 
-export type ProgressionPoolContentsView = {
-  kind: 'ancestry';
-  page: ProgressionPageView;
-} | {
-  kind: 'access';
-  page: ProgressionAccessPageView;
-};
-
 export type ProgressionPoolId = {
   kind: 'ancestry';
   trait_key: string;
@@ -7203,8 +7212,14 @@ export type ProgressionPoolId = {
 };
 
 export interface ProgressionPoolPageView {
-  contents: ProgressionPoolContentsView;
+  page: ProgressionAccessPageView;
   pool: ProgressionPoolId;
+}
+
+export interface ProgressionPageView {
+  entries: ProgressionEntryView[];
+  /** @minimum 0 */
+  next_offset?: number;
 }
 
 export type ProgressionRulesView = {
@@ -7242,6 +7257,8 @@ export const ProgressionPathDirection = {
 
 export type ProgressionRead = {
   include_ancestry_evidence?: boolean;
+  /** Include the displayed access records' ordinary prerequisites and matching evidence. */
+  include_entry_requirements?: boolean;
   include_first_pool?: boolean;
   include_workspace_header?: boolean;
   kind: 'overview';
@@ -7258,13 +7275,19 @@ export type ProgressionRead = {
   offset: number;
 } | {
   include_ancestry_evidence?: boolean;
+  /** Include the displayed access records' ordinary prerequisites and matching evidence. */
+  include_entry_requirements?: boolean;
   kind: 'available_through';
 } | {
+  /** Include the displayed access records' ordinary prerequisites and matching evidence. */
+  include_entry_requirements?: boolean;
   kind: 'access_providers';
   /** @minimum 0 */
   offset: number;
 } | {
   include_ancestry_evidence?: boolean;
+  /** Include the displayed access records' ordinary prerequisites and matching evidence. */
+  include_entry_requirements?: boolean;
   kind: 'ancestry_routes';
   /** @minimum 0 */
   offset: number;
@@ -7275,11 +7298,15 @@ export type ProgressionRead = {
   offset: number;
   scope?: ProgressionConnectionScope | null;
 } | {
+  /** Include the displayed access records' ordinary prerequisites and matching evidence. */
+  include_entry_requirements?: boolean;
   kind: 'pool';
   /** @minimum 0 */
   offset: number;
   pool: ProgressionPoolId;
 } | {
+  /** Include the displayed access records' ordinary prerequisites and matching evidence. */
+  include_entry_requirements?: boolean;
   kind: 'feat_groups';
   /** @minimum 0 */
   offset: number;
@@ -7322,7 +7349,7 @@ export type ProgressionResult = ProgressionOverviewView & {
   page: ProgressionAccessPageView;
 } | {
   kind: 'ancestry_routes';
-  page: ProgressionPageView;
+  page: ProgressionAccessPageView;
 } | {
   direction: ProgressionPathDirection;
   kind: 'graph';
@@ -8503,6 +8530,7 @@ export interface UpdateEncounterRequest {
   note?: FieldEditOptionString;
   round_duration_seconds?: FieldEditI64;
   slug?: FieldEditString;
+  tags?: FieldEditVecString;
 }
 
 export interface UpdatePartyRequest {

@@ -12,8 +12,8 @@ use atlas_app_model::{
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary};
 use atlas_record::{
     progression::{
-        PrerequisiteExpression, ProficiencyRank, ProficiencySubject, STANDARD_SKILLS,
-        companion_subject_key, companions::catalogs, skill_rank_subject_key,
+        ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability,
+        companion_subject_key, companions::catalogs, skill_rank, skill_rank_subject_key,
     },
     source_content::SourceContentLocator,
 };
@@ -59,12 +59,9 @@ pub(super) fn known_subject(
     if companion_capability(key).is_some() {
         return Ok(true);
     }
-    let Some((subject, rank)) = skill_rank(key) else {
+    let Some((subject, _)) = skill_rank(key) else {
         return Ok(false);
     };
-    if skill_rank_subject_key(subject.clone(), rank).map_err(invalid_artifact)? != key {
-        return Ok(false);
-    }
     if let ProficiencySubject::Skill { name } = &subject {
         return Ok(STANDARD_SKILLS.contains(&name.as_str()));
     }
@@ -80,17 +77,6 @@ pub(super) fn known_subject(
         }
     }
     Ok(false)
-}
-
-pub(super) fn companion_capability(key: &str) -> Option<CompanionCapability> {
-    let mut value: serde_json::Value = serde_json::from_str(key).ok()?;
-    value.as_object_mut()?.insert("label".into(), "".into());
-    let PrerequisiteExpression::Companion { capability, .. } =
-        serde_json::from_value(value).ok()?
-    else {
-        return None;
-    };
-    (companion_subject_key(capability).ok()? == key).then_some(capability)
 }
 
 pub(super) fn record_paths(
@@ -132,15 +118,10 @@ pub(super) fn record_paths(
                 continue;
             };
             let neighbor = record_node(retrieval, record);
-            let connection = match (entry.feat, entry.ancestry_trait) {
-                (Some(feat), Some(trait_key)) => {
-                    let mut route = occurrence::native_ancestry(
-                        &entry.evidence,
-                        &feat,
-                        &trait_key,
-                        entry.level,
-                    );
-                    if let Some(label) = retrieval.trait_label(&trait_key) {
+            let connection = match entry.feat {
+                Some(feat) => {
+                    let mut route = occurrence::native_ancestry(&feat, &entry.heritage);
+                    if let Some(label) = retrieval.trait_label(&feat.trait_key) {
                         route.notes.push(format!("{label} ancestry feat pool"));
                     }
                     ProgressionGraphLinkView {
@@ -148,7 +129,7 @@ pub(super) fn record_paths(
                         route: ProgressionPathAccessView::Access(Box::new(route)),
                     }
                 }
-                (None, None) => link(
+                None => link(
                     neighbor,
                     ProgressionPathAccessKind::HeritageChoice,
                     if direction == ProgressionPathDirection::Incoming {
@@ -156,12 +137,11 @@ pub(super) fn record_paths(
                     } else {
                         "Heritage choice"
                     },
-                    entry.level,
-                    Origin::Field(evidence(entry.evidence, "/system/ancestry/uuid".into())),
+                    None,
+                    Origin::Field(evidence(entry.heritage, "/system/ancestry/uuid".into())),
                     Vec::new(),
                     retrieval,
                 ),
-                _ => return Err(invalid_artifact("incomplete native ancestry route").into()),
             };
             response.links.push(connection);
         }
@@ -424,16 +404,6 @@ fn subject_paths(
         ));
     }
     Ok(response)
-}
-
-pub(super) fn skill_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
-    match serde_json::from_str(key).ok()? {
-        PrerequisiteExpression::Proficiency {
-            subject: subject @ (ProficiencySubject::Skill { .. } | ProficiencySubject::Lore { .. }),
-            minimum,
-        } => Some((subject, minimum)),
-        _ => None,
-    }
 }
 
 fn rank_step(

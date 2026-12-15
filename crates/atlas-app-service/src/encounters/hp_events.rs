@@ -627,6 +627,7 @@ mod hp_lifecycle_tests {
         let worker = crate::test_support::encounter_fixture_worker().worker;
         let encounter = worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "HP lifecycle".into(),
                 description: None,
                 note: None,

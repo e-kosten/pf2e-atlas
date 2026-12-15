@@ -181,7 +181,7 @@ The [runtime migration ledger](../../crates/atlas-runtime/src/release_history.rs
 orders subsequent scope-specific SQL.
 The [local-state release schema](../../crates/atlas-local-state/src/release/schema.sql)
 and its three saved-owner table definitions own saved-domain DDL. The production
-paths are direct creation at schema 56 and authenticated upgrades from schema 42 through 55
+paths are direct creation at schema 57 and authenticated upgrades from schema 42 through 56
 described in [ADR0051](./decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Migrations 1–41 are retained in Git history. Their descriptions here record
 the provenance of retained formats. FTS5, sqlite-vec, dynamic eligibility relations and validation
@@ -359,8 +359,15 @@ reference can serve reads. It preserves saved work and reuses compatible text
 and embeddings. Ordinary relationships retain their authored references and
 declared grant evidence.
 
-Progression recipe `record-progression/v11` stores class selector exclusions
-in the existing access mechanism. A v10 workspace requires source preparation
+Progression recipe `record-progression/v12` prepares each checked class
+selection as a typed subject with its referenced option and occurrence path.
+It retains v11 class selector exclusions. Existing class selection keys and
+record links retain their meaning. Newly classified selections have their
+own subjects. Search follows verified selections under Prerequisites, so
+saved searches can return more matches without changes to the saved filter.
+The catalog and workspace schema stay at their existing versions.
+
+A v11 workspace requires source preparation
 with compatible PF2e inputs. Run `atlas setup --check` to inspect the plan,
 then `atlas setup` to refresh. This can take several minutes. Compatible
 passages and embeddings are reusable. The workspace schema and saved entity
@@ -1146,8 +1153,9 @@ schema captures the saved state before the adjustment table exists.
 
 Historical standalone exports used version 2 and workspace archives required at
 least version 3.0 when carrying adjustment state or history. Schema 51 stores
-archive membership on live and frozen encounters. New standalone encounter exports
-use version 4. Atlas still reads standalone versions 1–3. Workspace backups
-containing encounters use version 7.0. Encounter import remaps turn anchors with participant identity.
+archive membership on live and frozen encounters. Schema 57 adds
+`encounter_tags` to live encounters. Tagged encounters require standalone
+version 5 or workspace archive 8.0. Untagged encounters retain version 4
+and archive 7.0 respectively. Atlas still reads older formats. Encounter import remaps turn anchors with participant identity.
 See [ADR0051](decisions/0051-persistent-workspace.md) and
 [ADR0055](decisions/0055-encounter-condition-evaluation.md).

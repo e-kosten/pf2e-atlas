@@ -183,6 +183,22 @@ impl ClauseParser<'_> {
         }
     }
 
+    fn selected_option(
+        option: &super::ProgressionCandidate,
+        selector: super::class_choice::Selector,
+        name: Fragment<'_>,
+        label: &str,
+    ) -> Expression {
+        let reference = super::ConditionReference {
+            record_key: option.key.clone(),
+            name_range: name.range(),
+        };
+        Expression::BuildCondition {
+            condition: super::BuildCondition::Selection(selector.selection(reference)),
+            label: label.to_owned(),
+        }
+    }
+
     fn class_choice(
         &self,
         fragment: Fragment<'_>,
@@ -204,34 +220,34 @@ impl ClauseParser<'_> {
             {
                 return None;
             }
-            let candidate = self.index.resolve_class_choice(&bare, &qualified, choice)?;
+            let candidate = self
+                .index
+                .resolve_class_choice([&bare, &qualified], choice.selector)?;
             if &candidate.key == self.owner || !seen.insert(&candidate.key) {
                 return None;
             }
-            if let Some(selector) = choice.necromancer_selector() {
-                return Some(Expression::BuildCondition {
-                    condition: super::BuildCondition::Selection(
-                        super::SelectionRequirement::NecromancerOption {
-                            selector,
-                            option: super::ConditionReference {
-                                record_key: candidate.key.clone(),
-                                name_range: build_conditions::name_fragment(part, &bare)?.range(),
-                            },
-                        },
-                    ),
-                    label: part.text.to_owned(),
-                });
-            }
-            Some(Expression::Record {
-                record_key: candidate.key.clone(),
-                label: if group.is_some() {
-                    candidate.name.clone()
-                } else {
-                    part.text.to_owned()
-                },
-                evidence: PrerequisiteEvidence::QualifiedTitle,
-                text_range: Some(part.range()),
-            })
+            // Resolve against normalized titles, but derive offsets only
+            // from authored words. Whitespace and apostrophes can differ.
+            let name = if has_qualifier && normalize_title(&candidate.name) == bare {
+                let mut written = part.text;
+                for _ in bare.split_whitespace().count()..qualified.split_whitespace().count() {
+                    written = written.rsplit_once(char::is_whitespace)?.0.trim_end();
+                }
+                part.sub(0, written.len())
+            } else {
+                part
+            };
+            let label = if group.is_some() {
+                &candidate.name
+            } else {
+                part.text
+            };
+            Some(Self::selected_option(
+                candidate,
+                choice.selector,
+                name,
+                label,
+            ))
         };
         match group {
             Some((Operator::Or, parts)) if choice.shared_alternatives => parts
@@ -350,7 +366,7 @@ impl ClauseParser<'_> {
                 return Some(Expression::Record {
                     record_key: candidate.key.clone(),
                     label: fragment.text.to_owned(),
-                    evidence: PrerequisiteEvidence::QualifiedTitle,
+                    evidence: PrerequisiteEvidence::qualified(&candidate.key),
                     text_range: Some(fragment.range()),
                 });
             }
@@ -463,7 +479,7 @@ impl ClauseParser<'_> {
             return Some(Expression::Record {
                 record_key: candidate.key.clone(),
                 label: fragment.text.to_owned(),
-                evidence: PrerequisiteEvidence::QualifiedTitle,
+                evidence: PrerequisiteEvidence::qualified(&candidate.key),
                 text_range: Some(fragment.range()),
             });
         }
@@ -485,7 +501,7 @@ impl ClauseParser<'_> {
             evidence: if written {
                 PrerequisiteEvidence::ExactTitle
             } else {
-                PrerequisiteEvidence::QualifiedTitle
+                PrerequisiteEvidence::qualified(&candidate.key)
             },
             text_range: Some(fragment.range()),
         })

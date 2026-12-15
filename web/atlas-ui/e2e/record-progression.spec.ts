@@ -3647,13 +3647,25 @@ test("shows Medic offers once while keeping prerequisites and their evidence", a
   await expect(
     pool.locator(".record-progression__name [data-progression-subject]"),
   ).toHaveCount(5);
-  const { result }: ProgressionView = await (await groups).json();
+  const response = await groups;
+  const { result }: ProgressionView = await response.json();
   if (result.kind !== "feat_groups") throw Error("Expected grouped archetype feats.");
   const treatment = result.page.groups
     .flatMap((group) => group.entries)
     .find(({ navigation }) => navigation.record_key === "feats-srd:rfnEcjxIFqwlJwJT");
-  // Pool evidence uses the same prerequisite facts as the dependency branches.
-  expect(treatment?.requirements).toMatchObject({
+  expect(treatment?.requirements).toEqual({ kind: "omitted" });
+  const request: ProgressionRequest = response.request().postDataJSON();
+  const detailed = await page.request.post(response.url(), {
+    data: { ...request, read: { ...request.read, include_entry_requirements: true } },
+  });
+  const full: ProgressionView = await detailed.json();
+  if (full.result.kind !== "feat_groups")
+    throw Error("Expected full grouped archetype feats.");
+  const evidence = full.result.page.groups
+    .flatMap((group) => group.entries)
+    .find(({ id }) => id === treatment?.id);
+  expect(evidence?.routes).toEqual(treatment?.routes);
+  expect(evidence?.requirements).toMatchObject({
     kind: "included",
     tree: [
       expect.objectContaining({

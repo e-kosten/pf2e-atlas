@@ -8,6 +8,7 @@ fn encounter_index_counts_saved_participants_without_reference_reads() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Counted".into(),
             description: None,
             note: None,
@@ -41,6 +42,7 @@ fn encounter_index_counts_saved_participants_without_reference_reads() {
     let empty = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Empty".into(),
             description: None,
             note: None,
@@ -103,6 +105,7 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
     assert!(worker.record_detail("actors:testCreature1000").is_err());
     let encounter = worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Source free".into(),
             description: None,
             note: None,
@@ -166,6 +169,7 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
             .unwrap()
             .unwrap()
             .encounter,
+        vec![],
         vec![invalid],
         None,
         Default::default(),
@@ -187,6 +191,7 @@ fn quantity_add_returns_receipt_when_any_postcommit_retrieval_would_fail() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Atomic quantity".into(),
             description: None,
             note: None,
@@ -244,6 +249,7 @@ fn derived_edit_receipt_and_stale_guard_do_not_run_postcommit_hydration() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Revision guard".into(),
             description: None,
             note: None,
@@ -332,6 +338,7 @@ fn invalid_source_and_failed_derivation_leave_local_state_unchanged() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Precommit validation".into(),
             description: None,
             note: None,
@@ -434,6 +441,7 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Unavailable reads".into(),
             description: None,
             note: None,
@@ -479,6 +487,7 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
             .update_encounter(
                 &key,
                 UpdateEncounterRequest {
+                    tags: None,
                     round_duration_seconds: None,
                     slug: None,
                     name: None,
@@ -678,6 +687,7 @@ fn encounter_exchange_preserves_note_links_without_reference_data() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Offline".into(),
             description: None,
             note: Some("[Fountain](record:locations:fountain)".into()),
@@ -933,6 +943,7 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Shared authored baseline".into(),
             description: None,
             note: None,
@@ -1029,6 +1040,7 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
                 let detail = super::projection::encounter_detail_view(
                     workspace.retrieval_mut(),
                     snapshot.encounter,
+                    vec![],
                     snapshot.participants,
                     &super::EncounterReadDetail::Full,
                 )?;
@@ -1215,6 +1227,7 @@ fn strike_status_penalties_preserve_strongest_and_suppressed_explanations_in_bot
         let e = f
             .worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: "Strike explanations".into(),
                 description: None,
                 note: None,
@@ -1356,6 +1369,7 @@ fn encounter_projection_keeps_semantic_statistics_and_authored_context() {
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Semantic actor".into(),
             description: None,
             note: None,
@@ -1465,6 +1479,7 @@ fn alternate_skill_value_includes_weak_and_condition_adjustments() {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Alternate skills".into(),
             description: None,
             note: None,
@@ -1548,6 +1563,7 @@ fn derived_capacity_changes_clamp_valid_damage_at_zero_and_preserve_manual_outli
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "HP boundaries".into(),
             description: None,
             note: None,
@@ -1699,6 +1715,7 @@ fn derived_hp_follows_pristine_variant_then_preserves_damage_and_explicit_capaci
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "HP policy".into(),
             description: None,
             note: None,
@@ -1867,6 +1884,7 @@ fn same_value_hp_edit_is_preserved_and_manual_hp_is_never_clamped() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Manual HP".into(),
             description: None,
             note: None,
@@ -2001,6 +2019,7 @@ fn inherited_elite_applies_once_and_unrecognized_adjustment_defaults_to_normal()
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Source adjustment".into(),
             description: None,
             note: None,
@@ -2038,6 +2057,7 @@ fn inherited_elite_applies_once_and_unrecognized_adjustment_defaults_to_normal()
         .update_encounter(
             &e.encounter_key,
             UpdateEncounterRequest {
+                tags: None,
                 round_duration_seconds: None,
                 slug: None,
                 name: None,
@@ -2091,6 +2111,7 @@ fn conditions_stack_known_penalties_and_preserve_unapplied_context() {
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Conditions".into(),
             description: None,
             note: None,
@@ -2204,6 +2225,7 @@ fn movement_restrictions_do_not_compound_across_sources_or_depend_on_order() {
             let encounter = f
                 .worker
                 .create_encounter(CreateEncounterRequest {
+                    tags: vec![],
                     name: format!("Movement {baseline} {immobilized_order:?}"),
                     description: None,
                     note: None,
@@ -2314,6 +2336,7 @@ fn artifact_rebuild_does_not_reinitialize_capacity_or_current_hp() {
     let e = before
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Rebuild".into(),
             description: None,
             note: None,
@@ -2388,6 +2411,7 @@ fn hazard_uses_authored_hp_hardness_and_stealth_without_npc_adjustments() {
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Hazard".into(),
             description: None,
             note: None,
@@ -2523,6 +2547,7 @@ fn omitted_adjustment_under_known_attributes_defaults_local_hp_without_rewriting
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Default adjustment".into(),
             description: None,
             note: None,
@@ -2628,6 +2653,7 @@ fn custom_condition_note_stays_on_its_exact_row_once() {
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Condition notes".into(),
             description: None,
             note: None,
@@ -2709,6 +2735,7 @@ fn manual_participants_keep_exact_condition_notes_without_authored_statistics() 
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Manual condition notes".into(),
             description: None,
             note: None,
@@ -2776,6 +2803,7 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
     let encounter = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Strike rolls".into(),
             description: None,
             note: None,
@@ -3091,6 +3119,7 @@ fn disabled_hazard_preserves_state_and_next_turn_continues_from_its_position() {
     let key = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Disabled hazard".into(),
             description: None,
             note: None,
@@ -3380,6 +3409,7 @@ fn add_adjustment_replaces_inherited_variant_and_initializes_each_copy_once() {
         let e = f
             .worker
             .create_encounter(CreateEncounterRequest {
+                tags: vec![],
                 name: format!("Add adjustment {index}"),
                 description: None,
                 note: None,
@@ -3421,6 +3451,7 @@ fn add_adjustment_replaces_inherited_variant_and_initializes_each_copy_once() {
     let e = f
         .worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Hazard adjustment rejection".into(),
             description: None,
             note: None,
@@ -3474,6 +3505,7 @@ fn initiative_entry_takes_a_turn_without_actor_resources_and_round_trips() {
     let worker = &f.worker;
     let encounter = worker
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Ritual".into(),
             description: None,
             note: None,
@@ -3719,6 +3751,7 @@ fn matching_next_turn_recovers_a_commit_after_the_initial_receipt_miss() {
     let service = &fixture.worker;
     let created = service
         .create_encounter(CreateEncounterRequest {
+            tags: vec![],
             name: "Concurrent turns".into(),
             description: None,
             note: None,
