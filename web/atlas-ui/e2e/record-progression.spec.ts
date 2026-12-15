@@ -1144,6 +1144,52 @@ test("Escape dismisses a source, its connection, and then the fullscreen graph",
   await expect(fullscreen).toBeFocused();
 });
 
+test("one provider row draws and explains both occurrences at the same level", async ({
+  page,
+}) => {
+  await page.route("**/api/records/progression", async (route) => {
+    const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+    if (
+      record_key !== COMBAT_GRAB ||
+      read.kind !== "graph" ||
+      read.direction !== "incoming"
+    )
+      return route.continue();
+    const response = await route.fetch();
+    const view: ProgressionView = await response.json();
+    if (view.result.kind !== "graph") throw new Error("Expected incoming offers.");
+    const routes = view.result.page.record_routes?.find(
+      ({ navigation }) => navigation.record_key === WRESTLER,
+    )?.routes;
+    if (routes?.length)
+      routes.push({
+        ...routes[0],
+        id: "repeat-offer",
+        notes: ["Second offer evidence"],
+      });
+    await route.fulfill({ response, json: view });
+  });
+  await page.goto(
+    `/records/${COMBAT_GRAB}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const providers = graphEntry(page).getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  const button = (name: string) => providers.getByRole("button", { name, exact: true });
+  await expect(providers.getByRole("listitem")).toHaveCount(4);
+  await button("Collapse Available through in graph").click();
+  await button("Show Wrestler Dedication in graph").click();
+  await expect(button("Follow Wrestler Dedication in graph")).toBeVisible();
+  await expect(providers.getByRole("heading")).toContainText("1/4");
+  await button("Details for Wrestler Dedication").click();
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  await expect(details.getByText("Offers at level 4", { exact: true })).toHaveCount(2);
+  await expect(details.getByText("Second offer evidence")).toBeVisible();
+});
+
 test("can read a specific offer before drawing it and returns focus to that offer", async ({
   page,
 }) => {
@@ -1162,7 +1208,7 @@ test("can read a specific offer before drawing it and returns focus to that offe
     }),
   ).toBeVisible();
   await providers
-    .getByRole("button", { name: "Collapse access providers", exact: true })
+    .getByRole("button", { name: "Collapse Available through in graph", exact: true })
     .press("Enter");
   const canvas = page.locator(".progression-graph__viewport");
   await expect(canvas.locator(".x6-edge")).toHaveCount(0);
@@ -4451,7 +4497,7 @@ test("hides other branches, then collapses and reopens a retained direction", as
   await expect(viewport).toHaveAttribute("transform", camera);
 
   await inspector
-    .getByRole("button", { name: "Collapse downstream connections" })
+    .getByRole("button", { name: "Collapse Required by in graph" })
     .press("Enter");
   await expect(card("Holistic Care, Level 6")).toHaveCount(0);
   await expect(card("Preventative Treatment, Level 8")).toBeVisible();
@@ -4510,7 +4556,10 @@ test("releases a previous Hide focus when Medic's downstream side collapses", as
     canvas.getByRole("button", { name: "Medic Dedication, Level 2" }),
   ).toBeVisible();
   await expect(
-    inspector.getByRole("heading", { name: "Medic Dedication" }),
+    inspector.getByRole("button", {
+      name: "Expand downstream connections",
+      exact: true,
+    }),
   ).toBeFocused();
 });
 
@@ -4913,6 +4962,9 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
     await openProgressionFor(page, feat, true);
     await expect(
       explore.getByRole("heading", { name: "Available through", exact: true }),
+    ).toBeVisible();
+    await expect(
+      explore.getByRole("heading", { name: "Ancestry access", exact: true }),
     ).toBeVisible();
     const source = explore.getByRole("link", { name: "Aiuvarin", exact: true });
     await expect(source).toHaveAttribute("href", recordHref(AIUVARIN));

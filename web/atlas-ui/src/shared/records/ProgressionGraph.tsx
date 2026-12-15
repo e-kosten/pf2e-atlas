@@ -1018,8 +1018,12 @@ function GraphWorkspace({
 
   const rowHandlers = {
     subject: item,
-    onShow: (choice: GraphChoice, direction: GraphDirection, trigger: HTMLElement) =>
-      operate(selected, direction, trigger, choice),
+    onShow: (
+      choice: GraphChoice,
+      direction: GraphDirection,
+      trigger: HTMLElement,
+      scope?: GraphScope,
+    ) => operate(selected, direction, trigger, choice, scope),
     inspectableNode: (row: InspectorRow, direction: GraphDirection) => {
       const id = inspectorRowNode(row, direction);
       const peer = id && frame.canvas.items.get(id);
@@ -1515,7 +1519,7 @@ function GraphSection({
     const levels = level ? [] : levelSections(group);
     const key = JSON.stringify([selected, direction, group.key]);
     const open = graph.disclosures?.get(key) ?? (!level || section.rows.length <= 10);
-    const { total, shown, choices } = sectionOptions(group.rows, direction);
+    const { total, shown, choices, display } = sectionOptions(group.rows, direction);
     const scope = { key: group.key, choices };
     const label = level ? `${section.title}, ${group.title}` : group.title;
     const adding = graph.operation(direction, scope);
@@ -1624,7 +1628,7 @@ function GraphSection({
             levels.map((child) => renderGroup(child, true))
           ) : (
             <InspectionRows
-              rows={group.rows}
+              rows={display}
               groupKind={group.kind}
               direction={direction}
               {...rowHandlers}
@@ -1698,6 +1702,7 @@ function InspectionRows({
     choice: GraphChoice,
     direction: GraphDirection,
     trigger: HTMLElement,
+    scope?: GraphScope,
   ) => void;
   inspectableNode: (row: InspectorRow, direction: GraphDirection) => string | undefined;
   onFollow: (id: string, trigger: HTMLElement) => void;
@@ -1746,7 +1751,15 @@ function InspectionRows({
                   }
                   onClick={(event) => {
                     if (node) onFollow(node, event.currentTarget);
-                    else if (choice) onShow(choice, direction, event.currentTarget);
+                    else if (choice)
+                      onShow(
+                        choice,
+                        direction,
+                        event.currentTarget,
+                        "choice" in row && row.occurrences
+                          ? { key: id, choices: row.occurrences }
+                          : undefined,
+                      );
                   }}
                 />
               )}

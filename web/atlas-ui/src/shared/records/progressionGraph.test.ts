@@ -472,6 +472,15 @@ describe("Progression graph relationships", () => {
     );
     expect(result).toMatchObject({ total: 2, shown: 1 });
     expect(result.choices).toHaveLength(3);
+    expect(result.display).toHaveLength(2);
+    expect(result.display[0]).toMatchObject({
+      occurrences: choices.slice(0, 2),
+      connector: undefined,
+    });
+    expect(result.display[1]).toMatchObject({
+      choice: choices[2],
+      connector: "visible",
+    });
   });
 
   it("combines unpainted direct offers by exact relationship and leaves grouped offers separate", () => {

@@ -66,6 +66,7 @@ export type GraphChoice = {
       source: string;
       target: string;
       route: ProgressionPathAccessView;
+      fromLink?: boolean;
       optionRequirements?: Requirements;
     }
 );
@@ -333,7 +334,7 @@ export function* branchChoices(
     route: ProgressionPathAccessView,
     incoming: boolean,
     optionRequirements?: Requirements,
-  ): GraphChoice => {
+  ): Extract<GraphChoice, { kind: "access" }> => {
     const other = graphItemId(neighbor)!;
     const [source, target] = incoming ? [other, id] : [id, other];
     return {
@@ -364,7 +365,12 @@ export function* branchChoices(
     case "graph":
       for (const { neighbor, route } of view.page.links) {
         if (subjectId(neighbor.subject) === id) continue;
-        yield access(graphNodeItem(neighbor), route, view.direction === "incoming");
+        const link = access(
+          graphNodeItem(neighbor),
+          route,
+          view.direction === "incoming",
+        );
+        yield { ...link, fromLink: true };
       }
       for (const record of view.page.dependents) yield* dependentChoices(id, record);
       yield* routes(view.page.record_routes ?? [], view.direction === "incoming");

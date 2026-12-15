@@ -342,7 +342,11 @@ export function progressionConnectionSections(
 ) {
   return family?.kind === "other" || family?.kind === "archetype"
     ? ([
-        { direction: "incoming", scope: "native_ancestry", heading: "Ancestry access" },
+        {
+          direction: "incoming",
+          scope: "native_ancestry",
+          heading: sectionTitles.native_ancestry,
+        },
         ...recordConnectionSections,
       ] as const)
     : recordConnectionSections;

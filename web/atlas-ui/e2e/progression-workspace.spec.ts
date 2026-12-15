@@ -94,6 +94,34 @@ test("stacks skill directions with outline jumps and one link per read destinati
   ).toHaveCount(0);
 });
 
+test("List jumps distinguish the previous and next skill ranks in Graph", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("link", { name: "Expert in Deception", exact: true }).click();
+  const outline = page.getByRole("navigation", { name: "On this page" });
+  const mode = (name: string) =>
+    page.getByRole("radio", { name, exact: true }).press("Space");
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  const toggle = (name: string) => inspector.getByRole("button", { name, exact: true });
+  await mode("Graph");
+  await toggle("Previous rank").click();
+  await toggle("Rank increases").click();
+  for (const [section, rank] of [
+    ["Rank increases", "Master"],
+    ["Previous rank", "Trained"],
+  ] as const) {
+    await mode("List");
+    await outline.getByRole("button", { name: section, exact: true }).click();
+    await mode("Graph");
+    await expect(toggle(section)).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      inspector.getByRole("region", { name: section, exact: true }),
+    ).toContainText(rank + " in Deception");
+    await toggle(section).click();
+  }
+});
+
 test("keeps earlier relationship facts when a skill continuation adds another route kind", async ({
   page,
 }) => {
@@ -989,7 +1017,10 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await expect(graph).toBeVisible();
   let failures = 0;
   await page.route("**/api/records/progression", async (route) => {
-    if (route.request().postDataJSON().read.kind === "family" && failures++ === 0) {
+    if (
+      route.request().postDataJSON().read.kind === "feat_groups" &&
+      failures++ === 0
+    ) {
       await route.fulfill({
         status: 400,
         json: { code: "invalid_request", message: "Ancestry sections could not load." },
@@ -1001,7 +1032,9 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await page.getByText("List", { exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Unable to load progression");
   await expect(graph).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Heritage choices" })).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Heritage choices", exact: true }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
   const option = page.getByRole("radio", { name: "List", exact: true });
   await expect(option).toBeChecked();
@@ -1260,6 +1293,29 @@ test("browses Gnome levels independently and draws only the requested groups", a
   await expect(cards).toHaveCount(42);
   await button("Collapse Ancestry feats in graph").click();
   await expect(cards).toHaveCount(8);
+});
+
+test("collapsing Gnome heritages keeps a concurrent feat expansion", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=ancestries%3ACYlfsYLJcBOgqKtD&view=graph",
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Show all Heritage choices in graph").click();
+  const collapse = button("Collapse Heritage choices in graph");
+  await expect(collapse).toBeVisible();
+  // Start both commands in one turn so the first layout is still in flight.
+  await button("Show all Ancestry feats in graph").evaluate(
+    (expand: HTMLButtonElement, cut: HTMLButtonElement) => {
+      expand.click();
+      cut.click();
+    },
+    await collapse.elementHandle(),
+  );
+  await expect(page.locator("[data-graph-node]")).toHaveCount(35);
+  await expect(button("Show all Heritage choices in graph")).toBeVisible();
+  await expect(button("Energized Font, Level 5")).toBeAttached();
 });
 
 test("the wide standalone graph fills the page and scrolls long routes inside its inspector", async ({

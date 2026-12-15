@@ -462,6 +462,9 @@ function RecordProgressionContent({
     )
       rememberMode("graph", stagedOffset);
   }, [isCurrentIntent, rememberMode, stagedIntent, stagedOffset]);
+  // Only the graph staged for this switch should consume the List jump.
+  if (mode === "graph" && target) setTarget(undefined);
+
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
   }
@@ -1347,7 +1350,28 @@ function RecordConnections({
     return context.workspace ? null : <LoadingStatus label="Loading connections…" />;
   if (!links.length && !query.hasNextPage && !query.error) return null;
   const groups = groupedSections(links, ({ route }) =>
-    accessSection(route, direction === "incoming", family.data?.result),
+    accessSection(route, direction === "incoming", family.data?.result, true),
+  );
+  const continuation = (
+    <ProgressionListContinuation
+      error={query.error}
+      retry={() =>
+        void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
+      }
+      onReload={context.onReload}
+      reloadLabel={context.reloadLabel}
+      more={
+        query.hasNextPage
+          ? {
+              label: scope
+                ? `More ${heading?.toLowerCase() ?? "connections"}`
+                : "More connections",
+              loading: query.isFetchingNextPage,
+              activate: () => void query.fetchNextPage(),
+            }
+          : undefined
+      }
+    />
   );
   return (
     <>
@@ -1458,27 +1482,19 @@ function RecordConnections({
               );
             })}
           </ul>
+          {heading && continuation}
         </ProgressionListSection>
       ))}
-      <ProgressionListContinuation
-        error={query.error}
-        retry={() =>
-          void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
-        }
-        onReload={context.onReload}
-        reloadLabel={context.reloadLabel}
-        more={
-          query.hasNextPage
-            ? {
-                label: scope
-                  ? `More ${heading?.toLowerCase() ?? "connections"}`
-                  : "More connections",
-                loading: query.isFetchingNextPage,
-                activate: () => void query.fetchNextPage(),
-              }
-            : undefined
-        }
-      />
+      {!heading && continuation}
+      {heading && !groups.length && (
+        <ProgressionListSection
+          title={heading}
+          heading={SectionHeading}
+          navigable={false}
+        >
+          {continuation}
+        </ProgressionListSection>
+      )}
     </>
   );
 }

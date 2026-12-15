@@ -110,6 +110,9 @@ export function RequirementProgression({
     if (scroll && offset !== undefined) scroll.scrollTop = offset;
   }, [client, getScroller, mode, graphVisit, generation, subject]);
   const [target, setTarget] = useState<ListTarget>();
+  // Only the graph staged for this switch should consume the List jump.
+  if (mode === "graph" && target) setTarget(undefined);
+
   function changeView(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
     const saved = client.getQueryData<{ frame?: unknown }>(
       progressionVisitKey(graphVisit, generation, subject, "graph"),

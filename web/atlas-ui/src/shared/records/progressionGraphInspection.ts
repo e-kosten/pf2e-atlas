@@ -47,6 +47,7 @@ export type InspectedChoice = {
   connector?: string;
   direct?: Endpoints;
   relatedOffers?: Offer[];
+  occurrences?: Offer[];
   represented?: boolean;
 };
 export type GraphRelationship =
@@ -276,7 +277,7 @@ export function projectConnection(
   const {
     subject,
     direction,
-    row: { choice, direct, relatedOffers },
+    row: { choice, direct, relatedOffers, occurrences },
   } = relationship;
   const item = contents.items.get(subject);
   if (!item) return;
@@ -309,7 +310,7 @@ export function projectConnection(
           : "Prerequisite",
       routes:
         choice.kind === "access"
-          ? [choice.route]
+          ? (occurrences ?? [choice]).map(({ route }) => route)
           : (relatedOffers ?? []).map(({ route }) => route),
       requirements:
         choice.kind === "access"
@@ -544,7 +545,7 @@ export function inspectorGroups(
     },
     ...groupedSections(access, ({ choice }) => {
       if (choice.kind !== "access") throw new Error("Expected an access route");
-      return accessSection(choice.route, incoming, family);
+      return accessSection(choice.route, incoming, family, choice.fromLink);
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
   ];
@@ -583,24 +584,50 @@ export function sectionOptions(
   rows: readonly InspectorRow[],
   direction: GraphDirection,
 ) {
-  const options = new Map<string, boolean>();
+  const options = new Map<string, InspectedChoice>();
+  const display: InspectorRow[] = [];
   const choices = new Map<string, GraphChoice>();
   for (const row of rows) {
-    if (!("choice" in row)) continue;
+    if (!("choice" in row)) {
+      display.push(row);
+      continue;
+    }
     const { choice } = row;
-    const key =
-      choice.kind === "access"
-        ? JSON.stringify([
-            direction === "up" ? choice.source : choice.target,
-            featLevel(choice.route),
-            "mechanism" in choice.route
-              ? choice.route.mechanism.kind
-              : choice.route.kind,
-          ])
-        : choice.id;
-    options.set(key, (options.get(key) ?? true) && !!row.connector);
+    const key = choice.kind === "access" ? optionKey(choice, direction) : choice.id;
+    const prior = options.get(key);
+    if (!prior) {
+      const option = { ...row };
+      display.push(option);
+      options.set(key, option);
+    } else if (choice.kind === "access" && prior.choice.kind === "access") {
+      (prior.occurrences ??= [prior.choice]).push(choice);
+      if (!row.connector) prior.connector = undefined;
+    }
     choices.set(choice.id, choice);
   }
-  const shown = [...options.values()].filter(Boolean).length;
-  return { total: options.size, shown, choices: [...choices.values()] };
+  const shown = [...options.values()].filter((row) => row.connector).length;
+  return { total: options.size, shown, choices: [...choices.values()], display };
+}
+
+function optionKey(choice: Offer, direction: GraphDirection) {
+  const { route } = choice;
+  const mechanism = "mechanism" in route ? route.mechanism : undefined;
+  return JSON.stringify([
+    direction === "up" ? choice.source : choice.target,
+    route.kind,
+    accessSection(route, direction === "up", undefined, choice.fromLink).kind,
+    mechanism?.kind,
+    mechanism?.kind === "ancestry_feat" ? mechanism.trait_key : undefined,
+    featLevel(route) === undefined ? routeLevel(route) : featLevel(route),
+  ]);
+}
+
+export function inspectedOption(
+  rows: InspectedChoice[],
+  direction: GraphDirection,
+  id: string,
+) {
+  return sectionOptions(rows, direction).display.find(
+    (row): row is InspectedChoice => "choice" in row && inspectorRowKey(row) === id,
+  );
 }

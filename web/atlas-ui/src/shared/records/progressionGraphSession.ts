@@ -58,7 +58,7 @@ import {
 } from "./progressionGraphOrientation";
 import {
   explainConnection,
-  inspectorRowKey,
+  inspectedOption,
   matchingRelationshipOffers,
   needsOfferRequirements,
   projectConnection,
@@ -715,10 +715,13 @@ export function useProgressionGraph(
   const { branches, reads, inspection, shortcuts, retries } = branchState;
   const selectedInspection =
     selection?.kind === "choice" ? inspection.get(selection.direction) : undefined;
-  const currentRow =
-    selection?.kind === "choice"
-      ? selectedInspection?.rows.find((row) => inspectorRowKey(row) === selection.id)
-      : undefined;
+  const currentRow = useMemo(
+    () =>
+      selection?.kind === "choice" && selectedInspection
+        ? inspectedOption(selectedInspection.rows, selection.direction, selection.id)
+        : undefined,
+    [selectedInspection, selection],
+  );
   const relationship = useMemo(() => {
     if (selection?.kind === "connector") return connector ? selection : undefined;
     if (!selection || selection.subject !== selected) return;
@@ -867,9 +870,7 @@ export function useProgressionGraph(
   }
 
   function selectRelationship(direction: GraphDirection, id: string) {
-    const row = inspection
-      .get(direction)
-      ?.rows.find((candidate) => inspectorRowKey(candidate) === id);
+    const row = inspectedOption(inspection.get(direction)?.rows ?? [], direction, id);
     if (!row) return;
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
       if (
@@ -1023,14 +1024,14 @@ export function useProgressionGraph(
     if (!owner || owner.stale || owner.requests.has(operation)) return;
     const choices = !direction
       ? undefined
-      : choice
-        ? [choice]
-        : (scope?.choices ?? shortcuts.get(actionKey(id, action)));
+      : (scope?.choices ?? (choice ? [choice] : shortcuts.get(actionKey(id, action))));
     if (direction && !choices?.length && !incoming) return;
 
     const token = Symbol();
     const canceled: string[] = [];
-    if (!direction) {
+    // A scoped cut runs against the latest queued frame. An earlier expansion
+    // may also include choices outside the cut, even on the same connector.
+    if (!direction && !scope) {
       for (const [key, request] of owner.requests) {
         if (!request.expanding) continue;
         owner.requests.delete(key);

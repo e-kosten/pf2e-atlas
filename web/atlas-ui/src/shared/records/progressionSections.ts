@@ -14,17 +14,19 @@ export const sectionTitles = {
   parent: "Heritage of",
   prerequisites: "Prerequisites",
   providers: "Available through",
+  native_ancestry: "Ancestry access",
   granted_by: "Granted by",
   class_features: "Class features",
   class_choices: "Class choices",
   class_archetype_entries: "Class archetypes",
   class_archetype_dedication: "Required dedication",
+  previous_rank: "Previous rank",
+  rank_increase: "Rank increases",
   required_by: "Required by",
   fixed_grants: "Granted feats and features",
   multiclass_feats: "Multiclass feat options",
   declared_grants: "Grants",
   skill_grants: "Skill training",
-  rank_increase: "Rank increases",
   companion_access: "Companion access",
   referenced_record: "Referenced record",
   referenced_by: "Referenced by",
@@ -61,6 +63,7 @@ export function accessSection(
   route: ProgressionPathAccessView,
   incoming: boolean,
   family?: ProgressionFamilyView,
+  fromLink = false,
 ): Section {
   switch (route.kind) {
     case "heritage_choice":
@@ -68,7 +71,7 @@ export function accessSection(
     case "reference":
       return section(incoming ? "referenced_record" : "referenced_by");
     case "rank_increase":
-      return section("rank_increase");
+      return section(incoming ? "previous_rank" : "rank_increase");
     case "skill_grant":
       return section(incoming ? "providers" : "skill_grants");
     case "companion_access":
@@ -76,7 +79,14 @@ export function accessSection(
     case "declared_grant":
       return section(incoming ? "granted_by" : "declared_grants");
   }
-  if (incoming) return section("providers");
+  // The graph service projects native ancestry access into links. Other
+  // ancestry offers arrive through record_routes with the same mechanism.
+  if (incoming)
+    return section(
+      fromLink && route.mechanism.kind === "ancestry_feat"
+        ? "native_ancestry"
+        : "providers",
+    );
   const mechanism = route.mechanism;
   switch (mechanism.kind) {
     case "ancestry_feat": {
