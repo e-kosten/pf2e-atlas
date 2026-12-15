@@ -1,6 +1,8 @@
+import { DEFAULT_SEARCH_STATE } from "./searchState";
 import {
   findClauseIds,
   useFilterDiscovery,
+  useReplacementFields,
   useFilterOptionCounts,
   useFilterVocabulary,
   useKindOverflowCounts,
@@ -1041,4 +1043,101 @@ it("keeps scoped discovery unavailability explicit and falls back to independent
     selected_values: ["retained"],
   });
   expect(result.current.data?.values.selected_values).toEqual(["retained"]);
+});
+
+describe("replacement field discovery", () => {
+  const kind: QueryPredicate = {
+    kind: "in",
+    field: "kind",
+    values: ["character_advancement"],
+  };
+  const projection = {
+    filter: {
+      kind: "all_of" as const,
+      children: [kind, { kind: "boolean_constant" as const, value: false }],
+    },
+    fallback: kind,
+  };
+  function catalog(generation = "generation-a") {
+    const editor = editorFixture([fieldFixture("hazard.hardness", "number")]);
+    editor.artifact_generation = generation;
+    editor.groups[0].fields[0].applicable = false;
+    return editor;
+  }
+  const workspace = {
+    search: DEFAULT_SEARCH_STATE,
+    setSearch: vi.fn(),
+    filterEditor: undefined,
+    filterDiscoveryContext: context,
+    filterApplicabilityCurrent: true,
+  };
+  it("reuses exact eligibility and only retries broad eligibility with mandatory Kind", async () => {
+    const editor = catalog();
+    const { result, rerender } = renderHook(
+      (current: boolean) =>
+        useReplacementFields(projection, editor, {
+          ...workspace,
+          filterDiscoveryContext: { ...context, filter: projection.filter },
+          filterApplicabilityCurrent: current,
+        }),
+      { initialProps: true, wrapper: wrapper() },
+    );
+    expect(result.current.excluded?.has("hazard.hardness")).toBe(true);
+    expect(api.discoverFilterEditor).not.toHaveBeenCalled();
+    api.discoverFilterEditor
+      .mockResolvedValueOnce(editorFixture())
+      .mockResolvedValueOnce(editor);
+    rerender(false);
+    await waitFor(() =>
+      expect(result.current.excluded?.has("hazard.hardness")).toBe(true),
+    );
+    expect(
+      api.discoverFilterEditor.mock.calls.map(([request]) => request.filter),
+    ).toEqual([projection.filter, kind]);
+  });
+  it("keeps late responses out of a new generation and reuses the settled menu on reopen", async () => {
+    let settle!: (editor: ReturnType<typeof catalog>) => void;
+    const late = new Promise<ReturnType<typeof catalog>>((resolve) => {
+      settle = resolve;
+    });
+    api.discoverFilterEditor
+      .mockReturnValueOnce(late)
+      .mockResolvedValueOnce(catalog("new"));
+    const { result, rerender } = renderHook(
+      ({ generation, open }) =>
+        useReplacementFields(open ? projection : null, catalog(generation), {
+          ...workspace,
+          filterCountQueryKey: ["saved-list-filter-discovery", "list-a"],
+          filterDiscoveryContext: {
+            kind: "saved_list",
+            list_ref: "list-a",
+            filter: null,
+          },
+        }),
+      { wrapper: wrapper(), initialProps: { generation: "old", open: true } },
+    );
+    expect(result.current.pending).toBe(true);
+    rerender({ generation: "new", open: true });
+    await waitFor(() =>
+      expect(result.current.excluded?.has("hazard.hardness")).toBe(true),
+    );
+    expect(api.discoverFilterEditor.mock.calls[0][1].aborted).toBe(true);
+    settle({ ...editorFixture(), artifact_generation: "old" });
+    await late;
+    rerender({ generation: "new", open: false });
+    expect(result.current.excluded).toBeUndefined();
+    rerender({ generation: "new", open: true });
+    expect(result.current.excluded?.has("hazard.hardness")).toBe(true);
+    expect(api.discoverFilterEditor).toHaveBeenCalledTimes(2);
+  });
+  it("leaves broad choices on discovery failure without a fallback request", async () => {
+    api.discoverFilterEditor.mockRejectedValueOnce(new Error("failed"));
+    const { result } = renderHook(
+      () => useReplacementFields(projection, catalog(), workspace),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.excluded).toBeUndefined();
+    expect(api.discoverFilterEditor).toHaveBeenCalledTimes(1);
+  });
 });

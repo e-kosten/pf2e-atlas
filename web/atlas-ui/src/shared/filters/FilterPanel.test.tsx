@@ -1557,6 +1557,82 @@ describe("field applicability while editing Boolean groups", () => {
     }
   });
 
+  it("offers replacements using the other rows, keeping the current field editable", async () => {
+    const editor = editorFixture([
+      { ...fieldFixture("kind", "string", "Kind"), choices: ["character_advancement"] },
+      fieldFixture("hazard.hardness", "number", "Hardness"),
+      fieldFixture("physical.base_type", "string", "Base Type"),
+      fieldFixture("level", "number", "Level"),
+    ]);
+    const remaining = structuredClone(editor);
+    remaining.groups[0].fields[1].applicable = false;
+    remaining.groups[0].fields[2].applicable = false;
+    editor.groups[0].fields[3].applicable = false;
+    const discover = vi
+      .spyOn(atlasApi, "discoverFilterEditor")
+      .mockResolvedValue(remaining);
+    const kind = {
+      kind: "in",
+      field: "kind",
+      values: ["character_advancement"],
+    } as const;
+    try {
+      const change = renderControls(
+        editor,
+        {
+          kind: "all_of",
+          children: [
+            { ...kind, values: [...kind.values] },
+            { kind: "compare", field: "hazard.hardness", op: "eq", value: 4 },
+          ],
+        },
+        null,
+        {},
+        { kind: "filtered", filter: null },
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
+      expect(discover).not.toHaveBeenCalled();
+      fireEvent.mouseDown(screen.getAllByRole("combobox", { name: "Filter field" })[1]);
+      await waitFor(() =>
+        expect(discover).toHaveBeenCalledWith(
+          expect.objectContaining({
+            filter: expect.objectContaining({
+              kind: "all_of",
+              children: [expect.objectContaining(kind)],
+            }),
+            expected_artifact_generation: "generation-a",
+          }),
+          expect.any(AbortSignal),
+        ),
+      );
+      const menu = within(
+        document.querySelector<HTMLElement>(
+          ".ant-select-dropdown:not(.ant-select-dropdown-hidden)",
+        )!,
+      );
+      expect(await menu.findByText("Level")).toBeInTheDocument();
+      expect(menu.getByText("Hardness")).toBeInTheDocument();
+      expect(menu.queryByText("Base Type")).toBeNull();
+      expect(change).not.toHaveBeenCalled();
+      fireEvent.click(menu.getByText("Level"));
+      fireEvent.change(screen.getByRole("textbox", { name: "Level minimum" }), {
+        target: { value: "4" },
+      });
+      expect(change).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          filter: expect.objectContaining({
+            kind: "all_of",
+            children: [
+              expect.objectContaining(kind),
+              expect.objectContaining({ field: "level", value: 4 }),
+            ],
+          }),
+        }),
+      );
+    } finally {
+      discover.mockRestore();
+    }
+  });
   it("narrows a new AND condition but allows an existing Kind condition to be replaced", () => {
     const editor = editorFixture([
       { ...fieldFixture("kind", "string", "Kind"), choices: ["creature"] },
@@ -1778,15 +1854,18 @@ it("distinguishes a failed name lookup from an unavailable Links target", async 
     filterDiscoveryError: "Connection failed",
     refreshFilterInformation: vi.fn(),
   };
+  const client = new QueryClient();
   const ui = (clauses: FilterEditorView["relationship_clauses"]) => (
     <ConfigProvider theme={{ token: { motion: false } }}>
-      <FilterControls
-        includeSearch={false}
-        filterState={{
-          ...props,
-          filterEditor: { ...editor, relationship_clauses: clauses },
-        }}
-      />
+      <QueryClientProvider client={client}>
+        <FilterControls
+          includeSearch={false}
+          filterState={{
+            ...props,
+            filterEditor: { ...editor, relationship_clauses: clauses },
+          }}
+        />
+      </QueryClientProvider>
     </ConfigProvider>
   );
   const view = render(ui([]));
