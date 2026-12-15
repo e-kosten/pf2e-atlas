@@ -51,7 +51,11 @@ Use the local PF2e checkout matching the index for `ATLAS_AUDIT_SOURCE`.
 The ignored tests also compare choice captions to the pinned English catalog
 and print SQL and content read counts for representative pages. Compare counts
 on the same pages and generation. Inspect new label keys and changes to parent
-predicates before accepting a source update.
+predicates before accepting a source update. For changed grant choices,
+compare the provider's literal or prompt, the receiving choice and the written
+grant separately. Inspect both acquisition contexts for every changed
+qualification. Check for distinct branch passages and compare award counts
+and evidence in both directions, including repeated grants to the same target.
 
 For a preparation recipe change, compare an upgraded private copy with a
 fresh preparation at the same source pin. Compare records by key and edges

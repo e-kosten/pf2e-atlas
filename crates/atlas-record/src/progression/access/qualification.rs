@@ -226,10 +226,11 @@ pub fn grant_rule(
     target: &RecordKey,
     name: &str,
     declaration: &str,
+    condition: Option<&atlas_domain::GrantExpression>,
 ) -> Option<(AuthoredPrerequisiteRule, SourceContentLocator)> {
     if target.pack().as_str() != "feats-srd"
         || name.is_empty()
-        || !unique_declaration(record, target, name, declaration)
+        || !unique_declaration(record, Some(target), name, declaration)
     {
         return None;
     }
@@ -243,7 +244,7 @@ pub fn grant_rule(
     let mut recognized = None;
     for paragraph in html.select(&scraper::Selector::parse("p").ok()?) {
         let raw = paragraph.text().collect::<String>();
-        let Some(rule) = grant_clause(&raw, name) else {
+        let Some(rule) = grant_clause(at_grant_level(&raw, condition), name) else {
             continue;
         };
         if recognized.as_ref().is_some_and(|prior| prior != &rule) {
@@ -254,11 +255,86 @@ pub fn grant_rule(
     recognized.map(|rule| (rule, locator))
 }
 
+fn at_grant_level<'a>(text: &'a str, condition: Option<&atlas_domain::GrantExpression>) -> &'a str {
+    use atlas_domain::{GrantComparison, GrantExpression};
+    let Some(GrantExpression::Level {
+        level,
+        comparison: GrantComparison::AtLeast | GrantComparison::Exact,
+    }) = condition
+    else {
+        return text;
+    };
+    let suffix = match level % 100 {
+        11..=13 => "th",
+        _ => match level % 10 {
+            1 => "st",
+            2 => "nd",
+            3 => "rd",
+            _ => "th",
+        },
+    };
+    text.strip_prefix(&format!("At {level}{suffix} level, "))
+        .unwrap_or(text)
+}
+
+pub(crate) enum WrittenSelection {
+    Literal(String),
+    ChosenLore,
+}
+
+/// Require the qualifier on the unique linked grant itself. A nearby
+/// mention of a skill or terrain is insufficient.
+pub(crate) fn written_selection(
+    record: &SourceBackedRecord,
+    uuid: &str,
+    field: &str,
+) -> Option<WrittenSelection> {
+    let name = uuid.strip_prefix("Compendium.pf2e.feats-srd.Item.")?;
+    if !unique_declaration(record, None, name, field) {
+        return None;
+    }
+    let locator = SourceContentLocator {
+        record: record.key().clone(),
+        owners: Vec::new(),
+        field: DESCRIPTION.into(),
+    };
+    let html = scraper::Html::parse_fragment(record.authored_content_at(&locator).value()?);
+    let link = format!("@UUID[Compendium.pf2e.feats-srd.Item.{name}]");
+    let selector = scraper::Selector::parse("p, li").ok()?;
+    let mut lines = html
+        .select(&selector)
+        .map(|block| block.text().collect::<String>())
+        .filter(|line| line.contains(&link));
+    let line = lines.next()?;
+    if lines.next().is_some() {
+        return None;
+    }
+    let (before, after) = line.split_once(&link)?;
+    if after.contains(&link) || !before.rsplit(". ").next()?.contains("You gain ") {
+        return None;
+    }
+    if after.starts_with(" feat for the chosen Lore.") {
+        return Some(WrittenSelection::ChosenLore);
+    }
+    let value = if let Some(tail) = after.strip_prefix(&format!("{{{name} (")) {
+        tail.split_once(")}")?.0
+    } else if let Some(tail) = after.strip_prefix(" general feat and must select ") {
+        tail.split_once(" as the feat's chosen ")?.0
+    } else {
+        let (scope, rest) = after.split_once(", and you must choose ")?;
+        if !scope.starts_with(" feat") || scope.contains(['.', ';', '@', '!', '?']) {
+            return None;
+        }
+        rest.split_once(" as your chosen ")?.0
+    };
+    Some(WrittenSelection::Literal(value.to_owned()))
+}
+
 /// Prose names are scoped to a single literal grant for this record. The
 /// declaration has already resolved to the supplied target on this occurrence.
 fn unique_declaration(
     record: &SourceBackedRecord,
-    target: &RecordKey,
+    target: Option<&RecordKey>,
     name: &str,
     field: &str,
 ) -> bool {
@@ -285,7 +361,7 @@ fn unique_declaration(
             .uuid
             .as_value()?
             .strip_prefix("Compendium.pf2e.feats-srd.Item.")?;
-        (id == name || id == target.id().as_str()).then_some(path)
+        (id == name || target.is_some_and(|key| id == key.id().as_str())).then_some(path)
     });
     matching.next().as_deref() == Some(field) && matching.next().is_none()
 }
@@ -465,7 +541,7 @@ pub fn training_at_grant(
     use atlas_domain::{GrantExpression, GrantOption};
     if target.pack().as_str() != "feats-srd"
         || name.is_empty()
-        || !unique_declaration(record, target, name, field)
+        || !unique_declaration(record, Some(target), name, field)
     {
         return GrantTraining::default();
     }
@@ -567,6 +643,25 @@ fn sentence_tail<'a>(text: &'a str, start: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn level_waiver_requires_a_matching_declaration() {
+        let text = "At 11th level, you gain the Example general feat, even if you don't meet the prerequisites.";
+        let read = |level| {
+            grant_clause(
+                at_grant_level(
+                    text,
+                    Some(&atlas_domain::GrantExpression::Level {
+                        level,
+                        comparison: atlas_domain::GrantComparison::AtLeast,
+                    }),
+                ),
+                "Example",
+            )
+        };
+        assert_eq!(read(11), Some(AuthoredPrerequisiteRule::Waived));
+        assert_eq!(read(1), None);
+    }
+
     #[test]
     fn linked_training_requires_the_same_sentence_or_the_selected_branch() {
         use atlas_domain::ProficiencySubject;

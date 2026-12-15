@@ -42,6 +42,8 @@ pub enum GrantOption {
     Heritage,
     Familiar,
     Junction,
+    Evolution,
+    Enhancement,
     Runtime,
 }
 
@@ -62,6 +64,9 @@ pub enum GrantExpression {
         family: GrantOption,
         value: String,
         producer: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        label_token: Option<String>,
     },
     /// A literal selection, scoped to its ChoiceSet. The parent constrains
     /// which prompt is shown, not the prerequisite proof of the GrantItem.
@@ -97,7 +102,7 @@ pub enum GrantExpression {
     },
 }
 
-/// A selection made by an award. Producer ordinals are scoped to the granting item.
+/// What an award specifies, independent of whether automation applies it. Producer ordinals are scoped to the granting item.
 /// Values identify options, they do not assert that every option is available.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +116,15 @@ pub enum GrantChoice {
         flag: String,
         producer: usize,
         values: Vec<String>,
+    },
+    /// The award uses a Lore subcategory chosen by the player.
+    ChosenLore {
+        flag: String,
+    },
+    /// The collection is character-dependent. The producer selects one member.
+    KineticElement {
+        flag: String,
+        producer: usize,
     },
     Unresolved {
         flag: String,

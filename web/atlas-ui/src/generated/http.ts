@@ -5555,7 +5555,7 @@ export interface FlatCheckRollView {
 }
 
 /**
- * A selection made by an award. Producer ordinals are scoped to the granting item.
+ * What an award specifies, independent of whether automation applies it. Producer ordinals are scoped to the granting item.
  * Values identify options, they do not assert that every option is available.
  */
 export type GrantChoice = {
@@ -5568,6 +5568,14 @@ export type GrantChoice = {
   /** @minimum 0 */
   producer: number;
   values: string[];
+} | {
+  flag: string;
+  kind: 'chosen_lore';
+} | {
+  flag: string;
+  kind: 'kinetic_element';
+  /** @minimum 0 */
+  producer: number;
 } | {
   flag: string;
   kind: 'unresolved';
@@ -5594,6 +5602,8 @@ export const GrantOption = {
   heritage: 'heritage',
   familiar: 'familiar',
   junction: 'junction',
+  evolution: 'evolution',
+  enhancement: 'enhancement',
   runtime: 'runtime',
 } as const;
 
@@ -5630,6 +5640,7 @@ export type GrantExpression = {
 } | {
   family: GrantOption;
   kind: 'option';
+  label_token?: string;
   /**
      * @minimum 0
      * @nullable

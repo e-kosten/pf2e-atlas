@@ -1,6 +1,7 @@
 //! Root character-building progression prepared against a complete source inventory.
 pub mod access;
 mod awards;
+pub use awards::GrantSelection;
 mod build_condition;
 mod build_facts;
 mod casting_requirement;
@@ -12,8 +13,9 @@ mod mappings;
 mod parse;
 mod subjects;
 pub use subjects::{
-    CheckedDeclaredGrant, FixedSkillGrant, ProgressionSubject, companion_subject_key,
-    declared_grant_condition, fixed_skill_grants, skill_grants_at_award, skill_rank_subject_key,
+    AwardSkills, CheckedDeclaredGrant, FixedSkillGrant, ProgressionSubject, SkillChoiceGrant,
+    companion_subject_key, declared_grant_condition, fixed_skill_grants, skill_grants_at_award,
+    skill_grants_while_selected, skill_rank_subject_key,
 };
 #[cfg(test)]
 mod tests;

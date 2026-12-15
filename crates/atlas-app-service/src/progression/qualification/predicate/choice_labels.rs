@@ -24,6 +24,30 @@ pub(super) fn label(token: &str) -> Option<&str> {
 }
 
 const CAPTIONS: &[(&str, &str)] = &[
+    (
+        "PF2E.SpecificRule.Automaton.EnhanceableFeats.ReinforcedChassis",
+        "Reinforced Chassis",
+    ),
+    (
+        "PF2E.SpecificRule.Surki.Evolutions.DampeningField",
+        "Dampening Field",
+    ),
+    (
+        "PF2E.SpecificRule.Surki.Evolutions.GroundingClawSpikes",
+        "Grounding Claw Spikes",
+    ),
+    (
+        "PF2E.SpecificRule.Surki.Evolutions.LanternBeam",
+        "Lantern Beam",
+    ),
+    (
+        "PF2E.SpecificRule.Surki.Evolutions.LanternStrobe",
+        "Lantern Strobe",
+    ),
+    (
+        "PF2E.SpecificRule.Surki.Evolutions.ResonatingMembranes",
+        "Resonating Membranes",
+    ),
     ("PF2E.Actor.Speed.Type.Climb", "Climb"),
     (
         "PF2E.Check.Result.Degree.Attack.criticalSuccess",

@@ -21,12 +21,12 @@ use atlas_domain::{
 };
 use atlas_record::{
     progression::{
-        CheckedDeclaredGrant, FixedSkillGrant,
+        AwardSkills, CheckedDeclaredGrant,
         access::qualification::{
             AuthoredBranch, AuthoredPrerequisiteRule as Authored, Clause, grant_rule,
             training_at_grant,
         },
-        declared_grant_condition, fixed_skill_grants, skill_grants_at_award,
+        declared_grant_condition, skill_grants_at_award,
     },
     source_content::SourceContentLocator,
     source_record::SourceBackedRecord,
@@ -90,8 +90,10 @@ impl Grants {
                 .collect::<Vec<_>>();
             let choices = retrieval.progression_grant_sources(&targets)?;
             for (key, target) in selections {
-                if let Some(grant) = self.checked.get_mut(&key) {
-                    grant.bind_choices(choices.get(target).map(AsRef::as_ref));
+                if let Some(grant) = self.checked.get_mut(&key)
+                    && let Some(receiver) = choices.get(target)
+                {
+                    grant.check_receiver(receiver);
                 }
             }
         }
@@ -197,10 +199,17 @@ pub(super) fn project<'a, 'r>(
             field.and_then(|field| grants.checked.get(&(provider.clone(), field.to_owned())));
         if let Some(checked) = checked {
             route.allow_duplicate = checked.allow_duplicate;
-            route.grant_choices.clone_from(&checked.choices);
+            route.grant_choices = checked
+                .choices
+                .iter()
+                .map(|selection| selection.output.clone())
+                .collect();
             for choice in &checked.choices {
                 use atlas_domain::GrantChoice;
-                match choice {
+                if !choice.has_caption() {
+                    continue;
+                }
+                match &choice.output {
                     GrantChoice::Literal { value, .. } => route
                         .notes
                         .push(format!("{} (preselected)", choice_name(value))),
@@ -215,14 +224,26 @@ pub(super) fn project<'a, 'r>(
                             .collect::<Vec<_>>()
                             .join(" or ")
                     )),
+                    GrantChoice::ChosenLore { .. } => {
+                        route.notes.push("Uses your chosen Lore".into())
+                    }
+                    GrantChoice::KineticElement { .. } => {
+                        route.notes.push("Uses one of your kinetic elements".into())
+                    }
                     GrantChoice::Unresolved { .. } => {}
                 }
             }
         }
         let rule_field = field.filter(|s| s.starts_with("/system/rules/"));
-        let authored = source
-            .zip(rule_field)
-            .and_then(|(src, path)| grant_rule(src, &target, name, path));
+        let authored = source.zip(rule_field).and_then(|(src, path)| {
+            grant_rule(
+                src,
+                &target,
+                name,
+                path,
+                checked.and_then(|g| g.condition.as_ref()),
+            )
+        });
         let (listing_rule, context) = if let Some((journal, path)) = listing(route)
             && let Some(rules) = page.listing_rules.get(&provider)
         {
@@ -260,29 +281,22 @@ pub(super) fn project<'a, 'r>(
         let tree = page.requirements(&target);
         let mut fallback =
             atlas_record::progression::access::qualification::GrantTraining::default();
-        let selected;
+        let mut additional = AwardSkills::default();
         let skills = if !tree.is_empty()
             && target.pack().as_str() == "feats-srd"
             && let Some((source, field)) = source.zip(field)
             && at_award(route, checked)
         {
-            let fixed = if route
-                .grant_choices
+            let before = checked.and_then(|g| g.rule_index);
+            let training = training_by_provider
+                .entry((provider.clone(), before))
+                .or_insert_with(|| skill_grants_at_award(source, before));
+            let trigger = checked.and_then(|g| g.condition.as_ref());
+            if tree
                 .iter()
-                .any(|choice| matches!(choice, atlas_domain::GrantChoice::FromChoice { .. }))
+                .all(|node| training_evidence(node, training, trigger).is_some())
             {
-                selected = skill_grants_at_award(source, &route.grant_choices);
-                &selected
-            } else {
-                training_by_provider
-                    .entry(provider.clone())
-                    .or_insert_with(|| fixed_skill_grants(source))
-            };
-            if fixed
-                .iter()
-                .any(|skill| tree.iter().any(|node| meets_skill(node, skill)))
-            {
-                fixed.as_slice()
+                training
             } else {
                 fallback = training_at_grant(
                     source,
@@ -291,10 +305,29 @@ pub(super) fn project<'a, 'r>(
                     name,
                     declared(route).and_then(|grant| grant.expression.as_deref()),
                 );
-                fallback.skills.as_slice()
+                if fallback.skills.is_empty() {
+                    training
+                } else {
+                    additional = training.clone();
+                    additional.fixed.append(&mut fallback.skills);
+                    &additional
+                }
             }
         } else {
-            &[]
+            if !tree.is_empty()
+                && target.pack().as_str() == "feats-srd"
+                && let Some(source) = source
+                && let Some(Declaration {
+                    timing: Timing::Rechecked,
+                    expression: Some(trigger),
+                    in_memory_only: None | Some(false),
+                    ..
+                }) = declared(route)
+            {
+                additional.fixed =
+                    atlas_record::progression::skill_grants_while_selected(source, trigger);
+            }
+            &additional
         };
         let mut result = qualify(
             route,
@@ -346,7 +379,15 @@ pub(super) fn project<'a, 'r>(
             declaration: Some(grant),
         } = &mut route.mechanism
             && let Some(expression) = grant.expression.as_deref()
-            && grant.description.is_none()
+            && (grant.description.is_none()
+                || matches!(
+                    expression,
+                    Expression::Option {
+                        family: atlas_domain::GrantOption::Evolution
+                            | atlas_domain::GrantOption::Enhancement,
+                        ..
+                    }
+                ))
         {
             if let Expression::Unsupported { reason } = expression
                 && let Some(source) = source
@@ -472,24 +513,92 @@ fn at_award(route: &Occurrence, checked: Option<&CheckedDeclaredGrant>) -> bool 
 }
 
 fn implies_subject(given: &ProficiencySubject, required: &ProficiencySubject) -> bool {
-    given == required
-        || matches!(
-            (given, required),
-            (
-                ProficiencySubject::Skill { .. },
-                ProficiencySubject::SkillGroup {
-                    group: atlas_domain::SkillGroup::AnySkill
-                }
-            )
-        )
+    use atlas_domain::SkillGroup::{AnyLore, AnySkill, RecallKnowledge};
+    if given == required {
+        return true;
+    }
+    let ProficiencySubject::SkillGroup { group } = required else {
+        return false;
+    };
+    // Player Core skill actions, also listed in the pinned GM screen.
+    match given {
+        ProficiencySubject::Skill { name } => {
+            *group == AnySkill
+                || (*group == RecallKnowledge
+                    && matches!(
+                        name.as_str(),
+                        "Arcana"
+                            | "Crafting"
+                            | "Medicine"
+                            | "Nature"
+                            | "Occultism"
+                            | "Religion"
+                            | "Society"
+                    ))
+        }
+        ProficiencySubject::Lore { .. } => matches!(group, AnyLore | AnySkill | RecallKnowledge),
+        _ => false,
+    }
 }
 
-fn meets_skill(node: &Requirement, skill: &FixedSkillGrant) -> bool {
-    matches!(&node.body, Fact::Proficiency{subject,minimum,..} if implies_subject(&skill.subject,subject) && skill.rank>=*minimum)
-        || node
-            .children()
+fn covers(node: &Requirement, skill: &ProficiencySubject, rank: ProficiencyRank) -> bool {
+    match &node.body {
+        Fact::AnyOf { children } => children.iter().any(|child| covers(child, skill, rank)),
+        Fact::Proficiency {
+            subject, minimum, ..
+        } => rank >= *minimum && implies_subject(skill, subject),
+        _ => false,
+    }
+}
+
+/// A choice can prove a disjunction without proving any single disjunct.
+/// Only an exact predicate on this producer narrows its possible outcomes.
+fn choice_meets(
+    node: &Requirement,
+    training: &atlas_record::progression::SkillChoiceGrant,
+    trigger: Option<&Expression>,
+) -> bool {
+    if let Some(Expression::Choice {
+        producer,
+        option,
+        value,
+        parent: None,
+        ..
+    }) = trigger
+        && *producer == training.producer
+    {
+        return training.options.get(*option).is_some_and(|skill| {
+            matches!(skill,ProficiencySubject::Skill{name} if name.eq_ignore_ascii_case(value))
+                && covers(node, skill, training.rank)
+        });
+    }
+    !training.options.is_empty()
+        && training
+            .options
             .iter()
-            .any(|child| meets_skill(child, skill))
+            .all(|skill| covers(node, skill, training.rank))
+}
+
+/// Prefer the producer and its upgrade, then a named skill, before
+/// incidental Lore training that also satisfies a broad requirement.
+fn training_evidence<'a>(
+    node: &Requirement,
+    skills: &'a AwardSkills,
+    trigger: Option<&Expression>,
+) -> Option<(&'a str, Option<usize>)> {
+    if let Some(training) = skills
+        .choices
+        .iter()
+        .find(|choice| choice_meets(node, choice, trigger))
+    {
+        return Some((&training.field, Some(training.producer)));
+    }
+    skills
+        .fixed
+        .iter()
+        .filter(|grant| covers(node, &grant.subject, grant.rank))
+        .min_by_key(|grant| matches!(grant.subject, ProficiencySubject::Lore { .. }))
+        .map(|grant| (grant.field.as_str(), None))
 }
 
 fn listing(route: &Occurrence) -> Option<(SourceContentLocator, &str)> {
@@ -547,7 +656,7 @@ fn qualify(
     target_tree: &[Requirement],
     authored: Option<&Authored>,
     context: Option<ProofContext>,
-    skills: &[atlas_record::progression::FixedSkillGrant],
+    skills: &AwardSkills,
 ) -> ProgressionRouteQualificationView {
     let grant = declared(route);
     let timing = grant.map(|grant| grant.timing);
@@ -661,14 +770,13 @@ fn qualify(
         }
         is_record(needed, &route.provider)
             || check.is_some_and(|expr| stated_trigger(needed, expr))
-            || (needed.children().is_empty()
-                && skills
-                    .iter()
-                    .find(|skill| meets_skill(needed, skill))
-                    .is_some_and(|skill| {
-                        fields.insert(skill.field.as_str());
-                        true
-                    }))
+            || training_evidence(needed, skills, check).is_some_and(|(field, producer)| {
+                fields.insert(field.to_owned());
+                if let Some(index) = producer {
+                    fields.insert(format!("/system/rules/{index}"));
+                }
+                true
+            })
     };
     let independent = applicable
         .iter()
@@ -700,12 +808,12 @@ fn qualify(
         waived_requirements,
         evidence: fields
             .into_iter()
-            .filter(|field| *field != "/system/description/value")
+            .filter(|field| field != "/system/description/value")
             .filter_map(|field| {
                 let locator = SourceContentLocator {
                     record: RecordKey::parse(&route.provider).ok()?,
                     owners: vec![],
-                    field: field.into(),
+                    field,
                 };
                 Some(occurrence::evidence_view(
                     EvidenceKind::Training,
@@ -877,6 +985,15 @@ fn stated_trigger(needed: &Requirement, expr: &Expression) -> bool {
             .children()
             .iter()
             .any(|child| stated_trigger(child, expr)),
+        Expression::Option {
+            family: atlas_domain::GrantOption::Familiar,
+            ..
+        } => matches!(
+            needed.body,
+            Fact::Companion {
+                capability: atlas_domain::CompanionCapability::Familiar
+            }
+        ),
         Expression::SkillRank {
             skill,
             rank,

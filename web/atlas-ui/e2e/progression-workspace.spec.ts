@@ -2199,3 +2199,48 @@ test("Back restores a later connection page after the query cache expires", asyn
   await page.goBack();
   await expect(opener).toBeFocused();
 });
+
+test("shows the declared specialization in List and Graph when the receiving flag differs", async ({
+  page,
+}) => {
+  const clown = "/characters/progression?record=backgrounds%3ADHrzVqB8f1ed3zTk";
+  await page.goto(clown + "&view=list");
+  await expect(page.getByText("Comedy (preselected)", { exact: true })).toBeVisible();
+  await page.goto(clown + "&view=graph");
+  await page
+    .getByRole("button", { name: "Details for Virtuosic Performer", exact: true })
+    .press("Enter");
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  await expect(
+    details.getByText("Comedy (preselected)", { exact: true }),
+  ).toBeVisible();
+  await expect(details).not.toContainText("Trained in Performance");
+});
+
+test("keeps two evolution conditions distinct within one source section", async ({
+  page,
+}) => {
+  for (const title of ["Lantern Beam", "Lantern Strobe"]) {
+    await page.goto(
+      "/characters/progression?record=heritages%3AWyw1tkO0e199Wm8o&view=graph",
+    );
+    await page
+      .getByRole("button", { name: `Details for ${title}`, exact: true })
+      .click();
+    const details = page.getByRole("complementary", {
+      name: "Selected graph connection",
+    });
+    await expect(details).toContainText(
+      `Granted while you have the ${title} evolution`,
+    );
+    const link = details.getByRole("link", { name: "Read requirements rule" });
+    await expect(link).toHaveAttribute("href", /heritages:Wyw1tkO0e199Wm8o\?at=/);
+    await link.click();
+    const section = page
+      .locator(".prepared-content")
+      .filter({ has: page.locator("[data-atlas-passage-target]") });
+    await expect(section.getByRole("link", { name: title, exact: true })).toBeVisible();
+  }
+});

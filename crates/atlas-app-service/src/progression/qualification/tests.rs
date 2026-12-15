@@ -75,7 +75,7 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
         qualification: None,
     };
     let same = std::slice::from_ref(&a);
-    let silent = qualify(&occurrence, same, same, None, None, &[]);
+    let silent = qualify(&occurrence, same, same, None, None, &AwardSkills::default());
     assert_eq!(silent.normal_entry, Some(Residual::Covered));
     assert!(matches!(
         silent.route_requirements,
@@ -92,10 +92,17 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
         std::slice::from_ref(&c),
         Some(&Authored::Applies),
         None,
-        &[],
+        &AwardSkills::default(),
     );
     assert_eq!(retained.at_normal_entry().applicable(), [c]);
-    let unknown = qualify(&occurrence, &[], &[tree], None, None, &[]);
+    let unknown = qualify(
+        &occurrence,
+        &[],
+        &[tree],
+        None,
+        None,
+        &AwardSkills::default(),
+    );
     assert!(occurrence.qualification.is_none());
     assert_eq!(unknown.prerequisite_policy, Policy::Unresolved);
     assert!(unknown.at_normal_entry().applicable().is_empty());
@@ -137,7 +144,16 @@ fn authored_words_are_displayable_but_cannot_prove_another_clause() {
         qualification: None,
     };
     let entry = [threshold.clone(), text.clone()];
-    let check = |kind, policy| qualify(&grant, &entry, &[group(kind)], policy, None, &[]);
+    let check = |kind, policy| {
+        qualify(
+            &grant,
+            &entry,
+            &[group(kind)],
+            policy,
+            None,
+            &AwardSkills::default(),
+        )
+    };
     let applies = check(all, Some(&Authored::Applies));
     assert_eq!(
         applies.route_requirements,
@@ -283,7 +299,7 @@ fn entry_deductions_require_one_compatible_provider_branch() {
                 std::slice::from_ref(&wisdom),
                 Some(&Authored::Applies),
                 Some(ProofContext::Rule),
-                &[],
+                &AwardSkills::default(),
             )
         };
         let blocked = check(both.clone());
@@ -337,7 +353,7 @@ fn a_later_grant_rechecks_the_providers_old_requirements() {
         std::slice::from_ref(&threshold),
         Some(&Authored::Applies),
         None,
-        &[],
+        &AwardSkills::default(),
     );
     assert_eq!(result.at_normal_entry().applicable(), [threshold]);
 }
@@ -395,7 +411,7 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
             &[reference],
             Some(&authored),
             Some(ProofContext::PossibleException),
-            &[],
+            &AwardSkills::default(),
         );
         assert_eq!(!result.waived_requirements.is_empty(), waived, "{fragment}");
         assert_eq!(
@@ -416,7 +432,7 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
         &tree,
         Some(&authored),
         Some(ProofContext::PossibleException),
-        &[],
+        &AwardSkills::default(),
     );
     assert_eq!(additional.prerequisite_policy, Policy::Adjusted);
     assert_eq!(additional.waived_requirements, [enigma]);
@@ -425,7 +441,7 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
         additional.route_requirements,
         Residual::Required { .. }
     ));
-    let ordinary = qualify(&route, &[], &tree, None, None, &[]);
+    let ordinary = qualify(&route, &[], &tree, None, None, &AwardSkills::default());
     assert_eq!(ordinary.prerequisite_policy, Policy::Applies);
     assert_eq!(ordinary.at_normal_entry().applicable(), tree);
     let mut additional_route = route.clone();
@@ -570,6 +586,11 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         json!([training, unbound]),
         json!([unrelated, grant]),
         json!([previous_rank, training, grant]),
+        json!([
+            {"key":"ChoiceSet","flag":"skill","choices":[{"value":"arcana","label":"Arcana"},{"value":"nature","label":"Nature"}]},
+            {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","value":1},
+            grant
+        ]),
     ]
     .into_iter()
     .enumerate()
@@ -578,7 +599,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             &format!("training{i:08}"),
             &format!("Skill grant {i}"),
             &[],
-            "",
+            if i==7 {"<p>You are trained in Intimidation and gain the @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] skill feat.</p>"} else {""},
             &[],
             rules,
         ));
@@ -700,6 +721,17 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             })
             .unwrap()
     };
+    let linked = occurrence("feats-srd:training00000007")
+        .qualification
+        .as_ref()
+        .unwrap();
+    assert_eq!(linked.route_requirements, Residual::Covered);
+    assert!(
+        linked
+            .evidence
+            .iter()
+            .any(|e| e.location.field == "/system/description/value")
+    );
     for (i, field) in [Some(0), Some(1), None, None, None, None, Some(1)]
         .into_iter()
         .enumerate()
@@ -797,7 +829,7 @@ fn qualified_identities_and_unreadable_grants_do_not_depend_on_link_text() {
             std::slice::from_ref(&needed),
             Some(&Authored::Applies),
             None,
-            &[],
+            &AwardSkills::default(),
         )
         .route_requirements
     };
@@ -857,7 +889,14 @@ fn scoped_rules_change_only_the_true_premise_and_retain_the_guard() {
             qualified.clone(),
         ],
     )];
-    let result = qualify(&route, &[], &original, Some(&eq), None, &[]);
+    let result = qualify(
+        &route,
+        &[],
+        &original,
+        Some(&eq),
+        None,
+        &AwardSkills::default(),
+    );
     assert_eq!(result.prerequisite_policy, Policy::Adjusted);
     assert_eq!(result.route_requirements.applicable(), [qualified]);
     assert!(result.waived_requirements.is_empty());
@@ -872,7 +911,7 @@ fn scoped_rules_change_only_the_true_premise_and_retain_the_guard() {
         std::slice::from_ref(&skill),
         Some(&substitution),
         None,
-        &[],
+        &AwardSkills::default(),
     );
     let group = &result.route_requirements.applicable()[0];
     assert_eq!(
@@ -893,7 +932,7 @@ fn scoped_rules_change_only_the_true_premise_and_retain_the_guard() {
         route.provider
     );
     assert_eq!(
-        qualify(&route, &[], &original, None, None, &[])
+        qualify(&route, &[], &original, None, None, &AwardSkills::default())
             .route_requirements
             .applicable(),
         original
@@ -903,7 +942,7 @@ fn scoped_rules_change_only_the_true_premise_and_retain_the_guard() {
 #[test]
 fn named_training_proves_only_a_compatible_group_and_threshold() {
     use atlas_domain::SkillGroup;
-    let training = FixedSkillGrant {
+    let training = atlas_record::progression::FixedSkillGrant {
         field: "/system/rules/3".into(),
         subject: ProficiencySubject::Skill {
             name: "Stealth".into(),
@@ -923,6 +962,91 @@ fn named_training_proves_only_a_compatible_group_and_threshold() {
                 rank_label: "".into(),
             },
         );
-        assert_eq!(meets_skill(&need, &training), expected);
+        assert_eq!(covers(&need, &training.subject, training.rank), expected);
     }
+}
+
+#[test]
+fn alternatives_require_coverage_of_every_possible_skill() {
+    use atlas_domain::SkillGroup;
+    let skill = |name: &str| ProficiencySubject::Skill { name: name.into() };
+    let trained = |subject| {
+        requirement(
+            "/skill",
+            Fact::Proficiency {
+                subject,
+                minimum: ProficiencyRank::Trained,
+                rank_label: "Trained".into(),
+            },
+        )
+    };
+    let group = |group| ProficiencySubject::SkillGroup { group };
+    let lore = ProficiencySubject::Lore {
+        name: "Sailing".into(),
+    };
+    assert!(implies_subject(&lore, &group(SkillGroup::AnyLore)));
+    assert!(implies_subject(&lore, &group(SkillGroup::RecallKnowledge)));
+    assert!(!implies_subject(&group(SkillGroup::AnyLore), &lore));
+    let mut training = atlas_record::progression::SkillChoiceGrant {
+        field: "/system/rules/2".into(),
+        producer: 1,
+        rank: ProficiencyRank::Trained,
+        options: vec![skill("Arcana"), skill("Nature")],
+    };
+    let arcana = trained(skill("Arcana"));
+    let either = requirement(
+        "/or",
+        Fact::AnyOf {
+            children: vec![arcana.clone(), trained(skill("Nature"))],
+        },
+    );
+    assert!(choice_meets(&either, &training, None));
+    assert!(choice_meets(
+        &trained(group(SkillGroup::RecallKnowledge)),
+        &training,
+        None
+    ));
+    let trigger = |producer| Expression::Choice {
+        producer,
+        option: 0,
+        value: "arcana".into(),
+        label_token: None,
+        label: None,
+        parent: None,
+    };
+    assert!(choice_meets(&arcana, &training, Some(&trigger(1))));
+    assert!(!choice_meets(&arcana, &training, Some(&trigger(0))));
+    training.options.push(skill("Stealth"));
+    assert!(!choice_meets(&either, &training, None));
+    assert!(!choice_meets(
+        &trained(group(SkillGroup::RecallKnowledge)),
+        &training,
+        None
+    ));
+    training.options.clear();
+    assert!(!choice_meets(&either, &training, None));
+}
+
+#[test]
+fn familiar_trigger_proves_only_the_matching_capability() {
+    use atlas_domain::{CompanionCapability, GrantOption};
+    let test = Expression::Option {
+        family: GrantOption::Familiar,
+        value: "has-familiar".into(),
+        producer: None,
+        label_token: None,
+    };
+    let need = |capability| requirement("/companion", Fact::Companion { capability });
+    let familiar = need(CompanionCapability::Familiar);
+    assert!(stated_trigger(&familiar, &test));
+    assert!(!stated_trigger(
+        &need(CompanionCapability::AnimalCompanion),
+        &test
+    ));
+    assert!(!stated_trigger(
+        &familiar,
+        &Expression::Not {
+            child: Box::new(test)
+        }
+    ));
 }

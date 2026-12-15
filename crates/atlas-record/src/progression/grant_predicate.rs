@@ -21,6 +21,7 @@ pub(super) fn interpret(
     record: &SourceBackedRecord,
     item: ItemSourceView<'_>,
     statements: &[Statement],
+    target: Option<&str>,
 ) -> Condition {
     let producers = item
         .rules()
@@ -51,14 +52,105 @@ pub(super) fn interpret(
         item,
         producers,
     };
-    parser.group(
+    let condition = parser.group(
         statements,
         0,
         &mut Walk {
             path: vec![],
             remaining: 256,
         },
-    )
+    );
+    // Only positive, standalone branch tests can inherit an authored grant
+    // passage. A negation or an unrelated runtime effect is left intact.
+    if let Condition::Unsupported { reason } = &condition
+        && let [Statement::String(option)] = statements
+        && let Some(title) =
+            target.and_then(|uuid| uuid.strip_prefix("Compendium.pf2e.actionspf2e.Item."))
+        && let Some(branch) = super::access::qualification::authored_branch(record, reason, title)
+        && let Some((_, value)) = option.split_once(':')
+        && let Some(resolved) = branch_option(item, branch, value)
+    {
+        return resolved;
+    }
+    condition
+}
+
+fn branch_option(
+    item: ItemSourceView<'_>,
+    branch: super::access::qualification::AuthoredBranch,
+    slug: &str,
+) -> Option<Condition> {
+    use super::access::qualification::AuthoredBranch;
+    use atlas_foundry_model::{
+        SourceValue,
+        generated::{JSONValue, SourceFromSchemaAELikeSchemaMode as Mode},
+    };
+    let (family, paths): (_, &[&str]) = match branch {
+        AuthoredBranch::Evolution => (GrantOption::Evolution, &["flags.system.surki.evolutions"]),
+        AuthoredBranch::Enhancement => (
+            GrantOption::Enhancement,
+            &[
+                "flags.system.automaton.enhancements.lesser",
+                "flags.system.automaton.enhancements.greater",
+            ],
+        ),
+    };
+    let rules = class_choices::rules(item)?;
+    let mut matching = None;
+    let mut seen = std::collections::BTreeSet::new();
+    for (index, rule) in rules.iter().enumerate() {
+        let RuleSource::ActiveEffectLike(add) = rule else {
+            continue;
+        };
+        if !add
+            .path
+            .as_value()
+            .is_some_and(|path| paths.contains(&path.as_str()))
+            || add.mode.as_value() != Some(&Mode::Add)
+        {
+            continue;
+        }
+        let Some(JSONValue::Object(SourceValue::Object(fields))) = add.value.as_value() else {
+            continue;
+        };
+        let string = |key: &str| {
+            let mut matches = fields.fields().iter().filter(|(name, _)| name == key);
+            let (_, SourceValue::String(s)) = matches.next()? else {
+                return None;
+            };
+            matches.next().is_none().then_some(s)
+        };
+        if string("value")?.as_str() != slug {
+            continue;
+        }
+        if !seen.insert(add.path.as_value()?) {
+            return None;
+        }
+        let label = string("label")?;
+        if !class_choices::unconditional(
+            &add.ignored,
+            &add.predicate,
+            &add.requires_equipped,
+            &add.requires_investment,
+        ) || add.spinoff.as_value().is_some_and(|s| !s.is_empty())
+        {
+            return None;
+        }
+        if let Some((_, previous)) = matching {
+            if previous != label {
+                return None;
+            }
+        } else {
+            matching = Some((index, label))
+        }
+    }
+    let (producer, label) = matching?;
+    Some(Condition::Option {
+        family,
+        value: slug.to_owned(),
+        producer: Some(producer),
+        label_token: Some(label.clone()),
+    })
 }
 
 struct Predicate<'a> {
@@ -226,6 +318,7 @@ impl Predicate<'_> {
         };
         if family != GrantOption::Runtime && scoped {
             return Condition::Option {
+                label_token: None,
                 family,
                 value: slug.into(),
                 producer: None,
@@ -242,6 +335,7 @@ impl Predicate<'_> {
         }
         if let Some(producer) = self.roll_option(option) {
             return Condition::Option {
+                label_token: None,
                 family: GrantOption::Runtime,
                 value: option.into(),
                 producer: Some(producer),

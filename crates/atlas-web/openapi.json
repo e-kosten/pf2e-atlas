@@ -12383,7 +12383,7 @@
         ]
       },
       "GrantChoice": {
-        "description": "A selection made by an award. Producer ordinals are scoped to the granting item.\nValues identify options, they do not assert that every option is available.",
+        "description": "What an award specifies, independent of whether automation applies it. Producer ordinals are scoped to the granting item.\nValues identify options, they do not assert that every option is available.",
         "oneOf": [
           {
             "properties": {
@@ -12433,6 +12433,49 @@
               "flag",
               "producer",
               "values",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The award uses a Lore subcategory chosen by the player.",
+            "properties": {
+              "flag": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "chosen_lore"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "flag",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The collection is character-dependent. The producer selects one member.",
+            "properties": {
+              "flag": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "kinetic_element"
+                ],
+                "type": "string"
+              },
+              "producer": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "flag",
+              "producer",
               "kind"
             ],
             "type": "object"
@@ -12528,6 +12571,9 @@
                 "enum": [
                   "option"
                 ],
+                "type": "string"
+              },
+              "label_token": {
                 "type": "string"
               },
               "producer": {
@@ -12675,6 +12721,8 @@
           "heritage",
           "familiar",
           "junction",
+          "evolution",
+          "enhancement",
           "runtime"
         ],
         "type": "string"

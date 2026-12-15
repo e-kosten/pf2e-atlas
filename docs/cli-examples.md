@@ -209,6 +209,7 @@ atlas record progression 'Battle Medicine' --direction incoming-connections --js
 atlas record progression 'Inventor Dedication' --direction pool --pool fixed-grants
 atlas record progression 'Raging Intimidation' --direction outgoing-connections
 atlas record progression 'Willowshore Urchin' --direction outgoing-connections --json
+atlas record progression Clown --direction outgoing-connections --json
 ```
 
 The overview shows prerequisites, direct dependents, routes to the selected record,
@@ -236,9 +237,21 @@ can link to a specific passage.
 For example, Dendrologist grants Terrain Expertise once. Both declarations
 appear in `evidence`. Its `grant_choices` contains a literal `forest` for
 the `terrain` flag. A `from_choice` selection identifies the producing rule
-and its candidate values. For `unresolved`, follow the rule evidence. The
-`allow_duplicate` flag describes automation and cannot by itself tell you
-how many awards the source grants.
+and its candidate values. For Clown, the literal value `comedy` tells you
+which performance the background grants. It makes no promise about whether
+Foundry can apply that selection automatically.
+
+A `chosen_lore` selection uses the player's Lore subcategory. A
+`kinetic_element` selection identifies the prompt that chooses one of the
+character's kinetic elements. For `unresolved`, follow the rule evidence.
+The `allow_duplicate` flag describes automation and cannot by itself tell
+you how many awards the source grants.
+
+Check the grant's `mechanism.declaration.expression` separately for its
+trigger. For example, Lantern Surki grants Lantern Beam while the
+`evolution` option with value `lantern-beam` is selected. Lantern Strobe
+has its own evolution. The two references have different occurrence paths
+within one source section.
 
 Read `qualification.route_requirements` for the route alone. When taking the
 provider normally, use `normal_entry` if present. It appears only when that

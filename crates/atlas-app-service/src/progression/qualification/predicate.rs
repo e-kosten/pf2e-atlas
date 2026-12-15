@@ -107,7 +107,12 @@ fn text(expr: &Expression, timing: Timing) -> Option<String> {
             ))
         }
         Expression::Choice { .. } => Some(selected(choice_path(expr)?)),
-        Expression::Option { value, family, .. } => {
+        Expression::Option {
+            value,
+            family,
+            label_token,
+            ..
+        } => {
             if *family == OptionKind::Feat
                 && let Some((feat, selection)) = value.split_once(':')
             {
@@ -130,6 +135,15 @@ fn text(expr: &Expression, timing: Timing) -> Option<String> {
                 OptionKind::Heritage => format!("your heritage is {value}"),
                 OptionKind::Familiar => "you have a familiar".into(),
                 OptionKind::Junction => format!("you select the {value} junction"),
+                OptionKind::Evolution | OptionKind::Enhancement => {
+                    let caption = choice_labels::label(label_token.as_deref()?)?;
+                    let branch = if *family == OptionKind::Evolution {
+                        "evolution"
+                    } else {
+                        "enhancement"
+                    };
+                    format!("you have the {caption} {branch}")
+                }
                 OptionKind::Runtime => return None,
             })
         }

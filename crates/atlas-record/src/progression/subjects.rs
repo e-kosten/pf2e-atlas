@@ -108,20 +108,60 @@ fn requires_owner(condition: &BuildCondition) -> bool {
     )
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FixedSkillGrant {
     pub field: String,
     pub subject: ProficiencySubject,
     pub rank: ProficiencyRank,
 }
 
-pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
-    skill_grants_at_award(record, &[])
+/// A producer guarantees one of these skills, never all of them.
+#[derive(Debug, Clone)]
+pub struct SkillChoiceGrant {
+    pub producer: usize,
+    pub options: Vec<ProficiencySubject>,
+    pub rank: ProficiencyRank,
+    pub field: String,
 }
 
-pub fn skill_grants_at_award(
+#[derive(Default, Clone)]
+pub struct AwardSkills {
+    pub fixed: Vec<FixedSkillGrant>,
+    pub choices: Vec<SkillChoiceGrant>,
+}
+
+pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
+    skill_grants(record, None, None, None)
+}
+
+pub fn skill_grants_at_award(record: &SourceBackedRecord, before: Option<usize>) -> AwardSkills {
+    let mut choices = Vec::new();
+    let fixed = skill_grants(record, Some(&mut choices), before, None);
+    AwardSkills { fixed, choices }
+}
+
+/// For a rechecked grant only an upgrade active under the very same
+/// selection can establish training. Acquisition facts do not carry over.
+pub fn skill_grants_while_selected(
     record: &SourceBackedRecord,
-    choices: &[atlas_domain::GrantChoice],
+    condition: &GrantExpression,
+) -> Vec<FixedSkillGrant> {
+    let GrantExpression::Option {
+        family: atlas_domain::GrantOption::Junction,
+        value,
+        ..
+    } = condition
+    else {
+        return Vec::new();
+    };
+    skill_grants(record, None, None, Some(&format!("junction:{value}")))
+}
+
+fn skill_grants(
+    record: &SourceBackedRecord,
+    mut choices: Option<&mut Vec<SkillChoiceGrant>>,
+    before: Option<usize>,
+    while_selected: Option<&str>,
 ) -> Vec<FixedSkillGrant> {
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return Vec::new();
@@ -141,11 +181,20 @@ pub fn skill_grants_at_award(
             )) else {
                 continue;
             };
+            let predicate = if let Some(expected) = while_selected {
+                if !matches!(rule.predicate.as_value().map(Vec::as_slice),Some([atlas_foundry_model::generated::PredicateStatement::String(actual)]) if actual==expected)
+                {
+                    continue;
+                }
+                &SourcePresence::Missing
+            } else {
+                &rule.predicate
+            };
             if rule.mode.as_value() != Some(&Mode::Upgrade)
                 || rule.spinoff.as_value().is_some_and(|slug| !slug.is_empty())
                 || !class_choices::unconditional(
                     &rule.ignored,
-                    &rule.predicate,
+                    predicate,
                     &rule.requires_equipped,
                     &rule.requires_investment,
                 )
@@ -157,16 +206,11 @@ pub fn skill_grants_at_award(
             {
                 continue;
             }
-            let Some(subject) = rule.path.as_value().and_then(|path| {
-                let value = path.strip_prefix("system.skills.")?.strip_suffix(".rank")?;
-                named_skill(value).or_else(|| {
-                    super::awards::grants_selected_skill(item, index, value, choices).then_some(
-                        ProficiencySubject::SkillGroup {
-                            group: atlas_domain::SkillGroup::AnySkill,
-                        },
-                    )
-                })
-            }) else {
+            let Some(binding) = rule
+                .path
+                .as_value()
+                .and_then(|path| path.strip_prefix("system.skills.")?.strip_suffix(".rank"))
+            else {
                 continue;
             };
             let Some(JSONValue::Number(rank)) = rule.value.as_value() else {
@@ -175,12 +219,34 @@ pub fn skill_grants_at_award(
             let Some(rank) = numeric_rank(rank.as_u64()) else {
                 continue;
             };
-            grants.push(FixedSkillGrant {
-                field,
-                subject,
-                rank,
-            });
+            // Fixed co-awards are simultaneous. A dynamic binding must already
+            // exist when the rule that consumes it is reached.
+            if let Some(subject) = named_skill(binding) {
+                grants.push(FixedSkillGrant {
+                    field,
+                    subject,
+                    rank,
+                });
+            } else if let Some(choices) = choices.as_deref_mut()
+                && before.is_none_or(|award| index < award)
+                && let Some((producer, values)) = super::awards::producer(item, index, binding)
+                && let Some(options) = values
+                    .iter()
+                    .map(|s| named_skill(s))
+                    .collect::<Option<Vec<_>>>()
+                && !options.is_empty()
+            {
+                choices.push(SkillChoiceGrant {
+                    producer,
+                    options,
+                    rank,
+                    field,
+                });
+            }
         }
+    }
+    if while_selected.is_some() {
+        return grants;
     }
     let skills = match item {
         ItemSourceView::ClassSource(class) => class
@@ -224,8 +290,9 @@ pub fn skill_grants_at_award(
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedDeclaredGrant {
+    pub rule_index: Option<usize>,
     pub allow_duplicate: Option<bool>,
-    pub choices: Vec<atlas_domain::GrantChoice>,
+    pub choices: Vec<super::GrantSelection>,
     pub(super) plain_award: bool,
     pub condition: Option<GrantExpression>,
     pub reevaluate_on_update: Option<bool>,
@@ -257,6 +324,7 @@ pub fn declared_grant_condition(
 ) -> Option<CheckedDeclaredGrant> {
     if crate::source_record::declares_feature_at(record, field) {
         return Some(CheckedDeclaredGrant {
+            rule_index: None,
             allow_duplicate: None,
             choices: Vec::new(),
             plain_award: true,
@@ -305,16 +373,27 @@ pub fn declared_grant_condition(
         }
         SourcePresence::Missing => None,
         SourcePresence::Value(statements) if statements.is_empty() => None,
-        SourcePresence::Value(statements) => Some(interpret(record, item, statements)),
+        SourcePresence::Value(statements) => Some(interpret(
+            record,
+            item,
+            statements,
+            grant.uuid.as_value().map(String::as_str),
+        )),
         _ => return None,
     };
     let duplicate = flag(&grant.allow_duplicate)?.unwrap_or(true);
-    let choices = grant
+    let mut choices = grant
         .preselect_choices
         .as_value()
-        .map(|map| super::awards::selections(item, index, &map.entries))
+        .map(|map| super::awards::selections(item, index, &map.entries, condition.as_ref()))
         .unwrap_or_default();
+    if let [single] = choices.as_mut_slice()
+        && let Some(uuid) = grant.uuid.as_value()
+    {
+        single.read_qualifier(record, uuid, field);
+    }
     Some(CheckedDeclaredGrant {
+        rule_index: Some(index),
         allow_duplicate: Some(
             in_memory_only == Some(true) || (reevaluate_on_update != Some(true) && duplicate),
         ),

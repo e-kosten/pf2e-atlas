@@ -245,8 +245,16 @@ The declared-grant page includes every declaration for each selected neighbor.
 A single matching item and a nonduplicating rule can identify one award when
 the timing, activation and selected output agree. Keep both witnesses and
 qualify the award once. Competing rules, later grants and ambiguous selections
-stay separate. A choice supplied by another rule retains its producer identity
-and checked option values. An unresolved selection retains the rule location.
+stay separate.
+
+The granting rule owns the selection. Its literal value, reference to a
+previous prompt or use of a player-chosen Lore remains independent of
+the receiving item's automation. An exact receiver binding can support
+award reconciliation. A conflicting written selection prevents that
+deduction and suppresses the caption. An unresolved selection retains
+the rule location. An evolution or enhancement condition identifies the
+specific option added by the provider and the linked branch that grants
+the action. Offering the option does not select it.
 
 Scoped exceptions operate on matching prerequisite clauses. A waiver removes
 that obligation. An equivalence satisfies a specific premise for one target.
@@ -256,8 +264,13 @@ edges and independent access keep the source requirements.
 
 At grant time a checked award can establish named training from an
 unconditional same-actor grant, the same sentence or the same selected branch. The interpreter requires an unambiguous
-declaration and linked target and retains the source location. A later grant
-cannot rely on this training. For rank predicates the service checks the
+declaration and linked target and retains the source location. Choice-based
+training proves only what every possible outcome supports, unless the grant
+condition selects an exact option from the same earlier prompt. For example,
+either Arcana or Nature meets a requirement for a Recall Knowledge skill.
+These proofs apply at read time and leave the index of fixed training intact.
+A later grant cannot rely on acquisition training. A rechecked skill junction
+can use an upgrade active under that same junction selection. For rank predicates the service checks the
 whole provider tree against the ranks allowed by each trigger branch.
 If neither arm of an alternative fits, unrelated entry requirements cannot
 discharge a target clause.

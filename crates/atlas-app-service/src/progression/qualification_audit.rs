@@ -382,6 +382,7 @@ fn audit_route_qualification() {
             audit.surfaces.entry(key).or_default().extend(surfaces);
         }
     }
+    let mut branch_sources = BTreeSet::new();
     for (key, qualification) in &audit.routes {
         let witness: Value = serde_json::from_str(key).unwrap();
         let kind = witness[2].as_str().unwrap();
@@ -412,6 +413,22 @@ fn audit_route_qualification() {
         let expr = &qualification["declaration"]["expression"];
         families(expr, &mut audit.counts);
         let has_passage = passage(qualification);
+        if matches!(expr["family"].as_str(), Some("evolution" | "enhancement")) {
+            // Distinct branch references can share a section address.
+            let evidence = qualification["evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| !e["navigation"]["passage"].is_null())
+                .expect("authored branch passage");
+            let path = evidence["occurrence"]
+                .as_str()
+                .expect("authored branch reference");
+            assert!(
+                branch_sources.insert((witness[0].as_str().unwrap().to_owned(), path)),
+                "reused branch reference {key}"
+            );
+        }
         let target = witness[1].as_str().unwrap().split(':').next().unwrap();
         let provider = witness[0].as_str().unwrap().split(':').next().unwrap();
         let coverage = if has_passage {
