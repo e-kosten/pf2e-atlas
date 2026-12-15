@@ -3,7 +3,7 @@
 pub mod categories;
 mod progression;
 pub use progression::{
-    ActorSave, AttackScope, Attribute, ChampionReactionEffect, ClassProficiency,
+    ActorSave, AttackScope, Attribute, BuildCapability, ChampionReactionEffect, ClassProficiency,
     CompanionAttackName, CompanionKind, DistinctSkillSet, DivineFont, Element, ElementalPhilosophy,
     ItemChoiceRequirement, KitsuneForm, MagaambyanBranch, NecromancerSelector, ProficiencyRank,
     ProficiencySubject, SelectedClassOption, SkillGroup, TraditionSelector, TraditionSkillSource,

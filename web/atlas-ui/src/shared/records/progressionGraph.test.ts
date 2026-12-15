@@ -569,7 +569,7 @@ describe("Progression graph relationships", () => {
       view.prerequisites = [
         {
           ...requirement("maestro", "/muse"),
-          body: { kind: "record", qualification: "muse", record_key: "maestro" },
+          body: { kind: "record", qualification: "other", record_key: "maestro" },
           label: "Maestro",
           link_suffix: suffix,
         },
@@ -623,13 +623,31 @@ describe("Progression graph relationships", () => {
     view.prerequisites = [
       {
         ...requirement("maestro", "/muse"),
-        body: { kind: "record", qualification: "muse", record_key: "maestro" },
+        body: {
+          kind: "condition",
+          condition: {
+            kind: "class_option",
+            selector: "bard_muse",
+            record_key: "maestro",
+          },
+        },
+        subject_key: "selected-maestro",
         label: "Maestro",
         link_suffix: " muse",
       },
     ];
-    const graph = graphContents(start(view, "Harmonize"));
-    expect(graph.items.get("record:maestro")).toMatchObject({
+    const graph = graphContents(
+      startGraph(navigation("root"), view.prerequisites, "Harmonize", 6),
+    );
+    const owner = graph.items.get("record:root")!;
+    const [choice] = branchChoices(owner, {
+      kind: "prerequisites",
+      prerequisites: view.prerequisites,
+    });
+    const row = inspectorRowPresentation({ choice }, owner, "up");
+    expect(row.level).toBeUndefined();
+    expect(row.navigation?.record_key).toBe("maestro");
+    expect(graph.items.get("requirement:selected-maestro")).toMatchObject({
       label: "Maestro muse",
       linkLabel: "Maestro",
     });

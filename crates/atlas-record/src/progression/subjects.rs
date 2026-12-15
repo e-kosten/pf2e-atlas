@@ -1,112 +1,16 @@
-use super::grant_predicate::interpret;
-use super::{
-    BuildCondition, BuildFact, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
-    STANDARD_SKILLS, SelectionRequirement,
-};
+use super::grant_predicate::{Selection, interpret, selection};
+use super::{ProficiencyRank, ProficiencySubject, STANDARD_SKILLS};
+use crate::source_content::SourceContentLocator;
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
-use atlas_domain::{CompanionCapability, GrantExpression, RecordKey, UnsupportedGrantReason};
+use atlas_domain::{GrantExpression, RecordKey, UnsupportedGrantReason};
 use atlas_foundry_model::{
     RuleSource, SourceContext, SourcePresence,
     generated::{
-        JSONValue, SourceFromSchemaAELikeSchemaMode as Mode,
+        ActiveEffectLikeRule, JSONValue, SourceFromSchemaAELikeSchemaMode as Mode,
         SourceFromSchemaAELikeSchemaPhase as Phase,
     },
 };
 use serde_json::Value;
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum ProgressionSubject<'a> {
-    Record(&'a RecordKey),
-    Requirement(String),
-}
-
-impl PrerequisiteExpression {
-    /// Groups and unresolved prose keep their identity within the owning expression.
-    pub fn progression_subject(
-        &self,
-        owner: &RecordKey,
-    ) -> Result<Option<ProgressionSubject<'_>>, serde_json::Error> {
-        use PrerequisiteExpression as Expr;
-        match self {
-            Expr::AllOf { .. } | Expr::AnyOf { .. } | Expr::Unresolved { .. } => Ok(None),
-            Expr::Record { record_key, .. } => Ok(Some(ProgressionSubject::Record(record_key))),
-            _ => {
-                let mut value = serde_json::to_value(self)?;
-                semantic_fields(&mut value);
-                if let Expr::BuildCondition { condition, .. } = self
-                    && requires_owner(condition)
-                    && let Value::Object(fields) = &mut value
-                {
-                    fields.insert("context_owner".into(), Value::String(owner.to_string()));
-                }
-                Ok(Some(ProgressionSubject::Requirement(
-                    serde_json::to_string(&value)?,
-                )))
-            }
-        }
-    }
-}
-
-pub fn skill_rank_subject_key(
-    subject: ProficiencySubject,
-    minimum: ProficiencyRank,
-) -> Result<String, serde_json::Error> {
-    let mut value = serde_json::to_value(PrerequisiteExpression::Proficiency { subject, minimum })?;
-    semantic_fields(&mut value);
-    serde_json::to_string(&value)
-}
-
-pub fn companion_subject_key(capability: CompanionCapability) -> Result<String, serde_json::Error> {
-    let mut value = serde_json::to_value(PrerequisiteExpression::Companion {
-        capability,
-        label: String::new(),
-    })?;
-    semantic_fields(&mut value);
-    serde_json::to_string(&value)
-}
-
-fn semantic_fields(value: &mut Value) {
-    if let Value::Object(fields) = value {
-        for metadata in ["label", "name_range", "operand_range", "text_range"] {
-            fields.remove(metadata);
-        }
-        if fields.contains_key("record_key") {
-            fields.remove("name");
-        }
-        for (key, value) in fields {
-            semantic_fields(value);
-            if let Value::Array(items) = value {
-                for item in &mut *items {
-                    semantic_fields(item);
-                }
-                if matches!(
-                    key.as_str(),
-                    "any_of"
-                        | "traditions"
-                        | "accepted_philosophies"
-                        | "traits"
-                        | "options"
-                        | "bases"
-                        | "groups"
-                ) {
-                    items.sort_by_cached_key(Value::to_string);
-                    items.dedup();
-                }
-            }
-        }
-    }
-}
-
-fn requires_owner(condition: &BuildCondition) -> bool {
-    matches!(
-        condition,
-        BuildCondition::Selection(SelectionRequirement::KineticElementCount { .. })
-            | BuildCondition::Fact(BuildFact::Count {
-                subjects: super::CountedBuildFacts::OtherArchetypeClassFeats { .. },
-                ..
-            })
-    )
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FixedSkillGrant {
@@ -124,53 +28,93 @@ pub struct SkillChoiceGrant {
     pub field: String,
 }
 
-#[derive(Default, Clone)]
+#[derive(Default)]
 pub struct AwardSkills {
     pub fixed: Vec<FixedSkillGrant>,
     pub choices: Vec<SkillChoiceGrant>,
+    pub passage: Option<SourceContentLocator>,
 }
 
 pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
-    skill_grants(record, None, None, None)
+    skill_grants(record, None).fixed
 }
 
-pub fn skill_grants_at_award(record: &SourceBackedRecord, before: Option<usize>) -> AwardSkills {
-    let mut choices = Vec::new();
-    let fixed = skill_grants(record, Some(&mut choices), before, None);
-    AwardSkills { fixed, choices }
-}
-
-/// For a rechecked grant only an upgrade active under the very same
-/// selection can establish training. Acquisition facts do not carry over.
-pub fn skill_grants_while_selected(
+/// Check training on this declaration only. At acquisition, an upgrade can be
+/// simultaneous if it is unconditional, otherwise its binding must be earlier.
+/// Reevaluation can only use upgrades still active under the same selection.
+pub fn skill_grants_at_award(
     record: &SourceBackedRecord,
-    condition: &GrantExpression,
-) -> Vec<FixedSkillGrant> {
-    let GrantExpression::Option {
-        family: atlas_domain::GrantOption::Junction,
-        value,
-        ..
-    } = condition
-    else {
-        return Vec::new();
+    grant: &CheckedDeclaredGrant,
+    field: &str,
+    target: &RecordKey,
+    name: &str,
+) -> AwardSkills {
+    let Some(rechecked) = grant.rechecks() else {
+        return AwardSkills::default();
     };
-    skill_grants(record, None, None, Some(&format!("junction:{value}")))
+    let guard = match (&grant.condition, grant.rule_index) {
+        (None, _) if !rechecked => None,
+        (Some(condition), Some(before)) => {
+            let Some(selected) = selection(condition, before) else {
+                return AwardSkills::default();
+            };
+            if !rechecked && matches!(selected, Selection::Junction(_)) {
+                return AwardSkills::default();
+            }
+            Some(selected)
+        }
+        _ => return AwardSkills::default(),
+    };
+    if grant.in_memory_only == Some(true) {
+        return AwardSkills::default();
+    }
+    let prose = if rechecked {
+        None
+    } else {
+        super::access::qualification::training_at_grant(
+            record,
+            field,
+            target,
+            name,
+            grant.condition.as_ref(),
+        )
+    };
+    skill_grants(
+        record,
+        Some(Award {
+            before: grant.rule_index,
+            guard,
+            rechecked,
+            prose,
+        }),
+    )
 }
 
-fn skill_grants(
-    record: &SourceBackedRecord,
-    mut choices: Option<&mut Vec<SkillChoiceGrant>>,
+struct Award<'a> {
     before: Option<usize>,
-    while_selected: Option<&str>,
-) -> Vec<FixedSkillGrant> {
+    guard: Option<Selection<'a>>,
+    rechecked: bool,
+    prose: Option<(FixedSkillGrant, SourceContentLocator)>,
+}
+
+fn skill_grants(record: &SourceBackedRecord, award: Option<Award<'_>>) -> AwardSkills {
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
-        return Vec::new();
+        return AwardSkills::default();
     };
     // Foundry gates physical-item rules on carry state even with equip and invest flags disabled.
     if item.is_physical() {
-        return Vec::new();
+        return AwardSkills::default();
     }
-    let mut grants = Vec::new();
+    let rechecked = award.as_ref().is_some_and(|g| g.rechecked);
+    let before = award.as_ref().and_then(|g| g.before);
+    let mut training = AwardSkills::default();
+    let grants = &mut training.fixed;
+    let mut guarded = Vec::new();
+    let written = award
+        .as_ref()
+        .and_then(|g| g.prose.as_ref())
+        .map(|(grant, _)| &grant.subject);
+    let mut written_skill_has_rule = false;
     if let Some(rules) = item.rules().value() {
         for (index, rule) in rules.iter().enumerate() {
             let field = format!("/system/rules/{index}");
@@ -181,31 +125,6 @@ fn skill_grants(
             )) else {
                 continue;
             };
-            let predicate = if let Some(expected) = while_selected {
-                if !matches!(rule.predicate.as_value().map(Vec::as_slice),Some([atlas_foundry_model::generated::PredicateStatement::String(actual)]) if actual==expected)
-                {
-                    continue;
-                }
-                &SourcePresence::Missing
-            } else {
-                &rule.predicate
-            };
-            if rule.mode.as_value() != Some(&Mode::Upgrade)
-                || rule.spinoff.as_value().is_some_and(|slug| !slug.is_empty())
-                || !class_choices::unconditional(
-                    &rule.ignored,
-                    predicate,
-                    &rule.requires_equipped,
-                    &rule.requires_investment,
-                )
-                || !matches!(
-                    rule.phase,
-                    SourcePresence::Missing
-                        | SourcePresence::Value(Phase::ApplyAEs | Phase::BeforeDerived)
-                )
-            {
-                continue;
-            }
             let Some(binding) = rule
                 .path
                 .as_value()
@@ -213,21 +132,28 @@ fn skill_grants(
             else {
                 continue;
             };
-            let Some(JSONValue::Number(rank)) = rule.value.as_value() else {
-                continue;
-            };
-            let Some(rank) = numeric_rank(rank.as_u64()) else {
+            let skill = named_skill(binding);
+            written_skill_has_rule |= written.is_some() && skill.as_ref() == written;
+            let Some((rank, conditional)) =
+                active_upgrade(record, item, &rule, index, award.as_ref())
+            else {
                 continue;
             };
             // Fixed co-awards are simultaneous. A dynamic binding must already
             // exist when the rule that consumes it is reached.
-            if let Some(subject) = named_skill(binding) {
-                grants.push(FixedSkillGrant {
+            if let Some(subject) = skill {
+                let grant = FixedSkillGrant {
                     field,
                     subject,
                     rank,
-                });
-            } else if let Some(choices) = choices.as_deref_mut()
+                };
+                if conditional {
+                    guarded.push(grant);
+                } else {
+                    grants.push(grant);
+                }
+            } else if award.is_some()
+                && !rechecked
                 && before.is_none_or(|award| index < award)
                 && let Some((producer, values)) = super::awards::producer(item, index, binding)
                 && let Some(options) = values
@@ -236,7 +162,7 @@ fn skill_grants(
                     .collect::<Option<Vec<_>>>()
                 && !options.is_empty()
             {
-                choices.push(SkillChoiceGrant {
+                training.choices.push(SkillChoiceGrant {
                     producer,
                     options,
                     rank,
@@ -245,9 +171,82 @@ fn skill_grants(
             }
         }
     }
-    if while_selected.is_some() {
-        return grants;
+    if rechecked {
+        training.fixed = guarded;
+        return training;
     }
+    initial_training(item, grants);
+    if let Some((written, passage)) = award.and_then(|g| g.prose) {
+        // Do not use prose to bypass an inactive upgrade for this skill, or
+        // to resolve disagreement about the selected branch. Independent
+        // training (including other skill choices) retains its own evidence.
+        if grants
+            .iter()
+            .chain(&guarded)
+            .any(|g| g.subject == written.subject)
+        {
+            training.passage = Some(passage);
+        } else if !guarded.is_empty() {
+            return training;
+        } else if !written_skill_has_rule {
+            grants.push(written);
+            training.passage = Some(passage);
+        }
+    }
+    grants.extend(guarded);
+    training
+}
+
+/// Return the guaranteed rank and whether it depends on the selected branch.
+fn active_upgrade(
+    record: &SourceBackedRecord,
+    item: ItemSourceView<'_>,
+    rule: &ActiveEffectLikeRule,
+    index: usize,
+    award: Option<&Award<'_>>,
+) -> Option<(ProficiencyRank, bool)> {
+    if rule.mode.as_value() != Some(&Mode::Upgrade)
+        || rule.spinoff.as_value().is_some_and(|slug| !slug.is_empty())
+        || !class_choices::unconditional(
+            &rule.ignored,
+            &SourcePresence::Missing,
+            &rule.requires_equipped,
+            &rule.requires_investment,
+        )
+        || !matches!(
+            rule.phase,
+            SourcePresence::Missing | SourcePresence::Value(Phase::ApplyAEs | Phase::BeforeDerived)
+        )
+    {
+        return None;
+    }
+
+    let JSONValue::Number(rank) = rule.value.as_value()? else {
+        return None;
+    };
+    let rank = numeric_rank(rank.as_u64())?;
+    let predicate = match &rule.predicate {
+        SourcePresence::Missing => &[][..],
+        SourcePresence::Value(statements) => statements.as_slice(),
+        _ => return None,
+    };
+    if predicate.is_empty() {
+        return award.is_none_or(|a| !a.rechecked).then_some((rank, false));
+    }
+
+    let award = award?;
+    let expected = award.guard.as_ref()?;
+    if (!award.rechecked && index >= award.before?)
+        || !matches!(rule.test_domains, SourcePresence::Missing)
+        || !rule.additional_fields.fields().is_empty()
+    {
+        return None;
+    }
+    let guard = interpret(record, item, predicate, None);
+    (selection(&guard, index).as_ref() == Some(expected)).then_some((rank, true))
+}
+
+fn initial_training(item: ItemSourceView<'_>, grants: &mut Vec<FixedSkillGrant>) {
     let skills = match item {
         ItemSourceView::ClassSource(class) => class
             .system
@@ -285,7 +284,6 @@ fn skill_grants(
             });
         }
     }
-    grants
 }
 
 #[derive(Debug, PartialEq, Eq)]

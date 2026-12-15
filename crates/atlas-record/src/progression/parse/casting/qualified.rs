@@ -124,7 +124,7 @@ impl ClauseParser<'_> {
                 |candidate| Expression::Record {
                     record_key: candidate.key.clone(),
                     label: fragment.text.to_owned(),
-                    evidence: crate::progression::PrerequisiteEvidence::QualifiedTitle,
+                    evidence: crate::progression::PrerequisiteEvidence::qualified(&candidate.key),
                     text_range: Some(name.range()),
                 },
             )

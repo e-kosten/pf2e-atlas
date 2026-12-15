@@ -1502,6 +1502,327 @@
         ],
         "type": "string"
       },
+      "BuildCapability": {
+        "description": "Build requirements that need neither a source span nor a catalog translation.\nThe prepared fact and the public condition use the same tagged values.",
+        "oneOf": [
+          {
+            "properties": {
+              "any_of": {
+                "items": {
+                  "$ref": "#/components/schemas/UnarmedAttack"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "unarmed_attack"
+                ],
+                "type": "string"
+              },
+              "scope": {
+                "$ref": "#/components/schemas/AttackScope"
+              }
+            },
+            "required": [
+              "scope",
+              "any_of",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One Strike has poison damage and a Nagaji heritage or ancestry feat origin.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "poison_strike_from_nagaji_heritage_or_feat"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "werecreature_animal_land_speed_only"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "permanent_wings"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "lacks_disease_and_poison_immunity"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "speak_with_animal_type"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "advanced_alchemy"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "rage_damage_type_changes_with_instinct"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "effect": {
+                "$ref": "#/components/schemas/ChampionReactionEffect"
+              },
+              "kind": {
+                "enum": [
+                  "champion_reaction"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "effect",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "deity_favored_weapon_is_simple_or_unarmed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "deity_favored_weapon_proficiency"
+                ],
+                "type": "string"
+              },
+              "minimum": {
+                "$ref": "#/components/schemas/ProficiencyRank"
+              }
+            },
+            "required": [
+              "minimum",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "deity_divine_skill_proficiency"
+                ],
+                "type": "string"
+              },
+              "minimum": {
+                "$ref": "#/components/schemas/ProficiencyRank"
+              }
+            },
+            "required": [
+              "minimum",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "worships_psychopomp_usher"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "initial_deed_draws_weapon"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "initial_innovation_modification"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "kinetic_aura_stance_impulse"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ancestry_weapon_access_from_feat"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "sneak_attack_dice"
+                ],
+                "type": "string"
+              },
+              "minimum_d6": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "minimum_d6",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "precise_strike_finisher_dice"
+                ],
+                "type": "string"
+              },
+              "minimum_d6": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "minimum_d6",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "implement_grants_reaction"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "CastingCriterion": {
         "oneOf": [
           {
@@ -16132,6 +16453,9 @@
             },
             "type": "array"
           },
+          "has_prerequisite_dependents": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -16516,7 +16840,7 @@
             "$ref": "#/components/schemas/ProgressionAccessPageView"
           },
           "ancestry_routes": {
-            "$ref": "#/components/schemas/ProgressionPageView"
+            "$ref": "#/components/schemas/ProgressionAccessPageView"
           }
         },
         "required": [
@@ -16844,1208 +17168,10 @@
       "ProgressionConditionView": {
         "oneOf": [
           {
-            "properties": {
-              "class": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "class_is"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "class",
-              "kind"
-            ],
-            "type": "object"
+            "$ref": "#/components/schemas/BuildCapability"
           },
           {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "class_option"
-                ],
-                "type": "string"
-              },
-              "record_key": {
-                "type": "string"
-              },
-              "selector": {
-                "$ref": "#/components/schemas/SelectedClassOption"
-              }
-            },
-            "required": [
-              "selector",
-              "record_key",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "excluded": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "heritage_except"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "excluded",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "comparison": {
-                "$ref": "#/components/schemas/RankComparison"
-              },
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "count"
-                ],
-                "type": "string"
-              },
-              "subjects": {
-                "$ref": "#/components/schemas/ProgressionCountSubjectsView"
-              }
-            },
-            "required": [
-              "subjects",
-              "comparison",
-              "count",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "font": {
-                "$ref": "#/components/schemas/DivineFont"
-              },
-              "kind": {
-                "enum": [
-                  "has_font"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "font",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "font": {
-                "$ref": "#/components/schemas/DivineFont"
-              },
-              "kind": {
-                "enum": [
-                  "deity_offers_font"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "font",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "companion": {
-                "$ref": "#/components/schemas/CompanionKind"
-              },
-              "kind": {
-                "enum": [
-                  "has_companion"
-                ],
-                "type": "string"
-              },
-              "qualification": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ProgressionCompanionQualificationView"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "companion",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "companion": {
-                "$ref": "#/components/schemas/CompanionKind"
-              },
-              "comparison": {
-                "$ref": "#/components/schemas/RankComparison"
-              },
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "companion_count"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "companion",
-              "comparison",
-              "count",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "qualified_proficiency"
-                ],
-                "type": "string"
-              },
-              "minimum": {
-                "$ref": "#/components/schemas/ProficiencyRank"
-              },
-              "subject": {
-                "$ref": "#/components/schemas/ProgressionQualifiedSubject"
-              }
-            },
-            "required": [
-              "subject",
-              "minimum",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "werecreature"
-                ],
-                "type": "string"
-              },
-              "werecreature_type": {
-                "$ref": "#/components/schemas/Werecreature"
-              }
-            },
-            "required": [
-              "werecreature_type",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "accepted_philosophies": {
-                "items": {
-                  "$ref": "#/components/schemas/ElementalPhilosophy"
-                },
-                "type": "array"
-              },
-              "element": {
-                "$ref": "#/components/schemas/Element"
-              },
-              "kind": {
-                "enum": [
-                  "elemental_philosophy"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "element",
-              "accepted_philosophies",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "comparison": {
-                "$ref": "#/components/schemas/RankComparison"
-              },
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "kinetic_element_count"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "comparison",
-              "count",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "necromancer_option"
-                ],
-                "type": "string"
-              },
-              "record_key": {
-                "type": "string"
-              },
-              "selector": {
-                "$ref": "#/components/schemas/NecromancerSelector"
-              }
-            },
-            "required": [
-              "selector",
-              "record_key",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "branch": {
-                "$ref": "#/components/schemas/MagaambyanBranch"
-              },
-              "kind": {
-                "enum": [
-                  "magaambyan_affiliation"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "branch",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "versatile_heritage"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "ancestry": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "heritage_of_ancestry"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "ancestry",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "form": {
-                "$ref": "#/components/schemas/KitsuneForm"
-              },
-              "kind": {
-                "enum": [
-                  "kitsune_alternate_form"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "form",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "choice": {
-                "$ref": "#/components/schemas/ItemChoiceRequirement"
-              },
-              "kind": {
-                "enum": [
-                  "item_choice"
-                ],
-                "type": "string"
-              },
-              "source": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "source",
-              "choice",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "any_oracle_mystery"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "any_of": {
-                "items": {
-                  "$ref": "#/components/schemas/SpellTradition"
-                },
-                "type": "array"
-              },
-              "kind": {
-                "enum": [
-                  "tradition"
-                ],
-                "type": "string"
-              },
-              "selector": {
-                "$ref": "#/components/schemas/TraditionSelector"
-              }
-            },
-            "required": [
-              "selector",
-              "any_of",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "sense"
-                ],
-                "type": "string"
-              },
-              "sense": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "sense",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "size"
-                ],
-                "type": "string"
-              },
-              "size": {
-                "$ref": "#/components/schemas/ProgressionSize"
-              }
-            },
-            "required": [
-              "size",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "has_speed"
-                ],
-                "type": "string"
-              },
-              "movement": {
-                "$ref": "#/components/schemas/ProgressionMovement"
-              }
-            },
-            "required": [
-              "movement",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "lacks_speed"
-                ],
-                "type": "string"
-              },
-              "movement": {
-                "$ref": "#/components/schemas/ProgressionMovement"
-              }
-            },
-            "required": [
-              "movement",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "feet": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "minimum_speed"
-                ],
-                "type": "string"
-              },
-              "movement": {
-                "$ref": "#/components/schemas/ProgressionMovement"
-              }
-            },
-            "required": [
-              "movement",
-              "feet",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "language"
-                ],
-                "type": "string"
-              },
-              "language": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "language",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "language_count"
-                ],
-                "type": "string"
-              },
-              "minimum": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "minimum",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "hit_points": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "maximum_base_class_hp_per_level"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "hit_points",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "trait"
-                ],
-                "type": "string"
-              },
-              "trait_key": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "trait_key",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "comparison": {
-                "$ref": "#/components/schemas/RankComparison"
-              },
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "known_diacritic_runes"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "comparison",
-              "count",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "follows_a_deity"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "no_patron_deity"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "deity": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "selected_deity"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "deity",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "deity": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "worships"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "deity",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "follows_philosophy"
-                ],
-                "type": "string"
-              },
-              "philosophy": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "philosophy",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "deity": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "does_not_worship"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "deity",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "deity_offers_both_fonts"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "deity_lists_sanctification"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "is_sanctified"
-                ],
-                "type": "string"
-              },
-              "sanctification": {
-                "$ref": "#/components/schemas/ProgressionSanctification"
-              }
-            },
-            "required": [
-              "sanctification",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "lacks_sanctification"
-                ],
-                "type": "string"
-              },
-              "sanctification": {
-                "$ref": "#/components/schemas/ProgressionSanctification"
-              }
-            },
-            "required": [
-              "sanctification",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "neither_sanctification"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "any_of": {
-                "items": {
-                  "$ref": "#/components/schemas/UnarmedAttack"
-                },
-                "type": "array"
-              },
-              "kind": {
-                "enum": [
-                  "unarmed_attack"
-                ],
-                "type": "string"
-              },
-              "scope": {
-                "$ref": "#/components/schemas/AttackScope"
-              }
-            },
-            "required": [
-              "scope",
-              "any_of",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "poison_strike_from_nagaji_heritage_or_feat"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "excluded": {
-                "$ref": "#/components/schemas/ProgressionSize"
-              },
-              "kind": {
-                "enum": [
-                  "werecreature_animal_size_except"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "excluded",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "werecreature_animal_speed"
-                ],
-                "type": "string"
-              },
-              "movement": {
-                "$ref": "#/components/schemas/ProgressionMovement"
-              }
-            },
-            "required": [
-              "movement",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "werecreature_animal_land_speed_only"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "permanent_wings"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "lacks_disease_and_poison_immunity"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "lacks_traits"
-                ],
-                "type": "string"
-              },
-              "traits": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "traits",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "action": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "lacks_action"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "action",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "speak_with_animal_type"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "advanced_alchemy"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "rage_damage_type_changes_with_instinct"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "effect": {
-                "$ref": "#/components/schemas/ChampionReactionEffect"
-              },
-              "kind": {
-                "enum": [
-                  "champion_reaction"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "effect",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "deity_favored_weapon_is_simple_or_unarmed"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "deity_favored_weapon_proficiency"
-                ],
-                "type": "string"
-              },
-              "minimum": {
-                "$ref": "#/components/schemas/ProficiencyRank"
-              }
-            },
-            "required": [
-              "minimum",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "deity_divine_skill_proficiency"
-                ],
-                "type": "string"
-              },
-              "minimum": {
-                "$ref": "#/components/schemas/ProficiencyRank"
-              }
-            },
-            "required": [
-              "minimum",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "worships_psychopomp_usher"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "initial_deed_draws_weapon"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "initial_innovation_modification"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "kinetic_aura_stance_impulse"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "ancestry_weapon_access_from_feat"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "sneak_attack_dice"
-                ],
-                "type": "string"
-              },
-              "minimum_d6": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "minimum_d6",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "precise_strike_finisher_dice"
-                ],
-                "type": "string"
-              },
-              "minimum_d6": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "minimum_d6",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "implement_grants_reaction"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "assurance": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "assurance_in_recall_knowledge_skill"
-                ],
-                "type": "string"
-              },
-              "minimum": {
-                "$ref": "#/components/schemas/ProficiencyRank"
-              }
-            },
-            "required": [
-              "assurance",
-              "minimum",
-              "kind"
-            ],
-            "type": "object"
+            "$ref": "#/components/schemas/ProgressionProjectedCondition"
           }
         ]
       },
@@ -19042,46 +18168,6 @@
         ],
         "type": "string"
       },
-      "ProgressionPoolContentsView": {
-        "oneOf": [
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "ancestry"
-                ],
-                "type": "string"
-              },
-              "page": {
-                "$ref": "#/components/schemas/ProgressionPageView"
-              }
-            },
-            "required": [
-              "page",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "access"
-                ],
-                "type": "string"
-              },
-              "page": {
-                "$ref": "#/components/schemas/ProgressionAccessPageView"
-              }
-            },
-            "required": [
-              "page",
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
-      },
       "ProgressionPoolId": {
         "oneOf": [
           {
@@ -19131,8 +18217,8 @@
       },
       "ProgressionPoolPageView": {
         "properties": {
-          "contents": {
-            "$ref": "#/components/schemas/ProgressionPoolContentsView"
+          "page": {
+            "$ref": "#/components/schemas/ProgressionAccessPageView"
           },
           "pool": {
             "$ref": "#/components/schemas/ProgressionPoolId"
@@ -19140,7 +18226,7 @@
         },
         "required": [
           "pool",
-          "contents"
+          "page"
         ],
         "type": "object"
       },
@@ -19175,6 +18261,900 @@
             },
             "required": [
               "authored_text",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionProjectedCondition": {
+        "description": "Conditions that require a resolved record, normalized source vocabulary,\ncount comparison, or a route-specific premise.",
+        "oneOf": [
+          {
+            "properties": {
+              "class": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "class_is"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "class",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_option"
+                ],
+                "type": "string"
+              },
+              "record_key": {
+                "type": "string"
+              },
+              "selector": {
+                "$ref": "#/components/schemas/SelectedClassOption"
+              }
+            },
+            "required": [
+              "selector",
+              "record_key",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "excluded": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "heritage_except"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "excluded",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/RankComparison"
+              },
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "count"
+                ],
+                "type": "string"
+              },
+              "subjects": {
+                "$ref": "#/components/schemas/ProgressionCountSubjectsView"
+              }
+            },
+            "required": [
+              "subjects",
+              "comparison",
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "font": {
+                "$ref": "#/components/schemas/DivineFont"
+              },
+              "kind": {
+                "enum": [
+                  "has_font"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "font",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "font": {
+                "$ref": "#/components/schemas/DivineFont"
+              },
+              "kind": {
+                "enum": [
+                  "deity_offers_font"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "font",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "companion": {
+                "$ref": "#/components/schemas/CompanionKind"
+              },
+              "kind": {
+                "enum": [
+                  "has_companion"
+                ],
+                "type": "string"
+              },
+              "qualification": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProgressionCompanionQualificationView"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "companion",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "companion": {
+                "$ref": "#/components/schemas/CompanionKind"
+              },
+              "comparison": {
+                "$ref": "#/components/schemas/RankComparison"
+              },
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "companion_count"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "companion",
+              "comparison",
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "qualified_proficiency"
+                ],
+                "type": "string"
+              },
+              "minimum": {
+                "$ref": "#/components/schemas/ProficiencyRank"
+              },
+              "subject": {
+                "$ref": "#/components/schemas/ProgressionQualifiedSubject"
+              }
+            },
+            "required": [
+              "subject",
+              "minimum",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "werecreature"
+                ],
+                "type": "string"
+              },
+              "werecreature_type": {
+                "$ref": "#/components/schemas/Werecreature"
+              }
+            },
+            "required": [
+              "werecreature_type",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "accepted_philosophies": {
+                "items": {
+                  "$ref": "#/components/schemas/ElementalPhilosophy"
+                },
+                "type": "array"
+              },
+              "element": {
+                "$ref": "#/components/schemas/Element"
+              },
+              "kind": {
+                "enum": [
+                  "elemental_philosophy"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "element",
+              "accepted_philosophies",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/RankComparison"
+              },
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "kinetic_element_count"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "comparison",
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "necromancer_option"
+                ],
+                "type": "string"
+              },
+              "record_key": {
+                "type": "string"
+              },
+              "selector": {
+                "$ref": "#/components/schemas/NecromancerSelector"
+              }
+            },
+            "required": [
+              "selector",
+              "record_key",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "branch": {
+                "$ref": "#/components/schemas/MagaambyanBranch"
+              },
+              "kind": {
+                "enum": [
+                  "magaambyan_affiliation"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "branch",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "versatile_heritage"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "ancestry": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "heritage_of_ancestry"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "ancestry",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "form": {
+                "$ref": "#/components/schemas/KitsuneForm"
+              },
+              "kind": {
+                "enum": [
+                  "kitsune_alternate_form"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "form",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "choice": {
+                "$ref": "#/components/schemas/ItemChoiceRequirement"
+              },
+              "kind": {
+                "enum": [
+                  "item_choice"
+                ],
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "choice",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "any_oracle_mystery"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "any_of": {
+                "items": {
+                  "$ref": "#/components/schemas/SpellTradition"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "tradition"
+                ],
+                "type": "string"
+              },
+              "selector": {
+                "$ref": "#/components/schemas/TraditionSelector"
+              }
+            },
+            "required": [
+              "selector",
+              "any_of",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "sense"
+                ],
+                "type": "string"
+              },
+              "sense": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sense",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "size"
+                ],
+                "type": "string"
+              },
+              "size": {
+                "$ref": "#/components/schemas/ProgressionSize"
+              }
+            },
+            "required": [
+              "size",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "has_speed"
+                ],
+                "type": "string"
+              },
+              "movement": {
+                "$ref": "#/components/schemas/ProgressionMovement"
+              }
+            },
+            "required": [
+              "movement",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "lacks_speed"
+                ],
+                "type": "string"
+              },
+              "movement": {
+                "$ref": "#/components/schemas/ProgressionMovement"
+              }
+            },
+            "required": [
+              "movement",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "feet": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "minimum_speed"
+                ],
+                "type": "string"
+              },
+              "movement": {
+                "$ref": "#/components/schemas/ProgressionMovement"
+              }
+            },
+            "required": [
+              "movement",
+              "feet",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "language"
+                ],
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "language",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "language_count"
+                ],
+                "type": "string"
+              },
+              "minimum": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "minimum",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "hit_points": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "maximum_base_class_hp_per_level"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "hit_points",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "trait"
+                ],
+                "type": "string"
+              },
+              "trait_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "trait_key",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/RankComparison"
+              },
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "known_diacritic_runes"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "comparison",
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "follows_a_deity"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "no_patron_deity"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "deity": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "selected_deity"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "deity",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "deity": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "worships"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "deity",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "follows_philosophy"
+                ],
+                "type": "string"
+              },
+              "philosophy": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "philosophy",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "deity": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "does_not_worship"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "deity",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "deity_offers_both_fonts"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "deity_lists_sanctification"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "is_sanctified"
+                ],
+                "type": "string"
+              },
+              "sanctification": {
+                "$ref": "#/components/schemas/ProgressionSanctification"
+              }
+            },
+            "required": [
+              "sanctification",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "lacks_sanctification"
+                ],
+                "type": "string"
+              },
+              "sanctification": {
+                "$ref": "#/components/schemas/ProgressionSanctification"
+              }
+            },
+            "required": [
+              "sanctification",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "neither_sanctification"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "excluded": {
+                "$ref": "#/components/schemas/ProgressionSize"
+              },
+              "kind": {
+                "enum": [
+                  "werecreature_animal_size_except"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "excluded",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "werecreature_animal_speed"
+                ],
+                "type": "string"
+              },
+              "movement": {
+                "$ref": "#/components/schemas/ProgressionMovement"
+              }
+            },
+            "required": [
+              "movement",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "lacks_traits"
+                ],
+                "type": "string"
+              },
+              "traits": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "traits",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "lacks_action"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "assurance": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "assurance_in_recall_knowledge_skill"
+                ],
+                "type": "string"
+              },
+              "minimum": {
+                "$ref": "#/components/schemas/ProficiencyRank"
+              }
+            },
+            "required": [
+              "assurance",
+              "minimum",
               "kind"
             ],
             "type": "object"
@@ -19342,6 +19322,10 @@
               "include_ancestry_evidence": {
                 "type": "boolean"
               },
+              "include_entry_requirements": {
+                "description": "Include the displayed access records' ordinary prerequisites and matching evidence.",
+                "type": "boolean"
+              },
               "include_first_pool": {
                 "type": "boolean"
               },
@@ -19429,6 +19413,10 @@
               "include_ancestry_evidence": {
                 "type": "boolean"
               },
+              "include_entry_requirements": {
+                "description": "Include the displayed access records' ordinary prerequisites and matching evidence.",
+                "type": "boolean"
+              },
               "kind": {
                 "enum": [
                   "available_through"
@@ -19443,6 +19431,10 @@
           },
           {
             "properties": {
+              "include_entry_requirements": {
+                "description": "Include the displayed access records' ordinary prerequisites and matching evidence.",
+                "type": "boolean"
+              },
               "kind": {
                 "enum": [
                   "access_providers"
@@ -19463,6 +19455,10 @@
           {
             "properties": {
               "include_ancestry_evidence": {
+                "type": "boolean"
+              },
+              "include_entry_requirements": {
+                "description": "Include the displayed access records' ordinary prerequisites and matching evidence.",
                 "type": "boolean"
               },
               "kind": {
@@ -19517,6 +19513,10 @@
           },
           {
             "properties": {
+              "include_entry_requirements": {
+                "description": "Include the displayed access records' ordinary prerequisites and matching evidence.",
+                "type": "boolean"
+              },
               "kind": {
                 "enum": [
                   "pool"
@@ -19540,6 +19540,10 @@
           },
           {
             "properties": {
+              "include_entry_requirements": {
+                "description": "Include the displayed access records' ordinary prerequisites and matching evidence.",
+                "type": "boolean"
+              },
               "kind": {
                 "enum": [
                   "feat_groups"
@@ -19571,7 +19575,6 @@
         "enum": [
           "plain",
           "qualified_identity",
-          "muse",
           "other"
         ],
         "type": "string"
@@ -20244,7 +20247,7 @@
                 "type": "string"
               },
               "page": {
-                "$ref": "#/components/schemas/ProgressionPageView"
+                "$ref": "#/components/schemas/ProgressionAccessPageView"
               }
             },
             "required": [
@@ -26368,6 +26371,13 @@
           "druid_order",
           "oracle_mystery",
           "rogue_racket",
+          "bard_muse",
+          "magus_hybrid_study",
+          "alchemist_research_field",
+          "psychic_subconscious_mind",
+          "cleric_doctrine",
+          "investigator_methodology",
+          "inventor_innovation",
           "class_archetype"
         ],
         "type": "string"

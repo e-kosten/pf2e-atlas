@@ -27,30 +27,6 @@ pub enum Clause {
     Muse(RecordKey),
 }
 
-/// The authored span can contain a qualifier omitted from the stored option label.
-pub fn is_muse_requirement(
-    expression: &super::super::PrerequisiteExpression,
-    clause: &str,
-) -> bool {
-    let super::super::PrerequisiteExpression::Record {
-        evidence: super::super::PrerequisiteEvidence::QualifiedTitle,
-        record_key,
-        text_range: Some(range),
-        ..
-    } = expression
-    else {
-        return false;
-    };
-    if record_key.pack().as_str() != "classfeatures" {
-        return false;
-    }
-    let Some(fragment) = clause.get(range.start..range.end) else {
-        return false;
-    };
-    let title = super::super::normalize_title(fragment);
-    super::super::class_choice::ClassChoice::is_muse_title(&title)
-}
-
 /// An archetype modifies its own listings, optionally limited to a single target
 /// or its verified additional-feats section. The marker labels are never keys.
 pub struct ListingRule {
@@ -522,28 +498,22 @@ pub fn authored_branch(
         .then_some(branch)
 }
 
-#[derive(Default)]
-pub struct GrantTraining {
-    pub skills: Vec<FixedSkillGrant>,
-    pub passage: Option<SourceContentLocator>,
-}
-
 /// The caller supplies the checked declaration for this exact occurrence at
 /// grant time. A prompt branch and the award it contains are one piece of
 /// evidence. Two neighboring rules in Foundry establish no such ordering.
-pub fn training_at_grant(
+pub(in crate::progression) fn training_at_grant(
     record: &SourceBackedRecord,
     field: &str,
     target: &RecordKey,
     name: &str,
     condition: Option<&atlas_domain::GrantExpression>,
-) -> GrantTraining {
+) -> Option<(FixedSkillGrant, SourceContentLocator)> {
     use atlas_domain::{GrantExpression, GrantOption};
     if target.pack().as_str() != "feats-srd"
         || name.is_empty()
         || !unique_declaration(record, Some(target), name, field)
     {
-        return GrantTraining::default();
+        return None;
     }
     let branch = match condition {
         Some(GrantExpression::Choice {
@@ -557,28 +527,22 @@ pub fn training_at_grant(
             producer: None,
             ..
         }) => None,
-        _ => return GrantTraining::default(),
+        _ => return None,
     };
     let locator = SourceContentLocator {
         record: record.key().clone(),
         owners: vec![],
         field: DESCRIPTION.into(),
     };
-    let Some(subject) = record
-        .authored_content_at(&locator)
-        .value()
-        .and_then(|text| linked_training(text, name, branch))
-    else {
-        return GrantTraining::default();
-    };
-    GrantTraining {
-        skills: vec![FixedSkillGrant {
+    let subject = linked_training(record.authored_content_at(&locator).value()?, name, branch)?;
+    Some((
+        FixedSkillGrant {
             field: locator.field.clone(),
             subject,
             rank: ProficiencyRank::Trained,
-        }],
-        passage: Some(locator),
-    }
+        },
+        locator,
+    ))
 }
 
 fn linked_training(
@@ -726,15 +690,14 @@ mod tests {
             let record = SourceBackedRecord::new("classfeatures", source.model.unwrap()).unwrap();
             let result =
                 training_at_grant(&record, "/system/rules/0/uuid", &target, "Example", None);
-            assert_eq!(result.skills.len(), usize::from(count == 1));
+            assert_eq!(result.is_some(), count == 1);
             assert_eq!(
-                result.passage.map(|l| l.record),
+                result.map(|(_, l)| l.record),
                 (count == 1).then(|| record.key().clone())
             );
             assert!(
                 training_at_grant(&record, "/system/rules/3/uuid", &target, "Example", None)
-                    .skills
-                    .is_empty()
+                    .is_none()
             );
         }
     }

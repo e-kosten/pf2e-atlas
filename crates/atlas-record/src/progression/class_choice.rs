@@ -1,97 +1,143 @@
-use super::{NecromancerSelector, normalize_title};
+use super::{
+    ConditionReference, NecromancerSelector, SelectedClassOption, SelectionRequirement,
+    normalize_title,
+};
 use crate::source_record::{ItemSourceView, SourceFieldView};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Selector {
+    Class(SelectedClassOption),
+    Necromancer(NecromancerSelector),
+}
+
+impl Selector {
+    pub(super) fn selection(self, option: ConditionReference) -> SelectionRequirement {
+        match self {
+            Self::Class(selector) => SelectionRequirement::ClassOption { selector, option },
+            Self::Necromancer(selector) => {
+                SelectionRequirement::NecromancerOption { selector, option }
+            }
+        }
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ClassChoice {
-    class_trait: &'static str,
-    qualifier: &'static str,
+    pub(super) selector: Selector,
     tag: &'static str,
+    // None means only an explicitly interpreted phrase may request this selector.
+    phrase: Option<(&'static str, &'static str)>,
     pub(super) shared_alternatives: bool,
 }
 
 const CLASS_CHOICES: &[ClassChoice] = &[
-    ClassChoice::new("bard", "muse", "bard-muse", false),
-    ClassChoice::new("magus", "hybrid study", "magus-hybrid-study", false),
-    ClassChoice::new("rogue", "racket", "rogue-racket", false),
-    ClassChoice::new(
-        "alchemist",
-        "research field",
-        "alchemist-research-field",
-        false,
-    ),
-    ClassChoice::new(
-        "psychic",
-        "subconscious mind",
-        "psychic-subconscious-mind",
-        false,
-    ),
-    ClassChoice::new("cleric", "doctrine", "cleric-doctrine", false),
-    ClassChoice::new("oracle", "mystery", "oracle-mystery", true),
-    ClassChoice::new(
-        "investigator",
-        "methodology",
-        "investigator-methodology",
-        true,
-    ),
-    ClassChoice::new("inventor", "innovation", "inventor-innovation", true),
-    ClassChoice::new(
-        "necromancer",
-        "grim fascination",
-        "necromancer-grim-fascination",
-        false,
-    ),
-    ClassChoice::new(
-        "necromancer",
-        "fatal method",
-        "necromancer-fatal-method",
-        false,
-    ),
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::BardMuse),
+        tag: "bard-muse",
+        phrase: Some(("bard", "muse")),
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::MagusHybridStudy),
+        tag: "magus-hybrid-study",
+        phrase: Some(("magus", "hybrid study")),
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::RogueRacket),
+        tag: "rogue-racket",
+        phrase: Some(("rogue", "racket")),
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::AlchemistResearchField),
+        tag: "alchemist-research-field",
+        phrase: Some(("alchemist", "research field")),
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::PsychicSubconsciousMind),
+        tag: "psychic-subconscious-mind",
+        phrase: Some(("psychic", "subconscious mind")),
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::ClericDoctrine),
+        tag: "cleric-doctrine",
+        phrase: Some(("cleric", "doctrine")),
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::OracleMystery),
+        tag: "oracle-mystery",
+        phrase: Some(("oracle", "mystery")),
+        shared_alternatives: true,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::InvestigatorMethodology),
+        tag: "investigator-methodology",
+        phrase: Some(("investigator", "methodology")),
+        shared_alternatives: true,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::InventorInnovation),
+        tag: "inventor-innovation",
+        phrase: Some(("inventor", "innovation")),
+        shared_alternatives: true,
+    },
+    ClassChoice {
+        selector: Selector::Necromancer(NecromancerSelector::GrimFascination),
+        tag: "necromancer-grim-fascination",
+        phrase: Some(("necromancer", "grim fascination")),
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Necromancer(NecromancerSelector::FatalMethod),
+        tag: "necromancer-fatal-method",
+        phrase: Some(("necromancer", "fatal method")),
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::AnimisticPractice),
+        tag: "animistic-practice",
+        phrase: None,
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::ChampionCause),
+        tag: "champion-cause",
+        phrase: None,
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::DruidOrder),
+        tag: "druid-order",
+        phrase: None,
+        shared_alternatives: false,
+    },
+    ClassChoice {
+        selector: Selector::Class(SelectedClassOption::ClassArchetype),
+        tag: "class-archetype",
+        phrase: None,
+        shared_alternatives: false,
+    },
 ];
 
 impl ClassChoice {
-    const fn new(
-        class_trait: &'static str,
-        qualifier: &'static str,
-        tag: &'static str,
-        shared_alternatives: bool,
-    ) -> Self {
-        Self {
-            class_trait,
-            qualifier,
-            tag,
-            shared_alternatives,
-        }
-    }
-
-    pub(super) fn is_muse_title(title: &str) -> bool {
-        CLASS_CHOICES.iter().any(|choice| {
-            choice.tag == "bard-muse"
-                && choice
-                    .bare_title(title)
-                    .is_some_and(|name| !name.is_empty())
-        })
-    }
-
     pub(super) fn for_requirement(title: &str, owner_traits: &[String]) -> Option<&'static Self> {
         CLASS_CHOICES.iter().find(|choice| {
             choice.bare_title(title).is_some()
-                && owner_traits.iter().any(|t| t == choice.class_trait)
+                && choice
+                    .phrase
+                    .is_some_and(|(class, _)| owner_traits.iter().any(|t| t == class))
         })
     }
 
-    pub(super) fn bare_title<'a>(&self, normalized: &'a str) -> Option<&'a str> {
-        normalized.strip_suffix(self.qualifier)?.strip_suffix(' ')
+    fn bare_title<'a>(&self, normalized: &'a str) -> Option<&'a str> {
+        normalized.strip_suffix(self.phrase?.1)?.strip_suffix(' ')
     }
 
-    pub(super) fn necromancer_selector(&self) -> Option<NecromancerSelector> {
-        match self.tag {
-            "necromancer-grim-fascination" => Some(NecromancerSelector::GrimFascination),
-            "necromancer-fatal-method" => Some(NecromancerSelector::FatalMethod),
-            _ => None,
-        }
-    }
-
-    pub(super) fn for_feature(item: ItemSourceView<'_>) -> Vec<&'static Self> {
+    pub(super) fn for_feature(item: ItemSourceView<'_>) -> Vec<Selector> {
         let ItemSourceView::FeatSource(source) = item else {
             return Vec::new();
         };
@@ -101,7 +147,7 @@ impl ClassChoice {
         else {
             return Vec::new();
         };
-        let (Some(class_traits), Some(tags)) = (
+        let (class_traits, Some(tags)) = (
             SourceFieldView::from(&traits.value).value(),
             SourceFieldView::from(&traits.other_tags).value(),
         ) else {
@@ -110,9 +156,11 @@ impl ClassChoice {
         CLASS_CHOICES
             .iter()
             .filter(|choice| {
-                class_traits.iter().any(|t| t == choice.class_trait)
-                    && tags.iter().any(|tag| tag == choice.tag)
+                choice.phrase.is_none_or(|(class, _)| {
+                    class_traits.is_some_and(|values| values.iter().any(|t| t == class))
+                }) && tags.iter().any(|tag| tag == choice.tag)
             })
+            .map(|choice| choice.selector)
             .collect()
     }
 
@@ -128,7 +176,7 @@ impl ClassChoice {
         } else if self.bare_title(&written).is_some() {
             None
         } else {
-            let qualified = format!("{} {}", written, self.qualifier);
+            let qualified = format!("{} {}", written, self.phrase?.1);
             Some((written, qualified))
         }
     }

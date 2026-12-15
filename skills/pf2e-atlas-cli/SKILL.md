@@ -367,8 +367,9 @@ restart the progression read.
 
 Preserve all-of and any-of groups, matched prerequisite paths, qualifications,
 and unresolved text. A feat may be both a direct dependent and an access offering.
-Access rows distinguish loaded requirements, including an empty tree, from
-omitted provider prerequisites. Keep printed feat levels and offering levels
+Access rows give route answers by default. Use `--json --include-entry-requirements`
+on overview, pool or available-through reads for the displayed record’s ordinary
+tree and witnesses. Distinguish an included empty tree from omitted evidence. Keep printed feat levels and offering levels
 separate when both are present. A prerequisite search match can be just one option
 in a requirement tree. Use the full tree when describing a feat's prerequisites.
 

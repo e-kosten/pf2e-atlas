@@ -3642,14 +3642,23 @@ test("expands prerequisites only and keeps access separate from dependents", asy
     );
   });
   await pool.getByText("Archetype feats", { exact: true }).click();
-  const { result }: ProgressionView = await (await poolResponse).json();
-  if (result.kind !== "pool" || result.contents.kind !== "access")
+  const response = await poolResponse;
+  const { result }: ProgressionView = await response.json();
+  if (result.kind !== "pool" || result.pool.kind !== "access")
     throw Error("Expected an archetype access pool.");
-  const treatment = result.contents.page.entries.find(
+  const treatment = result.page.entries.find(
     ({ navigation }) => navigation.record_key === "feats-srd:rfnEcjxIFqwlJwJT",
   );
-  // Pool evidence uses the same prerequisite facts as the dependency branches.
-  expect(treatment?.requirements).toMatchObject({
+  expect(treatment?.requirements).toEqual({ kind: "omitted" });
+  const request: ProgressionRequest = response.request().postDataJSON();
+  const detailed = await page.request.post(response.url(), {
+    data: { ...request, read: { ...request.read, include_entry_requirements: true } },
+  });
+  const full: ProgressionView = await detailed.json();
+  if (full.result.kind !== "pool") throw Error("Expected a full pool");
+  const evidence = full.result.page.entries.find(({ id }) => id === treatment?.id);
+  expect(evidence?.routes).toEqual(treatment?.routes);
+  expect(evidence?.requirements).toMatchObject({
     kind: "included",
     tree: [
       expect.objectContaining({

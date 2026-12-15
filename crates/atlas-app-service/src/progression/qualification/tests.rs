@@ -2,7 +2,7 @@ use super::*;
 use crate::progression::{PAGE_SIZE, access, graph, graph_preparation, path_page};
 use atlas_app_model::{
     ProgressionAccessPoolKind, ProgressionConnectionScope, ProgressionPathDirection,
-    ProgressionRequirementCoverage,
+    ProgressionRecordQualification as RecordQualification, ProgressionRequirementCoverage,
 };
 use atlas_app_model::{ProgressionAccessRole, ProgressionRouteLevelView as Level};
 use atlas_domain::Attribute;
@@ -360,22 +360,21 @@ fn a_later_grant_rechecks_the_providers_old_requirements() {
 #[test]
 fn a_muse_waiver_leaves_other_conditions_intact() {
     let key = "classfeatures:4ripp6EfdVpS0d60";
-    let projected = |fragment: &str, title: &str, field: bool| {
-        let clause = format!("Maestro muse or {fragment}");
-        let expression = atlas_record::progression::PrerequisiteExpression::Record {
-            record_key: RecordKey::parse(key).unwrap(),
-            label: title.to_owned(),
-            evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
-            text_range: Some(atlas_record::progression::TextRange {
-                start: clause.len() - fragment.len(),
-                end: clause.len(),
-            }),
-        };
-        let fact =
-            super::super::requirement_facts::body(&expression, field.then_some(clause.as_str()));
-        requirement(title, fact)
+    use atlas_domain::SelectedClassOption::{BardMuse, OracleMystery};
+    let projected = |selector| {
+        requirement(
+            "Changed title",
+            Fact::Condition {
+                condition: ProgressionConditionView::Projected(
+                    ProgressionProjectedCondition::ClassOption {
+                        selector,
+                        record_key: key.into(),
+                    },
+                ),
+            },
+        )
     };
-    let enigma = projected("Enigma muse", "Enigma", true);
+    let enigma = projected(BardMuse);
     assert!(!is_record(&enigma, key));
     assert!(!proves(&enigma, &enigma));
     let skill = attribute("intelligence", Attribute::Intelligence, 3);
@@ -397,13 +396,21 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
     let authored = Authored::Waive(Clause::Muse(
         RecordKey::parse("classfeatures:4ripp6EfdVpS0d60").unwrap(),
     ));
-    for (fragment, available, waived) in [
-        ("Enigma MUSE", true, true),
-        ("Enigma muse", false, false),
-        ("Enigma class feature", true, false),
-        ("Enigma mystery", true, false),
+    for (mut reference, waived) in [
+        (projected(BardMuse), true),
+        (projected(OracleMystery), false),
+        (
+            requirement(
+                "Enigma muse",
+                Fact::Record {
+                    record_key: key.into(),
+                    qualification: atlas_app_model::ProgressionRecordQualification::Other,
+                },
+            ),
+            false,
+        ),
     ] {
-        let mut reference = projected(fragment, "Changed title", available);
+        let fragment = reference.label.clone();
         reference.link_suffix = Some(" muse".into());
         let result = qualify(
             &route,
@@ -633,7 +640,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     let dedication = summary(key("JIpjpZ8VneQomkZw"));
     let inventor = summary(key("XR95taODq1sq82Du"));
     let fixed = access::from_pool(
-        &reader,
+        &mut access::Projection::new(&reader, true),
         &dedication,
         ProgressionAccessPoolKind::FixedGrants,
         0,
@@ -651,9 +658,14 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     assert!(waiver.at_normal_entry().applicable().is_empty());
     assert_eq!(waiver.evidence[0].location.record, dedication.key);
     assert_eq!(
-        access::reverse(&reader, &inventor, 0, PAGE_SIZE)
-            .unwrap()
-            .entries[0]
+        access::reverse(
+            &mut access::Projection::new(&reader, true),
+            &inventor,
+            0,
+            PAGE_SIZE
+        )
+        .unwrap()
+        .entries[0]
             .routes
             .as_slice(),
         std::slice::from_ref(occurrence)
@@ -796,12 +808,12 @@ fn qualified_identities_and_unreadable_grants_do_not_depend_on_link_text() {
     let expression = atlas_record::progression::PrerequisiteExpression::Record {
         record_key: RecordKey::parse(provider).unwrap(),
         label: "Aiuvarin heritage".into(),
-        evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedTitle,
+        evidence: atlas_record::progression::PrerequisiteEvidence::QualifiedIdentity,
         text_range: Some(atlas_record::progression::TextRange { start: 0, end: 17 }),
     };
     let mut needed = requirement(
         "AIUVARIN",
-        super::super::requirement_facts::body(&expression, None),
+        super::super::requirement_facts::body(&expression),
     );
     needed.link_suffix = Some(" heritage".into());
     let mut route = Occurrence {
@@ -925,7 +937,7 @@ fn scoped_rules_change_only_the_true_premise_and_retain_the_guard() {
         matches!(&branch.children()[0].body,Fact::Proficiency{subject:ProficiencySubject::Skill{name},minimum:ProficiencyRank::Master,..} if name=="Survival")
     );
     assert!(
-        matches!(&branch.children()[1].body,Fact::Condition{condition:atlas_app_model::ProgressionConditionView::ClassIs{class}} if class=="ranger")
+        matches!(&branch.children()[1].body,Fact::Condition{condition:ProgressionConditionView::Projected(ProgressionProjectedCondition::ClassIs{class})} if class=="ranger")
     );
     assert_eq!(
         branch.source_location.as_ref().unwrap().record.to_string(),
@@ -1049,4 +1061,71 @@ fn familiar_trigger_proves_only_the_matching_capability() {
             child: Box::new(test)
         }
     ));
+}
+
+#[test]
+fn skill_rank_proofs_use_the_same_threshold_and_group_at_all_three_origins() {
+    use atlas_domain::{ProficiencyRank::*, SkillGroup};
+    let need = |subject, minimum| {
+        requirement(
+            "/rank",
+            Fact::Proficiency {
+                subject,
+                minimum,
+                rank_label: String::new(),
+            },
+        )
+    };
+    let skill = |name: &str| ProficiencySubject::Skill { name: name.into() };
+    let group = |group| ProficiencySubject::SkillGroup { group };
+    let trigger = |skill: &str, comparison, rank| Expression::SkillRank {
+        skill: skill.into(),
+        comparison,
+        rank,
+    };
+    let crafting = skill("Crafting");
+    let provider = need(crafting.clone(), Expert);
+    let knowledge = need(group(SkillGroup::RecallKnowledge), Expert);
+    for (target, expected) in [
+        (knowledge.clone(), true),
+        (need(crafting.clone(), Expert), true),
+        (need(group(SkillGroup::RecallKnowledge), Master), false),
+        (need(group(SkillGroup::AnyLore), Trained), false),
+        (need(skill("Arcana"), Trained), false),
+    ] {
+        assert_eq!(covers(&target, &crafting, Expert), expected);
+        assert_eq!(proves(&provider, &target), expected);
+        for (op, rank) in [
+            (Comparison::Exact, Expert),
+            (Comparison::AtLeast, Expert),
+            (Comparison::Above, Trained),
+        ] {
+            assert_eq!(
+                stated_trigger(&target, &trigger("Crafting", op, rank)),
+                expected
+            );
+        }
+    }
+    for op in [Comparison::Below, Comparison::AtMost, Comparison::Above] {
+        assert!(!stated_trigger(
+            &knowledge,
+            &trigger("Crafting", op, Legendary)
+        ));
+    }
+    assert!(!stated_trigger(
+        &knowledge,
+        &Expression::Not {
+            child: Box::new(trigger("Crafting", Comparison::Below, Expert))
+        }
+    ));
+    for (other, expected) in [("Arcana", true), ("Stealth", false)] {
+        let either = Expression::Any {
+            children: vec![
+                trigger("Crafting", Comparison::AtLeast, Expert),
+                trigger(other, Comparison::Exact, Expert),
+            ],
+        };
+        assert_eq!(stated_trigger(&knowledge, &either), expected);
+        assert!(!stated_trigger(&provider, &either));
+    }
 }

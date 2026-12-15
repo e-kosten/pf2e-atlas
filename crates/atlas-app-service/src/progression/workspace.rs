@@ -16,8 +16,8 @@ use atlas_domain::{
     normalize_record_name,
 };
 use atlas_record::progression::{
-    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companions::catalogs,
-    skill_rank_subject_key,
+    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability,
+    companions::catalogs, skill_rank, skill_rank_subject_key,
 };
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
 use std::collections::{BTreeMap, BTreeSet};
@@ -180,7 +180,7 @@ fn find(
         let ProgressionSubject::Requirement { key } = &candidate.node.subject else {
             continue;
         };
-        if let Some((skill, _)) = graph::skill_rank(key) {
+        if let Some((skill, _)) = skill_rank(key) {
             let name = skill_name(&skill);
             if let Some(tier) = name_match(&normalized, &normalize_record_name(name)) {
                 let group = skill_groups.entry((tier, name.to_owned())).or_default();
@@ -205,7 +205,7 @@ fn find(
     for ((tier, label), mut ranks) in skill_groups {
         ranks.sort_by_key(|node| match &node.subject {
             ProgressionSubject::Requirement { key } => {
-                graph::skill_rank(key).map(|(_, rank)| rank_index(rank))
+                skill_rank(key).map(|(_, rank)| rank_index(rank))
             }
             _ => None,
         });
@@ -447,12 +447,12 @@ fn resolve_requirement(
     if !graph::known_subject(retrieval, key)? {
         return Err(not_found());
     }
-    if let Some((skill, rank)) = graph::skill_rank(key) {
+    if let Some((skill, rank)) = skill_rank(key) {
         return Ok(RequirementCandidate::new(graph::rank_node(
             key, &skill, rank,
         )));
     }
-    if let Some(capability) = graph::companion_capability(key) {
+    if let Some(capability) = companion_capability(key) {
         return Ok(RequirementCandidate::new(graph::companion_node(
             capability,
         )?));
@@ -469,11 +469,15 @@ fn requirement_candidates(
     let evidence = retrieval.progression_subject_evidence(subject)?;
     let mut candidates = BTreeMap::new();
     let mut skills = BTreeMap::<_, ProficiencySubject>::new();
-    for key in &evidence.subjects {
-        if let Some((skill, _)) = graph::skill_rank(key) {
+    // Resolve virtual subjects once per key, even when many leaves use them.
+    let mut authored = evidence.subjects;
+    authored.retain(|key| {
+        if let Some((skill, _)) = skill_rank(key) {
             skills.insert(skill_name(&skill).to_owned(), skill);
+            return false;
         }
-    }
+        companion_capability(key).is_none()
+    });
     if subject.is_none() {
         for name in STANDARD_SKILLS {
             skills.insert(
@@ -491,26 +495,16 @@ fn requirement_candidates(
             }
         }
     }
-    // Simple skill ranks have the same canonical label for every authored occurrence.
     let mut occurrences = evidence.occurrences;
     for paths in occurrences.values_mut() {
-        paths.retain(|_, key| {
-            graph::skill_rank(key).is_none() && graph::companion_capability(key).is_none()
-        });
+        paths.retain(|_, key| authored.contains(key));
     }
     occurrences.retain(|_, paths| !paths.is_empty());
     for (owner, key, label) in finder_requirement_labels(retrieval, &occurrences)? {
         let candidate = accumulate_requirement(&mut candidates, &key, label);
-        if owner_dependent(&key) {
-            candidate.context_owner = Some(owner);
-        }
+        candidate.context_owner = owner;
     }
     Ok(candidates)
-}
-
-fn owner_dependent(key: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(key)
-        .is_ok_and(|value| value.get("context_owner").is_some())
 }
 
 fn accumulate_requirement<'a>(

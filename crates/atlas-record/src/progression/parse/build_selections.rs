@@ -4,8 +4,8 @@ use super::{
     normalize_title,
 };
 use crate::progression::{
-    BuildCondition, ConditionReference, ItemChoiceRequirement, KitsuneForm, SelectedClassOption,
-    SelectionRequirement, SpellTradition, TraditionSelector,
+    BuildCondition, ItemChoiceRequirement, KitsuneForm, SelectedClassOption, SelectionRequirement,
+    SpellTradition, TraditionSelector,
 };
 
 impl ClauseParser<'_> {
@@ -269,9 +269,11 @@ impl ClauseParser<'_> {
         selector: SelectedClassOption,
     ) -> Expression {
         let resolved = (|| {
-            let option = self.index.unique_title(title, |candidate| {
-                candidate.selected_class_options.contains(&selector)
-            })?;
+            let selector = super::super::class_choice::Selector::Class(selector);
+            let option = self
+                .index
+                .resolve_class_choice([&normalize_title(title)], selector)
+                .filter(|item| &item.key != self.owner)?;
             let name = name_fragment(clause, written)?;
             let label = if normalize_title(clause.text).starts_with(written)
                 && !clause.text.contains(',')
@@ -281,16 +283,7 @@ impl ClauseParser<'_> {
             } else {
                 &option.name
             };
-            Some(leaf(
-                BuildCondition::Selection(SelectionRequirement::ClassOption {
-                    selector,
-                    option: ConditionReference {
-                        record_key: option.key.clone(),
-                        name_range: name.range(),
-                    },
-                }),
-                label,
-            ))
+            Some(Self::selected_option(option, selector, name, label))
         })();
         clause.resolved_operand(written, resolved)
     }
@@ -316,7 +309,7 @@ impl ClauseParser<'_> {
             (&candidate.key != self.owner).then(|| Expression::Record {
                 record_key: candidate.key.clone(),
                 label: candidate.name.clone(),
-                evidence: PrerequisiteEvidence::QualifiedTitle,
+                evidence: PrerequisiteEvidence::qualified(&candidate.key),
                 text_range: Some(name.range()),
             })
         })();

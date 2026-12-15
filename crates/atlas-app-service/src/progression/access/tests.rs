@@ -133,7 +133,11 @@ fn reverse_provider_fixture(
             json!(8),
             "class",
             json!(["archetype"]),
-            json!([]),
+            if index == 0 {
+                json!([{"value":"a familiar"}])
+            } else {
+                json!([])
+            },
             json!([]),
         ));
     }
@@ -241,13 +245,19 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             advertised,
             "pool advertisement for selector {index}"
         );
-        let first = from_pool(&reader, &summary, Pool::MulticlassFeats, 0, PAGE_SIZE);
+        let first = from_pool(
+            &mut Projection::new(&reader, true),
+            &summary,
+            Pool::MulticlassFeats,
+            0,
+            PAGE_SIZE,
+        );
         if advertised {
             let first = first.unwrap();
             assert_eq!(first.entries.len(), 1);
             assert_eq!(first.entries[0].navigation.record_key, MEMBER);
             let exhausted = from_pool(
-                &reader,
+                &mut Projection::new(&reader, true),
                 &summary,
                 Pool::MulticlassFeats,
                 PAGE_SIZE,
@@ -274,7 +284,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         .records
         .pop()
         .unwrap();
-    let first = reverse(&reader, &summary, 0, PAGE_SIZE).unwrap();
+    let first = reverse(&mut Projection::new(&reader, true), &summary, 0, PAGE_SIZE).unwrap();
     assert_eq!(first.next_offset, Some(PAGE_SIZE));
     assert_eq!(first.entries.len(), PAGE_SIZE);
     assert_eq!(
@@ -308,12 +318,18 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
             (Some(Level::Printed {}), None),
         ],
     );
-    let second = reverse(&reader, &summary, PAGE_SIZE, PAGE_SIZE).unwrap();
+    let second = reverse(
+        &mut Projection::new(&reader, true),
+        &summary,
+        PAGE_SIZE,
+        PAGE_SIZE,
+    )
+    .unwrap();
     assert_eq!(second.next_offset, None);
     assert_eq!(
         reader.read_metrics().source_body_decodes,
-        2,
-        "muse decoded only for its page"
+        1,
+        "typed muse context needs no source reload"
     );
 
     let multiclass = first
@@ -351,6 +367,88 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
     let muse = multiclass.last().unwrap();
     assert_eq!(muse.context[1].role.as_deref(), Some("Muse choice"));
     assert_eq!(muse.context[1].navigation.record_key, MUSE);
+}
+
+#[test]
+fn full_access_matches_the_displayed_record_and_preserves_route_answers() {
+    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
+    let summary = |name| {
+        reader
+            .get_records(GetRecordsRequest {
+                record_keys: &[key(name)],
+            })
+            .unwrap()
+            .records
+            .pop()
+            .unwrap()
+    };
+    let member = summary(MEMBER);
+    for offset in [0, PAGE_SIZE] {
+        let mut compact = Projection::new(&reader, false);
+        let mut full = Projection::new(&reader, true);
+        let page = reverse(&mut compact, &member, offset, PAGE_SIZE).unwrap();
+        let mut detailed = reverse(&mut full, &member, offset, PAGE_SIZE).unwrap();
+        assert_eq!(compact.capabilities, full.capabilities);
+        assert_eq!(
+            compact
+                .capabilities
+                .contains(&CompanionCapability::Familiar),
+            offset == 0
+        );
+        for entry in &mut detailed.entries {
+            let ProgressionRequirementCoverage::Included {
+                tree,
+                witnesses,
+                condensable_match,
+            } = std::mem::replace(
+                &mut entry.requirements,
+                ProgressionRequirementCoverage::Omitted,
+            )
+            else {
+                panic!("expected the provider's ordinary requirements")
+            };
+            assert!(witnesses.is_empty() && condensable_match.is_none());
+            if entry.navigation.record_key == selector(0).to_string() {
+                assert_eq!(tree[0].label, "a familiar");
+            } else {
+                assert!(
+                    tree.is_empty(),
+                    "the recipient's requirements leaked onto a provider"
+                );
+            }
+        }
+        assert_eq!(page, detailed);
+    }
+    let muse = summary(MUSE);
+    let read = |full| {
+        from_pool(
+            &mut Projection::new(&reader, full),
+            &muse,
+            Pool::ClassChoices,
+            0,
+            PAGE_SIZE,
+        )
+        .unwrap()
+    };
+    let compact = read(false);
+    let mut full = read(true);
+    let row = &mut full.entries[0];
+    let ProgressionRequirementCoverage::Included {
+        tree,
+        witnesses,
+        condensable_match,
+    } = std::mem::replace(
+        &mut row.requirements,
+        ProgressionRequirementCoverage::Omitted,
+    )
+    else {
+        panic!("expected full class-choice evidence")
+    };
+    assert_eq!(witnesses.len(), 1);
+    assert_eq!(witnesses[0].path, tree[0].path);
+    assert!(witnesses[0].retain_requirement && condensable_match.is_none());
+    assert_eq!(tree[0].navigation.as_ref().unwrap().record_key, MUSE);
+    assert_eq!(compact, full);
 }
 
 #[test]
@@ -433,7 +531,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
         .records
         .remove(0);
     let pool = from_pool(
-        &reader,
+        &mut Projection::new(&reader, true),
         &selector_summary,
         Pool::MulticlassFeats,
         0,
@@ -450,8 +548,14 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     assert!(basic.prerequisite_level.is_none());
 
     let reverse = [
-        reverse(&reader, &summary, 0, PAGE_SIZE).unwrap(),
-        reverse(&reader, &summary, PAGE_SIZE, PAGE_SIZE).unwrap(),
+        reverse(&mut Projection::new(&reader, true), &summary, 0, PAGE_SIZE).unwrap(),
+        reverse(
+            &mut Projection::new(&reader, true),
+            &summary,
+            PAGE_SIZE,
+            PAGE_SIZE,
+        )
+        .unwrap(),
     ]
     .into_iter()
     .flat_map(|page| page.entries)
@@ -550,7 +654,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         .records
         .remove(0);
     let list = archetype_feat_page(
-        &reader,
+        &mut Projection::new(&reader, true),
         &summary,
         FeatLevelSelection::Level(Some(4)),
         0,
@@ -633,7 +737,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
         .unwrap();
     let read = |selection, offset| {
         feat_groups(
-            &reader,
+            &mut Projection::new(&reader, true),
             &owner,
             ProgressionFeatGroupPool::Archetype {},
             selection,
@@ -645,7 +749,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
 
     reader.reset_read_metrics();
     let all = feat_groups(
-        &reader,
+        &mut Projection::new(&reader, true),
         &owner,
         ProgressionFeatGroupPool::Archetype {},
         ProgressionFeatGroupSelection::Any {},
@@ -723,7 +827,7 @@ fn grouped_class_pages_equal_exact_partitions_and_keep_unlisted_last() {
         .unwrap();
     let read = |selection, offset, limit| {
         feat_groups(
-            &reader,
+            &mut Projection::new(&reader, true),
             &owner,
             ProgressionFeatGroupPool::Class {},
             selection,
@@ -872,7 +976,7 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         .records
         .remove(0);
     let page = class_list_feat_page(
-        &reader,
+        &mut Projection::new(&reader, true),
         &owner,
         FeatLevelSelection::Level(Some(1)),
         0,
@@ -1003,4 +1107,256 @@ fn selector_exclusions_precede_pagination_reverse_access_and_search() {
         ))
         .unwrap();
     assert_eq!(matches.record_keys, [key(ABOVE_CAP)]);
+}
+
+#[test]
+fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
+    use atlas_app_model::{
+        ProgressionConnectionScope, ProgressionPathAccessView, ProgressionPathDirection,
+    };
+    use atlas_record::progression::{ProgressionIndex, prepare};
+
+    let ancestry = key("ancestries:Automaton0000001");
+    let heritage = key("heritages:Defensive0000001");
+    let feat = key("feats-srd:Chassis000000001");
+    let mut records = vec![
+        record(
+            "ancestries",
+            "Item",
+            json!({
+                "_id": ancestry.id().as_str(), "type":"ancestry", "name":"Automaton",
+                "system":{"traits":{"value":["automaton"]}}
+            }),
+        ),
+        record(
+            "heritages",
+            "Item",
+            json!({
+                "_id": heritage.id().as_str(), "type":"heritage", "name":"Defensive Automaton",
+                "system":{"ancestry":{"name":"Automaton", "slug":"automaton",
+                    "uuid":"Compendium.pf2e.ancestries.Item.Automaton0000001"}}
+            }),
+        ),
+        record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id": feat.id().as_str(), "type":"feat", "name":"Resilient Chassis",
+                "system":{"category":"ancestry","level":{"value":1},"traits":{"value":["automaton"]},
+                    "prerequisites":{"value":[{"value":"Defensive Automaton"}]}}
+            }),
+        ),
+    ];
+    let mut index = ProgressionIndex::new().unwrap();
+    for item in &records {
+        index.insert(&item.record, &item.source_path);
+    }
+    for item in &mut records {
+        item.progression = prepare(&item.record, &item.source_path, &index, &item.content);
+    }
+    let mut input = input(records, false);
+    input.context.reference_preparation = Some(super::super::graph_preparation());
+    let hash = input.context.preparation_sha256().unwrap();
+    for item in &mut input.records {
+        item.preparation_context_hash.clone_from(&hash);
+    }
+    let (reader, _artifact) = open_input_fixture(input).unwrap();
+    let owner = reader
+        .get_records(GetRecordsRequest {
+            record_keys: std::slice::from_ref(&ancestry),
+        })
+        .unwrap()
+        .records
+        .remove(0);
+    let page = native_ancestry_feat_page(
+        &mut Projection::new(&reader, false),
+        &owner,
+        FeatLevelSelection::Any,
+        0,
+        PAGE_SIZE,
+    )
+    .unwrap();
+    let route = &page.entries[0].routes[0];
+    assert_eq!(route.provider, ancestry.to_string());
+    assert_eq!(route.target, feat.to_string());
+    assert_eq!(route.evidence[0].location.record, heritage);
+    let qualification = route.qualification.as_ref().unwrap();
+    let remaining = qualification.route_requirements.applicable();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(
+        remaining[0].navigation.as_ref().unwrap().record_key,
+        heritage.to_string()
+    );
+
+    for (anchor, direction) in [
+        (&ancestry, ProgressionPathDirection::Outgoing),
+        (&feat, ProgressionPathDirection::Incoming),
+    ] {
+        let graph = super::super::graph::record_paths(
+            &reader,
+            anchor,
+            direction,
+            0,
+            Some(ProgressionConnectionScope::NativeAncestry),
+            PAGE_SIZE,
+        )
+        .unwrap();
+        let mut offers = graph.links.iter().filter_map(|link| match &link.route {
+            ProgressionPathAccessView::Access(offer) => Some(offer),
+            ProgressionPathAccessView::Relation(_) => None,
+        });
+        let offer = offers.next().unwrap();
+        assert!(offers.next().is_none());
+        assert_eq!(offer.id, route.id);
+        assert_eq!(offer.provider, route.provider);
+        assert_eq!(offer.qualification, route.qualification);
+        assert_eq!(offer.evidence, route.evidence);
+    }
+}
+
+#[test]
+fn embedded_ancestry_rows_separate_ordinary_requirements_and_route_navigation() {
+    use super::super::{
+        ProgressionPoolId, ProgressionRead, ProgressionRecordInput, ProgressionResult,
+        ReadExecutionContext,
+    };
+    use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
+
+    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
+        1,
+        16,
+        || {
+            let mut input = input(
+                vec![
+                    record(
+                        "heritages",
+                        "Item",
+                        json!({
+                            "_id":"PoolSource000001", "type":"heritage", "name":"Versatile Heritage",
+                            "system":{"ancestry":null, "rules":[
+                                {"key":"ActiveEffectLike","mode":"add","path":"system.details.ancestry.countsAs","value":"elf"}
+                            ]}
+                        }),
+                    ),
+                    record(
+                        "feats-srd",
+                        "Item",
+                        json!({
+                            "_id":"AncestryFeat0001", "type":"feat", "name":"First Feat",
+                            "system":{"category":"ancestry","level":{"value":1},"traits":{"value":["elf"]},
+                            "prerequisites":{"value":[{"value":"trained in Crafting"}]}}
+                        }),
+                    ),
+                    record(
+                        "feats-srd",
+                        "Item",
+                        json!({
+                            "_id":"AncestryFeat0002", "type":"feat", "name":"Second Feat",
+                            "system":{"category":"ancestry","level":{"value":5},"traits":{"value":["elf"]},
+                            "prerequisites":{"value":[{"value":"First Feat"}]}}
+                        }),
+                    ),
+                ],
+                false,
+            );
+            input.context.reference_preparation = Some(super::super::graph_preparation());
+            let hash = input.context.preparation_sha256().unwrap();
+            for entry in &mut input.records {
+                entry.preparation_context_hash.clone_from(&hash);
+            }
+            Ok(open_input_fixture(input)?)
+        },
+    ));
+    let read = |id, read| {
+        fixture
+            .worker
+            .read_progression(
+                ProgressionRecordInput::Key(key(id)),
+                read,
+                None,
+                &ReadExecutionContext::uncancellable(),
+            )
+            .unwrap()
+            .result
+    };
+    let heritage = "heritages:PoolSource000001";
+    let target = "feats-srd:AncestryFeat0001";
+    for full in [false, true] {
+        let ProgressionResult::Overview(overview) = read(
+            heritage,
+            ProgressionRead::Overview {
+                include_first_pool: true,
+                include_ancestry_evidence: false,
+                include_workspace_header: false,
+                include_entry_requirements: full,
+            },
+        ) else {
+            panic!("missing overview")
+        };
+        let ProgressionResult::Pool(pool) = read(
+            heritage,
+            ProgressionRead::Pool {
+                pool: ProgressionPoolId::Ancestry {
+                    trait_key: "elf".into(),
+                },
+                offset: 0,
+                include_entry_requirements: full,
+            },
+        ) else {
+            panic!("missing heritage pool")
+        };
+        assert_eq!(overview.pool_preview.as_ref(), Some(&pool));
+        let entry = &pool.page.entries[0];
+        assert_eq!(entry.navigation.record_key, target);
+        assert!(entry.has_prerequisite_dependents);
+        assert_eq!(entry.routes[0].printed_level, Some(1));
+        match &entry.requirements {
+            ProgressionRequirementCoverage::Included {
+                tree, witnesses, ..
+            } => {
+                assert!(full && witnesses.is_empty());
+                assert_eq!(tree[0].label, "Trained in Crafting");
+            }
+            ProgressionRequirementCoverage::Omitted => assert!(!full),
+        }
+        for evidence in [false, true] {
+            let ProgressionResult::AvailableThrough(available) = read(
+                target,
+                ProgressionRead::AvailableThrough {
+                    include_ancestry_evidence: evidence,
+                    include_entry_requirements: full,
+                },
+            ) else {
+                panic!("missing reverse overview")
+            };
+            let ProgressionResult::AncestryRoutes { page } = read(
+                target,
+                ProgressionRead::AncestryRoutes {
+                    offset: 0,
+                    include_ancestry_evidence: evidence,
+                    include_entry_requirements: full,
+                },
+            ) else {
+                panic!("missing reverse page")
+            };
+            assert_eq!(available.ancestry_routes, page);
+            let provider = &page.entries[0];
+            assert_eq!(provider.navigation.record_key, heritage);
+            assert_eq!(provider.routes[0].id, entry.routes[0].id);
+            assert_eq!(
+                provider.routes[0].evidence[0].navigation.is_some(),
+                evidence
+            );
+            assert_eq!(
+                provider.routes[0].qualification,
+                entry.routes[0].qualification
+            );
+            match &provider.requirements {
+                ProgressionRequirementCoverage::Included {
+                    tree, witnesses, ..
+                } => assert!(full && tree.is_empty() && witnesses.is_empty()),
+                ProgressionRequirementCoverage::Omitted => assert!(!full),
+            }
+        }
+    }
 }

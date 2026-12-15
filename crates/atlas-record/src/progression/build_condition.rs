@@ -108,8 +108,11 @@ impl BuildCondition {
     pub fn linked_choice_requires_qualification(&self) -> bool {
         matches!(
             self,
-            Self::Selection(SelectionRequirement::ItemChoice { .. })
-                | Self::Fact(BuildFact::AssuranceInRecallKnowledgeSkill { .. })
+            Self::Selection(
+                SelectionRequirement::ItemChoice { .. }
+                    | SelectionRequirement::ClassOption { .. }
+                    | SelectionRequirement::NecromancerOption { .. }
+            ) | Self::Fact(BuildFact::AssuranceInRecallKnowledgeSkill { .. })
         )
     }
 
@@ -192,35 +195,6 @@ pub enum SelectionRequirement {
         selector: TraditionSelector,
         any_of: Vec<SpellTradition>,
     },
-}
-
-pub(super) fn declared_tags(
-    item: crate::source_record::ItemSourceView<'_>,
-) -> Vec<SelectedClassOption> {
-    let crate::source_record::ItemSourceView::FeatSource(feat) = item else {
-        return Vec::new();
-    };
-    let Some(tags) = feat
-        .system
-        .as_value()
-        .and_then(|system| system.traits.as_value())
-        .and_then(|traits| traits.other_tags.as_value())
-    else {
-        return Vec::new();
-    };
-    tags.iter()
-        .filter_map(|tag| {
-            Some(match tag.as_str() {
-                "animistic-practice" => SelectedClassOption::AnimisticPractice,
-                "champion-cause" => SelectedClassOption::ChampionCause,
-                "druid-order" => SelectedClassOption::DruidOrder,
-                "oracle-mystery" => SelectedClassOption::OracleMystery,
-                "rogue-racket" => SelectedClassOption::RogueRacket,
-                "class-archetype" => SelectedClassOption::ClassArchetype,
-                _ => return None,
-            })
-        })
-        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
