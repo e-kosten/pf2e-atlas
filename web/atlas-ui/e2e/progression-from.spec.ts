@@ -407,6 +407,10 @@ test("Saved Lists restores combined connection types beside a Level limit", asyn
       );
     await field.press("Escape");
     await restored.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(restored).toBeHidden();
+    const filters = page.getByRole("dialog", { name: "Filter saved records" });
+    await filters.getByRole("button", { name: "Advanced filters" }).press("Escape");
+    await expect(filters).toBeHidden();
     await combatGrab.click();
     await page.getByRole("link", { name: "Progression", exact: true }).click();
     const explore = page.getByRole("region", { name: "Explore record" });
