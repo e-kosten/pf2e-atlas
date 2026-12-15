@@ -9,6 +9,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 struct Audit {
     routes: BTreeMap<String, Value>,
+    details: BTreeMap<String, BTreeMap<String, Value>>,
     text_leaves: BTreeMap<String, Vec<ProgressionRequirementView>>,
     surfaces: BTreeMap<String, BTreeSet<String>>,
     issues: BTreeSet<String>,
@@ -42,6 +43,12 @@ impl Audit {
             }
             qualification["declaration"] = mechanism["declaration"].clone();
         }
+        let mut details = serde_json::to_value(route).unwrap();
+        details.as_object_mut().unwrap().remove("qualification");
+        self.details
+            .entry(witness.clone())
+            .or_default()
+            .insert(surface.into(), details);
         let surfaces = self.surfaces.entry(witness.clone()).or_default();
         if !surfaces.insert(surface.to_string()) {
             self.issues.insert(format!("Repeated {surface} {witness}"));
@@ -58,7 +65,7 @@ impl Audit {
 
     /// Check standalone clauses too, including records with no indexed access routes.
     fn check_text(&mut self, reader: &AtlasRetrievalService, keys: &[RecordKey]) {
-        use atlas_app_model::ProgressionRequirementKind as Kind;
+        use atlas_app_model::ProgressionRequirementBody as Kind;
         let projection = RequirementProjection::load(reader, keys).unwrap();
         for (key, record) in &projection.records {
             let (tree, _) = projection.tree(key);
@@ -71,10 +78,10 @@ impl Audit {
                     };
                     let leaf = loop {
                         let node = pending.pop().expect("missing source clause");
-                        if matches!(node.kind, Kind::AuthoredText | Kind::Unavailable) {
+                        if matches!(node.body, Kind::AuthoredText {} | Kind::Unavailable {}) {
                             break node;
                         }
-                        pending.extend(node.children.iter().rev());
+                        pending.extend(node.children().iter().rev());
                     };
                     assert_eq!(&leaf.label, text, "{key}");
                     assert_eq!(leaf.path, path, "{key}");
@@ -83,9 +90,9 @@ impl Audit {
                         Some(crate::projection::content_location(clause.locator.clone()))
                     );
                     assert!(leaf.subject_key.is_none() && leaf.navigation.is_none());
-                    let category = match leaf.kind {
-                        Kind::AuthoredText => "text/authored",
-                        Kind::Unavailable => "text/unavailable",
+                    let category = match leaf.body {
+                        Kind::AuthoredText {} => "text/authored",
+                        Kind::Unavailable {} => "text/unavailable",
                         _ => panic!("incorrect source clause fact for {key} {path}"),
                     };
                     *self.counts.entry(category.into()).or_default() += 1;
@@ -112,9 +119,12 @@ impl Audit {
             let routes = page
                 .record_routes
                 .into_iter()
-                .flat_map(|row| row.access)
-                .chain(page.links.into_iter().map(|link| link.route))
-                .filter_map(|path| path.occurrence)
+                .flat_map(|row| row.routes)
+                .chain(
+                    page.links
+                        .into_iter()
+                        .filter_map(|link| link.route.into_occurrence()),
+                )
                 .collect();
             (routes, page.next_offset)
         });
@@ -203,7 +213,7 @@ impl Audit {
                 assert_eq!(all, partitions, "partitions for {} {pool:?}", record.key);
                 let surface = if list_page { "Grouped" } else { "Family" };
                 let rows = if list_page { &all } else { &partitions };
-                for route in rows.iter().flat_map(|(_, row)| &row.access_occurrences) {
+                for route in rows.iter().flat_map(|(_, row)| &row.routes) {
                     self.observe(route, surface);
                 }
             }
@@ -213,7 +223,7 @@ impl Audit {
             (
                 page.entries
                     .into_iter()
-                    .flat_map(|entry| entry.access_occurrences)
+                    .flat_map(|entry| entry.routes)
                     .collect(),
                 page.next_offset,
             )
@@ -225,7 +235,7 @@ impl Audit {
             (
                 page.entries
                     .into_iter()
-                    .flat_map(|entry| entry.access_occurrences)
+                    .flat_map(|entry| entry.routes)
                     .collect(),
                 page.next_offset,
             )
@@ -242,11 +252,9 @@ impl Audit {
 }
 
 fn has_unavailable_leaf(nodes: &Value) -> bool {
-    nodes
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|node| node["kind"] == "unavailable" || has_unavailable_leaf(&node["children"]))
+    nodes.as_array().into_iter().flatten().any(|node| {
+        node["body"]["kind"] == "unavailable" || has_unavailable_leaf(&node["body"]["children"])
+    })
 }
 
 fn families(expr: &Value, counts: &mut BTreeMap<String, usize>) {
@@ -355,6 +363,9 @@ fn audit_route_qualification() {
         assert_eq!(generation, snapshot);
         audit.issues.extend(shard.issues);
         audit.text_leaves.extend(shard.text_leaves);
+        for (key, details) in shard.details {
+            audit.details.entry(key).or_default().extend(details);
+        }
         for (category, count) in shard.counts {
             *audit.counts.entry(category).or_default() += count;
         }
@@ -461,7 +472,7 @@ fn audit_route_qualification() {
         "pin":pin["commit"],"generation": generation,
         "candidate":std::env::var("ATLAS_AUDIT_CANDIDATE").unwrap(),
         "seeds":keys.len(),"total":audit.routes.len(),"counts":audit.counts,
-        "text_leaves":audit.text_leaves,
+        "text_leaves":audit.text_leaves,"details":audit.details,
         "issues":audit.issues,"surfaces":audit.surfaces,"routes":audit.routes
     });
     eprintln!(

@@ -2,13 +2,16 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProgressionEntryView,
-  ProgressionPathAccessView,
+  ProgressionAccessOccurrenceView,
   ProgressionRequirementView,
   RecordNavigationView,
 } from "../../generated/atlas";
+import { routeLevel } from "./progressionAccessPresentation";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import {
   inspectorGroups,
+  needsOfferRequirements,
+  projectConnection,
   inspectorRowPresentation,
 } from "./progressionGraphInspection";
 import {
@@ -30,6 +33,7 @@ import {
   shownDependents,
   startGraph,
   type GraphContents,
+  type GraphBranchPage,
   type GraphDirection,
   type GraphModel,
 } from "./progressionGraphModel";
@@ -47,11 +51,10 @@ function navigation(record_key: string): RecordNavigationView {
 
 function requirement(record: string, path: string): ProgressionRequirementView {
   return {
-    kind: "record",
+    body: { kind: "record", record_key: record, qualification: "plain" },
     label: record,
     navigation: navigation(record),
     path,
-    children: [],
   };
 }
 
@@ -60,7 +63,29 @@ function group(
   path: string,
   ...children: ProgressionRequirementView[]
 ): ProgressionRequirementView {
-  return { kind, label: kind === "all_of" ? "All of" : "Any of", path, children };
+  return {
+    body: { kind, children },
+    label: kind === "all_of" ? "All of" : "Any of",
+    path,
+  };
+}
+
+function offer(
+  id: string,
+  provider: string,
+  target: string,
+  offered_level = 4,
+  printed_level = 2,
+): ProgressionAccessOccurrenceView {
+  return {
+    id,
+    provider,
+    target,
+    printed_level,
+    kind: "offer",
+    label: "Archetype feat",
+    mechanism: { kind: "archetype_feat", offered_level, skill_feat: false },
+  };
 }
 
 function overview(required: ProgressionEntryView[] = []) {
@@ -156,14 +181,12 @@ describe("Progression graph relationships", () => {
           links: [],
           dependents: [],
           record_routes: providers.map(([title, level]) => ({
-            record: {
-              navigation: navigation(title),
-              title,
-              level,
-              requirements: [],
-              witnesses: [],
-            },
-            access: [{ id: title, kind: "offer", label: "Feat", level: 4 }],
+            navigation: navigation(title),
+            title,
+            level,
+            requirements: [],
+            witnesses: [],
+            routes: [offer(title, title, "root")],
           })),
         },
       },
@@ -180,8 +203,99 @@ describe("Progression graph relationships", () => {
     expect(progressionConnectorsAreClear(layout)).toBe(true);
   });
 
+  it("preserves every direct path, grant and listing under repeated and opposite-direction reads", () => {
+    const first = requirement("provider", "/first");
+    const second = {
+      ...first,
+      path: "/second",
+      label: "Another rendering",
+      link_suffix: " (display only)",
+    };
+    const graph = startGraph(navigation("target"), [first, second], "Target", 6);
+    const target = graph.nodes.get(graph.anchor)!;
+    const listing = offer("offer", "provider", "target", 4, 6);
+    const incoming: GraphBranchPage = {
+      kind: "graph",
+      direction: "incoming",
+      offset: 0,
+      subject: { kind: "record", record_key: "target" },
+      page: {
+        links: [],
+        dependents: [],
+        record_routes: [
+          {
+            navigation: navigation("provider"),
+            title: "Provider",
+            requirements: [],
+            witnesses: [],
+            routes: [listing],
+          },
+        ],
+      },
+    };
+    const initial = expandGraphBranch(graph, target, [incoming])!;
+    const contents = graphContents(initial);
+    const [edge] = contents.relations.values();
+    const projection = projectConnection(
+      contents,
+      { kind: "connector", id: edge.id },
+      { ...edge, ariaLabel: "Provider to Target" },
+    )!;
+    expect(needsOfferRequirements(projection, [])).toBe(true);
+    const provider = contents.items.get("record:provider")!;
+    const grant: ProgressionAccessOccurrenceView = {
+      ...listing,
+      id: "grant",
+      kind: "grant",
+      label: "Grant",
+      mechanism: { kind: "fixed_grant", granted_level: 8 },
+    };
+    const outgoing: GraphBranchPage = {
+      kind: "graph",
+      direction: "outgoing",
+      offset: 0,
+      subject: { kind: "record", record_key: "provider" },
+      page: {
+        links: [],
+        dependents: [],
+        record_routes: [
+          {
+            navigation: navigation("target"),
+            title: "Target",
+            requirements: [first, second],
+            witnesses: [first, second].map(({ path }) => ({
+              path,
+              alternative: false,
+            })),
+            routes: [{ ...listing, label: "Renamed" }, grant],
+          },
+        ],
+      },
+    };
+    const merged = expandGraphBranch(initial, provider, [outgoing, outgoing])!;
+    expect(expandGraphBranch(merged, target, [incoming])).toBeUndefined();
+    const drawn = graphContents(merged);
+    expect(drawn.relations.size).toBe(1);
+    const combined = drawn.relations.get(edge.id)!;
+    expect(combined.access?.map(({ id }) => id)).toEqual(["offer", "grant"]);
+    expect(combined.optionRequirements).toEqual([first, second]);
+    const connectors = choiceConnectors(drawn);
+    const choices = [...branchChoices(provider, outgoing)];
+    expect(new Set(choices.map(({ id }) => id)).size).toBe(4);
+    for (const choice of choices)
+      expect(choiceConnector(connectors, choice)).toBe(edge.id);
+    expect(
+      needsOfferRequirements(
+        { ...projection, explanation: { ...projection.explanation, requirements: [] } },
+        [],
+      ),
+    ).toBe(false);
+  });
+
   it("adds a late offer to the named prerequisite connector in place", () => {
-    const graph = withDependents(overview([dependent("option")]));
+    const record = dependent("option");
+    record.requirements[0].link_suffix = " (display only)";
+    const graph = withDependents(overview([record]));
     const root = graph.nodes.get("record:root")!;
     const [prerequisite] = graphContents(graph).relations.values();
     const expanded = expandGraphBranch(graph, root, [
@@ -195,18 +309,8 @@ describe("Progression graph relationships", () => {
           dependents: [],
           record_routes: [
             {
-              record: dependent("option"),
-              access: [
-                {
-                  id: "offer",
-                  kind: "offer",
-                  label: "Archetype feat",
-                  level: 4,
-                  feat_level: 2,
-                  selector_level: null,
-                  evidence: null,
-                },
-              ],
+              ...record,
+              routes: [offer("offer", "root", "option")],
             },
           ],
         },
@@ -218,7 +322,7 @@ describe("Progression graph relationships", () => {
         id: prerequisite.id,
         source: "record:root",
         target: "record:option",
-        access: [expect.objectContaining({ id: "offer", level: 4 })],
+        access: [offer("offer", "root", "option")],
       }),
     ]);
     const [combined] = contents.relations.values();
@@ -232,12 +336,7 @@ describe("Progression graph relationships", () => {
     const graph = start(overview(), "Root");
     const root = graph.nodes.get("record:root")!;
     const record = dependent("option");
-    const route: ProgressionPathAccessView = {
-      id: "offer",
-      kind: "offer",
-      label: "Archetype feat",
-      level: 4,
-    };
+    const route = offer("offer", "root", "option");
     const offered = expandGraphBranch(graph, root, [
       {
         kind: "graph",
@@ -249,15 +348,16 @@ describe("Progression graph relationships", () => {
           dependents: [],
           record_routes: [
             {
-              record: { ...record, witnesses: [] },
-              access: [route, { ...route, id: "other offering" }],
+              ...record,
+              witnesses: [],
+              routes: [route, { ...route, id: "other offering" }],
             },
           ],
         },
       },
     ])!;
-    const [offer] = graphContents(offered).relations.values();
-    expect(connectionTreatment(offer)).toBe("offer");
+    const [edge] = graphContents(offered).relations.values();
+    expect(connectionTreatment(edge)).toBe("offer");
     const option = offered.nodes.get("record:option")!;
     const combined = expandGraphBranch(offered, option, [
       {
@@ -267,7 +367,7 @@ describe("Progression graph relationships", () => {
     ])!;
     const edges = [...graphContents(combined).relations.values()];
     expect(edges).toHaveLength(1);
-    expect(edges[0].id).toBe(offer.id);
+    expect(edges[0].id).toBe(edge.id);
     expect(connectionRoles(edges[0])).toEqual(["prerequisite", "offer"]);
     expect(edges[0].access?.map(({ id }) => id)).toEqual(["offer", "other offering"]);
   });
@@ -300,17 +400,18 @@ describe("Progression graph relationships", () => {
         links: [],
         dependents: [],
         record_routes: [direct, grouped, optionWithSameName].map((record, index) => ({
-          record,
-          access:
+          ...record,
+          routes:
             index === 0
-              ? [4, 6].map((level) => ({
-                  id: `direct-offer-${level}`,
-                  kind: "offer" as const,
-                  label: "Feat",
-                  level,
-                  feat_level: 2,
-                }))
-              : [{ id: `offer-${index}`, kind: "offer" as const, label: "Feat" }],
+              ? [4, 6].map((level) =>
+                  offer(
+                    `direct-offer-${level}`,
+                    "root",
+                    record.navigation.record_key,
+                    level,
+                  ),
+                )
+              : [offer(`offer-${index}`, "root", record.navigation.record_key)],
         })),
       },
     };
@@ -331,63 +432,80 @@ describe("Progression graph relationships", () => {
     expect(inspectorRowPresentation(directRow, root, "down").facts).toEqual([
       "Printed level 2",
     ]);
-    expect(directRow.relatedOffers?.map(({ route }) => route.level)).toEqual([4, 6]);
+    expect(directRow.relatedOffers?.map(({ route }) => routeLevel(route))).toEqual([
+      4, 6,
+    ]);
     expect(offers.rows).toMatchObject([
       { choice: { route: { id: "offer-1" } } },
       { choice: { route: { id: "offer-2" } } },
     ]);
   });
 
-  it("keeps a qualified record prerequisite separate from an offer by that same record", () => {
-    const view = overview();
-    view.prerequisites = [
-      { ...requirement("maestro", "/muse"), label: "Maestro", link_suffix: " muse" },
-    ];
-    const model = start(view, "Harmonize");
-    const subject = model.nodes.get("record:root")!;
-    const page = {
-      kind: "graph" as const,
-      direction: "incoming" as const,
-      subject: { kind: "record" as const, record_key: "root" },
-      offset: 0,
-      page: {
-        links: [],
-        dependents: [],
-        record_routes: [
-          {
-            record: { ...dependent("maestro"), requirements: [], witnesses: [] },
-            access: [{ id: "offer", kind: "offer" as const, label: "Feat" }],
-          },
-        ],
-      },
-    };
-    const graph = graphContents(expandGraphBranch(model, subject, [page])!);
-    const connectors = choiceConnectors(graph);
-    const choices = [...branchChoices(subject, page)];
-    const groups = inspectorGroups(
-      "record:root",
-      "up",
-      graph,
-      [...graph.relations.values()],
-      choices.map((choice) => ({
-        choice,
-        connector: choiceConnector(connectors, choice),
-      })),
-    );
-    expect([...graph.relations.values()].map(connectionTreatment)).toEqual([
-      "prerequisite",
-      "offer",
-    ]);
-    expect(groups.map(({ title, rows }) => [title, rows.length])).toEqual([
-      ["Prerequisites", 1],
-      ["Available through", 1],
-    ]);
-  });
+  it.each([" muse", undefined])(
+    "keeps a qualified prerequisite separate from an offer with display suffix %s",
+    (suffix) => {
+      const view = overview();
+      view.prerequisites = [
+        {
+          ...requirement("maestro", "/muse"),
+          body: { kind: "record", qualification: "muse", record_key: "maestro" },
+          label: "Maestro",
+          link_suffix: suffix,
+        },
+      ];
+      const model = start(view, "Harmonize");
+      const subject = model.nodes.get("record:root")!;
+      const page = {
+        kind: "graph" as const,
+        direction: "incoming" as const,
+        subject: { kind: "record" as const, record_key: "root" },
+        offset: 0,
+        page: {
+          links: [],
+          dependents: [],
+          record_routes: [
+            {
+              ...dependent("maestro"),
+              requirements: [],
+              witnesses: [],
+              routes: [offer("offer", "maestro", "root")],
+            },
+          ],
+        },
+      };
+      const graph = graphContents(expandGraphBranch(model, subject, [page])!);
+      const connectors = choiceConnectors(graph);
+      const choices = [...branchChoices(subject, page)];
+      const groups = inspectorGroups(
+        "record:root",
+        "up",
+        graph,
+        [...graph.relations.values()],
+        choices.map((choice) => ({
+          choice,
+          connector: choiceConnector(connectors, choice),
+        })),
+      );
+      expect([...graph.relations.values()].map(connectionTreatment)).toEqual([
+        "prerequisite",
+        "offer",
+      ]);
+      expect(groups.map(({ title, rows }) => [title, rows.length])).toEqual([
+        ["Prerequisites", 1],
+        ["Available through", 1],
+      ]);
+    },
+  );
 
   it("keeps the authored muse qualifier next to the linked record title", () => {
     const view = overview();
     view.prerequisites = [
-      { ...requirement("maestro", "/muse"), label: "Maestro", link_suffix: " muse" },
+      {
+        ...requirement("maestro", "/muse"),
+        body: { kind: "record", qualification: "muse", record_key: "maestro" },
+        label: "Maestro",
+        link_suffix: " muse",
+      },
     ];
     const graph = graphContents(start(view, "Harmonize"));
     expect(graph.items.get("record:maestro")).toMatchObject({
@@ -398,10 +516,12 @@ describe("Progression graph relationships", () => {
 
   it("keeps separate qualified uses of the same spell through a reverse Any group", () => {
     const casting = (label: string, path: string): ProgressionRequirementView => ({
-      kind: "casting",
+      body: {
+        kind: "casting",
+        requirement: { kind: "named_spell", record_key: "root" },
+      },
       label,
       path,
-      children: [],
       navigation: navigation("root"),
     });
     const slots = casting("Root in your spell repertoire", "/any/slots");
@@ -683,9 +803,8 @@ describe("Progression graph relationships", () => {
 
   it("keeps repeated authored clauses distinct from unavailable text and missing links", () => {
     const text = {
-      kind: "authored_text",
+      body: { kind: "authored_text" },
       label: "Animal Companion",
-      children: [],
     } satisfies Omit<ProgressionRequirementView, "path">;
     const graph = graphContents(
       startGraph(
@@ -696,7 +815,7 @@ describe("Progression graph relationships", () => {
           {
             ...text,
             path: "/2",
-            kind: "unavailable",
+            body: { kind: "unavailable" },
             label: "Reference unavailable",
           },
           { ...requirement("lost", "/3"), navigation: undefined },

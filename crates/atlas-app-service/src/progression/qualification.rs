@@ -6,24 +6,24 @@ use super::{
     page::{SelectedPage, Selection},
 };
 use crate::AppServiceResult;
+use atlas_app_model::ProgressionResidualView as Residual;
 use atlas_app_model::{
     ProgressionAccessMechanismView as Mechanism, ProgressionAccessOccurrenceView as Occurrence,
     ProgressionGrantDeclarationView as Declaration, ProgressionGrantTriggerTiming as Timing,
-    ProgressionProficiencySubjectView, ProgressionRecordQualification as RecordQualification,
-    ProgressionRequirementDisposition as Disposition, ProgressionRequirementFactView as Fact,
-    ProgressionRequirementKind as Kind, ProgressionRequirementView as Requirement,
+    ProgressionRecordQualification as RecordQualification, ProgressionRequirementBody as Fact,
+    ProgressionRequirementDisposition as Disposition, ProgressionRequirementView as Requirement,
     ProgressionRouteEvidenceKind as EvidenceKind, ProgressionRoutePrerequisitePolicy as Policy,
     ProgressionRouteQualificationView,
 };
-use atlas_app_model::{
-    ProgressionGrantComparison as Comparison, ProgressionGrantExpression as Expression,
-    ProgressionResidualView as Residual,
+use atlas_domain::{
+    GrantComparison as Comparison, GrantExpression as Expression, ProficiencyRank,
+    ProficiencySubject, RecordKey,
 };
-use atlas_domain::RecordKey;
 use atlas_record::{
     progression::{
         access::qualification::{
-            AuthoredPrerequisiteRule as Authored, LOREMASTER, authored_prerequisite_rule,
+            AuthoredBranch, AuthoredPrerequisiteRule as Authored, EvidenceScope,
+            authored_prerequisite_rule,
         },
         declared_grant_condition,
     },
@@ -38,35 +38,30 @@ pub(super) fn project<'a, 'r>(
     occurrences: impl Iterator<Item = &'a mut Occurrence>,
     selection: Selection,
 ) -> AppServiceResult<SelectedPage<'r>> {
-    let routes = occurrences.collect::<Vec<_>>();
+    let attach_navigation = !selection.omit_route_navigation;
+
     let mut keys = BTreeSet::new();
     let mut source_keys = BTreeSet::new();
     let mut grant_targets = BTreeSet::new();
     let mut journal_fields = Vec::new();
-    let endpoints = routes
-        .iter()
+    let endpoints = occurrences
         .map(|route| {
             let provider = RecordKey::parse(&route.provider).map_err(invalid_artifact)?;
             let target = RecordKey::parse(&route.target).map_err(invalid_artifact)?;
             keys.extend([provider.clone(), target.clone()]);
-            if matches!(
-                route.mechanism,
-                Mechanism::DeclaredGrant { .. }
-                    | Mechanism::FixedGrant { .. }
-                    | Mechanism::ScheduledGrant { .. }
-            ) || route.provider == LOREMASTER
-            {
+            let scope = evidence_scope(route, &provider);
+            if scope.is_some() {
                 source_keys.insert(provider.clone());
                 if matches!(target.pack().as_str(), "feats-srd" | "actionspf2e") {
                     grant_targets.insert(target.clone());
                 }
             }
-            if let Some((locator, _)) = loremaster_listing(route)
+            if let Some((locator, _)) = listing(route, scope)
                 && !journal_fields.contains(&locator)
             {
                 journal_fields.push(locator);
             }
-            Ok((provider, target))
+            Ok((route, provider, target))
         })
         .collect::<AppServiceResult<Vec<_>>>()?;
     let page = SelectedPage::load(
@@ -76,7 +71,7 @@ pub(super) fn project<'a, 'r>(
         grant_targets.clone(),
         &journal_fields,
     )?;
-    if routes.is_empty() {
+    if endpoints.is_empty() {
         return Ok(page);
     }
     let sources =
@@ -90,9 +85,10 @@ pub(super) fn project<'a, 'r>(
         .collect::<BTreeMap<_, _>>();
     let journals = &page.journals;
     let mut passages = Vec::new();
-    let mut routes = routes;
-    for (route, (provider, target)) in routes.iter_mut().zip(endpoints) {
-        let additional_member = loremaster_listing(route).and_then(|(field, path)| {
+    let mut passage_routes = Vec::new();
+    for (route, provider, target) in endpoints {
+        let scope = evidence_scope(route, &provider);
+        let additional_member = listing(route, scope).and_then(|(field, path)| {
             journals
                 .iter()
                 .find(|offers| offers.field == field)?
@@ -102,33 +98,22 @@ pub(super) fn project<'a, 'r>(
                 .map(|offer| offer.additional)
         });
         let source = sources.get(&provider).map(AsRef::as_ref);
-        let authored = source.and_then(|source| {
-            let supported = match route.mechanism {
-                Mechanism::ArchetypeFeat { .. } => route.provider == LOREMASTER,
-                Mechanism::FixedGrant { .. }
-                | Mechanism::DeclaredGrant { .. }
-                | Mechanism::ScheduledGrant { .. } => true,
-                _ => false,
-            };
-            supported
-                .then(|| {
-                    authored_prerequisite_rule(
-                        source,
-                        &target,
-                        names.get(&target).map_or("", String::as_str),
-                        route
-                            .evidence
-                            .iter()
-                            .find(|e| {
-                                e.location.record == provider
-                                    && e.location.field.starts_with("/system/rules/")
-                            })
-                            .map(|e| e.location.field.as_str()),
-                        additional_member == Some(true),
-                    )
-                })
-                .flatten()
+        let authored = source.zip(scope).and_then(|(source, scope)| {
+            authored_prerequisite_rule(
+                source,
+                &target,
+                names.get(&target).map_or("", String::as_str),
+                scope,
+                additional_member == Some(true),
+            )
         });
+        let context = match scope {
+            Some(EvidenceScope::Rule(_)) => Some(ProofContext::Rule),
+            Some(EvidenceScope::AdditionalListing) if additional_member != Some(false) => {
+                Some(ProofContext::PossibleException)
+            }
+            _ => None,
+        };
         if matches!(route.mechanism, Mechanism::DeclaredGrant { .. }) {
             route.mechanism = Mechanism::DeclaredGrant {
                 declaration: declaration(route, source).map(Box::new),
@@ -161,7 +146,7 @@ pub(super) fn project<'a, 'r>(
             page.requirements(&provider),
             page.requirements(&target),
             authored.as_ref().map(|(rule, _)| rule),
-            additional_member,
+            context,
             &skills,
         );
         if let Some((_, locator)) = authored {
@@ -170,6 +155,10 @@ pub(super) fn project<'a, 'r>(
                 &locator,
                 None,
             ));
+        }
+        route.qualification = Some(Box::new(result));
+        if attach_navigation {
+            occurrence::hydrate(route, retrieval, &page);
         }
         if let Mechanism::DeclaredGrant {
             declaration: Some(grant),
@@ -180,15 +169,15 @@ pub(super) fn project<'a, 'r>(
             if let Expression::Unsupported { reason } = expression
                 && let Some(source) = source
                 && let Some(title) = names.get(&target)
-                && atlas_record::progression::access::qualification::authored_branch(
-                    source, reason, title,
-                )
+                && let Some(branch) =
+                    atlas_record::progression::access::qualification::authored_branch(
+                        source, reason, title,
+                    )
             {
                 grant.description = Some(
-                    if reason == "evolution_branch" {
-                        "Granted through this evolution"
-                    } else {
-                        "Granted through this enhancement"
+                    match branch {
+                        AuthoredBranch::Evolution => "Granted through this evolution",
+                        AuthoredBranch::Enhancement => "Granted through this enhancement",
                     }
                     .into(),
                 );
@@ -201,11 +190,11 @@ pub(super) fn project<'a, 'r>(
             if !passages.contains(&locator) {
                 passages.push(locator);
             }
+            passage_routes.push(route);
         }
-        route.qualification = Some(Box::new(result));
     }
     if !passages.is_empty() {
-        attach_passages(retrieval, &passages, routes)?;
+        attach_passages(retrieval, &passages, passage_routes)?;
     }
     Ok(page)
 }
@@ -257,10 +246,6 @@ fn attach_passages(
         }
     }
     for route in routes {
-        if !declared(route).is_some_and(|grant| grant.expression.is_some() &&
-            (grant.description.is_none() || matches!(grant.expression.as_deref(),Some(Expression::Unsupported{reason}) if matches!(reason.as_str(),"evolution_branch"|"enhancement_branch")))) {
-            continue;
-        }
         let Some(qualification) = route.qualification.as_mut() else {
             continue;
         };
@@ -280,8 +265,26 @@ fn attach_passages(
     Ok(())
 }
 
-fn loremaster_listing(route: &Occurrence) -> Option<(SourceContentLocator, &str)> {
-    if route.provider != LOREMASTER || !matches!(route.mechanism, Mechanism::ArchetypeFeat { .. }) {
+fn evidence_scope<'a>(route: &'a Occurrence, provider: &RecordKey) -> Option<EvidenceScope<'a>> {
+    match route.mechanism {
+        Mechanism::ArchetypeFeat { .. } => EvidenceScope::listing(provider),
+        Mechanism::DeclaredGrant { .. }
+        | Mechanism::FixedGrant { .. }
+        | Mechanism::ScheduledGrant { .. } => Some(EvidenceScope::grant(
+            route
+                .evidence
+                .iter()
+                .find(|e| e.kind == EvidenceKind::Grant && e.location.record == *provider)
+                .map(|e| e.location.field.as_str()),
+        )),
+        _ => None,
+    }
+}
+fn listing<'a>(
+    route: &'a Occurrence,
+    scope: Option<EvidenceScope<'_>>,
+) -> Option<(SourceContentLocator, &'a str)> {
+    if scope != Some(EvidenceScope::AdditionalListing) {
         return None;
     }
     let evidence = route
@@ -328,30 +331,30 @@ fn declaration(route: &Occurrence, source: Option<&SourceBackedRecord>) -> Optio
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProofContext {
+    Rule,
+    PossibleException,
+}
+
 fn qualify(
     route: &Occurrence,
     provider_tree: &[Requirement],
     target_tree: &[Requirement],
     authored: Option<&Authored>,
-    additional_loremaster_member: Option<bool>,
+    context: Option<ProofContext>,
     skills: &[atlas_record::progression::FixedSkillGrant],
 ) -> ProgressionRouteQualificationView {
     let grant = declared(route);
     let timing = grant.map(|grant| grant.timing);
     let provider_checked_at_grant = matches!(route.mechanism, Mechanism::FixedGrant { .. })
-        || (timing == Some(Timing::OnGrant)
-            && route.evidence.iter().any(|evidence| {
-                evidence.kind == EvidenceKind::Grant
-                    && evidence.location.field.starts_with("/system/rules/")
-            }));
+        || (timing == Some(Timing::OnGrant) && context == Some(ProofContext::Rule));
     let mut policy = match authored {
         Some(Authored::Applies) => Policy::Applies,
         Some(Authored::Waived) => Policy::Waived,
         Some(Authored::WaiveMuse(_) | Authored::WaiveTraining(_)) => Policy::Adjusted,
         None => match route.mechanism {
-            Mechanism::ArchetypeFeat { .. }
-                if route.provider == LOREMASTER && additional_loremaster_member != Some(false) =>
-            {
+            Mechanism::ArchetypeFeat { .. } if context == Some(ProofContext::PossibleException) => {
                 Policy::Unresolved
             }
             Mechanism::FixedGrant { .. }
@@ -366,21 +369,21 @@ fn qualify(
     };
     let mut waived_requirements = Vec::new();
     let mut waived = |leaf: &Requirement| {
-        let applies = match (authored, &leaf.fact) {
+        let applies = match (authored, &leaf.body) {
             (
                 Some(Authored::WaiveTraining(skill)),
-                Some(Fact::Proficiency {
-                    subject: ProgressionProficiencySubjectView::Skill { name },
-                    minimum: atlas_app_model::ProgressionRank::Trained,
+                Fact::Proficiency {
+                    subject: ProficiencySubject::Skill { name },
+                    minimum: ProficiencyRank::Trained,
                     ..
-                }),
+                },
             ) => skill == name,
             (
                 Some(Authored::WaiveMuse(muse)),
-                Some(Fact::Record {
+                Fact::Record {
                     record_key,
                     qualification: RecordQualification::Muse,
-                }),
+                },
             ) => record_key == muse,
             _ => false,
         };
@@ -403,7 +406,9 @@ fn qualify(
         policy = Policy::Unresolved;
     }
     let expression = grant.and_then(|grant| grant.expression.as_deref());
-    let check = expression.filter(|expr| predicate::consistent(expr));
+    let check = expression
+        .filter(|_| !applicable.is_empty())
+        .filter(|expr| predicate::consistent(expr));
     let viable = !matches!(route.mechanism, Mechanism::DeclaredGrant { .. })
         || (grant.is_some()
             && timing != Some(Timing::Unresolved)
@@ -414,18 +419,15 @@ fn qualify(
         }
         is_record(needed, &route.provider)
             || check.is_some_and(|expr| stated_trigger(needed, expr))
-            || skills.iter().any(|skill| {
-                let fact = super::requirement_facts::proficiency(&skill.subject, skill.rank);
-                matches!((&fact,&needed.fact),
-                    (Fact::Proficiency{subject,minimum,..}, Some(Fact::Proficiency{subject:required, minimum:threshold,..}))
-                        if subject==required && minimum>=threshold)
-            })
+            || matches!(&needed.body, Fact::Proficiency {subject,minimum,..}
+                if skills.iter().any(|skill| skill.subject == *subject && skill.rank >= *minimum))
     };
     let independent = applicable
         .iter()
         .filter_map(|node| remaining(node, &mut established))
         .collect::<Vec<_>>();
-    let normal_entry = if viable
+    let normal_entry = if !independent.is_empty()
+        && viable
         && provider_checked_at_grant
         && route.provider != route.target
         && !provider_tree.is_empty()
@@ -476,47 +478,42 @@ fn residual(policy: Policy, requirements: Vec<Requirement>) -> Residual {
 }
 
 fn missing_representation(node: &Requirement) -> bool {
-    node.has_unavailable_text() || node.children.iter().any(missing_representation)
+    node.has_unavailable_text() || node.children().iter().any(missing_representation)
 }
 
 fn is_record(node: &Requirement, record: &str) -> bool {
-    matches!(&node.fact, Some(Fact::Record { record_key, qualification: RecordQualification::Plain | RecordQualification::QualifiedIdentity }) if record_key == record)
+    matches!(&node.body, Fact::Record { record_key, qualification } if qualification.is_identity() && record_key == record)
 }
 
 fn proves(premise: &Requirement, needed: &Requirement) -> bool {
-    if premise.kind == Kind::AnyOf {
-        return !premise.children.is_empty()
-            && premise.children.iter().all(|child| proves(child, needed));
-    }
-    if premise.kind == Kind::AllOf && premise.children.iter().any(|child| proves(child, needed)) {
-        return true;
-    }
-    if needed.kind == Kind::AnyOf {
-        return needed.children.iter().any(|child| proves(premise, child));
-    }
-    if needed.kind == Kind::AllOf {
-        return !needed.children.is_empty()
-            && needed.children.iter().all(|child| proves(premise, child));
-    }
-    match (&premise.fact, &needed.fact) {
+    match (&premise.body, &needed.body) {
+        (Fact::AnyOf { children }, _) => {
+            !children.is_empty() && children.iter().all(|child| proves(child, needed))
+        }
+        (Fact::AllOf { children }, _) if children.iter().any(|child| proves(child, needed)) => true,
+        (_, Fact::AnyOf { children }) => children.iter().any(|child| proves(premise, child)),
+        (_, Fact::AllOf { children }) => {
+            !children.is_empty() && children.iter().all(|child| proves(premise, child))
+        }
+
         (
-            Some(Fact::AttributeMinimum { attribute, minimum }),
-            Some(Fact::AttributeMinimum {
+            Fact::AttributeMinimum { attribute, minimum },
+            Fact::AttributeMinimum {
                 attribute: required,
                 minimum: threshold,
-            }),
+            },
         ) => attribute == required && minimum >= threshold,
         (
-            Some(Fact::Proficiency {
+            Fact::Proficiency {
                 subject, minimum, ..
-            }),
-            Some(Fact::Proficiency {
+            },
+            Fact::Proficiency {
                 subject: required,
                 minimum: threshold,
                 ..
-            }),
+            },
         ) => subject == required && minimum >= threshold,
-        (Some(Fact::Record { record_key, .. }), Some(Fact::Record { .. })) => {
+        (Fact::Record { record_key, .. }, Fact::Record { .. }) => {
             is_record(premise, record_key) && is_record(needed, record_key)
         }
         _ => false,
@@ -529,8 +526,8 @@ fn stated_trigger(needed: &Requirement, expr: &Expression) -> bool {
             !children.is_empty() && children.iter().all(|child| stated_trigger(needed, child))
         }
         Expression::All { children } => children.iter().any(|child| stated_trigger(needed, child)),
-        _ if needed.kind == Kind::AnyOf => needed
-            .children
+        _ if matches!(&needed.body, Fact::AnyOf { .. }) => needed
+            .children()
             .iter()
             .any(|child| stated_trigger(child, expr)),
         Expression::SkillRank {
@@ -538,7 +535,7 @@ fn stated_trigger(needed: &Requirement, expr: &Expression) -> bool {
             rank,
             comparison: Comparison::Exact | Comparison::AtLeast | Comparison::Above,
         } => {
-            matches!(&needed.fact,Some(Fact::Proficiency{subject:ProgressionProficiencySubjectView::Skill{name},minimum,..})
+            matches!(&needed.body,Fact::Proficiency{subject:ProficiencySubject::Skill{name},minimum,..}
             if name==skill && (rank>=minimum || matches!(expr,Expression::SkillRank{comparison:Comparison::Above,..}) && (*rank as u8)+1==*minimum as u8))
         }
         _ => false,
@@ -550,36 +547,52 @@ fn remaining(
     node: &Requirement,
     covered: &mut impl FnMut(&Requirement) -> bool,
 ) -> Option<Requirement> {
-    if node.children.is_empty() && matches!(node.kind, Kind::AllOf | Kind::AnyOf) {
+    let children = node.children();
+    if children.is_empty() && matches!(node.body, Fact::AllOf { .. } | Fact::AnyOf { .. }) {
         return Some(node.clone());
     }
     if covered(node) {
         return None;
     }
-    let mut children = match node.kind {
-        Kind::AllOf => node
-            .children
+    let mut kept = match &node.body {
+        Fact::AllOf { .. } => children
             .iter()
             .filter_map(|child| remaining(child, covered))
             .collect::<Vec<_>>(),
-        Kind::AnyOf => {
-            let branches = node
-                .children
+        Fact::AnyOf { .. } => {
+            // Visit every branch so that exceptions retain every waived path.
+            let mut satisfied = false;
+            let kept = children
                 .iter()
-                .map(|child| remaining(child, covered))
-                .collect::<Vec<_>>();
-            branches.into_iter().collect::<Option<Vec<_>>>()?
+                .filter_map(|child| {
+                    let rest = remaining(child, covered);
+                    satisfied |= rest.is_none();
+                    rest
+                })
+                .collect();
+            if satisfied {
+                return None;
+            }
+            kept
         }
         _ => return Some(node.clone()),
     };
-    match children.len() {
+    match kept.len() {
         0 => None,
-        1 => children.pop(),
-        _ => {
-            let mut group = node.clone();
-            group.children = children;
-            Some(group)
-        }
+        1 => kept.pop(),
+        _ => Some(Requirement {
+            body: match node.body {
+                Fact::AllOf { .. } => Fact::AllOf { children: kept },
+                _ => Fact::AnyOf { children: kept },
+            },
+            label: node.label.clone(),
+            link_suffix: node.link_suffix.clone(),
+            path: node.path.clone(),
+            subject_key: node.subject_key.clone(),
+            navigation: node.navigation.clone(),
+            source_location: node.source_location.clone(),
+            has_prerequisites: node.has_prerequisites,
+        }),
     }
 }
 

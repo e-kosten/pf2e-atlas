@@ -1,25 +1,16 @@
-use super::{occurrence::rank, proficiency_rank_label};
+use super::proficiency_rank_label;
 use atlas_app_model::{
-    ProgressionAttribute, ProgressionCastingMode, ProgressionCastingRequirementView,
-    ProgressionClassOption, ProgressionClassProficiency, ProgressionCompanionAttack,
-    ProgressionCompanionKind, ProgressionCompanionQualificationView, ProgressionCompanionSize,
-    ProgressionComparison, ProgressionConditionFamily, ProgressionConditionView,
-    ProgressionCountSubjectsView, ProgressionDistinctSkillSet, ProgressionDivineFont,
-    ProgressionFeatCategory, ProgressionInnateOriginView, ProgressionNamedSpellAccessView,
-    ProgressionProficiencySubjectView, ProgressionRequirementFactView, ProgressionSave,
-    ProgressionSkillGroup, ProgressionSpellGrant, ProgressionSpellQualification,
-    ProgressionSpellTradition, ProgressionTraditionSkillSource,
+    ProgressionCastingRequirementView, ProgressionCompanionQualificationView,
+    ProgressionCompanionSize, ProgressionConditionFamily, ProgressionConditionView,
+    ProgressionCountSubjectsView, ProgressionFeatCategory, ProgressionRequirementBody,
 };
+use atlas_domain::{ProficiencyRank, ProficiencySubject, RankComparison};
 use atlas_foundry_model::generated::{FeatSystemSourceCategory, PhysicalSystemSourceSize};
 use atlas_record::progression::{
-    Attribute, BuildCondition, BuildFact, CastingCriterion, CastingMode, CastingRequirement,
-    CompanionAttackName, CompanionKind, CompanionQualification, CountRequirement,
-    CountedBuildFacts, DistinctSkillSet, DivineFont, DivineRequirement, InnateSpellOrigin,
-    NamedSpellAccess, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
-    QualifiedCompanionRequirement, RankComparison, SelectedClassOption, SelectionRequirement,
-    SkillGroup, SpellGrant, SpellQualification, SpellTradition, TraditionSkillSource,
+    BuildCondition, BuildFact, CastingRequirement, CompanionQualification, CountRequirement,
+    CountedBuildFacts, DivineRequirement, PrerequisiteExpression, QualifiedCompanionRequirement,
+    SelectionRequirement,
 };
-use atlas_record::source_record::{ActorSave, ClassProficiency};
 
 /// Only qualified class-feature links need the original text span. Resolve
 /// those fields together for the selected page, including grouped options.
@@ -79,16 +70,21 @@ impl QualifiedClauses {
     }
 }
 
-pub(super) fn leaf(
+pub(super) fn body(
     expression: &PrerequisiteExpression,
     clause: Option<&str>,
-) -> Option<ProgressionRequirementFactView> {
+) -> ProgressionRequirementBody {
     use PrerequisiteExpression as Source;
-    use ProgressionRequirementFactView as View;
+    use ProgressionRequirementBody as View;
     use atlas_app_model::ProgressionRecordQualification as Qualification;
     use atlas_record::progression::PrerequisiteEvidence::QualifiedTitle;
-    Some(match expression {
-        Source::AllOf { .. } | Source::AnyOf { .. } => return None,
+    match expression {
+        Source::AllOf { .. } => View::AllOf {
+            children: Vec::new(),
+        },
+        Source::AnyOf { .. } => View::AnyOf {
+            children: Vec::new(),
+        },
         Source::Record {
             record_key,
             evidence,
@@ -121,14 +117,14 @@ pub(super) fn leaf(
         },
         Source::Proficiency { subject, minimum } => proficiency(subject, *minimum),
         Source::DistinctSkillProficiencies { skills, minimums } => View::DistinctSkills {
-            skills: distinct_skill_set(*skills),
-            minimums: minimums.map(rank),
+            skills: *skills,
+            minimums: *minimums,
         },
         Source::AttributeMinimum {
             attribute: value,
             minimum,
         } => View::AttributeMinimum {
-            attribute: attribute(*value),
+            attribute: *value,
             minimum: *minimum,
         },
         Source::Casting { requirement } => View::Casting {
@@ -142,35 +138,22 @@ pub(super) fn leaf(
         } => View::Condition {
             condition: condition(value),
         },
-        Source::Unresolved { .. } => return None,
-    })
+        Source::Unresolved { text }
+            if atlas_record::source_content::is_intact_prepared_text(text) =>
+        {
+            View::AuthoredText {}
+        }
+        Source::Unresolved { .. } => View::Unavailable {},
+    }
 }
 
 pub(super) fn proficiency(
     subject: &ProficiencySubject,
     minimum: ProficiencyRank,
-) -> ProgressionRequirementFactView {
-    use ProficiencySubject as Source;
-    use ProgressionProficiencySubjectView as View;
-    let subject = match subject {
-        Source::Skill { name } => View::Skill { name: name.clone() },
-        Source::Lore { name } => View::Lore { name: name.clone() },
-        Source::SkillGroup { group } => View::SkillGroup {
-            group: skill_group(*group),
-        },
-        Source::TraditionSkill { source } => View::TraditionSkill {
-            source: tradition_skill_source(*source),
-        },
-        Source::Perception => View::Perception {},
-        Source::SavingThrow { save: value } => View::SavingThrow { save: save(*value) },
-        Source::ClassCategory { category } => View::ClassCategory {
-            category: class_proficiency(*category),
-        },
-        Source::MartialFirearms => View::MartialFirearms {},
-    };
-    ProgressionRequirementFactView::Proficiency {
-        subject,
-        minimum: rank(minimum),
+) -> ProgressionRequirementBody {
+    ProgressionRequirementBody::Proficiency {
+        subject: subject.clone(),
+        minimum,
         rank_label: proficiency_rank_label(minimum).into(),
     }
 }
@@ -191,77 +174,12 @@ fn casting(requirement: &CastingRequirement) -> ProgressionCastingRequirementVie
             ..
         } => View::NamedSpell {
             record_key: record_key.to_string(),
-            qualification: qualification.map(spell_qualification),
-            access: access.map(named_access),
+            qualification: *qualification,
+            access: *access,
         },
-        Source::Qualified { criterion, .. } => casting_criterion(criterion),
-    }
-}
-
-fn named_access(access: NamedSpellAccess) -> ProgressionNamedSpellAccessView {
-    use ProgressionNamedSpellAccessView as View;
-    match access {
-        NamedSpellAccess::InRepertoire => View::InRepertoire {},
-        NamedSpellAccess::FromSpellSlot => View::FromSpellSlot {},
-        NamedSpellAccess::Granted { grant } => View::Granted {
-            grant: spell_grant(grant),
+        Source::Qualified { criterion, .. } => View::Qualified {
+            criterion: criterion.clone(),
         },
-    }
-}
-
-fn innate_origin(value: &InnateSpellOrigin) -> ProgressionInnateOriginView {
-    ProgressionInnateOriginView {
-        ancestry: value.ancestry.to_string(),
-        heritage_allowed: value.heritage_allowed,
-    }
-}
-
-fn casting_criterion(criterion: &CastingCriterion) -> ProgressionCastingRequirementView {
-    use CastingCriterion as Source;
-    use ProgressionCastingRequirementView as View;
-    match criterion {
-        Source::ClassSpellList { traditions } => View::ClassSpellList {
-            traditions: traditions.map(tradition),
-        },
-        Source::ClassCastingTradition { traditions } => View::ClassCastingTradition {
-            traditions: traditions.map(tradition),
-        },
-        Source::ClassRepertoire => View::ClassRepertoire {},
-        Source::UniformDailyPreparation => View::UniformDailyPreparation {},
-        Source::Mode { mode } => View::Mode {
-            mode: casting_mode(*mode),
-        },
-        Source::CastTradition { traditions } => View::CastTradition {
-            traditions: traditions.iter().copied().map(tradition).collect(),
-        },
-        Source::CastRank {
-            rank,
-            comparison,
-            from_slots,
-        } => View::CastRank {
-            rank: *rank,
-            comparison: rank_comparison(*comparison),
-            from_slots: *from_slots,
-        },
-        Source::CastWithTrait { any_of } => View::CastWithTrait {
-            any_of: any_of.iter().map(ToString::to_string).collect(),
-        },
-        Source::InnateSpell { traditions, origin } => View::InnateSpell {
-            traditions: traditions.iter().copied().map(tradition).collect(),
-            origin: origin.as_ref().map(innate_origin),
-        },
-        Source::InnateSharesFocusTradition { origin } => View::InnateSharesFocusTradition {
-            origin: innate_origin(origin),
-        },
-        Source::GrantedSpell { grant } => View::GrantedSpell {
-            grant: spell_grant(*grant),
-        },
-        Source::CanLeadKnownRitual => View::CanLeadKnownRitual {},
-        Source::HasSpellbook => View::HasSpellbook {},
-        Source::SpellAttackAndDcProficiency { minimum } => View::SpellAttackAndDcProficiency {
-            minimum: rank(*minimum),
-        },
-        Source::SummonInSpellbookOrRepertoire => View::SummonInSpellbookOrRepertoire {},
     }
 }
 
@@ -272,7 +190,7 @@ fn condition(condition: &BuildCondition) -> ProgressionConditionView {
     let family = match condition {
         Source::Selection(SelectionRequirement::ClassOption { selector, option }) => {
             return View::ClassOption {
-                selector: class_option(*selector),
+                selector: *selector,
                 record_key: option.record_key.to_string(),
             };
         }
@@ -290,14 +208,10 @@ fn condition(condition: &BuildCondition) -> ProgressionConditionView {
             };
         }
         Source::Divine(DivineRequirement::HasFont { font }) => {
-            return View::HasFont {
-                font: divine_font(*font),
-            };
+            return View::HasFont { font: *font };
         }
         Source::Divine(DivineRequirement::DeityOffersFont { font }) => {
-            return View::DeityOffersFont {
-                font: divine_font(*font),
-            };
+            return View::DeityOffersFont { font: *font };
         }
         Source::QualifiedCompanion(requirement) => {
             return match requirement {
@@ -305,13 +219,13 @@ fn condition(condition: &BuildCondition) -> ProgressionConditionView {
                     companion,
                     qualification,
                 } => View::HasCompanion {
-                    companion: companion_kind(*companion),
+                    companion: *companion,
                     qualification: qualification.as_ref().map(companion_qualification),
                 },
                 QualifiedCompanionRequirement::Count { companion, count } => {
                     let (comparison, count) = count_threshold(*count);
                     View::CompanionCount {
-                        companion: companion_kind(*companion),
+                        companion: *companion,
                         comparison,
                         count,
                     }
@@ -327,10 +241,10 @@ fn condition(condition: &BuildCondition) -> ProgressionConditionView {
     View::PresentationOnly { family }
 }
 
-fn count_threshold(count: CountRequirement) -> (ProgressionComparison, u8) {
+fn count_threshold(count: CountRequirement) -> (RankComparison, u8) {
     match count {
-        CountRequirement::Exactly { count } => (ProgressionComparison::Exact, count),
-        CountRequirement::AtLeast { count } => (ProgressionComparison::AtLeast, count),
+        CountRequirement::Exactly { count } => (RankComparison::Exact, count),
+        CountRequirement::AtLeast { count } => (RankComparison::AtLeast, count),
     }
 }
 
@@ -374,7 +288,7 @@ fn companion_qualification(
         Source::Horse => View::Horse {},
         Source::Wings => View::Wings {},
         Source::UnarmedAttackName { any_of } => View::UnarmedAttackName {
-            any_of: any_of.iter().copied().map(companion_attack).collect(),
+            any_of: any_of.clone(),
         },
         Source::UnarmedAttackTrait { any_of } => View::UnarmedAttackTrait {
             any_of: any_of.iter().map(ToString::to_string).collect(),
@@ -384,53 +298,43 @@ fn companion_qualification(
     }
 }
 
-macro_rules! map_enum {
-    ($function:ident, $source:ident, $view:ident, [$($from:ident => $to:ident),+ $(,)?]) => {
-        fn $function(value: $source) -> $view {
-            match value {
-                $($source::$from => $view::$to),+
-            }
-        }
-    };
+fn companion_size(value: PhysicalSystemSourceSize) -> ProgressionCompanionSize {
+    match value {
+        PhysicalSystemSourceSize::Tiny => ProgressionCompanionSize::Tiny,
+        PhysicalSystemSourceSize::Sm => ProgressionCompanionSize::Small,
+        PhysicalSystemSourceSize::Med => ProgressionCompanionSize::Medium,
+        PhysicalSystemSourceSize::Lg => ProgressionCompanionSize::Large,
+        PhysicalSystemSourceSize::Huge => ProgressionCompanionSize::Huge,
+        PhysicalSystemSourceSize::Grg => ProgressionCompanionSize::Gargantuan,
+    }
 }
-map_enum!(attribute, Attribute, ProgressionAttribute, [Strength => Strength, Dexterity => Dexterity, Constitution => Constitution, Intelligence => Intelligence, Wisdom => Wisdom, Charisma => Charisma]);
-map_enum!(distinct_skill_set, DistinctSkillSet, ProgressionDistinctSkillSet, [ArcanaOrNature => ArcanaOrNature, MagicalTraditions => MagicalTraditions]);
-map_enum!(skill_group, SkillGroup, ProgressionSkillGroup, [AnySkill => AnySkill, AnyLore => AnyLore, TerrainLore => TerrainLore, RecallKnowledge => RecallKnowledge, DecipherWriting => DecipherWriting]);
-map_enum!(tradition_skill_source, TraditionSkillSource, ProgressionTraditionSkillSource, [BloodragerTradition => BloodragerTradition, SorcererBloodline => SorcererBloodline, SummonerEidolon => SummonerEidolon, WitchPatron => WitchPatron]);
-map_enum!(save, ActorSave, ProgressionSave, [Fortitude => Fortitude, Reflex => Reflex, Will => Will]);
-map_enum!(class_proficiency, ClassProficiency, ProgressionClassProficiency, [Simple => Simple, Martial => Martial, Advanced => Advanced, Unarmed => Unarmed, Unarmored => Unarmored, Light => Light, Medium => Medium, Heavy => Heavy]);
-map_enum!(tradition, SpellTradition, ProgressionSpellTradition, [Arcane => Arcane, Divine => Divine, Occult => Occult, Primal => Primal]);
-map_enum!(casting_mode, CastingMode, ProgressionCastingMode, [Prepared => Prepared, Repertoire => Repertoire]);
-map_enum!(rank_comparison, RankComparison, ProgressionComparison, [Exact => Exact, AtLeast => AtLeast]);
-map_enum!(spell_qualification, SpellQualification, ProgressionSpellQualification, [Cantrip => Cantrip, Focus => Focus]);
-map_enum!(spell_grant, SpellGrant, ProgressionSpellGrant, [Bloodline => Bloodline, Curriculum => Curriculum, Devotion => Devotion, Domain => Domain, InitialRevelation => InitialRevelation, Order => Order, Warden => Warden]);
-map_enum!(class_option, SelectedClassOption, ProgressionClassOption, [AnimisticPractice => AnimisticPractice, ChampionCause => ChampionCause, DruidOrder => DruidOrder, OracleMystery => OracleMystery, RogueRacket => RogueRacket, ClassArchetype => ClassArchetype]);
-map_enum!(divine_font, DivineFont, ProgressionDivineFont, [Heal => Heal, Harm => Harm]);
-map_enum!(companion_kind, CompanionKind, ProgressionCompanionKind, [Animal => Animal, Construct => Construct, DragonAnimal => DragonAnimal, Eidolon => Eidolon, PhantomEidolon => PhantomEidolon, United => United, Pet => Pet]);
-map_enum!(companion_attack, CompanionAttackName, ProgressionCompanionAttack, [Antlers => Antlers, Claw => Claw, Fangs => Fangs, Fist => Fist, Foot => Foot, Head => Head, Hoof => Hoof, Horn => Horn, Jaws => Jaws, Pincer => Pincer, Tail => Tail, Talon => Talon]);
-map_enum!(companion_size, PhysicalSystemSourceSize, ProgressionCompanionSize, [Tiny => Tiny, Sm => Small, Med => Medium, Lg => Large, Huge => Huge, Grg => Gargantuan]);
-map_enum!(feat_category, FeatSystemSourceCategory, ProgressionFeatCategory, [Ancestry => Ancestry, Ancestryfeature => AncestryFeature, Bonus => Bonus, Calling => Calling, Class => Class, Classfeature => ClassFeature, Curse => Curse, Deityboon => DeityBoon, General => General, Pfsboon => PfsBoon, Skill => Skill]);
+
+fn feat_category(value: FeatSystemSourceCategory) -> ProgressionFeatCategory {
+    match value {
+        FeatSystemSourceCategory::Ancestry => ProgressionFeatCategory::Ancestry,
+        FeatSystemSourceCategory::Ancestryfeature => ProgressionFeatCategory::AncestryFeature,
+        FeatSystemSourceCategory::Bonus => ProgressionFeatCategory::Bonus,
+        FeatSystemSourceCategory::Calling => ProgressionFeatCategory::Calling,
+        FeatSystemSourceCategory::Class => ProgressionFeatCategory::Class,
+        FeatSystemSourceCategory::Classfeature => ProgressionFeatCategory::ClassFeature,
+        FeatSystemSourceCategory::Curse => ProgressionFeatCategory::Curse,
+        FeatSystemSourceCategory::Deityboon => ProgressionFeatCategory::DeityBoon,
+        FeatSystemSourceCategory::General => ProgressionFeatCategory::General,
+        FeatSystemSourceCategory::Pfsboon => ProgressionFeatCategory::PfsBoon,
+        FeatSystemSourceCategory::Skill => ProgressionFeatCategory::Skill,
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use atlas_app_model::ProgressionRank;
+    use atlas_domain::{CastingCriterion, DistinctSkillSet};
 
     #[test]
     fn equal_authored_labels_preserve_distinct_cast_rank_and_slot_criteria() {
-        for (minimum, comparison, from_slots, projected_comparison) in [
-            (
-                3,
-                RankComparison::Exact,
-                false,
-                ProgressionComparison::Exact,
-            ),
-            (
-                6,
-                RankComparison::AtLeast,
-                true,
-                ProgressionComparison::AtLeast,
-            ),
+        for (minimum, comparison, from_slots) in [
+            (3, RankComparison::Exact, false),
+            (6, RankComparison::AtLeast, true),
         ] {
             let criterion = CastingCriterion::CastRank {
                 rank: minimum,
@@ -439,19 +343,15 @@ mod tests {
             };
             let expression = PrerequisiteExpression::Casting {
                 requirement: CastingRequirement::Qualified {
-                    criterion,
+                    criterion: criterion.clone(),
                     label: "Can cast spells".into(),
                 },
             };
             assert_eq!(
-                leaf(&expression, None),
-                Some(ProgressionRequirementFactView::Casting {
-                    requirement: ProgressionCastingRequirementView::CastRank {
-                        rank: minimum,
-                        comparison: projected_comparison,
-                        from_slots,
-                    },
-                })
+                body(&expression, None),
+                ProgressionRequirementBody::Casting {
+                    requirement: ProgressionCastingRequirementView::Qualified { criterion },
+                }
             );
         }
     }
@@ -463,19 +363,28 @@ mod tests {
             minimums: [ProficiencyRank::Master, ProficiencyRank::Expert],
         };
         assert_eq!(
-            leaf(&requirement, None),
-            Some(ProgressionRequirementFactView::DistinctSkills {
-                skills: ProgressionDistinctSkillSet::ArcanaOrNature,
-                minimums: [ProgressionRank::Master, ProgressionRank::Expert],
-            })
+            body(&requirement, None),
+            ProgressionRequirementBody::DistinctSkills {
+                skills: DistinctSkillSet::ArcanaOrNature,
+                minimums: [ProficiencyRank::Master, ProficiencyRank::Expert],
+            }
         );
-        for text in ["by GM decision", "part of Reference unavailable"] {
-            assert!(
-                leaf(
+        for (text, expected) in [
+            (
+                "by GM decision",
+                ProgressionRequirementBody::AuthoredText {},
+            ),
+            (
+                "part of Reference unavailable",
+                ProgressionRequirementBody::Unavailable {},
+            ),
+        ] {
+            assert_eq!(
+                body(
                     &PrerequisiteExpression::Unresolved { text: text.into() },
                     None
-                )
-                .is_none()
+                ),
+                expected
             );
         }
     }

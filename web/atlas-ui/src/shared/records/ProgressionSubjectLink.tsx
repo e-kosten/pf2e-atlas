@@ -4,11 +4,11 @@ import { AtlasLink } from "../../app/AtlasLink";
 import { progressionDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
-import type { ProgressionGraphSubject } from "../../generated/atlas";
+import type { ProgressionSubject } from "../../generated/atlas";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 
 export type SubjectActivation = {
-  destination: ProgressionGraphSubject;
+  destination: ProgressionSubject;
   label: string;
   mode?: ProgressionMode;
   link: ReturnType<typeof progressionDestination>;
@@ -37,7 +37,7 @@ export function ProgressionSubjectLink({
   mode,
   onActivate,
 }: {
-  subject: ProgressionGraphSubject;
+  subject: ProgressionSubject;
   children: ReactNode;
   label: string;
   accessibleLabel?: string;

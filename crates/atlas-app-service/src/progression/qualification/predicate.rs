@@ -1,82 +1,36 @@
 mod choice_labels;
-use super::{Comparison, Expression, Timing, occurrence};
-use atlas_app_model::{ProgressionGrantOption as OptionKind, ProgressionRank};
-use atlas_record::progression::{DeclaredGrantCondition as Input, GrantComparison, GrantOption};
+use super::{Comparison, Expression, Timing};
+use atlas_domain::{GrantOption as OptionKind, ProficiencyRank, ProficiencySubject};
 
-fn comparison(op: GrantComparison) -> Comparison {
-    match op {
-        GrantComparison::Exact => Comparison::Exact,
-        GrantComparison::AtLeast => Comparison::AtLeast,
-        GrantComparison::Above => Comparison::Above,
-        GrantComparison::Below => Comparison::Below,
-        GrantComparison::AtMost => Comparison::AtMost,
+pub(super) fn project(mut expression: Expression) -> Expression {
+    fn enrich(expr: &mut Expression) {
+        match expr {
+            Expression::All { children } | Expression::Any { children } => {
+                children.iter_mut().for_each(enrich);
+            }
+            Expression::Not { child } => enrich(child),
+            Expression::Choice {
+                label,
+                label_token,
+                parent,
+                ..
+            } => {
+                *label = label_token
+                    .as_deref()
+                    .and_then(choice_labels::label)
+                    .map(str::to_owned);
+                if let Some(parent) = parent {
+                    enrich(parent);
+                }
+            }
+            Expression::SkillRank { .. }
+            | Expression::Level { .. }
+            | Expression::Option { .. }
+            | Expression::Unsupported { .. } => {}
+        }
     }
-}
-pub(super) fn project(input: Input) -> Expression {
-    match input {
-        Input::All(values) => Expression::All {
-            children: values.into_iter().map(project).collect(),
-        },
-        Input::Any(values) => Expression::Any {
-            children: values.into_iter().map(project).collect(),
-        },
-        Input::Not(value) => Expression::Not {
-            child: Box::new(project(*value)),
-        },
-        Input::SkillRank {
-            skill,
-            comparison: op,
-            rank,
-        } => Expression::SkillRank {
-            skill,
-            comparison: comparison(op),
-            rank: occurrence::rank(rank),
-        },
-        Input::Level {
-            level,
-            comparison: op,
-        } => Expression::Level {
-            level,
-            comparison: comparison(op),
-        },
-        Input::Option {
-            family,
-            value,
-            producer,
-        } => Expression::Option {
-            value,
-            producer,
-            family: match family {
-                GrantOption::Class => OptionKind::Class,
-                GrantOption::Feat => OptionKind::Feat,
-                GrantOption::Feature => OptionKind::Feature,
-                GrantOption::Heritage => OptionKind::Heritage,
-                GrantOption::Familiar => OptionKind::Familiar,
-                GrantOption::Junction => OptionKind::Junction,
-                GrantOption::Runtime => OptionKind::Runtime,
-            },
-        },
-        Input::Choice {
-            producer,
-            option,
-            value,
-            label_token,
-            parent,
-        } => Expression::Choice {
-            producer,
-            option,
-            value,
-            label: label_token
-                .as_deref()
-                .and_then(choice_labels::label)
-                .map(str::to_owned),
-            label_token,
-            parent: parent.map(|expr| Box::new(project(*expr))),
-        },
-        Input::Unsupported { reason } => Expression::Unsupported {
-            reason: reason.into(),
-        },
-    }
+    enrich(&mut expression);
+    expression
 }
 
 fn comparator(op: Comparison) -> &'static str {
@@ -141,13 +95,16 @@ fn text(expr: &Expression, timing: Timing) -> Option<String> {
             rank,
             comparison,
         } => {
-            let prefix = if *rank == ProgressionRank::Legendary && *comparison == Comparison::Exact
+            let prefix = if *rank == ProficiencyRank::Legendary && *comparison == Comparison::Exact
             {
                 ""
             } else {
                 comparator(*comparison)
             };
-            Some(format!("{prefix}{} in {skill}", label(rank.as_str())))
+            Some(format!(
+                "{prefix}{} in {skill}",
+                super::super::proficiency_rank_label(*rank)
+            ))
         }
         Expression::Choice { .. } => Some(selected(choice_path(expr)?)),
         Expression::Option { value, family, .. } => {
@@ -231,7 +188,7 @@ pub(super) fn description(expr: &Expression, timing: Timing) -> Option<String> {
         (
             Timing::Rechecked,
             Expression::SkillRank {
-                rank: ProgressionRank::Legendary,
+                rank: ProficiencyRank::Legendary,
                 comparison: Comparison::Exact,
                 ..
             },
@@ -269,18 +226,20 @@ pub(super) fn permits_entry(expr: &Expression, provider: &[super::Requirement]) 
 }
 
 fn skill_floor(node: &super::Requirement, skill: &str) -> u8 {
-    let floors = node.children.iter().map(|child| skill_floor(child, skill));
-    match node.kind {
-        super::Kind::AllOf => floors.max().unwrap_or(0),
-        super::Kind::AnyOf => floors.min().unwrap_or(0),
-        _ => match &node.fact {
-            Some(super::Fact::Proficiency {
-                subject: super::ProgressionProficiencySubjectView::Skill { name },
-                minimum,
-                ..
-            }) if name == skill => *minimum as u8 + 1,
-            _ => 0,
-        },
+    use atlas_app_model::ProgressionRequirementBody as Body;
+    let floors = node
+        .children()
+        .iter()
+        .map(|child| skill_floor(child, skill));
+    match &node.body {
+        Body::AllOf { .. } => floors.max().unwrap_or(0),
+        Body::AnyOf { .. } => floors.min().unwrap_or(0),
+        Body::Proficiency {
+            subject: ProficiencySubject::Skill { name },
+            minimum,
+            ..
+        } if name == skill => *minimum as u8 + 1,
+        _ => 0,
     }
 }
 
@@ -405,7 +364,7 @@ mod tests {
     fn nested_contradictions_do_not_establish_a_skill() {
         let skill = Expression::SkillRank {
             skill: "Society".into(),
-            rank: ProgressionRank::Trained,
+            rank: ProficiencyRank::Trained,
             comparison: Comparison::AtLeast,
         };
         let impossible = Expression::All {
@@ -433,8 +392,8 @@ mod tests {
             rank,
             comparison: Comparison::Exact,
         };
-        let master = exact(ProgressionRank::Master);
-        let legendary = exact(ProgressionRank::Legendary);
+        let master = exact(ProficiencyRank::Master);
+        let legendary = exact(ProficiencyRank::Legendary);
         assert_eq!(
             description(&master, Timing::OnGrant).unwrap(),
             "Required when granted · exactly Master in Intimidation"
@@ -443,7 +402,7 @@ mod tests {
             description(
                 &Expression::SkillRank {
                     skill: "Intimidation".into(),
-                    rank: ProgressionRank::Master,
+                    rank: ProficiencyRank::Master,
                     comparison: Comparison::AtLeast,
                 },
                 Timing::OnGrant
@@ -472,12 +431,13 @@ mod tests {
         }));
     }
 
-    fn choice(producer: usize, token: &str, parent: Option<Input>) -> Input {
-        Input::Choice {
+    fn choice(producer: usize, token: &str, parent: Option<Expression>) -> Expression {
+        Expression::Choice {
             producer,
             option: 0,
             value: "same".into(),
             label_token: Some(token.to_owned()),
+            label: None,
             parent: parent.map(Box::new),
         }
     }
@@ -499,7 +459,9 @@ mod tests {
             "PF2E.SpecificRule.SeasonOfGhosts.Background.NoAdjustment",
             None,
         );
-        let expr = project(Input::Any(vec![no_adjustment, typical]));
+        let expr = project(Expression::Any {
+            children: vec![no_adjustment, typical],
+        });
         assert_eq!(
             description(&expr, Timing::OnGrant).unwrap(),
             "Granted if you choose No Adjustment or Family → Typical"
@@ -511,7 +473,14 @@ mod tests {
             "PF2E.SpecificRule.Kineticist.KineticGate.ExpandThePortal.Label",
             None,
         );
-        let mixed = project(Input::All(vec![Input::Any(vec![attack, check]), portal]));
+        let mixed = project(Expression::All {
+            children: vec![
+                Expression::Any {
+                    children: vec![attack, check],
+                },
+                portal,
+            ],
+        });
         assert!(consistent(&mixed));
         assert_eq!(
             description(&mixed, Timing::OnGrant).unwrap(),
@@ -545,7 +514,7 @@ mod tests {
                 Expression::SkillRank {
                     skill: "Society".into(),
                     comparison: Comparison::AtLeast,
-                    rank: ProgressionRank::Trained,
+                    rank: ProficiencyRank::Trained,
                 },
             ],
         };
@@ -573,19 +542,32 @@ mod tests {
     fn negated_groups_and_negated_branches_have_distinct_scope() {
         let x = || choice(1, "One", None);
         let y = || choice(2, "Two", None);
-        let negate = |expr| Input::Not(Box::new(expr));
+        let negate = |expr| Expression::Not {
+            child: Box::new(expr),
+        };
         let show = |expr| description(&project(expr), Timing::OnGrant).unwrap();
         assert_eq!(show(negate(x())), "Granted unless you choose One");
         assert_eq!(
-            show(negate(Input::All(vec![x(), y()]))),
+            show(negate(Expression::All {
+                children: vec![x(), y()]
+            })),
             "Granted unless (you choose One and Two)"
         );
         assert_eq!(
-            show(Input::All(vec![negate(x()), y()])),
+            show(Expression::All {
+                children: vec![negate(x()), y()]
+            }),
             "Granted if not (you choose One) and you choose Two"
         );
         assert_eq!(
-            show(Input::Any(vec![x(), negate(Input::All(vec![x(), y()]))])),
+            show(Expression::Any {
+                children: vec![
+                    x(),
+                    negate(Expression::All {
+                        children: vec![x(), y()]
+                    })
+                ]
+            }),
             "Granted if you choose One or not (you choose One and Two)"
         );
     }
@@ -600,7 +582,9 @@ mod tests {
         let scoped = project(choice(
             1,
             "Child",
-            Some(Input::Not(Box::new(choice(0, "Parent", None)))),
+            Some(Expression::Not {
+                child: Box::new(choice(0, "Parent", None)),
+            }),
         ));
         assert_eq!(description(&scoped, Timing::OnGrant), None);
         assert!(!consistent(&scoped));

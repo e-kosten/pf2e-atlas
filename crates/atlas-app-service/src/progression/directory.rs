@@ -344,7 +344,7 @@ pub(super) fn family(
 fn nodes(
     retrieval: &AtlasRetrievalService,
     keys: &[RecordKey],
-) -> AppServiceResult<Vec<atlas_app_model::ProgressionGraphNodeView>> {
+) -> AppServiceResult<Vec<atlas_app_model::ProgressionSubjectView>> {
     Ok(retrieval
         .get_records(GetRecordsRequest { record_keys: keys })?
         .records

@@ -7,10 +7,7 @@ import {
 } from "@tanstack/react-query";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import type { AtlasRouter } from "../../app/router";
-import type {
-  ProgressionGraphSubject,
-  RecordNavigationView,
-} from "../../generated/atlas";
+import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
 import {
   referenceQueryMeta,
   rejectedReferenceGeneration,
@@ -18,7 +15,7 @@ import {
 import { recordReadingVisit } from "./recordExploreLocation";
 
 type VisitSubject =
-  RecordNavigationView | ProgressionGraphSubject | { kind: "results"; tab: string };
+  RecordNavigationView | ProgressionSubject | { kind: "results"; tab: string };
 type VisitFamily = "view" | "expanded" | "graph" | "finder";
 type VisitGroup = ReturnType<typeof visitGroup>;
 export type ProgressionFeatLevel = "any" | number | null;
@@ -122,7 +119,7 @@ export function progressionOpener(
   client: QueryClient,
   visit: string,
   generation: string,
-  subject: RecordNavigationView | ProgressionGraphSubject,
+  subject: RecordNavigationView | ProgressionSubject,
   opener?: ProgressionOpener,
 ) {
   const group = visitGroup(scopeProgressionVisit(router, visit), generation, subject);

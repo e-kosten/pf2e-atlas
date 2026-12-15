@@ -316,7 +316,8 @@ function scanBranch(
       if (page.kind === "prerequisites") prerequisites = page.prerequisites;
       for (const choice of branchChoices(item, page)) {
         const existing = choices.get(choice.id);
-        if (existing?.kind === "access" && existing.optionRequirements.length) continue;
+        if (existing?.kind === "access" && existing.optionRequirements !== undefined)
+          continue;
         choices.set(choice.id, choice);
       }
       try {
@@ -748,7 +749,7 @@ export function useProgressionGraph(
   const projection = useMemo(
     () =>
       frame && relationship
-        ? projectConnection(frame.contents, frame.graph, relationship, connector)
+        ? projectConnection(frame.contents, relationship, connector)
         : undefined,
     [connector, frame, relationship],
   );

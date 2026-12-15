@@ -1,26 +1,40 @@
-use super::ProgressionRank;
-use atlas_domain::CompanionCapability;
+use atlas_domain::{
+    Attribute, CastingCriterion, CompanionAttackName, CompanionCapability, CompanionKind,
+    DistinctSkillSet, DivineFont, NamedSpellAccess, ProficiencyRank, ProficiencySubject,
+    RankComparison, SelectedClassOption, SpellQualification,
+};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ProgressionRequirementFactView {
+pub enum ProgressionRequirementBody {
+    AllOf {
+        #[cfg_attr(feature = "openapi", schema(no_recursion))]
+        children: Vec<super::ProgressionRequirementView>,
+    },
+    AnyOf {
+        #[cfg_attr(feature = "openapi", schema(no_recursion))]
+        children: Vec<super::ProgressionRequirementView>,
+    },
+    AuthoredText {},
+    Unavailable {},
     Record {
         record_key: String,
         qualification: super::ProgressionRecordQualification,
     },
     Proficiency {
-        subject: ProgressionProficiencySubjectView,
-        minimum: ProgressionRank,
+        subject: ProficiencySubject,
+        minimum: ProficiencyRank,
         rank_label: String,
     },
     DistinctSkills {
-        skills: ProgressionDistinctSkillSet,
-        minimums: [ProgressionRank; 2],
+        skills: DistinctSkillSet,
+        #[cfg_attr(feature = "openapi", schema(min_items = 2, max_items = 2))]
+        minimums: [ProficiencyRank; 2],
     },
     AttributeMinimum {
-        attribute: ProgressionAttribute,
+        attribute: Attribute,
         minimum: i8,
     },
     Casting {
@@ -37,96 +51,6 @@ pub enum ProgressionRequirementFactView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ProgressionProficiencySubjectView {
-    Skill {
-        name: String,
-    },
-    Lore {
-        name: String,
-    },
-    SkillGroup {
-        group: ProgressionSkillGroup,
-    },
-    TraditionSkill {
-        source: ProgressionTraditionSkillSource,
-    },
-    Perception {},
-    SavingThrow {
-        save: ProgressionSave,
-    },
-    ClassCategory {
-        category: ProgressionClassProficiency,
-    },
-    MartialFirearms {},
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionSkillGroup {
-    AnySkill,
-    AnyLore,
-    TerrainLore,
-    RecallKnowledge,
-    DecipherWriting,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionTraditionSkillSource {
-    BloodragerTradition,
-    SorcererBloodline,
-    SummonerEidolon,
-    WitchPatron,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionSave {
-    Fortitude,
-    Reflex,
-    Will,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionClassProficiency {
-    Simple,
-    Martial,
-    Advanced,
-    Unarmed,
-    Unarmored,
-    Light,
-    Medium,
-    Heavy,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionDistinctSkillSet {
-    ArcanaOrNature,
-    MagicalTraditions,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionAttribute {
-    Strength,
-    Dexterity,
-    Constitution,
-    Intelligence,
-    Wisdom,
-    Charisma,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionCastingRequirementView {
     FocusPool {},
     SpellSlots {},
@@ -135,110 +59,12 @@ pub enum ProgressionCastingRequirementView {
     SpellcastingClassFeature {},
     NamedSpell {
         record_key: String,
-        qualification: Option<ProgressionSpellQualification>,
-        access: Option<ProgressionNamedSpellAccessView>,
+        qualification: Option<SpellQualification>,
+        access: Option<NamedSpellAccess>,
     },
-    ClassSpellList {
-        traditions: [ProgressionSpellTradition; 2],
+    Qualified {
+        criterion: CastingCriterion,
     },
-    ClassCastingTradition {
-        traditions: [ProgressionSpellTradition; 2],
-    },
-    ClassRepertoire {},
-    UniformDailyPreparation {},
-    Mode {
-        mode: ProgressionCastingMode,
-    },
-    CastTradition {
-        traditions: Vec<ProgressionSpellTradition>,
-    },
-    CastRank {
-        rank: u8,
-        comparison: ProgressionComparison,
-        from_slots: bool,
-    },
-    CastWithTrait {
-        any_of: Vec<String>,
-    },
-    InnateSpell {
-        traditions: Vec<ProgressionSpellTradition>,
-        origin: Option<ProgressionInnateOriginView>,
-    },
-    InnateSharesFocusTradition {
-        origin: ProgressionInnateOriginView,
-    },
-    GrantedSpell {
-        grant: ProgressionSpellGrant,
-    },
-    CanLeadKnownRitual {},
-    HasSpellbook {},
-    SpellAttackAndDcProficiency {
-        minimum: ProgressionRank,
-    },
-    SummonInSpellbookOrRepertoire {},
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ProgressionNamedSpellAccessView {
-    InRepertoire {},
-    FromSpellSlot {},
-    Granted { grant: ProgressionSpellGrant },
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionSpellQualification {
-    Cantrip,
-    Focus,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionSpellTradition {
-    Arcane,
-    Divine,
-    Occult,
-    Primal,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionCastingMode {
-    Prepared,
-    Repertoire,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionComparison {
-    Exact,
-    AtLeast,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionSpellGrant {
-    Bloodline,
-    Curriculum,
-    Devotion,
-    Domain,
-    InitialRevelation,
-    Order,
-    Warden,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProgressionInnateOriginView {
-    pub ancestry: String,
-    pub heritage_allowed: bool,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -246,7 +72,7 @@ pub struct ProgressionInnateOriginView {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionConditionView {
     ClassOption {
-        selector: ProgressionClassOption,
+        selector: SelectedClassOption,
         record_key: String,
     },
     HeritageExcept {
@@ -254,60 +80,27 @@ pub enum ProgressionConditionView {
     },
     Count {
         subjects: ProgressionCountSubjectsView,
-        comparison: ProgressionComparison,
+        comparison: RankComparison,
         count: u8,
     },
     HasFont {
-        font: ProgressionDivineFont,
+        font: DivineFont,
     },
     DeityOffersFont {
-        font: ProgressionDivineFont,
+        font: DivineFont,
     },
     HasCompanion {
-        companion: ProgressionCompanionKind,
+        companion: CompanionKind,
         qualification: Option<ProgressionCompanionQualificationView>,
     },
     CompanionCount {
-        companion: ProgressionCompanionKind,
-        comparison: ProgressionComparison,
+        companion: CompanionKind,
+        comparison: RankComparison,
         count: u8,
     },
     PresentationOnly {
         family: ProgressionConditionFamily,
     },
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionClassOption {
-    AnimisticPractice,
-    ChampionCause,
-    DruidOrder,
-    OracleMystery,
-    RogueRacket,
-    ClassArchetype,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionDivineFont {
-    Heal,
-    Harm,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionCompanionKind {
-    Animal,
-    Construct,
-    DragonAnimal,
-    Eidolon,
-    PhantomEidolon,
-    United,
-    Pet,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -319,24 +112,6 @@ pub enum ProgressionConditionFamily {
     Character,
     QualifiedProficiency,
     BuildFact,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionCompanionAttack {
-    Antlers,
-    Claw,
-    Fangs,
-    Fist,
-    Foot,
-    Head,
-    Hoof,
-    Horn,
-    Jaws,
-    Pincer,
-    Tail,
-    Talon,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -359,17 +134,11 @@ pub enum ProgressionCompanionQualificationView {
     Advanced {},
     NimbleOrSavage {},
     Specialized {},
-    MinimumSize {
-        size: ProgressionCompanionSize,
-    },
+    MinimumSize { size: ProgressionCompanionSize },
     Horse {},
     Wings {},
-    UnarmedAttackName {
-        any_of: Vec<ProgressionCompanionAttack>,
-    },
-    UnarmedAttackTrait {
-        any_of: Vec<String>,
-    },
+    UnarmedAttackName { any_of: Vec<CompanionAttackName> },
+    UnarmedAttackTrait { any_of: Vec<String> },
     DamagingSupportBenefit {},
     MountSpecialAbility {},
 }

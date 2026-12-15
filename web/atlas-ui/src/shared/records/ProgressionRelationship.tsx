@@ -32,8 +32,8 @@ export function ProgressionRelationshipIdentity({
       {(level != null || Boolean(facts?.length) || metadata) && (
         <div className="record-progression__meta record-progression__facts">
           {level != null && <span>Level {level}</span>}
-          {facts?.map((fact) => (
-            <span key={fact}>{fact}</span>
+          {facts?.map((fact, index) => (
+            <span key={index}>{fact}</span>
           ))}
           {metadata && <span>{metadata}</span>}
         </div>
@@ -41,19 +41,6 @@ export function ProgressionRelationshipIdentity({
       {children}
     </div>
   );
-}
-
-export function progressionLevelFacts({
-  feat_level,
-  selector_level,
-}: {
-  feat_level?: number | null;
-  selector_level?: number | null;
-}): string[] {
-  const facts: string[] = [];
-  if (feat_level != null) facts.push(`Printed level ${feat_level}`);
-  if (selector_level != null) facts.push(`Selector level ${selector_level}`);
-  return facts;
 }
 
 export function ProgressionReadLink({

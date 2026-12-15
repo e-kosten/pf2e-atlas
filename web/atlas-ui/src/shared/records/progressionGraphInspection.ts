@@ -1,3 +1,4 @@
+import { qualifiedRecord, requirementChildren } from "./progressionRequirements";
 import type {
   ProgressionPathAccessView,
   ProgressionRequirementView,
@@ -6,7 +7,6 @@ import type {
 import {
   directPrerequisitePeers,
   graphItemId,
-  graphRequirementWitness,
   graphSubject,
   independentPrerequisitePath,
   isDirectPrerequisite,
@@ -18,15 +18,19 @@ import {
   type GraphContents,
   type GraphDirection,
   type GraphItem,
-  type GraphModel,
   type GraphRelation,
 } from "./progressionGraphModel";
 import {
   accessLabel,
+  connectionRole,
   connectionStyles,
   connectionTreatment,
 } from "./progressionGraphPresentation";
-import { progressionLevelFacts } from "./ProgressionRelationship";
+import {
+  progressionLevelFacts,
+  routeLevel,
+  printedFeatLevel,
+} from "./progressionAccessPresentation";
 
 export type InspectedChoice = { choice: GraphChoice; connector?: string };
 export type GraphRelationship =
@@ -65,7 +69,7 @@ type ConnectionProjection = {
   explanation: ConnectionExplanation;
   direct?: Endpoints;
   target?: GraphItem;
-  witness?: ProgressionRequirementView;
+  witnesses?: Requirements;
 };
 
 type KnownRelationship = {
@@ -83,15 +87,15 @@ export type InspectorRow = (InspectedChoice | KnownRelationship) & {
 
 function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
   if (choice.kind !== "access")
-    return Boolean(choice.clause.link_suffix || choice.clause.children.length);
+    return Boolean(
+      qualifiedRecord(choice.clause) || requirementChildren(choice.clause).length,
+    );
   const { route } = choice;
-  const printed = route.feat_level ?? targetLevel;
   return Boolean(
     route.kind !== "reference" ||
     route.notes?.length ||
-    route.selector_level != null ||
-    (route.level != null && printed != null && route.level !== printed) ||
-    choice.optionRequirements.length,
+    (route.level != null && targetLevel != null && route.level !== targetLevel) ||
+    choice.optionRequirements?.length,
   );
 }
 
@@ -127,14 +131,14 @@ export function inspectorRowPresentation(
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
     const repeatedOfferLevel =
-      !accessRoute && route.kind === "offer" && route.level === targetLevel;
+      !accessRoute && route.kind === "offer" && routeLevel(route) === targetLevel;
+    const printed = printedFeatLevel(route);
     const repeatedPrintedLevel =
-      !accessRoute && direction === "down" && route.feat_level === item.level;
+      !accessRoute && direction === "down" && printed === item.level;
     return [
       ...(repeatedOfferLevel ? [] : [accessLabel(route)]),
-      ...progressionLevelFacts({
-        feat_level: repeatedPrintedLevel ? undefined : route.feat_level,
-        selector_level: route.selector_level,
+      ...progressionLevelFacts(route, {
+        printed: repeatedPrintedLevel ? null : printed,
       }),
     ];
   });
@@ -190,7 +194,6 @@ function endpointLabel(contents: GraphContents, id: string, other: string) {
 
 export function projectConnection(
   contents: GraphContents,
-  model: GraphModel,
   relationship: GraphRelationship,
   connector?: GraphRelation & { ariaLabel: string },
 ): ConnectionProjection | undefined {
@@ -201,9 +204,7 @@ export function projectConnection(
     return {
       direct: isDirectPrerequisite(connector, contents) ? connector : undefined,
       target,
-      witness: connector.witness
-        ? graphRequirementWitness(model, connector.witness)
-        : undefined,
+      witnesses: connector.witnesses?.map(({ clause }) => clause),
       explanation: {
         from: {
           label: endpointLabel(contents, connector.source, connector.target),
@@ -244,14 +245,14 @@ export function projectConnection(
   return {
     direct,
     target,
-    witness: choice.kind === "access" ? undefined : choice.clause,
+    witnesses: choice.kind === "access" ? undefined : [choice.clause],
     explanation: {
       ...describeChoice(item, direction, choice),
       from,
       to,
       label:
         choice.kind === "access"
-          ? connectionStyles[choice.route.kind].label
+          ? connectionStyles[connectionRole(choice.route)].label
           : "Prerequisite",
       routes: choice.kind === "access" ? [choice.route] : [],
       requirements: choice.kind === "access" ? choice.optionRequirements : undefined,
@@ -277,7 +278,7 @@ export function matchingRelationshipOffers(
   for (const choice of choices) {
     if (
       matchingOffer(choice, endpoints) &&
-      !offers.get(choice.route.id)?.optionRequirements.length
+      offers.get(choice.route.id)?.optionRequirements === undefined
     )
       offers.set(choice.route.id, choice);
   }
@@ -291,7 +292,7 @@ function optionRequirements(
   return [
     explanation.requirements,
     ...offers.map((offer) => offer.optionRequirements),
-  ].find((value) => value?.length);
+  ].find((value) => value !== undefined);
 }
 
 export function needsOfferRequirements(
@@ -310,17 +311,21 @@ export function explainConnection(
   projection: ConnectionProjection,
   evidence: RelationshipFacts,
 ): ConnectionExplanation {
-  const { explanation, witness } = projection;
+  const { explanation, witnesses } = projection;
   const routes = new Map(explanation.routes.map((route) => [route.id, route]));
   for (const { route } of evidence.offers) routes.set(route.id, route);
   const printed =
     optionRequirements(projection, evidence.offers) ?? evidence.requirements;
-  const requirements =
-    witness &&
-    (witness.children.length || witness.link_suffix) &&
-    !printed?.some(({ path }) => path === witness.path)
-      ? [witness, ...(printed ?? [])]
-      : printed;
+  const additional = witnesses?.filter(
+    (witness) =>
+      (witnesses.length > 1 ||
+        requirementChildren(witness).length ||
+        qualifiedRecord(witness)) &&
+      !printed?.some(({ path }) => path === witness.path),
+  );
+  const requirements = additional?.length
+    ? [...additional, ...(printed ?? [])]
+    : printed;
   return { ...explanation, routes: [...routes.values()], requirements };
 }
 
@@ -336,10 +341,7 @@ export function inspectorRowNode(row: InspectorRow, direction: GraphDirection) {
 
 export function inspectorRowKey(row: InspectorRow) {
   if (!("choice" in row)) return row.id;
-  const { choice } = row;
-  return choice.kind === "access" && choice.route.kind === "reference"
-    ? JSON.stringify([choice.source, choice.target, "reference"])
-    : choice.id;
+  return row.choice.id;
 }
 
 export function inspectorGroups(
@@ -369,13 +371,15 @@ export function inspectorGroups(
   const conjunction =
     direction === "up"
       ? [...contents.relations.values()].find(
-          ({ witness, source }) =>
-            witness === independentWitness &&
+          ({ witnesses, source }) =>
+            witnesses?.some(({ id }) => id === independentWitness) &&
             contents.items.get(source)?.kind === "all_of",
         )
       : undefined;
   const conjunctionEdge = conjunction
-    ? painted.find(({ witness }) => witness === independentWitness)
+    ? painted.find(({ witnesses }) =>
+        witnesses?.some(({ id }) => id === independentWitness),
+      )
     : undefined;
   const simplifiedInputs =
     conjunctionEdge && conjunction && conjunctionEdge.source !== conjunction.source
@@ -387,8 +391,8 @@ export function inspectorGroups(
   const simplifiedInput =
     simplifiedInputs.length === 1 ? simplifiedInputs[0] : undefined;
   if (simplifiedInput) {
-    const row = relationships.find(
-      (row) => inspectorRowKey(row) === simplifiedInput.witness,
+    const row = relationships.find((row) =>
+      simplifiedInput.witnesses?.some(({ id }) => inspectorRowKey(row) === id),
     );
     if (row) row.connector = conjunctionEdge?.id;
   }
@@ -407,16 +411,18 @@ export function inspectorGroups(
   for (const edge of candidates) {
     if (
       edge.accessOnly ||
-      (conjunction && edge.witness === independentWitness) ||
+      (conjunction && edge.witnesses?.some(({ id }) => id === independentWitness)) ||
       ((direction === "up" ? edge.target : edge.source) !== selected &&
         edge.target !== conjunction?.source)
     )
       continue;
     if ((edge.reference ? referenceIds : relationIds).has(edge.id)) continue;
-    const row = knownRow(edge, direction);
-    if (!row || represented.has(row.id)) continue;
-    represented.add(row.id);
-    (edge.reference ? references : relationships).push(row);
+    for (const witness of edge.witnesses ?? [undefined]) {
+      const row = knownRow(edge, direction, witness?.id);
+      if (!row || represented.has(row.id)) continue;
+      represented.add(row.id);
+      (edge.reference ? references : relationships).push(row);
+    }
   }
 
   const paintedById = new Map(painted.map((edge) => [edge.id, edge]));
@@ -444,6 +450,7 @@ export function inspectorGroups(
   function knownRow(
     edge: GraphRelation,
     direction: GraphDirection,
+    witness = edge.witnesses?.[0].id,
   ): KnownRelationship | undefined {
     const node = direction === "up" ? edge.source : edge.target;
     const item = contents.items.get(node);
@@ -463,9 +470,7 @@ export function inspectorGroups(
           })
         : [];
     return {
-      id: edge.reference
-        ? JSON.stringify([edge.source, edge.target, "reference"])
-        : (edge.witness ?? edge.id),
+      id: witness ?? edge.id,
       item,
       node,
       connector:

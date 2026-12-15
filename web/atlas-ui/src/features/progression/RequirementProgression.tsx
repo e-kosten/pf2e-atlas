@@ -16,7 +16,7 @@ import type {
   ProgressionGraphPageView,
   ProgressionPathDirection,
   ProgressionPathAccessView,
-  ProgressionGraphNodeView,
+  ProgressionSubjectView,
   ProgressionEntryView,
   RecordNavigationView,
 } from "../../generated/atlas";
@@ -26,10 +26,10 @@ import {
 } from "../../shared/queries/referenceQueries";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import {
-  progressionLevelFacts,
   ProgressionReadLink,
   ProgressionRelationshipIdentity,
 } from "../../shared/records/ProgressionRelationship";
+import { progressionLevelFacts } from "../../shared/records/progressionAccessPresentation";
 import {
   ProgressionModeControl,
   type WorkspaceProgressionLayout,
@@ -311,7 +311,7 @@ function ConnectionRecord({
   node,
   route,
 }: {
-  node: ProgressionGraphNodeView;
+  node: ProgressionSubjectView;
   route?: ProgressionPathAccessView;
 }) {
   return (

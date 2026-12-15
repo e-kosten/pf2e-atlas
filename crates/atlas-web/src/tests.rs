@@ -3119,16 +3119,19 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     assert_eq!(status, StatusCode::OK, "{forward}");
     let overview = &forward["result"];
     let cumulative = &overview["prerequisites"][0];
-    assert_eq!(cumulative["kind"], "all_of");
-    let alternatives = &cumulative["children"][0];
-    assert_eq!(alternatives["kind"], "any_of");
-    assert_eq!(cumulative["children"][1]["label"], "Trained in Medicine");
+    assert_eq!(cumulative["body"]["kind"], "all_of");
+    let alternatives = &cumulative["body"]["children"][0];
+    assert_eq!(alternatives["body"]["kind"], "any_of");
+    assert_eq!(
+        cumulative["body"]["children"][1]["label"],
+        "Trained in Medicine"
+    );
     let follow_up = &overview["required_by"]["entries"][0];
     assert_eq!(follow_up["title"], "Aftercare");
     assert!(follow_up.get("has_prerequisite_dependents").is_none());
     assert_eq!(follow_up["requirements"][0]["has_prerequisites"], true);
     assert!(
-        alternatives["children"][0]
+        alternatives["body"]["children"][0]
             .get("has_prerequisites")
             .is_none()
     );
@@ -3179,7 +3182,7 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     assert_eq!(dependent["witnesses"][0]["alternative"], true);
     assert_eq!(
         dependent["witnesses"][0]["path"],
-        alternatives["children"][0]["path"]
+        alternatives["body"]["children"][0]["path"]
     );
     assert!(dependent.get("condensable_match").is_none());
 }

@@ -1,10 +1,13 @@
 //! Translate declaration predicates into static route conditions. A roll option
 //! test is evidence about the grant check, never evidence that it passed.
 use super::{
-    ProficiencyRank, ProficiencySubject,
+    ProficiencySubject,
     subjects::{named_skill, numeric_rank},
 };
 use crate::source_record::{ItemSourceView, SourceBackedRecord, class_choices};
+use atlas_domain::{
+    GrantComparison, GrantExpression as Condition, GrantOption, UnsupportedGrantReason as Reason,
+};
 use atlas_foundry_model::{
     RuleSource, SourceContext, SourcePresence,
     generated::{
@@ -13,59 +16,6 @@ use atlas_foundry_model::{
         StringOrNumberOrObject,
     },
 };
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GrantComparison {
-    Exact,
-    AtLeast,
-    Above,
-    Below,
-    AtMost,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GrantOption {
-    Class,
-    Feat,
-    Feature,
-    Heritage,
-    Familiar,
-    Junction,
-    Runtime,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum DeclaredGrantCondition {
-    SkillRank {
-        skill: String,
-        comparison: GrantComparison,
-        rank: ProficiencyRank,
-    },
-    Level {
-        comparison: GrantComparison,
-        level: u8,
-    },
-    Option {
-        family: GrantOption,
-        value: String,
-        producer: Option<usize>,
-    },
-    Choice {
-        producer: usize,
-        option: usize,
-        value: String,
-        label_token: Option<String>,
-        parent: Option<Box<Self>>,
-    },
-    All(Vec<Self>),
-    Any(Vec<Self>),
-    Not(Box<Self>),
-    Unsupported {
-        reason: &'static str,
-    },
-}
-
-use DeclaredGrantCondition as Condition;
 
 pub(super) fn interpret(
     record: &SourceBackedRecord,
@@ -129,18 +79,18 @@ impl Predicate<'_> {
         if let [statement] = statements {
             return self.parse(statement, depth, walk);
         }
-        Condition::All(
-            statements
+        Condition::All {
+            children: statements
                 .iter()
                 .map(|s| self.parse(s, depth, walk))
                 .collect(),
-        )
+        }
     }
 
     fn parse(&self, statement: &Statement, depth: usize, walk: &mut Walk) -> Condition {
         if depth > 24 || walk.remaining == 0 {
             return Condition::Unsupported {
-                reason: "predicate_limit",
+                reason: Reason::PredicateLimit,
             };
         }
         walk.remaining -= 1;
@@ -148,7 +98,7 @@ impl Predicate<'_> {
         let comparison = |value: Option<&(String, StringOrNumber)>, op| {
             let Some((key, StringOrNumber::Number(number))) = value else {
                 return Condition::Unsupported {
-                    reason: "dynamic_operand",
+                    reason: Reason::DynamicOperand,
                 };
             };
             numeric(key, number.as_u64(), op)
@@ -160,27 +110,35 @@ impl Predicate<'_> {
                 if group.additional_fields.fields().is_empty()
                     && let Some(children) = group.and.as_value() =>
             {
-                Condition::All(children.iter().map(nested).collect())
+                Condition::All {
+                    children: children.iter().map(nested).collect(),
+                }
             }
             Statement::Disjunction(group)
                 if group.additional_fields.fields().is_empty()
                     && let Some(children) = group.or.as_value() =>
             {
-                Condition::Any(children.iter().map(nested).collect())
+                Condition::Any {
+                    children: children.iter().map(nested).collect(),
+                }
             }
             Statement::Negation(group)
                 if group.additional_fields.fields().is_empty()
                     && let Some(child) = group.not.as_value() =>
             {
-                Condition::Not(Box::new(nested(child)))
+                Condition::Not {
+                    child: Box::new(nested(child)),
+                }
             }
             Statement::JointDenial(group)
                 if group.additional_fields.fields().is_empty()
                     && let Some(children) = group.nor.as_value() =>
             {
-                Condition::Not(Box::new(Condition::Any(
-                    children.iter().map(nested).collect(),
-                )))
+                Condition::Not {
+                    child: Box::new(Condition::Any {
+                        children: children.iter().map(nested).collect(),
+                    }),
+                }
             }
             Statement::GreaterThanEqualTo(c) if c.additional_fields.fields().is_empty() => {
                 comparison(c.gte.as_value(), AtLeast)
@@ -198,7 +156,7 @@ impl Predicate<'_> {
                 comparison(c.eq.as_value(), Exact)
             }
             _ => Condition::Unsupported {
-                reason: "predicate_operator",
+                reason: Reason::PredicateOperator,
             },
         }
     }
@@ -217,7 +175,7 @@ impl Predicate<'_> {
             Ok(Some(binding)) => {
                 if walk.path.contains(&binding.producer) {
                     return Condition::Unsupported {
-                        reason: "cyclic_choice",
+                        reason: Reason::CyclicChoice,
                     };
                 }
                 walk.path.push(binding.producer);
@@ -230,6 +188,7 @@ impl Predicate<'_> {
                     option: binding.option,
                     value: binding.value.to_owned(),
                     label_token: binding.label.map(str::to_owned),
+                    label: None,
                     parent,
                 };
             }
@@ -275,9 +234,9 @@ impl Predicate<'_> {
         if matches!(prefix, "evolution" | "enhancement") && valid_slug(slug) {
             return Condition::Unsupported {
                 reason: if prefix == "evolution" {
-                    "evolution_branch"
+                    Reason::EvolutionBranch
                 } else {
-                    "enhancement_branch"
+                    Reason::EnhancementBranch
                 },
             };
         }
@@ -289,13 +248,13 @@ impl Predicate<'_> {
             };
         }
         Condition::Unsupported {
-            reason: "roll_option",
+            reason: Reason::RollOption,
         }
     }
 
     /// Direct roll options name a prompt even when nested prompts share a flag.
     /// An interpolated RollOption is safe only with one writer for its flag.
-    fn choice(&self, token: &str) -> Result<Option<Binding<'_>>, &'static str> {
+    fn choice(&self, token: &str) -> Result<Option<Binding<'_>>, Reason> {
         let mut selected = None;
         for (index, source) in &self.producers {
             let RuleSource::ChoiceSet(choice) = source else {
@@ -322,7 +281,7 @@ impl Predicate<'_> {
                             && matches!(rule, RuleSource::ChoiceSet(other)
                             if other.flag.as_value() == Some(flag))
                     }) {
-                        return Err("ambiguous_flag");
+                        return Err(Reason::AmbiguousFlag);
                     }
                     token
                 }
@@ -338,17 +297,17 @@ impl Predicate<'_> {
                 &choice.requires_investment,
             ) || choice.spinoff.as_value().is_some_and(|s| !s.is_empty())
             {
-                return Err("inactive_choice");
+                return Err(Reason::InactiveChoice);
             }
             let Some(Choices::Array(options)) = choice.choices.as_value() else {
-                return Err("dynamic_choice");
+                return Err(Reason::DynamicChoice);
             };
             let parent = match &choice.predicate {
                 SourcePresence::Missing => None,
                 SourcePresence::Value(statements) => {
                     (!statements.is_empty()).then_some(statements.as_slice())
                 }
-                _ => return Err("invalid_choice_predicate"),
+                _ => return Err(Reason::InvalidChoicePredicate),
             };
             for (option, entry) in options.iter().enumerate() {
                 let Some(StringOrNumberOrObject::String(literal)) = entry.value.as_value() else {
@@ -358,7 +317,7 @@ impl Predicate<'_> {
                     continue;
                 }
                 if selected.is_some() {
-                    return Err("ambiguous_choice");
+                    return Err(Reason::AmbiguousChoice);
                 }
                 // The entry's own availability test restricts selection. Only the
                 // producer predicate determines which prompts precede this one.
@@ -428,7 +387,7 @@ fn numeric(key: &str, value: Option<u64>, comparison: GrantComparison) -> Condit
         };
     }
     Condition::Unsupported {
-        reason: "numeric_operand",
+        reason: Reason::NumericOperand,
     }
 }
 

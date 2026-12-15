@@ -145,10 +145,10 @@ fn text_and_json_keep_alternative_requirements_and_record_get_handoffs() {
     }
 
     let data = successful_data(&fixture.run(&[&args[..], &["--json"]].concat()));
-    let requirements = &data["result"]["prerequisites"][0]["children"];
+    let requirements = &data["result"]["prerequisites"][0]["body"]["children"];
     assert!(!text.contains("[unresolved]"), "{text}");
     let prose = &requirements[2];
-    assert_eq!(prose["kind"], "authored_text");
+    assert_eq!(prose["body"]["kind"], "authored_text");
     assert_eq!(prose["label"], "at least 100 years old");
     assert!(prose.get("fact").is_none());
     assert_eq!(prose["source_location"]["record"], EMERGENCY_MEDIC);
@@ -158,10 +158,10 @@ fn text_and_json_keep_alternative_requirements_and_record_get_handoffs() {
     );
     assert_eq!(prose["path"], "/requirements/2/expression");
     assert!(prose.get("navigation").is_none() && prose.get("subject_key").is_none());
-    assert_eq!(requirements[0]["kind"], "any_of");
+    assert_eq!(requirements[0]["body"]["kind"], "any_of");
     assert_eq!(requirements[1]["label"], "Trained in Medicine");
     assert_eq!(
-        requirements[1]["fact"],
+        requirements[1]["body"],
         json!({
             "kind": "proficiency",
             "subject": { "kind": "skill", "name": "Medicine" },
@@ -171,10 +171,10 @@ fn text_and_json_keep_alternative_requirements_and_record_get_handoffs() {
     );
     assert!(requirements[1].get("subject_key").is_none());
     assert_eq!(
-        requirements[0]["children"][0]["fact"]["record_key"],
+        requirements[0]["body"]["children"][0]["body"]["record_key"],
         BATTLE_MEDICINE
     );
-    let link = &requirements[0]["children"][0]["navigation"];
+    let link = &requirements[0]["body"]["children"][0]["navigation"];
     assert_eq!(link["record_key"], BATTLE_MEDICINE);
     let navigation = link.to_string();
     let linked =
@@ -339,12 +339,7 @@ fn focused_connections_continue_their_own_witness_pages() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|row| {
-                row["record"]["navigation"]["record_key"]
-                    .as_str()
-                    .unwrap()
-                    .to_owned()
-            })
+            .map(|row| row["navigation"]["record_key"].as_str().unwrap().to_owned())
             .collect::<Vec<_>>()
     };
     let mut all = keys(&first);

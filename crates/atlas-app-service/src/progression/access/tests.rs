@@ -275,11 +275,11 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
     assert_eq!(
         first.entries[..3]
             .iter()
-            .map(|entry| (entry.slot.as_str(), entry.level))
+            .map(|entry| (entry.routes[0].label.as_str(), entry.routes[0].level()))
             .collect::<Vec<_>>(),
         [
             ("Class choice", Some(1)),
-            ("Granted by dedication", Some(2)),
+            ("Fixed grant", Some(2)),
             ("Class feat", Some(4)),
         ],
     );
@@ -318,10 +318,12 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
             .all(|entry| entry.id.starts_with("selector:") && !entry.id.contains('{'))
     );
     for entry in &multiclass {
-        assert_eq!(
-            (entry.level, entry.feat_level, entry.selector_level),
-            (None, Some(4), Some(8))
-        );
+        let [route] = entry.routes.as_slice() else {
+            panic!("expected one route per selector")
+        };
+        assert_eq!(route.level(), None);
+        assert_eq!(route.printed_level, Some(4));
+        assert_eq!(route.mechanism.selector().unwrap().selector_level, 8);
         assert_eq!(entry.context[0].role.as_deref(), Some("Dedication"));
         assert_eq!(entry.context[0].navigation.record_key, DEDICATION);
     }
@@ -417,7 +419,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
         PAGE_SIZE,
     )
     .unwrap();
-    let route = &pool.entries[0].access_occurrences[0];
+    let route = &pool.entries[0].routes[0];
     assert_eq!(route.target, MEMBER);
     assert_eq!(route.printed_level, Some(4));
     let Mechanism::MulticlassFeat { selector: basic } = &route.mechanism else {
@@ -432,7 +434,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     ]
     .into_iter()
     .flat_map(|page| page.entries)
-    .flat_map(|entry| entry.access_occurrences)
+    .flat_map(|entry| entry.routes)
     .collect::<Vec<_>>();
     assert!(reverse.contains(route));
     let graph = (0..2)
@@ -447,8 +449,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
             .unwrap()
             .entries
             .into_iter()
-            .flat_map(|entry| entry.access)
-            .filter_map(|access| access.occurrence)
+            .flat_map(|entry| entry.routes)
         })
         .collect::<Vec<_>>();
     for occurrence in &reverse {
@@ -481,8 +482,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     .unwrap()
     .entries
     .into_iter()
-    .flat_map(|entry| entry.access)
-    .filter_map(|access| access.occurrence)
+    .flat_map(|entry| entry.routes)
     .find(|route| route.provider == selector(13).to_string())
     .unwrap();
     let advanced_member = reverse
@@ -535,16 +535,14 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         0,
         PAGE_SIZE,
     )
-    .unwrap()
-    .0;
+    .unwrap();
     assert_eq!(list.entries.len(), 1);
     let row = &list.entries[0];
-    assert_eq!(row.offerings.len(), 2);
-    assert_eq!(row.access_occurrences.len(), 2);
+    assert_eq!(row.routes.len(), 2);
     let selection = row.selector.as_ref().unwrap();
     assert_eq!(selection.evidence.location.record, selector(0));
-    assert_ne!(row.access_occurrences[0].id, row.access_occurrences[1].id);
-    for route in &row.access_occurrences {
+    assert_ne!(row.routes[0].id, row.routes[1].id);
+    for route in &row.routes {
         assert_eq!(route.evidence[0].location.record, owner);
         assert!(matches!(
             route.mechanism,
@@ -568,21 +566,14 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         1,
         "neighbors and prerequisite links must share one read"
     );
-    let routes = graph
+    let neighbor = graph
         .entries
         .iter()
-        .find(|entry| {
-            entry.record.navigation.record_key == selection.evidence.location.record.to_string()
-        })
+        .find(|entry| entry.navigation.record_key == selection.evidence.location.record.to_string())
         .unwrap();
-    assert_eq!(routes.access.len(), 2);
-    for occurrence in &row.access_occurrences {
-        assert!(
-            routes
-                .access
-                .iter()
-                .any(|route| route.occurrence.as_ref() == Some(occurrence))
-        );
+    assert_eq!(neighbor.routes.len(), 2);
+    for occurrence in &row.routes {
+        assert!(neighbor.routes.contains(occurrence));
     }
 }
 
@@ -663,10 +654,25 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
     let [entry] = first.groups[0].entries.as_slice() else {
         panic!("expected one occurrence")
     };
-    assert_eq!(entry.level, None);
-    assert_eq!(entry.offerings.len(), 2);
-    assert_eq!(entry.evidence.len(), 2);
-    assert_eq!(entry.access_occurrences.len(), 2);
+    assert_eq!(entry.level, Some(4));
+    let [first_route, second_route] = entry.routes.as_slice() else {
+        panic!("expected two offers")
+    };
+    assert_ne!(first_route.id, second_route.id);
+    for route in &entry.routes {
+        let note = route.evidence[0].occurrence.as_deref().unwrap();
+        assert_eq!(route.notes, [note]);
+        assert!(route.evidence[0].navigation.is_some());
+        assert_eq!(route.level(), Some(4));
+        assert_eq!(
+            route.label,
+            if note == "skill" {
+                "Skill feat"
+            } else {
+                "Archetype feat"
+            }
+        );
+    }
     assert_eq!(
         first.groups,
         read(ProgressionFeatGroupSelection::Level { level: 4 }, 0).groups
@@ -678,7 +684,9 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
     let later = &second.groups[0].entries[0];
     assert_eq!(later.navigation, entry.navigation);
     assert_ne!(later.id, entry.id);
-    assert_eq!(later.feat_level, Some(4));
+    assert_eq!(later.level, Some(4));
+    assert_eq!(later.routes[0].level(), Some(6));
+    assert_eq!(later.routes[0].notes, ["later"]);
     assert_eq!(
         second.groups,
         read(ProgressionFeatGroupSelection::Level { level: 6 }, 0).groups
@@ -859,10 +867,7 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         panic!("expected exactly one first-level Swashbuckler feat");
     };
     assert_eq!(entry.title, "One for All");
-    let qualification = entry.access_occurrences[0]
-        .qualification
-        .as_deref()
-        .unwrap();
+    let qualification = entry.routes[0].qualification.as_deref().unwrap();
     assert!(qualification.normal_entry.is_none());
     assert_eq!(
         qualification.route_requirements.applicable()[0].label,

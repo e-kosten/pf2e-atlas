@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useDesktopTab } from "./DesktopTabContext";
-import type { ProgressionGraphSubject } from "../generated/atlas";
+import type { ProgressionSubject } from "../generated/atlas";
 import type { ProgressionMode, ProgressionResultsOrigin } from "./progressionLocation";
 import { AtlasLink } from "./AtlasLink";
 import {
@@ -17,7 +17,7 @@ export function CharactersMenu({ active }: { active: boolean }) {
   const router = useRouter();
   const tab = useDesktopTab();
   const { data: lastSubject } = useQuery<{
-    subject: ProgressionGraphSubject;
+    subject: ProgressionSubject;
     mode?: ProgressionMode;
     visit: string;
     resultsOrigin?: ProgressionResultsOrigin;

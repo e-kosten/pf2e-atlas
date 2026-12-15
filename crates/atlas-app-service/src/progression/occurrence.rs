@@ -1,25 +1,13 @@
 use super::ProgressionAccessKind;
 use atlas_app_model::{
     ProgressionAccessMechanismView as Mechanism, ProgressionAccessOccurrenceView as Occurrence,
-    ProgressionPrerequisiteLevelView, ProgressionRank,
+    ProgressionAccessRole as Role, ProgressionPrerequisiteLevelView,
     ProgressionRouteEvidenceKind as EvidenceKind, ProgressionRouteEvidenceView,
     ProgressionSelectorView,
 };
 use atlas_domain::RecordKey;
-use atlas_record::{
-    progression::{ProficiencyRank, access::AccessMechanism},
-    source_content::SourceContentLocator,
-};
-use atlas_search::IndexedFeatAccess;
-
-pub(super) fn rank(rank: ProficiencyRank) -> ProgressionRank {
-    match rank {
-        ProficiencyRank::Trained => ProgressionRank::Trained,
-        ProficiencyRank::Expert => ProgressionRank::Expert,
-        ProficiencyRank::Master => ProgressionRank::Master,
-        ProficiencyRank::Legendary => ProgressionRank::Legendary,
-    }
-}
+use atlas_record::{progression::access::AccessMechanism, source_content::SourceContentLocator};
+use atlas_search::{AtlasRetrievalService, IndexedFeatAccess};
 
 pub(super) fn indexed_selector(route: &IndexedFeatAccess) -> Option<Box<ProgressionSelectorView>> {
     selector(
@@ -80,14 +68,16 @@ pub(super) fn explicit(
         &route.fact.target,
         &route.occurrence_id,
     )?;
-    Some(occurrence(
+    let mut result = occurrence(
         &source.record,
         target,
         &route.occurrence_id,
         printed_level,
         mechanism,
         [evidence],
-    ))
+    );
+    result.notes = super::access::access_notes(&route.fact.mechanism);
+    Some(result)
 }
 
 fn explicit_facts(
@@ -167,6 +157,7 @@ pub(super) fn indexed_facts(
     let facts = match kind {
         ProgressionAccessKind::ClassFeat => Mechanism::ClassFeat {},
         ProgressionAccessKind::AncestryFeat => Mechanism::AncestryFeat {
+            pool: None,
             trait_key: ancestry_trait?.to_owned(),
         },
         ProgressionAccessKind::ScheduledGrant => Mechanism::ScheduledGrant {
@@ -219,14 +210,62 @@ pub(super) fn occurrence(
         provider.len(),
         target.len()
     );
+    let (kind, label) = match &mechanism {
+        Mechanism::ClassFeat {} => (Role::Offer, "Class feat"),
+        Mechanism::ArchetypeFeat {
+            skill_feat: true, ..
+        } => (Role::Offer, "Skill feat"),
+        Mechanism::ArchetypeFeat { .. } => (Role::Offer, "Archetype feat"),
+        Mechanism::ClassChoice { .. } => (Role::Offer, "Class choice"),
+        Mechanism::ClassArchetypeChoice { .. } => (Role::Offer, "Class archetype"),
+        Mechanism::RequiredDedication { .. } => (Role::RequiredDedication, "Required dedication"),
+        Mechanism::MulticlassFeat { .. } => (Role::Offer, "Multiclass feat"),
+        Mechanism::AncestryFeat { .. } => (Role::Offer, "Ancestry feat"),
+        Mechanism::ScheduledGrant { .. } => (Role::Grant, "Scheduled grant"),
+        Mechanism::FixedGrant { .. } => (Role::Grant, "Granted by dedication"),
+        Mechanism::DeclaredGrant { .. } => (Role::DeclaredGrant, "Declared grant"),
+    };
     Occurrence {
         id,
+        kind,
+        label: label.into(),
+        notes: Vec::new(),
         provider,
         target,
         printed_level,
         mechanism,
         evidence: evidence.into_iter().collect(),
         qualification: None,
+    }
+}
+
+/// Attach only destinations supported by this read. Rule declarations and
+/// schedule slots open their containing record, authored offers their passage.
+pub(super) fn hydrate(
+    route: &mut Occurrence,
+    retrieval: &AtlasRetrievalService,
+    page: &super::page::SelectedPage<'_>,
+) {
+    for evidence in &mut route.evidence {
+        let location = &evidence.location;
+        let mut view = crate::definitions::record_navigation(
+            location.record.clone(),
+            location.owners.clone(),
+            retrieval.source_fingerprint(),
+        );
+        if matches!(
+            location.field.as_str(),
+            "/system/description/value"
+                | "/text/content"
+                | "/system/ancestry/slug"
+                | "/system/traits/value"
+        ) {
+            view.field = Some(location.field.clone());
+        }
+        if let Some(path) = &evidence.occurrence {
+            view.passage = page.passage(location, path);
+        }
+        evidence.navigation = Some(Box::new(view));
     }
 }
 
@@ -242,6 +281,7 @@ pub(super) fn heritage_feat(
         &format!("ancestry:{}", access.trait_key),
         printed_level,
         Mechanism::AncestryFeat {
+            pool: None,
             trait_key: access.trait_key.clone(),
         },
         [evidence_view(
@@ -279,6 +319,7 @@ pub(super) fn native_ancestry(
         "native-ancestry-feat",
         printed_level,
         Mechanism::AncestryFeat {
+            pool: None,
             trait_key: trait_key.into(),
         },
         evidence,

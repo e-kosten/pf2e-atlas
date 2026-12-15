@@ -6,10 +6,10 @@ use super::{
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     AppErrorCode, AppRecoverableAction, ProgressionBrowseCategory as Category,
-    ProgressionFinderInput, ProgressionFinderRequest, ProgressionFinderView,
-    ProgressionGraphNodeView, ProgressionGraphSubject, ProgressionMatchView,
-    ProgressionPathDirection, ProgressionSubjectRead, ProgressionSubjectRequest,
-    ProgressionSubjectResult, ProgressionSubjectView,
+    ProgressionFinderInput, ProgressionFinderRequest, ProgressionFinderView, ProgressionMatchView,
+    ProgressionPathDirection, ProgressionSubject, ProgressionSubjectRead,
+    ProgressionSubjectRequest, ProgressionSubjectResponse, ProgressionSubjectResult,
+    ProgressionSubjectView,
 };
 use atlas_domain::{
     QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, RecordKey, SourceRecordSummary,
@@ -70,7 +70,7 @@ impl AtlasAppService {
         &self,
         request: ProgressionSubjectRequest,
         execution: &ReadExecutionContext,
-    ) -> AppServiceResult<ProgressionSubjectView> {
+    ) -> AppServiceResult<ProgressionSubjectResponse> {
         if let ProgressionSubjectRead::Connections { offset, .. } = &request.read {
             check_offset(*offset, graph::REQUIREMENT_PAGE_SIZE)?;
         }
@@ -113,7 +113,7 @@ impl AtlasAppService {
                     page: graph::requirement_page(retrieval, &key, direction, offset, scope)?,
                 },
             };
-            Ok(ProgressionSubjectView {
+            Ok(ProgressionSubjectResponse {
                 artifact_generation: generation,
                 key,
                 result,
@@ -177,7 +177,7 @@ fn find(
         .into_iter()
         .map(RequirementCandidate::new);
     for candidate in candidates.into_values().chain(companions) {
-        let ProgressionGraphSubject::Requirement { key } = &candidate.node.subject else {
+        let ProgressionSubject::Requirement { key } = &candidate.node.subject else {
             continue;
         };
         if let Some((skill, _)) = graph::skill_rank(key) {
@@ -204,7 +204,7 @@ fn find(
     }
     for ((tier, label), mut ranks) in skill_groups {
         ranks.sort_by_key(|node| match &node.subject {
-            ProgressionGraphSubject::Requirement { key } => {
+            ProgressionSubject::Requirement { key } => {
                 graph::skill_rank(key).map(|(_, rank)| rank_index(rank))
             }
             _ => None,
@@ -337,7 +337,7 @@ fn rank_index(rank: ProficiencyRank) -> usize {
         .unwrap_or_default()
 }
 
-fn ranks(skill: &ProficiencySubject) -> AppServiceResult<Vec<ProgressionGraphNodeView>> {
+fn ranks(skill: &ProficiencySubject) -> AppServiceResult<Vec<ProgressionSubjectView>> {
     RANKS
         .into_iter()
         .map(|rank| {
@@ -363,14 +363,14 @@ fn standard_skills() -> AppServiceResult<Vec<ProgressionMatchView>> {
 }
 
 struct RequirementCandidate {
-    node: ProgressionGraphNodeView,
+    node: ProgressionSubjectView,
     context_owner: Option<RecordKey>,
     linked_record: Option<RecordKey>,
     names: BTreeSet<String>,
 }
 
 impl RequirementCandidate {
-    fn new(node: ProgressionGraphNodeView) -> Self {
+    fn new(node: ProgressionSubjectView) -> Self {
         let names = BTreeSet::from([node.label.clone()]);
         Self {
             node,
@@ -387,7 +387,7 @@ impl RequirementCandidate {
             .map(record_title)
     }
 
-    fn into_node(mut self, retrieval: &AtlasRetrievalService) -> ProgressionGraphNodeView {
+    fn into_node(mut self, retrieval: &AtlasRetrievalService) -> ProgressionSubjectView {
         self.node.navigation = self
             .linked_record
             .as_ref()
@@ -400,9 +400,14 @@ impl RequirementCandidate {
         retrieval: &AtlasRetrievalService,
         summaries: &BTreeMap<RecordKey, SourceRecordSummary>,
     ) -> ProgressionMatchView {
-        let kind = match self.node.kind {
-            atlas_app_model::ProgressionRequirementKind::Proficiency => "Proficiency requirement",
-            atlas_app_model::ProgressionRequirementKind::Companion => "Companion requirement",
+        let kind = match &self.node.fact {
+            Some(
+                atlas_app_model::ProgressionRequirementBody::Proficiency { .. }
+                | atlas_app_model::ProgressionRequirementBody::DistinctSkills { .. },
+            ) => "Proficiency requirement",
+            Some(atlas_app_model::ProgressionRequirementBody::Companion { .. }) => {
+                "Companion requirement"
+            }
             _ => "Requirement",
         };
         let description = self
@@ -415,7 +420,7 @@ impl RequirementCandidate {
     }
 }
 
-fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionGraphNodeView>> {
+fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>> {
     catalogs()
         .map_err(graph::invalid_artifact)?
         .keys()
@@ -481,7 +486,7 @@ fn requirement_candidates(
     }
     for skill in skills.into_values() {
         for node in ranks(&skill)? {
-            if let ProgressionGraphSubject::Requirement { key } = &node.subject {
+            if let ProgressionSubject::Requirement { key } = &node.subject {
                 candidates.insert(key.clone(), RequirementCandidate::new(node));
             }
         }
@@ -519,11 +524,11 @@ fn accumulate_requirement<'a>(
         node.link_suffix.as_deref().unwrap_or_default()
     );
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
-        let mut candidate = RequirementCandidate::new(ProgressionGraphNodeView {
-            subject: ProgressionGraphSubject::Requirement {
+        let mut candidate = RequirementCandidate::new(ProgressionSubjectView {
+            subject: ProgressionSubject::Requirement {
                 key: key.to_owned(),
             },
-            kind: node.kind,
+
             label: label.clone(),
             level: None,
             navigation: None,

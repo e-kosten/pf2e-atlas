@@ -186,18 +186,36 @@ dependents for either subject type. A record's incoming authored prerequisites
 use the focused prerequisite read, which preserves the full grouping tree.
 
 The app service projects each dependent with its exact prerequisite paths.
-A leaf keeps its location, clause path and readable label. Mechanical leaves
-also have a typed fact. The record layer distinguishes intact authored text
+Every node carries a tagged `body`. Only groups contain children. Mechanical
+leaves carry typed operands alongside a readable label, path and source
+location. The record layer distinguishes intact authored text
 from unresolved markup and placeholders. The API represents these as
 `authored_text` and `unavailable` respectively. Matching labels never prove
 a prerequisite or create a link.
 
 List, Graph and CLI identify each directed access occurrence within a reference
-generation. Two offers with the same endpoints can differ in level or source.
+generation. The same ordered `routes` appear on a neighbor row whether it is
+a pool option or a record connection. Each occurrence owns its mechanism,
+levels, notes, evidence and qualification. Two offers with the same endpoints
+can differ in level or source.
 The listing of a selector and the expansion of that selector to a concrete
 class feat also have distinct identities. A printed feat level cap governs
 pool membership. The half-level rule affects prerequisite context. Selector
 facts and authored notes are independent.
+
+Finder and Graph share a subject summary. A condition can mention a record
+without making that record the subject. Use the opaque requirement key when
+present. For record leaves, the qualification describes what the reference
+means, independently of display suffixes. A graph visit indexes clauses by
+owner and path, access by occurrence ID and other relationships by their own
+IDs. Grouping connectors by direction and endpoints preserves these identities
+so the inspector can explain a prerequisite and several offers together.
+
+The domain defines the operands shared by the source interpreter and the app.
+The record interpreter checks fields, grant declarations and scoped exceptions.
+The app service batches the selected evidence, qualifies against the same
+requirement bodies it returns, then adds reading destinations. Captions do
+not participate in comparisons of choice producers and options.
 
 Each page selects members before loading details. It shares ordinary prerequisite
 trees, summaries and attributed journal fields across selected endpoints.

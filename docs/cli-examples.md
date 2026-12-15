@@ -223,10 +223,13 @@ Inventor with its usual prerequisite waived, and Raging Intimidation shows when
 it grants Intimidating Glare. Open the destination's prerequisite read for its full
 normal requirement tree.
 
-In JSON, use the occurrence’s `id` to distinguish offers within the returned
-reference generation. For example, Chelaxian Scion Dedication offers Knowledge
+In JSON, inspect each entry’s `routes` array. Use each occurrence’s `id`
+to distinguish offers within the returned reference generation. Read
+`mechanism.offered_level` on an archetype offer and `printed_level` on the
+occurrence for the feat’s own level. For example, Chelaxian Scion Dedication offers Knowledge
 is Power at level 4 through Leroung and at level 8 through Charthagnion.
-Each offer has its own evidence and can link to a specific passage.
+The feat itself is level 6. Each offer has its own notes and evidence and
+can link to a specific passage.
 
 Read `qualification.route_requirements` for the route alone. When taking the
 provider normally, use `normal_entry` if present. It appears only when that
@@ -240,9 +243,9 @@ changes the result. An omitted qualification means the read skipped this step.
 | `conditional` | The source leaves applicability unstated. Keep these clauses separate from mandatory requirements. |
 | `incomplete` | Part of the wording is missing. The `disposition` tells you whether the group is applicable or conditional. |
 
-A leaf with `kind` set to `authored_text` has readable wording in `label`,
+Follow `body.children` on an `all_of` or `any_of` group. A leaf with `body.kind` set to `authored_text` has readable wording in `label`,
 such as “a bloodline that corresponds with a creature trait”. A leaf with
-`kind` set to `unavailable` lacks intact wording. Mechanical leaves carry
+`body.kind` set to `unavailable` lacks intact wording. Mechanical leaves carry
 typed facts. Each leaf retains its clause path and source location.
 
 For declared grants, `mechanism.declaration` contains Foundry automation

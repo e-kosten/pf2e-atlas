@@ -1,3 +1,4 @@
+import { requirementChildren } from "./progressionRequirements";
 import { Button } from "antd";
 import { LocateFixed } from "lucide-react";
 import {
@@ -18,16 +19,15 @@ import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
 import {
   accessRouteNotes,
-  accessSelector,
+  progressionLevelFacts,
+  routeLevel,
+  printedFeatLevel,
   qualificationNotes,
   routeRequirements,
   qualificationSource,
 } from "./progressionAccessPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
-import {
-  progressionLevelFacts,
-  ProgressionRelationshipIdentity,
-} from "./ProgressionRelationship";
+import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import {
   connectionRuleLink,
   distinctRuleLinks,
@@ -73,7 +73,7 @@ export function ProgressionConnectionDetails({
   const showTargetLevel =
     prerequisite &&
     targetLevel != null &&
-    routes.some((route) => route.kind === "offer" && route.level === targetLevel);
+    routes.some((route) => route.kind === "offer" && routeLevel(route) === targetLevel);
   const surface = useRef<HTMLElement>(null);
   const dismiss = useEffectEvent(close);
   useEffect(() => {
@@ -142,42 +142,38 @@ export function ProgressionConnectionDetails({
           <div className="progression-graph__requirements">
             {routes.length > 0 && (
               <ul className="progression-graph__rows progression-graph__connection-routes">
-                {routes.map((route, index) => {
-                  const ruleLink = routeLinks[index];
+                {routes.map((route) => {
+                  const ruleLink = connectionRuleLink(route);
                   const reading =
                     ruleLink && unreadRuleLinks.delete(ruleLinkKey(ruleLink))
                       ? ruleLinkReading(ruleLink)
                       : undefined;
                   const sharedOffer = prerequisite && route.kind === "offer";
-                  const selector = accessSelector(route.occurrence);
-                  const selectorLevel =
-                    selector?.selector_level ?? route.selector_level;
-                  const qualification = route.occurrence?.qualification;
+                  const occurrence = "mechanism" in route ? route : undefined;
+                  const level = routeLevel(route);
+                  const printed = printedFeatLevel(route);
+                  const qualification = occurrence?.qualification;
                   const additional = qualification
                     ? routeRequirements(qualification.route_requirements)
                     : [];
                   const normal = qualification?.normal_entry
                     ? routeRequirements(qualification.normal_entry)
                     : [];
-                  const source =
-                    route.occurrence && qualificationSource(route.occurrence);
+                  const source = occurrence && qualificationSource(occurrence);
                   const description =
-                    sharedOffer && (route.level == null || route.level === targetLevel)
+                    sharedOffer && (level == null || level === targetLevel)
                       ? route.label
                       : accessLabel(route);
                   const showPrintedLevel =
-                    !sharedOffer ||
-                    !showTargetLevel ||
-                    route.feat_level !== targetLevel;
+                    !sharedOffer || !showTargetLevel || printed !== targetLevel;
                   return (
                     <li key={route.id} data-inspector-row={route.id}>
                       <ProgressionRelationshipIdentity
                         title={<strong>{description}</strong>}
                         facts={[
                           ...(route.label === description ? [] : [route.label]),
-                          ...progressionLevelFacts({
-                            feat_level: showPrintedLevel ? route.feat_level : undefined,
-                            selector_level: selectorLevel,
+                          ...progressionLevelFacts(route, {
+                            printed: showPrintedLevel ? printed : null,
                           }),
                         ]}
                       />
@@ -186,7 +182,7 @@ export function ProgressionConnectionDetails({
                           {note}
                         </div>
                       ))}
-                      {qualification && route.occurrence && (
+                      {qualification && occurrence && (
                         <>
                           {additional.length > 0 && (
                             <>
@@ -210,8 +206,8 @@ export function ProgressionConnectionDetails({
                               />
                             </>
                           )}
-                          {qualificationNotes(route.occurrence, "edge").map((note) => (
-                            <div className="progression-graph__meta" key={note}>
+                          {qualificationNotes(occurrence, "edge").map((note, index) => (
+                            <div className="progression-graph__meta" key={index}>
                               {note}
                             </div>
                           ))}
@@ -278,36 +274,40 @@ export function AccessRequirements({
 }) {
   return (
     <ul className="progression-graph__rows">
-      {requirements.map(({ path, navigation, label, link_suffix, children }) => (
-        <li
-          key={path}
-          data-inspector-row={
-            bookmarkPaths ? JSON.stringify(["requirement", path]) : undefined
-          }
-        >
-          {navigation ? (
-            <AtlasLink
-              {...recordDestination({
-                recordKey: navigation.record_key,
-                selection: navigation,
-              })}
-              onClick={(event) => onReference(event, navigation)}
-            >
-              {label}
-            </AtlasLink>
-          ) : (
-            label
-          )}
-          {link_suffix}
-          {!!children.length && (
-            <AccessRequirements
-              requirements={children}
-              bookmarkPaths={bookmarkPaths}
-              onReference={onReference}
-            />
-          )}
-        </li>
-      ))}
+      {requirements.map((item) => {
+        const { path, navigation, label, link_suffix } = item;
+        const children = requirementChildren(item);
+        return (
+          <li
+            key={path}
+            data-inspector-row={
+              bookmarkPaths ? JSON.stringify(["requirement", path]) : undefined
+            }
+          >
+            {navigation ? (
+              <AtlasLink
+                {...recordDestination({
+                  recordKey: navigation.record_key,
+                  selection: navigation,
+                })}
+                onClick={(event) => onReference(event, navigation)}
+              >
+                {label}
+              </AtlasLink>
+            ) : (
+              label
+            )}
+            {link_suffix}
+            {!!children.length && (
+              <AccessRequirements
+                requirements={children}
+                bookmarkPaths={bookmarkPaths}
+                onReference={onReference}
+              />
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

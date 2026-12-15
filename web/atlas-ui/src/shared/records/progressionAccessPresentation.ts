@@ -7,12 +7,58 @@ import type {
 } from "../../generated/atlas";
 import { recordNavigationIdentity } from "./recordNavigationIdentity";
 
-export function accessSelector(
-  occurrence: ProgressionAccessOccurrenceView | undefined,
-) {
-  return occurrence?.mechanism.kind === "multiclass_feat"
-    ? occurrence.mechanism.selector
+export function accessSelector(route: ProgressionPathAccessView | undefined) {
+  return route && "mechanism" in route && route.mechanism.kind === "multiclass_feat"
+    ? route.mechanism.selector
     : undefined;
+}
+
+export function routeLevel(route: ProgressionPathAccessView) {
+  if (!("mechanism" in route)) return route.level;
+  const { mechanism } = route;
+  switch (mechanism.kind) {
+    case "class_feat":
+    case "ancestry_feat":
+      return route.printed_level;
+    case "archetype_feat":
+    case "class_choice":
+    case "class_archetype_choice":
+      return mechanism.offered_level;
+    case "fixed_grant":
+    case "scheduled_grant":
+      return mechanism.granted_level;
+    case "required_dedication":
+      return mechanism.level;
+    case "multiclass_feat":
+    case "declared_grant":
+      return;
+  }
+}
+
+export function printedFeatLevel(route: ProgressionPathAccessView) {
+  if (
+    "mechanism" in route &&
+    (route.mechanism.kind === "multiclass_feat" ||
+      (route.mechanism.kind === "archetype_feat" &&
+        route.mechanism.offered_level !== route.printed_level))
+  )
+    return route.printed_level;
+}
+
+export function progressionLevelFacts(
+  route: ProgressionPathAccessView | undefined,
+  {
+    printed = route && printedFeatLevel(route),
+    selector = accessSelector(route),
+  }: {
+    printed?: number | null;
+    selector?: ProgressionSelectorView;
+  } = {},
+): string[] {
+  const facts: string[] = [];
+  if (printed != null) facts.push(`Printed level ${printed}`);
+  if (selector) facts.push(`Selector level ${selector.selector_level}`);
+  return facts;
 }
 
 export function selectorFacts(selector: ProgressionSelectorView): string[] {
@@ -32,7 +78,7 @@ export function selectorSummary(selector: ProgressionSelectorView): string[] {
 }
 
 export function accessRouteNotes(route: ProgressionPathAccessView): readonly string[] {
-  const selector = accessSelector(route.occurrence);
+  const selector = accessSelector(route);
   if (selector) return selectorSummary(selector);
   return route.notes ?? [];
 }

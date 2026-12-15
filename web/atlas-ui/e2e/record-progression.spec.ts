@@ -212,13 +212,18 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
     if (result.kind !== "graph")
       throw new Error("Expected incoming progression paths.");
     const offering = result.page.record_routes?.find(
-      ({ record }) => record.navigation.record_key === WRESTLER,
-    )?.access[0];
+      ({ navigation }) => navigation.record_key === WRESTLER,
+    )?.routes?.[0];
     expect(offering).toMatchObject({
-      level: 4,
-      feat_level: 2,
-      evidence: { field: "/text/content" },
-      evidence_location: { field: "/text/content" },
+      mechanism: { kind: "archetype_feat", offered_level: 4 },
+      printed_level: 2,
+      evidence: expect.arrayContaining([
+        expect.objectContaining({
+          kind: "archetype_listing",
+          navigation: expect.objectContaining({ field: "/text/content" }),
+          location: expect.objectContaining({ field: "/text/content" }),
+        }),
+      ]),
     });
     const entry = page.getByRole("complementary", { name: "Selected graph entry" });
     await expect(graphConnection(page, /^Fighter offers at level 2/)).toBeVisible();
@@ -1109,10 +1114,10 @@ test("keeps a selected Medic connector when its offer arrives later", async ({
         const view: ProgressionView = await response.json();
         if (view.result.kind !== "graph") throw new Error("Expected incoming paths.");
         const medic = view.result.page.record_routes?.find(
-          ({ record }) => record.navigation.record_key === MEDIC,
+          ({ navigation }) => navigation.record_key === MEDIC,
         );
         if (!medic) throw new Error("Expected the Medic offer.");
-        medic.access = [];
+        medic.routes = [];
         await route.fulfill({ response, json: view });
         return;
       }
@@ -1176,9 +1181,9 @@ test("loads a direct connector's offer from its target while a different card is
       const view: ProgressionView = await response.json();
       if (view.result.kind !== "graph") throw new Error("Expected outgoing Graph.");
       const doctor = view.result.page.record_routes?.find(
-        ({ record }) => record.navigation.record_key === DOCTORS_VISITATION,
+        ({ navigation }) => navigation.record_key === DOCTORS_VISITATION,
       );
-      if (doctor) doctor.access = [];
+      if (doctor) doctor.routes = [];
       return route.fulfill({ response, json: view });
     }
     if (record_key === DOCTORS_VISITATION && read.direction === "incoming") {
@@ -1196,12 +1201,15 @@ test("loads a direct connector's offer from its target while a different card is
         return route.fulfill({ response, json: view });
       }
       const medic = view.result.page.record_routes?.find(
-        ({ record }) => record.navigation.record_key === MEDIC,
+        ({ navigation }) => navigation.record_key === MEDIC,
       );
-      if (!medic?.access[0]) throw new Error("Expected the Medic offer.");
+      if (!medic?.routes?.[0]) throw new Error("Expected the Medic offer.");
       view.result.offset = read.offset;
-      medic.access[0].level = 6;
-      medic.access[0].feat_level = 4;
+      const listing = medic.routes[0];
+      if (listing.mechanism.kind !== "archetype_feat")
+        throw new Error("Expected an archetype listing.");
+      listing.mechanism.offered_level = 6;
+      listing.printed_level = 4;
       return route.fulfill({ response, json: view });
     }
     await route.continue();

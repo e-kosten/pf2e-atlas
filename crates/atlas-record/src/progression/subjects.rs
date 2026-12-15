@@ -1,10 +1,10 @@
-use super::grant_predicate::{DeclaredGrantCondition, interpret};
+use super::grant_predicate::interpret;
 use super::{
     BuildCondition, BuildFact, PrerequisiteExpression, ProficiencyRank, ProficiencySubject,
     STANDARD_SKILLS, SelectionRequirement,
 };
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
-use atlas_domain::{CompanionCapability, RecordKey};
+use atlas_domain::{CompanionCapability, GrantExpression, RecordKey, UnsupportedGrantReason};
 use atlas_foundry_model::{
     RuleSource, SourceContext, SourcePresence,
     generated::{
@@ -210,7 +210,7 @@ pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedDeclaredGrant {
-    pub condition: Option<DeclaredGrantCondition>,
+    pub condition: Option<GrantExpression>,
     pub reevaluate_on_update: Option<bool>,
     pub in_memory_only: Option<bool>,
 }
@@ -221,8 +221,8 @@ impl CheckedDeclaredGrant {
         if self.reevaluate_on_update == Some(true)
             && matches!(
                 self.condition,
-                None | Some(DeclaredGrantCondition::Unsupported {
-                    reason: "grant_activation"
+                None | Some(GrantExpression::Unsupported {
+                    reason: UnsupportedGrantReason::GrantActivation
                 })
             )
         {
@@ -279,8 +279,8 @@ pub fn declared_grant_condition(
     );
     let condition = match &grant.predicate {
         _ if !active || grant.spinoff.as_value().is_some_and(|s| !s.is_empty()) => {
-            Some(DeclaredGrantCondition::Unsupported {
-                reason: "grant_activation",
+            Some(GrantExpression::Unsupported {
+                reason: UnsupportedGrantReason::GrantActivation,
             })
         }
         SourcePresence::Missing => None,

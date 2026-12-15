@@ -1,9 +1,11 @@
 use super::*;
 use crate::progression::{PAGE_SIZE, access, graph, graph_preparation, path_page};
+use atlas_app_model::ProgressionAccessRole;
 use atlas_app_model::{
-    ProgressionAccessPoolKind, ProgressionAttribute, ProgressionConnectionScope,
-    ProgressionPathDirection, ProgressionRequirementCoverage,
+    ProgressionAccessPoolKind, ProgressionConnectionScope, ProgressionPathDirection,
+    ProgressionRequirementCoverage,
 };
+use atlas_domain::Attribute;
 use atlas_record::progression::{ProgressionIndex, prepare};
 use atlas_search::{
     GetRecordsRequest,
@@ -11,64 +13,55 @@ use atlas_search::{
 };
 use serde_json::{Value, json};
 
-fn requirement(
-    path: &str,
-    kind: Kind,
-    fact: Option<Fact>,
-    children: Vec<Requirement>,
-) -> Requirement {
+fn all(path: &str, children: Vec<Requirement>) -> Requirement {
+    requirement(path, Fact::AllOf { children })
+}
+fn any(path: &str, children: Vec<Requirement>) -> Requirement {
+    requirement(path, Fact::AnyOf { children })
+}
+fn requirement(path: &str, body: Fact) -> Requirement {
     Requirement {
-        kind,
-        children,
+        body,
         label: path.into(),
         link_suffix: None,
         subject_key: None,
         path: path.into(),
         navigation: None,
-        companion: None,
         has_prerequisites: false,
-        fact,
         source_location: None,
     }
 }
 
-fn attribute(path: &str, attribute: ProgressionAttribute, minimum: i8) -> Requirement {
-    requirement(
-        path,
-        Kind::AttributeMinimum,
-        Some(Fact::AttributeMinimum { attribute, minimum }),
-        vec![],
-    )
+fn attribute(path: &str, attribute: Attribute, minimum: i8) -> Requirement {
+    requirement(path, Fact::AttributeMinimum { attribute, minimum })
 }
 
 #[test]
 fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
-    use ProgressionAttribute::{Constitution, Intelligence, Wisdom};
+    use Attribute::{Constitution, Intelligence, Wisdom};
     let a = attribute("a", Constitution, 2);
     let b = attribute("b", Intelligence, 2);
     let c = attribute("c", Constitution, 3);
     let d = attribute("d", Wisdom, 2);
-    let alt = requirement("alt", Kind::AnyOf, None, vec![a.clone(), b.clone()]);
+    let alt = any("alt", vec![a.clone(), b.clone()]);
     assert!(!proves(&alt, &a));
-    let stronger = requirement("both", Kind::AnyOf, None, vec![b.clone(), c.clone()]);
+    let stronger = any("both", vec![b.clone(), c.clone()]);
     assert!(proves(&stronger, &alt));
-    assert!(proves(
-        &requirement("nested", Kind::AllOf, None, vec![stronger, d.clone()]),
-        &alt
-    ));
-    let unknown_arm = requirement(
+    assert!(proves(&all("nested", vec![stronger, d.clone()]), &alt));
+    let unknown_arm = any(
         "partial",
-        Kind::AnyOf,
-        None,
-        vec![c.clone(), requirement("?", Kind::Unavailable, None, vec![])],
+        vec![c.clone(), requirement("?", Fact::Unavailable {})],
     );
     assert!(!proves(&unknown_arm, &alt));
     assert!(!proves(&a, &c));
     assert!(proves(&c, &a));
-    let tree = requirement("root", Kind::AllOf, None, vec![alt, d.clone()]);
+    let tree = all("root", vec![alt, d.clone()]);
     assert_eq!(remaining(&tree, &mut |node| proves(&a, node)), Some(d));
 
     let mut occurrence = Occurrence {
+        kind: ProgressionAccessRole::Grant,
+        label: String::new(),
+        notes: vec![],
         id: "grant".into(),
         provider: "feats-srd:exampleprovider1".into(),
         target: "feats-srd:exampletarget001".into(),
@@ -118,13 +111,18 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
 
 #[test]
 fn authored_words_are_displayable_but_cannot_prove_another_clause() {
-    let text = requirement("a family tradition", Kind::AuthoredText, None, vec![]);
-    let threshold = attribute("con", ProgressionAttribute::Constitution, 2);
-    let group = |kind| requirement("group", kind, None, vec![threshold.clone(), text.clone()]);
+    let text = requirement("a family tradition", Fact::AuthoredText {});
+    let threshold = attribute("con", Attribute::Constitution, 2);
+    let group = |make: fn(&str, Vec<Requirement>) -> Requirement| {
+        make("group", vec![threshold.clone(), text.clone()])
+    };
     assert!(!proves(&text, &text));
-    assert!(!proves(&group(Kind::AnyOf), &threshold));
+    assert!(!proves(&group(any), &threshold));
 
     let grant = Occurrence {
+        kind: ProgressionAccessRole::Grant,
+        label: String::new(),
+        notes: vec![],
         id: "grant".into(),
         provider: "feats-srd:exampleprovider1".into(),
         target: "feats-srd:exampletarget001".into(),
@@ -137,11 +135,11 @@ fn authored_words_are_displayable_but_cannot_prove_another_clause() {
     };
     let entry = [threshold.clone(), text.clone()];
     let check = |kind, policy| qualify(&grant, &entry, &[group(kind)], policy, None, &[]);
-    let applies = check(Kind::AllOf, Some(&Authored::Applies));
+    let applies = check(all, Some(&Authored::Applies));
     assert_eq!(
         applies.route_requirements,
         Residual::Required {
-            requirements: vec![group(Kind::AllOf)]
+            requirements: vec![group(all)]
         }
     );
     assert_eq!(
@@ -154,7 +152,7 @@ fn authored_words_are_displayable_but_cannot_prove_another_clause() {
         applies.at_normal_entry().applicable(),
         std::slice::from_ref(&text)
     );
-    let unstated = check(Kind::AllOf, None);
+    let unstated = check(all, None);
     assert_eq!(
         unstated.normal_entry,
         Some(Residual::Conditional {
@@ -163,24 +161,22 @@ fn authored_words_are_displayable_but_cannot_prove_another_clause() {
     );
     assert!(unstated.at_normal_entry().applicable().is_empty());
     assert_eq!(
-        check(Kind::AnyOf, Some(&Authored::Applies)).normal_entry,
+        check(any, Some(&Authored::Applies)).normal_entry,
         Some(Residual::Covered)
     );
     assert_eq!(
-        check(Kind::AllOf, Some(&Authored::Waived)).route_requirements,
+        check(all, Some(&Authored::Waived)).route_requirements,
         Residual::Waived
     );
 }
 
 #[test]
 fn missing_wording_preserves_the_group_and_its_independent_policy() {
-    let group = requirement(
+    let group = any(
         "group",
-        Kind::AnyOf,
-        None,
         vec![
-            attribute("con", ProgressionAttribute::Constitution, 2),
-            requirement("missing", Kind::Unavailable, None, vec![]),
+            attribute("con", Attribute::Constitution, 2),
+            requirement("missing", Fact::Unavailable {}),
         ],
     );
     for policy in [Policy::Applies, Policy::Unresolved] {
@@ -200,39 +196,36 @@ fn missing_wording_preserves_the_group_and_its_independent_policy() {
 
 #[test]
 fn nested_provider_skill_minima_must_agree_with_the_trigger() {
-    use atlas_app_model::ProgressionRank;
     let expert = requirement(
         "skill",
-        Kind::Proficiency,
-        Some(Fact::Proficiency {
-            subject: ProgressionProficiencySubjectView::Skill {
+        Fact::Proficiency {
+            subject: ProficiencySubject::Skill {
                 name: "Society".into(),
             },
-            minimum: ProgressionRank::Expert,
+            minimum: ProficiencyRank::Expert,
             rank_label: "Expert".into(),
-        }),
-        vec![],
+        },
     );
     let exact = Expression::SkillRank {
         skill: "Society".into(),
-        rank: ProgressionRank::Trained,
+        rank: ProficiencyRank::Trained,
         comparison: Comparison::Exact,
     };
-    let children = vec![expert, attribute("wis", ProgressionAttribute::Wisdom, 2)];
+    let children = vec![expert, attribute("wis", Attribute::Wisdom, 2)];
     assert!(!predicate::permits_entry(
         &exact,
-        &[requirement("all", Kind::AllOf, None, children.clone())]
+        &[all("all", children.clone())]
     ));
-    assert!(predicate::permits_entry(
-        &exact,
-        &[requirement("any", Kind::AnyOf, None, children)]
-    ));
+    assert!(predicate::permits_entry(&exact, &[any("any", children)]));
 }
 
 #[test]
 fn a_later_grant_rechecks_the_providers_old_requirements() {
-    let threshold = attribute("constitution", ProgressionAttribute::Constitution, 2);
+    let threshold = attribute("constitution", Attribute::Constitution, 2);
     let route = Occurrence {
+        kind: ProgressionAccessRole::DeclaredGrant,
+        label: String::new(),
+        notes: vec![],
         id: "later-grant".into(),
         provider: "feats-srd:exampleprovider1".into(),
         target: "feats-srd:exampletarget001".into(),
@@ -274,16 +267,19 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
             }),
         };
         let fact =
-            super::super::requirement_facts::leaf(&expression, field.then_some(clause.as_str()));
-        requirement(title, Kind::Record, fact, vec![])
+            super::super::requirement_facts::body(&expression, field.then_some(clause.as_str()));
+        requirement(title, fact)
     };
     let enigma = projected("Enigma muse", "Enigma", true);
     assert!(!is_record(&enigma, key));
     assert!(!proves(&enigma, &enigma));
-    let skill = attribute("intelligence", ProgressionAttribute::Intelligence, 3);
+    let skill = attribute("intelligence", Attribute::Intelligence, 3);
     let route = Occurrence {
+        kind: ProgressionAccessRole::Offer,
+        label: String::new(),
+        notes: vec![],
         id: "loremaster-offer".into(),
-        provider: LOREMASTER.into(),
+        provider: atlas_record::progression::access::qualification::LOREMASTER.into(),
         target: "feats-srd:c6CS97Zs0DPmInaI".into(),
         printed_level: Some(6),
         mechanism: Mechanism::ArchetypeFeat {
@@ -302,12 +298,26 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
     ] {
         let mut reference = projected(fragment, "Changed title", available);
         reference.link_suffix = Some(" muse".into());
-        let result = qualify(&route, &[], &[reference], Some(&authored), Some(true), &[]);
+        let result = qualify(
+            &route,
+            &[],
+            &[reference],
+            Some(&authored),
+            Some(ProofContext::PossibleException),
+            &[],
+        );
         assert_eq!(!result.waived_requirements.is_empty(), waived, "{fragment}");
     }
-    let prose = requirement("a secret pact", Kind::AuthoredText, None, vec![]);
+    let prose = requirement("a secret pact", Fact::AuthoredText {});
     let tree = [enigma.clone(), skill.clone(), prose.clone()];
-    let additional = qualify(&route, &[], &tree, Some(&authored), Some(true), &[]);
+    let additional = qualify(
+        &route,
+        &[],
+        &tree,
+        Some(&authored),
+        Some(ProofContext::PossibleException),
+        &[],
+    );
     assert_eq!(additional.prerequisite_policy, Policy::Adjusted);
     assert_eq!(additional.waived_requirements, [enigma]);
     assert_eq!(additional.at_normal_entry().applicable(), [skill, prose]);
@@ -315,7 +325,7 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
         additional.route_requirements,
         Residual::Required { .. }
     ));
-    let ordinary = qualify(&route, &[], &tree, None, Some(false), &[]);
+    let ordinary = qualify(&route, &[], &tree, None, None, &[]);
     assert_eq!(ordinary.prerequisite_policy, Policy::Applies);
     assert_eq!(ordinary.at_normal_entry().applicable(), tree);
     let mut additional_route = route.clone();
@@ -478,7 +488,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         panic!("normal prerequisites were dropped")
     };
     assert_eq!(tree[0].label, "Expert in Crafting");
-    let occurrence = &row.access_occurrences[0];
+    let occurrence = &row.routes[0];
     let waiver = occurrence.qualification.as_deref().unwrap();
     assert_eq!(waiver.prerequisite_policy, Policy::Waived);
     assert!(waiver.at_normal_entry().applicable().is_empty());
@@ -487,7 +497,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         access::reverse(&reader, &inventor, 0, PAGE_SIZE)
             .unwrap()
             .entries[0]
-            .access_occurrences
+            .routes
             .as_slice(),
         std::slice::from_ref(occurrence)
     );
@@ -499,10 +509,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         PAGE_SIZE,
     )
     .unwrap();
-    assert_eq!(
-        graph.entries[0].access[0].occurrence.as_ref(),
-        Some(occurrence)
-    );
+    assert_eq!(&graph.entries[0].routes[0], occurrence);
 
     let grants = |id, direction| {
         graph::record_paths(
@@ -520,7 +527,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         .links
         .iter()
         .find(|link| link.neighbor.label == "Peerless Inventor")
-        .and_then(|link| link.route.occurrence.as_ref())
+        .and_then(|link| link.route.occurrence())
         .and_then(|route| route.qualification.as_deref())
         .unwrap();
     assert_eq!(peerless.prerequisite_policy, Policy::Waived);
@@ -534,8 +541,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     let three = grants("FFHNGhVapUycx3f5", ProgressionPathDirection::Outgoing);
     let retained = three.links[0]
         .route
-        .occurrence
-        .as_ref()
+        .occurrence()
         .unwrap()
         .qualification
         .as_deref()
@@ -553,7 +559,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             .links
             .iter()
             .find_map(|link| {
-                let route = link.route.occurrence.as_ref()?;
+                let route = link.route.occurrence()?;
                 (route.provider == provider).then_some(route)
             })
             .unwrap()
@@ -597,18 +603,20 @@ fn qualified_identities_and_unreadable_grants_do_not_depend_on_link_text() {
     };
     let mut needed = requirement(
         "AIUVARIN",
-        Kind::Record,
-        super::super::requirement_facts::leaf(&expression, None),
-        vec![],
+        super::super::requirement_facts::body(&expression, None),
     );
     needed.link_suffix = Some(" heritage".into());
     let mut route = Occurrence {
+        kind: ProgressionAccessRole::Offer,
+        label: String::new(),
+        notes: vec![],
         id: "route".into(),
         provider: provider.into(),
         target: "feats-srd:exampletarget001".into(),
         printed_level: Some(2),
         mechanism: Mechanism::AncestryFeat {
             trait_key: "aiuvarin".into(),
+            pool: None,
         },
         evidence: vec![],
         qualification: None,

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type {
-  ProgressionPathEntryView,
+  ProgressionEntryView,
   ProgressionRequest,
   ProgressionRequirementView,
   ProgressionView,
@@ -105,14 +105,18 @@ beforeEach(() => {
 
 it("continues reading the same entry's rows while its drawn connection is open", async () => {
   const subjectRequirement = {
-    kind: "record",
+    body: { kind: "record", record_key: subject.record_key, qualification: "plain" },
     path: authoredPath,
     label: "Subject record",
     navigation: subject,
-    children: [],
   } satisfies ProgressionRequirementView;
   const root = graphRoot([
-    { ...subjectRequirement, label: "Prerequisite record", navigation: prerequisite },
+    {
+      ...subjectRequirement,
+      body: { ...subjectRequirement.body, record_key: prerequisite.record_key },
+      label: "Prerequisite record",
+      navigation: prerequisite,
+    },
   ]);
   let releasePage!: () => void;
   const pageGate = new Promise<void>((resolve) => {
@@ -191,47 +195,40 @@ it("continues reading the same entry's rows while its drawn connection is open",
   }
 });
 
-it("keeps the exact undrawn offer and uses its route requirements", async () => {
+it("keeps each Chelaxian Scion listing and its requirements through selection and drawing", async () => {
   const routeRequirement = {
-    kind: "authored_text",
+    body: { kind: "authored_text" },
     label: "An authored condition",
     path: authoredPath,
-    children: [],
   } satisfies ProgressionRequirementView;
   const option = {
-    record: {
-      title: "Offered record",
-      navigation: target,
-      requirements: [],
-      witnesses: [],
-    },
-    access: [2, 4].map((level) => ({
+    title: "Knowledge is Power",
+    level: 6,
+    navigation: target,
+    requirements: [],
+    witnesses: [],
+    routes: [4, 8].map((level) => ({
+      notes: [level === 4 ? "Leroung" : "Charthagnion"],
       id: `offer-${level}`,
       kind: "offer" as const,
       label: "Archetype feat",
-      level,
-      feat_level: 2,
-      selector_level: null,
-      occurrence: {
-        id: `occurrence-${level}`,
-        provider: subject.record_key,
-        target: target.record_key,
-        printed_level: 2,
-        mechanism: {
-          kind: "archetype_feat" as const,
-          offered_level: level,
-          skill_feat: false,
-        },
-        qualification: {
-          prerequisite_policy: "applies" as const,
-          route_requirements:
-            level === 4
-              ? { kind: "required" as const, requirements: [routeRequirement] }
-              : { kind: "covered" as const },
-        },
+      provider: subject.record_key,
+      target: target.record_key,
+      printed_level: 6,
+      mechanism: {
+        kind: "archetype_feat" as const,
+        offered_level: level,
+        skill_feat: false,
+      },
+      qualification: {
+        prerequisite_policy: "applies" as const,
+        route_requirements:
+          level === 8
+            ? { kind: "required" as const, requirements: [routeRequirement] }
+            : { kind: "covered" as const },
       },
     })),
-  } satisfies ProgressionPathEntryView;
+  } satisfies ProgressionEntryView;
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     if (request.read.kind === "graph" && request.read.direction === "outgoing")
       return response(request, {
@@ -252,15 +249,15 @@ it("keeps the exact undrawn offer and uses its route requirements", async () => 
     await waitFor(() =>
       expect(graph.result.current.relationship).toMatchObject({
         kind: "choice",
-        choice: { route: { id: "offer-4", level: 4 } },
+        choice: { route: { id: "offer-8", mechanism: { offered_level: 8 } } },
       }),
     );
     expect(graph.result.current.connector).toBeUndefined();
     expect(graph.result.current.frame?.layout.edges).toHaveLength(0);
     expect(graph.result.current.inspection.get("down")?.rows).toHaveLength(2);
     expect(graph.result.current.relationshipError).toBeUndefined();
-    expect(graph.result.current.explanation?.routes).toEqual([option.access[1]]);
-    expect(graph.result.current.explanation?.requirements).toBeUndefined();
+    expect(graph.result.current.explanation?.routes).toEqual([option.routes[1]]);
+    expect(graph.result.current.explanation?.requirements).toEqual([]);
     expect(graph.result.current.frame?.layout.edges).toHaveLength(0);
     act(() =>
       graph.result.current.operate(
@@ -285,11 +282,11 @@ it("keeps the exact undrawn offer and uses its route requirements", async () => 
     await waitFor(() =>
       expect(graph.result.current.relationship).toMatchObject({
         kind: "choice",
-        choice: { route: { id: "offer-4" } },
+        choice: { route: { id: "offer-8" } },
       }),
     );
     expect(graph.result.current.connector).toBeUndefined();
-    expect(graph.result.current.explanation?.routes).toEqual([option.access[1]]);
+    expect(graph.result.current.explanation?.routes).toEqual([option.routes[1]]);
 
     const [otherRow] = graph.result.current.inspection.get("down")!.rows;
     act(() =>
@@ -303,14 +300,14 @@ it("keeps the exact undrawn offer and uses its route requirements", async () => 
     await waitFor(() =>
       expect(graph.result.current.frame?.layout.edges[0]?.access).toHaveLength(2),
     );
-    expect(graph.result.current.explanation?.routes).toEqual([option.access[1]]);
+    expect(graph.result.current.explanation?.routes).toEqual([option.routes[1]]);
     act(() => graph.result.current.selectConnector(drawnRow!.connector));
     await waitFor(() => {
       expect(graph.result.current.relationship?.kind).toBe("connector");
       expect(graph.result.current.explanation?.routes).toEqual(
-        expect.arrayContaining(option.access),
+        expect.arrayContaining(option.routes),
       );
-      expect(graph.result.current.explanation?.requirements).toBeUndefined();
+      expect(graph.result.current.explanation?.requirements).toEqual([]);
     });
     expect(getProgression.mock.calls.map(([request]) => request)).not.toContainEqual(
       expect.objectContaining({

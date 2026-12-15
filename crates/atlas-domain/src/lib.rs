@@ -1,6 +1,20 @@
 #![deny(unsafe_code)]
 
 pub mod categories;
+mod progression;
+pub use progression::{
+    ActorSave, Attribute, ClassProficiency, CompanionAttackName, CompanionKind, DistinctSkillSet,
+    DivineFont, ProficiencyRank, ProficiencySubject, SelectedClassOption, SkillGroup,
+    TraditionSkillSource,
+};
+mod casting;
+pub use casting::{
+    CastingCriterion, CastingMode, InnateSpellOrigin, NamedSpellAccess, RankComparison, SpellGrant,
+    SpellQualification, SpellTradition,
+};
+mod grant;
+pub use grant::{GrantComparison, GrantExpression, GrantOption, UnsupportedGrantReason};
+
 mod name_lookup;
 pub mod root_kind;
 mod search_profile;

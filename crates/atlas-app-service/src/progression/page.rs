@@ -13,6 +13,8 @@ pub(super) struct Selection {
     pub neighbors: Vec<RecordKey>,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
     pub offers: Vec<SourceContentLocator>,
+    /// Reverse ancestry can request only the raw evidence locations.
+    pub omit_route_navigation: bool,
 }
 
 type Tree = (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>);
@@ -41,6 +43,7 @@ impl<'a> SelectedPage<'a> {
             neighbors,
             summaries,
             offers,
+            ..
         } = selection;
         let mut remaining = BTreeMap::new();
         for key in neighbors {

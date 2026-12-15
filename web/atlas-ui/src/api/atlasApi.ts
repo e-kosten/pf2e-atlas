@@ -730,7 +730,7 @@ export async function findProgressionSubjects(
 export async function getProgressionSubject(
   request: import("../generated/atlas").ProgressionSubjectRequest,
   signal?: AbortSignal,
-): Promise<import("../generated/atlas").ProgressionSubjectView> {
+): Promise<import("../generated/atlas").ProgressionSubjectResponse> {
   return http.progressionSubject(checkRequest(request), { intent: "read", signal });
 }
 

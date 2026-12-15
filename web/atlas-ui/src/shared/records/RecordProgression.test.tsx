@@ -20,7 +20,7 @@ import type {
   ProgressionFamilyView,
   ProgressionFeatGroupSelection,
   ProgressionOverviewView,
-  ProgressionPathEntryView,
+  ProgressionEntryView,
   ProgressionRequest,
   ProgressionRequirementView,
   ProgressionView,
@@ -75,25 +75,22 @@ const ancestryFeat = rootNavigation("feats:ElvenInstincts01");
 const aiuvarin = rootNavigation("heritages:AiuvarinHeritage");
 const authoredField = "/system/prerequisites/value/0/value";
 const buddingSpeaker = {
-  kind: "record",
+  body: { kind: "record", qualification: "plain", record_key: heritage.record_key },
   path: "/0/0",
   label: "Budding Speaker",
   navigation: heritage,
-  children: [],
 } satisfies ProgressionRequirementView;
 const speakerTraining = {
-  kind: "record",
+  body: { kind: "record", qualification: "plain", record_key: training.record_key },
   path: "/0/1",
   label: "Speaker in Training",
   navigation: training,
-  children: [],
 } satisfies ProgressionRequirementView;
 
 const alternatives = {
-  kind: "any_of",
+  body: { kind: "any_of", children: [buddingSpeaker, speakerTraining] },
   path: "/0",
   label: "Any of",
-  children: [buddingSpeaker, speakerTraining],
 } satisfies ProgressionRequirementView;
 
 function response(
@@ -189,7 +186,7 @@ beforeEach(() => {
   }));
 });
 
-function setupGraph(incoming: ProgressionPathEntryView[] = []) {
+function setupGraph(incoming: ProgressionEntryView[] = []) {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     switch (request.read.kind) {
       case "graph_root":
@@ -258,21 +255,19 @@ it("opens a record drawer from the graph even without an inherited reference han
 it("opens an access-only graph and inspects the route level separately from the printed level", async () => {
   setupGraph([
     {
-      record: {
-        navigation: heritage,
-        title: "Budding Speaker",
-        requirements: [],
-        witnesses: [],
-      },
-      access: [
+      navigation: heritage,
+      title: "Budding Speaker",
+      requirements: [],
+      witnesses: [],
+      routes: [
         {
           id: "offering",
           kind: "offer",
           label: "Archetype feat",
-          level: 4,
-          feat_level: 2,
-          selector_level: null,
-          evidence: heritage,
+          provider: heritage.record_key,
+          target: speaker.record_key,
+          mechanism: { kind: "archetype_feat", offered_level: 4, skill_feat: false },
+          printed_level: 2,
         },
       ],
     },
@@ -497,18 +492,24 @@ it("uses the supplied name casing and restores the written text when links chang
 it("reads a grouped reverse alternative in prose and preserves the progression history", async () => {
   const grouped = [
     {
-      kind: "all_of",
       path: "/requirements",
       label: "All of",
-      children: [
-        alternatives,
-        {
-          kind: "proficiency",
-          path: "/medicine",
-          label: "Trained in Medicine",
-          children: [],
-        },
-      ],
+      body: {
+        kind: "all_of",
+        children: [
+          alternatives,
+          {
+            body: {
+              kind: "proficiency",
+              minimum: "trained",
+              rank_label: "Trained",
+              subject: { kind: "skill", name: "Medicine" },
+            },
+            path: "/medicine",
+            label: "Trained in Medicine",
+          },
+        ],
+      },
     },
   ] satisfies ProgressionRequirementView[];
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
@@ -573,18 +574,19 @@ it("reads a grouped reverse alternative in prose and preserves the progression h
 it("shows a terminal match’s additional conditions without loading the branch", async () => {
   const mandatory = [
     {
-      kind: "all_of",
       path: "/requirements",
       label: "All of",
-      children: [
-        buddingSpeaker,
-        {
-          kind: "unavailable",
-          path: "/other",
-          label: "can't have a patron deity",
-          children: [],
-        },
-      ],
+      body: {
+        kind: "all_of",
+        children: [
+          buddingSpeaker,
+          {
+            body: { kind: "unavailable" },
+            path: "/other",
+            label: "can't have a patron deity",
+          },
+        ],
+      },
     },
   ] satisfies ProgressionRequirementView[];
   const reload = vi.fn();
@@ -734,9 +736,9 @@ it("rejects misplaced feat groups and continuations that repeat or skip entries"
         id: "offering",
         navigation: speaker,
         title: "Speaker",
-        slot: "Feat",
+        routes: [],
+        level,
         context: [],
-        notes: [],
         requirements: { kind: "omitted" as const },
       },
     ],
@@ -846,9 +848,8 @@ it("pages access routes independently and opens a route's record in the drawer",
     navigation,
     title,
     level,
-    slot: "Class feat",
+
     context: [],
-    notes: [],
     requirements: { kind: "omitted" } as const,
   });
   const occurrence = {
@@ -858,10 +859,12 @@ it("pages access routes independently and opens a route's record in the drawer",
   };
   const firstRoute = {
     ...route(speaker, "First route", 1),
-    access_occurrences: [
+    routes: [
       {
         ...occurrence,
         id: "choice",
+        kind: "offer",
+        label: "Class feat",
         mechanism: { kind: "class_feat" },
         qualification: {
           prerequisite_policy: "applies",
@@ -871,6 +874,8 @@ it("pages access routes independently and opens a route's record in the drawer",
       {
         ...occurrence,
         id: "grant",
+        kind: "grant",
+        label: "Fixed grant",
         mechanism: { kind: "fixed_grant", granted_level: 1 },
         qualification: {
           prerequisite_policy: "waived",
@@ -897,11 +902,13 @@ it("pages access routes independently and opens a route's record in the drawer",
             entries: [
               {
                 ...route(training, "Second route", 4),
-                access_occurrences: [
+                routes: [
                   {
                     ...occurrence,
                     provider: training.record_key,
                     id: "separate-rule",
+                    kind: "grant",
+                    label: "Fixed grant",
                     mechanism: { kind: "fixed_grant", granted_level: 4 },
                     qualification: {
                       prerequisite_policy: "waived",
@@ -980,25 +987,26 @@ it.each([
   async (kind, fact, policy, visible) => {
     const routeRequirements = [
       {
-        kind: "any_of",
         path: "/0",
         label: "Any of",
-        children: [
-          {
-            kind: "companion",
-            path: "/0/0",
-            label: "a familiar",
-            companion: "familiar",
-            children: [],
-          },
-          {
-            kind: fact,
-            path: "/0/1",
-            label:
-              fact === "authored_text" ? "another companion" : "Reference unavailable",
-            children: [],
-          },
-        ],
+        body: {
+          kind: "any_of",
+          children: [
+            {
+              body: { kind: "companion", capability: "familiar" },
+              path: "/0/0",
+              label: "a familiar",
+            },
+            {
+              body: { kind: fact },
+              path: "/0/1",
+              label:
+                fact === "authored_text"
+                  ? "another companion"
+                  : "Reference unavailable",
+            },
+          ],
+        },
       },
     ] satisfies ProgressionRequirementView[];
     getProgression.mockImplementation(async (request: ProgressionRequest) => {
@@ -1023,25 +1031,31 @@ it.each([
                   title: "Familiar upgrade",
                   navigation: speaker,
                   level: 4,
-                  slot: "Class feat",
+
                   context: [],
-                  notes: ["Requires Medic Dedication", "Requires Medic Dedication"],
                   requirements: {
                     kind: "included",
                     tree: [
                       {
-                        kind: "proficiency",
+                        body: {
+                          kind: "proficiency",
+                          minimum: "expert",
+                          rank_label: "Expert",
+                          subject: { kind: "skill", name: "Crafting" },
+                        },
                         path: "/1",
                         label: "Expert in Crafting",
-                        children: [],
                       },
                       ...routeRequirements,
                     ],
                     witnesses: [],
                   },
-                  access_occurrences: [
+                  routes: [
                     {
                       id: "test-route",
+                      kind: "offer",
+                      label: "Archetype feat",
+                      notes: ["Requires Medic Dedication", "Requires Medic Dedication"],
                       provider: heritage.record_key,
                       target: speaker.record_key,
                       mechanism: {
@@ -1124,10 +1138,9 @@ it("reads only prerequisite branches under Prerequisites and exposes an exact Gr
         ? [{ ...speakerTraining, has_prerequisites: true }]
         : [
             {
-              kind: "unavailable",
+              body: { kind: "unavailable" },
               label: "A performance of your own",
               path: "/0",
-              children: [],
             } satisfies ProgressionRequirementView,
           ];
     return response(request, { kind: "prerequisites", prerequisites });

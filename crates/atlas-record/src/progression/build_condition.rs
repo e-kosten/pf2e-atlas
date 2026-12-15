@@ -1,5 +1,7 @@
 use super::{BuildFact, ProficiencyRank, SpellTradition, TextRange};
-use atlas_domain::{RecordKey, TraitKey};
+use atlas_domain::{
+    CompanionAttackName, CompanionKind, DivineFont, RecordKey, SelectedClassOption, TraitKey,
+};
 use atlas_foundry_model::generated::{
     ArmorSystemSourceBaseItem, LabeledSpeedType, Language, PhysicalSystemSourceSize,
     Sanctification, SenseConstructorParamsType, WeaponSystemSourceBaseItem,
@@ -62,19 +64,6 @@ pub enum QualifiedCompanionRequirement {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CompanionKind {
-    Animal,
-    Construct,
-    DragonAnimal,
-    Eidolon,
-    PhantomEidolon,
-    /// The companion chosen through Beast Lord Dedication.
-    United,
-    Pet,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CompanionQualification {
@@ -89,23 +78,6 @@ pub enum CompanionQualification {
     UnarmedAttackTrait { any_of: Vec<TraitKey> },
     DamagingSupportBenefit,
     MountSpecialAbility,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CompanionAttackName {
-    Antlers,
-    Claw,
-    Fangs,
-    Fist,
-    Foot,
-    Head,
-    Hoof,
-    Horn,
-    Jaws,
-    Pincer,
-    Tail,
-    Talon,
 }
 
 impl BuildCondition {
@@ -222,44 +194,33 @@ pub enum SelectionRequirement {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SelectedClassOption {
-    AnimisticPractice,
-    ChampionCause,
-    DruidOrder,
-    OracleMystery,
-    RogueRacket,
-    ClassArchetype,
-}
-
-impl SelectedClassOption {
-    pub(super) fn declared_tags(item: crate::source_record::ItemSourceView<'_>) -> Vec<Self> {
-        let crate::source_record::ItemSourceView::FeatSource(feat) = item else {
-            return Vec::new();
-        };
-        let Some(tags) = feat
-            .system
-            .as_value()
-            .and_then(|system| system.traits.as_value())
-            .and_then(|traits| traits.other_tags.as_value())
-        else {
-            return Vec::new();
-        };
-        tags.iter()
-            .filter_map(|tag| {
-                Some(match tag.as_str() {
-                    "animistic-practice" => Self::AnimisticPractice,
-                    "champion-cause" => Self::ChampionCause,
-                    "druid-order" => Self::DruidOrder,
-                    "oracle-mystery" => Self::OracleMystery,
-                    "rogue-racket" => Self::RogueRacket,
-                    "class-archetype" => Self::ClassArchetype,
-                    _ => return None,
-                })
+pub(super) fn declared_tags(
+    item: crate::source_record::ItemSourceView<'_>,
+) -> Vec<SelectedClassOption> {
+    let crate::source_record::ItemSourceView::FeatSource(feat) = item else {
+        return Vec::new();
+    };
+    let Some(tags) = feat
+        .system
+        .as_value()
+        .and_then(|system| system.traits.as_value())
+        .and_then(|traits| traits.other_tags.as_value())
+    else {
+        return Vec::new();
+    };
+    tags.iter()
+        .filter_map(|tag| {
+            Some(match tag.as_str() {
+                "animistic-practice" => SelectedClassOption::AnimisticPractice,
+                "champion-cause" => SelectedClassOption::ChampionCause,
+                "druid-order" => SelectedClassOption::DruidOrder,
+                "oracle-mystery" => SelectedClassOption::OracleMystery,
+                "rogue-racket" => SelectedClassOption::RogueRacket,
+                "class-archetype" => SelectedClassOption::ClassArchetype,
+                _ => return None,
             })
-            .collect()
-    }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -370,13 +331,6 @@ pub enum DivineRequirement {
     IsSanctified { sanctification: Sanctification },
     LacksSanctification { sanctification: Sanctification },
     NeitherSanctification,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DivineFont {
-    Heal,
-    Harm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

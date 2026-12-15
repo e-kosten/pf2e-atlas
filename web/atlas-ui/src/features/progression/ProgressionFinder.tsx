@@ -30,7 +30,7 @@ import type {
   ProgressionDirectoryGroupView,
   ProgressionFinderInput,
   ProgressionFinderView,
-  ProgressionGraphNodeView,
+  ProgressionSubjectView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import { boundReferenceMeta } from "../../shared/queries/referenceQueries";
@@ -221,7 +221,7 @@ export function ProgressionFinder({
     setDraft(next);
   }
 
-  function rememberResult(node: ProgressionGraphNodeView) {
+  function rememberResult(node: ProgressionSubjectView) {
     if (retaining) {
       setDraft(shownCriteria);
       setSettledText(shownCriteria.text);
@@ -239,7 +239,7 @@ export function ProgressionFinder({
 
   function readResult(
     event: MouseEvent<HTMLElement>,
-    node: ProgressionGraphNodeView,
+    node: ProgressionSubjectView,
     navigation: RecordNavigationView,
     rules: boolean,
   ) {
@@ -259,7 +259,7 @@ export function ProgressionFinder({
   }
 
   function subjectLink(
-    node: ProgressionGraphNodeView,
+    node: ProgressionSubjectView,
     label = node.label,
     finderResult = false,
   ) {
@@ -449,10 +449,10 @@ export function ProgressionFinder({
 }
 
 type DirectoryItemActions = {
-  subjectLink: (node: ProgressionGraphNodeView) => ReactNode;
+  subjectLink: (node: ProgressionSubjectView) => ReactNode;
   readResult: (
     event: MouseEvent<HTMLElement>,
-    node: ProgressionGraphNodeView,
+    node: ProgressionSubjectView,
     navigation: RecordNavigationView,
     rules: boolean,
   ) => void;

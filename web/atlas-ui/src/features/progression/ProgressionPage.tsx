@@ -36,10 +36,7 @@ import {
 } from "../../app/progressionLocation";
 import { onReferenceOpening } from "../../app/referenceOpening";
 import { useAtlasRouter } from "../../app/router";
-import type {
-  ProgressionGraphSubject,
-  RecordNavigationView,
-} from "../../generated/atlas";
+import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
 import {
   boundReferenceMeta,
@@ -115,14 +112,14 @@ function matchingOpenerLinks(
   );
 }
 
-function identity(subject: ProgressionGraphSubject) {
+function identity(subject: ProgressionSubject) {
   return subject.kind === "record"
     ? `record:${subject.record_key}`
     : `requirement:${subject.key}`;
 }
 
 type WorkspaceRoot = {
-  subject: ProgressionGraphSubject;
+  subject: ProgressionSubject;
   generation: string;
 } & (
   | {
@@ -135,7 +132,7 @@ type WorkspaceRoot = {
 
 function recordWorkspaceRoot(
   view: ProgressionOverview | ProgressionGraphRootRead,
-  subject: ProgressionGraphSubject,
+  subject: ProgressionSubject,
 ): WorkspaceRoot | undefined {
   const header = view.result.workspace_header;
   if (!header?.has_progression) return;
@@ -157,7 +154,7 @@ function recordWorkspaceRoot(
 function workspaceRoot(
   client: QueryClient,
   generation?: string,
-  subject?: ProgressionGraphSubject,
+  subject?: ProgressionSubject,
   mode: ProgressionMode = "list",
 ) {
   return queryOptions({
@@ -1090,7 +1087,7 @@ function ProgressionSubjectHeader({
   name: string;
   context?: string;
   navigation?: RecordNavigationView;
-  subject: ProgressionGraphSubject;
+  subject: ProgressionSubject;
   mode?: ProgressionMode;
   viewControl: ReactNode;
   preparing?: boolean;

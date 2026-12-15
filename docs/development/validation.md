@@ -56,7 +56,11 @@ predicates before accepting a source update.
 Set `ATLAS_AUDIT_BASELINE` to a prior report from the same generation and
 report format to check for lost occurrences, policies, readings and conditions. Use separate output
 paths for the two runs. Inspect the exact routes behind changes in predicate
-families, runtime automation and unconfirmed remainders. Compare `text_leaves`
+families, runtime automation and unconfirmed remainders. Inspect `details`
+by occurrence and surface for differences in printed and offered levels,
+selector identity, notes and source navigation. An opt-in reverse ancestry
+read includes pool evidence that an ordinary provider summary may omit.
+Compare `text_leaves`
 by owning record and ordered clause path, including records outside access
 routes. Check labels, source locations and the counts of authored and
 unavailable leaves separately from route occurrences. The audit checks

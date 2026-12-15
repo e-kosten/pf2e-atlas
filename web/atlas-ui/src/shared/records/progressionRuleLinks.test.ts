@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type {
-  ProgressionPathAccessView,
+  ProgressionAccessOccurrenceView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import { connectionRuleLink, distinctRuleLinks } from "./progressionRuleLinks";
@@ -28,8 +28,26 @@ function passage(label: string, index: number): RecordNavigationView {
   };
 }
 
-function offer(evidence: RecordNavigationView): ProgressionPathAccessView {
-  return { id: "offer", kind: "offer", label: "Archetype feat", evidence };
+function offer(evidence: RecordNavigationView): ProgressionAccessOccurrenceView {
+  return {
+    id: "offer",
+    kind: "offer",
+    provider: "provider",
+    target: "target",
+    label: "Renamed listing",
+    mechanism: { kind: "archetype_feat", offered_level: 4, skill_feat: false },
+    evidence: [
+      {
+        kind: "archetype_listing",
+        location: {
+          record: evidence.record_key,
+          embedded_path: evidence.embedded_path,
+          field: "/text/content",
+        },
+        navigation: evidence,
+      },
+    ],
+  };
 }
 
 it("requires a checked rule passage for an archetype offer", () => {
@@ -43,7 +61,11 @@ it("requires a checked rule passage for an archetype offer", () => {
     label: "Read rule",
   });
   expect(
-    connectionRuleLink({ ...offer(exact), label: "Ancestry feat" }),
+    connectionRuleLink({
+      ...offer(exact),
+      mechanism: { kind: "ancestry_feat", trait_key: "elf" },
+      label: "Archetype feat",
+    }),
   ).toBeUndefined();
 });
 
@@ -51,7 +73,11 @@ it("rejects heritage description and structural ancestry witnesses as secondary 
   const heritage = { ...journal, record_key: "heritages:example", embedded_path: [] };
   for (const field of ["/system/description/value", "/system/ancestry/slug", null]) {
     expect(
-      connectionRuleLink({ ...offer({ ...heritage, field }), label: "Ancestry feat" }),
+      connectionRuleLink({
+        ...offer({ ...heritage, field }),
+        mechanism: { kind: "ancestry_feat", trait_key: "elf" },
+        label: "Ancestry feat",
+      }),
     ).toBeUndefined();
   }
 });

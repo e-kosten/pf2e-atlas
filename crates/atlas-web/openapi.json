@@ -482,6 +482,15 @@
         ],
         "type": "object"
       },
+      "ActorSave": {
+        "description": "Named authored save, never an Army maneuver/morale substitute.",
+        "enum": [
+          "fortitude",
+          "reflex",
+          "will"
+        ],
+        "type": "string"
+      },
       "ActorSavesView": {
         "properties": {
           "fortitude": {
@@ -1474,6 +1483,311 @@
         ],
         "type": "object"
       },
+      "Attribute": {
+        "enum": [
+          "strength",
+          "dexterity",
+          "constitution",
+          "intelligence",
+          "wisdom",
+          "charisma"
+        ],
+        "type": "string"
+      },
+      "CastingCriterion": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_spell_list"
+                ],
+                "type": "string"
+              },
+              "traditions": {
+                "items": {
+                  "$ref": "#/components/schemas/SpellTradition"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              }
+            },
+            "required": [
+              "traditions",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_casting_tradition"
+                ],
+                "type": "string"
+              },
+              "traditions": {
+                "items": {
+                  "$ref": "#/components/schemas/SpellTradition"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              }
+            },
+            "required": [
+              "traditions",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_repertoire"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "uniform_daily_preparation"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "mode"
+                ],
+                "type": "string"
+              },
+              "mode": {
+                "$ref": "#/components/schemas/CastingMode"
+              }
+            },
+            "required": [
+              "mode",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "cast_tradition"
+                ],
+                "type": "string"
+              },
+              "traditions": {
+                "items": {
+                  "$ref": "#/components/schemas/SpellTradition"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "traditions",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/RankComparison"
+              },
+              "from_slots": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "cast_rank"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
+              "comparison",
+              "from_slots",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "any_of": {
+                "items": {
+                  "$ref": "#/components/schemas/TraitKey"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "cast_with_trait"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "any_of",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "innate_spell"
+                ],
+                "type": "string"
+              },
+              "origin": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InnateSpellOrigin"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "traditions": {
+                "items": {
+                  "$ref": "#/components/schemas/SpellTradition"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "traditions",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A qualifying innate grant and an owned focus spell share an effective tradition.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "innate_shares_focus_tradition"
+                ],
+                "type": "string"
+              },
+              "origin": {
+                "$ref": "#/components/schemas/InnateSpellOrigin"
+              }
+            },
+            "required": [
+              "origin",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "grant": {
+                "$ref": "#/components/schemas/SpellGrant"
+              },
+              "kind": {
+                "enum": [
+                  "granted_spell"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "grant",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "can_lead_known_ritual"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "has_spellbook"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spell_attack_and_dc_proficiency"
+                ],
+                "type": "string"
+              },
+              "minimum": {
+                "$ref": "#/components/schemas/ProficiencyRank"
+              }
+            },
+            "required": [
+              "minimum",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "summon_in_spellbook_or_repertoire"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "CastingEntryContextView": {
         "properties": {
           "parent": {
@@ -1492,6 +1806,13 @@
           "spells"
         ],
         "type": "object"
+      },
+      "CastingMode": {
+        "enum": [
+          "prepared",
+          "repertoire"
+        ],
+        "type": "string"
       },
       "CharacterIndexView": {
         "properties": {
@@ -1889,6 +2210,19 @@
         ],
         "type": "object"
       },
+      "ClassProficiency": {
+        "enum": [
+          "simple",
+          "martial",
+          "advanced",
+          "unarmed",
+          "unarmored",
+          "light",
+          "medium",
+          "heavy"
+        ],
+        "type": "string"
+      },
       "ClassReferenceView": {
         "properties": {
           "additional_skills": {
@@ -2149,12 +2483,41 @@
         ],
         "type": "object"
       },
+      "CompanionAttackName": {
+        "enum": [
+          "antlers",
+          "claw",
+          "fangs",
+          "fist",
+          "foot",
+          "head",
+          "hoof",
+          "horn",
+          "jaws",
+          "pincer",
+          "tail",
+          "talon"
+        ],
+        "type": "string"
+      },
       "CompanionCapability": {
         "description": "A companion capability referenced by a character option.",
         "enum": [
           "familiar",
           "animal_companion",
           "construct_companion"
+        ],
+        "type": "string"
+      },
+      "CompanionKind": {
+        "enum": [
+          "animal",
+          "construct",
+          "dragon_animal",
+          "eidolon",
+          "phantom_eidolon",
+          "united",
+          "pet"
         ],
         "type": "string"
       },
@@ -5238,6 +5601,20 @@
             "type": "object"
           }
         ]
+      },
+      "DistinctSkillSet": {
+        "enum": [
+          "arcana_or_nature",
+          "magical_traditions"
+        ],
+        "type": "string"
+      },
+      "DivineFont": {
+        "enum": [
+          "heal",
+          "harm"
+        ],
+        "type": "string"
       },
       "DraftEncounterPreviewView": {
         "properties": {
@@ -11971,6 +12348,228 @@
           }
         ]
       },
+      "GrantComparison": {
+        "enum": [
+          "exact",
+          "at_least",
+          "above",
+          "below",
+          "at_most"
+        ],
+        "type": "string"
+      },
+      "GrantExpression": {
+        "oneOf": [
+          {
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/GrantComparison"
+              },
+              "kind": {
+                "enum": [
+                  "skill_rank"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "$ref": "#/components/schemas/ProficiencyRank"
+              },
+              "skill": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "skill",
+              "comparison",
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/GrantComparison"
+              },
+              "kind": {
+                "enum": [
+                  "level"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "comparison",
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "family": {
+                "$ref": "#/components/schemas/GrantOption"
+              },
+              "kind": {
+                "enum": [
+                  "option"
+                ],
+                "type": "string"
+              },
+              "producer": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "family",
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A literal selection, scoped to its ChoiceSet. The parent constrains\nwhich prompt is shown, not the prerequisite proof of the GrantItem.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "choice"
+                ],
+                "type": "string"
+              },
+              "label": {
+                "description": "Optional caption added for display. Compare choices by producer and option.",
+                "type": "string"
+              },
+              "label_token": {
+                "type": "string"
+              },
+              "option": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "parent": {
+                "$ref": "#/components/schemas/GrantExpression"
+              },
+              "producer": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "producer",
+              "option",
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "children": {
+                "items": {
+                  "$ref": "#/components/schemas/GrantExpression"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "all"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "children",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "children": {
+                "items": {
+                  "$ref": "#/components/schemas/GrantExpression"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "any"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "children",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "child": {
+                "$ref": "#/components/schemas/GrantExpression"
+              },
+              "kind": {
+                "enum": [
+                  "not"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "child",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unsupported"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/UnsupportedGrantReason"
+              }
+            },
+            "required": [
+              "reason",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "GrantOption": {
+        "enum": [
+          "class",
+          "feat",
+          "feature",
+          "heritage",
+          "familiar",
+          "junction",
+          "runtime"
+        ],
+        "type": "string"
+      },
       "HazardPresentationView": {
         "properties": {
           "actor": {
@@ -12606,6 +13205,21 @@
         ],
         "type": "object"
       },
+      "InnateSpellOrigin": {
+        "properties": {
+          "ancestry": {
+            "$ref": "#/components/schemas/TraitKey"
+          },
+          "heritage_allowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ancestry",
+          "heritage_allowed"
+        ],
+        "type": "object"
+      },
       "JournalHeaderLinkView": {
         "properties": {
           "kind": {
@@ -12969,6 +13583,56 @@
           "named"
         ],
         "type": "object"
+      },
+      "NamedSpellAccess": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "in_repertoire"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "from_spell_slot"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "grant": {
+                "$ref": "#/components/schemas/SpellGrant"
+              },
+              "kind": {
+                "enum": [
+                  "granted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "grant",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "NumberAdjustmentView": {
         "properties": {
@@ -15075,6 +15739,155 @@
         ],
         "type": "object"
       },
+      "ProficiencyRank": {
+        "enum": [
+          "trained",
+          "expert",
+          "master",
+          "legendary"
+        ],
+        "type": "string"
+      },
+      "ProficiencySubject": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "skill"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "lore"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "group": {
+                "$ref": "#/components/schemas/SkillGroup"
+              },
+              "kind": {
+                "enum": [
+                  "skill_group"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tradition_skill"
+                ],
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/components/schemas/TraditionSkillSource"
+              }
+            },
+            "required": [
+              "source",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "perception"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "saving_throw"
+                ],
+                "type": "string"
+              },
+              "save": {
+                "$ref": "#/components/schemas/ActorSave"
+              }
+            },
+            "required": [
+              "save",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "category": {
+                "$ref": "#/components/schemas/ClassProficiency"
+              },
+              "kind": {
+                "enum": [
+                  "class_category"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "category",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "martial_firearms"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProgressionAccessContextView": {
         "properties": {
           "navigation": {
@@ -15095,37 +15908,17 @@
       },
       "ProgressionAccessEntryView": {
         "properties": {
-          "access_occurrences": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionAccessOccurrenceView"
-            },
-            "type": "array"
-          },
           "context": {
             "items": {
               "$ref": "#/components/schemas/ProgressionAccessContextView"
             },
             "type": "array"
           },
-          "evidence": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionAccessEvidenceView"
-            },
-            "type": "array"
-          },
-          "feat_level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "id": {
             "type": "string"
           },
           "level": {
-            "description": "The route's level, if this is an exact offering or grant.",
+            "description": "Printed level of the displayed record. Offers and grants can have different levels.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -15136,34 +15929,18 @@
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
           },
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "offerings": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionAccessOfferingView"
-            },
-            "type": "array"
-          },
           "requirements": {
             "$ref": "#/components/schemas/ProgressionRequirementCoverage"
           },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessOccurrenceView"
+            },
+            "type": "array"
+          },
           "selector": {
-            "$ref": "#/components/schemas/ProgressionSelectorView"
-          },
-          "selector_level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "slot": {
-            "type": "string"
+            "$ref": "#/components/schemas/ProgressionSelectorView",
+            "description": "A selector offered by this record. Concrete choices carry their selector on the route."
           },
           "title": {
             "type": "string"
@@ -15173,10 +15950,9 @@
           "id",
           "navigation",
           "title",
-          "slot",
-          "notes",
           "context",
-          "requirements"
+          "requirements",
+          "routes"
         ],
         "type": "object"
       },
@@ -15331,6 +16107,10 @@
                 ],
                 "type": "string"
               },
+              "pool": {
+                "description": "The pool name on opted-in reverse ancestry reads.",
+                "type": "string"
+              },
               "trait_key": {
                 "type": "string"
               }
@@ -15425,8 +16205,20 @@
             "description": "Opaque occurrence identity in the response's reference generation.",
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/ProgressionAccessRole"
+          },
+          "label": {
+            "type": "string"
+          },
           "mechanism": {
             "$ref": "#/components/schemas/ProgressionAccessMechanismView"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "printed_level": {
             "format": "int32",
@@ -15451,31 +16243,9 @@
           "id",
           "provider",
           "target",
+          "kind",
+          "label",
           "mechanism"
-        ],
-        "type": "object"
-      },
-      "ProgressionAccessOfferingView": {
-        "properties": {
-          "level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "slot": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "level",
-          "slot",
-          "notes"
         ],
         "type": "object"
       },
@@ -15538,41 +16308,12 @@
         ],
         "type": "object"
       },
-      "ProgressionAncestryEvidenceView": {
-        "properties": {
-          "location": {
-            "$ref": "#/components/schemas/ContentLocationView"
-          },
-          "pool": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "source": {
-            "$ref": "#/components/schemas/RecordNavigationView"
-          },
-          "trait_key": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "provider",
-          "trait_key",
-          "pool",
-          "location",
-          "source"
-        ],
-        "type": "object"
-      },
-      "ProgressionAttribute": {
+      "ProgressionAccessRole": {
         "enum": [
-          "strength",
-          "dexterity",
-          "constitution",
-          "intelligence",
-          "wisdom",
-          "charisma"
+          "offer",
+          "grant",
+          "required_dedication",
+          "declared_grant"
         ],
         "type": "string"
       },
@@ -15598,13 +16339,6 @@
           "ancestries",
           "archetypes",
           "companions"
-        ],
-        "type": "string"
-      },
-      "ProgressionCastingMode": {
-        "enum": [
-          "prepared",
-          "repertoire"
         ],
         "type": "string"
       },
@@ -15685,7 +16419,7 @@
               "access": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/ProgressionNamedSpellAccessView"
+                    "$ref": "#/components/schemas/NamedSpellAccess"
                   },
                   {
                     "type": "null"
@@ -15701,7 +16435,7 @@
               "qualification": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/ProgressionSpellQualification"
+                    "$ref": "#/components/schemas/SpellQualification"
                   },
                   {
                     "type": "null"
@@ -15720,343 +16454,23 @@
           },
           {
             "properties": {
-              "kind": {
-                "enum": [
-                  "class_spell_list"
-                ],
-                "type": "string"
-              },
-              "traditions": {
-                "items": {
-                  "$ref": "#/components/schemas/ProgressionSpellTradition"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "traditions",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "class_casting_tradition"
-                ],
-                "type": "string"
-              },
-              "traditions": {
-                "items": {
-                  "$ref": "#/components/schemas/ProgressionSpellTradition"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "traditions",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "class_repertoire"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "uniform_daily_preparation"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "mode"
-                ],
-                "type": "string"
-              },
-              "mode": {
-                "$ref": "#/components/schemas/ProgressionCastingMode"
-              }
-            },
-            "required": [
-              "mode",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "cast_tradition"
-                ],
-                "type": "string"
-              },
-              "traditions": {
-                "items": {
-                  "$ref": "#/components/schemas/ProgressionSpellTradition"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "traditions",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "comparison": {
-                "$ref": "#/components/schemas/ProgressionComparison"
-              },
-              "from_slots": {
-                "type": "boolean"
+              "criterion": {
+                "$ref": "#/components/schemas/CastingCriterion"
               },
               "kind": {
                 "enum": [
-                  "cast_rank"
-                ],
-                "type": "string"
-              },
-              "rank": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "rank",
-              "comparison",
-              "from_slots",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "any_of": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "kind": {
-                "enum": [
-                  "cast_with_trait"
+                  "qualified"
                 ],
                 "type": "string"
               }
             },
             "required": [
-              "any_of",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "innate_spell"
-                ],
-                "type": "string"
-              },
-              "origin": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ProgressionInnateOriginView"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "traditions": {
-                "items": {
-                  "$ref": "#/components/schemas/ProgressionSpellTradition"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "traditions",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "innate_shares_focus_tradition"
-                ],
-                "type": "string"
-              },
-              "origin": {
-                "$ref": "#/components/schemas/ProgressionInnateOriginView"
-              }
-            },
-            "required": [
-              "origin",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "grant": {
-                "$ref": "#/components/schemas/ProgressionSpellGrant"
-              },
-              "kind": {
-                "enum": [
-                  "granted_spell"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "grant",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "can_lead_known_ritual"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "has_spellbook"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "spell_attack_and_dc_proficiency"
-                ],
-                "type": "string"
-              },
-              "minimum": {
-                "$ref": "#/components/schemas/ProgressionRank"
-              }
-            },
-            "required": [
-              "minimum",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "summon_in_spellbook_or_repertoire"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
+              "criterion",
               "kind"
             ],
             "type": "object"
           }
         ]
-      },
-      "ProgressionClassOption": {
-        "enum": [
-          "animistic_practice",
-          "champion_cause",
-          "druid_order",
-          "oracle_mystery",
-          "rogue_racket",
-          "class_archetype"
-        ],
-        "type": "string"
-      },
-      "ProgressionClassProficiency": {
-        "enum": [
-          "simple",
-          "martial",
-          "advanced",
-          "unarmed",
-          "unarmored",
-          "light",
-          "medium",
-          "heavy"
-        ],
-        "type": "string"
-      },
-      "ProgressionCompanionAttack": {
-        "enum": [
-          "antlers",
-          "claw",
-          "fangs",
-          "fist",
-          "foot",
-          "head",
-          "hoof",
-          "horn",
-          "jaws",
-          "pincer",
-          "tail",
-          "talon"
-        ],
-        "type": "string"
-      },
-      "ProgressionCompanionKind": {
-        "enum": [
-          "animal",
-          "construct",
-          "dragon_animal",
-          "eidolon",
-          "phantom_eidolon",
-          "united",
-          "pet"
-        ],
-        "type": "string"
       },
       "ProgressionCompanionQualificationView": {
         "oneOf": [
@@ -16166,7 +16580,7 @@
             "properties": {
               "any_of": {
                 "items": {
-                  "$ref": "#/components/schemas/ProgressionCompanionAttack"
+                  "$ref": "#/components/schemas/CompanionAttackName"
                 },
                 "type": "array"
               },
@@ -16245,13 +16659,6 @@
         ],
         "type": "string"
       },
-      "ProgressionComparison": {
-        "enum": [
-          "exact",
-          "at_least"
-        ],
-        "type": "string"
-      },
       "ProgressionConditionFamily": {
         "enum": [
           "selection",
@@ -16276,7 +16683,7 @@
                 "type": "string"
               },
               "selector": {
-                "$ref": "#/components/schemas/ProgressionClassOption"
+                "$ref": "#/components/schemas/SelectedClassOption"
               }
             },
             "required": [
@@ -16307,7 +16714,7 @@
           {
             "properties": {
               "comparison": {
-                "$ref": "#/components/schemas/ProgressionComparison"
+                "$ref": "#/components/schemas/RankComparison"
               },
               "count": {
                 "format": "int32",
@@ -16335,7 +16742,7 @@
           {
             "properties": {
               "font": {
-                "$ref": "#/components/schemas/ProgressionDivineFont"
+                "$ref": "#/components/schemas/DivineFont"
               },
               "kind": {
                 "enum": [
@@ -16353,7 +16760,7 @@
           {
             "properties": {
               "font": {
-                "$ref": "#/components/schemas/ProgressionDivineFont"
+                "$ref": "#/components/schemas/DivineFont"
               },
               "kind": {
                 "enum": [
@@ -16371,7 +16778,7 @@
           {
             "properties": {
               "companion": {
-                "$ref": "#/components/schemas/ProgressionCompanionKind"
+                "$ref": "#/components/schemas/CompanionKind"
               },
               "kind": {
                 "enum": [
@@ -16399,10 +16806,10 @@
           {
             "properties": {
               "companion": {
-                "$ref": "#/components/schemas/ProgressionCompanionKind"
+                "$ref": "#/components/schemas/CompanionKind"
               },
               "comparison": {
-                "$ref": "#/components/schemas/ProgressionComparison"
+                "$ref": "#/components/schemas/RankComparison"
               },
               "count": {
                 "format": "int32",
@@ -16611,7 +17018,7 @@
             ]
           },
           "node": {
-            "$ref": "#/components/schemas/ProgressionGraphNodeView"
+            "$ref": "#/components/schemas/ProgressionSubjectView"
           },
           "source": {
             "type": [
@@ -16649,28 +17056,8 @@
         ],
         "type": "object"
       },
-      "ProgressionDistinctSkillSet": {
-        "enum": [
-          "arcana_or_nature",
-          "magical_traditions"
-        ],
-        "type": "string"
-      },
-      "ProgressionDivineFont": {
-        "enum": [
-          "heal",
-          "harm"
-        ],
-        "type": "string"
-      },
       "ProgressionEntryView": {
         "properties": {
-          "access_occurrences": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionAccessOccurrenceView"
-            },
-            "type": "array"
-          },
           "condensable_match": {
             "type": "string"
           },
@@ -16688,6 +17075,12 @@
           "requirements": {
             "items": {
               "$ref": "#/components/schemas/ProgressionRequirementView"
+            },
+            "type": "array"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessOccurrenceView"
             },
             "type": "array"
           },
@@ -16750,7 +17143,7 @@
             "properties": {
               "choices": {
                 "items": {
-                  "$ref": "#/components/schemas/ProgressionGraphNodeView"
+                  "$ref": "#/components/schemas/ProgressionSubjectView"
                 },
                 "type": "array"
               },
@@ -16778,7 +17171,7 @@
               "parent": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/ProgressionGraphNodeView"
+                    "$ref": "#/components/schemas/ProgressionSubjectView"
                   },
                   {
                     "type": "null"
@@ -17168,16 +17561,6 @@
         ],
         "type": "object"
       },
-      "ProgressionGrantComparison": {
-        "enum": [
-          "exact",
-          "at_least",
-          "above",
-          "below",
-          "at_most"
-        ],
-        "type": "string"
-      },
       "ProgressionGrantDeclarationView": {
         "properties": {
           "description": {
@@ -17185,7 +17568,7 @@
             "type": "string"
           },
           "expression": {
-            "$ref": "#/components/schemas/ProgressionGrantExpression"
+            "$ref": "#/components/schemas/GrantExpression"
           },
           "in_memory_only": {
             "description": "Authored automation flags. Omission differs from an explicit false.",
@@ -17203,217 +17586,6 @@
         ],
         "type": "object"
       },
-      "ProgressionGrantExpression": {
-        "oneOf": [
-          {
-            "properties": {
-              "comparison": {
-                "$ref": "#/components/schemas/ProgressionGrantComparison"
-              },
-              "kind": {
-                "enum": [
-                  "skill_rank"
-                ],
-                "type": "string"
-              },
-              "rank": {
-                "$ref": "#/components/schemas/ProgressionRank"
-              },
-              "skill": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "skill",
-              "comparison",
-              "rank",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "comparison": {
-                "$ref": "#/components/schemas/ProgressionGrantComparison"
-              },
-              "kind": {
-                "enum": [
-                  "level"
-                ],
-                "type": "string"
-              },
-              "level": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "comparison",
-              "level",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "family": {
-                "$ref": "#/components/schemas/ProgressionGrantOption"
-              },
-              "kind": {
-                "enum": [
-                  "option"
-                ],
-                "type": "string"
-              },
-              "producer": {
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "family",
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "description": "A literal selection, scoped to its ChoiceSet. The parent constrains\nwhich prompt is shown, not the prerequisite proof of the GrantItem.",
-            "properties": {
-              "kind": {
-                "enum": [
-                  "choice"
-                ],
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              },
-              "label_token": {
-                "type": "string"
-              },
-              "option": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "parent": {
-                "$ref": "#/components/schemas/ProgressionGrantExpression"
-              },
-              "producer": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "producer",
-              "option",
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "children": {
-                "items": {
-                  "$ref": "#/components/schemas/ProgressionGrantExpression"
-                },
-                "type": "array"
-              },
-              "kind": {
-                "enum": [
-                  "all"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "children",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "children": {
-                "items": {
-                  "$ref": "#/components/schemas/ProgressionGrantExpression"
-                },
-                "type": "array"
-              },
-              "kind": {
-                "enum": [
-                  "any"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "children",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "child": {
-                "$ref": "#/components/schemas/ProgressionGrantExpression"
-              },
-              "kind": {
-                "enum": [
-                  "not"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "child",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "unsupported"
-                ],
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "reason",
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
-      },
-      "ProgressionGrantOption": {
-        "enum": [
-          "class",
-          "feat",
-          "feature",
-          "heritage",
-          "familiar",
-          "junction",
-          "runtime"
-        ],
-        "type": "string"
-      },
       "ProgressionGrantTriggerTiming": {
         "enum": [
           "on_grant",
@@ -17425,7 +17597,7 @@
       "ProgressionGraphLinkView": {
         "properties": {
           "neighbor": {
-            "$ref": "#/components/schemas/ProgressionGraphNodeView"
+            "$ref": "#/components/schemas/ProgressionSubjectView"
           },
           "route": {
             "$ref": "#/components/schemas/ProgressionPathAccessView"
@@ -17434,46 +17606,6 @@
         "required": [
           "neighbor",
           "route"
-        ],
-        "type": "object"
-      },
-      "ProgressionGraphNodeView": {
-        "properties": {
-          "fact": {
-            "$ref": "#/components/schemas/ProgressionRequirementFactView"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ProgressionRequirementKind"
-          },
-          "label": {
-            "type": "string"
-          },
-          "level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "navigation": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/RecordNavigationView"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "subject": {
-            "$ref": "#/components/schemas/ProgressionGraphSubject"
-          }
-        },
-        "required": [
-          "subject",
-          "kind",
-          "label"
         ],
         "type": "object"
       },
@@ -17500,7 +17632,7 @@
           },
           "record_routes": {
             "items": {
-              "$ref": "#/components/schemas/ProgressionPathEntryView"
+              "$ref": "#/components/schemas/ProgressionEntryView"
             },
             "type": "array"
           }
@@ -17510,46 +17642,6 @@
           "links"
         ],
         "type": "object"
-      },
-      "ProgressionGraphSubject": {
-        "oneOf": [
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "record"
-                ],
-                "type": "string"
-              },
-              "record_key": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "record_key",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "key": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "requirement"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "key",
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
       },
       "ProgressionInlineLinkView": {
         "properties": {
@@ -17571,21 +17663,6 @@
           "field",
           "text",
           "navigation"
-        ],
-        "type": "object"
-      },
-      "ProgressionInnateOriginView": {
-        "properties": {
-          "ancestry": {
-            "type": "string"
-          },
-          "heritage_allowed": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "ancestry",
-          "heritage_allowed"
         ],
         "type": "object"
       },
@@ -17615,7 +17692,7 @@
                 "type": "string"
               },
               "node": {
-                "$ref": "#/components/schemas/ProgressionGraphNodeView"
+                "$ref": "#/components/schemas/ProgressionSubjectView"
               }
             },
             "required": [
@@ -17637,7 +17714,7 @@
               },
               "ranks": {
                 "items": {
-                  "$ref": "#/components/schemas/ProgressionGraphNodeView"
+                  "$ref": "#/components/schemas/ProgressionSubjectView"
                 },
                 "type": "array"
               }
@@ -17645,56 +17722,6 @@
             "required": [
               "label",
               "ranks",
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
-      },
-      "ProgressionNamedSpellAccessView": {
-        "oneOf": [
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "in_repertoire"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "from_spell_slot"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "grant": {
-                "$ref": "#/components/schemas/ProgressionSpellGrant"
-              },
-              "kind": {
-                "enum": [
-                  "granted"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "grant",
               "kind"
             ],
             "type": "object"
@@ -17765,13 +17792,6 @@
       },
       "ProgressionPageView": {
         "properties": {
-          "ancestry_evidence": {
-            "description": "Present only on opted-in reverse ancestry reads.",
-            "items": {
-              "$ref": "#/components/schemas/ProgressionAncestryEvidenceView"
-            },
-            "type": "array"
-          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/ProgressionEntryView"
@@ -17790,10 +17810,7 @@
       },
       "ProgressionPathAccessKind": {
         "enum": [
-          "offer",
-          "grant",
-          "required_dedication",
-          "declared_grant",
+          "skill_grant",
           "rank_increase",
           "reference",
           "companion_access",
@@ -17802,75 +17819,14 @@
         "type": "string"
       },
       "ProgressionPathAccessView": {
-        "properties": {
-          "additional_evidence": {
-            "items": {
-              "$ref": "#/components/schemas/RecordNavigationView"
-            },
-            "type": "array"
-          },
-          "evidence": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/RecordNavigationView"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "evidence_location": {
-            "$ref": "#/components/schemas/ContentLocationView"
-          },
-          "feat_level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ProgressionPathAccessKind"
-          },
-          "label": {
-            "type": "string"
-          },
-          "level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "occurrence": {
+        "oneOf": [
+          {
             "$ref": "#/components/schemas/ProgressionAccessOccurrenceView"
           },
-          "selector_level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
+          {
+            "$ref": "#/components/schemas/ProgressionRelatedSubjectView"
           }
-        },
-        "required": [
-          "id",
-          "kind",
-          "label"
-        ],
-        "type": "object"
+        ]
       },
       "ProgressionPathDirection": {
         "enum": [
@@ -17878,24 +17834,6 @@
           "outgoing"
         ],
         "type": "string"
-      },
-      "ProgressionPathEntryView": {
-        "properties": {
-          "access": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionPathAccessView"
-            },
-            "type": "array"
-          },
-          "record": {
-            "$ref": "#/components/schemas/ProgressionEntryView"
-          }
-        },
-        "required": [
-          "record",
-          "access"
-        ],
-        "type": "object"
       },
       "ProgressionPoolContentsView": {
         "oneOf": [
@@ -18035,155 +17973,6 @@
             "type": "object"
           }
         ]
-      },
-      "ProgressionProficiencySubjectView": {
-        "oneOf": [
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "skill"
-                ],
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "lore"
-                ],
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "group": {
-                "$ref": "#/components/schemas/ProgressionSkillGroup"
-              },
-              "kind": {
-                "enum": [
-                  "skill_group"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "group",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "tradition_skill"
-                ],
-                "type": "string"
-              },
-              "source": {
-                "$ref": "#/components/schemas/ProgressionTraditionSkillSource"
-              }
-            },
-            "required": [
-              "source",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "perception"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "saving_throw"
-                ],
-                "type": "string"
-              },
-              "save": {
-                "$ref": "#/components/schemas/ProgressionSave"
-              }
-            },
-            "required": [
-              "save",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "category": {
-                "$ref": "#/components/schemas/ProgressionClassProficiency"
-              },
-              "kind": {
-                "enum": [
-                  "class_category"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "category",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "martial_firearms"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
-      },
-      "ProgressionRank": {
-        "enum": [
-          "trained",
-          "expert",
-          "master",
-          "legendary"
-        ],
-        "type": "string"
       },
       "ProgressionRead": {
         "oneOf": [
@@ -18446,6 +18235,52 @@
         ],
         "type": "object"
       },
+      "ProgressionRelatedSubjectView": {
+        "properties": {
+          "evidence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_location": {
+            "$ref": "#/components/schemas/ContentLocationView"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProgressionPathAccessKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
       "ProgressionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -18469,35 +18304,46 @@
         ],
         "type": "object"
       },
-      "ProgressionRequirementCoverage": {
+      "ProgressionRequirementBody": {
         "oneOf": [
           {
             "properties": {
-              "condensable_match": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "included"
-                ],
-                "type": "string"
-              },
-              "tree": {
+              "children": {
                 "items": {
                   "$ref": "#/components/schemas/ProgressionRequirementView"
                 },
                 "type": "array"
               },
-              "witnesses": {
-                "items": {
-                  "$ref": "#/components/schemas/ProgressionWitnessView"
-                },
-                "type": "array"
+              "kind": {
+                "enum": [
+                  "all_of"
+                ],
+                "type": "string"
               }
             },
             "required": [
-              "tree",
-              "witnesses",
+              "children",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "children": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionRequirementView"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "any_of"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "children",
               "kind"
             ],
             "type": "object"
@@ -18506,7 +18352,7 @@
             "properties": {
               "kind": {
                 "enum": [
-                  "omitted"
+                  "authored_text"
                 ],
                 "type": "string"
               }
@@ -18515,18 +18361,21 @@
               "kind"
             ],
             "type": "object"
-          }
-        ]
-      },
-      "ProgressionRequirementDisposition": {
-        "enum": [
-          "applicable",
-          "conditional"
-        ],
-        "type": "string"
-      },
-      "ProgressionRequirementFactView": {
-        "oneOf": [
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unavailable"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "kind": {
@@ -18558,13 +18407,13 @@
                 "type": "string"
               },
               "minimum": {
-                "$ref": "#/components/schemas/ProgressionRank"
+                "$ref": "#/components/schemas/ProficiencyRank"
               },
               "rank_label": {
                 "type": "string"
               },
               "subject": {
-                "$ref": "#/components/schemas/ProgressionProficiencySubjectView"
+                "$ref": "#/components/schemas/ProficiencySubject"
               }
             },
             "required": [
@@ -18585,12 +18434,14 @@
               },
               "minimums": {
                 "items": {
-                  "$ref": "#/components/schemas/ProgressionRank"
+                  "$ref": "#/components/schemas/ProficiencyRank"
                 },
+                "maxItems": 2,
+                "minItems": 2,
                 "type": "array"
               },
               "skills": {
-                "$ref": "#/components/schemas/ProgressionDistinctSkillSet"
+                "$ref": "#/components/schemas/DistinctSkillSet"
               }
             },
             "required": [
@@ -18603,7 +18454,7 @@
           {
             "properties": {
               "attribute": {
-                "$ref": "#/components/schemas/ProgressionAttribute"
+                "$ref": "#/components/schemas/Attribute"
               },
               "kind": {
                 "enum": [
@@ -18679,40 +18530,69 @@
           }
         ]
       },
-      "ProgressionRequirementKind": {
+      "ProgressionRequirementCoverage": {
+        "oneOf": [
+          {
+            "properties": {
+              "condensable_match": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "included"
+                ],
+                "type": "string"
+              },
+              "tree": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionRequirementView"
+                },
+                "type": "array"
+              },
+              "witnesses": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionWitnessView"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "tree",
+              "witnesses",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "omitted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionRequirementDisposition": {
         "enum": [
-          "all_of",
-          "any_of",
-          "record",
-          "proficiency",
-          "attribute_minimum",
-          "casting",
-          "companion",
-          "condition",
-          "authored_text",
-          "unavailable"
+          "applicable",
+          "conditional"
         ],
         "type": "string"
       },
       "ProgressionRequirementView": {
         "properties": {
-          "children": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionRequirementView"
-            },
-            "type": "array"
-          },
-          "companion": {
-            "$ref": "#/components/schemas/CompanionCapability"
-          },
-          "fact": {
-            "$ref": "#/components/schemas/ProgressionRequirementFactView"
+          "body": {
+            "$ref": "#/components/schemas/ProgressionRequirementBody"
           },
           "has_prerequisites": {
             "type": "boolean"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ProgressionRequirementKind"
           },
           "label": {
             "type": "string"
@@ -18736,8 +18616,7 @@
           }
         },
         "required": [
-          "kind",
-          "children",
+          "body",
           "label",
           "path"
         ],
@@ -19038,7 +18917,7 @@
                 ]
               },
               "subject": {
-                "$ref": "#/components/schemas/ProgressionGraphSubject"
+                "$ref": "#/components/schemas/ProgressionSubject"
               }
             },
             "required": [
@@ -19220,14 +19099,6 @@
           }
         ]
       },
-      "ProgressionSave": {
-        "enum": [
-          "fortitude",
-          "reflex",
-          "will"
-        ],
-        "type": "string"
-      },
       "ProgressionSelectorView": {
         "properties": {
           "authored_notes": {
@@ -19291,43 +19162,45 @@
         ],
         "type": "object"
       },
-      "ProgressionSkillGroup": {
-        "enum": [
-          "any_skill",
-          "any_lore",
-          "terrain_lore",
-          "recall_knowledge",
-          "decipher_writing"
-        ],
-        "type": "string"
-      },
-      "ProgressionSpellGrant": {
-        "enum": [
-          "bloodline",
-          "curriculum",
-          "devotion",
-          "domain",
-          "initial_revelation",
-          "order",
-          "warden"
-        ],
-        "type": "string"
-      },
-      "ProgressionSpellQualification": {
-        "enum": [
-          "cantrip",
-          "focus"
-        ],
-        "type": "string"
-      },
-      "ProgressionSpellTradition": {
-        "enum": [
-          "arcane",
-          "divine",
-          "occult",
-          "primal"
-        ],
-        "type": "string"
+      "ProgressionSubject": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "record"
+                ],
+                "type": "string"
+              },
+              "record_key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "record_key",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "requirement"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ProgressionSubjectRead": {
         "oneOf": [
@@ -19400,6 +19273,25 @@
         ],
         "type": "object"
       },
+      "ProgressionSubjectResponse": {
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ProgressionSubjectResult"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "key",
+          "result"
+        ],
+        "type": "object"
+      },
       "ProgressionSubjectResult": {
         "oneOf": [
           {
@@ -19420,7 +19312,7 @@
                 "type": "string"
               },
               "node": {
-                "$ref": "#/components/schemas/ProgressionGraphNodeView"
+                "$ref": "#/components/schemas/ProgressionSubjectView"
               },
               "outgoing": {
                 "$ref": "#/components/schemas/ProgressionGraphPageView"
@@ -19475,31 +19367,39 @@
       },
       "ProgressionSubjectView": {
         "properties": {
-          "artifact_generation": {
+          "fact": {
+            "$ref": "#/components/schemas/ProgressionRequirementBody"
+          },
+          "label": {
             "type": "string"
           },
-          "key": {
-            "type": "string"
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
-          "result": {
-            "$ref": "#/components/schemas/ProgressionSubjectResult"
+          "navigation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "$ref": "#/components/schemas/ProgressionSubject"
           }
         },
         "required": [
-          "artifact_generation",
-          "key",
-          "result"
+          "subject",
+          "label"
         ],
         "type": "object"
-      },
-      "ProgressionTraditionSkillSource": {
-        "enum": [
-          "bloodrager_tradition",
-          "sorcerer_bloodline",
-          "summoner_eidolon",
-          "witch_patron"
-        ],
-        "type": "string"
       },
       "ProgressionView": {
         "properties": {
@@ -20768,6 +20668,13 @@
         "enum": [
           "product_artifact",
           "product_key_scope"
+        ],
+        "type": "string"
+      },
+      "RankComparison": {
+        "enum": [
+          "exact",
+          "at_least"
         ],
         "type": "string"
       },
@@ -24984,6 +24891,17 @@
         ],
         "type": "object"
       },
+      "SelectedClassOption": {
+        "enum": [
+          "animistic_practice",
+          "champion_cause",
+          "druid_order",
+          "oracle_mystery",
+          "rogue_racket",
+          "class_archetype"
+        ],
+        "type": "string"
+      },
       "SenseQualifierView": {
         "properties": {
           "acuity": {
@@ -26374,6 +26292,16 @@
         ],
         "type": "object"
       },
+      "SkillGroup": {
+        "enum": [
+          "any_skill",
+          "any_lore",
+          "terrain_lore",
+          "recall_knowledge",
+          "decipher_writing"
+        ],
+        "type": "string"
+      },
       "SortDirection": {
         "enum": [
           "asc",
@@ -26762,6 +26690,18 @@
         ],
         "type": "object"
       },
+      "SpellGrant": {
+        "enum": [
+          "bloodline",
+          "curriculum",
+          "devotion",
+          "domain",
+          "initial_revelation",
+          "order",
+          "warden"
+        ],
+        "type": "string"
+      },
       "SpellPresentationView": {
         "properties": {
           "area": {
@@ -26917,6 +26857,13 @@
           "authored_cast_rank"
         ],
         "type": "object"
+      },
+      "SpellQualification": {
+        "enum": [
+          "cantrip",
+          "focus"
+        ],
+        "type": "string"
       },
       "SpellRankChangeView": {
         "properties": {
@@ -27149,6 +27096,15 @@
             "type": "object"
           }
         ]
+      },
+      "SpellTradition": {
+        "enum": [
+          "arcane",
+          "divine",
+          "occult",
+          "primal"
+        ],
+        "type": "string"
       },
       "StatModifierTypeView": {
         "enum": [
@@ -27538,6 +27494,16 @@
         ],
         "type": "object"
       },
+      "TraditionSkillSource": {
+        "description": "A choice of tradition selects Arcana (arcane), Nature (primal), Occultism\n(occult), or Religion (divine). Bloodrager only allows arcane or divine.",
+        "enum": [
+          "bloodrager_tradition",
+          "sorcerer_bloodline",
+          "summoner_eidolon",
+          "witch_patron"
+        ],
+        "type": "string"
+      },
       "TraitDetailRequest": {
         "additionalProperties": false,
         "properties": {
@@ -27611,6 +27577,10 @@
           "indexing_locale"
         ],
         "type": "object"
+      },
+      "TraitKey": {
+        "description": "A vocabulary identity, separate from a Foundry document's pack and ID.",
+        "type": "string"
       },
       "TraitRecordView": {
         "properties": {
@@ -27966,6 +27936,25 @@
           "can_spend_reactions"
         ],
         "type": "object"
+      },
+      "UnsupportedGrantReason": {
+        "enum": [
+          "grant_activation",
+          "predicate_limit",
+          "dynamic_operand",
+          "predicate_operator",
+          "cyclic_choice",
+          "evolution_branch",
+          "enhancement_branch",
+          "roll_option",
+          "ambiguous_flag",
+          "inactive_choice",
+          "dynamic_choice",
+          "invalid_choice_predicate",
+          "ambiguous_choice",
+          "numeric_operand"
+        ],
+        "type": "string"
       },
       "UpdateCharacterRequest": {
         "properties": {
@@ -34108,7 +34097,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProgressionSubjectView"
+                  "$ref": "#/components/schemas/ProgressionSubjectResponse"
                 }
               }
             },

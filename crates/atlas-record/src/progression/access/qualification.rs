@@ -1,7 +1,7 @@
 //! Reviewed rules for when a specific route changes a feat's usual prerequisites.
 use super::DESCRIPTION;
 use crate::{source_content::SourceContentLocator, source_record::SourceBackedRecord};
-use atlas_domain::RecordKey;
+use atlas_domain::{RecordKey, UnsupportedGrantReason};
 
 pub const LOREMASTER: &str = "feats-srd:lyD6eXl4wc7Pq61q";
 const ENIGMA: &str = "classfeatures:4ripp6EfdVpS0d60";
@@ -37,12 +37,30 @@ pub fn is_muse_requirement(
     super::super::class_choice::ClassChoice::is_muse_title(&title)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvidenceScope<'a> {
+    Grant,
+    Rule(&'a str),
+    AdditionalListing,
+}
+
+impl<'a> EvidenceScope<'a> {
+    pub fn grant(field: Option<&'a str>) -> Self {
+        field
+            .filter(|s| s.starts_with("/system/rules/"))
+            .map_or(Self::Grant, Self::Rule)
+    }
+    pub fn listing(provider: &RecordKey) -> Option<Self> {
+        (provider.to_string() == LOREMASTER).then_some(Self::AdditionalListing)
+    }
+}
+
 pub fn authored_prerequisite_rule(
     record: &SourceBackedRecord,
     target: &RecordKey,
     name: &str,
-    declaration: Option<&str>,
-    additional_loremaster_feat: bool,
+    scope: EvidenceScope<'_>,
+    additional_member: bool,
 ) -> Option<(AuthoredPrerequisiteRule, SourceContentLocator)> {
     let locator = SourceContentLocator {
         record: record.key().clone(),
@@ -51,14 +69,17 @@ pub fn authored_prerequisite_rule(
     };
     let text = record.authored_content_at(&locator).value()?;
     // A scoped exception for a journal pool, not a waiver on every grant.
-    if record.key().to_string()==LOREMASTER && additional_loremaster_feat
+    if scope==EvidenceScope::AdditionalListing && record.key().to_string()==LOREMASTER && additional_member
         && text.contains("You can take feats in the loremaster's additional feats entry even if you don't meet the @UUID[Compendium.pf2e.classfeatures.Item.Enigma]{Enigma Muse} prerequisite.") {
         return Some((AuthoredPrerequisiteRule::WaiveMuse(ENIGMA),locator));
     }
     if target.pack().as_str() != "feats-srd" || name.is_empty() {
         return None;
     }
-    if !unique_declaration(record, target, name, declaration?) {
+    let EvidenceScope::Rule(declaration) = scope else {
+        return None;
+    };
+    if !unique_declaration(record, target, name, declaration) {
         return None;
     }
     let html = scraper::Html::parse_fragment(text);
@@ -229,34 +250,43 @@ fn grant_clause(text: &str, name: &str) -> Option<AuthoredPrerequisiteRule> {
     None
 }
 
+pub enum AuthoredBranch {
+    Evolution,
+    Enhancement,
+}
+
 /// Verify that a grant is inside the authored branch, before resolving its
 /// reference to an exact passage in the selected generation.
-pub fn authored_branch(record: &SourceBackedRecord, reason: &str, target: &str) -> bool {
-    let heading = match reason {
-        "evolution_branch" => "Evolution",
-        "enhancement_branch" => "Enhancement",
-        _ => return false,
+pub fn authored_branch(
+    record: &SourceBackedRecord,
+    reason: &UnsupportedGrantReason,
+    target: &str,
+) -> Option<AuthoredBranch> {
+    let (heading, branch) = match reason {
+        UnsupportedGrantReason::EvolutionBranch => ("Evolution", AuthoredBranch::Evolution),
+        UnsupportedGrantReason::EnhancementBranch => ("Enhancement", AuthoredBranch::Enhancement),
+        _ => return None,
     };
     let locator = SourceContentLocator {
         record: record.key().clone(),
         owners: Vec::new(),
         field: DESCRIPTION.into(),
     };
-    let Some(text) = record.authored_content_at(&locator).value() else {
-        return false;
-    };
+    let text = record.authored_content_at(&locator).value()?;
     let html = scraper::Html::parse_fragment(text);
     let prefix = format!("You gain the @UUID[Compendium.pf2e.actionspf2e.Item.{target}]");
     let Ok(blocks) = scraper::Selector::parse("li, p") else {
-        return false;
+        return None;
     };
-    html.select(&blocks)
+    (html
+        .select(&blocks)
         .filter(|block| {
             let raw = block.text().collect::<String>();
             raw.starts_with(heading) && raw.contains(&prefix)
         })
         .count()
-        == 1
+        == 1)
+        .then_some(branch)
 }
 
 /// Intrinsic background training is part of the same background package.

@@ -8,6 +8,7 @@ mod reviewed;
 use super::*;
 use crate::source_content::{ContentAudience, ContentVisibilityRule};
 use crate::source_record::{SourceReferenceIndex, prepare_record_content};
+use atlas_domain::{ActorSave, ClassProficiency};
 use atlas_foundry_model::{SourceContext, admit_document_source};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -21,6 +22,56 @@ fn record(pack: &str, source: Value) -> SourceBackedRecord {
     )
     .unwrap();
     SourceBackedRecord::new(pack, admission.model.unwrap()).unwrap()
+}
+
+/// Stored clauses keep their source order. Graph keys additionally strip
+/// wording, canonicalize sets, and scope context-dependent requirements.
+#[test]
+fn indexed_requirements_preserve_storage_and_subject_keys() {
+    let owner = "feats-srd:MappedRank000001".parse().unwrap();
+    let rank =
+        r#"{"kind":"proficiency","minimum":"expert","subject":{"kind":"skill","name":"Crafting"}}"#;
+    let companion = r#"{"capability":"animal_companion","kind":"companion"}"#;
+    assert_eq!(
+        skill_rank_subject_key(
+            ProficiencySubject::Skill {
+                name: "Crafting".into()
+            },
+            ProficiencyRank::Expert,
+        )
+        .unwrap(),
+        rank
+    );
+    assert_eq!(
+        companion_subject_key(CompanionCapability::AnimalCompanion).unwrap(),
+        companion
+    );
+
+    for (stored, key) in [
+        (
+            r#"{"kind":"proficiency","subject":{"kind":"skill","name":"Crafting"},"minimum":"expert"}"#,
+            rank,
+        ),
+        (
+            r#"{"kind":"companion","capability":"animal_companion","label":"Animal companion"}"#,
+            companion,
+        ),
+        (
+            r#"{"kind":"casting","requirement":{"kind":"qualified","criterion":{"kind":"class_spell_list","traditions":["primal","divine"]},"label":"Divine or primal"}}"#,
+            r#"{"kind":"casting","requirement":{"criterion":{"kind":"class_spell_list","traditions":["divine","primal"]},"kind":"qualified"}}"#,
+        ),
+        (
+            r#"{"kind":"build_condition","condition":{"kind":"selection","requirement":{"kind":"kinetic_element_count","count":{"kind":"at_least","count":2}}},"label":"Two elements"}"#,
+            r#"{"condition":{"kind":"selection","requirement":{"count":{"count":2,"kind":"at_least"},"kind":"kinetic_element_count"}},"context_owner":"feats-srd:MappedRank000001","kind":"build_condition"}"#,
+        ),
+    ] {
+        let expression: PrerequisiteExpression = serde_json::from_str(stored).unwrap();
+        assert_eq!(serde_json::to_string(&expression).unwrap(), stored);
+        assert_eq!(
+            expression.progression_subject(&owner).unwrap(),
+            Some(ProgressionSubject::Requirement(key.into()))
+        );
+    }
 }
 
 #[test]
@@ -1943,7 +1994,7 @@ fn nested_requirement_nodes_share_the_published_paths_and_alternative_context() 
 
 #[test]
 fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
-    use DeclaredGrantCondition as Gate;
+    use atlas_domain::{GrantComparison, GrantExpression as Gate};
     let provider = record(
         "backgrounds",
         json!({
@@ -1972,6 +2023,7 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
             option: 0,
             value: "surtova".into(),
             label_token: Some("Surtova".into()),
+            label: None,
             parent: None,
         })
     );
@@ -2001,7 +2053,7 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
             ..
         })
     ));
-    let Some(Gate::Any(arms)) = check(4).condition else {
+    let Some(Gate::Any { children: arms }) = check(4).condition else {
         panic!("lost alternative")
     };
     assert!(matches!(
@@ -2011,7 +2063,7 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
                 comparison: GrantComparison::AtLeast,
                 ..
             },
-            Gate::Not(_)
+            Gate::Not { .. }
         ]
     ));
     assert!(matches!(check(5).condition, Some(Gate::Unsupported { .. })));
@@ -2019,7 +2071,7 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
 
 #[test]
 fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
-    use DeclaredGrantCondition as Gate;
+    use atlas_domain::{GrantExpression as Gate, UnsupportedGrantReason as Reason};
     let check = |rules: serde_json::Value| {
         let provider = record(
             "backgrounds",
@@ -2055,20 +2107,20 @@ fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
     );
     input[2]["predicate"] = json!([{"or":["variant:family",{"not":"variant:none"}]}]);
     assert!(
-        matches!(parent(input.clone()), Gate::Any(branches) if matches!(branches.as_slice(), [Gate::Choice{..},Gate::Not(_)]))
+        matches!(parent(input.clone()), Gate::Any { children: branches } if matches!(branches.as_slice(), [Gate::Choice{..},Gate::Not {..}]))
     );
     input[2]["predicate"] = json!(["variant:family:typical"]);
     assert!(matches!(
         parent(input.clone()),
         Gate::Unsupported {
-            reason: "cyclic_choice"
+            reason: Reason::CyclicChoice
         }
     ));
     input[3]["rollOption"] = json!("variant:family");
     assert!(matches!(
         check(input.clone()),
         Gate::Unsupported {
-            reason: "ambiguous_choice"
+            reason: Reason::AmbiguousChoice
         }
     ));
     input[3]["rollOption"] = json!("different");
@@ -2076,7 +2128,7 @@ fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
     assert!(matches!(
         check(input.clone()),
         Gate::Unsupported {
-            reason: "inactive_choice"
+            reason: Reason::InactiveChoice
         }
     ));
     input[2]["ignored"] = json!(false);
@@ -2085,7 +2137,7 @@ fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
     assert!(matches!(
         check(input.clone()),
         Gate::Unsupported {
-            reason: "ambiguous_choice"
+            reason: Reason::AmbiguousChoice
         }
     ));
     input[2]["choices"] = json!("skills");
@@ -2098,7 +2150,7 @@ fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
             {"key":"RollOption","option":"{item|flags.system.rulesSelections.shared}"}
         ])),
         Gate::Unsupported {
-            reason: "ambiguous_flag"
+            reason: Reason::AmbiguousFlag
         }
     ));
 }
