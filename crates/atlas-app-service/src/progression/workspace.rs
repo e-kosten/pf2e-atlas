@@ -370,7 +370,12 @@ struct RequirementCandidate {
 
 impl RequirementCandidate {
     fn new(node: ProgressionSubjectView) -> Self {
-        let names = BTreeSet::from([node.label.clone()]);
+        let mut names = BTreeSet::from([node.label.clone()]);
+        if let Some(atlas_app_model::ProgressionRequirementBody::Companion { capability }) =
+            &node.fact
+        {
+            names.insert(companion_label(*capability).to_owned());
+        }
         Self {
             node,
             context_owner: None,
@@ -419,6 +424,15 @@ impl RequirementCandidate {
     }
 }
 
+fn companion_label(capability: atlas_domain::CompanionCapability) -> &'static str {
+    use atlas_domain::CompanionCapability::*;
+    match capability {
+        Familiar => "Familiar",
+        AnimalCompanion => "Animal companion",
+        ConstructCompanion => "Construct companion",
+    }
+}
+
 fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>> {
     catalogs()
         .map_err(graph::invalid_artifact)?
@@ -426,13 +440,7 @@ fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>
         .map(|capability| {
             let mut node = graph::companion_node(*capability)?;
             if browse {
-                use atlas_domain::CompanionCapability::*;
-                node.label = match capability {
-                    Familiar => "Familiar",
-                    AnimalCompanion => "Animal companion",
-                    ConstructCompanion => "Construct companion",
-                }
-                .into();
+                node.label = companion_label(*capability).to_owned();
             }
             Ok(node)
         })
@@ -583,4 +591,55 @@ fn accumulate_requirement<'a>(
         candidate.names.insert(node.label);
     }
     candidate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atlas_search::test_support::{input, open_input_fixture, record};
+    use serde_json::json;
+
+    #[test]
+    fn short_companion_names_rank_with_exact_records_before_prefixes_and_do_not_repeat() {
+        let entries = (0..=PAGE_SIZE).map(|n| {
+            let title = if n == 0 { "Familiar".to_owned() } else { format!("Familiar option {n}") };
+            record("feats-srd", "Item", json!({
+                "_id": format!("feat{n:012}"), "type": "feat", "name": title,
+                "system": {"category":"skill","prerequisites":{"value":[{"value":"trained in Medicine"}]}}
+            }))
+        }).collect();
+        let mut fixture = input(entries, false);
+        fixture.context.reference_preparation = Some(super::super::graph_preparation());
+        let hash = fixture.context.preparation_sha256().unwrap();
+        for entry in &mut fixture.records {
+            entry.preparation_context_hash.clone_from(&hash);
+        }
+        let (mut retrieval, _artifact) = open_input_fixture(fixture).unwrap();
+        let mut labels = |query, offset| {
+            let (page, more) = find(&mut retrieval, query, offset).unwrap();
+            let names = page
+                .into_iter()
+                .map(|entry| match entry {
+                    ProgressionMatchView::Subject { node, .. } => node.label,
+                    _ => panic!("expected a subject"),
+                })
+                .collect::<Vec<_>>();
+            (names, more)
+        };
+        let (first, next) = labels("familiar", 0);
+        assert_eq!(&first[..2], ["Familiar", "A familiar"]);
+        let (rest, end) = labels("familiar", next.unwrap());
+        assert_eq!(end, None);
+        assert_eq!(
+            first.into_iter().chain(rest).collect::<BTreeSet<_>>().len(),
+            PAGE_SIZE + 2
+        );
+        for (query, expected) in [
+            ("a familiar", "A familiar"),
+            ("animal companion", "An animal companion"),
+            ("construct companion", "A construct companion"),
+        ] {
+            assert_eq!(labels(query, 0).0[0], expected);
+        }
+    }
 }
