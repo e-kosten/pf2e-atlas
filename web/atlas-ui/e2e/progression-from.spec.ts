@@ -254,20 +254,28 @@ test("List uses native class membership and preserves multiclass level caps", as
     const { result }: ProgressionView = await response.json();
     if (result.kind !== "access_providers")
       throw new Error("Expected access providers");
-    return result.page.entries.map(({ navigation, slot, feat_level }) => [
-      navigation.record_key,
-      slot,
-      feat_level,
-    ]);
+    return result.page.entries.flatMap(({ routes }) => routes);
   }
 
   const low = await providers("feats-srd:dF1HR6TqyMz03o6F");
-  expect(low).toContainEqual([fighter, "Class feat", null]);
-  expect(low).toContainEqual([basicManeuver, "Multiclass feat choice", 2]);
+  expect(low.find((route) => route.provider === fighter)).toMatchObject({
+    mechanism: { kind: "class_feat" },
+    printed_level: 2,
+  });
+  expect(low.find((route) => route.provider === basicManeuver)).toMatchObject({
+    mechanism: { kind: "multiclass_feat", selector: { maximum_feat_level: 2 } },
+    printed_level: 2,
+  });
   const high = await providers("feats-srd:2HoDwBAmPIAoKUVF");
-  expect(high).toContainEqual([fighter, "Class feat", null]);
-  expect(high).toContainEqual([advancedManeuver, "Multiclass feat choice", 6]);
-  expect(high.map(([key]) => key)).not.toContain(basicManeuver);
+  expect(high.find((route) => route.provider === fighter)).toMatchObject({
+    mechanism: { kind: "class_feat" },
+    printed_level: 6,
+  });
+  expect(high.find((route) => route.provider === advancedManeuver)).toMatchObject({
+    mechanism: { kind: "multiclass_feat", selector: { maximum_feat_level: null } },
+    printed_level: 6,
+  });
+  expect(high.map(({ provider }) => provider)).not.toContain(basicManeuver);
 });
 
 test("the selected connection types distinguish offers, grants and required dedications", async ({

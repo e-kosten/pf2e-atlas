@@ -1737,7 +1737,10 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   });
   const edges = canvas.locator(".x6-edge");
   const height = () =>
-    trained.locator("..").evaluate((element) => element.offsetHeight);
+    trained.locator("..").evaluate((element) => {
+      if (!(element instanceof HTMLElement)) throw new Error("Expected a card");
+      return element.offsetHeight;
+    });
   await expect(trained).toBeInViewport();
   const before = await height();
   const edgeCount = await edges.count();
