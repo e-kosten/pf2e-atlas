@@ -225,11 +225,20 @@ normal requirement tree.
 
 In JSON, inspect each entry’s `routes` array. Use each occurrence’s `id`
 to distinguish offers within the returned reference generation. Read
-`mechanism.offered_level` on an archetype offer and `printed_level` on the
-occurrence for the feat’s own level. For example, Chelaxian Scion Dedication offers Knowledge
+`printed_level` for the feat’s own level. If `route_level.kind` is
+`printed`, the route uses that value. For `offered`, `granted` and `required`,
+read `route_level.level`. An absent `route_level` supplies no separate
+grouping level. For example, Chelaxian Scion Dedication offers Knowledge
 is Power at level 4 through Leroung and at level 8 through Charthagnion.
 The feat itself is level 6. Each offer has its own notes and evidence and
 can link to a specific passage.
+
+For example, Dendrologist grants Terrain Expertise once. Both declarations
+appear in `evidence`. Its `grant_choices` contains a literal `forest` for
+the `terrain` flag. A `from_choice` selection identifies the producing rule
+and its candidate values. For `unresolved`, follow the rule evidence. The
+`allow_duplicate` flag describes automation and cannot by itself tell you
+how many awards the source grants.
 
 Read `qualification.route_requirements` for the route alone. When taking the
 provider normally, use `normal_entry` if present. It appears only when that

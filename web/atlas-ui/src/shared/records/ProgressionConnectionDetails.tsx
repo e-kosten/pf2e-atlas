@@ -21,7 +21,7 @@ import {
   accessRouteNotes,
   progressionLevelFacts,
   routeLevel,
-  printedFeatLevel,
+  distinctPrintedLevel,
   qualificationNotes,
   routeRequirements,
   qualificationSource,
@@ -151,7 +151,7 @@ export function ProgressionConnectionDetails({
                   const sharedOffer = prerequisite && route.kind === "offer";
                   const occurrence = "mechanism" in route ? route : undefined;
                   const level = routeLevel(route);
-                  const printed = printedFeatLevel(route);
+                  const printed = distinctPrintedLevel(route);
                   const qualification = occurrence?.qualification;
                   const additional = qualification
                     ? routeRequirements(qualification.route_requirements)
@@ -276,7 +276,7 @@ export function AccessRequirements({
     <ul className="progression-graph__rows">
       {requirements.map((item) => {
         const { path, navigation, label, link_suffix } = item;
-        const children = requirementChildren(item);
+        const children = item.label_is_summary ? [] : requirementChildren(item);
         return (
           <li
             key={path}

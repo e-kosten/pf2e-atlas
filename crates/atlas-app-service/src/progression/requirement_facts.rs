@@ -1,8 +1,9 @@
 use super::proficiency_rank_label;
 use atlas_app_model::{
     ProgressionCastingRequirementView, ProgressionCompanionQualificationView,
-    ProgressionCompanionSize, ProgressionConditionFamily, ProgressionConditionView,
-    ProgressionCountSubjectsView, ProgressionFeatCategory, ProgressionRequirementBody,
+    ProgressionConditionView, ProgressionCountSubjectsView, ProgressionFeatCategory,
+    ProgressionMovement, ProgressionQualifiedSubject, ProgressionRequirementBody,
+    ProgressionSanctification, ProgressionSize,
 };
 use atlas_domain::{ProficiencyRank, ProficiencySubject, RankComparison};
 use atlas_foundry_model::generated::{FeatSystemSourceCategory, PhysicalSystemSourceSize};
@@ -135,8 +136,9 @@ pub(super) fn body(
         },
         Source::BuildCondition {
             condition: value, ..
-        } => View::Condition {
-            condition: condition(value),
+        } => match condition(value) {
+            Some(condition) => View::Condition { condition },
+            None => View::Unavailable {},
         },
         Source::Unresolved { text }
             if atlas_record::source_content::is_intact_prepared_text(text) =>
@@ -183,62 +185,262 @@ fn casting(requirement: &CastingRequirement) -> ProgressionCastingRequirementVie
     }
 }
 
-fn condition(condition: &BuildCondition) -> ProgressionConditionView {
+use crate::presentation::source_token;
+use atlas_foundry_model::generated::{LabeledSpeedType, Sanctification};
+use atlas_record::progression::{CharacterRequirement, QualifiedProficiencySubject};
+
+fn movement_view(movement: LabeledSpeedType) -> ProgressionMovement {
+    match movement {
+        LabeledSpeedType::Burrow => ProgressionMovement::Burrow,
+        LabeledSpeedType::Climb => ProgressionMovement::Climb,
+        LabeledSpeedType::Fly => ProgressionMovement::Fly,
+        LabeledSpeedType::Swim => ProgressionMovement::Swim,
+    }
+}
+fn sanctification_view(value: Sanctification) -> ProgressionSanctification {
+    match value {
+        Sanctification::Holy => ProgressionSanctification::Holy,
+        Sanctification::Unholy => ProgressionSanctification::Unholy,
+    }
+}
+
+// Source enums for open catalogs serialize to canonical keys. Keep their role
+// in the tagged subject, and never recover them from the rendered clause.
+fn qualified_subject(subject: &QualifiedProficiencySubject) -> Option<ProgressionQualifiedSubject> {
+    use ProgressionQualifiedSubject as V;
+    use QualifiedProficiencySubject as S;
+    Some(match subject {
+        S::WeaponBase { base } => V::WeaponBase {
+            base: source_token(base)?,
+        },
+        S::ArmorBases { any_of } => V::ArmorBases {
+            any_of: any_of.iter().map(source_token).collect::<Option<_>>()?,
+        },
+        S::AnyWeapon => V::AnyWeapon {},
+        S::AnyWeaponOrUnarmed => V::AnyWeaponOrUnarmed {},
+        S::WeaponsInGroups { any_of, usage } => V::WeaponsInGroups {
+            any_of: any_of.iter().map(source_token).collect::<Option<_>>()?,
+            usage: match usage {
+                Some(value) => Some(source_token(value)?),
+                None => None,
+            },
+        },
+        S::WeaponsByBaseOrGroup { bases, groups } => V::WeaponsByBaseOrGroup {
+            bases: bases.iter().map(source_token).collect::<Option<_>>()?,
+            groups: groups.iter().map(source_token).collect::<Option<_>>()?,
+        },
+        S::UnconventionalWeaponrySelection => V::UnconventionalWeaponrySelection {},
+        S::AnySavingThrow => V::AnySavingThrow {},
+    })
+}
+fn condition(condition: &BuildCondition) -> Option<ProgressionConditionView> {
     use BuildCondition as Source;
-    use ProgressionConditionFamily as Family;
     use ProgressionConditionView as View;
-    let family = match condition {
-        Source::Selection(SelectionRequirement::ClassOption { selector, option }) => {
-            return View::ClassOption {
+    Some(match condition {
+        Source::QualifiedProficiency { subject, minimum } => View::QualifiedProficiency {
+            subject: qualified_subject(subject)?,
+            minimum: *minimum,
+        },
+        Source::Selection(requirement) => match requirement {
+            SelectionRequirement::Werecreature { werecreature_type } => View::Werecreature {
+                werecreature_type: *werecreature_type,
+            },
+            SelectionRequirement::ElementalPhilosophy {
+                element,
+                accepted_philosophies,
+            } => View::ElementalPhilosophy {
+                element: *element,
+                accepted_philosophies: accepted_philosophies.clone(),
+            },
+            SelectionRequirement::KineticElementCount { count } => View::KineticElementCount {
+                comparison: count_threshold(*count).0,
+                count: count_threshold(*count).1,
+            },
+            SelectionRequirement::NecromancerOption { selector, option } => {
+                View::NecromancerOption {
+                    selector: *selector,
+                    record_key: option.record_key.to_string(),
+                }
+            }
+            SelectionRequirement::MagaambyanAffiliation { branch } => {
+                View::MagaambyanAffiliation { branch: *branch }
+            }
+            SelectionRequirement::VersatileHeritage => View::VersatileHeritage {},
+            SelectionRequirement::HeritageExcept { excluded } => View::HeritageExcept {
+                excluded: excluded.to_string(),
+            },
+            SelectionRequirement::HeritageOfAncestry { ancestry } => View::HeritageOfAncestry {
+                ancestry: ancestry.to_string(),
+            },
+            SelectionRequirement::KitsuneAlternateForm { form } => {
+                View::KitsuneAlternateForm { form: *form }
+            }
+            SelectionRequirement::ItemChoice { source, choice, .. } => View::ItemChoice {
+                source: source.to_string(),
+                choice: *choice,
+            },
+            SelectionRequirement::ClassOption { selector, option } => View::ClassOption {
                 selector: *selector,
                 record_key: option.record_key.to_string(),
-            };
-        }
-        Source::Selection(SelectionRequirement::HeritageExcept { excluded }) => {
-            return View::HeritageExcept {
-                excluded: excluded.to_string(),
-            };
-        }
-        Source::Fact(BuildFact::Count { subjects, count }) => {
-            let (comparison, count) = count_threshold(*count);
-            return View::Count {
-                subjects: count_subjects(subjects),
-                comparison,
-                count,
-            };
-        }
-        Source::Divine(DivineRequirement::HasFont { font }) => {
-            return View::HasFont { font: *font };
-        }
-        Source::Divine(DivineRequirement::DeityOffersFont { font }) => {
-            return View::DeityOffersFont { font: *font };
-        }
-        Source::QualifiedCompanion(requirement) => {
-            return match requirement {
-                QualifiedCompanionRequirement::Has {
-                    companion,
-                    qualification,
-                } => View::HasCompanion {
-                    companion: *companion,
-                    qualification: qualification.as_ref().map(companion_qualification),
-                },
-                QualifiedCompanionRequirement::Count { companion, count } => {
-                    let (comparison, count) = count_threshold(*count);
-                    View::CompanionCount {
-                        companion: *companion,
-                        comparison,
-                        count,
-                    }
+            },
+            SelectionRequirement::AnyOracleMystery => View::AnyOracleMystery {},
+            SelectionRequirement::Tradition { selector, any_of } => View::Tradition {
+                selector: *selector,
+                any_of: any_of.clone(),
+            },
+        },
+        Source::Character(requirement) => match requirement {
+            CharacterRequirement::Sense { sense } => View::Sense {
+                sense: source_token(sense)?,
+            },
+            CharacterRequirement::Size { size } => View::Size {
+                size: size_view(*size),
+            },
+            CharacterRequirement::HasSpeed { movement } => View::HasSpeed {
+                movement: movement_view(*movement),
+            },
+            CharacterRequirement::LacksSpeed { movement } => View::LacksSpeed {
+                movement: movement_view(*movement),
+            },
+            CharacterRequirement::MinimumSpeed { movement, feet } => View::MinimumSpeed {
+                movement: movement_view(*movement),
+                feet: *feet,
+            },
+            CharacterRequirement::Language { language } => View::Language {
+                language: source_token(language)?,
+            },
+            CharacterRequirement::LanguageCount { minimum } => {
+                View::LanguageCount { minimum: *minimum }
+            }
+            CharacterRequirement::MaximumBaseClassHpPerLevel { hit_points } => {
+                View::MaximumBaseClassHpPerLevel {
+                    hit_points: *hit_points,
                 }
-            };
-        }
-        Source::Selection(_) => Family::Selection,
-        Source::Divine(_) => Family::Divine,
-        Source::Character(_) => Family::Character,
-        Source::QualifiedProficiency { .. } => Family::QualifiedProficiency,
-        Source::Fact(_) => Family::BuildFact,
-    };
-    View::PresentationOnly { family }
+            }
+            CharacterRequirement::Trait { trait_key } => View::Trait {
+                trait_key: trait_key.to_string(),
+            },
+            CharacterRequirement::KnownDiacriticRunes { count } => View::KnownDiacriticRunes {
+                comparison: count_threshold(*count).0,
+                count: count_threshold(*count).1,
+            },
+        },
+        Source::Divine(requirement) => match requirement {
+            DivineRequirement::FollowsADeity => View::FollowsADeity {},
+            DivineRequirement::NoPatronDeity => View::NoPatronDeity {},
+            DivineRequirement::SelectedDeity { deity } => View::SelectedDeity {
+                deity: deity.record_key.to_string(),
+            },
+            DivineRequirement::Worships { deity } => View::Worships {
+                deity: deity.record_key.to_string(),
+            },
+            DivineRequirement::FollowsPhilosophy { philosophy } => View::FollowsPhilosophy {
+                philosophy: philosophy.record_key.to_string(),
+            },
+            DivineRequirement::DoesNotWorship { deity } => View::DoesNotWorship {
+                deity: deity.to_string(),
+            },
+            DivineRequirement::HasFont { font } => View::HasFont { font: *font },
+            DivineRequirement::DeityOffersFont { font } => View::DeityOffersFont { font: *font },
+            DivineRequirement::DeityOffersBothFonts => View::DeityOffersBothFonts {},
+            DivineRequirement::DeityListsSanctification => View::DeityListsSanctification {},
+            DivineRequirement::IsSanctified { sanctification } => View::IsSanctified {
+                sanctification: sanctification_view(*sanctification),
+            },
+            DivineRequirement::LacksSanctification { sanctification } => {
+                View::LacksSanctification {
+                    sanctification: sanctification_view(*sanctification),
+                }
+            }
+            DivineRequirement::NeitherSanctification => View::NeitherSanctification {},
+        },
+        Source::Fact(requirement) => match requirement {
+            BuildFact::UnarmedAttack { scope, any_of } => View::UnarmedAttack {
+                scope: *scope,
+                any_of: any_of.clone(),
+            },
+            BuildFact::PoisonStrikeFromNagajiHeritageOrFeat => {
+                View::PoisonStrikeFromNagajiHeritageOrFeat {}
+            }
+            BuildFact::WerecreatureAnimalSizeExcept { excluded } => {
+                View::WerecreatureAnimalSizeExcept {
+                    excluded: size_view(*excluded),
+                }
+            }
+            BuildFact::WerecreatureAnimalSpeed { movement } => View::WerecreatureAnimalSpeed {
+                movement: movement_view(*movement),
+            },
+            BuildFact::WerecreatureAnimalLandSpeedOnly => View::WerecreatureAnimalLandSpeedOnly {},
+            BuildFact::PermanentWings => View::PermanentWings {},
+            BuildFact::LacksDiseaseAndPoisonImmunity => View::LacksDiseaseAndPoisonImmunity {},
+            BuildFact::LacksTraits { traits } => View::LacksTraits {
+                traits: traits.iter().map(ToString::to_string).collect(),
+            },
+            BuildFact::LacksAction { action } => View::LacksAction {
+                action: action.to_string(),
+            },
+            BuildFact::SpeakWithAnimalType => View::SpeakWithAnimalType {},
+            BuildFact::AdvancedAlchemy => View::AdvancedAlchemy {},
+            BuildFact::RageDamageTypeChangesWithInstinct => {
+                View::RageDamageTypeChangesWithInstinct {}
+            }
+            BuildFact::ChampionReaction { effect } => View::ChampionReaction { effect: *effect },
+            BuildFact::DeityFavoredWeaponIsSimpleOrUnarmed => {
+                View::DeityFavoredWeaponIsSimpleOrUnarmed {}
+            }
+            BuildFact::DeityFavoredWeaponProficiency { minimum } => {
+                View::DeityFavoredWeaponProficiency { minimum: *minimum }
+            }
+            BuildFact::DeityDivineSkillProficiency { minimum } => {
+                View::DeityDivineSkillProficiency { minimum: *minimum }
+            }
+            BuildFact::WorshipsPsychopompUsher => View::WorshipsPsychopompUsher {},
+            BuildFact::InitialDeedDrawsWeapon => View::InitialDeedDrawsWeapon {},
+            BuildFact::InitialInnovationModification => View::InitialInnovationModification {},
+            BuildFact::KineticAuraStanceImpulse => View::KineticAuraStanceImpulse {},
+            BuildFact::AncestryWeaponAccessFromFeat => View::AncestryWeaponAccessFromFeat {},
+            BuildFact::SneakAttackDice { minimum_d6 } => View::SneakAttackDice {
+                minimum_d6: *minimum_d6,
+            },
+            BuildFact::PreciseStrikeFinisherDice { minimum_d6 } => {
+                View::PreciseStrikeFinisherDice {
+                    minimum_d6: *minimum_d6,
+                }
+            }
+            BuildFact::ImplementGrantsReaction => View::ImplementGrantsReaction {},
+            BuildFact::Count { subjects, count } => {
+                let (comparison, count) = count_threshold(*count);
+                View::Count {
+                    subjects: count_subjects(subjects),
+                    comparison,
+                    count,
+                }
+            }
+            BuildFact::AssuranceInRecallKnowledgeSkill {
+                assurance, minimum, ..
+            } => View::AssuranceInRecallKnowledgeSkill {
+                assurance: assurance.to_string(),
+                minimum: *minimum,
+            },
+        },
+        Source::QualifiedCompanion(requirement) => match requirement {
+            QualifiedCompanionRequirement::Has {
+                companion,
+                qualification,
+            } => View::HasCompanion {
+                companion: *companion,
+                qualification: qualification.as_ref().map(companion_qualification),
+            },
+            QualifiedCompanionRequirement::Count { companion, count } => {
+                let (comparison, count) = count_threshold(*count);
+                View::CompanionCount {
+                    companion: *companion,
+                    comparison,
+                    count,
+                }
+            }
+        },
+    })
 }
 
 fn count_threshold(count: CountRequirement) -> (RankComparison, u8) {
@@ -283,7 +485,7 @@ fn companion_qualification(
         Source::NimbleOrSavage => View::NimbleOrSavage {},
         Source::Specialized => View::Specialized {},
         Source::MinimumSize { size } => View::MinimumSize {
-            size: companion_size(*size),
+            size: size_view(*size),
         },
         Source::Horse => View::Horse {},
         Source::Wings => View::Wings {},
@@ -298,14 +500,14 @@ fn companion_qualification(
     }
 }
 
-fn companion_size(value: PhysicalSystemSourceSize) -> ProgressionCompanionSize {
+fn size_view(value: PhysicalSystemSourceSize) -> ProgressionSize {
     match value {
-        PhysicalSystemSourceSize::Tiny => ProgressionCompanionSize::Tiny,
-        PhysicalSystemSourceSize::Sm => ProgressionCompanionSize::Small,
-        PhysicalSystemSourceSize::Med => ProgressionCompanionSize::Medium,
-        PhysicalSystemSourceSize::Lg => ProgressionCompanionSize::Large,
-        PhysicalSystemSourceSize::Huge => ProgressionCompanionSize::Huge,
-        PhysicalSystemSourceSize::Grg => ProgressionCompanionSize::Gargantuan,
+        PhysicalSystemSourceSize::Tiny => ProgressionSize::Tiny,
+        PhysicalSystemSourceSize::Sm => ProgressionSize::Small,
+        PhysicalSystemSourceSize::Med => ProgressionSize::Medium,
+        PhysicalSystemSourceSize::Lg => ProgressionSize::Large,
+        PhysicalSystemSourceSize::Huge => ProgressionSize::Huge,
+        PhysicalSystemSourceSize::Grg => ProgressionSize::Gargantuan,
     }
 }
 
@@ -385,6 +587,49 @@ mod tests {
                     None
                 ),
                 expected
+            );
+        }
+    }
+
+    #[test]
+    fn condition_operands_survive_without_parser_ranges_or_label_inference() {
+        let examples = [
+            (
+                BuildCondition::Character(CharacterRequirement::MaximumBaseClassHpPerLevel {
+                    hit_points: 8,
+                }),
+                serde_json::json!({"kind":"maximum_base_class_hp_per_level","hit_points":8}),
+            ),
+            (
+                BuildCondition::Selection(SelectionRequirement::KineticElementCount {
+                    count: CountRequirement::Exactly { count: 2 },
+                }),
+                serde_json::json!({"kind":"kinetic_element_count","comparison":"exact","count":2}),
+            ),
+            (
+                BuildCondition::Divine(DivineRequirement::LacksSanctification {
+                    sanctification: Sanctification::Holy,
+                }),
+                serde_json::json!({"kind":"lacks_sanctification","sanctification":"holy"}),
+            ),
+            (
+                BuildCondition::QualifiedProficiency {
+                    subject: QualifiedProficiencySubject::AnySavingThrow,
+                    minimum: ProficiencyRank::Expert,
+                },
+                serde_json::json!({"kind":"qualified_proficiency","subject":{"kind":"any_saving_throw"},"minimum":"expert"}),
+            ),
+            (
+                BuildCondition::Fact(BuildFact::SneakAttackDice { minimum_d6: 2 }),
+                serde_json::json!({"kind":"sneak_attack_dice","minimum_d6":2}),
+            ),
+        ];
+        for (source, expected) in examples {
+            let projected = condition(&source).unwrap();
+            assert_eq!(serde_json::to_value(&projected).unwrap(), expected);
+            assert_eq!(
+                serde_json::from_value::<ProgressionConditionView>(expected).unwrap(),
+                projected
             );
         }
     }

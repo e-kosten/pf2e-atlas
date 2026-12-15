@@ -1368,6 +1368,29 @@ test("stacked inline graph leaves room to see and reach its inspector", async ({
   await expect(relayout).toBeFocused();
 });
 
+test("keeps the original subject link beside a guarded alternative", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=feats-srd%3A4MUbwilvb9dI0X59&view=list",
+  );
+  const row = page
+    .getByRole("region", { name: "Archetype feats" })
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: "Lightning Snares", exact: true }) })
+    .last();
+  await expect(row).toContainText(
+    "Master in Crafting or Master in Survival if you’re a ranger",
+  );
+  const link = row.getByRole("link", { name: "Master in Crafting", exact: true });
+  await expect(link).toHaveAttribute("href", /[?&]requirement=/);
+  await link.click();
+  await expect(page).toHaveURL(/[?&]requirement=/);
+  await expect(
+    page.getByRole("heading", { name: "Master in Crafting", exact: true }).first(),
+  ).toBeVisible();
+});
+
 test("groups archetype offers by offered level and opens the feat record", async ({
   page,
 }) => {

@@ -1,4 +1,7 @@
-import { requirementChildren } from "./progressionRequirements";
+import {
+  requirementChildren,
+  walkProgressionRequirements,
+} from "./progressionRequirements";
 import { Fragment, type ReactNode } from "react";
 import type { ProgressionRequirementView } from "../../generated/atlas";
 
@@ -19,7 +22,15 @@ export function requirementPhrase(
   conjunction: "and" | "or" = "and",
 ): ReactNode {
   return nodes.map((item, index) => {
-    const children = requirementChildren(item);
+    // A summary cannot replace an addressable prerequisite in workspace prose.
+    const members = requirementChildren(item);
+    const children =
+      item.label_is_summary &&
+      !Array.from(walkProgressionRequirements(members)).some(
+        (child) => child.subject_key || child.navigation,
+      )
+        ? []
+        : members;
     // Keep nested alternatives and conjunctions readable as units inside another group.
     const grouped = nodes.length > 1 && children.length > 1;
     const last = index === nodes.length - 1;

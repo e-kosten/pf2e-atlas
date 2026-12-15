@@ -83,7 +83,7 @@ pub(crate) fn compile_has_progression(
                  CROSS JOIN ({classes}) f ON f.class_id=e.target_record_id
                  WHERE e.source_record_id=r.record_id AND e.kind='feat_access'
                    AND json_extract(e.mechanism_json,'$.kind')='multiclass_pool'
-                   AND f.feat_id<>r.record_id AND {selector})
+                   AND {selector})
            OR EXISTS(
                  SELECT 1 FROM record_progression h
                  CROSS JOIN json_each(h.ancestry_access_json) a
@@ -114,7 +114,7 @@ pub(crate) fn compile_has_progression(
         explicit_out = explicit("source", "target"),
         explicit_in = explicit("target", "source"),
         ancestry_feat = ancestry_feat_sql("f"),
-        selector = multiclass_selector_sql("e.mechanism_json", "f.level"),
+        selector = multiclass_selector_sql("e.mechanism_json", "e.source_record_id"),
     ))
 }
 

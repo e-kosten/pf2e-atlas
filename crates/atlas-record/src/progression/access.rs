@@ -58,6 +58,7 @@ pub enum AccessMechanism {
         dedication: RecordKey,
         selector_level: u8,
         maximum_feat_level: Option<u8>,
+        excluded_traits: Vec<String>,
         effective_level: Option<String>,
         repeatable: bool,
         option_tag: Option<String>,
@@ -337,21 +338,49 @@ fn ordinal_level(value: &str) -> Option<u8> {
         .then_some(level)
 }
 
-pub struct ClassSelector {
+struct ClassSelector {
     pub level: u8,
     pub maximum: Option<u8>,
+    pub excluded_traits: Vec<String>,
     pub effective: Option<String>,
     pub repeatable: bool,
     pub notes: Vec<String>,
 }
 
+// Only a checked trait in the selector's own class can narrow this pool.
+// Unknown restrictions must never turn into unrestricted class access.
+fn selector_exclusions(notes: &mut Vec<String>, class: &str) -> Option<Vec<String>> {
+    let mut excluded = BTreeSet::new();
+    for sentence in std::mem::take(notes) {
+        let text = normalize_title(sentence.trim_end_matches('.'));
+        if let Some(rest) = text
+            .strip_prefix("you can't use this feat to gain ")
+            .or_else(|| text.strip_prefix("you cannot use this feat to gain "))
+        {
+            let slug = rest
+                .strip_prefix(class)?
+                .strip_prefix(" feats with the ")?
+                .strip_suffix(" trait")?;
+            let definition = atlas_foundry_model::generated::trait_definition(slug)?;
+            if !definition.catalogs.contains(&"featTraits") {
+                return None;
+            }
+            excluded.insert(slug.to_owned());
+        } else {
+            notes.push(sentence);
+        }
+    }
+    Some(excluded.into_iter().collect())
+}
+
 impl ClassSelector {
     /// The standard multiclass source templates, scoped by a verified journal owner.
-    pub fn read(
+    fn read(
         source: &SourceBackedRecord,
         content: &PreparedSourceContent,
         class: &str,
         level: u8,
+        unbound: &mut BTreeSet<RecordKey>,
     ) -> Option<Self> {
         if content.locator.field != DESCRIPTION || !content.locator.owners.is_empty() {
             return None;
@@ -458,6 +487,10 @@ impl ClassSelector {
         Some(Self {
             level,
             maximum,
+            excluded_traits: selector_exclusions(&mut notes, class).or_else(|| {
+                unbound.insert(source.key().clone());
+                None
+            })?,
             effective,
             repeatable,
             notes,
@@ -633,4 +666,29 @@ fn class_schedule_slot<'a>(
         .and_then(|level| level.as_u64())
         .and_then(|level| u8::try_from(level).ok());
     Some((grant.uuid.as_value().map(String::as_str), level))
+}
+
+#[cfg(test)]
+mod selector_tests {
+    use super::*;
+    #[test]
+    fn selector_restrictions_require_a_known_feat_trait_and_the_verified_class() {
+        let mut notes = vec![
+            "You cannot use this feat to gain bard feats with the flourish trait.".to_owned(),
+            "Other context.".to_owned(),
+        ];
+        assert_eq!(
+            selector_exclusions(&mut notes, "bard").unwrap(),
+            ["flourish"]
+        );
+        assert_eq!(notes, ["Other context."]);
+        for clause in [
+            "bard feats with the inventedtrait trait.",
+            "wizard feats with the flourish trait.",
+            "bard feats that require a muse.",
+        ] {
+            let mut notes = vec![format!("You can't use this feat to gain {clause}")];
+            assert_eq!(selector_exclusions(&mut notes, "bard"), None);
+        }
+    }
 }

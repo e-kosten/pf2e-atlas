@@ -7,7 +7,7 @@ use atlas_app_model::{
     ProgressionAccessMechanismView as Mechanism, ProgressionAccessOccurrenceView,
     ProgressionAccessPageView, ProgressionAccessPoolKind as Pool, ProgressionAccessPoolView,
     ProgressionFeatGroupPageView, ProgressionFeatGroupPool, ProgressionFeatGroupSelection,
-    ProgressionFeatGroupView, ProgressionRequirementCoverage,
+    ProgressionFeatGroupView, ProgressionRequirementCoverage, ProgressionRouteLevelView as Level,
 };
 use atlas_domain::{RecordKey, SourceRecordSummary};
 use atlas_record::progression::access::AccessMechanism;
@@ -57,9 +57,14 @@ pub(super) fn pools(
             result.push(pool(kind, label, Vec::new()));
         }
     }
-    if let Some((route, selection)) = multiclass_pool(&record.key, &explicit)
+    if let Some(route) = multiclass_pool(&explicit)
         && !retrieval
-            .class_feat_pool_page(&route.fact.target, selection, 0, 1)?
+            .class_feat_pool_page(
+                &route.fact.target,
+                ClassFeatSelection::Multiclass(route),
+                0,
+                1,
+            )?
             .entries
             .is_empty()
     {
@@ -150,11 +155,7 @@ pub(super) fn from_pool(
         return class_feat_page(
             retrieval,
             &record.key,
-            ClassFeatSelection::Pool {
-                maximum: None,
-                exclude: None,
-            },
-            None,
+            ClassFeatSelection::Native,
             offset,
             limit,
         );
@@ -172,12 +173,11 @@ pub(super) fn from_pool(
 
     let explicit = retrieval.feat_access_from(&record.key)?;
     if kind == Pool::MulticlassFeats {
-        let (route, selection) = multiclass_pool(&record.key, &explicit).ok_or_else(unavailable)?;
+        let route = multiclass_pool(&explicit).ok_or_else(unavailable)?;
         return class_feat_page(
             retrieval,
             &route.fact.target,
-            selection,
-            Some(route),
+            ClassFeatSelection::Multiclass(route),
             offset,
             limit,
         );
@@ -192,25 +192,10 @@ pub(super) fn from_pool(
     forward(retrieval, record, routes, kind, offset, limit, false)
 }
 
-fn multiclass_pool<'a>(
-    owner: &'a RecordKey,
-    explicit: &'a [IndexedFeatAccess],
-) -> Option<(&'a IndexedFeatAccess, ClassFeatSelection<'a>)> {
-    let mut selectors = explicit.iter().filter_map(|route| {
-        let AccessMechanism::MulticlassPool {
-            maximum_feat_level, ..
-        } = route.fact.mechanism
-        else {
-            return None;
-        };
-        Some((
-            route,
-            ClassFeatSelection::Pool {
-                maximum: maximum_feat_level,
-                exclude: Some(owner),
-            },
-        ))
-    });
+fn multiclass_pool(explicit: &[IndexedFeatAccess]) -> Option<&IndexedFeatAccess> {
+    let mut selectors = explicit
+        .iter()
+        .filter(|route| matches!(route.fact.mechanism, AccessMechanism::MulticlassPool { .. }));
     let selector = selectors.next()?;
     selectors.next().is_none().then_some(selector)
 }
@@ -740,7 +725,7 @@ impl<'a> AccessRow<'a> {
         }
         if let Source::Grant(grant) = self.source {
             let witness = self.id.as_str();
-            let (mechanism, evidence) = occurrence::indexed_facts(
+            let (mechanism, route_level, evidence) = occurrence::indexed_facts(
                 grant.kind,
                 None,
                 Some(&grant.evidence),
@@ -755,6 +740,7 @@ impl<'a> AccessRow<'a> {
                 witness,
                 printed_level,
                 mechanism,
+                route_level,
                 evidence,
             ));
         }
@@ -768,6 +754,7 @@ impl<'a> AccessRow<'a> {
             "class",
             printed_level,
             Mechanism::ClassFeat {},
+            Some(Level::Printed {}),
             [],
         ))
     }
@@ -870,7 +857,6 @@ pub(super) fn class_list_feat_page(
         retrieval,
         &record.key,
         ClassFeatSelection::List(selection),
-        None,
         offset,
         limit,
     )
@@ -940,7 +926,6 @@ fn class_feat_page(
     retrieval: &AtlasRetrievalService,
     class: &RecordKey,
     selection: ClassFeatSelection<'_>,
-    selector: Option<&IndexedFeatAccess>,
     offset: usize,
     limit: usize,
 ) -> AppServiceResult<ProgressionAccessPageView> {
@@ -958,7 +943,7 @@ fn class_feat_page(
             .map(|record| {
                 let level = display_level(record);
                 let mut entry = entry(retrieval, record, level);
-                let occurrence = if let Some(selector) = selector {
+                let occurrence = if let ClassFeatSelection::Multiclass(selector) = selection {
                     occurrence::explicit(selector, &record.key, level)
                 } else {
                     Some(occurrence::occurrence(
@@ -967,6 +952,7 @@ fn class_feat_page(
                         "class",
                         level,
                         Mechanism::ClassFeat {},
+                        Some(Level::Printed {}),
                         [],
                     ))
                 };

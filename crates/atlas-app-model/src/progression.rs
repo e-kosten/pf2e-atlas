@@ -1,8 +1,9 @@
 mod requirements;
 pub use requirements::{
     ProgressionCastingRequirementView, ProgressionCompanionQualificationView,
-    ProgressionCompanionSize, ProgressionConditionFamily, ProgressionConditionView,
-    ProgressionCountSubjectsView, ProgressionFeatCategory, ProgressionRequirementBody,
+    ProgressionConditionView, ProgressionCountSubjectsView, ProgressionFeatCategory,
+    ProgressionMovement, ProgressionQualifiedSubject, ProgressionRequirementBody,
+    ProgressionSanctification, ProgressionSize,
 };
 
 use crate::{ClassAdvancementView, ContentLocationView, RecordNavigationView};
@@ -275,6 +276,9 @@ pub struct ProgressionFeatGroupPageView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionRequirementView {
+    /// A readable rendering of this whole group is already present in label.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub label_is_summary: bool,
     pub body: ProgressionRequirementBody,
     pub label: String,
     /// Authored text following the linked label, rendered outside the link.
@@ -376,11 +380,22 @@ pub struct ProgressionAccessOccurrenceView {
     pub id: String,
     pub provider: String,
     pub target: String,
+    /// The target's level regardless of the direction of the read.
     pub printed_level: Option<u8>,
+    /// The level used by this route. Selectors carry their own level and limits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub route_level: Option<ProgressionRouteLevelView>,
     pub kind: ProgressionAccessRole,
     pub label: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The effective duplicate policy of a checked GrantItem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub allow_duplicate: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grant_choices: Vec<atlas_domain::GrantChoice>,
     pub mechanism: ProgressionAccessMechanismView,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<ProgressionRouteEvidenceView>,
@@ -445,23 +460,33 @@ pub enum ProgressionGrantTriggerTiming {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionRouteLevelView {
+    /// A native offer at the target's printed level.
+    Printed {},
+    Offered {
+        level: u8,
+    },
+    Granted {
+        level: u8,
+    },
+    Required {
+        level: u8,
+    },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionAccessMechanismView {
     ClassFeat {},
     ArchetypeFeat {
-        offered_level: u8,
         skill_feat: bool,
     },
-    ClassChoice {
-        offered_level: u8,
-    },
-    ClassArchetypeChoice {
-        offered_level: u8,
-    },
-    RequiredDedication {
-        level: u8,
-    },
+    ClassChoice {},
+    ClassArchetypeChoice {},
+    RequiredDedication {},
     MulticlassFeat {
         selector: Box<ProgressionSelectorView>,
     },
@@ -472,12 +497,8 @@ pub enum ProgressionAccessMechanismView {
         #[cfg_attr(feature = "openapi", schema(nullable = false))]
         pool: Option<String>,
     },
-    ScheduledGrant {
-        granted_level: Option<u8>,
-    },
-    FixedGrant {
-        granted_level: Option<u8>,
-    },
+    ScheduledGrant {},
+    FixedGrant {},
     DeclaredGrant {
         /// None means the declaration could not be checked.
         #[cfg_attr(feature = "openapi", schema(required))]
@@ -492,6 +513,7 @@ pub struct ProgressionSelectorView {
     pub dedication: String,
     pub selector_level: u8,
     pub maximum_feat_level: Option<u8>,
+    pub excluded_traits: Vec<String>,
     pub prerequisite_level: Option<ProgressionPrerequisiteLevelView>,
     pub repeatable: bool,
     pub requires_bard_muse: bool,
@@ -549,6 +571,7 @@ pub enum ProgressionRouteEvidenceKind {
     AncestryPool,
     Grant,
     RoutePrerequisiteRule,
+    Training,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -585,16 +608,16 @@ impl ProgressionAccessMechanismView {
 
 impl ProgressionAccessOccurrenceView {
     pub fn level(&self) -> Option<u8> {
-        use ProgressionAccessMechanismView::*;
-        match self.mechanism {
-            ClassFeat {} | AncestryFeat { .. } => self.printed_level,
-            ArchetypeFeat { offered_level, .. }
-            | ClassChoice { offered_level }
-            | ClassArchetypeChoice { offered_level } => Some(offered_level),
-            RequiredDedication { level } => Some(level),
-            ScheduledGrant { granted_level } | FixedGrant { granted_level } => granted_level,
-            MulticlassFeat { .. } | DeclaredGrant { .. } => None,
+        use ProgressionRouteLevelView::*;
+        match self.route_level? {
+            Printed {} => self.printed_level,
+            Offered { level } | Granted { level } | Required { level } => Some(level),
         }
+    }
+
+    pub fn distinct_printed_level(&self) -> Option<u8> {
+        self.printed_level
+            .filter(|value| Some(*value) != self.level())
     }
 }
 

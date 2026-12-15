@@ -183,33 +183,70 @@ pub(super) fn record_paths(
                     .map(|path| &path.record)
                     .chain((direction == ProgressionPathDirection::Incoming).then_some(key)),
             )?;
-            for path in declared.entries {
-                if let Some(record) = records.get(&path.record) {
-                    let (provider, target, printed_level) = match direction {
-                        ProgressionPathDirection::Incoming => {
-                            (&path.owner, key, records.get(key).and_then(display_level))
-                        }
-                        ProgressionPathDirection::Outgoing => {
-                            (key, &path.record, display_level(record))
-                        }
+            selection.grants.load(
+                retrieval,
+                declared.entries.iter().map(|path| {
+                    let target = if direction == ProgressionPathDirection::Incoming {
+                        key
+                    } else {
+                        &path.record
                     };
-                    let witness = evidence(path.owner.clone(), path.field);
-                    let route = occurrence::occurrence(
-                        provider,
-                        target,
-                        &format!("declared-grant:{}", witness.field),
-                        printed_level,
-                        Mechanism::DeclaredGrant { declaration: None },
-                        [occurrence::evidence_view(
-                            ProgressionRouteEvidenceKind::Grant,
-                            &witness,
+                    (&path.owner, target, path.field.as_str())
+                }),
+            )?;
+            // A page contains all declarations for every selected neighbor.
+            // Keep their existing order unless an item and a rule corroborate one award.
+            for paths in declared
+                .entries
+                .chunk_by(|a, b| a.record == b.record && a.owner == b.owner)
+            {
+                let merged = match paths {
+                    [a, b] if selection.grants.corroborates(&a.owner, &a.field, &b.field) => {
+                        Some((a, b))
+                    }
+                    [a, b] if selection.grants.corroborates(&a.owner, &b.field, &a.field) => {
+                        Some((b, a))
+                    }
+                    _ => None,
+                };
+                for path in paths {
+                    if merged.is_some_and(|(_, item)| item.field == path.field) {
+                        continue;
+                    }
+                    if let Some(record) = records.get(&path.record) {
+                        let (provider, target, printed_level) = match direction {
+                            ProgressionPathDirection::Incoming => {
+                                (&path.owner, key, records.get(key).and_then(display_level))
+                            }
+                            ProgressionPathDirection::Outgoing => {
+                                (key, &path.record, display_level(record))
+                            }
+                        };
+                        let fields = std::iter::once(path.field.clone())
+                            .chain(merged.map(|(_, item)| item.field.clone()))
+                            .collect::<Vec<_>>();
+                        let identity = format!("declared-grant:{}", fields.join("|"));
+                        let witnesses = fields.into_iter().map(|field| {
+                            occurrence::evidence_view(
+                                ProgressionRouteEvidenceKind::Grant,
+                                &evidence(path.owner.clone(), field),
+                                None,
+                            )
+                        });
+                        let route = occurrence::occurrence(
+                            provider,
+                            target,
+                            &identity,
+                            printed_level,
+                            Mechanism::DeclaredGrant { declaration: None },
                             None,
-                        )],
-                    );
-                    response.links.push(ProgressionGraphLinkView {
-                        neighbor: record_node(retrieval, record),
-                        route: ProgressionPathAccessView::Access(Box::new(route)),
-                    });
+                            witnesses,
+                        );
+                        response.links.push(ProgressionGraphLinkView {
+                            neighbor: record_node(retrieval, record),
+                            route: ProgressionPathAccessView::Access(Box::new(route)),
+                        });
+                    }
                 }
             }
             selection.summaries.extend(records);

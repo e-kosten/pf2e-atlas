@@ -1,10 +1,10 @@
 use super::*;
 use crate::progression::{PAGE_SIZE, access, graph, graph_preparation, path_page};
-use atlas_app_model::ProgressionAccessRole;
 use atlas_app_model::{
     ProgressionAccessPoolKind, ProgressionConnectionScope, ProgressionPathDirection,
     ProgressionRequirementCoverage,
 };
+use atlas_app_model::{ProgressionAccessRole, ProgressionRouteLevelView as Level};
 use atlas_domain::Attribute;
 use atlas_record::progression::{ProgressionIndex, prepare};
 use atlas_search::{
@@ -21,6 +21,7 @@ fn any(path: &str, children: Vec<Requirement>) -> Requirement {
 }
 fn requirement(path: &str, body: Fact) -> Requirement {
     Requirement {
+        label_is_summary: false,
         body,
         label: path.into(),
         link_suffix: None,
@@ -66,9 +67,10 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
         provider: "feats-srd:exampleprovider1".into(),
         target: "feats-srd:exampletarget001".into(),
         printed_level: Some(2),
-        mechanism: Mechanism::FixedGrant {
-            granted_level: Some(2),
-        },
+        route_level: Some(Level::Granted { level: 2 }),
+        grant_choices: Vec::new(),
+        allow_duplicate: None,
+        mechanism: Mechanism::FixedGrant {},
         evidence: vec![],
         qualification: None,
     };
@@ -127,9 +129,10 @@ fn authored_words_are_displayable_but_cannot_prove_another_clause() {
         provider: "feats-srd:exampleprovider1".into(),
         target: "feats-srd:exampletarget001".into(),
         printed_level: Some(2),
-        mechanism: Mechanism::FixedGrant {
-            granted_level: Some(2),
-        },
+        route_level: Some(Level::Granted { level: 2 }),
+        grant_choices: Vec::new(),
+        allow_duplicate: None,
+        mechanism: Mechanism::FixedGrant {},
         evidence: vec![],
         qualification: None,
     };
@@ -261,6 +264,9 @@ fn entry_deductions_require_one_compatible_provider_branch() {
                 notes: vec![],
                 qualification: None,
                 evidence: vec![],
+                route_level: None,
+                grant_choices: Vec::new(),
+                allow_duplicate: None,
                 mechanism: Mechanism::DeclaredGrant {
                     declaration: Some(Box::new(Declaration {
                         timing: Timing::OnGrant,
@@ -310,6 +316,9 @@ fn a_later_grant_rechecks_the_providers_old_requirements() {
         provider: "feats-srd:exampleprovider1".into(),
         target: "feats-srd:exampletarget001".into(),
         printed_level: Some(4),
+        route_level: None,
+        grant_choices: Vec::new(),
+        allow_duplicate: None,
         mechanism: Mechanism::DeclaredGrant {
             declaration: Some(Box::new(Declaration {
                 timing: Timing::Rechecked,
@@ -359,17 +368,19 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
         label: String::new(),
         notes: vec![],
         id: "loremaster-offer".into(),
-        provider: atlas_record::progression::access::qualification::LOREMASTER.into(),
+        provider: "feats-srd:exampleprovider1".into(),
         target: "feats-srd:c6CS97Zs0DPmInaI".into(),
         printed_level: Some(6),
-        mechanism: Mechanism::ArchetypeFeat {
-            offered_level: 6,
-            skill_feat: false,
-        },
+        route_level: Some(Level::Offered { level: 6 }),
+        grant_choices: Vec::new(),
+        allow_duplicate: None,
+        mechanism: Mechanism::ArchetypeFeat { skill_feat: false },
         evidence: vec![],
         qualification: None,
     };
-    let authored = Authored::WaiveMuse("classfeatures:4ripp6EfdVpS0d60");
+    let authored = Authored::Waive(Clause::Muse(
+        RecordKey::parse("classfeatures:4ripp6EfdVpS0d60").unwrap(),
+    ));
     for (fragment, available, waived) in [
         ("Enigma MUSE", true, true),
         ("Enigma muse", false, false),
@@ -387,6 +398,15 @@ fn a_muse_waiver_leaves_other_conditions_intact() {
             &[],
         );
         assert_eq!(!result.waived_requirements.is_empty(), waived, "{fragment}");
+        assert_eq!(
+            result.prerequisite_policy,
+            if waived {
+                Policy::Adjusted
+            } else {
+                Policy::Applies
+            },
+            "{fragment}"
+        );
     }
     let prose = requirement("a secret pact", Fact::AuthoredText {});
     let tree = [enigma.clone(), skill.clone(), prose.clone()];
@@ -527,6 +547,42 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             json!([{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Intimidating Glare","predicate":["fixture-condition"]}]),
         ),
     ];
+    let training = json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.intimidation.rank","value":1});
+    let grant =
+        json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Intimidating Glare"});
+    let mut optional = training.clone();
+    optional["predicate"] = json!(["class:rogue"]);
+    let mut delayed = grant.clone();
+    delayed["predicate"] = json!([{"gte":["self:level",7]}]);
+    delayed["reevaluateOnUpdate"] = json!(true);
+    let mut unbound = grant.clone();
+    unbound["predicate"] = json!(["item:selection:unknown:never"]);
+    let mut unrelated = training.clone();
+    unrelated["path"] = json!("system.skills.society.rank");
+    let mut previous_rank = training.clone();
+    previous_rank["value"] = json!(2);
+    previous_rank["predicate"] = json!(["skill:intimidation:rank:1"]);
+    for (i, rules) in [
+        json!([training, grant]),
+        json!([grant, training]),
+        json!([optional, grant]),
+        json!([training, delayed]),
+        json!([training, unbound]),
+        json!([unrelated, grant]),
+        json!([previous_rank, training, grant]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        records.push(feat(
+            &format!("training{i:08}"),
+            &format!("Skill grant {i}"),
+            &[],
+            "",
+            &[],
+            rules,
+        ));
+    }
     let mut index = ProgressionIndex::new().unwrap();
     for entry in &records {
         index.insert(&entry.record, &entry.source_path);
@@ -644,6 +700,36 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             })
             .unwrap()
     };
+    for (i, field) in [Some(0), Some(1), None, None, None, None, Some(1)]
+        .into_iter()
+        .enumerate()
+    {
+        let qualification = occurrence(&format!("feats-srd:training{i:08}"))
+            .qualification
+            .as_ref()
+            .unwrap();
+        if let Some(index) = field {
+            assert_eq!(qualification.route_requirements, Residual::Covered);
+            let proof = qualification
+                .evidence
+                .iter()
+                .find(|e| e.kind == EvidenceKind::Training)
+                .unwrap();
+            assert_eq!(proof.location.field, format!("/system/rules/{index}"));
+            assert_eq!(
+                proof.location.record.to_string(),
+                format!("feats-srd:training{i:08}")
+            );
+        } else {
+            assert!(
+                matches!(
+                    qualification.route_requirements,
+                    Residual::Conditional { .. }
+                ),
+                "{i}: {qualification:?}"
+            );
+        }
+    }
     let raging = occurrence("feats-srd:XseJI9XhKNtZN8pv");
     assert!(
         raging
@@ -694,6 +780,9 @@ fn qualified_identities_and_unreadable_grants_do_not_depend_on_link_text() {
         provider: provider.into(),
         target: "feats-srd:exampletarget001".into(),
         printed_level: Some(2),
+        route_level: Some(Level::Printed {}),
+        grant_choices: Vec::new(),
+        allow_duplicate: None,
         mechanism: Mechanism::AncestryFeat {
             trait_key: "aiuvarin".into(),
             pool: None,
@@ -717,4 +806,123 @@ fn qualified_identities_and_unreadable_grants_do_not_depend_on_link_text() {
     assert!(matches!(result(&route), Residual::Required { .. }));
     let wire = serde_json::to_value(route).unwrap();
     assert!(wire["mechanism"]["declaration"].is_null());
+}
+
+#[test]
+fn scoped_rules_change_only_the_true_premise_and_retain_the_guard() {
+    let route = Occurrence {
+        provider: "feats-srd:exampleprovider1".into(),
+        target: "feats-srd:exampletarget001".into(),
+        id: "offer".into(),
+        printed_level: Some(4),
+        kind: ProgressionAccessRole::Offer,
+        label: String::new(),
+        notes: vec![],
+        route_level: Some(Level::Offered { level: 4 }),
+        grant_choices: Vec::new(),
+        allow_duplicate: None,
+        mechanism: Mechanism::ArchetypeFeat { skill_feat: false },
+        evidence: vec![],
+        qualification: None,
+    };
+    let key = RecordKey::parse("feats-srd:examplepremise01").unwrap();
+    let premise = requirement(
+        "renamed",
+        Fact::Record {
+            record_key: key.to_string(),
+            qualification: RecordQualification::Plain,
+        },
+    );
+    let mut qualified = premise.clone();
+    qualified.body = Fact::Record {
+        record_key: key.to_string(),
+        qualification: RecordQualification::Other,
+    };
+    let mut skill = requirement(
+        "master",
+        Fact::Proficiency {
+            subject: ProficiencySubject::Skill {
+                name: "Crafting".into(),
+            },
+            minimum: ProficiencyRank::Master,
+            rank_label: "Master".into(),
+        },
+    );
+    skill.label = "Master in Crafting".into();
+    let eq = Authored::CountsAs(key);
+    let original = [all(
+        "all",
+        vec![
+            any("any", vec![premise.clone(), skill.clone()]),
+            qualified.clone(),
+        ],
+    )];
+    let result = qualify(&route, &[], &original, Some(&eq), None, &[]);
+    assert_eq!(result.prerequisite_policy, Policy::Adjusted);
+    assert_eq!(result.route_requirements.applicable(), [qualified]);
+    assert!(result.waived_requirements.is_empty());
+    let substitution = Authored::AlternativeSkill {
+        original: "Crafting".into(),
+        alternative: "Survival".into(),
+        class: "ranger",
+    };
+    let result = qualify(
+        &route,
+        &[],
+        std::slice::from_ref(&skill),
+        Some(&substitution),
+        None,
+        &[],
+    );
+    let group = &result.route_requirements.applicable()[0];
+    assert_eq!(
+        group.label,
+        "Master in Crafting, or master in Survival if you’re a ranger"
+    );
+    assert_eq!(group.children()[0], skill);
+    let branch = &group.children()[1];
+    assert!(matches!(branch.body, Fact::AllOf { .. }));
+    assert!(
+        matches!(&branch.children()[0].body,Fact::Proficiency{subject:ProficiencySubject::Skill{name},minimum:ProficiencyRank::Master,..} if name=="Survival")
+    );
+    assert!(
+        matches!(&branch.children()[1].body,Fact::Condition{condition:atlas_app_model::ProgressionConditionView::ClassIs{class}} if class=="ranger")
+    );
+    assert_eq!(
+        branch.source_location.as_ref().unwrap().record.to_string(),
+        route.provider
+    );
+    assert_eq!(
+        qualify(&route, &[], &original, None, None, &[])
+            .route_requirements
+            .applicable(),
+        original
+    );
+}
+
+#[test]
+fn named_training_proves_only_a_compatible_group_and_threshold() {
+    use atlas_domain::SkillGroup;
+    let training = FixedSkillGrant {
+        field: "/system/rules/3".into(),
+        subject: ProficiencySubject::Skill {
+            name: "Stealth".into(),
+        },
+        rank: ProficiencyRank::Trained,
+    };
+    for (group, minimum, expected) in [
+        (SkillGroup::AnySkill, ProficiencyRank::Trained, true),
+        (SkillGroup::AnySkill, ProficiencyRank::Expert, false),
+        (SkillGroup::AnyLore, ProficiencyRank::Trained, false),
+    ] {
+        let need = requirement(
+            "/a",
+            Fact::Proficiency {
+                subject: ProficiencySubject::SkillGroup { group },
+                minimum,
+                rank_label: "".into(),
+            },
+        );
+        assert_eq!(meets_skill(&need, &training), expected);
+    }
 }

@@ -206,7 +206,8 @@ test("opens the two Combat Grab offers and selects the Wrestler route on a phone
       ({ navigation }) => navigation.record_key === WRESTLER,
     )?.routes?.[0];
     expect(offering).toMatchObject({
-      mechanism: { kind: "archetype_feat", offered_level: 4 },
+      route_level: { kind: "offered", level: 4 },
+      mechanism: { kind: "archetype_feat" },
       printed_level: 2,
       evidence: expect.arrayContaining([
         expect.objectContaining({
@@ -613,6 +614,47 @@ test("keeps separate graph visits to the same record URL independent", async ({
   await expect(
     graphEntry(page).getByRole("heading", { name: "Trained in Medicine", exact: true }),
   ).toBeVisible();
+});
+
+test("keeps grant and offer levels distinct from the target's printed level", async ({
+  page,
+}) => {
+  const providers = graphEntry(page).getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  async function inspect(
+    provider: string,
+    timing: string,
+    printed: number,
+    note?: string,
+  ) {
+    const row = providers
+      .getByRole("listitem")
+      .filter({
+        has: page.getByRole("button", { name: `Details for ${provider}`, exact: true }),
+      })
+      .filter({ has: page.getByText(timing, { exact: true }) });
+    const printedFact = `Printed level ${printed}`;
+    await expect(row.getByText(printedFact, { exact: true })).toBeVisible();
+    await row
+      .getByRole("button", { name: `Details for ${provider}`, exact: true })
+      .press("Enter");
+    const details = page.getByRole("complementary", {
+      name: "Selected graph connection",
+    });
+    for (const fact of [timing, printedFact, ...(note ? [note] : [])]) {
+      await expect(details.getByText(fact, { exact: true })).toBeVisible();
+    }
+    await details.getByRole("button", { name: "Close connection" }).press("Enter");
+  }
+  const view =
+    "?record_view=explore&record_tab=progression&record_progression_view=graph";
+  await page.goto(`/records/classfeatures:JCqACxgrm5ixX0Jy${view}`);
+  await inspect("Champion", "Grants at level 11", 3);
+  await page.goto(`/records/feats-srd:ZOr1FUlpJj1q6q3H${view}`);
+  await inspect("Chelaxian Scion Dedication", "Offers at level 4", 6, "Leroung");
+  await inspect("Chelaxian Scion Dedication", "Offers at level 8", 6, "Charthagnion");
 });
 
 test("keeps Champion Resiliency's offer and extra requirement when drawing a single prerequisite", async ({
@@ -1256,7 +1298,7 @@ test("loads a direct connector's offer from its target while a different card is
       const listing = medic.routes[0];
       if (listing.mechanism.kind !== "archetype_feat")
         throw new Error("Expected an archetype listing.");
-      listing.mechanism.offered_level = 6;
+      listing.route_level = { kind: "offered", level: 6 };
       listing.printed_level = 4;
       return route.fulfill({ response, json: view });
     }

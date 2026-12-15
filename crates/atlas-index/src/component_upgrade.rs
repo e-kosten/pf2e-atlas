@@ -383,3 +383,8 @@ fn apply_projections(
     crate::validate_reference(c)?;
     Ok::<_, IndexError>(true)
 }
+
+#[test]
+fn a_reader_cannot_reinterpret_a_newer_progression_recipe() {
+    assert!(older_policy(crate::PROGRESSION_RECIPE, "record-progression/v10").is_err());
+}

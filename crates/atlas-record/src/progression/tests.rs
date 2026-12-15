@@ -2218,3 +2218,93 @@ fn grant_timing_keeps_explicit_flags_and_checks_before_in_memory_defaults() {
     assert!(check(json!({"reevaluateOnUpdate":"yes"})).is_none());
     assert!(check(json!({"inMemoryOnly":null})).is_none());
 }
+
+#[test]
+fn grant_choice_requires_unique_producer_and_receiving_options() {
+    use atlas_domain::GrantChoice;
+    let options = json!({"key":"ChoiceSet","flag":"color","choices":[{"value":"red","label":"Red"},{"value":"blue","label":"Blue"}]});
+    let target = record(
+        "feats-srd",
+        json!({"type":"feat","_id":"ColorTarget00001","name":"Tint","system":{"rules":[options.clone()]}}),
+    );
+    let read = |mut rules: Vec<Value>, choice: &str, duplicate: bool, level: u8| {
+        let idx = rules.len();
+        rules.push(json!({"key":"GrantItem","allowDuplicate":duplicate,"preselectChoices":{"color":choice},"uuid":"Compendium.pf2e.feats-srd.Item.Tint"}));
+        let owner = record(
+            "backgrounds",
+            json!({"type":"background","_id":"PriorBackground1","name":"Painter","system":{
+            "items":{"ref":{"level":level,"name":"Tint","uuid":"Compendium.pf2e.feats-srd.Item.Tint"}},"rules":rules
+            }}),
+        );
+        let mut checked =
+            declared_grant_condition(&owner, &format!("/system/rules/{idx}/uuid")).unwrap();
+        checked.bind_choices(Some(&target));
+        let merged = checked.corroborates(&owner, "/system/items/ref/uuid");
+        (checked.choices, merged)
+    };
+    let (choices, merged) = read(vec![], "red", false, 1);
+    assert!(merged);
+    assert!(matches!(&choices[..],[GrantChoice::Literal{value,..}] if value=="red"));
+    assert!(!read(vec![], "red", false, 2).1);
+    assert!(!read(vec![], "red", true, 1).1);
+    let path = "{item|flags.system.rulesSelections.color}";
+    let (bound, merged) = read(vec![options.clone()], path, false, 1);
+    assert!(!merged);
+    assert!(
+        matches!(&bound[..],[GrantChoice::FromChoice{producer:0,values,..}] if values==&["red","blue"])
+    );
+    let mut gated = options.clone();
+    gated["predicate"] = json!(["class:example"]);
+    for (rules, choice) in [
+        (vec![], "green"),
+        (vec![], path),
+        (vec![options.clone(), options.clone()], path),
+        (vec![gated], path),
+        (
+            vec![options],
+            "{item|flags.system.rulesSelections.color.value}",
+        ),
+    ] {
+        let (unresolved, merged) = read(rules, choice, false, 1);
+        assert!(!merged);
+        assert!(matches!(&unresolved[..],[GrantChoice::Unresolved{flag}] if flag=="color"));
+    }
+}
+
+#[test]
+fn only_an_unconditional_upgrade_from_the_bound_choice_establishes_training() {
+    use atlas_domain::{GrantChoice, SkillGroup};
+    let choices = vec![GrantChoice::FromChoice {
+        flag: "consumer".into(),
+        producer: 0,
+        values: vec!["stealth".into(), "society".into()],
+    }];
+    for (binding, gated, expected) in [
+        ("option", false, true),
+        ("unrelated", false, false),
+        ("option", true, false),
+    ] {
+        let mut upgrade = json!({"key":"ActiveEffectLike","mode":"upgrade","path":format!("system.skills.{{item|flags.system.rulesSelections.{binding}}}.rank"),"value":1});
+        if gated {
+            upgrade["predicate"] = json!(["class:wizard"]);
+        }
+        let source = record(
+            "backgrounds",
+            json!({"_id":"PriorBackground2","name":"Student","type":"background","system":{"rules":[
+               {"key":"ChoiceSet","flag":"option","choices":[{"value":"stealth","label":"Stealth"},{"value":"society","label":"Society"}]},upgrade
+            ]}}),
+        );
+        assert!(fixed_skill_grants(&source).is_empty());
+        let grants = skill_grants_at_award(&source, &choices);
+        assert_eq!(grants.len(), usize::from(expected));
+        if let Some(grant) = grants.first() {
+            assert_eq!(
+                grant.subject,
+                ProficiencySubject::SkillGroup {
+                    group: SkillGroup::AnySkill
+                }
+            );
+            assert_eq!(grant.field, "/system/rules/1");
+        }
+    }
+}

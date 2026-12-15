@@ -1,5 +1,6 @@
 //! Root character-building progression prepared against a complete source inventory.
 pub mod access;
+mod awards;
 mod build_condition;
 mod build_facts;
 mod casting_requirement;
@@ -12,7 +13,7 @@ mod parse;
 mod subjects;
 pub use subjects::{
     CheckedDeclaredGrant, FixedSkillGrant, ProgressionSubject, companion_subject_key,
-    declared_grant_condition, fixed_skill_grants, skill_rank_subject_key,
+    declared_grant_condition, fixed_skill_grants, skill_grants_at_award, skill_rank_subject_key,
 };
 #[cfg(test)]
 mod tests;
@@ -349,7 +350,7 @@ impl ProgressionCandidate {
                     .value()
                     .is_some_and(|traits| traits.iter().any(|key| key == "stance")),
             class_choices,
-            item_choices: ItemChoiceRequirement::declared_choices(record.key(), item),
+            item_choices: build_condition::declared_choices(record.key(), item),
             selected_class_options: if class_feature
                 && record.key().pack().as_str() == "classfeatures"
             {

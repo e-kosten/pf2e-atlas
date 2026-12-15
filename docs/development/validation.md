@@ -53,6 +53,14 @@ and print SQL and content read counts for representative pages. Compare counts
 on the same pages and generation. Inspect new label keys and changes to parent
 predicates before accepting a source update.
 
+For a preparation recipe change, compare an upgraded private copy with a
+fresh preparation at the same source pin. Compare records by key and edges
+by source and target keys, field, ordinal and occurrence. Local SQLite IDs
+can differ. Across generations, match awards by provider, target and their
+source witnesses. Account for merged witnesses, distinct repeat awards and
+changes to pool membership in both directions, including Search. Check
+saved entities, interrupted preparation and retry before refreshing a preview.
+
 Set `ATLAS_AUDIT_BASELINE` to a prior report from the same generation and
 report format to check for lost occurrences, policies, readings and conditions. Use separate output
 paths for the two runs. Inspect the exact routes behind changes in predicate

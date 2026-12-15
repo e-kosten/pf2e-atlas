@@ -79,6 +79,8 @@ import {
 } from "./ProgressionRelationship";
 import {
   accessSelector,
+  distinctPrintedLevel,
+  routeLevelFact,
   progressionLevelFacts,
   routeLevel,
   accessRouteNotes,
@@ -1317,12 +1319,23 @@ function RecordConnections({
         <ul className="record-progression__relations">
           {links.map(({ neighbor, route, companionAcquisition }) => {
             const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
-            const facts = progressionLevelFacts(route);
-            const level = routeLevel(route);
-            if (level != null && route.kind === "offer")
-              facts.unshift(`Offered level ${level}`);
-            else if (level != null && level !== neighbor.level)
-              facts.unshift(`Level ${level}`);
+            const routeFact = "mechanism" in route ? routeLevelFact(route) : undefined;
+            const targetIsNeighbor = direction === "outgoing" && "mechanism" in route;
+            const neighborLevel =
+              targetIsNeighbor && routeFact ? undefined : neighbor.level;
+            const facts = progressionLevelFacts(route, {
+              printed:
+                targetIsNeighbor && neighborLevel === route.printed_level
+                  ? null
+                  : undefined,
+            });
+            if (routeFact) facts.unshift(routeFact);
+            else if (
+              "level" in route &&
+              route.level != null &&
+              route.level !== neighborLevel
+            )
+              facts.unshift(`Level ${route.level}`);
             facts.push(...accessRouteNotes(route));
             const rowContext = {
               ...context,
@@ -1357,7 +1370,7 @@ function RecordConnections({
                         neighbor.label
                       )
                     }
-                    level={neighbor.level}
+                    level={neighborLevel}
                     facts={facts}
                     metadata={metadata}
                     actions={
@@ -1375,7 +1388,7 @@ function RecordConnections({
                     context={rowContext}
                     navigation={read}
                     label={neighbor.label}
-                    level={neighbor.level}
+                    level={neighborLevel}
                     facts={facts}
                     metadata={metadata}
                   />
@@ -1578,13 +1591,13 @@ function AccessQualifications({
   return (
     <ul className="record-progression__access-offerings">
       {occurrences.map((route) => {
-        const level = routeLevel(route);
+        const level = routeLevelFact(route);
         const listing = connectionRuleLink(route)?.navigation;
         const notes = accessRouteNotes(route);
         return (
           <li key={route.id}>
             {route.label}
-            {level != null && ` · Level ${level}`}
+            {level && ` · ${level}`}
             {!!notes.length && ` · ${notes.join(" · ")}`}
             {listing && (
               <>
@@ -1620,6 +1633,10 @@ function AccessEntry({
 }) {
   const route = entry.routes.length === 1 ? entry.routes[0] : undefined;
   const selector = multiclass ? undefined : (entry.selector ?? accessSelector(route));
+  const levelFact =
+    route && kind !== "feat" && distinctPrintedLevel(route) != null
+      ? routeLevelFact(route)
+      : undefined;
   const detailsNotes = [...(route?.notes ?? []), ...(selector?.authored_notes ?? [])];
   const rowContext = { ...context, path: [...context.path, kind, entry.id] };
   return (
@@ -1629,17 +1646,18 @@ function AccessEntry({
         label={entry.title}
         navigation={entry.navigation}
         level={
-          kind === "feat" || !route
+          kind === "feat" || !route || levelFact
             ? undefined
             : multiclass
               ? entry.level
               : routeLevel(route)
         }
         facts={[
+          ...(levelFact ? [levelFact] : []),
           ...progressionLevelFacts(multiclass ? undefined : route, {
             printed:
-              !route && entry.routes.length > 1 && kind !== "access_providers"
-                ? entry.level
+              !route && entry.routes.length > 1
+                ? entry.routes[0].printed_level
                 : undefined,
             selector,
           }),

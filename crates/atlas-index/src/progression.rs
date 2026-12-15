@@ -11,7 +11,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v10";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v11";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -1041,7 +1041,7 @@ mod tests {
         let (_dir, path) = build(&input);
         let c = Connection::open(&path).unwrap();
         let mut old = input.context.clone();
-        old.progression_recipe = "record-progression/v3".into();
+        old.progression_recipe = "record-progression/v10".into();
         let old_json = serde_json::to_string(&old).unwrap();
         c.execute(
             "UPDATE artifact_context SET context_hash=?1, context_json=?2",

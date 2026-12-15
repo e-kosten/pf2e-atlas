@@ -5,11 +5,15 @@ use super::{
     ProgressionWitnessView, RecordKey, RequirementProjection, SourceRecordSummary,
     condensable_match, graph,
 };
-use atlas_record::progression::access::JournalOffers;
+use atlas_record::progression::access::{
+    JournalOffers,
+    qualification::{ListingRule, listing_rules},
+};
 use atlas_record::source_content::{ContentReferenceOccurrence, SourceContentLocator};
 
 #[derive(Default)]
 pub(super) struct Selection {
+    pub grants: super::qualification::Grants,
     pub neighbors: Vec<RecordKey>,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
     pub offers: Vec<SourceContentLocator>,
@@ -29,6 +33,7 @@ pub(super) struct SelectedPage<'a> {
         BTreeMap<String, atlas_domain::SourcePassageAddress>,
     )>,
     pub journals: Vec<JournalOffers>,
+    pub listing_rules: BTreeMap<RecordKey, Vec<ListingRule>>,
 }
 
 impl<'a> SelectedPage<'a> {
@@ -38,6 +43,7 @@ impl<'a> SelectedPage<'a> {
         endpoints: BTreeSet<RecordKey>,
         mut named: BTreeSet<RecordKey>,
         waiver_fields: &[SourceContentLocator],
+        providers: &BTreeSet<RecordKey>,
     ) -> AppServiceResult<Self> {
         let Selection {
             neighbors,
@@ -73,8 +79,9 @@ impl<'a> SelectedPage<'a> {
             remaining,
             addresses: Vec::new(),
             journals: Vec::new(),
+            listing_rules: BTreeMap::new(),
         };
-        page.read_journals(offers, waiver_fields)?;
+        page.read_offer_evidence(offers, waiver_fields, providers)?;
         Ok(page)
     }
 
@@ -127,12 +134,18 @@ impl<'a> SelectedPage<'a> {
             .cloned()
     }
 
-    fn read_journals(
+    fn read_offer_evidence(
         &mut self,
         mut fields: Vec<SourceContentLocator>,
         waiver_fields: &[SourceContentLocator],
+        providers: &BTreeSet<RecordKey>,
     ) -> AppServiceResult<()> {
         let navigation_fields = fields.len();
+        fields.extend(providers.iter().map(|record| SourceContentLocator {
+            record: record.clone(),
+            owners: Vec::new(),
+            field: "/system/description/value".into(),
+        }));
         for field in waiver_fields {
             if !fields.contains(field) {
                 fields.push(field.clone());
@@ -141,7 +154,13 @@ impl<'a> SelectedPage<'a> {
         if fields.is_empty() {
             return Ok(());
         }
-        let bundle = self.projection.retrieval.read_attributed_content(&fields)?;
+        let mut bundle = self.projection.retrieval.read_attributed_content(&fields)?;
+        // Read the provider wording before parsing any journals. Only a
+        // section-scoped exception requires checked journal membership.
+        bundle
+            .content
+            .fields
+            .sort_by_key(|field| !providers.contains(&field.locator.record));
         for field in bundle.content.fields {
             let Some(html) = &field.html else { continue };
             let references = bundle
@@ -150,7 +169,15 @@ impl<'a> SelectedPage<'a> {
                 .filter(|r| r.locator == field.locator);
             // A section address says where to read. Only a checked journal
             // member can establish an exception to a prerequisite.
-            if waiver_fields.contains(&field.locator) {
+            let provider = providers.contains(&field.locator.record)
+                && field.locator.owners.is_empty()
+                && field.locator.field == "/system/description/value";
+            let needed_journal = self
+                .listing_rules
+                .values()
+                .flatten()
+                .any(|rule| rule.required_journal() == Some(&field.locator));
+            if provider || needed_journal {
                 let declarations = references
                     .clone()
                     .filter_map(|reference| {
@@ -166,12 +193,21 @@ impl<'a> SelectedPage<'a> {
                         })
                     })
                     .collect::<Vec<_>>();
-                self.journals.push(
-                    JournalOffers::read_field(&field.locator, html, &declarations)
-                        .map_err(graph::invalid_artifact)?,
-                );
+                if provider {
+                    let rules = listing_rules(html, &declarations);
+                    if !rules.is_empty() {
+                        self.listing_rules
+                            .insert(field.locator.record.clone(), rules);
+                    }
+                } else {
+                    self.journals.push(
+                        JournalOffers::read_field(&field.locator, html, &declarations)
+                            .map_err(graph::invalid_artifact)?,
+                    );
+                }
             }
-            if fields[..navigation_fields].contains(&field.locator)
+            if (fields[..navigation_fields].contains(&field.locator)
+                || self.listing_rules.contains_key(&field.locator.record))
                 && let Ok(mut addresses) = atlas_record::source_record::reference_section_addresses(
                     html,
                     field.locator.clone(),

@@ -75,7 +75,7 @@ function offer(
   id: string,
   provider: string,
   target: string,
-  offered_level = 4,
+  level = 4,
   printed_level = 2,
 ): ProgressionAccessOccurrenceView {
   return {
@@ -85,7 +85,8 @@ function offer(
     printed_level,
     kind: "offer",
     label: "Archetype feat",
-    mechanism: { kind: "archetype_feat", offered_level, skill_feat: false },
+    route_level: { kind: "offered", level },
+    mechanism: { kind: "archetype_feat", skill_feat: false },
   };
 }
 
@@ -249,7 +250,8 @@ describe("Progression graph relationships", () => {
       id: "grant",
       kind: "grant",
       label: "Grant",
-      mechanism: { kind: "fixed_grant", granted_level: 8 },
+      route_level: { kind: "granted", level: 8 },
+      mechanism: { kind: "fixed_grant" },
     };
     const outgoing: GraphBranchPage = {
       kind: "graph",

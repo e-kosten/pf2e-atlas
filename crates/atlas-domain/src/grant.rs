@@ -96,3 +96,23 @@ pub enum GrantExpression {
         reason: UnsupportedGrantReason,
     },
 }
+
+/// A selection made by an award. Producer ordinals are scoped to the granting item.
+/// Values identify options, they do not assert that every option is available.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GrantChoice {
+    Literal {
+        flag: String,
+        value: String,
+    },
+    FromChoice {
+        flag: String,
+        producer: usize,
+        values: Vec<String>,
+    },
+    Unresolved {
+        flag: String,
+    },
+}

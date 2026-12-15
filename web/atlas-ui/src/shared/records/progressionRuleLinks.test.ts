@@ -1,3 +1,4 @@
+import { qualificationSource } from "./progressionAccessPresentation";
 import { expect, it } from "vitest";
 import type {
   ProgressionAccessOccurrenceView,
@@ -35,7 +36,8 @@ function offer(evidence: RecordNavigationView): ProgressionAccessOccurrenceView 
     provider: "provider",
     target: "target",
     label: "Renamed listing",
-    mechanism: { kind: "archetype_feat", offered_level: 4, skill_feat: false },
+    route_level: { kind: "offered", level: 4 },
+    mechanism: { kind: "archetype_feat", skill_feat: false },
     evidence: [
       {
         kind: "archetype_listing",
@@ -63,6 +65,7 @@ it("requires a checked rule passage for an archetype offer", () => {
   expect(
     connectionRuleLink({
       ...offer(exact),
+      route_level: { kind: "printed" },
       mechanism: { kind: "ancestry_feat", trait_key: "elf" },
       label: "Archetype feat",
     }),
@@ -75,6 +78,7 @@ it("rejects heritage description and structural ancestry witnesses as secondary 
     expect(
       connectionRuleLink({
         ...offer({ ...heritage, field }),
+        route_level: { kind: "printed" },
         mechanism: { kind: "ancestry_feat", trait_key: "elf" },
         label: "Ancestry feat",
       }),
@@ -94,4 +98,28 @@ it("keeps distinct passages within a journal and suppresses repeated reading tar
   expect(distinctRuleLinks(links, first).map(({ navigation }) => navigation)).toEqual([
     second,
   ]);
+});
+
+it("preserves training provenance without trying to open a structural field", () => {
+  const exact = passage("Additional Feats", 1);
+  const route = offer(exact);
+  const training = {
+    kind: "training" as const,
+    location: { record: route.provider, embedded_path: [], field: "/system/rules/1" },
+  };
+  route.qualification = {
+    route_requirements: { kind: "covered" },
+    prerequisite_policy: "applies",
+    evidence: [training],
+  };
+  expect(qualificationSource(route)).toBeUndefined();
+  route.qualification.evidence = [
+    training,
+    {
+      kind: "route_prerequisite_rule",
+      location: { ...training.location, field: "/text/content" },
+      navigation: exact,
+    },
+  ];
+  expect(qualificationSource(route)).toEqual(exact);
 });

@@ -29,7 +29,7 @@ import {
 import {
   progressionLevelFacts,
   routeLevel,
-  printedFeatLevel,
+  distinctPrintedLevel,
 } from "./progressionAccessPresentation";
 
 export type InspectedChoice = {
@@ -137,7 +137,7 @@ export function inspectorRowPresentation(
     if (route.kind === "reference") return [];
     const repeatedOfferLevel =
       !accessRoute && route.kind === "offer" && routeLevel(route) === targetLevel;
-    const printed = printedFeatLevel(route);
+    const printed = distinctPrintedLevel(route);
     const repeatedPrintedLevel =
       !accessRoute && direction === "down" && printed === item.level;
     return [
@@ -155,7 +155,7 @@ export function inspectorRowPresentation(
     label: choice?.label ?? item.label,
     navigation:
       choice?.kind === "prerequisite" ? choice.clause.navigation : item.navigation,
-    level: accessRoute?.kind === "offer" ? undefined : item.level,
+    level: accessRoute && "mechanism" in accessRoute ? undefined : item.level,
     facts,
     description:
       context?.qualifier ??

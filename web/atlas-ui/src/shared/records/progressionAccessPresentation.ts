@@ -15,40 +15,37 @@ export function accessSelector(route: ProgressionPathAccessView | undefined) {
 
 export function routeLevel(route: ProgressionPathAccessView) {
   if (!("mechanism" in route)) return route.level;
-  const { mechanism } = route;
-  switch (mechanism.kind) {
-    case "class_feat":
-    case "ancestry_feat":
-      return route.printed_level;
-    case "archetype_feat":
-    case "class_choice":
-    case "class_archetype_choice":
-      return mechanism.offered_level;
-    case "fixed_grant":
-    case "scheduled_grant":
-      return mechanism.granted_level;
-    case "required_dedication":
-      return mechanism.level;
-    case "multiclass_feat":
-    case "declared_grant":
-      return;
+  return route.route_level?.kind === "printed"
+    ? route.printed_level
+    : route.route_level?.level;
+}
+
+export function routeLevelFact(route: ProgressionAccessOccurrenceView) {
+  const role = route.route_level;
+  if (!role) return;
+  switch (role.kind) {
+    case "printed":
+      return route.printed_level != null
+        ? `Offered level ${route.printed_level}`
+        : undefined;
+    case "offered":
+      return `Offered level ${role.level}`;
+    case "granted":
+      return `Granted at level ${role.level}`;
+    case "required":
+      return `Required at level ${role.level}`;
   }
 }
 
-export function printedFeatLevel(route: ProgressionPathAccessView) {
-  if (
-    "mechanism" in route &&
-    (route.mechanism.kind === "multiclass_feat" ||
-      (route.mechanism.kind === "archetype_feat" &&
-        route.mechanism.offered_level !== route.printed_level))
-  )
+export function distinctPrintedLevel(route: ProgressionPathAccessView) {
+  if ("mechanism" in route && route.printed_level !== routeLevel(route))
     return route.printed_level;
 }
 
 export function progressionLevelFacts(
   route: ProgressionPathAccessView | undefined,
   {
-    printed = route && printedFeatLevel(route),
+    printed = route && distinctPrintedLevel(route),
     selector = accessSelector(route),
   }: {
     printed?: number | null;
@@ -65,6 +62,8 @@ export function selectorFacts(selector: ProgressionSelectorView): string[] {
   const facts = [];
   if (selector.maximum_feat_level != null)
     facts.push(`Choose a feat of level ${selector.maximum_feat_level} or lower`);
+  for (const trait of selector.excluded_traits)
+    facts.push(`Excludes feats with the ${trait} trait`);
   if (selector.prerequisite_level)
     facts.push(selector.prerequisite_level.authored_text);
   if (selector.repeatable) facts.push("Can be selected more than once");
@@ -74,12 +73,21 @@ export function selectorFacts(selector: ProgressionSelectorView): string[] {
 }
 
 export function selectorSummary(selector: ProgressionSelectorView): string[] {
-  return [...selectorFacts(selector), ...selector.authored_notes];
+  return [
+    `Selector level ${selector.selector_level}`,
+    ...selectorFacts(selector),
+    ...selector.authored_notes,
+  ];
 }
 
 export function accessRouteNotes(route: ProgressionPathAccessView): readonly string[] {
   const selector = accessSelector(route);
-  if (selector) return selectorSummary(selector);
+  if (selector)
+    return [
+      ...selectorFacts(selector),
+      ...selector.authored_notes,
+      ...(route.notes ?? []),
+    ];
   return route.notes ?? [];
 }
 
@@ -120,7 +128,9 @@ export function qualificationSource(
 ): RecordNavigationView | undefined {
   const qualification = occurrence.qualification;
   if (!qualification) return;
-  const evidence = qualification.evidence?.[0];
+  const evidence = qualification.evidence?.find(
+    (item) => item.kind === "route_prerequisite_rule",
+  );
   const explanation = evidence?.location;
   const grant = grantOf(occurrence);
   if (!explanation && !(grant === null || (grant?.expression && !grant.description)))

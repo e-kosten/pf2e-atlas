@@ -224,95 +224,10 @@ pub(super) fn declared_tags(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TraditionSelector {
-    SorcererBloodline,
-    WitchPatron,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum KitsuneForm {
-    Fox,
-    Tailless,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ItemChoiceRequirement {
-    SwimmingAnimalAquatic,
-    IruxiFangs,
-    IruxiClaw,
-    IruxiTail,
-    TsukumogamiMetalOrCeramic,
-    WitchLivingHair,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Werecreature {
-    Werebat,
-    Werebear,
-    Wereboar,
-    Werecrocodile,
-    Weremoose,
-    Wererat,
-    Wereshark,
-    Weretiger,
-    Werewolf,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Element {
-    Air,
-    Earth,
-    Fire,
-    Metal,
-    Water,
-    Wood,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ElementalPhilosophy {
-    ElementalCycle,
-    InnerSeaElementalism,
-}
-
-impl Element {
-    pub(super) fn philosophies(self) -> &'static [ElementalPhilosophy] {
-        use ElementalPhilosophy::{ElementalCycle, InnerSeaElementalism};
-        match self {
-            Self::Air => &[InnerSeaElementalism],
-            Self::Metal | Self::Wood => &[ElementalCycle],
-            Self::Earth | Self::Fire | Self::Water => &[ElementalCycle, InnerSeaElementalism],
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CountRequirement {
     Exactly { count: u8 },
     AtLeast { count: u8 },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NecromancerSelector {
-    GrimFascination,
-    FatalMethod,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MagaambyanBranch {
-    CascadeBearers,
-    EmeraldBoughs,
-    RainScribes,
-    TempestSunMages,
-    Uzunjati,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -369,60 +284,63 @@ pub enum CharacterRequirement {
     },
 }
 
-impl ItemChoiceRequirement {
-    /// Source values associated with this prerequisite. Foundry stores
-    /// Tsukumogami material choices as weaknesses and Swimming Animal as a roll option.
-    pub fn accepted_values(self) -> &'static [&'static str] {
-        match self {
-            Self::SwimmingAnimalAquatic => &["aquatic"],
-            Self::IruxiFangs => &["fangs"],
-            Self::IruxiClaw => &["claw"],
-            Self::IruxiTail => &["tail"],
-            Self::TsukumogamiMetalOrCeramic => &["electricity", "cold"],
-            Self::WitchLivingHair => &["hair"],
-        }
+/// Source values associated with this prerequisite. Foundry stores
+/// Tsukumogami material choices as weaknesses and Swimming Animal as a roll option.
+fn accepted_values(value: ItemChoiceRequirement) -> &'static [&'static str] {
+    match value {
+        ItemChoiceRequirement::SwimmingAnimalAquatic => &["aquatic"],
+        ItemChoiceRequirement::IruxiFangs => &["fangs"],
+        ItemChoiceRequirement::IruxiClaw => &["claw"],
+        ItemChoiceRequirement::IruxiTail => &["tail"],
+        ItemChoiceRequirement::TsukumogamiMetalOrCeramic => &["electricity", "cold"],
+        ItemChoiceRequirement::WitchLivingHair => &["hair"],
     }
+}
 
-    fn selector(self) -> &'static str {
-        match self {
-            Self::SwimmingAnimalAquatic => "swimming-animal",
-            Self::IruxiFangs | Self::IruxiClaw | Self::IruxiTail => "iruxiArmaments",
-            Self::TsukumogamiMetalOrCeramic => "weakness",
-            Self::WitchLivingHair => "witchs-armaments",
-        }
+fn selector_key(value: ItemChoiceRequirement) -> &'static str {
+    match value {
+        ItemChoiceRequirement::SwimmingAnimalAquatic => "swimming-animal",
+        ItemChoiceRequirement::IruxiFangs
+        | ItemChoiceRequirement::IruxiClaw
+        | ItemChoiceRequirement::IruxiTail => "iruxiArmaments",
+        ItemChoiceRequirement::TsukumogamiMetalOrCeramic => "weakness",
+        ItemChoiceRequirement::WitchLivingHair => "witchs-armaments",
     }
+}
 
-    pub(super) fn declared_choices(
-        key: &RecordKey,
-        item: crate::source_record::ItemSourceView<'_>,
-    ) -> Vec<Self> {
-        use atlas_foundry_model::generated::{
-            FeatSystemSourceCategory, PredicateStatement,
-            SourceFromSchemaChoiceSetSchemaChoices as Choices, StringOrNumberOrObject,
-            WeaponSystemSourceCategory,
-        };
-        use atlas_foundry_model::{RuleSource, SourcePresence};
+pub(super) fn declared_choices(
+    key: &RecordKey,
+    item: crate::source_record::ItemSourceView<'_>,
+) -> Vec<ItemChoiceRequirement> {
+    use atlas_foundry_model::generated::{
+        FeatSystemSourceCategory, PredicateStatement,
+        SourceFromSchemaChoiceSetSchemaChoices as Choices, StringOrNumberOrObject,
+        WeaponSystemSourceCategory,
+    };
+    use atlas_foundry_model::{RuleSource, SourcePresence};
 
-        let expected: &[Self] = match (key.pack().as_str(), key.id().as_str()) {
-            ("heritages", "nlhVoQDfLKYM3j1l") => &[Self::SwimmingAnimalAquatic],
-            ("feats-srd", "VatkAzfBYjA6z6OP") => {
-                &[Self::IruxiFangs, Self::IruxiClaw, Self::IruxiTail]
-            }
-            ("heritages", "cKgxEWnRVazFPi3M") => &[Self::TsukumogamiMetalOrCeramic],
-            ("feats-srd", "XHaxSBOaFMnBbBKt")
-                if matches!(item, crate::source_record::ItemSourceView::FeatSource(feat)
+    let expected: &[ItemChoiceRequirement] = match (key.pack().as_str(), key.id().as_str()) {
+        ("heritages", "nlhVoQDfLKYM3j1l") => &[ItemChoiceRequirement::SwimmingAnimalAquatic],
+        ("feats-srd", "VatkAzfBYjA6z6OP") => &[
+            ItemChoiceRequirement::IruxiFangs,
+            ItemChoiceRequirement::IruxiClaw,
+            ItemChoiceRequirement::IruxiTail,
+        ],
+        ("heritages", "cKgxEWnRVazFPi3M") => &[ItemChoiceRequirement::TsukumogamiMetalOrCeramic],
+        ("feats-srd", "XHaxSBOaFMnBbBKt")
+            if matches!(item, crate::source_record::ItemSourceView::FeatSource(feat)
                     if feat.system.as_value().and_then(|system| system.category.as_value())
                         == Some(&FeatSystemSourceCategory::Class)) =>
-            {
-                &[Self::WitchLivingHair]
-            }
-            _ => return Vec::new(),
-        };
-        let Some(rules) = crate::source_record::class_choices::rules(item) else {
-            return Vec::new();
-        };
-        expected.iter().copied().filter(|expected| {
-            if *expected == Self::WitchLivingHair
+        {
+            &[ItemChoiceRequirement::WitchLivingHair]
+        }
+        _ => return Vec::new(),
+    };
+    let Some(rules) = crate::source_record::class_choices::rules(item) else {
+        return Vec::new();
+    };
+    expected.iter().copied().filter(|expected| {
+            if *expected == ItemChoiceRequirement::WitchLivingHair
                 && !rules.iter().any(|rule| {
                     matches!(rule, RuleSource::Strike(strike)
                         if strike.category.as_value() == Some(&WeaponSystemSourceCategory::Unarmed)
@@ -443,20 +361,24 @@ impl ItemChoiceRequirement {
                 if !crate::source_record::class_choices::pending_choice(choice) {
                     return None;
                 }
-                let selector = if matches!(expected, Self::SwimmingAnimalAquatic | Self::WitchLivingHair) {
+                let selector = if matches!(expected, ItemChoiceRequirement::SwimmingAnimalAquatic | ItemChoiceRequirement::WitchLivingHair) {
                     choice.roll_option.as_value()
                 } else {
                     choice.flag.as_value()
                 };
-                (selector.is_some_and(|selector| selector == expected.selector())).then_some(choice)
+                (selector.is_some_and(|selector| selector == selector_key(*expected))).then_some(choice)
             });
             let Some(choice) = matching.next() else { return false };
             let Some(Choices::Array(options)) = choice.choices.as_value() else { return false };
-            matching.next().is_none() && expected.accepted_values().iter().all(|expected| {
+            matching.next().is_none() && accepted_values(*expected).iter().all(|expected| {
                 options.iter().filter(|option| {
                     matches!(option.value.as_value(), Some(StringOrNumberOrObject::String(value)) if value == expected)
                 }).count() == 1
             })
         }).collect()
-    }
 }
+
+pub use atlas_domain::{
+    Element, ElementalPhilosophy, ItemChoiceRequirement, KitsuneForm, MagaambyanBranch,
+    NecromancerSelector, TraditionSelector, Werecreature,
+};

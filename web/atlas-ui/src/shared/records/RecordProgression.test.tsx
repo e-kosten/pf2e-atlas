@@ -266,7 +266,8 @@ it("opens an access-only graph and inspects the route level separately from the 
           label: "Archetype feat",
           provider: heritage.record_key,
           target: speaker.record_key,
-          mechanism: { kind: "archetype_feat", offered_level: 4, skill_feat: false },
+          route_level: { kind: "offered", level: 4 },
+          mechanism: { kind: "archetype_feat", skill_feat: false },
           printed_level: 2,
         },
       ],
@@ -287,6 +288,45 @@ it("opens an access-only graph and inspects the route level separately from the 
   expect(
     within(inspector).queryByRole("link", { name: "Read rule" }),
   ).not.toBeInTheDocument();
+});
+
+it("shows the grant timing, printed target level and choice in graph Details", async () => {
+  setupGraph([
+    {
+      navigation: heritage,
+      title: "Champion",
+      requirements: [],
+      witnesses: [],
+      routes: [
+        {
+          id: "slot",
+          kind: "grant",
+          label: "Scheduled grant",
+          provider: heritage.record_key,
+          target: speaker.record_key,
+          mechanism: { kind: "scheduled_grant" },
+          route_level: { kind: "granted", level: 11 },
+          printed_level: 3,
+          notes: ["Selected for you — forest"],
+        },
+      ],
+    },
+  ]);
+  const providers = await screen.findByRole("region", { name: "Available through" });
+  expect(within(providers).getByText("Grants at level 11")).toBeVisible();
+  expect(within(providers).getByText("Printed level 3")).toBeVisible();
+  fireEvent.click(
+    within(providers).getByRole("button", { name: "Details for Champion" }),
+  );
+  const inspector = await screen.findByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  for (const fact of [
+    "Grants at level 11",
+    "Printed level 3",
+    "Selected for you — forest",
+  ])
+    expect(within(inspector).getByText(fact)).toBeVisible();
 });
 
 describe("graph layout recovery", () => {
@@ -865,6 +905,7 @@ it("pages access routes independently and opens a route's record in the drawer",
         id: "choice",
         kind: "offer",
         label: "Class feat",
+        route_level: { kind: "printed" },
         mechanism: { kind: "class_feat" },
         qualification: {
           prerequisite_policy: "applies",
@@ -876,7 +917,8 @@ it("pages access routes independently and opens a route's record in the drawer",
         id: "grant",
         kind: "grant",
         label: "Fixed grant",
-        mechanism: { kind: "fixed_grant", granted_level: 1 },
+        route_level: { kind: "granted", level: 1 },
+        mechanism: { kind: "fixed_grant" },
         qualification: {
           prerequisite_policy: "waived",
           route_requirements: { kind: "waived" },
@@ -909,7 +951,9 @@ it("pages access routes independently and opens a route's record in the drawer",
                     id: "separate-rule",
                     kind: "grant",
                     label: "Fixed grant",
-                    mechanism: { kind: "fixed_grant", granted_level: 4 },
+                    notes: ["Selected for you — forest"],
+                    route_level: { kind: "granted", level: 4 },
+                    mechanism: { kind: "fixed_grant" },
                     qualification: {
                       prerequisite_policy: "waived",
                       route_requirements: { kind: "waived" },
@@ -954,6 +998,9 @@ it("pages access routes independently and opens a route's record in the drawer",
 
   fireEvent.click(screen.getByRole("button", { name: "Show more" }));
   expect(await screen.findByRole("link", { name: "Second route" })).toBeVisible();
+  expect(screen.getByText("Granted at level 4")).toBeVisible();
+  expect(screen.getByText("Selected for you — forest")).toBeVisible();
+  expect(screen.getAllByText("Printed level 1")).toHaveLength(2);
   expect(screen.getByRole("link", { name: /^Read rule$/ })).toHaveAttribute(
     "href",
     expect.stringContaining(speaker.record_key),
@@ -1058,9 +1105,9 @@ it.each([
                       notes: ["Requires Medic Dedication", "Requires Medic Dedication"],
                       provider: heritage.record_key,
                       target: speaker.record_key,
+                      route_level: { kind: "offered", level: 4 },
                       mechanism: {
                         kind: "archetype_feat",
-                        offered_level: 4,
                         skill_feat: false,
                       },
                       printed_level: 4,

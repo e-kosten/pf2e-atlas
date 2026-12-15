@@ -3,7 +3,7 @@ use atlas_app_model::{
     ProgressionAccessMechanismView as Mechanism, ProgressionAccessOccurrenceView as Occurrence,
     ProgressionAccessRole as Role, ProgressionPrerequisiteLevelView,
     ProgressionRouteEvidenceKind as EvidenceKind, ProgressionRouteEvidenceView,
-    ProgressionSelectorView,
+    ProgressionRouteLevelView as Level, ProgressionSelectorView,
 };
 use atlas_domain::RecordKey;
 use atlas_record::{progression::access::AccessMechanism, source_content::SourceContentLocator};
@@ -28,6 +28,7 @@ fn selector(
         dedication,
         selector_level,
         maximum_feat_level,
+        excluded_traits,
         effective_level,
         repeatable,
         option_tag,
@@ -41,6 +42,7 @@ fn selector(
         dedication: dedication.to_string(),
         selector_level: *selector_level,
         maximum_feat_level: *maximum_feat_level,
+        excluded_traits: excluded_traits.clone(),
         // The checked selector reader populates this field only for its verified
         // half-character-level prerequisite template.
         prerequisite_level: effective_level.as_ref().map(|text| {
@@ -62,7 +64,7 @@ pub(super) fn explicit(
     printed_level: Option<u8>,
 ) -> Option<Occurrence> {
     let source = &route.fact.source;
-    let (mechanism, evidence) = explicit_facts(
+    let (mechanism, route_level, evidence) = explicit_facts(
         &route.fact.mechanism,
         source,
         &route.fact.target,
@@ -74,29 +76,30 @@ pub(super) fn explicit(
         &route.occurrence_id,
         printed_level,
         mechanism,
-        [evidence],
+        route_level,
+        evidence,
     );
     result.notes = super::access::access_notes(&route.fact.mechanism);
     Some(result)
 }
+
+type Facts = (Mechanism, Option<Level>, Vec<ProgressionRouteEvidenceView>);
 
 fn explicit_facts(
     mechanism: &AccessMechanism,
     locator: &SourceContentLocator,
     authored_target: &RecordKey,
     occurrence_id: &str,
-) -> Option<(Mechanism, ProgressionRouteEvidenceView)> {
-    let result = match mechanism {
+) -> Option<Facts> {
+    let (mechanism, route_level, evidence) = match mechanism {
         AccessMechanism::ArchetypeFeat {
             level,
             skill,
             evidence,
             ..
         } => (
-            Mechanism::ArchetypeFeat {
-                offered_level: *level,
-                skill_feat: *skill,
-            },
+            Mechanism::ArchetypeFeat { skill_feat: *skill },
+            Some(Level::Offered { level: *level }),
             evidence_view(
                 EvidenceKind::ArchetypeListing,
                 &evidence.field,
@@ -104,17 +107,15 @@ fn explicit_facts(
             ),
         ),
         AccessMechanism::ClassOption { level } => (
-            Mechanism::ClassChoice {
-                offered_level: *level,
-            },
+            Mechanism::ClassChoice {},
+            Some(Level::Offered { level: *level }),
             evidence_view(EvidenceKind::ClassChoice, locator, None),
         ),
         AccessMechanism::ClassArchetypeEntry {
             level, evidence, ..
         } => (
-            Mechanism::ClassArchetypeChoice {
-                offered_level: *level,
-            },
+            Mechanism::ClassArchetypeChoice {},
+            Some(Level::Offered { level: *level }),
             evidence_view(
                 EvidenceKind::ClassArchetypeRule,
                 &evidence.field,
@@ -124,7 +125,8 @@ fn explicit_facts(
         AccessMechanism::ClassArchetypeDedication {
             level, evidence, ..
         } => (
-            Mechanism::RequiredDedication { level: *level },
+            Mechanism::RequiredDedication {},
+            Some(Level::Required { level: *level }),
             evidence_view(
                 EvidenceKind::ClassArchetypeRule,
                 &evidence.field,
@@ -135,10 +137,11 @@ fn explicit_facts(
             Mechanism::MulticlassFeat {
                 selector: selector(mechanism, authored_target, locator, occurrence_id)?,
             },
+            None,
             evidence_view(EvidenceKind::MulticlassSelector, locator, None),
         ),
     };
-    Some(result)
+    Some((mechanism, route_level, vec![evidence]))
 }
 
 pub(super) fn indexed_facts(
@@ -149,23 +152,22 @@ pub(super) fn indexed_facts(
     level: Option<u8>,
     ancestry_trait: Option<&str>,
     occurrence_id: &str,
-) -> Option<(Mechanism, Vec<ProgressionRouteEvidenceView>)> {
+) -> Option<Facts> {
     if let Some(authored) = authored {
-        let (facts, evidence) = explicit_facts(authored, locator?, authored_target, occurrence_id)?;
-        return Some((facts, vec![evidence]));
+        return explicit_facts(authored, locator?, authored_target, occurrence_id);
     }
-    let facts = match kind {
-        ProgressionAccessKind::ClassFeat => Mechanism::ClassFeat {},
-        ProgressionAccessKind::AncestryFeat => Mechanism::AncestryFeat {
-            pool: None,
-            trait_key: ancestry_trait?.to_owned(),
-        },
-        ProgressionAccessKind::ScheduledGrant => Mechanism::ScheduledGrant {
-            granted_level: level,
-        },
-        ProgressionAccessKind::FixedGrant => Mechanism::FixedGrant {
-            granted_level: level,
-        },
+    let granted = || level.map(|level| Level::Granted { level });
+    let (mechanism, route_level) = match kind {
+        ProgressionAccessKind::ClassFeat => (Mechanism::ClassFeat {}, Some(Level::Printed {})),
+        ProgressionAccessKind::AncestryFeat => (
+            Mechanism::AncestryFeat {
+                pool: None,
+                trait_key: ancestry_trait?.to_owned(),
+            },
+            Some(Level::Printed {}),
+        ),
+        ProgressionAccessKind::ScheduledGrant => (Mechanism::ScheduledGrant {}, granted()),
+        ProgressionAccessKind::FixedGrant => (Mechanism::FixedGrant {}, granted()),
         _ => return None,
     };
     let role = if kind == ProgressionAccessKind::AncestryFeat {
@@ -174,7 +176,8 @@ pub(super) fn indexed_facts(
         EvidenceKind::Grant
     };
     Some((
-        facts,
+        mechanism,
+        route_level,
         locator
             .map(|locator| evidence_view(role, locator, None))
             .into_iter()
@@ -201,6 +204,7 @@ pub(super) fn occurrence(
     occurrence_id: &str,
     printed_level: Option<u8>,
     mechanism: Mechanism,
+    route_level: Option<Level>,
     evidence: impl IntoIterator<Item = ProgressionRouteEvidenceView>,
 ) -> Occurrence {
     let provider = provider.to_string();
@@ -233,6 +237,9 @@ pub(super) fn occurrence(
         provider,
         target,
         printed_level,
+        route_level,
+        grant_choices: Vec::new(),
+        allow_duplicate: None,
         mechanism,
         evidence: evidence.into_iter().collect(),
         qualification: None,
@@ -284,6 +291,7 @@ pub(super) fn heritage_feat(
             pool: None,
             trait_key: access.trait_key.clone(),
         },
+        Some(Level::Printed {}),
         [evidence_view(
             EvidenceKind::AncestryPool,
             &access.locator,
@@ -322,6 +330,7 @@ pub(super) fn native_ancestry(
             pool: None,
             trait_key: trait_key.into(),
         },
+        Some(Level::Printed {}),
         evidence,
     )
 }

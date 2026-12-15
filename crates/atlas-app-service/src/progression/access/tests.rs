@@ -38,6 +38,7 @@ fn multiclass(owner: RecordKey, class: &RecordKey, maximum: Option<u8>) -> FeatA
             dedication: key(DEDICATION),
             selector_level: 8,
             maximum_feat_level: maximum,
+            excluded_traits: vec![],
             effective_level: None,
             repeatable: true,
             option_tag: None,
@@ -116,7 +117,11 @@ fn reverse_provider_fixture(
             id,
             level,
             "class",
-            json!(["bard"]),
+            if id == MEMBER {
+                json!(["bard", "flourish"])
+            } else {
+                json!(["bard"])
+            },
             requirements,
             json!([]),
         ));
@@ -288,6 +293,21 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         1,
         "checked fixed grant"
     );
+    let levels = first.entries[..3]
+        .iter()
+        .map(|entry| {
+            let route = &entry.routes[0];
+            (route.route_level, route.distinct_printed_level())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        levels,
+        [
+            (Some(Level::Offered { level: 1 }), Some(4)),
+            (Some(Level::Granted { level: 2 }), Some(4)),
+            (Some(Level::Printed {}), None),
+        ],
+    );
     let second = reverse(&reader, &summary, PAGE_SIZE, PAGE_SIZE).unwrap();
     assert_eq!(second.next_offset, None);
     assert_eq!(
@@ -321,6 +341,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         let [route] = entry.routes.as_slice() else {
             panic!("expected one route per selector")
         };
+        assert_eq!(route.route_level, None);
         assert_eq!(route.level(), None);
         assert_eq!(route.printed_level, Some(4));
         assert_eq!(route.mechanism.selector().unwrap().selector_level, 8);
@@ -544,13 +565,8 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
     assert_ne!(row.routes[0].id, row.routes[1].id);
     for route in &row.routes {
         assert_eq!(route.evidence[0].location.record, owner);
-        assert!(matches!(
-            route.mechanism,
-            Mechanism::ArchetypeFeat {
-                offered_level: 4,
-                ..
-            }
-        ));
+        assert!(matches!(route.mechanism, Mechanism::ArchetypeFeat { .. }));
+        assert_eq!(route.route_level, Some(Level::Offered { level: 4 }));
     }
     reader.reset_read_metrics();
     let graph = super::super::path_page(
@@ -884,7 +900,8 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         &target,
         &format!("fixture-choice:{}:level-1", owner.key),
         entry.level,
-        Mechanism::ClassChoice { offered_level: 1 },
+        Mechanism::ClassChoice {},
+        Some(Level::Offered { level: 1 }),
         [occurrence::evidence_view(
             atlas_app_model::ProgressionRouteEvidenceKind::ClassChoice,
             &choice,
@@ -900,7 +917,8 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
     let wire = serde_json::to_value(fixture_route).unwrap();
     assert_eq!(wire["provider"], ambition.to_string());
     assert_eq!(wire["target"], target.to_string());
-    assert_eq!(wire["mechanism"]["offered_level"], 1);
+    assert_eq!(wire["route_level"], json!({"kind": "offered", "level": 1}));
+    assert_eq!(wire["mechanism"], json!({"kind": "class_choice"}));
     assert_eq!(
         wire["qualification"]["route_requirements"]["requirements"][0]["label"],
         "Trained in Diplomacy"
@@ -921,4 +939,68 @@ fn a_spell_rank_is_not_a_printed_progression_level() {
     assert_eq!(display_level(&summary), Some(4));
     summary.level_basis = Some(atlas_domain::SourceLevelBasis::SpellRank);
     assert_eq!(display_level(&summary), None);
+}
+
+#[test]
+fn selector_exclusions_precede_pagination_reverse_access_and_search() {
+    let bard = CLASSES.iter().find(|class| class.slug == "bard").unwrap();
+    let class = key(&format!("classes:{}", bard.id));
+    let mut offer = multiclass(key(DEDICATION), &class, Some(6));
+    let AccessMechanism::MulticlassPool {
+        excluded_traits, ..
+    } = &mut offer.mechanism
+    else {
+        unreachable!()
+    };
+    excluded_traits.push("flourish".into());
+    let (reader, _fixture, _) = reverse_provider_fixture(vec![offer]);
+    let offers = reader.feat_access_from(&key(DEDICATION)).unwrap();
+    let selector = multiclass_pool(&offers).unwrap();
+    let selection = ClassFeatSelection::Multiclass(selector);
+    let page = reader
+        .class_feat_pool_page(&class, selection, 0, 1)
+        .unwrap();
+    assert_eq!(page.entries, [key(ABOVE_CAP)]);
+    assert!(!page.has_more);
+    assert!(
+        reader
+            .class_feat_pool_page(&class, selection, 1, 1)
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+    assert!(
+        reader
+            .class_feat_pool_page(&class, ClassFeatSelection::Native, 0, 5)
+            .unwrap()
+            .entries
+            .contains(&key(MEMBER))
+    );
+    for (member, eligible) in [
+        (MEMBER, false),
+        (ABOVE_CAP, true),
+        (MISSING_LEVEL, false),
+        (FRACTIONAL, false),
+    ] {
+        let providers = reader.class_feat_providers(&key(member)).unwrap();
+        assert_eq!(
+            providers
+                .multiclass
+                .iter()
+                .any(|r| r.fact.source.record == key(DEDICATION)),
+            eligible
+        );
+    }
+    let filter = QueryPredicate::new(QueryExpression::ProgressionFrom {
+        record_key: key(DEDICATION),
+        link_types: BTreeSet::from([ProgressionLinkType::Offers]),
+        mode: ProgressionDepth::Direct,
+    });
+    let matches = reader
+        .list_records(ListRecordsRequest::new(
+            Some(&filter),
+            SearchPage::default(),
+        ))
+        .unwrap();
+    assert_eq!(matches.record_keys, [key(ABOVE_CAP)]);
 }

@@ -215,9 +215,9 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
       provider: subject.record_key,
       target: target.record_key,
       printed_level: 6,
+      route_level: { kind: "offered" as const, level },
       mechanism: {
         kind: "archetype_feat" as const,
-        offered_level: level,
         skill_feat: false,
       },
       qualification: {
@@ -249,7 +249,11 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
     await waitFor(() =>
       expect(graph.result.current.relationship).toMatchObject({
         kind: "choice",
-        row: { choice: { route: { id: "offer-8", mechanism: { offered_level: 8 } } } },
+        row: {
+          choice: {
+            route: { id: "offer-8", route_level: { kind: "offered", level: 8 } },
+          },
+        },
       }),
     );
     expect(graph.result.current.connector).toBeUndefined();

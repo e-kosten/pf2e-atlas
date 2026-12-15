@@ -3,9 +3,11 @@
 pub mod categories;
 mod progression;
 pub use progression::{
-    ActorSave, Attribute, ClassProficiency, CompanionAttackName, CompanionKind, DistinctSkillSet,
-    DivineFont, ProficiencyRank, ProficiencySubject, SelectedClassOption, SkillGroup,
-    TraditionSkillSource,
+    ActorSave, AttackScope, Attribute, ChampionReactionEffect, ClassProficiency,
+    CompanionAttackName, CompanionKind, DistinctSkillSet, DivineFont, Element, ElementalPhilosophy,
+    ItemChoiceRequirement, KitsuneForm, MagaambyanBranch, NecromancerSelector, ProficiencyRank,
+    ProficiencySubject, SelectedClassOption, SkillGroup, TraditionSelector, TraditionSkillSource,
+    UnarmedAttack, Werecreature,
 };
 mod casting;
 pub use casting::{
@@ -13,7 +15,9 @@ pub use casting::{
     SpellQualification, SpellTradition,
 };
 mod grant;
-pub use grant::{GrantComparison, GrantExpression, GrantOption, UnsupportedGrantReason};
+pub use grant::{
+    GrantChoice, GrantComparison, GrantExpression, GrantOption, UnsupportedGrantReason,
+};
 
 mod name_lookup;
 pub mod root_kind;

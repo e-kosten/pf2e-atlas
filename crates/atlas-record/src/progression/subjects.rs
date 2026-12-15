@@ -116,6 +116,13 @@ pub struct FixedSkillGrant {
 }
 
 pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
+    skill_grants_at_award(record, &[])
+}
+
+pub fn skill_grants_at_award(
+    record: &SourceBackedRecord,
+    choices: &[atlas_domain::GrantChoice],
+) -> Vec<FixedSkillGrant> {
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return Vec::new();
     };
@@ -151,7 +158,14 @@ pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
                 continue;
             }
             let Some(subject) = rule.path.as_value().and_then(|path| {
-                named_skill(path.strip_prefix("system.skills.")?.strip_suffix(".rank")?)
+                let value = path.strip_prefix("system.skills.")?.strip_suffix(".rank")?;
+                named_skill(value).or_else(|| {
+                    super::awards::grants_selected_skill(item, index, value, choices).then_some(
+                        ProficiencySubject::SkillGroup {
+                            group: atlas_domain::SkillGroup::AnySkill,
+                        },
+                    )
+                })
             }) else {
                 continue;
             };
@@ -210,6 +224,9 @@ pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedDeclaredGrant {
+    pub allow_duplicate: Option<bool>,
+    pub choices: Vec<atlas_domain::GrantChoice>,
+    pub(super) plain_award: bool,
     pub condition: Option<GrantExpression>,
     pub reevaluate_on_update: Option<bool>,
     pub in_memory_only: Option<bool>,
@@ -240,6 +257,9 @@ pub fn declared_grant_condition(
 ) -> Option<CheckedDeclaredGrant> {
     if crate::source_record::declares_feature_at(record, field) {
         return Some(CheckedDeclaredGrant {
+            allow_duplicate: None,
+            choices: Vec::new(),
+            plain_award: true,
             condition: None,
             reevaluate_on_update: None,
             in_memory_only: None,
@@ -288,7 +308,19 @@ pub fn declared_grant_condition(
         SourcePresence::Value(statements) => Some(interpret(record, item, statements)),
         _ => return None,
     };
+    let duplicate = flag(&grant.allow_duplicate)?.unwrap_or(true);
+    let choices = grant
+        .preselect_choices
+        .as_value()
+        .map(|map| super::awards::selections(item, index, &map.entries))
+        .unwrap_or_default();
     Some(CheckedDeclaredGrant {
+        allow_duplicate: Some(
+            in_memory_only == Some(true) || (reevaluate_on_update != Some(true) && duplicate),
+        ),
+        choices,
+        plain_award: grant.alterations.as_value().is_none_or(Vec::is_empty)
+            && grant.nest_under_granter.as_value() != Some(&true),
         condition,
         in_memory_only,
         reevaluate_on_update,

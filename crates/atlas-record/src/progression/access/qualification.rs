@@ -3,14 +3,28 @@ use super::DESCRIPTION;
 use crate::{source_content::SourceContentLocator, source_record::SourceBackedRecord};
 use atlas_domain::{RecordKey, UnsupportedGrantReason};
 
-pub const LOREMASTER: &str = "feats-srd:lyD6eXl4wc7Pq61q";
-const ENIGMA: &str = "classfeatures:4ripp6EfdVpS0d60";
+use super::super::{FixedSkillGrant, ProficiencyRank, ProficiencySubject, subjects::named_skill};
+use crate::source_content::{
+    ContentReferenceOccurrence, ContentReferenceResolution, ContentReferenceTarget,
+};
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum AuthoredPrerequisiteRule {
     Applies,
     Waived,
-    WaiveTraining(String),
-    WaiveMuse(&'static str),
+    Waive(Clause),
+    CountsAs(RecordKey),
+    AlternativeSkill {
+        original: String,
+        alternative: String,
+        class: &'static str,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Clause {
+    Trained(String),
+    Muse(RecordKey),
 }
 
 /// The authored span can contain a qualifier omitted from the stored option label.
@@ -37,51 +51,194 @@ pub fn is_muse_requirement(
     super::super::class_choice::ClassChoice::is_muse_title(&title)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EvidenceScope<'a> {
-    Grant,
-    Rule(&'a str),
-    AdditionalListing,
+/// An archetype modifies its own listings, optionally limited to a single target
+/// or its verified additional-feats section. The marker labels are never keys.
+pub struct ListingRule {
+    pub rule: AuthoredPrerequisiteRule,
+    scope: ListingScope,
+    pub occurrence: Option<String>,
 }
 
-impl<'a> EvidenceScope<'a> {
-    pub fn grant(field: Option<&'a str>) -> Self {
-        field
-            .filter(|s| s.starts_with("/system/rules/"))
-            .map_or(Self::Grant, Self::Rule)
+enum ListingScope {
+    Additional(SourceContentLocator),
+    Exact(RecordKey),
+    Archetype,
+}
+
+impl ListingRule {
+    pub fn matches(
+        &self,
+        target: &RecordKey,
+        journal: &SourceContentLocator,
+        additional: bool,
+    ) -> bool {
+        match &self.scope {
+            ListingScope::Additional(field) => additional && field == journal,
+            ListingScope::Exact(key) => key == target,
+            ListingScope::Archetype => true,
+        }
     }
-    pub fn listing(provider: &RecordKey) -> Option<Self> {
-        (provider.to_string() == LOREMASTER).then_some(Self::AdditionalListing)
+
+    pub fn required_journal(&self) -> Option<&SourceContentLocator> {
+        match &self.scope {
+            ListingScope::Additional(field) => Some(field),
+            ListingScope::Exact(_) | ListingScope::Archetype => None,
+        }
     }
 }
 
-pub fn authored_prerequisite_rule(
+pub fn listing_rules(html: &str, references: &[ContentReferenceOccurrence]) -> Vec<ListingRule> {
+    let document = scraper::Html::parse_fragment(html);
+    let Ok(selector) = scraper::Selector::parse("p") else {
+        return vec![];
+    };
+    let mut rules = Vec::new();
+    for paragraph in document.select(&selector) {
+        // Preserve the position of each checked reference through sentence splitting.
+        let mut text = String::new();
+        let mut links = Vec::new();
+        for node in paragraph.children() {
+            if let Some(value) = node.value().as_text() {
+                text.push_str(value);
+            } else if let Some(element) = scraper::ElementRef::wrap(node) {
+                if element.value().attr("data-atlas-reference").is_some() {
+                    links.push(super::reference(references, element));
+                    text.push('\u{fffc}');
+                } else {
+                    text.push_str(&element.text().collect::<String>());
+                }
+            }
+        }
+        if text.matches('\u{fffc}').count() != links.len() {
+            continue;
+        }
+        let mut offset = 0;
+        for sentence in text.replace('’', "'").split(". ") {
+            let sentence = sentence.trim().trim_end_matches('.');
+            let count = sentence.matches('\u{fffc}').count();
+            let current = links.get(offset..offset + count);
+            offset += count;
+            if let Some(rule) =
+                current.and_then(|slice| listing_sentence(sentence, slice, references))
+            {
+                rules.push(rule);
+            }
+        }
+    }
+    rules
+}
+
+fn listing_sentence(
+    text: &str,
+    links: &[Option<&ContentReferenceOccurrence>],
+    references: &[ContentReferenceOccurrence],
+) -> Option<ListingRule> {
+    use AuthoredPrerequisiteRule as Rule;
+    let resolved = |i: usize, pack: &str| {
+        let link = links.get(i).copied().flatten()?;
+        let ContentReferenceResolution::Resolved(ContentReferenceTarget::Record { key }) =
+            &link.resolution
+        else {
+            return None;
+        };
+        (key.pack().as_str() == pack).then_some((key.clone(), link.path.clone()))
+    };
+    if text == "This feat counts as \u{fffc} for the prerequisites of \u{fffc}" {
+        let (premise, _) = resolved(0, "feats-srd")?;
+        let (target, path) = resolved(1, "feats-srd")?;
+        return (premise != target).then_some(ListingRule {
+            scope: ListingScope::Exact(target),
+            rule: Rule::CountsAs(premise),
+            occurrence: Some(path),
+        });
+    }
+    if let Some(name) = text
+        .strip_prefix("You can take feats in the ")
+        .and_then(|rest| {
+            rest.strip_suffix(
+                "'s additional feats entry even if you don't meet the \u{fffc} prerequisite",
+            )
+        })
+        && !name.is_empty()
+        && !name.contains('\u{fffc}')
+    {
+        let (muse, path) = resolved(0, "classfeatures")?;
+        let mut pages = references.iter().filter_map(|r| {
+            if !r.visible || !r.label.target_name.as_deref()?.eq_ignore_ascii_case(name) {
+                return None;
+            }
+            let ContentReferenceResolution::Resolved(ContentReferenceTarget::OwnedNode {
+                key,
+                owners,
+            }) = &r.resolution
+            else {
+                return None;
+            };
+            (key.to_string() == super::ARCHETYPES_JOURNAL && owners.len() == 1).then(|| {
+                SourceContentLocator {
+                    record: key.clone(),
+                    owners: owners.clone(),
+                    field: "/text/content".into(),
+                }
+            })
+        });
+        let page = pages.next()?;
+        if pages.any(|other| other != page) {
+            return None;
+        }
+        return Some(ListingRule {
+            scope: ListingScope::Additional(page),
+            rule: Rule::Waive(Clause::Muse(muse)),
+            occurrence: Some(path),
+        });
+    }
+    let (guard, skills) = text
+        .strip_prefix("If you are a ")
+        .or_else(|| text.strip_prefix("If you are an "))?
+        .split_once(", you can use ")?;
+    let class = super::super::class_sources::CLASSES
+        .iter()
+        .find(|class| class.slug == guard)?
+        .slug;
+    let (alternative, original) = skills
+        .strip_suffix(" for all prerequisites and functions of feats from this archetype")?
+        .split_once(" instead of ")?;
+    let (
+        ProficiencySubject::Skill { name: original },
+        ProficiencySubject::Skill { name: alternative },
+    ) = (named_skill(original)?, named_skill(alternative)?)
+    else {
+        return None;
+    };
+    (original != alternative).then_some(ListingRule {
+        scope: ListingScope::Archetype,
+        rule: Rule::AlternativeSkill {
+            class,
+            original,
+            alternative,
+        },
+        occurrence: None,
+    })
+}
+
+pub fn grant_rule(
     record: &SourceBackedRecord,
     target: &RecordKey,
     name: &str,
-    scope: EvidenceScope<'_>,
-    additional_member: bool,
+    declaration: &str,
 ) -> Option<(AuthoredPrerequisiteRule, SourceContentLocator)> {
+    if target.pack().as_str() != "feats-srd"
+        || name.is_empty()
+        || !unique_declaration(record, target, name, declaration)
+    {
+        return None;
+    }
     let locator = SourceContentLocator {
         record: record.key().clone(),
         owners: Vec::new(),
         field: DESCRIPTION.into(),
     };
     let text = record.authored_content_at(&locator).value()?;
-    // A scoped exception for a journal pool, not a waiver on every grant.
-    if scope==EvidenceScope::AdditionalListing && record.key().to_string()==LOREMASTER && additional_member
-        && text.contains("You can take feats in the loremaster's additional feats entry even if you don't meet the @UUID[Compendium.pf2e.classfeatures.Item.Enigma]{Enigma Muse} prerequisite.") {
-        return Some((AuthoredPrerequisiteRule::WaiveMuse(ENIGMA),locator));
-    }
-    if target.pack().as_str() != "feats-srd" || name.is_empty() {
-        return None;
-    }
-    let EvidenceScope::Rule(declaration) = scope else {
-        return None;
-    };
-    if !unique_declaration(record, target, name, declaration) {
-        return None;
-    }
     let html = scraper::Html::parse_fragment(text);
     let mut recognized = None;
     for paragraph in html.select(&scraper::Selector::parse("p").ok()?) {
@@ -226,7 +383,7 @@ fn grant_clause(text: &str, name: &str) -> Option<AuthoredPrerequisiteRule> {
                 && let Some(super::super::ProficiencySubject::Skill { name }) =
                     super::super::subjects::named_skill(skill)
             {
-                return Some(AuthoredPrerequisiteRule::WaiveTraining(name));
+                return Some(AuthoredPrerequisiteRule::Waive(Clause::Trained(name)));
             }
             let Some(waiver) = clause
                 .strip_prefix("don't meet ")
@@ -291,7 +448,7 @@ pub fn authored_branch(
 
 #[derive(Default)]
 pub struct GrantTraining {
-    pub skills: Vec<super::super::FixedSkillGrant>,
+    pub skills: Vec<FixedSkillGrant>,
     pub passage: Option<SourceContentLocator>,
 }
 
@@ -305,24 +462,7 @@ pub fn training_at_grant(
     name: &str,
     condition: Option<&atlas_domain::GrantExpression>,
 ) -> GrantTraining {
-    use super::super::{FixedSkillGrant, fixed_skill_grants};
-    use crate::source_record::{ItemSourceView, SourceNodeView};
-    use atlas_domain::{GrantExpression, GrantOption, ProficiencyRank};
-    if crate::source_record::declares_feature_at(record, field) {
-        if matches!(
-            SourceNodeView::from(record.source()),
-            SourceNodeView::Item(ItemSourceView::BackgroundSource(_))
-        ) {
-            return GrantTraining {
-                skills: fixed_skill_grants(record)
-                    .into_iter()
-                    .filter(|grant| grant.field.starts_with("/system/trainedSkills/"))
-                    .collect(),
-                passage: None,
-            };
-        }
-        return GrantTraining::default();
-    }
+    use atlas_domain::{GrantExpression, GrantOption};
     if target.pack().as_str() != "feats-srd"
         || name.is_empty()
         || !unique_declaration(record, target, name, field)
@@ -370,7 +510,6 @@ fn linked_training(
     name: &str,
     branch: Option<&str>,
 ) -> Option<atlas_domain::ProficiencySubject> {
-    use super::super::subjects::named_skill;
     let html = scraper::Html::parse_fragment(text);
     let paragraphs = scraper::Selector::parse("p").ok()?;
     let label = scraper::Selector::parse("strong").ok()?;
@@ -523,7 +662,9 @@ mod tests {
                 "You gain Quick Squeeze even if you're not trained in Acrobatics.",
                 "Quick Squeeze"
             ),
-            Some(AuthoredPrerequisiteRule::WaiveTraining("Acrobatics".into()))
+            Some(AuthoredPrerequisiteRule::Waive(Clause::Trained(
+                "Acrobatics".into()
+            )))
         );
         assert_eq!(
             grant_clause(
@@ -532,5 +673,89 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn listing_scope_requires_exact_resolved_references() {
+        use crate::source_content::{ContentReferenceKind, ContentReferenceLabel};
+        let premise = RecordKey::parse("feats-srd:examplepremise01").unwrap();
+        let target = RecordKey::parse("feats-srd:exampletarget001").unwrap();
+        let reference = |ordinal, key| ContentReferenceOccurrence {
+            ordinal,
+            path: format!("/{ordinal}"),
+            kind: ContentReferenceKind::Uuid,
+            authored_target: "ignored".into(),
+            resolution: ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
+                key,
+            }),
+            visible: true,
+            audiences: vec![],
+            label: ContentReferenceLabel {
+                explicit: true,
+                block: String::new(),
+                target_name: None,
+                item_family: None,
+            },
+        };
+        let mut links = [reference(0, premise.clone()), reference(1, target.clone())];
+        let html = r#"<p>This feat counts as <span data-atlas-reference="0">Renamed</span> for the prerequisites of <span data-atlas-reference="1">Another name</span>.</p>"#;
+        let journal = SourceContentLocator {
+            record: RecordKey::parse(super::super::ARCHETYPES_JOURNAL).unwrap(),
+            owners: vec![atlas_domain::OwnedContentLocator {
+                collection: "pages".into(),
+                identity: atlas_domain::OwnedContentIdentity::Stable("test".into()),
+            }],
+            field: "/text/content".into(),
+        };
+        let rules = listing_rules(html, &links);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(
+            rules[0].rule,
+            AuthoredPrerequisiteRule::CountsAs(premise.clone())
+        );
+        assert!(rules[0].matches(&target, &journal, false));
+        assert!(!rules[0].matches(&premise, &journal, true));
+        links[1].resolution = ContentReferenceResolution::Unresolved;
+        assert!(listing_rules(html, &links).is_empty());
+        let extra = r#"<p>You can take feats in the example's additional feats entry even if you don't meet the <span data-atlas-reference="0">Other caption</span> prerequisite.</p>"#;
+        links[0] = reference(
+            0,
+            RecordKey::parse("classfeatures:examplemuse00001").unwrap(),
+        );
+        links[1].resolution =
+            ContentReferenceResolution::Resolved(ContentReferenceTarget::OwnedNode {
+                key: journal.record.clone(),
+                owners: journal.owners.clone(),
+            });
+        links[1].label.target_name = Some("Example".into());
+        let rules = listing_rules(extra, &links);
+        assert!(rules[0].matches(&target, &journal, true));
+        assert!(!rules[0].matches(&target, &journal, false));
+        let mut other = journal;
+        other.owners.clear();
+        assert!(!rules[0].matches(&target, &other, true));
+        assert!(listing_rules(&extra.replace("example's", "another's"), &links).is_empty());
+    }
+
+    #[test]
+    fn guard_has_to_identify_a_class_and_two_distinct_skills() {
+        let text = "<p>Another sentence. If you are a ranger, you can use Survival instead of Crafting for all prerequisites and functions of feats from this archetype.</p>";
+        let rules = listing_rules(text, &[]);
+        assert_eq!(
+            rules[0].rule,
+            AuthoredPrerequisiteRule::AlternativeSkill {
+                original: "Crafting".into(),
+                alternative: "Survival".into(),
+                class: "ranger"
+            }
+        );
+        for invalid in [
+            text.replace("ranger", "hero"),
+            text.replace("Survival", "Crafting"),
+            text.replace("Crafting", "unknown"),
+            text.replace("this archetype", "another archetype"),
+        ] {
+            assert!(listing_rules(&invalid, &[]).is_empty());
+        }
     }
 }

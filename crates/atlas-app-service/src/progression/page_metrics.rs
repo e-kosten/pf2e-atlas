@@ -45,7 +45,7 @@ fn audit_selected_page_reads() {
             .unwrap();
         // Loremaster needs one batch for the offer journal and a separate
         // batch for the qualified prerequisite spans. Both are page-scoped.
-        let field_batches = if id == atlas_record::progression::access::qualification::LOREMASTER {
+        let field_batches = if id == "feats-srd:lyD6eXl4wc7Pq61q" {
             2
         } else {
             1

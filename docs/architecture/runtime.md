@@ -197,11 +197,17 @@ List, Graph and CLI identify each directed access occurrence within a reference
 generation. The same ordered `routes` appear on a neighbor row whether it is
 a pool option or a record connection. Each occurrence owns its mechanism,
 levels, notes, evidence and qualification. Two offers with the same endpoints
-can differ in level or source.
+can differ in level or source. The target owns its printed level. The tagged
+route level either refers to that value or supplies the level at which the
+offer, grant or requirement applies. The selector owns its own level.
 The listing of a selector and the expansion of that selector to a concrete
 class feat also have distinct identities. A printed feat level cap governs
 pool membership. The half-level rule affects prerequisite context. Selector
-facts and authored notes are independent.
+facts and authored notes are independent. Preparation binds class feat
+exclusions to known root traits. An unbound restriction produces a diagnostic
+and withholds that pool. The same membership predicate checks a selected
+pool and its reverse providers, availability and Search before pagination.
+Native class access remains independent.
 
 Finder and Graph share a subject summary. A condition can mention a record
 without making that record the subject. Use the opaque requirement key when
@@ -210,6 +216,9 @@ means, independently of display suffixes. A graph visit indexes clauses by
 owner and path, access by occurrence ID and other relationships by their own
 IDs. Grouping connectors by direction and endpoints preserves these identities
 so the inspector can explain a prerequisite and several offers together.
+Details and connector inspection resolve the same logical rows from the
+current visit. Expanding a branch changes which lines are drawn. A selected
+row is resolved again by identity when its underlying evidence changes.
 
 The domain defines the operands shared by the source interpreter and the app.
 The record interpreter checks fields, grant declarations and scoped exceptions.
@@ -231,8 +240,22 @@ score still holds. A prerequisite must be established in every alternative
 before the route can discharge it. Typed record identity, authored spans and
 scoped exceptions determine proof independently of title and link formatting.
 
-At grant time a checked award can establish named training from the same
-sentence or the same selected branch. The interpreter requires an unambiguous
+A source declaration can corroborate an award or specify a selection.
+The declared-grant page includes every declaration for each selected neighbor.
+A single matching item and a nonduplicating rule can identify one award when
+the timing, activation and selected output agree. Keep both witnesses and
+qualify the award once. Competing rules, later grants and ambiguous selections
+stay separate. A choice supplied by another rule retains its producer identity
+and checked option values. An unresolved selection retains the rule location.
+
+Scoped exceptions operate on matching prerequisite clauses. A waiver removes
+that obligation. An equivalence satisfies a specific premise for one target.
+A guarded substitution adds an alternative while retaining the original rank.
+These operations affect only the route’s residual tree. Ordinary prerequisite
+edges and independent access keep the source requirements.
+
+At grant time a checked award can establish named training from an
+unconditional same-actor grant, the same sentence or the same selected branch. The interpreter requires an unambiguous
 declaration and linked target and retains the source location. A later grant
 cannot rely on this training. For rank predicates the service checks the
 whole provider tree against the ranks allowed by each trigger branch.

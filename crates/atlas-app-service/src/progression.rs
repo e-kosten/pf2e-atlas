@@ -406,7 +406,7 @@ fn path_page(
                     {
                         fields.push(evidence.field.clone());
                     }
-                    let (facts, evidence) = occurrence::indexed_facts(
+                    let (facts, route_level, evidence) = occurrence::indexed_facts(
                         kind,
                         mechanism.as_deref(),
                         evidence.as_ref(),
@@ -424,6 +424,7 @@ fn path_page(
                         &id,
                         target_level,
                         facts,
+                        route_level,
                         evidence,
                     );
                     let mut notes = mechanism
@@ -1155,6 +1156,7 @@ fn requirement_views(
     finish_requirement_nodes(&mut stack, &mut roots, 0);
     if roots.len() > 1 {
         roots = vec![ProgressionRequirementView {
+            label_is_summary: false,
             body: ProgressionRequirementBody::AllOf { children: roots },
             label: "All of".to_owned(),
             subject_key: None,
@@ -1234,6 +1236,7 @@ impl RequirementViews<'_> {
             .and_then(|(key, _)| self.branches.get(key))
             .is_some_and(|branch| branch.has_prerequisites);
         ProgressionRequirementView {
+            label_is_summary: false,
             label,
             link_suffix,
             path: path.to_owned(),
