@@ -87,6 +87,7 @@ impl AtlasAppService {
                     let context = candidate.context(&titles);
                     ProgressionSubjectResult::Overview {
                         attribute: attribute_context(retrieval, &key)?.map(Box::new),
+                        general_companion: general_companion(candidate.node.fact.as_ref())?,
                         node: Box::new(candidate.into_node(retrieval)),
                         context,
                         incoming: graph::subject_paths(
@@ -297,21 +298,14 @@ fn record_match(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
 ) -> ProgressionMatchView {
-    let source = record
-        .publication_title
-        .as_value()
-        .unwrap_or(&record.pack_label);
-    let kind = crate::projection::kind_label(
-        record
-            .root_kind
-            .as_deref()
-            .or_else(|| record.source_type.as_value().map(String::as_str))
-            .unwrap_or("record"),
-    );
-    let description = format!("{kind} · {source}");
+    let node = graph::record_node(retrieval, record);
+    let description = node
+        .identity
+        .as_ref()
+        .map(|identity| format!("{} · {}", identity.kind, identity.source));
     ProgressionMatchView::Subject {
-        node: Box::new(graph::record_node(retrieval, record)),
-        description: Some(description),
+        node: Box::new(node),
+        description,
     }
 }
 
@@ -422,6 +416,32 @@ impl RequirementCandidate {
             description: Some(description),
         }
     }
+}
+
+fn general_companion(
+    fact: Option<&atlas_app_model::ProgressionRequirementBody>,
+) -> AppServiceResult<Option<Box<ProgressionSubjectView>>> {
+    use atlas_app_model::{ProgressionConditionView, ProgressionRequirementBody};
+    use atlas_domain::{CompanionCapability, CompanionKind};
+    let Some(ProgressionRequirementBody::Condition {
+        condition:
+            ProgressionConditionView::Projected(
+                atlas_app_model::ProgressionProjectedCondition::HasCompanion {
+                    companion,
+                    qualification: Some(_),
+                },
+            ),
+    }) = fact
+    else {
+        return Ok(None);
+    };
+    let capability = match companion {
+        CompanionKind::Animal => CompanionCapability::AnimalCompanion,
+        CompanionKind::Construct => CompanionCapability::ConstructCompanion,
+        _ => return Ok(None),
+    };
+    // These canonical subjects always resolve, even without a local provider.
+    graph::companion_node(capability).map(Box::new).map(Some)
 }
 
 fn companion_label(capability: atlas_domain::CompanionCapability) -> &'static str {
@@ -574,6 +594,7 @@ fn accumulate_requirement<'a>(
     );
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
         let mut candidate = RequirementCandidate::new(ProgressionSubjectView {
+            identity: None,
             subject: ProgressionSubject::Requirement {
                 key: key.to_owned(),
             },
@@ -598,6 +619,42 @@ mod tests {
     use super::*;
     use atlas_search::test_support::{input, open_input_fixture, record};
     use serde_json::json;
+
+    #[test]
+    fn only_direct_qualified_companions_link_to_a_general_subject() {
+        use atlas_app_model::{
+            ProgressionCompanionQualificationView as Qualification, ProgressionConditionView,
+            ProgressionRequirementBody as Fact,
+        };
+        use atlas_domain::{CompanionCapability, CompanionKind::*};
+        let condition = |companion, qualification| Fact::Condition {
+            condition: ProgressionConditionView::Projected(
+                atlas_app_model::ProgressionProjectedCondition::HasCompanion {
+                    companion,
+                    qualification,
+                },
+            ),
+        };
+        let horse = condition(Animal, Some(Qualification::Horse {}));
+        assert_eq!(
+            *general_companion(Some(&horse)).unwrap().unwrap(),
+            graph::companion_node(CompanionCapability::AnimalCompanion).unwrap()
+        );
+        let construct = condition(Construct, Some(Qualification::Advanced {}));
+        assert_eq!(
+            *general_companion(Some(&construct)).unwrap().unwrap(),
+            graph::companion_node(CompanionCapability::ConstructCompanion).unwrap()
+        );
+        for fact in [
+            condition(Animal, None),
+            condition(Pet, Some(Qualification::Wings {})),
+            condition(Eidolon, Some(Qualification::Wings {})),
+            condition(DragonAnimal, Some(Qualification::Mature {})),
+            Fact::AnyOf { children: vec![] },
+        ] {
+            assert!(general_companion(Some(&fact)).unwrap().is_none());
+        }
+    }
 
     #[test]
     fn short_companion_names_rank_with_exact_records_before_prefixes_and_do_not_repeat() {

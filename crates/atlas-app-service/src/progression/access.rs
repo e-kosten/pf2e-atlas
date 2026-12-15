@@ -957,6 +957,7 @@ impl<'a> AccessRow<'a> {
     ) -> ProgressionAccessEntryView {
         let context = context(retrieval, record);
         ProgressionAccessEntryView {
+            identity: Some(super::record_identity(record)),
             id: self.id,
             navigation: context.navigation,
             title: context.title,

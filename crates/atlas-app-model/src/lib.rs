@@ -106,7 +106,7 @@ pub use progression::{
     ProgressionAvailableThroughView, ProgressionBrowseCategory, ProgressionCastingRequirementView,
     ProgressionCompanionQualificationView, ProgressionConditionView, ProgressionConnectionScope,
     ProgressionCountSubjectsView, ProgressionDirectoryEntryView, ProgressionDirectoryGroupView,
-    ProgressionEffectView, ProgressionEntryView, ProgressionFamilyDetails, ProgressionFamilyView,
+    ProgressionSourceCategory, ProgressionRecordIdentityView, ProgressionEffectView, ProgressionEntryView, ProgressionFamilyDetails, ProgressionFamilyView,
     ProgressionFeatCategory, ProgressionFeatGroupPageView, ProgressionFeatGroupPool,
     ProgressionFeatGroupSelection, ProgressionFeatGroupView, ProgressionFeatPoolView,
     ProgressionFinderInput, ProgressionFinderRequest, ProgressionFinderView,

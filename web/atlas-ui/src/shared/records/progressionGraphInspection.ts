@@ -218,6 +218,7 @@ export function inspectorRowPresentation(
   }
   return {
     id: inspectorRowKey(row),
+    identity: choice?.kind === "prerequisite" ? choice.clause.identity : item.identity,
     label: choice?.label ?? item.label,
     navigation:
       choice?.kind === "prerequisite" ? choice.clause.navigation : item.navigation,

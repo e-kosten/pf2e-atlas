@@ -21,6 +21,7 @@ fn any(path: &str, children: Vec<Requirement>) -> Requirement {
 }
 fn requirement(path: &str, body: Fact) -> Requirement {
     Requirement {
+        identity: None,
         label_is_summary: false,
         body,
         label: path.into(),

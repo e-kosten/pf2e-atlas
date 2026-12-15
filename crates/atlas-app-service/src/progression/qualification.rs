@@ -913,6 +913,7 @@ fn substitute(
         _ => return false,
     };
     let new = |suffix: &str, label: String, body| Requirement {
+        identity: None,
         label_is_summary: matches!(body, Fact::AnyOf { .. } | Fact::AllOf { .. }),
         path: format!("{}/alternative/{suffix}", node.path),
         label,
@@ -1122,6 +1123,7 @@ fn remaining(
         0 => None,
         1 => kept.pop(),
         _ => Some(Requirement {
+            identity: node.identity.clone(),
             body: match node.body {
                 Fact::AllOf { .. } => Fact::AllOf { children: kept },
                 _ => Fact::AnyOf { children: kept },

@@ -466,6 +466,7 @@ pub(super) fn subject_paths(
                         retrieval,
                         key,
                         ProgressionSubjectView {
+                            identity: record.identity.clone(),
                             subject: Record {
                                 record_key: record.navigation.record_key.to_string(),
                             },
@@ -546,6 +547,7 @@ pub(super) fn rank_node(
 ) -> ProgressionSubjectView {
     let name = super::proficiency_subject_label(subject);
     ProgressionSubjectView {
+        identity: None,
         subject: Requirement { key: key.into() },
         label: format!("{} in {name}", proficiency_rank_label(rank)),
         level: None,
@@ -556,6 +558,7 @@ pub(super) fn rank_node(
 
 pub(super) fn capability_node(key: &str, target: &Capability) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        identity: None,
         subject: Requirement { key: key.into() },
         label: super::outcomes::target_label(target),
         level: None,
@@ -710,6 +713,7 @@ pub(super) fn companion_node(
     };
     let key = companion_subject_key(capability).map_err(invalid_artifact)?;
     Ok(ProgressionSubjectView {
+        identity: None,
         subject: Requirement { key },
         label: label.into(),
         level: None,
@@ -764,6 +768,7 @@ pub(super) fn record_node(
     record: &SourceRecordSummary,
 ) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        identity: Some(super::record_identity(record)),
         subject: Record {
             record_key: record.key.to_string(),
         },

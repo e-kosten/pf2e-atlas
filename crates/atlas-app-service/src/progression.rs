@@ -246,10 +246,14 @@ impl AtlasAppService {
             let companion_acquisition = if omit_companion_acquisition {
                 Vec::new()
             } else {
-                companion_acquisition(retrieval, companion_capabilities(&result, access.capabilities))?
+                companion_acquisition(
+                    retrieval,
+                    companion_capabilities(&result, access.capabilities),
+                )?
             };
             Ok(ProgressionView {
                 record: ProgressionRecordView {
+                    identity: Some(record_identity(&record)),
                     navigation: navigation(&record.key, retrieval),
                     title: record_title(&record),
                     level: display_level(&record),
@@ -794,6 +798,36 @@ fn prerequisite_titles(
         .collect())
 }
 
+fn record_identity(record: &SourceRecordSummary) -> atlas_app_model::ProgressionRecordIdentityView {
+    use atlas_app_model::ProgressionSourceCategory as Category;
+    let kind = record
+        .root_kind
+        .as_deref()
+        .or_else(|| record.source_type.as_value().map(String::as_str))
+        .unwrap_or("record");
+    let category = match kind {
+        "background" => Category::Background,
+        "class" => Category::Class,
+        "class_feature" => Category::ClassFeature,
+        "ancestry" => Category::Ancestry,
+        "heritage" => Category::Heritage,
+        "ancestry_feat" | "bonus_feat" | "general_feat" | "class_feat" | "skill_feat" | "feat" => {
+            Category::Feat
+        }
+        _ => Category::Other,
+    };
+    atlas_app_model::ProgressionRecordIdentityView {
+        category,
+        kind: crate::projection::kind_label(kind),
+        source: record
+            .publication_title
+            .as_value()
+            .filter(|title| !title.is_empty())
+            .unwrap_or(&record.pack_label)
+            .clone(),
+    }
+}
+
 fn navigation(
     key: &RecordKey,
     retrieval: &AtlasRetrievalService,
@@ -866,6 +900,7 @@ fn render_page(
             )
         })?;
         let title = record_title(summary);
+        let identity = Some(record_identity(summary));
         let level = display_level(summary);
         let matches = |path: &str| evidence.iter().any(|match_path| match_path == path);
         let (requirements, witnesses, condensable_match) = if let Some(subject) = subject {
@@ -881,6 +916,7 @@ fn render_page(
             inputs.matched_tree(&key, matches)
         };
         entries.push(ProgressionEntryView {
+            identity,
             navigation: navigation(&key, retrieval),
             title,
             level,
@@ -905,6 +941,7 @@ struct RequirementProjection<'a> {
     retrieval: &'a AtlasRetrievalService,
     records: BTreeMap<RecordKey, ProgressionRecord>,
     titles: BTreeMap<RecordKey, String>,
+    identities: BTreeMap<RecordKey, atlas_app_model::ProgressionRecordIdentityView>,
     branches: BTreeMap<RecordKey, PrerequisiteBranches>,
 }
 
@@ -938,6 +975,10 @@ impl<'a> RequirementProjection<'a> {
             .iter()
             .filter_map(|key| Some((key.clone(), summaries.get(key)?.name.as_value()?.clone())))
             .collect();
+        let identities = targets
+            .iter()
+            .filter_map(|key| Some((key.clone(), record_identity(summaries.get(key)?))))
+            .collect();
         let branch_keys = targets
             .into_iter()
             .chain(keys.iter().cloned())
@@ -950,6 +991,7 @@ impl<'a> RequirementProjection<'a> {
                 retrieval,
                 records,
                 titles,
+                identities,
                 branches,
             },
             summaries,
@@ -1040,6 +1082,7 @@ fn requirement_views(
     let mut rendered = RequirementViews {
         retrieval: projection.retrieval,
         titles: &projection.titles,
+        identities: &projection.identities,
         branches: &projection.branches,
         witnesses: Vec::new(),
     };
@@ -1067,6 +1110,7 @@ fn requirement_views(
     finish_requirement_nodes(&mut stack, &mut roots, 0);
     if roots.len() > 1 {
         roots = vec![ProgressionRequirementView {
+            identity: None,
             label_is_summary: false,
             body: ProgressionRequirementBody::AllOf { children: roots },
             label: "All of".to_owned(),
@@ -1102,6 +1146,7 @@ fn finish_requirement_nodes(
 struct RequirementViews<'a> {
     retrieval: &'a AtlasRetrievalService,
     titles: &'a BTreeMap<RecordKey, String>,
+    identities: &'a BTreeMap<RecordKey, atlas_app_model::ProgressionRecordIdentityView>,
     branches: &'a BTreeMap<RecordKey, PrerequisiteBranches>,
     witnesses: Vec<ProgressionWitnessView>,
 }
@@ -1146,6 +1191,10 @@ impl RequirementViews<'_> {
             .and_then(|(key, _)| self.branches.get(key))
             .is_some_and(|branch| branch.has_prerequisites);
         ProgressionRequirementView {
+            identity: target
+                .as_ref()
+                .and_then(|key| self.identities.get(key))
+                .cloned(),
             label_is_summary: false,
             label,
             link_suffix,
@@ -1448,6 +1497,7 @@ fn companion_acquisition(
     let option = |key: &RecordKey, label| -> Option<CompanionOptionView> {
         let summary = summaries.get(key)?;
         Some(CompanionOptionView {
+            identity: Some(record_identity(summary)),
             incoming: None,
             navigation: navigation(key, retrieval),
             title: summary.name.as_value()?.clone(),
@@ -1642,6 +1692,7 @@ mod tests {
         let project = |path: &[RouteStep]| {
             companion_route(&provider, path, |key| {
                 Some(CompanionOptionView {
+                    identity: None,
                     navigation: crate::definitions::record_navigation(
                         key.clone(),
                         Vec::new(),

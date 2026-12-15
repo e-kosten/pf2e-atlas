@@ -257,6 +257,9 @@ pub struct ProgressionAccessPoolView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAccessEntryView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub identity: Option<ProgressionRecordIdentityView>,
     pub id: String,
     pub navigation: RecordNavigationView,
     pub title: String,
@@ -334,6 +337,9 @@ pub struct ProgressionFeatGroupPageView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionRequirementView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub identity: Option<ProgressionRecordIdentityView>,
     /// A readable rendering of this whole group is already present in label.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub label_is_summary: bool,
@@ -385,6 +391,9 @@ pub struct ProgressionWitnessView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionEntryView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub identity: Option<ProgressionRecordIdentityView>,
     pub navigation: RecordNavigationView,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -860,6 +869,9 @@ impl ProgressionPathAccessView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionSubjectView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub identity: Option<ProgressionRecordIdentityView>,
     pub subject: ProgressionSubject,
     pub label: String,
     pub level: Option<u8>,
@@ -1125,6 +1137,10 @@ pub enum ProgressionSubjectResult {
         attribute: Option<Box<ProgressionAttributeView>>,
         node: Box<ProgressionSubjectView>,
         context: Option<String>,
+        /// A broader directory, never a route to this particular qualification.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        general_companion: Option<Box<ProgressionSubjectView>>,
         incoming: ProgressionGraphPageView,
         outgoing: ProgressionGraphPageView,
     },
@@ -1201,6 +1217,9 @@ pub struct CompanionOptionContextView {
 pub struct CompanionOptionView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub identity: Option<ProgressionRecordIdentityView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub incoming: Option<CompanionEdgeView>,
     pub navigation: RecordNavigationView,
     pub title: String,
@@ -1226,7 +1245,31 @@ pub struct ProgressionView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionRecordIdentityView {
+    pub category: ProgressionSourceCategory,
+    pub kind: String,
+    pub source: String,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionSourceCategory {
+    Background,
+    Class,
+    ClassFeature,
+    Feat,
+    Ancestry,
+    Heritage,
+    Other,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionRecordView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub identity: Option<ProgressionRecordIdentityView>,
     pub navigation: RecordNavigationView,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -536,6 +536,8 @@ struct Connections<'a> {
 }
 
 struct Neighbor<'a> {
+    identity: Option<&'a atlas_app_model::ProgressionRecordIdentityView>,
+    level: Option<u8>,
     subject: ProgressionSubject,
     label: &'a str,
     routes: Vec<&'a ProgressionAccessOccurrenceView>,
@@ -638,6 +640,7 @@ impl<'a> Connections<'a> {
             label,
             routes: Vec::new(),
             relations: Vec::new(),
+            identity: None, level: None,
             records: Vec::new(),
             dependents: Vec::new(),
         });
@@ -669,6 +672,8 @@ impl<'a> Connections<'a> {
             else {
                 continue;
             };
+            row.identity=link.neighbor.identity.as_ref();
+            row.level=link.neighbor.level;
             match &link.route {
                 Access(route) => row.add_route(route),
                 Relation(r) => {
@@ -686,6 +691,8 @@ impl<'a> Connections<'a> {
                 let Some(row) = rows.neighbor(&subject, &entry.title, limit) else {
                     continue;
                 };
+                row.identity=entry.identity.as_ref();
+                row.level=entry.level;
                 for route in &entry.routes {
                     row.add_route(route);
                 }
@@ -828,7 +835,10 @@ fn connection_rows(
             });
         section(title);
         if !title.is_some_and(|t| t.label == neighbor.label) {
-            line(2, neighbor.label);
+            match &neighbor.subject {
+                ProgressionSubject::Record{record_key} => line(2,&record_label(neighbor.label,neighbor.level,neighbor.identity,record_key)),
+                _=>line(2, neighbor.label),
+            }
         }
         let covered = !incoming && neighbor.offer_covers_tree();
         print_routes(neighbor.routes.into_iter(), context, followup);
@@ -931,8 +941,17 @@ fn title_at_level(title: &str, level: Option<u8>) -> String {
     )
 }
 
-fn record_label(title: &str, level: Option<u8>, key: &str) -> String {
-    format!("{} [{key}]", title_at_level(title, level))
+fn record_label(
+    title: &str,
+    level: Option<u8>,
+    identity: Option<&atlas_app_model::ProgressionRecordIdentityView>,
+    key: &str,
+) -> String {
+    let mut label = title_at_level(title, level);
+    if let Some(identity) = identity {
+        label.push_str(&format!(" · {}", identity.kind));
+    }
+    format!("{label} [{key}]")
 }
 
 fn requirement(node: &ProgressionRequirementView, indent: usize) {
@@ -943,7 +962,10 @@ fn requirement(node: &ProgressionRequirementView, indent: usize) {
         node.link_suffix.as_deref().unwrap_or_default()
     );
     if let Some(key) = key {
-        line(indent, &format!("{label} [{key}]"));
+        line(
+            indent,
+            &record_label(&label, None, node.identity.as_ref(), key),
+        );
     } else if node.has_unavailable_text() {
         line(indent, &format!("{label} [unresolved]"));
     } else {
@@ -998,7 +1020,12 @@ fn required_by(page: &ProgressionPageView, followup: &Followup<'_>) {
     for row in &page.entries {
         line(
             2,
-            &record_label(&row.title, row.level, &row.navigation.record_key),
+            &record_label(
+                &row.title,
+                row.level,
+                row.identity.as_ref(),
+                &row.navigation.record_key,
+            ),
         );
         requirements(&row.requirements, row.condensable_match.as_deref(), 4);
     }
@@ -1129,7 +1156,15 @@ fn print_qualification(
 }
 
 fn access_entry(row: &ProgressionAccessEntryView, context: RouteContext, followup: &Followup<'_>) {
-    line(2, &format!("{} [{}]", row.title, row.navigation.record_key));
+    line(
+        2,
+        &record_label(
+            &row.title,
+            row.level,
+            row.identity.as_ref(),
+            &row.navigation.record_key,
+        ),
+    );
     for context in &row.context {
         let label = context.role.as_ref().map_or_else(
             || context.title.clone(),
@@ -1208,6 +1243,9 @@ fn pool_page(view: &ProgressionPoolPageView, label: &str, followup: &Followup<'_
 
 fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
     line(0, &title_at_level(&view.record.title, view.record.level));
+    if let Some(identity) = &view.record.identity {
+        line(0, &format!("{} · {}", identity.kind, identity.source));
+    }
     println!("{}", view.record.navigation.record_key);
     match &view.result {
         ProgressionResult::Overview(overview) => {
