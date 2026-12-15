@@ -291,14 +291,11 @@ pub(super) fn native_ancestry_feat_page(
         .into_iter()
         .map(|row| {
             let record = records.get(&row.neighbor).ok_or_else(unavailable)?;
-            let mut result = entry(retrieval, record, row.level);
-            let trait_key = row.ancestry_trait.as_deref().ok_or_else(unavailable)?;
-            result.routes.push(occurrence::native_ancestry(
-                &row.evidence,
-                &row.neighbor,
-                trait_key,
-                display_level(record),
-            ));
+            let feat = row.feat.as_ref().ok_or_else(unavailable)?;
+            let mut result = entry(retrieval, record, feat.level);
+            result
+                .routes
+                .push(occurrence::native_ancestry(feat, &row.heritage));
             Ok(result)
         })
         .collect::<AppServiceResult<Vec<_>>>()?;

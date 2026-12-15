@@ -118,15 +118,10 @@ pub(super) fn record_paths(
                 continue;
             };
             let neighbor = record_node(retrieval, record);
-            let connection = match (entry.feat, entry.ancestry_trait) {
-                (Some(feat), Some(trait_key)) => {
-                    let mut route = occurrence::native_ancestry(
-                        &entry.evidence,
-                        &feat,
-                        &trait_key,
-                        entry.level,
-                    );
-                    if let Some(label) = retrieval.trait_label(&trait_key) {
+            let connection = match entry.feat {
+                Some(feat) => {
+                    let mut route = occurrence::native_ancestry(&feat, &entry.heritage);
+                    if let Some(label) = retrieval.trait_label(&feat.trait_key) {
                         route.notes.push(format!("{label} ancestry feat pool"));
                     }
                     ProgressionGraphLinkView {
@@ -134,7 +129,7 @@ pub(super) fn record_paths(
                         route: ProgressionPathAccessView::Access(Box::new(route)),
                     }
                 }
-                (None, None) => link(
+                None => link(
                     neighbor,
                     ProgressionPathAccessKind::HeritageChoice,
                     if direction == ProgressionPathDirection::Incoming {
@@ -142,12 +137,11 @@ pub(super) fn record_paths(
                     } else {
                         "Heritage choice"
                     },
-                    entry.level,
-                    Origin::Field(evidence(entry.evidence, "/system/ancestry/uuid".into())),
+                    None,
+                    Origin::Field(evidence(entry.heritage, "/system/ancestry/uuid".into())),
                     Vec::new(),
                     retrieval,
                 ),
-                _ => return Err(invalid_artifact("incomplete native ancestry route").into()),
             };
             response.links.push(connection);
         }

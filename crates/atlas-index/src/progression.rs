@@ -1223,6 +1223,7 @@ mod tests {
         )]));
         let ancestry = "dwarfexample0001";
         let heritage = "heritageexact001";
+        let sibling = "heritageexact000";
         let versatile = "heritagevers0010";
         let feat = "dwarffeatexample";
         let conflicting = "wrongparent00001";
@@ -1253,7 +1254,9 @@ mod tests {
             }),
         ));
         for (id, slug, is_versatile) in [
+            // The lowest heritage key is deliberately inserted second.
             (heritage, "dwarf", false),
+            (sibling, "dwarf", false),
             (versatile, "dwarf", true),
             (conflicting, "elf", false),
         ] {
@@ -1301,13 +1304,19 @@ mod tests {
             outward
                 .entries
                 .iter()
-                .any(|edge| edge.neighbor == heritage && edge.ancestry_trait.is_none())
+                .any(|edge| edge.neighbor == heritage && edge.feat.is_none())
         );
-        assert!(
-            outward.entries.iter().any(
-                |edge| edge.neighbor == feat && edge.ancestry_trait.as_deref() == Some("dwarf")
-            )
-        );
+        let sibling = format!("items:{sibling}").parse::<RecordKey>().unwrap();
+        let offer = outward
+            .entries
+            .iter()
+            .find(|edge| edge.neighbor == feat)
+            .unwrap();
+        assert_eq!(offer.heritage, sibling);
+        let membership = offer.feat.as_ref().unwrap();
+        assert_eq!(membership.ancestry, ancestry);
+        assert_eq!(membership.target, feat);
+        assert_eq!(membership.trait_key, "dwarf");
         assert_eq!(
             reader.native_ancestry_feat_levels(&ancestry).unwrap(),
             vec![Some(3), None]
@@ -1326,8 +1335,8 @@ mod tests {
             .unwrap();
         assert!(!unlisted.has_more);
         assert_eq!(unlisted.entries[0].neighbor, feat);
-        assert_eq!(unlisted.entries[0].evidence, heritage);
-        assert_eq!(unlisted.entries[0].ancestry_trait.as_deref(), Some("dwarf"));
+        assert_eq!(unlisted.entries[0].heritage, sibling);
+        assert_eq!(unlisted.entries[0].feat, offer.feat);
         assert!(
             reader
                 .native_ancestry_feat_page(&ancestry, FeatLevelSelection::Level(Some(1)), 0, 1)
@@ -1399,7 +1408,7 @@ mod tests {
                 .entries
                 .is_empty()
         );
-        for endpoint in [heritage, feat] {
+        for endpoint in [heritage, sibling.clone(), feat.clone()] {
             assert!(reader.record_has_progression(&endpoint).unwrap());
             let inward = reader
                 .native_ancestry_connections(
@@ -1411,6 +1420,13 @@ mod tests {
                 .unwrap();
             assert_eq!(inward.entries.len(), 1);
             assert_eq!(inward.entries[0].neighbor, ancestry);
+            if endpoint == feat {
+                assert_eq!(inward.entries[0].heritage, sibling);
+                assert_eq!(inward.entries[0].feat, offer.feat);
+            } else {
+                assert_eq!(inward.entries[0].heritage, endpoint);
+                assert!(inward.entries[0].feat.is_none());
+            }
         }
         assert!(reader.record_has_progression(&ancestry).unwrap());
         assert!(!reader.record_has_progression(&unrelated).unwrap());

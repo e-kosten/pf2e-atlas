@@ -301,14 +301,12 @@ pub(super) fn heritage_feat(
 }
 
 pub(super) fn native_ancestry(
-    ancestry: &RecordKey,
-    feat: &RecordKey,
-    trait_key: &str,
-    printed_level: Option<u8>,
+    feat: &atlas_search::NativeAncestryFeat,
+    heritage: &RecordKey,
 ) -> Occurrence {
     let evidence = [
-        (ancestry, "/system/ancestry/slug"),
-        (feat, "/system/traits/value"),
+        (heritage, "/system/ancestry/slug"),
+        (&feat.target, "/system/traits/value"),
     ]
     .map(|(record, field)| {
         evidence_view(
@@ -322,13 +320,13 @@ pub(super) fn native_ancestry(
         )
     });
     occurrence(
-        ancestry,
-        feat,
+        &feat.ancestry,
+        &feat.target,
         "native-ancestry-feat",
-        printed_level,
+        feat.level,
         Mechanism::AncestryFeat {
             pool: None,
-            trait_key: trait_key.into(),
+            trait_key: feat.trait_key.clone(),
         },
         Some(Level::Printed {}),
         evidence,

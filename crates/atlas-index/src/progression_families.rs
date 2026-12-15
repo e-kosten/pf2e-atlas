@@ -22,9 +22,16 @@ pub struct ProgressionHeritage {
 
 pub struct NativeAncestryConnection {
     pub neighbor: RecordKey,
-    pub evidence: RecordKey,
-    pub ancestry_trait: Option<String>,
-    pub feat: Option<RecordKey>,
+    /// The heritage selected by a choice, or cited for the ancestry slug.
+    pub heritage: RecordKey,
+    pub feat: Option<NativeAncestryFeat>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct NativeAncestryFeat {
+    pub ancestry: RecordKey,
+    pub target: RecordKey,
+    pub trait_key: String,
     pub level: Option<u8>,
 }
 
@@ -39,7 +46,7 @@ pub(crate) fn native_ancestry_definitions(packs: &str) -> String {
     format!(
         "heritage_choices AS MATERIALIZED (
              SELECT p.record_id AS source, h.root_record_id AS target,
-                    h.ancestry_slug AS slug
+                    r.key AS heritage_key, h.ancestry_slug AS slug
              FROM heritage_projection h
              CROSS JOIN records r ON r.record_id=h.root_record_id
              CROSS JOIN records p ON p.key=replace(substr(h.ancestry_uuid,17),'.Item.',':')
@@ -59,13 +66,13 @@ pub(crate) fn native_ancestry_definitions(packs: &str) -> String {
          ),
          named_ancestry_traits AS (
              SELECT c.source,min(c.slug) AS trait,
-                    min(CASE WHEN c.slug IS NOT NULL THEN c.target END) AS witness
+                    min(c.heritage_key) FILTER (WHERE c.slug IS NOT NULL) AS heritage_key
              FROM heritage_choices c
              GROUP BY c.source
              HAVING count(DISTINCT c.slug)=1
          ),
          ancestry_traits AS (
-             SELECT bindings.source,bindings.trait,bindings.witness
+             SELECT bindings.source,p.key AS ancestry_key,bindings.trait,bindings.heritage_key
              FROM named_ancestry_traits bindings
              JOIN records p ON p.record_id=bindings.source
              WHERE NOT EXISTS (
@@ -88,7 +95,7 @@ pub(crate) fn native_ancestry_definitions(packs: &str) -> String {
              )
          ),
          native_ancestry_feats AS (
-             SELECT a.source,r.record_id AS target,a.trait,a.witness
+             SELECT a.source,r.record_id AS target,a.trait,a.ancestry_key,a.heritage_key
              FROM ancestry_traits a
              CROSS JOIN trait_members t ON t.value=a.trait AND t.owners_json='[]' AND t.lookup_member=1
              CROSS JOIN records r ON r.key=t.record_key
@@ -277,10 +284,9 @@ impl SqliteIndexReader {
         };
         let sql = format!(
             "WITH {definitions}
-             SELECT r.key,witness.key,feats.trait,r.key,{ANCESTRY_FEAT_LEVEL}
+             SELECT r.key,feats.heritage_key,feats.trait,feats.ancestry_key,r.key,{ANCESTRY_FEAT_LEVEL}
              FROM native_ancestry_feats feats
              JOIN records r ON r.record_id=feats.target
-             JOIN records witness ON witness.record_id=feats.witness
              WHERE feats.source=(SELECT record_id FROM records WHERE key=?2)
                AND (?3 OR ({ANCESTRY_FEAT_LEVEL}) IS ?4)
              ORDER BY ({ANCESTRY_FEAT_LEVEL}) NULLS LAST,r.name_lookup_key,r.key
@@ -329,15 +335,14 @@ impl SqliteIndexReader {
         let sql = format!(
             "WITH {definitions},
              pairs AS (
-                 SELECT source,target,target AS evidence,NULL AS trait,NULL AS feat FROM heritage_choices
+                 SELECT source,target,heritage_key,NULL AS trait,NULL AS ancestry_key,NULL AS feat FROM heritage_choices
                  UNION ALL
-                 SELECT source,target,witness AS evidence,trait,target AS feat FROM native_ancestry_feats
+                 SELECT source,target,heritage_key,trait,ancestry_key,target AS feat FROM native_ancestry_feats
              )
-             SELECT r.key,e.key,pairs.trait,feat.key,
+             SELECT r.key,pairs.heritage_key,pairs.trait,pairs.ancestry_key,feat.key,
                     CASE WHEN typeof(feat.level)='integer' AND feat.level BETWEEN 0 AND 255 THEN feat.level END
              FROM pairs
              JOIN records r ON r.record_id=pairs.{far}
-             JOIN records e ON e.record_id=pairs.evidence
              LEFT JOIN records feat ON feat.record_id=pairs.feat
              WHERE pairs.{near}=(SELECT record_id FROM records WHERE key=?2)
              ORDER BY pairs.trait IS NOT NULL,r.level IS NULL,r.level,r.name_lookup_key,r.key
@@ -366,17 +371,30 @@ impl SqliteIndexReader {
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Option<u8>>(4)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<u8>>(5)?,
                 ))
             })?
             .map(|row| {
-                let (neighbor, evidence, ancestry_trait, feat, level) = row?;
+                let (neighbor, heritage, trait_key, ancestry, target, level) = row?;
+                let feat = match (trait_key, ancestry, target) {
+                    (Some(trait_key), Some(ancestry), Some(target)) => Some(NativeAncestryFeat {
+                        ancestry: indexed_key(ancestry)?,
+                        target: indexed_key(target)?,
+                        trait_key,
+                        level,
+                    }),
+                    (None, None, None) => None,
+                    _ => {
+                        return Err(IndexError::Invalid(
+                            "incomplete native ancestry route".into(),
+                        ));
+                    }
+                };
                 Ok(NativeAncestryConnection {
                     neighbor: indexed_key(neighbor)?,
-                    evidence: indexed_key(evidence)?,
-                    ancestry_trait,
-                    feat: feat.map(indexed_key).transpose()?,
-                    level,
+                    heritage: indexed_key(heritage)?,
+                    feat,
                 })
             })
             .collect::<Result<Vec<_>, IndexError>>()?;

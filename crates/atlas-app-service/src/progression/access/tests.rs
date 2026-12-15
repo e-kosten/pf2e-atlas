@@ -1110,6 +1110,111 @@ fn selector_exclusions_precede_pagination_reverse_access_and_search() {
 }
 
 #[test]
+fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
+    use atlas_app_model::{
+        ProgressionConnectionScope, ProgressionPathAccessView, ProgressionPathDirection,
+    };
+    use atlas_record::progression::{ProgressionIndex, prepare};
+
+    let ancestry = key("ancestries:Automaton0000001");
+    let heritage = key("heritages:Defensive0000001");
+    let feat = key("feats-srd:Chassis000000001");
+    let mut records = vec![
+        record(
+            "ancestries",
+            "Item",
+            json!({
+                "_id": ancestry.id().as_str(), "type":"ancestry", "name":"Automaton",
+                "system":{"traits":{"value":["automaton"]}}
+            }),
+        ),
+        record(
+            "heritages",
+            "Item",
+            json!({
+                "_id": heritage.id().as_str(), "type":"heritage", "name":"Defensive Automaton",
+                "system":{"ancestry":{"name":"Automaton", "slug":"automaton",
+                    "uuid":"Compendium.pf2e.ancestries.Item.Automaton0000001"}}
+            }),
+        ),
+        record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id": feat.id().as_str(), "type":"feat", "name":"Resilient Chassis",
+                "system":{"category":"ancestry","level":{"value":1},"traits":{"value":["automaton"]},
+                    "prerequisites":{"value":[{"value":"Defensive Automaton"}]}}
+            }),
+        ),
+    ];
+    let mut index = ProgressionIndex::new().unwrap();
+    for item in &records {
+        index.insert(&item.record, &item.source_path);
+    }
+    for item in &mut records {
+        item.progression = prepare(&item.record, &item.source_path, &index, &item.content);
+    }
+    let mut input = input(records, false);
+    input.context.reference_preparation = Some(super::super::graph_preparation());
+    let hash = input.context.preparation_sha256().unwrap();
+    for item in &mut input.records {
+        item.preparation_context_hash.clone_from(&hash);
+    }
+    let (reader, _artifact) = open_input_fixture(input).unwrap();
+    let owner = reader
+        .get_records(GetRecordsRequest {
+            record_keys: std::slice::from_ref(&ancestry),
+        })
+        .unwrap()
+        .records
+        .remove(0);
+    let page = native_ancestry_feat_page(
+        &mut Projection::new(&reader, false),
+        &owner,
+        FeatLevelSelection::Any,
+        0,
+        PAGE_SIZE,
+    )
+    .unwrap();
+    let route = &page.entries[0].routes[0];
+    assert_eq!(route.provider, ancestry.to_string());
+    assert_eq!(route.target, feat.to_string());
+    assert_eq!(route.evidence[0].location.record, heritage);
+    let qualification = route.qualification.as_ref().unwrap();
+    let remaining = qualification.route_requirements.applicable();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(
+        remaining[0].navigation.as_ref().unwrap().record_key,
+        heritage.to_string()
+    );
+
+    for (anchor, direction) in [
+        (&ancestry, ProgressionPathDirection::Outgoing),
+        (&feat, ProgressionPathDirection::Incoming),
+    ] {
+        let graph = super::super::graph::record_paths(
+            &reader,
+            anchor,
+            direction,
+            0,
+            Some(ProgressionConnectionScope::NativeAncestry),
+            PAGE_SIZE,
+        )
+        .unwrap();
+        let mut offers = graph.links.iter().filter_map(|link| match &link.route {
+            ProgressionPathAccessView::Access(offer) => Some(offer),
+            ProgressionPathAccessView::Relation(_) => None,
+        });
+        let offer = offers.next().unwrap();
+        assert!(offers.next().is_none());
+        assert_eq!(offer.id, route.id);
+        assert_eq!(offer.provider, route.provider);
+        assert_eq!(offer.qualification, route.qualification);
+        assert_eq!(offer.evidence, route.evidence);
+    }
+}
+
+#[test]
 fn embedded_ancestry_rows_separate_ordinary_requirements_and_route_navigation() {
     use super::super::{
         ProgressionPoolId, ProgressionRead, ProgressionRecordInput, ProgressionResult,

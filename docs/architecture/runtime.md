@@ -164,6 +164,15 @@ nonempty levels of those pools, and the same membership supplies Graph edges
 and the **Has progression** and **Progression from** filters. Heritage choices
 from a parent ancestry are independent of these feat pools.
 
+For native ancestry feats, the ancestry provides access in List and both
+Graph directions. Atlas cites the eligible heritage with the lowest record
+key that supplies the ancestry slug, along with the feat's trait. That
+citation never establishes that the player selected the heritage. For
+example, Resilient Chassis still requires Defensive Automaton in the
+Automaton feat pool. Native feat occurrence IDs now use the ancestry as
+provider. Record links and saved records are unchanged. This correction
+uses existing indexed facts and requires no additional refresh.
+
 Explicit access routes and checked fixed skill grants are stored with the derived
 prerequisite edges. Ordinary relationships retain declared grant evidence for
 record reading and for the progression compositor. Standard skill-increase
