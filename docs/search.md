@@ -79,6 +79,13 @@ Advanced filters offer the same **Kind** choices. **Foundry document type** sele
 source documents such as Item or JournalEntry. **Foundry subtype** selects their
 authored subtype, such as feat or spell.
 
+When all conditions must match, **Add condition** offers fields for the current
+filters. To replace a condition, open its field menu. Atlas uses the other
+conditions to narrow your choices. For example, if you keep **Character
+advancement** and replace **Progression from**, hazard fields drop out of the
+menu. Replacing **Kind** itself lets you change the scope. Groups that allow
+alternatives or negate conditions keep the full menu.
+
 Add level, rarity or trait filters for requirements that matter to your game.
 For example, combine a creature idea with a level range suited to your party.
 Filters keep those requirements explicit while you experiment with the wording.

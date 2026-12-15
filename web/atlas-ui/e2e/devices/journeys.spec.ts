@@ -3545,6 +3545,71 @@ test("type and select a trait with the keyboard @engine", async ({ page }, info)
   ).toBeVisible();
 });
 
+test("replacement fields follow the remaining Kind even when refinements match nothing", async ({
+  page,
+}, info) => {
+  const kind = { kind: "in" as const, field: "kind", values: ["creature"] };
+  const filter = encodeFilterUrl({
+    kind: "all_of",
+    children: [
+      kind,
+      { kind: "compare", field: "level", op: "eq", value: 99 },
+      { kind: "compare", field: "rarity", op: "eq", value: "common" },
+    ],
+  });
+  await page.goto("/search?filter=" + filter);
+  await showSearchFilters(page, info);
+  await activate(
+    page.getByRole("button", { name: "Advanced filters", exact: true }),
+    info,
+  );
+  const drawer = page.getByRole("dialog", { name: "Advanced filters", exact: true });
+  const fields = drawer.getByRole("combobox", { name: "Filter field", exact: true });
+  await expect(fields).toHaveCount(3);
+  const original = page.url();
+  const requests: unknown[] = [];
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/api/filters/editor", async (route) => {
+    const request = route.request().postDataJSON();
+    if (!request.include_search_toolbar) {
+      requests.push(request.filter);
+      await gate.promise;
+    }
+    await route.continue();
+  });
+  const menu = page.locator(".ant-select-dropdown:visible");
+  const field = fields.nth(2);
+  await activate(field, info);
+  try {
+    await field.fill("Land Speed");
+    await expect(menu.getByRole("status")).toHaveText("Loading filters…");
+    await expect(menu.getByText("Land Speed", { exact: true })).toHaveCount(0);
+  } finally {
+    gate.resolve();
+  }
+  await expect(menu.getByText("Land Speed", { exact: true })).toBeVisible();
+  await expect(field).toHaveValue("Land Speed");
+  expect(requests).toMatchObject([
+    { kind: "all_of", children: [kind, { field: "level", value: 99 }] },
+    kind,
+  ]);
+  for (const label of ["Hazard Stealth", "Base Type"]) {
+    await field.fill(label);
+    await expect(menu.locator(".ant-select-item-option")).toHaveCount(0);
+  }
+  await field.press("Escape");
+  await expect(menu).toHaveCount(0);
+  expect(page.url()).toBe(original);
+  await activate(field, info);
+  await field.fill("Land Speed");
+  await activate(menu.getByText("Land Speed", { exact: true }), info);
+  await expect(
+    drawer.getByRole("textbox", { name: /^Land Speed( minimum)?$/ }),
+  ).toBeVisible();
+  expect(requests).toHaveLength(2);
+  await noPageOverflow(page);
+});
+
 test("long Boolean filter labels leave both controls reachable", async ({
   page,
 }, info) => {
