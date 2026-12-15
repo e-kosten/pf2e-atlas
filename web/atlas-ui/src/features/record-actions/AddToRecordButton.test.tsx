@@ -288,6 +288,9 @@ it("cannot submit a stale hazard quantity while its replacement preview is pendi
   const submit = screen.getByRole("button", { name: "Create & add" });
   await waitFor(() => expect(submit).toBeDisabled());
   expect(screen.queryByText("1 × Rune")).toBeNull();
+  await waitFor(() =>
+    expect(api.previewDraftEncounterAddition).toHaveBeenCalledTimes(2),
+  );
   await act(async () =>
     finish({
       ...preview,
