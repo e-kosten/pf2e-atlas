@@ -29,10 +29,11 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import {
+  rejectedReferenceGeneration,
   isArtifactGenerationChanged,
   boundReferenceMeta,
 } from "../queries/referenceQueries";
-import { sectionTitles, featSection } from "./progressionSections";
+import { type SectionKind, featSection } from "./progressionSections";
 import type { ProgressionFeatLevel } from "./progressionVisit";
 
 type ProgressionReadKind = ProgressionRead["kind"];
@@ -216,20 +217,16 @@ export function recordProgressionRoot(detail: RecordDetailView): ProgressionReco
   };
 }
 
-export function progressionOverviewQuery(
-  recordKey: string,
-  generation: string,
-  workspace = false,
-) {
+export function progressionOverviewQuery(recordKey: string, generation: string) {
   return progressionQuery(
     recordKey,
     generation,
     {
       kind: "overview",
       include_ancestry_evidence: true,
-      ...(workspace ? { include_workspace_header: true } : {}),
+      include_workspace_header: true,
     } as const,
-    workspace,
+    true,
   );
 }
 
@@ -281,8 +278,7 @@ export function progressionConnectionsQuery(
   recordKey: string,
   generation: string,
   direction: ProgressionPathDirection,
-  scope?: ProgressionConnectionScope,
-  listPage = false,
+  scope: ProgressionConnectionScope,
 ) {
   return infiniteQueryOptions({
     meta: boundReferenceMeta(generation),
@@ -293,7 +289,7 @@ export function progressionConnectionsQuery(
       "connections",
       direction,
       scope,
-      ...(listPage ? ["list"] : []),
+      "list",
     ],
     initialPageParam: 0,
     getNextPageParam: (page: ProgressionGraphPageView) => page.next_offset ?? undefined,
@@ -310,7 +306,7 @@ export function progressionConnectionsQuery(
             scope,
             offset: pageParam,
           },
-          listPage,
+          true,
         ),
       );
       return { ...result.page, companionAcquisition: companion_acquisition ?? [] };
@@ -322,30 +318,28 @@ const recordConnectionSections = [
   {
     direction: "incoming",
     scope: "declared_grants",
-    heading: sectionTitles.granted_by,
+    sectionKey: "granted_by",
   },
   {
     direction: "outgoing",
     scope: "declared_grants",
-    heading: sectionTitles.declared_grants,
+    sectionKey: "declared_grants",
   },
-  { direction: "outgoing", scope: "skill_grants", heading: sectionTitles.skill_grants },
+  { direction: "outgoing", scope: "skill_grants", sectionKey: "skill_grants" },
   {
     direction: "outgoing",
     scope: "companion_access",
-    heading: sectionTitles.companion_access,
+    sectionKey: "companion_access",
   },
 ] as const;
 
-export function progressionConnectionSections(
-  family: ProgressionFamilyDetails | undefined,
-) {
-  return family?.kind === "other" || family?.kind === "archetype"
+function progressionConnectionSections(family: ProgressionFamilyDetails) {
+  return family.kind === "other" || family.kind === "archetype"
     ? ([
         {
           direction: "incoming",
           scope: "native_ancestry",
-          heading: sectionTitles.native_ancestry,
+          sectionKey: "native_ancestry",
         },
         ...recordConnectionSections,
       ] as const)
@@ -355,13 +349,12 @@ export function progressionConnectionSections(
 export function progressionListQueries(
   recordKey: string,
   generation: string,
-  workspace: boolean,
 ): {
   overview: ReturnType<typeof progressionOverviewQuery>;
   family: ReturnType<typeof progressionQuery<{ kind: "family" }>>;
 } {
   return {
-    overview: progressionOverviewQuery(recordKey, generation, workspace),
+    overview: progressionOverviewQuery(recordKey, generation),
     family: progressionQuery(recordKey, generation, { kind: "family" }),
   };
 }
@@ -384,7 +377,6 @@ export function progressionAccessQuery(
   generation: string,
   source:
     ProgressionPoolId | "ancestry_routes" | "access_providers" = "access_providers",
-  listPage = false,
   includeEntryRequirements = false,
 ) {
   const read = {
@@ -395,14 +387,7 @@ export function progressionAccessQuery(
         : ({ kind: "pool", pool: source } as const)),
     ...(includeEntryRequirements ? { include_entry_requirements: true } : {}),
   };
-  const queryKey = [
-    "progression",
-    generation,
-    recordKey,
-    "pages",
-    read,
-    ...(listPage ? ["list"] : []),
-  ];
+  const queryKey = ["progression", generation, recordKey, "pages", read, "list"];
   return infiniteQueryOptions({
     meta: boundReferenceMeta(generation),
     queryKey,
@@ -415,7 +400,7 @@ export function progressionAccessQuery(
         generation,
         { ...read, offset: pageParam },
         signal,
-        listPage,
+        true,
       );
       return {
         page: result.page,
@@ -451,16 +436,11 @@ type RecordListSection =
   | {
       kind: "connection";
       direction: ProgressionPathDirection;
-      scope?: ProgressionConnectionScope;
-      heading?: string;
+      scope: ProgressionConnectionScope;
+      sectionKey: SectionKind;
     }
   | {
-      kind:
-        | "prerequisites"
-        | "available-through"
-        | "required-by"
-        | "ancestry-access"
-        | "embedded-pools";
+      kind: "prerequisites" | "available-through" | "required-by" | "ancestry-access";
     };
 
 export function progressionListSelection(
@@ -488,7 +468,7 @@ export function progressionListSelection(
     });
   }
   const additionalDependents = feats.some(({ pool }) => pool.kind === "archetype");
-  if (!overview) return { sections, additionalDependents };
+  if (!overview || !family) return { sections, additionalDependents };
 
   const {
     access_pools,
@@ -497,11 +477,11 @@ export function progressionListSelection(
     prerequisites,
     required_by,
   } = overview;
-  if (family?.kind === "class") {
+  if (family.kind === "class") {
     sections.push({ kind: "class", family });
-  } else if (family?.kind === "ancestry") {
+  } else if (family.kind === "ancestry") {
     sections.push({ kind: "ancestry", family });
-  } else if (family?.kind === "heritage") {
+  } else if (family.kind === "heritage") {
     sections.push({ kind: "heritage", family });
   }
   if (prerequisites.length) sections.push({ kind: "prerequisites" });
@@ -509,7 +489,7 @@ export function progressionListSelection(
     available_through.access_providers,
     available_through.ancestry_routes,
   ].some((page) => page.entries.length > 0 || page.next_offset != null);
-  if (family && available) sections.push({ kind: "available-through" });
+  if (available) sections.push({ kind: "available-through" });
 
   const isEntryPool = ({ kind }: ProgressionAccessPoolView) =>
     kind === "class_archetype_entries" || kind === "class_archetype_dedication";
@@ -518,11 +498,11 @@ export function progressionListSelection(
       kind: "access-pool",
       pool,
       title:
-        family?.kind === "archetype" && pool.kind === "fixed_grants"
+        family.kind === "archetype" && pool.kind === "fixed_grants"
           ? "Granted by the dedication"
           : pool.label,
     });
-  if (family?.kind === "archetype") {
+  if (family.kind === "archetype") {
     access_pools.filter(isEntryPool).forEach(addAccessPool);
   }
   if (
@@ -532,39 +512,28 @@ export function progressionListSelection(
   ) {
     sections.push({ kind: "required-by" });
   }
-  if (
-    ancestry_feat_pools.length &&
-    !(family?.kind === "heritage" && family.versatile)
-  ) {
+  if (ancestry_feat_pools.length && !(family.kind === "heritage" && family.versatile)) {
     sections.push({ kind: "ancestry-access" });
   }
-  if (family) {
-    for (const pool of access_pools) {
-      if (
-        family.kind === "class" &&
-        (pool.kind === "class_feats" || pool.kind === "class_features")
-      )
-        continue;
-      if (
-        family.kind === "archetype" &&
-        (pool.kind === "archetype_feats" || isEntryPool(pool))
-      )
-        continue;
-      addAccessPool(pool);
-    }
-    sections.push(
-      ...progressionConnectionSections(family).map((connection): RecordListSection => ({
-        kind: "connection",
-        ...connection,
-      })),
-    );
-  } else {
-    if (access_pools.length) sections.push({ kind: "embedded-pools" });
-    if (available) sections.push({ kind: "available-through" });
-    for (const direction of ["incoming", "outgoing"] as const) {
-      sections.push({ kind: "connection", direction });
-    }
+  for (const pool of access_pools) {
+    if (
+      family.kind === "class" &&
+      (pool.kind === "class_feats" || pool.kind === "class_features")
+    )
+      continue;
+    if (
+      family.kind === "archetype" &&
+      (pool.kind === "archetype_feats" || isEntryPool(pool))
+    )
+      continue;
+    addAccessPool(pool);
   }
+  sections.push(
+    ...progressionConnectionSections(family).map((connection): RecordListSection => ({
+      kind: "connection",
+      ...connection,
+    })),
+  );
   return { sections: [...sections, ...feats], additionalDependents };
 }
 
@@ -619,18 +588,10 @@ export function progressionResultsQuery(
   recordKey: string,
   generation: string,
   read: ProgressionResultsRead,
-  listPage = false,
 ) {
   return infiniteQueryOptions({
     meta: boundReferenceMeta(generation),
-    queryKey: [
-      "progression",
-      generation,
-      recordKey,
-      "pages",
-      read,
-      ...(listPage ? ["list"] : []),
-    ],
+    queryKey: ["progression", generation, recordKey, "pages", read, "list"],
     initialPageParam: 0,
     staleTime: Infinity,
     retry: false,
@@ -643,7 +604,7 @@ export function progressionResultsQuery(
           offset: pageParam,
         },
         signal,
-        listPage,
+        true,
       );
       return { page: result.page, companionAcquisition: companion_acquisition ?? [] };
     },
@@ -655,15 +616,10 @@ export function archetypeAdditionalDependentsQuery(
   recordKey: string,
   generation: string,
 ) {
-  return progressionResultsQuery(
-    recordKey,
-    generation,
-    {
-      kind: "required_by",
-      exclude_archetype_offers: true,
-    },
-    true,
-  );
+  return progressionResultsQuery(recordKey, generation, {
+    kind: "required_by",
+    exclude_archetype_offers: true,
+  });
 }
 
 export async function prepareProgressionList(
@@ -673,11 +629,26 @@ export async function prepareProgressionList(
   rememberedLevel?: ProgressionFeatLevel,
   heritageLevels?: Readonly<Record<string, ProgressionFeatLevel>>,
 ) {
-  const queries = progressionListQueries(recordKey, generation, true);
-  const [familyView, overview] = await Promise.all([
+  const queries = progressionListQueries(recordKey, generation);
+  const cache = client.getQueryCache();
+  const critical = new Set<ReturnType<typeof cache.find>>();
+  function track(key: readonly unknown[]) {
+    critical.add(cache.find({ queryKey: key, exact: true }));
+  }
+  function validate() {
+    const rejected = rejectedReferenceGeneration(client, generation);
+    if (rejected) throw rejected;
+    for (const query of critical)
+      if (!query || cache.get(query.queryHash) !== query) throw new CancelledError();
+  }
+  const core = Promise.all([
     client.fetchQuery(queries.family),
     client.fetchQuery(queries.overview),
   ]);
+  track(queries.family.queryKey);
+  track(queries.overview.queryKey);
+  const [familyView, overview] = await core;
+  validate();
   const selection = progressionListSelection(
     familyView.result,
     overview.result,
@@ -687,23 +658,19 @@ export async function prepareProgressionList(
   const required: Promise<unknown>[] = [];
   for (const section of selection.sections) {
     if (section.kind !== "feats") continue;
-    required.push(
-      client.fetchInfiniteQuery(
-        progressionFeatGroupsQuery(
-          recordKey,
-          generation,
-          section.pool,
-          section.selection,
-        ),
-      ),
+    const options = progressionFeatGroupsQuery(
+      recordKey,
+      generation,
+      section.pool,
+      section.selection,
     );
+    required.push(client.fetchInfiniteQuery(options));
+    track(options.queryKey);
   }
   if (selection.additionalDependents) {
-    required.push(
-      client.fetchInfiniteQuery(
-        archetypeAdditionalDependentsQuery(recordKey, generation),
-      ),
-    );
+    const options = archetypeAdditionalDependentsQuery(recordKey, generation);
+    required.push(client.fetchInfiniteQuery(options));
+    track(options.queryKey);
   }
   for (const section of selection.sections) {
     if (section.kind !== "connection") continue;
@@ -714,11 +681,12 @@ export async function prepareProgressionList(
         generation,
         section.direction,
         section.scope,
-        true,
       ),
     );
   }
   await Promise.all(required);
+  validate();
+  return validate;
 }
 
 export type RequirementOverview = Extract<
@@ -813,7 +781,11 @@ export async function prepareProgression(
 ) {
   const overview = progressionOverviewQuery(selection.record_key, generation);
   const related = relatedRecordQueryOptions(selection, generation);
-  const overviewRequest = client.fetchQuery(overview);
+  const overviewRequest = prepareProgressionList(
+    client,
+    selection.record_key,
+    generation,
+  );
   const relatedRequest = client.fetchQuery(related);
   const cache = client.getQueryCache();
   const queries = [overview.queryKey, related.queryKey].map((queryKey) =>
@@ -836,4 +808,5 @@ export async function prepareProgression(
   }
   // Explore already renders ordinary Related errors alongside independent tabs.
   if (result.status === "rejected") throw result.reason;
+  result.value();
 }

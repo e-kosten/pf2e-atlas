@@ -18,7 +18,7 @@ import { navigateDestination } from "../../app/navigation";
 import { recordDestination, searchDestination } from "../../app/destinations";
 import { Button, Collapse, Empty, Tabs, Typography } from "antd";
 import { LoadingStatus } from "../ui/LoadingStatus";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Columns2 } from "lucide-react";
 import { SearchPreviewRows } from "./SearchPreviewRows";
 import { ReferenceResult } from "./ReferenceResult";
@@ -65,7 +65,9 @@ import { relationshipSearchRoute } from "./relationshipSearch";
 import { ExploreSearchAction } from "./ExploreSearchAction";
 import { CreatureScenarioChoices } from "./CreatureScenarioChoices";
 import { useRecordExploreLocation } from "./recordExploreLocation";
-import { RecordProgression } from "./RecordProgression";
+import { ProgressionError } from "./ProgressionError";
+import { journalOverview } from "./RecordPresentation";
+import { EmbeddedProgression, useProgressionTab } from "./EmbeddedProgression";
 import {
   recordProgressionRoot,
   relatedRecordQueryOptions,
@@ -80,12 +82,9 @@ type ExploreProps = {
 
 export function RelatedRecords(props: ExploreProps) {
   const related = useRelated(props.detail);
-  const {
-    mode,
-    tab: active,
-    setTab: setActive,
-    resetUnavailableVersions,
-  } = useRecordExploreLocation();
+  const { mode, tab: active, resetUnavailableVersions } = useRecordExploreLocation();
+  const host = useRef<HTMLElement>(null);
+  const progression = useProgressionTab(recordProgressionRoot(props.detail), host);
   const graph = related.data?.references;
   const unknown = !graph || graph.kind === "error" || graph.kind === "unavailable";
   const hasIncoming = unknown || (graph.kind === "content" && graph.content.incoming);
@@ -134,8 +133,9 @@ export function RelatedRecords(props: ExploreProps) {
             key: "progression",
             label: "Progression",
             children: (
-              <RecordProgression
+              <EmbeddedProgression
                 detail={recordProgressionRoot(props.detail)}
+                headerRules={journalOverview(props.detail.presentation)?.navigation}
                 onReference={props.onReference}
                 onReload={props.onReload}
                 reloadLabel={props.reloadLabel}
@@ -148,17 +148,33 @@ export function RelatedRecords(props: ExploreProps) {
   ];
   const waitingForDefault = related.isPending && !versions && active === undefined;
   return (
-    <section className="record-explore" aria-label="Explore record">
+    <section ref={host} className="record-explore" aria-label="Explore record">
       {waitingForDefault ? (
         <LoadingStatus label="Checking versions…" />
       ) : (
         <Tabs
           activeKey={items.some((item) => item.key === active) ? active : items[0].key}
-          onChange={setActive}
+          onChange={(key) => void progression.change(key)}
+          onTabClick={(key) => {
+            if (key !== "progression") progression.cancel();
+          }}
+          tabBarExtraContent={
+            progression.preparing && !progression.preparing.error ? (
+              <LoadingStatus label="Loading progression…" />
+            ) : undefined
+          }
           more={{ trigger: ["click"] }}
           animated={false}
           destroyOnHidden
           items={items}
+        />
+      )}
+      {progression.preparing?.error != null && (
+        <ProgressionError
+          error={progression.preparing.error}
+          retry={() => void progression.change("progression")}
+          onReload={props.onReload}
+          reloadLabel={props.reloadLabel}
         />
       )}
     </section>

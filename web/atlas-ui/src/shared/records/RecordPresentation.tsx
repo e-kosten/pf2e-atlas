@@ -283,7 +283,7 @@ function NamedCreatureLinkRows({
 type JournalOverview =
   JournalHeaderLinkView | { kind: "class"; navigation: RecordNavigationView };
 
-function journalOverview(
+export function journalOverview(
   presentation: RecordPresentationView,
 ): JournalOverview | undefined {
   const { body } = presentation;

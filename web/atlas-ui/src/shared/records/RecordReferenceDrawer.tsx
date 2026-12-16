@@ -1,3 +1,4 @@
+import { useContextualReader } from "./recordExploreLocation";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
 import { useAtlasRouter } from "../../app/router";
 import { AtlasDrawer as Drawer } from "../ui/overlays/AtlasDrawer";
@@ -360,6 +361,7 @@ function ProgressionPreviewActions({
 }) {
   const router = useAtlasRouter();
   const rejected = useRejectedReferenceGeneration(detail.artifact_generation);
+  const contextual = useContextualReader();
   if (rejected) return null;
   const graph = Boolean(detail.progression);
   const action = (label: string, graph = false) => {
@@ -372,6 +374,8 @@ function ProgressionPreviewActions({
         label={label}
         icon={<Icon size={16} aria-hidden="true" />}
         href={destinationHref(destination)}
+        target={contextual ? "_blank" : undefined}
+        rel={contextual ? "noopener" : undefined}
         onClick={(event) => {
           if (!isPrimaryActivation(event)) return;
           event.preventDefault();

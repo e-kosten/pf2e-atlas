@@ -1,3 +1,5 @@
+import { retainsContextualDraft } from "../../app/desktopTabHistory";
+import { useAtlasRouter } from "../../app/router";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Input, Space, Typography } from "antd";
@@ -47,6 +49,7 @@ export function PathbuilderImport({
   onClose: () => void;
   onSaved?: (key?: string) => void;
 }) {
+  const router = useAtlasRouter();
   const textareaId = useId();
   const [text, setText] = useState("");
   const [reviewing, setReviewing] = useState(false);
@@ -189,6 +192,17 @@ export function PathbuilderImport({
       confirmDiscard={{
         when: () => Boolean(text.trim()),
         onDiscard: closeImport,
+        retainsDraft: (from, to) =>
+          reviewing &&
+          !closing &&
+          !busy &&
+          retainsContextualDraft(
+            router.history,
+            from,
+            to,
+            (source, target) =>
+              ruleLinksDialog.current?.retainsDraft(source, target) ?? false,
+          ),
       }}
       afterClose={onClose}
       focusable={contentRef ? { focusTriggerAfterClose: false } : undefined}

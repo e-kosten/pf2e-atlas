@@ -32,7 +32,7 @@ import { RouterTestContext } from "../../test/router";
 import { detailFixture } from "../../test/fixtures";
 import { ContentFields } from "./RecordPresentation";
 import ProgressionGraph from "./ProgressionGraph";
-import { RecordProgression } from "./RecordProgression";
+import { EmbeddedProgression } from "./EmbeddedProgression";
 import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
 import { OpenRecordProgression } from "./recordExploreLocation";
 import { rootNavigation } from "./useReferenceReading";
@@ -65,7 +65,25 @@ const getRelatedRecords = vi.hoisted(() => vi.fn());
 const getRecordDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
-  getProgression,
+  getProgression: (request: ProgressionRequest, signal: AbortSignal) => {
+    if (request.read.kind === "family")
+      return Promise.resolve(
+        response(request, {
+          kind: "family",
+          details: { kind: "other" },
+          feat_pools: [],
+        }),
+      );
+    if (request.read.kind === "graph" && request.list_page)
+      return Promise.resolve(
+        response(request, {
+          ...request.read,
+          subject: { kind: "record", record_key: request.record_key },
+          page: { links: [], dependents: [] },
+        }),
+      );
+    return getProgression(request, signal);
+  },
   getRelatedRecords,
   getRecordDetail,
 }));
@@ -119,6 +137,7 @@ function overview(
 ) {
   return response(request, {
     kind: "overview",
+    workspace_header: { has_progression: true },
     prerequisites: [],
     required_by: { entries: [] },
     ancestry_feat_pools: [],
@@ -149,6 +168,9 @@ function setup(key: string, onReload?: () => void) {
     createMemoryHistory({ initialEntries: ["/records/" + key] }),
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["readiness"], {
+    artifact_generation: detailFixture(key).artifact_generation,
+  });
   const onReference = vi.fn();
   const detail = {
     ...detailFixture(key),
@@ -164,7 +186,7 @@ function setup(key: string, onReload?: () => void) {
             detail={detail}
             onReload={onReload}
             explore={
-              <RecordProgression
+              <EmbeddedProgression
                 detail={recordProgressionRoot(detail)}
                 onReference={onReference}
                 onReload={onReload}
@@ -245,7 +267,7 @@ function setupGraph(incoming: ProgressionEntryView[] = []) {
 
 it("opens a record drawer from the graph even without an inherited reference handler", async () => {
   const { router, path, graphPath } = setupGraph();
-  const link = await screen.findByRole("link", { name: "Speaker’s Defense" });
+  const link = await screen.findByRole("link", { name: "Read record" });
   expect(link).toHaveAttribute("href", path);
   fireEvent.click(link);
   expect(
@@ -362,7 +384,7 @@ describe("graph layout recovery", () => {
     expect(feedback.queryByText("Switching layout…")).not.toBeInTheDocument();
     expect(await feedback.findByText("Switching layout…")).toBeVisible();
     expect(painted).toHaveAttribute("data-orientation", "left-to-right");
-    expect(screen.getByRole("link", { name: "Speaker’s Defense" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Read record" })).toBeVisible();
     expect(readGraphOrientation()).toBe("left-to-right");
 
     fireEvent.click(horizontal);
@@ -461,7 +483,7 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
     const item = await screen.findByRole("link", { name: "Budding Speaker" });
     const graph = screen.getByRole("radio", { name: "Graph" });
     fireEvent.click(graph);
-    expect(graph).toBeChecked();
+    expect(graph).not.toBeChecked();
     expect(item).toBeVisible();
     expect(
       await screen.findByRole("status", { name: "Loading progression graph…" }),
@@ -590,13 +612,20 @@ it("reads a grouped reverse alternative in prose and preserves the progression h
     screen.queryByRole("button", { name: "Expand Budding Speaker" }),
   ).not.toBeInTheDocument();
   const title = screen.getByRole("link", { name: "Speaker’s Defense" });
-  expect(title).toHaveAttribute("href", "/records/" + speaker.record_key);
+  expect(title).toHaveAttribute(
+    "href",
+    expect.stringContaining(
+      "/characters/progression?record=" + encodeURIComponent(speaker.record_key),
+    ),
+  );
   fireEvent.click(title, { metaKey: true });
   expect(onReference).not.toHaveBeenCalled();
-  fireEvent.click(title);
+  const read = screen.getByRole("link", { name: "Read Speaker’s Defense" });
+  expect(read).toHaveAttribute("href", "/records/" + speaker.record_key);
+  fireEvent.click(read);
   expect(onReference).toHaveBeenCalledWith(
     speaker.record_key,
-    title,
+    read,
     speaker,
     undefined,
     expect.objectContaining({ kind: "progression-list" }),
@@ -643,7 +672,7 @@ it("shows a terminal match’s additional conditions without loading the branch"
       : request.record_key === heritage.record_key
         ? overview(request, {
             required_by: {
-              next_offset: 12,
+              next_offset: 72,
               entries: [
                 {
                   title: "Dependent feat",
@@ -677,6 +706,7 @@ it("shows a terminal match’s additional conditions without loading the branch"
 it("uses advertised pool identities, labels and selections with independent heritage memory", () => {
   const root = {
     kind: "overview",
+    workspace_header: { has_progression: true },
     prerequisites: [],
     access_pools: [],
     ancestry_feat_pools: [],
@@ -745,7 +775,7 @@ it("keeps access evidence modes separate through continuation and rejects mismat
   const key = aiuvarin.record_key;
   const pool = { kind: "ancestry", trait_key: "elf" } as const;
   const access = (full: boolean) =>
-    progressionAccessQuery(key, "generation", pool, true, full);
+    progressionAccessQuery(key, "generation", pool, full);
   const grouped = (full: boolean) =>
     progressionFeatGroupsQuery(
       key,
@@ -897,7 +927,7 @@ it("loads a pool on demand and continues it with the returned offset", async () 
             requirements: { kind: "omitted" },
           },
         ],
-        next_offset: offset ? undefined : 12,
+        next_offset: offset ? undefined : 72,
       },
     });
   });
@@ -917,7 +947,7 @@ it("loads a pool on demand and continues it with the returned offset", async () 
   expect(getProgression).toHaveBeenLastCalledWith(
     expect.objectContaining({
       record_key: aiuvarin.record_key,
-      read: { kind: "pool", pool: { kind: "ancestry", trait_key: "elf" }, offset: 12 },
+      read: { kind: "pool", pool: { kind: "ancestry", trait_key: "elf" }, offset: 72 },
     }),
     expect.any(AbortSignal),
   );
@@ -1034,7 +1064,7 @@ it("pages access routes independently and opens a route's record in the drawer",
             ...emptyAccess,
             access_providers: {
               entries: [firstRoute],
-              next_offset: 12,
+              next_offset: 72,
             },
           },
         }),
@@ -1063,14 +1093,15 @@ it("pages access routes independently and opens a route's record in the drawer",
   expect(getProgression.mock.calls.map(([request]) => request)).toContainEqual(
     expect.objectContaining({
       record_key: heritage.record_key,
-      read: { kind: "access_providers", offset: 12 },
+      read: { kind: "access_providers", offset: 72 },
     }),
   );
 
-  fireEvent.click(first);
+  const read = screen.getByRole("link", { name: "Read First route" });
+  fireEvent.click(read);
   expect(onReference).toHaveBeenCalledWith(
     speaker.record_key,
-    first,
+    read,
     speaker,
     undefined,
     expect.objectContaining({ kind: "progression-list" }),
@@ -1186,7 +1217,9 @@ it.each([
 
     setup(heritage.record_key);
     fireEvent.click(screen.getByRole("button", { name: "Progression" }));
-    fireEvent.click(await screen.findByText("Archetype feats", { exact: true }));
+    expect(
+      await screen.findByRole("heading", { name: "Archetype feats" }),
+    ).toBeVisible();
     await screen.findByText("Familiar upgrade");
     expect(screen.getAllByText("Requires Medic Dedication")).toHaveLength(2);
     if (!visible) {
@@ -1209,7 +1242,7 @@ it.each([
   },
 );
 
-it("reads only prerequisite branches under Prerequisites and exposes an exact Graph link", async () => {
+it("reads only prerequisite branches under Prerequisites and separates subject and record links", async () => {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     if (request.read.kind === "overview")
       return overview(request, {
@@ -1240,12 +1273,16 @@ it("reads only prerequisite branches under Prerequisites and exposes an exact Gr
     screen.queryByRole("link", { name: "Speaker’s Defense" }),
   ).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Leads to" })).not.toBeInTheDocument();
-  const href = screen
-    .getByRole("link", { name: "View Budding Speaker in graph" })
-    .getAttribute("href");
-  expect(
-    new URL(href!, "http://localhost").searchParams.get("record_progression_view"),
-  ).toBe("graph");
+  expect(screen.getByRole("link", { name: "Budding Speaker" })).toHaveAttribute(
+    "href",
+    expect.stringContaining(
+      "/characters/progression?record=" + encodeURIComponent(heritage.record_key),
+    ),
+  );
+  expect(screen.getByRole("link", { name: "Read Budding Speaker" })).toHaveAttribute(
+    "href",
+    "/records/" + heritage.record_key,
+  );
   expect(
     getProgression.mock.calls
       .filter(([request]) => request.read.kind !== "graph")
