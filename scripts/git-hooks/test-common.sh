@@ -318,6 +318,7 @@ for entry in \
   'web/atlas-ui/playwright.config.ts:corpus web-format' \
   'web/atlas-ui/e2e/journeys.spec.ts:corpus web-format' \
   'web/atlas-ui/e2e/devices/journeys.spec.ts:browser web-format' \
+  'web/atlas-ui/e2e/renderedContrast.ts:browser corpus web-format' \
   'web/atlas-ui/e2e/readingUrl.ts:browser corpus web-format'; do
   printf '%s\n' "${entry%:*}" >"$fixture/paths-input"
   (cd "$fixture"; scripts/verify-changed.sh --paths-file paths-input --list) >"$check_output"

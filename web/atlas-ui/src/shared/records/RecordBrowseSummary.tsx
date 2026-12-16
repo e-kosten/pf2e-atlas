@@ -83,7 +83,9 @@ export function RecordBrowseSummary({
           paddingInlineStart: "calc(var(--browse-pane-inset) - 3px)",
           borderRadius: 0,
           textAlign: "left",
-          color: selected ? "var(--selection-text)" : undefined,
+          // The row owns hover and selection, including space beside the link.
+          background: "transparent",
+          color: selected ? "var(--text)" : undefined,
         },
       }}
       {...link}

@@ -1,3 +1,4 @@
+import { renderedContrast } from "../renderedContrast";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow, sentinel } from "./reading";
 
@@ -850,6 +851,9 @@ test("real turn counts retain explanations and guard an explicit action", async 
     );
     const spend = page.getByRole("button", { name: "Spend action 1", exact: true });
     await expect(spend).toBeEnabled();
+    expect(
+      await renderedContrast(spend.locator("[data-atlas-action-glyph]")),
+    ).toBeGreaterThanOrEqual(3);
     await activate(spend, info);
     await expect(
       page.getByRole("button", { name: "Restore action 1", exact: true }),
