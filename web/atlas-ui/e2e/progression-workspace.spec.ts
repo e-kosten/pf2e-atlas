@@ -84,12 +84,17 @@ test("stacks skill directions with outline jumps and one link per read destinati
 
   await page.getByRole("link", { name: "Back to results" }).click();
   await page.getByRole("link", { name: "Trained in Nature", exact: true }).click();
-  // The first hundred neighbors include multiple options from a provider.
-  await expect(available.getByRole("listitem")).toHaveCount(114);
+  // The first hundred providers include distinct grants and grouped alternatives.
+  const natureRows = available.getByRole("listitem");
+  await expect(natureRows).toHaveCount(102);
+  const draconic = natureRows.filter({ hasText: "Bloodline: Draconic" });
+  await expect(draconic).toHaveCount(1);
+  await expect(draconic).toContainText("Primal Dragon, Adamantine Dragon");
   await page
     .getByRole("button", { name: "Show more ways to get it", exact: true })
     .click();
-  await expect(available.getByRole("listitem")).toHaveCount(120);
+  await expect(natureRows).toHaveCount(108);
+  await expect(draconic).toHaveCount(1);
   await expect(leads.getByRole("listitem")).toHaveCount(39);
   await expect(
     page.getByRole("region", { name: "Rank increases" }).getByRole("listitem"),
