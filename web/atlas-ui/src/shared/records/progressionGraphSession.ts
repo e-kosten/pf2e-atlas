@@ -58,7 +58,7 @@ import {
 } from "./progressionGraphOrientation";
 import {
   explainConnection,
-  inspectorRowKey,
+  inspectedOption,
   matchingRelationshipOffers,
   needsOfferRequirements,
   projectConnection,
@@ -77,6 +77,7 @@ import {
   type RequirementOverview,
 } from "./recordExploreQueries";
 
+export type GraphScope = { key: string; choices: readonly GraphChoice[] };
 export type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide";
 export type Operation = { status: "pending" } | { status: "failed"; error: Error };
 export type BranchStatus =
@@ -103,6 +104,7 @@ export type GraphBookmark = {
 };
 
 export type GraphVisitSnapshot = {
+  disclosures?: ReadonlyMap<string, boolean>;
   frame?: Frame;
   selected?: string;
   relationship?: GraphRelationship;
@@ -175,8 +177,8 @@ export function canRestoreGraph(
 const idle: ReadonlyMap<string, Operation> = new Map();
 const concurrentReads = 3;
 
-function actionKey(id: string, action: GraphAction) {
-  return JSON.stringify([id, action]);
+function actionKey(id: string, action: GraphAction, scope?: GraphScope) {
+  return JSON.stringify([id, action, scope?.key]);
 }
 
 function choiceOperationKey(id: string, choice: GraphChoice) {
@@ -411,10 +413,11 @@ function foldDirection(action: GraphAction) {
   if (action === "collapse-down") return "down";
 }
 
-function prune(frame: Frame, id: string, action: GraphAction) {
+function prune(frame: Frame, id: string, action: GraphAction, scope?: GraphScope) {
   const { graph, contents, canvas } = frame;
   const direction = foldDirection(action);
-  if (direction) return collapseGraphBranch(graph, id, direction, contents, canvas);
+  if (direction)
+    return collapseGraphBranch(graph, id, direction, contents, canvas, scope?.choices);
   if (action === "hide") return hideOtherBranches(graph, id, contents, canvas);
 }
 
@@ -712,10 +715,13 @@ export function useProgressionGraph(
   const { branches, reads, inspection, shortcuts, retries } = branchState;
   const selectedInspection =
     selection?.kind === "choice" ? inspection.get(selection.direction) : undefined;
-  const currentRow =
-    selection?.kind === "choice"
-      ? selectedInspection?.rows.find((row) => inspectorRowKey(row) === selection.id)
-      : undefined;
+  const currentRow = useMemo(
+    () =>
+      selection?.kind === "choice" && selectedInspection
+        ? inspectedOption(selectedInspection.rows, selection.direction, selection.id)
+        : undefined,
+    [selectedInspection, selection],
+  );
   const relationship = useMemo(() => {
     if (selection?.kind === "connector") return connector ? selection : undefined;
     if (!selection || selection.subject !== selected) return;
@@ -864,9 +870,7 @@ export function useProgressionGraph(
   }
 
   function selectRelationship(direction: GraphDirection, id: string) {
-    const row = inspection
-      .get(direction)
-      ?.rows.find((candidate) => inspectorRowKey(candidate) === id);
+    const row = inspectedOption(inspection.get(direction)?.rows ?? [], direction, id);
     if (!row) return;
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
       if (
@@ -1010,17 +1014,24 @@ export function useProgressionGraph(
     beforeCommit: (before: Frame, after: Frame) => void,
     choice?: GraphChoice,
     incoming?: GraphBranchPage,
+    scope?: GraphScope,
   ) {
     const owner = attachment.current;
     const direction = action === "up" || action === "down" ? action : undefined;
-    const operation = choice ? choiceOperationKey(id, choice) : actionKey(id, action);
+    const operation = choice
+      ? choiceOperationKey(id, choice)
+      : actionKey(id, action, scope);
     if (!owner || owner.stale || owner.requests.has(operation)) return;
-    const choices = choice ? [choice] : shortcuts.get(actionKey(id, action));
+    const choices = !direction
+      ? undefined
+      : (scope?.choices ?? (choice ? [choice] : shortcuts.get(actionKey(id, action))));
     if (direction && !choices?.length && !incoming) return;
 
     const token = Symbol();
     const canceled: string[] = [];
-    if (!direction) {
+    // A scoped cut runs against the latest queued frame. An earlier expansion
+    // may also include choices outside the cut, even on the same connector.
+    if (!direction && !scope) {
       for (const [key, request] of owner.requests) {
         if (!request.expanding) continue;
         owner.requests.delete(key);
@@ -1037,9 +1048,13 @@ export function useProgressionGraph(
       attachment.current === owner &&
       !owner.stale &&
       owner.requests.get(operation)?.token === token;
+    const current = () =>
+      valid() &&
+      (!scope ||
+        (client.getQueryData<GraphVisitSnapshot>(key)?.selected ?? rootId) === id);
 
     const commit = owner.queue.then(async () => {
-      if (!valid()) return;
+      if (!current()) return;
       const frame = client.getQueryData<GraphVisitSnapshot>(key)?.frame;
       const target = frame?.canvas.items.get(id);
       if (!frame || !target) return;
@@ -1052,7 +1067,7 @@ export function useProgressionGraph(
               target,
               choices.filter((choice) => !choiceConnector(painted, choice)),
             )
-          : prune(frame, id, action);
+          : prune(frame, id, action, scope);
       if (!graph) return;
       const next = await arrange(
         graph,
@@ -1062,7 +1077,7 @@ export function useProgressionGraph(
         id,
         direction ?? (action === "hide" ? "hide" : "collapse"),
       );
-      if (!valid()) return;
+      if (!current()) return;
       if (!next) throw new GraphClearanceError();
       beforeCommit(frame, next);
       client.setQueryData<GraphVisitSnapshot>(key, (old) => {
@@ -1077,7 +1092,11 @@ export function useProgressionGraph(
         const staysSelected =
           nextSelected === selected &&
           (relationship?.kind !== "connector" ||
-            next.layout.edges.some((edge) => edge.id === relationship.id));
+            next.layout.edges.some(
+              (edge) =>
+                edge.id === relationship.id &&
+                edge.access === frame.canvas.relations.get(edge.id)?.access,
+            ));
         return {
           ...(staysSelected ? old : storeRelationship(old)),
           frame: next,
@@ -1134,7 +1153,17 @@ export function useProgressionGraph(
     choiceOperation: (choice: GraphChoice) =>
       operations.get(choiceOperationKey(selected, choice)),
     pruning,
-    operation: (action: GraphAction) => operations.get(actionKey(selected, action)),
+    operation: (action: GraphAction, scope?: GraphScope) =>
+      operations.get(actionKey(selected, action, scope)),
+    canCollapse: (action: GraphAction, scope: GraphScope) =>
+      !!frame && !!prune(frame, selected, action, scope),
+    disclosures: saved.disclosures,
+    setDisclosure: (group: string, open: boolean) =>
+      client.setQueryData<GraphVisitSnapshot>(
+        key,
+        (old) =>
+          old && { ...old, disclosures: new Map(old.disclosures).set(group, open) },
+      ),
     setVisible: (ids: string[]) =>
       setVisible((old) =>
         ids.length === old.length && ids.every((id, index) => id === old[index])

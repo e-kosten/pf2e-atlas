@@ -17,6 +17,46 @@ import { ChevronDown } from "lucide-react";
 import { progressionNeedsReload } from "./recordExploreQueries";
 import { ProgressionError } from "./ProgressionError";
 
+export type ListTarget = { section: string; level?: string };
+
+// Only a deliberate jump or a committed selection supersedes an existing visit.
+export function markListTarget(heading: HTMLElement | null) {
+  const view = heading?.closest(".record-progression__view");
+  if (!view || !heading) return;
+  view
+    .querySelector("[data-explicit-section]")
+    ?.removeAttribute("data-explicit-section");
+  if (heading.dataset.listSection) heading.dataset.explicitSection = "";
+}
+export function listTarget(
+  view: HTMLElement | null,
+  scroller: Element | null,
+  restoring: boolean,
+): ListTarget | undefined {
+  const explicit = view?.querySelector<HTMLElement>("[data-explicit-section]");
+  const top = scroller?.getBoundingClientRect().top ?? 0;
+  const heading =
+    explicit ??
+    (!restoring
+      ? [...(view?.querySelectorAll<HTMLElement>("[data-list-section]") ?? [])].find(
+          (h) => (h.closest("section") ?? h).getBoundingClientRect().bottom > top,
+        )
+      : undefined);
+  const section = heading?.dataset.listSection;
+  if (!section) return;
+  const value = heading
+    .closest("section")
+    ?.querySelector<HTMLElement>("[data-progression-feat-level]")
+    ?.dataset.progressionFeatLevel;
+  return {
+    section,
+    level:
+      value && value !== "any"
+        ? JSON.stringify([section, value === "unlisted" ? null : Number(value)])
+        : undefined,
+  };
+}
+
 export const ProgressionListControls = createContext<HTMLElement | null>(null);
 
 type SectionTarget = { node: HTMLHeadingElement; title: string };
@@ -25,12 +65,14 @@ const SectionNavigation = createContext<RegisterSection | undefined>(undefined);
 
 export function ProgressionListHeading({
   title,
+  sectionKey,
   id,
   heading = "h2",
   headingRef,
   navigable = true,
 }: {
   title: string;
+  sectionKey?: string;
   id?: string;
   heading?: "h2" | "h3";
   headingRef?: RefObject<HTMLHeadingElement | null>;
@@ -52,7 +94,12 @@ export function ProgressionListHeading({
   );
   const Heading = heading;
   return (
-    <Heading id={id ?? fallbackId} ref={captureHeading} tabIndex={-1}>
+    <Heading
+      data-list-section={sectionKey}
+      id={id ?? fallbackId}
+      ref={captureHeading}
+      tabIndex={-1}
+    >
       {title}
     </Heading>
   );
@@ -60,6 +107,7 @@ export function ProgressionListHeading({
 
 export function ProgressionListSection({
   title,
+  sectionKey,
   children,
   controls,
   heading = "h2",
@@ -69,6 +117,7 @@ export function ProgressionListSection({
   pages,
 }: {
   title: string;
+  sectionKey?: string;
   children: ReactNode;
   controls?: ReactNode;
   heading?: "h2" | "h3";
@@ -81,6 +130,7 @@ export function ProgressionListSection({
   const label = (
     <ProgressionListHeading
       title={title}
+      sectionKey={sectionKey}
       id={id}
       heading={heading}
       headingRef={headingRef}
@@ -235,6 +285,7 @@ export function ProgressionListLayout({
   function jump(target: SectionTarget) {
     focusKey.current = undefined;
     setOpen(false);
+    markListTarget(target.node);
     target.node.scrollIntoView({ block: "start" });
     target.node.focus({ preventScroll: true });
   }

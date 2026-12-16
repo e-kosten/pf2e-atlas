@@ -1,9 +1,20 @@
 import {
   ProgressionListContinuation,
+  listTarget,
+  markListTarget,
+  type ListTarget,
   ProgressionListHeading,
   ProgressionListLayout,
   ProgressionListSection,
 } from "./ProgressionListLayout";
+import {
+  accessSection,
+  groupedSections,
+  featLevelLabel,
+  needsSectionFamily,
+  section,
+  sectionTitles,
+} from "./progressionSections";
 import { Select } from "antd";
 import {
   Fragment,
@@ -225,6 +236,7 @@ function RecordProgressionContent({
     initialData: entry,
     enabled: false,
   });
+  const [target, setTarget] = useState<ListTarget>();
   const mode = transition?.mode ?? view.mode ?? "list";
   const standalone = Boolean(workspace);
   const switchingFrom = useRef<ProgressionMode>(undefined);
@@ -451,6 +463,9 @@ function RecordProgressionContent({
     )
       rememberMode("graph", stagedOffset);
   }, [isCurrentIntent, rememberMode, stagedIntent, stagedOffset]);
+  // Only the graph staged for this switch should consume the List jump.
+  if (mode === "graph" && target) setTarget(undefined);
+
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
   }
@@ -496,6 +511,18 @@ function RecordProgressionContent({
   }
 
   function changeMode(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
+    if (next === "graph" && mode === "list") {
+      const saved = client.getQueryData<GraphVisitSnapshot>(
+        progressionVisitKey(visit, generation, selection, "graph"),
+      );
+      setTarget(
+        listTarget(
+          surface.current,
+          progressionScroller(surface.current),
+          !!saved?.frame,
+        ),
+      );
+    } else setTarget(undefined);
     if (transition) {
       transition.request(
         next,
@@ -595,6 +622,7 @@ function RecordProgressionContent({
           }
         >
           <ProgressionGraph
+            listTarget={target}
             key={JSON.stringify(viewKey)}
             detail={detail}
             workspace={Boolean(workspace)}
@@ -769,7 +797,8 @@ function ProgressionList({
             return (
               <ProgressionListSection
                 key={section.kind}
-                title="Prerequisites"
+                title={sectionTitles.prerequisites}
+                sectionKey="prerequisites"
                 heading={SectionHeading}
               >
                 <RequirementList entries={prerequisites} context={root} />
@@ -780,7 +809,8 @@ function ProgressionList({
               showDependents && (
                 <ProgressionListSection
                   key={section.kind}
-                  title="Required by"
+                  title={sectionTitles.required_by}
+                  sectionKey="required_by"
                   heading={SectionHeading}
                 >
                   <ProgressionResults
@@ -796,7 +826,8 @@ function ProgressionList({
             return (
               <ProgressionListSection
                 key={section.kind}
-                title="Available through"
+                title={sectionTitles.providers}
+                sectionKey="providers"
                 heading={SectionHeading}
               >
                 {showAccessProviders && (
@@ -850,6 +881,7 @@ function ProgressionList({
               <ProgressionListSection
                 key={`access-pool:${section.pool.kind}`}
                 title={section.title}
+                sectionKey={section.pool.kind}
                 heading={SectionHeading}
               >
                 {(section.pool.selector
@@ -909,10 +941,6 @@ function ProgressionList({
   );
 }
 
-function featLevelLabel(level: number | null) {
-  return level === null ? "Level not listed" : `Level ${level}`;
-}
-
 function ClassProgression({
   value,
   context,
@@ -923,7 +951,9 @@ function ClassProgression({
   const explorable = new Set(value.explorable_features);
   return (
     <ClassAdvancement
-      renderHeading={(title) => <ProgressionListHeading title={title} />}
+      renderHeading={(title) => (
+        <ProgressionListHeading sectionKey="class_features" title={title} />
+      )}
       value={{ advancement: value.advancement, journal: null, feat_search: null }}
       onReference={context.onReference}
       featureLink={(destination, name, occurrence) =>
@@ -954,6 +984,7 @@ function useFeatLevelReveal() {
   const reveal = useCallback((level: string) => {
     if (request.current !== level) return;
     request.current = undefined;
+    markListTarget(heading.current);
     requestAnimationFrame(() => {
       if (request.current !== undefined) return;
       const target = heading.current;
@@ -1076,6 +1107,11 @@ function FeatLevelSection({
     <ProgressionListSection
       title={title}
       headingRef={heading}
+      sectionKey={
+        pool.kind === "heritage"
+          ? JSON.stringify(["heritage_feats", pool.trait_key])
+          : `${pool.kind}_feats`
+      }
       className="record-progression__compact-rows"
       controls={
         <ProgressionFeatLevelPicker
@@ -1198,7 +1234,8 @@ function HeritageChoices({
   if (!choices.length) return null;
   return (
     <ProgressionListSection
-      title="Heritage choices"
+      title={sectionTitles.heritage_choice}
+      sectionKey="heritage_choice"
       className="record-progression__compact-rows"
     >
       <ul className="record-progression__relations">
@@ -1224,7 +1261,8 @@ function HeritageProgression({
   if (!value.parent) return value.versatile ? <p>Versatile heritage</p> : null;
   return (
     <ProgressionListSection
-      title="Heritage of"
+      title={sectionTitles.parent}
+      sectionKey="parent"
       className="record-progression__compact-rows"
     >
       <ul className="record-progression__relations">
@@ -1301,6 +1339,14 @@ function RecordConnections({
     }) ?? [];
   const compactConnections = Boolean(context.workspace);
   const SectionHeading = compactConnections ? "h2" : "h3";
+  const namedPools =
+    !scope &&
+    direction === "outgoing" &&
+    links?.some(({ route }) => needsSectionFamily(route));
+  const family = useQuery({
+    ...progressionListQueries(key, context.generation, false).family,
+    enabled: !!namedPools,
+  });
   if (query.isPending)
     return context.workspace ? null : <LoadingStatus label="Loading connections…" />;
   const pageNotes = pages?.flatMap((page) => page.source_notes ?? []) ?? [];
@@ -1311,130 +1357,163 @@ function RecordConnections({
     pageNotes.map((note) => [JSON.stringify([note.location, note.text]), note.text]),
   );
   if (!links.length && !notes.size && !query.hasNextPage && !query.error) return null;
-  return (
-    <ProgressionListSection
-      title={
-        heading ??
-        (direction === "incoming" ? "Incoming connections" : "Outgoing connections")
+  const groups = groupedSections(links, ({ route }) =>
+    accessSection(route, direction === "incoming", family.data?.result, true),
+  );
+  if (notes.size && !groups.some((group) => group.kind === "outcomes")) {
+    groups.push({ ...section("outcomes"), rows: [] });
+  }
+  const continuation = (
+    <ProgressionListContinuation
+      error={query.error}
+      retry={() =>
+        void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
       }
-      heading={SectionHeading}
-      pages={JSON.stringify(options.queryKey)}
-      className={compactConnections ? "record-progression__compact-rows" : undefined}
-    >
-      {Array.from(notes, ([key, text]) => (
-        <p key={key}>{text}</p>
-      ))}
-      {links.length > 0 && (
-        <ul className="record-progression__relations">
-          {links.map(({ neighbor, route, companionAcquisition }) => {
-            const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
-            const routeFact = "mechanism" in route ? routeLevelFact(route) : undefined;
-            const targetIsNeighbor = direction === "outgoing" && "mechanism" in route;
-            const neighborLevel =
-              targetIsNeighbor && routeFact ? undefined : neighbor.level;
-            const facts = progressionLevelFacts(route, {
-              printed:
-                targetIsNeighbor && neighborLevel === route.printed_level
-                  ? null
-                  : undefined,
-            });
-            if (routeFact) facts.unshift(routeFact);
-            else if (
-              "level" in route &&
-              route.level != null &&
-              route.level !== neighborLevel
-            )
-              facts.unshift(`Level ${route.level}`);
-            if (!explained.has(route.id)) facts.push(...accessRouteNotes(route));
-            const rowContext = {
-              ...context,
-              companionAcquisition,
-              path: [...context.path, direction, rowKey],
-            };
-            const read = neighbor.navigation;
-            const metadata =
-              route.label !== heading &&
-              route.kind !== "proficiency_grant" &&
-              (!compactConnections || route.kind !== "declared_grant")
-                ? route.label
-                : undefined;
-            return (
-              <li
-                key={rowKey}
-                className={
-                  compactConnections ? "record-progression__relation" : undefined
-                }
-              >
-                {compactConnections || !read ? (
-                  <ProgressionRelationshipIdentity
-                    title={
-                      compactConnections ||
-                      route.kind === "proficiency_grant" ||
-                      route.kind === "effect" ? (
-                        <ProgressionSubjectLink
-                          subject={neighbor.subject}
-                          label={neighbor.label}
-                        >
-                          {neighbor.label}
-                        </ProgressionSubjectLink>
-                      ) : (
-                        neighbor.label
-                      )
-                    }
-                    level={neighborLevel}
-                    facts={facts}
-                    metadata={metadata}
-                    actions={
-                      read && (
-                        <ProgressionRecordLink
-                          navigation={read}
-                          context={rowContext}
-                          iconLabel={`Read ${neighbor.label}`}
-                        />
-                      )
-                    }
-                  />
-                ) : (
-                  <ProgressionReference
-                    context={rowContext}
-                    navigation={read}
-                    label={neighbor.label}
-                    level={neighborLevel}
-                    facts={facts}
-                    metadata={metadata}
-                  />
-                )}
-                <AccessQualifications
-                  occurrences={"mechanism" in route ? [route] : []}
-                  ordinaryRead={read}
-                  incoming={direction === "incoming"}
-                  context={rowContext}
-                />
-              </li>
-            );
-          })}
-        </ul>
+      onReload={context.onReload}
+      reloadLabel={context.reloadLabel}
+      more={
+        query.hasNextPage
+          ? {
+              label: scope
+                ? `More ${heading?.toLowerCase() ?? "connections"}`
+                : "More connections",
+              loading: query.isFetchingNextPage,
+              activate: () => void query.fetchNextPage(),
+            }
+          : undefined
+      }
+    />
+  );
+  return (
+    <>
+      {namedPools && family.error && (
+        <ProgressionError
+          error={family.error}
+          retry={() => void family.refetch()}
+          onReload={context.onReload}
+          reloadLabel={context.reloadLabel}
+        />
       )}
-      <ProgressionListContinuation
-        error={query.error}
-        retry={() =>
-          void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
-        }
-        onReload={context.onReload}
-        reloadLabel={context.reloadLabel}
-        more={
-          query.hasNextPage
-            ? {
-                label: scope
-                  ? `More ${heading?.toLowerCase() ?? "connections"}`
-                  : "More connections",
-                loading: query.isFetchingNextPage,
-                activate: () => void query.fetchNextPage(),
-              }
-            : undefined
-        }
-      />
-    </ProgressionListSection>
+      {groups.map(({ key, title, rows }) => (
+        <ProgressionListSection
+          key={key}
+          sectionKey={key}
+          title={heading ?? title}
+          heading={SectionHeading}
+          pages={JSON.stringify(options.queryKey)}
+          className={
+            compactConnections ? "record-progression__compact-rows" : undefined
+          }
+        >
+          {key === "outcomes" &&
+            Array.from(notes, ([id, text]) => <p key={id}>{text}</p>)}
+          {rows.length > 0 && (
+            <ul className="record-progression__relations">
+              {rows.map(({ neighbor, route, companionAcquisition }) => {
+                const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
+                const routeFact =
+                  "mechanism" in route ? routeLevelFact(route) : undefined;
+                const targetIsNeighbor =
+                  direction === "outgoing" && "mechanism" in route;
+                const neighborLevel =
+                  targetIsNeighbor && routeFact ? undefined : neighbor.level;
+                const facts = progressionLevelFacts(route, {
+                  printed:
+                    targetIsNeighbor && neighborLevel === route.printed_level
+                      ? null
+                      : undefined,
+                });
+                if (routeFact) facts.unshift(routeFact);
+                else if (
+                  "level" in route &&
+                  route.level != null &&
+                  route.level !== neighborLevel
+                )
+                  facts.unshift(`Level ${route.level}`);
+                if (!explained.has(route.id)) facts.push(...accessRouteNotes(route));
+                const rowContext = {
+                  ...context,
+                  companionAcquisition,
+                  path: [...context.path, direction, rowKey],
+                };
+                const read = neighbor.navigation;
+                const metadata =
+                  route.label !== (heading ?? title) &&
+                  route.kind !== "proficiency_grant" &&
+                  (!compactConnections || route.kind !== "declared_grant")
+                    ? route.label
+                    : undefined;
+                return (
+                  <li
+                    key={rowKey}
+                    className={
+                      compactConnections ? "record-progression__relation" : undefined
+                    }
+                  >
+                    {compactConnections || !read ? (
+                      <ProgressionRelationshipIdentity
+                        title={
+                          compactConnections ||
+                          route.kind === "proficiency_grant" ||
+                          route.kind === "effect" ? (
+                            <ProgressionSubjectLink
+                              subject={neighbor.subject}
+                              label={neighbor.label}
+                            >
+                              {neighbor.label}
+                            </ProgressionSubjectLink>
+                          ) : (
+                            neighbor.label
+                          )
+                        }
+                        level={neighborLevel}
+                        facts={facts}
+                        metadata={metadata}
+                        actions={
+                          read && (
+                            <ProgressionRecordLink
+                              navigation={read}
+                              context={rowContext}
+                              iconLabel={`Read ${neighbor.label}`}
+                            />
+                          )
+                        }
+                      />
+                    ) : (
+                      <ProgressionReference
+                        context={rowContext}
+                        navigation={read}
+                        label={neighbor.label}
+                        level={neighborLevel}
+                        facts={facts}
+                        metadata={metadata}
+                      />
+                    )}
+                    <AccessQualifications
+                      occurrences={"mechanism" in route ? [route] : []}
+                      ordinaryRead={read}
+                      incoming={direction === "incoming"}
+                      context={rowContext}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {heading && continuation}
+        </ProgressionListSection>
+      ))}
+      {!heading && continuation}
+      {heading && !groups.length && (
+        <ProgressionListSection
+          title={heading}
+          heading={SectionHeading}
+          navigable={false}
+        >
+          {continuation}
+        </ProgressionListSection>
+      )}
+    </>
   );
 }
 

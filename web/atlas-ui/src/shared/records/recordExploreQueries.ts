@@ -32,6 +32,7 @@ import {
   isArtifactGenerationChanged,
   boundReferenceMeta,
 } from "../queries/referenceQueries";
+import { sectionTitles, featSection } from "./progressionSections";
 import type { ProgressionFeatLevel } from "./progressionVisit";
 
 type ProgressionReadKind = ProgressionRead["kind"];
@@ -318,11 +319,27 @@ export function progressionConnectionsQuery(
 }
 
 const recordConnectionSections = [
-  { direction: "incoming", scope: "declared_grants", heading: "Granted by" },
-  { direction: "outgoing", scope: "declared_grants", heading: "Grants" },
-  { direction: "incoming", scope: "outcomes", heading: "Conditional grants from" },
-  { direction: "outgoing", scope: "outcomes", heading: "Benefits and changes" },
-  { direction: "outgoing", scope: "companion_access", heading: "Companion access" },
+  {
+    direction: "incoming",
+    scope: "declared_grants",
+    heading: sectionTitles.granted_by,
+  },
+  {
+    direction: "outgoing",
+    scope: "declared_grants",
+    heading: sectionTitles.declared_grants,
+  },
+  {
+    direction: "incoming",
+    scope: "outcomes",
+    heading: sectionTitles.conditional_grants,
+  },
+  { direction: "outgoing", scope: "outcomes", heading: sectionTitles.outcomes },
+  {
+    direction: "outgoing",
+    scope: "companion_access",
+    heading: sectionTitles.companion_access,
+  },
 ] as const;
 
 export function progressionConnectionSections(
@@ -330,7 +347,11 @@ export function progressionConnectionSections(
 ) {
   return family?.kind === "other" || family?.kind === "archetype"
     ? ([
-        { direction: "incoming", scope: "native_ancestry", heading: "Ancestry access" },
+        {
+          direction: "incoming",
+          scope: "native_ancestry",
+          heading: sectionTitles.native_ancestry,
+        },
         ...recordConnectionSections,
       ] as const)
     : recordConnectionSections;
@@ -463,7 +484,7 @@ export function progressionListSelection(
       selections.find((item) => selectionLevel(item) === remembered) ?? selections[0];
     feats.push({
       kind: "feats",
-      title: `${label} feats`,
+      title: featSection(pool, label).title,
       pickerLabel:
         level_kind === "offered" ? "Offered feat level" : `${label} feat level`,
       pool,

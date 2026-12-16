@@ -229,6 +229,14 @@ type. Open the result’s Progression Graph to see the connections and how each
 route works. Qualified spell and build condition references appear on their
 requirement cards.
 
+To compare Gnome heritages, select Gnome in Graph and choose **Show all**
+beside **Heritage choices**. Open **Ancestry feats** and choose **Show all**
+beside **Level 5** to add just that level. Opening a heading alone lets you
+browse without changing the drawing. **Expand all** under **Downstream
+connections** adds every direct option for the selected entry. **Collapse**
+removes that group’s connections and branches that depend entirely on them.
+Entries connected through another path remain visible.
+
 In Search and Saved Lists, the **Common** group in **Advanced** offers these progression
 filters across record kinds.
 

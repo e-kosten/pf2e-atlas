@@ -47,14 +47,14 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
   await expect(explanation).toHaveCount(0);
   await open.click();
   const section = page.getByRole("region", {
-    name: "Outgoing connections",
+    name: "Benefits and changes",
     exact: true,
   });
   await expect(
     section.getByRole("link", { name: "Expert in Deception", exact: true }),
   ).toBeVisible();
   await expect(explanation).toBeVisible();
-  await section.getByRole("button", { name: "More connections" }).click();
+  await page.getByRole("button", { name: "More connections" }).click();
   await expect(
     section.getByRole("link", { name: "Expert in Thievery", exact: true }),
   ).toBeVisible();
@@ -82,7 +82,7 @@ test("navigates from a conditional sense to both permanent and temporary provide
     "If your ancestry already gives you low-light vision.",
   );
   await expect(page.getByText("Standard skill increase")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Leads to" })).toContainText(
+  await expect(page.getByRole("region", { name: "Required by" })).toContainText(
     "Defy the Darkness",
   );
 });

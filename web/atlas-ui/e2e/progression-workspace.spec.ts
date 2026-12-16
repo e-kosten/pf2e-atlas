@@ -53,7 +53,7 @@ test("stacks skill directions with outline jumps and one link per read destinati
     name: "Available through",
     exact: true,
   });
-  const leads = page.getByRole("region", { name: "Leads to", exact: true });
+  const leads = page.getByRole("region", { name: "Required by", exact: true });
   const [incoming, outgoing] = await Promise.all([
     available.getByRole("listitem").first().boundingBox(),
     leads.getByRole("listitem").first().boundingBox(),
@@ -61,8 +61,8 @@ test("stacks skill directions with outline jumps and one link per read destinati
   expect(incoming?.y).toBeLessThan(outgoing!.y);
   expect(incoming?.x).toBeCloseTo(outgoing!.x, 1);
   const outline = page.getByRole("navigation", { name: "On this page" });
-  await outline.getByRole("button", { name: "Leads to", exact: true }).click();
-  await expect(leads.getByRole("heading", { name: "Leads to" })).toBeFocused();
+  await outline.getByRole("button", { name: "Required by", exact: true }).click();
+  await expect(leads.getByRole("heading", { name: "Required by" })).toBeFocused();
   await outline.getByRole("button", { name: "Available through", exact: true }).click();
   await expect(
     available.getByRole("heading", { name: "Available through" }),
@@ -88,10 +88,41 @@ test("stacks skill directions with outline jumps and one link per read destinati
   await expect(available.getByRole("listitem")).toHaveCount(114);
   await available.getByRole("button", { name: "Show more ways to get it" }).click();
   await expect(available.getByRole("listitem")).toHaveCount(120);
-  await expect(leads.getByRole("listitem")).toHaveCount(40);
+  await expect(leads.getByRole("listitem")).toHaveCount(39);
+  await expect(
+    page.getByRole("region", { name: "Rank increases" }).getByRole("listitem"),
+  ).toHaveCount(1);
   await expect(
     page.getByRole("button", { name: /Show more (connections|ways to get it)/ }),
   ).toHaveCount(0);
+});
+
+test("List jumps distinguish the previous and next skill ranks in Graph", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("link", { name: "Expert in Deception", exact: true }).click();
+  const outline = page.getByRole("navigation", { name: "On this page" });
+  const mode = (name: string) =>
+    page.getByRole("radio", { name, exact: true }).press("Space");
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  const toggle = (name: string) => inspector.getByRole("button", { name, exact: true });
+  await mode("Graph");
+  await toggle("Previous rank").click();
+  await toggle("Rank increases").click();
+  for (const [section, rank] of [
+    ["Rank increases", "Master"],
+    ["Previous rank", "Trained"],
+  ] as const) {
+    await mode("List");
+    await outline.getByRole("button", { name: section, exact: true }).click();
+    await mode("Graph");
+    await expect(toggle(section)).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      inspector.getByRole("region", { name: section, exact: true }),
+    ).toContainText(rank + " in Deception");
+    await toggle(section).click();
+  }
 });
 
 test("keeps earlier relationship facts when a skill continuation adds another route kind", async ({
@@ -157,9 +188,11 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
   const rows = providers.getByRole("listitem");
   const firstFact = rows.first().getByText("Grants", { exact: true });
   await expect(firstFact).toBeVisible();
-  await providers.getByRole("button", { name: "Show more ways to get it" }).click();
+  await page.getByRole("button", { name: "Show more ways to get it" }).click();
   await expect(
-    rows.last().getByText("Declares a grant", { exact: true }),
+    page
+      .getByRole("region", { name: "Granted by" })
+      .getByText("Declares a grant", { exact: true }),
   ).toBeVisible();
   await expect(firstFact).toBeVisible();
 });
@@ -987,7 +1020,10 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await expect(graph).toBeVisible();
   let failures = 0;
   await page.route("**/api/records/progression", async (route) => {
-    if (route.request().postDataJSON().read.kind === "family" && failures++ === 0) {
+    if (
+      route.request().postDataJSON().read.kind === "feat_groups" &&
+      failures++ === 0
+    ) {
       await route.fulfill({
         status: 400,
         json: { code: "invalid_request", message: "Ancestry sections could not load." },
@@ -999,7 +1035,9 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await page.getByText("List", { exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Unable to load progression");
   await expect(graph).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Heritage choices" })).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Heritage choices", exact: true }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
   const option = page.getByRole("radio", { name: "List", exact: true });
   await expect(option).toBeChecked();
@@ -1221,6 +1259,68 @@ test("opens the complete ancestry feat browser after heritage and grant rules", 
   );
 });
 
+test("browses Gnome levels independently and draws only the requested groups", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=ancestries%3ACYlfsYLJcBOgqKtD");
+  const feats = page.getByRole("region", { name: "Ancestry feats", exact: true });
+  await feats.getByRole("combobox").click();
+  await page.getByRole("option", { name: "Level 5", exact: true }).click();
+  await expect(feats.locator('[data-progression-feat-level="5"] > li')).toHaveCount(6);
+  const mode = (name: string) =>
+    page.getByRole("radio", { name, exact: true }).press("Space");
+  await mode("Graph");
+  const cards = page.locator("[data-graph-node]");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const level = button("Ancestry feats, Level 5");
+  await expect(level).toHaveAttribute("aria-expanded", "true");
+  await expect(cards).toHaveCount(1);
+  await level.press("Enter");
+  await expect(level).toHaveAttribute("aria-expanded", "false");
+  await button("Show Chameleon Gnome in graph").press("Enter");
+  await button("Show remaining Heritage choices in graph").click();
+  await expect(cards).toHaveCount(8);
+  await button("Show all Ancestry feats, Level 5 in graph").click();
+  await expect(cards).toHaveCount(14);
+  await level.focus();
+  await expect(page.locator(".progression-graph__highlight-connector")).toHaveCount(6);
+  await button("Collapse Heritage choices in graph").click();
+  await expect(cards).toHaveCount(7);
+  await expect(button("Energized Font, Level 5")).toBeAttached();
+  await mode("List");
+  await expect(feats.getByRole("list", { name: "Level 5" })).toBeVisible();
+  await mode("Graph");
+  await expect(level).toHaveAttribute("aria-expanded", "false");
+  await expect(cards).toHaveCount(7);
+  await button("Expand downstream connections").click();
+  await expect(cards).toHaveCount(42);
+  await button("Collapse Ancestry feats in graph").click();
+  await expect(cards).toHaveCount(8);
+});
+
+test("collapsing Gnome heritages keeps a concurrent feat expansion", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=ancestries%3ACYlfsYLJcBOgqKtD&view=graph",
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Show all Heritage choices in graph").click();
+  const collapse = button("Collapse Heritage choices in graph");
+  await expect(collapse).toBeVisible();
+  // Start both commands in one turn so the first layout is still in flight.
+  await button("Show all Ancestry feats in graph").evaluate(
+    (expand: HTMLButtonElement, cut: HTMLButtonElement) => {
+      expand.click();
+      cut.click();
+    },
+    await collapse.elementHandle(),
+  );
+  await expect(page.locator("[data-graph-node]")).toHaveCount(35);
+  await expect(button("Show all Heritage choices in graph")).toBeVisible();
+  await expect(button("Energized Font, Level 5")).toBeAttached();
+});
+
 test("the wide standalone graph fills the page and scrolls long routes inside its inspector", async ({
   page,
 }) => {
@@ -1231,8 +1331,16 @@ test("the wide standalone graph fills the page and scrolls long routes inside it
   const pane = page.locator(".progression-page__main");
   const canvas = pane.locator(".progression-graph__canvas");
   const inspector = pane.getByRole("complementary", { name: "Selected graph entry" });
-  const access = inspector.getByRole("region", { name: "Access routes" });
-  await expect(access.getByRole("listitem")).toHaveCount(41);
+  const access = inspector.getByRole("region", {
+    name: "Heritage choices",
+    exact: true,
+  });
+  await expect(access.getByRole("listitem")).toHaveCount(7);
+  const feats = inspector.getByRole("region", { name: "Ancestry feats", exact: true });
+  await expect(feats.getByRole("heading").first()).toContainText("(34)");
+  await feats
+    .getByRole("button", { name: "Ancestry feats, Level 1", exact: true })
+    .click();
   await access.getByRole("button", { name: "Show Chameleon Gnome in graph" }).click();
   const legend = pane.getByRole("group", { name: "Connection legend" });
   await expect(legend).toBeInViewport({ ratio: 1 });
@@ -1842,8 +1950,8 @@ test("typed continuations retain rows on retryable errors and clear a stale gene
   await simulateLaterMedicinePage(page);
   await page.goto("/characters/progression");
   await page.getByRole("link", { name: "Trained in Medicine", exact: true }).click();
-  const leads = page.getByRole("region", { name: "Leads to" });
-  const more = leads.getByRole("button", { name: "Show more connections" });
+  const leads = page.getByRole("region", { name: "Required by" });
+  const more = page.getByRole("button", { name: "Show more connections" });
   const record = leads
     .getByRole("link", { name: "Battle Medicine", exact: true })
     .first();
@@ -1870,7 +1978,7 @@ test("typed continuations retain rows on retryable errors and clear a stale gene
   });
   await more.click();
   await expect(record).toBeVisible();
-  await leads.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Refresh reference data" }),
   ).toBeVisible();
@@ -2200,8 +2308,8 @@ test("Back restores a later connection page after the query cache expires", asyn
   await page.clock.install();
   await page.goto("/characters/progression");
   await page.getByRole("link", { name: "Trained in Medicine", exact: true }).click();
-  const leads = page.getByRole("region", { name: "Leads to" });
-  await leads.getByRole("button", { name: "Show more connections" }).click();
+  const leads = page.getByRole("region", { name: "Required by" });
+  await page.getByRole("button", { name: "Show more connections" }).click();
   const opener = leads.getByRole("link", {
     name: "Intensified Element Stance",
     exact: true,

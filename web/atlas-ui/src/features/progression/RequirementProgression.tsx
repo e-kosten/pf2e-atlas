@@ -1,5 +1,7 @@
 import {
   ProgressionListContinuation,
+  listTarget,
+  type ListTarget,
   ProgressionListLayout,
   ProgressionListSection,
 } from "../../shared/records/ProgressionListLayout";
@@ -8,7 +10,12 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useLayoutEffect, useRef } from "react";
+import { useState, lazy, Suspense, useCallback, useLayoutEffect, useRef } from "react";
+import {
+  accessSection,
+  groupedSections,
+  sectionTitles,
+} from "../../shared/records/progressionSections";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
@@ -102,7 +109,19 @@ export function RequirementProgression({
     )?.[mode];
     if (scroll && offset !== undefined) scroll.scrollTop = offset;
   }, [client, getScroller, mode, graphVisit, generation, subject]);
+  const [target, setTarget] = useState<ListTarget>();
+  // Only the graph staged for this switch should consume the List jump.
+  if (mode === "graph" && target) setTarget(undefined);
+
   function changeView(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
+    const saved = client.getQueryData<{ frame?: unknown }>(
+      progressionVisitKey(graphVisit, generation, subject, "graph"),
+    );
+    setTarget(
+      next === "graph" && mode === "list"
+        ? listTarget(surface.current, getScroller(), !!saved?.frame)
+        : undefined,
+    );
     transition.request(
       next,
       () => {
@@ -143,7 +162,10 @@ export function RequirementProgression({
         >
           <div className="record-progression record-progression__compact-rows">
             {references.length > 0 && (
-              <ProgressionListSection title="Referenced records">
+              <ProgressionListSection
+                title="Referenced records"
+                sectionKey="referenced_record"
+              >
                 <ul className="record-progression__relations">
                   {references.map(({ neighbor, route }) => (
                     <ConnectionRecord
@@ -174,6 +196,7 @@ export function RequirementProgression({
           }
         >
           <RequirementGraph
+            listTarget={target}
             workspace
             generation={generation}
             overview={overview}
@@ -239,29 +262,56 @@ function Connections({
     page.links.filter(({ route }) => route.kind !== "reference"),
   );
   const dependents = pages.flatMap((page) => page.dependents);
-  const heading = direction === "incoming" ? "Available through" : "Leads to";
-  const empty = links.length === 0 && dependents.length === 0;
-  const settledEmpty = empty && !query.hasNextPage && !query.error;
+  const groups = groupedSections(links, ({ route }) =>
+    accessSection(route, direction === "incoming"),
+  );
+  const settledEmpty =
+    !links.length && !dependents.length && !query.hasNextPage && !query.error;
+  const pagesKey = JSON.stringify(queryKey);
   return (
-    <ProgressionListSection
-      title={heading}
-      pages={JSON.stringify(queryKey)}
-      navigable={!settledEmpty}
-    >
-      {settledEmpty && <p>No known connections.</p>}
-      {!empty && (
-        <ul className="record-progression__relations">
-          {links.map(({ neighbor, route }) => (
-            <ConnectionRecord
-              key={JSON.stringify([neighbor.subject, route.id])}
-              node={neighbor}
-              route={route}
-            />
-          ))}
-          {dependents.map((entry) => (
-            <DependentRecord key={entry.navigation.record_key} entry={entry} />
-          ))}
-        </ul>
+    <>
+      {settledEmpty && (
+        <ProgressionListSection
+          title={
+            direction === "incoming"
+              ? sectionTitles.providers
+              : sectionTitles.required_by
+          }
+          navigable={false}
+        >
+          <p>No known connections.</p>
+        </ProgressionListSection>
+      )}
+      {groups.map((group) => (
+        <ProgressionListSection
+          key={group.key}
+          sectionKey={group.key}
+          title={group.title}
+          pages={pagesKey}
+        >
+          <ul className="record-progression__relations">
+            {group.rows.map(({ neighbor, route }) => (
+              <ConnectionRecord
+                key={JSON.stringify([neighbor.subject, route.id])}
+                node={neighbor}
+                route={route}
+              />
+            ))}
+          </ul>
+        </ProgressionListSection>
+      ))}
+      {!!dependents.length && (
+        <ProgressionListSection
+          title={sectionTitles.required_by}
+          sectionKey="required_by"
+          pages={pagesKey}
+        >
+          <ul className="record-progression__relations">
+            {dependents.map((entry) => (
+              <DependentRecord key={entry.navigation.record_key} entry={entry} />
+            ))}
+          </ul>
+        </ProgressionListSection>
       )}
       <ProgressionListContinuation
         error={query.error}
@@ -282,7 +332,7 @@ function Connections({
             : undefined
         }
       />
-    </ProgressionListSection>
+    </>
   );
 }
 
