@@ -55,6 +55,10 @@ fn local(condition: &Condition, subject: &atlas_domain::ProficiencySubject) -> b
         } => {
             matches!(subject,atlas_domain::ProficiencySubject::Skill{name} if name.eq_ignore_ascii_case(skill))
         }
+        Condition::PriorRank {
+            subject: atlas_domain::ProficiencySubject::SkillGroup { .. },
+            ..
+        } => false,
         Condition::PriorRank { .. }
         | Condition::PriorSelection { .. }
         | Condition::RelatedToProphecy => true,
@@ -76,7 +80,7 @@ pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTim
     let unresolved = row
         .activation
         .as_ref()
-        .is_some_and(|c| !local(c, &row.subject));
+        .is_some_and(|c| !c.implied_by(row) && !local(c, &row.subject));
     if row.daily_tome_pick.is_some() {
         // Adept and paragon depend on separate features. A level gate
         // on one pick does not establish when the feature is acquired.

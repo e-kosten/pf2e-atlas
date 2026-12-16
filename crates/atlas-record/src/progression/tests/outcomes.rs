@@ -519,7 +519,23 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
     let award_index = rules.len();
     rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}));
     let provider = record("classfeatures", input.clone());
-    let rows = proficiency_outcomes(&provider);
+    let mut support = ProficiencySupport::default();
+    for path in [
+        "thaumaturge/adept-benefit-tome",
+        "paragon-benefit-tome",
+        "implement-adept",
+        "implement-paragon",
+    ] {
+        support.observe(&record(
+            "classfeatures",
+            serde_json::from_slice(
+                &std::fs::read(pin().join(format!("class-features/{path}.json"))).unwrap(),
+            )
+            .unwrap(),
+        ));
+    }
+    assert_eq!(proficiency_outcomes(&provider).len(), 64);
+    let rows = support.interpret(&provider).outcomes;
     assert_eq!(rows.len(), 128);
     for (pick, expert, master) in [(1, 3, None), (2, 5, Some(9))] {
         let chosen = rows
@@ -572,7 +588,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
     }
     let proof = award_skills(&provider, award_index);
     assert!(proof.fixed.is_empty() && proof.choices.is_empty());
-    let changed = |doc: Value| proficiency_outcomes(&record("classfeatures", doc));
+    let changed = |doc: Value| support.interpret(&record("classfeatures", doc)).outcomes;
     let mut no_prior = input.clone();
     no_prior["system"]["rules"][2]["suboptions"]["predicate"]
         .as_array_mut()
@@ -815,4 +831,69 @@ fn unreviewed_predicate_does_not_grant_vision() {
     let facts = capabilities::from_record(&entry);
     assert_eq!(facts.len(), 1);
     assert_eq!(facts[0].field(), "/system/rules/1");
+}
+
+#[test]
+fn named_choice_on_a_save_binds_the_same_option_as_a_skill() {
+    let rows = outcomes(json!([
+        {"key":"ChoiceSet","rollOption":"benefit","choices":[{"value":"armor"},{"value":"save"}]},
+        {"key":"ActiveEffectLike","mode":"upgrade","path":"system.saves.fortitude.rank","value":2,"predicate":["benefit:save"]}
+    ]));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].selection, rows[0].producer, rows[0].option),
+        (OutcomeSelection::Named, Some(0), Some(1))
+    );
+}
+
+#[test]
+fn selected_untrained_branch_does_not_hide_acquisition_timing() {
+    let rows = outcomes(json!([
+        {"key":"ChoiceSet","flag":"skill","rollOption":"talent",
+         "predicate":[{"or":["skill:deception:rank:0","skill:diplomacy:rank:0"]}],
+         "choices":[{"value":"deception","predicate":["skill:deception:rank:0"]},{"value":"diplomacy","predicate":["skill:diplomacy:rank:0"]}]},
+        {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","predicate":[{"or":["talent:deception","talent:diplomacy"]}],"value":1}
+    ]));
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert!(row.availability.is_some() && row.eligibility.is_some());
+        assert_eq!(timing::proficiency(Some(1), &row).earliest_level, Some(1));
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
+    let load =
+        |f: &str| serde_json::from_slice::<Value>(&std::fs::read(pin().join(f)).unwrap()).unwrap();
+    let provider = record(
+        "feats-srd",
+        load("feats/archetype/loremaster/loremaster-dedication.json"),
+    );
+    let mut action = load("actions/skill/decipher-writing.json");
+    let mut context = ProficiencySupport::default();
+    assert!(restricts_increases(&provider, "Loremaster Lore"));
+    assert!(!restricts_increases(&provider, "Warfare Lore"));
+    assert_eq!(context.interpret(&provider).outcomes.len(), 1);
+    context.observe(&record("actionspf2e", action.clone()));
+    let evidence = context.interpret(&provider);
+    assert!(
+        evidence
+            .diagnostics
+            .iter()
+            .any(|d| d.reason == ProficiencyIssue::Conflict)
+    );
+    assert!(matches!(
+        &evidence.outcomes[1].activation,
+        Some(OutcomeCondition::PriorRank {
+            subject: ProficiencySubject::SkillGroup {
+                group: atlas_domain::SkillGroup::DecipherWriting
+            },
+            rank: Some(Legendary),
+            ..
+        })
+    ));
+    action["system"]["description"]["value"] = json!("changed");
+    context.observe(&record("actionspf2e", action));
+    assert_eq!(context.interpret(&provider).outcomes.len(), 1);
 }

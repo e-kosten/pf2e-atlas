@@ -313,10 +313,8 @@ pub(super) fn append_rules(context: &Context<'_>, evidence: &mut ProficiencyEvid
             };
             let rank = numeric_rank(number(value))?;
             let mut outcome = ProficiencyOutcome::fixed(field.clone(), subject, rank);
-            if activation.is_some() {
-                outcome.selection = OutcomeSelection::Automatic;
-                outcome.activation = activation;
-            }
+            outcome.activation = activation;
+            context.bind_activation(index, &mut outcome)?;
             Some(vec![outcome])
         })();
         if let Some(rows) = rows {

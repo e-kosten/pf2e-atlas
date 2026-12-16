@@ -94,6 +94,14 @@ fn searchable_subject(subject: &ProficiencySubject) -> Result<String, IndexError
     })
 }
 
+fn selection_name(selection: OutcomeSelection) -> &'static str {
+    match selection {
+        OutcomeSelection::Fixed => "fixed",
+        OutcomeSelection::Named => "named",
+        OutcomeSelection::Automatic => "automatic",
+        OutcomeSelection::Open => "open",
+    }
+}
 fn proficiency_operation(p: &ProficiencyOutcome) -> &'static str {
     if p.increase_from.is_some() {
         "proficiency_increase"
@@ -125,13 +133,7 @@ fn proficiency_rows(
                     ProficiencyRank::Master => 3,
                     ProficiencyRank::Legendary => 4,
                 }),
-                selection: match g.selection {
-                    OutcomeSelection::Fixed => "fixed",
-                    OutcomeSelection::Named => "named",
-                    OutcomeSelection::Automatic => "automatic",
-                    OutcomeSelection::Open => "open",
-                }
-                .into(),
+                selection: selection_name(g.selection).into(),
                 duration: match g.duration {
                     OutcomeDuration::Permanent => "permanent",
                     OutcomeDuration::Temporary => "temporary",
@@ -205,10 +207,12 @@ pub(super) fn replace(c: &Connection, id: i64, rows: &[Row]) -> Result<(), Index
 
 #[derive(Default)]
 pub(crate) struct Preparation {
+    support: progression::ProficiencySupport,
     spells: SpellAdvancementPreparation,
     deferred: DeferredGrantPreparation,
 }
 pub(crate) struct Prepared<'a> {
+    support: &'a progression::ProficiencySupport,
     spells: &'a SpellAdvancementPreparation,
     deferred: BTreeMap<RecordKey, Vec<DeferredGrant>>,
 }
@@ -218,10 +222,12 @@ impl Preparation {
         if record.key().to_string() == ARCHETYPES_JOURNAL {
             self.spells = SpellAdvancementPreparation::from_journal(record);
         }
+        self.support.observe(record);
         self.deferred.observe(record);
     }
     pub(crate) fn finish(&self) -> Prepared<'_> {
         Prepared {
+            support: &self.support,
             spells: &self.spells,
             deferred: self.deferred.finish(),
         }
@@ -273,29 +279,13 @@ fn operation(effect: &Advancement) -> Option<&'static str> {
 impl Prepared<'_> {
     pub(crate) fn project(&self, record: &SourceBackedRecord) -> Result<Vec<Row>, IndexError> {
         let provider = timing::provider_level(record);
-        let mut rows = proficiency_rows(provider, &progression::proficiency_outcomes(record))?;
+        let mut rows = proficiency_rows(provider, &self.support.interpret(record).outcomes)?;
         for effect in local_effects(record, self.spells) {
             let target = effect.target();
-            let (selection, duration) = match &effect {
-                Advancement::Capability(c) => (
-                    if matches!(c.operation, ChangeOperation::Choose { .. }) {
-                        "open"
-                    } else {
-                        "fixed"
-                    },
-                    c.duration,
-                ),
-                Advancement::Spell(s) => (
-                    if matches!(
-                        s.effect,
-                        Spell::SpellSlot { .. } | Spell::SlotCapacity { .. }
-                    ) {
-                        "fixed"
-                    } else {
-                        "open"
-                    },
-                    OutcomeDuration::Permanent,
-                ),
+            let selection = selection_name(effect.selection());
+            let duration = match &effect {
+                Advancement::Capability(c) => c.duration,
+                Advancement::Spell(_) => OutcomeDuration::Permanent,
             };
             rows.push(Row {
                 field: effect.field().into(),
@@ -391,6 +381,16 @@ impl Witness {
 }
 
 impl crate::SqliteIndexReader {
+    fn admitted_spells(&self) -> Result<SpellAdvancementPreparation, IndexError> {
+        let journal = crate::progression::indexed_key(ARCHETYPES_JOURNAL.to_owned())?;
+        if self.progression_pack_applies(&journal)
+            && let Some(source) = self.read_source_record(&journal)?
+        {
+            return Ok(SpellAdvancementPreparation::from_journal(&source));
+        }
+        Ok(SpellAdvancementPreparation::default())
+    }
+
     pub(crate) fn resolve_outcomes(
         &self,
         witnesses: Vec<Witness>,
@@ -398,16 +398,9 @@ impl crate::SqliteIndexReader {
         page: &mut crate::OutcomePage,
     ) -> Result<Vec<crate::OutcomePath>, IndexError> {
         let mut keys = std::collections::BTreeSet::new();
+        // A source with no positive witnesses may still have diagnostics.
         if let Some(owner) = owner
-            && matches!(
-                owner.pack().as_str(),
-                "classfeatures"
-                    | "feats-srd"
-                    | "backgrounds"
-                    | "classes"
-                    | "ancestries"
-                    | "heritages"
-            )
+            && self.progression_pack_applies(owner)
         {
             keys.insert(owner.clone());
         }
@@ -422,17 +415,35 @@ impl crate::SqliteIndexReader {
                     );
             }
         }
-        let mut spells = SpellAdvancementPreparation::default();
-        if needs_spells {
-            let journal = crate::progression::indexed_key(ARCHETYPES_JOURNAL.to_owned())?;
-            if let Some(record) = self.read_source_record(&journal)? {
-                spells = SpellAdvancementPreparation::from_journal(&record);
+        let spells = if needs_spells {
+            self.admitted_spells()?
+        } else {
+            SpellAdvancementPreparation::default()
+        };
+        let mut support = progression::ProficiencySupport::default();
+        let dependencies = keys
+            .iter()
+            .flat_map(|key| {
+                progression::ProficiencySupport::dependencies(key)
+                    .iter()
+                    .copied()
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        if !dependencies.is_empty() {
+            let requested = dependencies
+                .into_iter()
+                .map(|key| crate::progression::indexed_key(key.into()))
+                .collect::<Result<Vec<_>, _>>()?;
+            for source in self.read_source_records(&requested)? {
+                if self.progression_pack_applies(source.key()) {
+                    support.observe(&source);
+                }
             }
         }
         let mut local = BTreeMap::new();
         for chunk in keys.into_iter().collect::<Vec<_>>().chunks(256) {
             for record in self.read_source_records(chunk)? {
-                let proficiency = progression::proficiency_evidence(&record);
+                let proficiency = support.interpret(&record);
                 if Some(record.key()) == owner {
                     page.diagnostics = proficiency.diagnostics;
                     let mut schedules = spells.for_record(&record);
@@ -442,11 +453,7 @@ impl crate::SqliteIndexReader {
                             .any(|s| matches!(s.effect, Spell::UnresolvedSchedule))
                     {
                         // A page of other outcomes might precede the spell schedule.
-                        let journal = crate::progression::indexed_key(ARCHETYPES_JOURNAL.into())?;
-                        if let Some(source) = self.read_source_record(&journal)? {
-                            schedules = SpellAdvancementPreparation::from_journal(&source)
-                                .for_record(&record);
-                        }
+                        schedules = self.admitted_spells()?.for_record(&record);
                     }
                     page.unresolved = schedules
                         .into_iter()

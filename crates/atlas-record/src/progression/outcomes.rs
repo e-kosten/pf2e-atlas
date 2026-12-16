@@ -5,7 +5,9 @@ mod conditions;
 mod lore;
 mod proficiencies;
 mod reviewed;
+mod support;
 mod tome;
+pub use support::{ProficiencySupport, restricts_increases};
 
 use super::{
     ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, awards,
@@ -72,25 +74,7 @@ impl Context<'_> {
                 let mut row = ProficiencyOutcome::fixed(field.clone(), subject.clone(), rank);
                 row.level = level;
                 row.activation = activation.clone();
-                if let Some(OutcomeCondition::Grant(GrantExpression::Choice {
-                    producer,
-                    option,
-                    ..
-                })) = &activation
-                {
-                    let RuleSource::ChoiceSet(prompt) = self.rules.get(*producer)?.as_ref()? else {
-                        return None;
-                    };
-                    if *producer >= index || !class_choices::pending_on_branch(prompt) {
-                        return None;
-                    }
-                    let Choices::Array(entries) = prompt.choices.as_value()? else {
-                        return None;
-                    };
-                    self.bind(&mut row, *producer, *option, prompt, entries.get(*option)?)?;
-                } else if activation.is_some() {
-                    row.selection = OutcomeSelection::Automatic;
-                }
+                self.bind_activation(index, &mut row)?;
                 outcomes.push(row);
             }
             Some(outcomes)
@@ -143,6 +127,7 @@ pub enum ProficiencyChoice {
         token: String,
         tradition: Option<String>,
     },
+    GameMaster,
     FirstSkill,
     SecondSkill,
 }
@@ -159,6 +144,10 @@ pub fn proficiency_outcomes(record: &SourceBackedRecord) -> Vec<ProficiencyOutco
 }
 
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
+    ProficiencySupport::default().interpret(record)
+}
+
+fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> ProficiencyEvidence {
     let mut evidence = ProficiencyEvidence::default();
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return evidence;
@@ -232,6 +221,7 @@ pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence 
     );
     context.written(&mut evidence);
     context.written_lore(&mut evidence);
+    support.reconcile(&context, &mut evidence);
     for (ordinal, row) in evidence.outcomes.iter_mut().enumerate() {
         if let Some(choice) = context.choice(row) {
             evidence.choices.insert(ordinal, choice);

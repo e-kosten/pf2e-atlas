@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub struct ProgressionSubjectEvidence {
     pub subjects: BTreeSet<String>,
+    pub restricted_lore: BTreeSet<String>,
     pub occurrences: BTreeMap<RecordKey, BTreeMap<String, String>>,
 }
 
@@ -137,7 +138,48 @@ impl SqliteIndexReader {
             }
             evidence.subjects.insert(key);
         }
+        if subject.is_none()
+            || subject.is_some_and(|key| {
+                matches!(
+                    atlas_record::progression::skill_rank(key),
+                    Some((atlas_domain::ProficiencySubject::Lore { .. }, _))
+                )
+            })
+        {
+            evidence.restricted_lore = self.restricted_lore()?;
+        }
         Ok(evidence)
+    }
+
+    // Read the declarations in a batch, including the training witness when
+    // an upgrade has been withheld. Do not infer a restriction from its rank.
+    fn restricted_lore(&self) -> Result<BTreeSet<String>, IndexError> {
+        self.count_statement();
+        let mut stmt=self.native()?.prepare_cached("SELECT r.key,o.target_subject FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id WHERE o.rank=1 AND o.subject LIKE '% lore' AND o.field_path LIKE '/system/rules/%'")?;
+        let mut sources = BTreeMap::<RecordKey, Vec<String>>::new();
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let key: String = row.get(1)?;
+            if let Some((atlas_domain::ProficiencySubject::Lore { name }, _)) =
+                atlas_record::progression::skill_rank(&key)
+            {
+                sources
+                    .entry(indexed_key(row.get(0)?)?)
+                    .or_default()
+                    .push(name);
+            }
+        }
+        let mut restricted = BTreeSet::new();
+        for batch in sources.keys().cloned().collect::<Vec<_>>().chunks(256) {
+            for record in self.read_source_records(batch)? {
+                for name in &sources[record.key()] {
+                    if atlas_record::progression::restricts_increases(&record, name) {
+                        restricted.insert(name.clone());
+                    }
+                }
+            }
+        }
+        Ok(restricted)
     }
 
     pub fn attribute_modifiers(

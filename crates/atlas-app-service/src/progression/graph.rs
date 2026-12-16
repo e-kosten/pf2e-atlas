@@ -69,6 +69,9 @@ pub(super) fn known_subject(
     if let ProficiencySubject::Skill { name } = &subject {
         return Ok(STANDARD_SKILLS.contains(&name.as_str()));
     }
+    if !standard_increases(retrieval, key, &subject)? {
+        return Ok(false);
+    }
     for rank in [
         ProficiencyRank::Trained,
         ProficiencyRank::Expert,
@@ -335,6 +338,21 @@ pub(super) fn record_paths(
     Ok(response)
 }
 
+fn standard_increases(
+    retrieval: &AtlasRetrievalService,
+    key: &str,
+    subject: &ProficiencySubject,
+) -> AppServiceResult<bool> {
+    Ok(match subject {
+        ProficiencySubject::Lore { name } => !retrieval
+            .progression_subject_evidence(Some(key))?
+            .restricted_lore
+            .contains(name),
+        ProficiencySubject::Skill { .. } => true,
+        _ => false,
+    })
+}
+
 fn subject_paths(
     retrieval: &AtlasRetrievalService,
     key: &str,
@@ -343,7 +361,12 @@ fn subject_paths(
     scope: Option<Scope>,
 ) -> AppServiceResult<ProgressionGraphPageView> {
     let mut response = ProgressionGraphPageView::default();
-    let rank = skill_rank(key);
+    let rank = match skill_rank(key) {
+        Some((subject, rank)) if standard_increases(retrieval, key, &subject)? => {
+            Some((subject, rank))
+        }
+        _ => None,
+    };
     let rank_change = rank
         .as_ref()
         .filter(|_| scope.is_none_or(|scope| scope == Scope::RankChanges))

@@ -147,7 +147,11 @@ fn explicit_facts(
             }
             return Some((
                 Mechanism::Selectable { selection },
-                Some(Level::Offered { level: *level }),
+                Some(if *pool == AdoptedAncestry {
+                    Level::Printed {}
+                } else {
+                    Level::Offered { level: *level }
+                }),
                 evidence,
             ));
         }

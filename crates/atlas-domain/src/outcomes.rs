@@ -121,3 +121,17 @@ pub struct OutcomeTiming {
     pub trigger: OutcomeTrigger,
     pub earliest_level: Option<u8>,
 }
+
+impl OutcomeCondition {
+    // A selected alternative already establishes an OR containing that exact
+    // choice. Other guards and conjunctions still need their own explanation.
+    pub fn implied_by(&self, outcome: &ProficiencyOutcome) -> bool {
+        match self {
+            Self::Grant(GrantExpression::Choice {
+                producer, option, ..
+            }) => Some(*producer) == outcome.producer && Some(*option) == outcome.option,
+            Self::Any(parts) => parts.iter().any(|part| part.implied_by(outcome)),
+            _ => false,
+        }
+    }
+}

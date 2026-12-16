@@ -308,3 +308,17 @@ fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
         _ => false,
     })
 }
+
+/// The universal tag is independent of ancestry and heritage traits.
+pub fn universal(source: &SourceBackedRecord) -> bool {
+    let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
+        SourceNodeView::from(source.source())
+    else {
+        return false;
+    };
+    feat.system
+        .as_value()
+        .and_then(|s| s.traits.as_value())
+        .and_then(|t| t.other_tags.as_value())
+        .is_some_and(|tags| tags.iter().any(|tag| tag == "universal"))
+}

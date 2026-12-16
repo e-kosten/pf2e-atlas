@@ -260,6 +260,13 @@ const CAPTIONS: &[(&str, &str)] = &[
         "Typical",
     ),
     ("PF2E.SpecificRule.SpellEffectTheFourHunters.South", "South"),
+    ("PF2E.SpecificRule.Orc.HoldMark.BurningSun", "Burning Sun"),
+    ("PF2E.SpecificRule.Orc.HoldMark.DeathsHead", "Death's Head"),
+    (
+        "PF2E.SpecificRule.Orc.HoldMark.DefiledCorpse",
+        "Defiled Corpse",
+    ),
+    ("PF2E.SpecificRule.Orc.HoldMark.EmptyHand", "Empty Hand"),
     ("PF2E.TraitArcane", "Arcane"),
     ("PF2E.TraitDivine", "Divine"),
     ("PF2E.TraitOccult", "Occult"),

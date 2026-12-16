@@ -128,3 +128,32 @@ impl Capability {
         }
     }
 }
+
+impl Advancement {
+    pub fn selection(&self) -> crate::OutcomeSelection {
+        use crate::OutcomeSelection::*;
+        use CapabilityGuard::*;
+        match self {
+            Self::Capability(c) => match (&c.operation, &c.condition) {
+                (ChangeOperation::Choose { .. }, _) => Open,
+                (
+                    _,
+                    Some(
+                        AncestryGivesLowLightVision
+                        | AncestryLacksLowLightVision
+                        | Fuath
+                        | HaniverOrSecondFuathSelection
+                        | HasIncredibleInvestiture
+                        | LacksIncredibleInvestiture,
+                    ),
+                ) => Automatic,
+                _ => Fixed,
+            },
+            Self::Spell(s) => match s.effect {
+                crate::SpellAdvancementEffect::SpellSlot { .. }
+                | crate::SpellAdvancementEffect::SlotCapacity { .. } => Fixed,
+                _ => Open,
+            },
+        }
+    }
+}

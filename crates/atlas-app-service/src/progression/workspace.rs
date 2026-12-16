@@ -505,7 +505,11 @@ fn requirement_candidates(
     // Resolve virtual subjects once per key, even when many leaves use them.
     let mut authored = evidence.subjects;
     authored.retain(|key| {
-        if let Some((skill, _)) = skill_rank(key) {
+        if let Some((skill, rank)) = skill_rank(key) {
+            if matches!(&skill,ProficiencySubject::Lore{name} if evidence.restricted_lore.contains(name)){
+               candidates.insert(key.clone(), RequirementCandidate::new(graph::rank_node(key,&skill,rank)));
+               return false;
+            }
             skills.insert(skill_name(&skill).to_owned(), skill);
             return false;
         }

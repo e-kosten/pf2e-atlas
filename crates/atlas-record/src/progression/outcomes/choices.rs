@@ -8,6 +8,23 @@ impl Context<'_> {
         match prompt.choices.as_value()? {
             Choices::Array(entries) if row.selection == OutcomeSelection::Named => {
                 let entry = entries.get(row.option?)?;
+                if self.record.key().to_string() == "backgrounds:wGB222d5UIBGYWsK" {
+                    return Some(ProficiencyChoice::GameMaster);
+                }
+                if matches!(
+                    prompt.prompt.as_value().map(String::as_str),
+                    Some(
+                        "PF2E.SpecificRule.BrevicNoble.Prompt"
+                            | "PF2E.SpecificRule.Orc.HoldMark.Prompt"
+                            | "PF2E.SpecificRule.Prompt.Tradition"
+                    )
+                ) && matches!(entry.value.as_value()?, Value::String(_))
+                {
+                    return Some(ProficiencyChoice::OptionLabel {
+                        token: entry.label.as_value()?.clone(),
+                        tradition: None,
+                    });
+                }
                 let Value::Object(SourceValue::Object(object)) = entry.value.as_value()? else {
                     return None;
                 };
@@ -49,6 +66,27 @@ impl Context<'_> {
         (producer < index).then_some((producer, prompt))
     }
 
+    pub(super) fn bind_activation(&self, index: usize, row: &mut ProficiencyOutcome) -> Option<()> {
+        if let Some(OutcomeCondition::Grant(GrantExpression::Choice {
+            producer, option, ..
+        })) = &row.activation
+        {
+            let RuleSource::ChoiceSet(prompt) = self.rules.get(*producer)?.as_ref()? else {
+                return None;
+            };
+            if *producer >= index || !class_choices::pending_on_branch(prompt) {
+                return None;
+            }
+            let Choices::Array(entries) = prompt.choices.as_value()? else {
+                return None;
+            };
+            self.bind(row, *producer, *option, prompt, entries.get(*option)?)?;
+        } else if row.activation.is_some() {
+            row.selection = OutcomeSelection::Automatic;
+        }
+        Some(())
+    }
+
     pub(super) fn bind(
         &self,
         row: &mut ProficiencyOutcome,
@@ -57,6 +95,13 @@ impl Context<'_> {
         prompt: &ChoiceSetRule,
         entry: &Entry,
     ) -> Option<()> {
+        if self.record.key().to_string() == "backgrounds:wGB222d5UIBGYWsK" {
+            let span = "an additional skill in which the clockwork entity is well-versed, determined by the GM.";
+            if !self.description()?.contains(span) {
+                return None;
+            }
+            row.written = Some(span.into());
+        }
         row.producer = Some(producer);
         row.option = Some(option);
         row.selection = OutcomeSelection::Named;

@@ -101,6 +101,11 @@ impl Context<'_> {
                 rows.push(row.clone());
                 rows.push(ProficiencyOutcome {
                     rank: Expert,
+                    selection: if row.producer.is_none() {
+                        OutcomeSelection::Automatic
+                    } else {
+                        row.selection
+                    },
                     activation: Some(legendary_guard(rank)?),
                     ..row
                 });

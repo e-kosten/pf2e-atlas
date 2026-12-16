@@ -39,7 +39,49 @@ impl SqliteIndexReader {
         Ok(cache.get_or_init(|| pools))
     }
 
-    /// Only providers, not the whole pool membership, are retained by the reader.
+    // Limit snapshot reads to candidates with no positive indexed trait.
+    // The universal tag lives on the feat, outside the root trait index.
+    fn paragon_members(&self) -> Result<&str, IndexError> {
+        let cache = &self.progression_grants.paragon_members;
+        if let Some(value) = cache.get() {
+            return Ok(value);
+        }
+        let Some(context) = &self.context().reference_preparation else {
+            return Ok("[]");
+        };
+        let sql=format!("WITH {}, applicable AS (
+          SELECT trait FROM ancestry_traits UNION SELECT 'ancestry' UNION
+          SELECT t.value FROM heritage_projection h JOIN records r ON r.record_id=h.root_record_id
+          JOIN trait_members t ON t.record_key=r.key AND t.owners_json='[]' AND t.lookup_member=1
+          WHERE h.versatile=1 AND r.source_type='heritage' AND {}
+        )
+        SELECT f.key, EXISTS(SELECT 1 FROM trait_members t WHERE t.record_key=f.key AND t.owners_json='[]'
+           AND t.lookup_member=1 AND t.value IN (SELECT trait FROM applicable))
+        FROM records f WHERE f.document_kind='Item' AND {} AND f.level=1 AND {}",
+         native_ancestry_definitions("?1"),admitted_pack("r","?1"),ancestry_feat_sql("f"),admitted_pack("f","?1"));
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&sql)?;
+        let mut rows = stmt.query([serde_json::to_string(&context.pack_systems)?])?;
+        let mut matched = Vec::<String>::new();
+        let mut unchecked = Vec::new();
+        while let Some(row) = rows.next()? {
+            if row.get::<_, bool>(1)? {
+                matched.push(row.get(0)?)
+            } else {
+                unchecked.push(indexed_key(row.get(0)?)?)
+            }
+        }
+        for chunk in unchecked.chunks(256) {
+            for source in self.read_source_records(chunk)? {
+                if selectable::universal(&source) {
+                    matched.push(source.key().to_string())
+                }
+            }
+        }
+        let json = serde_json::to_string(&matched)?;
+        Ok(cache.get_or_init(|| json))
+    }
+
     pub(crate) fn selection_sql(
         &self,
         packs: &str,
@@ -70,7 +112,7 @@ impl SqliteIndexReader {
                 pool: *pool,
             };
             let mechanism = parameter(parameters, serde_json::to_string(&fact)?.into());
-            let predicate = predicate(*pool, packs, parameters)?;
+            let predicate = predicate(self, *pool, packs, parameters)?;
             let admitted = admitted_pack("f", packs);
             let kind = if *pool == Pool::ElfAtavism {
                 "heritage"
@@ -164,7 +206,12 @@ impl SqliteIndexReader {
     }
 }
 
-fn predicate(pool: Pool, packs: &str, parameters: &mut Vec<Value>) -> Result<String, IndexError> {
+fn predicate(
+    reader: &SqliteIndexReader,
+    pool: Pool,
+    packs: &str,
+    parameters: &mut Vec<Value>,
+) -> Result<String, IndexError> {
     use Pool::*;
     let has = |name: &str| {
         format!(
@@ -189,8 +236,8 @@ fn predicate(pool: Pool, packs: &str, parameters: &mut Vec<Value>) -> Result<Str
             )
         }
         AncestralParagon => format!(
-            "{} AND f.traits_state='value' AND NOT {}",
-            ancestry_feat_sql("f"),
+            "f.key IN (SELECT value FROM json_each({})) AND f.traits_state='value' AND NOT {}",
+            parameter(parameters, reader.paragon_members()?.to_owned().into()),
             has("lineage")
         ),
         AdoptedAncestry => format!(

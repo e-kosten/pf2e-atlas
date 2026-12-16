@@ -24,8 +24,8 @@ mod parse;
 pub mod timing;
 pub use outcomes::{
     OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyChoice, ProficiencyDiagnostic,
-    ProficiencyEvidence, ProficiencyIssue, ProficiencyOutcome, proficiency_evidence,
-    proficiency_outcomes,
+    ProficiencyEvidence, ProficiencyIssue, ProficiencyOutcome, ProficiencySupport,
+    proficiency_evidence, proficiency_outcomes, restricts_increases,
 };
 mod spell_advancement;
 pub use spell_advancement::SpellAdvancementPreparation;

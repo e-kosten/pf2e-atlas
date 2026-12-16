@@ -133,35 +133,12 @@ const CHECK_CONDITION: &str = "Check the original description for when this prof
 
 fn restriction(guard: &Condition) -> String {
     match guard {
-        Condition::Grant(GrantExpression::Choice {
-            label_token: Some(token),
-            parent: None,
-            ..
-        }) if matches!(
-            token.as_str(),
-            "PF2E.SpecificRule.WardenHuman.Fortitude" | "PF2E.SpecificRule.WardenHuman.MediumArmor"
-        ) =>
-        {
-            Some("You can choose this as your heritage benefit.".into())
-        }
         Condition::Not(child) if !matches!(child.as_ref(), Condition::PriorSelection { .. }) => {
             condition(child).map(|text| format!("Doesn’t apply if {text}."))
         }
         _ => condition(guard).map(|text| format!("Applies if {text}.")),
     }
     .unwrap_or_else(|| CHECK_CONDITION.to_owned())
-}
-
-// A selected alternative already establishes an OR containing that exact
-// choice. Other guards and conjunctions still need their own explanation.
-fn selected_branch(guard: &Condition, outcome: &ProficiencyOutcome) -> bool {
-    match guard {
-        Condition::Grant(GrantExpression::Choice {
-            producer, option, ..
-        }) => Some(*producer) == outcome.producer && Some(*option) == outcome.option,
-        Condition::Any(parts) => parts.iter().any(|part| selected_branch(part, outcome)),
-        _ => false,
-    }
 }
 
 fn option_label(token: &str, tradition: Option<&str>) -> Option<String> {
@@ -234,6 +211,9 @@ pub(super) fn notes(
         OutcomeSelection::Named | OutcomeSelection::Open
     );
     match (choice, &outcome.eligibility, selected) {
+        (Some(ProficiencyChoice::GameMaster), _, _) => {
+            notes.push("The GM determines the clockwork entity’s skill.".into())
+        }
         (Some(ProficiencyChoice::OptionLabel { token, tradition }), guard, _) => {
             if let Some(label) = option_label(token, tradition.as_deref()) {
                 notes.push(label);
@@ -289,7 +269,7 @@ pub(super) fn notes(
         notes.push(restriction(guard));
     }
     if let Some(guard) = &outcome.activation
-        && !selected_branch(guard, outcome)
+        && !guard.implied_by(outcome)
     {
         notes.push(restriction(guard));
     }
@@ -425,7 +405,7 @@ pub(super) fn diagnostic(reason: atlas_record::progression::ProficiencyIssue) ->
         UnsupportedCondition => {
             "This proficiency has additional conditions. Check the original description."
         }
-        UnsupportedEffect => "Check the original description for how this skill changes.",
+        UnsupportedEffect => "Check the original description for how this proficiency changes.",
         MissingWitness => "The source doesn’t confirm this proficiency change.",
     }
 }
@@ -477,12 +457,9 @@ mod tests {
             })
         };
         let alternatives = vec![choice(0, 0), choice(0, 1)];
-        assert!(selected_branch(
-            &Condition::Any(alternatives.clone()),
-            &outcome
-        ));
-        assert!(!selected_branch(&Condition::All(alternatives), &outcome));
-        assert!(!selected_branch(&choice(1, 1), &outcome));
-        assert!(!selected_branch(&choice(0, 0), &outcome));
+        assert!(Condition::Any(alternatives.clone()).implied_by(&outcome));
+        assert!(!Condition::All(alternatives).implied_by(&outcome));
+        assert!(!choice(1, 1).implied_by(&outcome));
+        assert!(!choice(0, 0).implied_by(&outcome));
     }
 }
