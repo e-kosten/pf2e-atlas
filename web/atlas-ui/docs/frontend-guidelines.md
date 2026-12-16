@@ -514,6 +514,8 @@ library-injected events and classes.
 
 ## Ant Design
 
+Start with [Choosing a role](theme-design.md#choosing-a-role) for control props and shared owners.
+
 Ant Design 6 is the selected component library. Generic application UI should use Ant components and component tokens before adding custom controls or local state styling. This keeps hover, focus, selected, disabled, loading, contrast, and light/dark behavior in the same design system.
 
 - `Table` for table mechanics, usually through `IndexTable` for entity indexes.
@@ -545,8 +547,7 @@ types and contextual notes alongside their cause.
 ## Styling
 
 [Theme design](theme-design.md) records the product palette and semantic roles.
-Atlas has one identity with independent system/light/dark appearance: Parchment
-and Oxblood in light appearance, and warmer Oxblood and Brass in dark appearance.
+Both appearances use brass primary actions and red destructive confirmations.
 Use flat surfaces, subtle separators, the existing interface typography and the
 shared 6px base radius. Generic controls retain Ant component/token ownership.
 
@@ -580,8 +581,7 @@ interaction states rather than sampling during their color transition.
 The shell stores only the optional appearance preference; changing it must preserve
 the active route, reader and drafts. Native `color-scheme` follows the resolved
 appearance. Pass that resolved appearance to Ant components with documented
-light/dark modes, including the shell `Menu`; their component tokens own hover,
-focus and selected states.
+light/dark modes, including the shell `Menu`. The shared shell draws one current-route marker across menu items and dropdown launchers.
 
 Every application color comes from `themeDefinitions.ts` or Ant's derivation from
 those roles. The small startup fallback in `styles/theme.css` mirrors light-mode
@@ -2100,6 +2100,8 @@ owning record; contextual encounter previews reload their encounter and require 
 user to reopen the activity using its current checked selection. Exact source
 fingerprints and snapshot-local ordinals are never silently rebound.
 
+Follow the [two-appearance interaction checks](theme-design.md#validation) for controls and state changes.
+
 Live browser checks use the maintained Playwright runner against a separately started real Atlas server and isolated local state:
 
 ```sh
@@ -2110,7 +2112,7 @@ The default server URL is http://127.0.0.1:8765 (optionally overridden with ATLA
 
 The browser suite does not manufacture readiness, start a mock API, or substitute screenshot success for interactions. Its artifact must contain the current source-grounded sample records; screenshots and traces stay under ignored scratch/browser-validation.
 
-Reserve the solid destructive button palette for the final confirmation that
+Reserve the [solid destructive treatment](theme-design.md#choosing-a-role) for the final confirmation that
 commits a destructive change. Use quiet danger styling for a trigger that opens
 a confirmation, a neutral button for Cancel, and an explicit verb such as Delete
 or Discard for the final action. Error messages and badges use status tokens.

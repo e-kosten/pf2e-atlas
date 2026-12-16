@@ -1,16 +1,37 @@
 # Atlas product color system
 
-Atlas uses one product identity with independent light, dark and system appearance.
-The light composition draws from printed rulebooks: parchment canvas, warm paper
-surfaces, oxblood actions and restrained sage links. The dark composition uses an
-ordered warm-neutral ramp, oxblood actions and brass links without flattening the
-interface into pure black. Its current default combines the Ink neutral ramp
-with the Bright text palette.
+Atlas uses brass for main actions on parchment and warm ink. Light mode retains
+the oxblood wordmark and sage links. Dark mode retains the brass wordmark and
+links. System appearance resolves to one of these two themes.
 
-The authored anchors live in `src/shared/theme/themeDefinitions.ts`. Ant Design
-receives those roles through the root `ConfigProvider`; Atlas CSS consumes the
-matching semantic custom properties. Layout, spacing and typography do not change
-with appearance.
+## Choosing a role
+
+Decide what the control does before picking its props. Reuse or extend its
+shared owner. Keep typography, geometry and behavior consistent between themes.
+
+| Intent                                       | Use                                                                                                                                                | Example or boundary                                                                                                                                       |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start or commit a task                       | Ant `<Button type="primary">` with an explicit verb                                                                                                | New list, Save and Create list use brass. Keep Cancel neutral.                                                                                            |
+| Delete, discard or end something             | Quiet danger opener and solid danger final action through `DangerActionButton`, `useConfirmDangerAction` or the existing `AtlasModal` discard flow | Delete list keeps safe focus, retry and dismissal. A form changing from Save to End now must change role too. A routine confirmation stays brass.         |
+| Show the current route or tab                | Menu selected keys, `TopbarDropdown` active state or Ant Tabs                                                                                      | One underline. Hover and an expanded menu can coexist with the current route.                                                                             |
+| Identify the current row                     | Dropdown `menu.selectedKeys`, `reference-result--selected` or shared table selection                                                               | Normal text, tint and leading bar. Hover keeps the bar.                                                                                                   |
+| Indicate a committed filter                  | Use `ChoicePicker` through the filter owner. Pass an explicit `applied` from committed criteria if `selected` can include drafts.                  | Kind stays marked beside hovered Rarity. Draft edits only count on commit. Clearing the last criterion removes the edge. Keep polarity in the chip.       |
+| Select a mode or category                    | Segmented, Radio or `variant="outlined"` with `color={selected ? "primary" : "default"}` and the proper accessible state                           | See `ProgressionFinder` and `RollModeControl`. A solid button would look like a command.                                                                  |
+| Spend a finite turn resource                 | Reuse `EncounterTurnResources` and its `encounter-resource-slot` treatment                                                                         | Available slots stay filled, spent slots outlined. Preserve the glyph and Spend/Restore labels. Do not copy this treatment to arbitrary pressed controls. |
+| Inspect a participant or move keyboard focus | Neutral inspection outline and blue `--focus` ring                                                                                                 | The current turn keeps its bar under inspection. Inset the ring where an ancestor clips it. Preserve graph selection under keyboard focus.                |
+
+Author roles in `src/shared/theme/themeDefinitions.ts` and project them through
+`atlasTheme.ts`. Both the desktop tab host and AtlasLayout use
+`atlasControlDefaults` for Ant controls and popups. `src/styles/theme.css` owns
+the light startup mirror and shared states that need semantic slots. Keep
+`action` and `destructive` fills with their own text and edge. Use normal text
+for an icon, `--selection-text` for selected ink and `--link` for a link.
+Avoid direct `token.colorPrimary` ink and feature-local palettes.
+
+Keep exceptions narrow and test their meaning. Spell rank uses the record-kind
+badge on its trigger. Recovery checkboxes indicate inclusion without assigning
+the current turn to every selected row. Keep motion and popup host overrides
+independent of color.
 
 ## Active dark palette and retained references
 
@@ -25,12 +46,12 @@ are projected through `atlasTheme.ts` rather than used directly by features.
 | Elevated         | `#1B1815` |
 | Subtle           | `#221D19` |
 | Separator        | `#342C25` |
-| Border           | `#705F50` |
+| Border           | `#897967` |
 
 | Bright text role | Value     |
 | ---------------- | --------- |
 | Primary text     | `#F7F1E7` |
-| Muted text       | `#D0C6B7` |
+| Muted text       | `#B8AFA1` |
 
 The product exposes one dark palette. Retain the following earlier anchors only
 as historical developer references; they are not runtime tokens or selectable
@@ -60,12 +81,6 @@ from either retained direction without changing semantic accents such as brass,
 rarity, status or HP colors, but should not add runtime alternatives until the
 product requires a user-selectable theme.
 
-Components select a semantic role, not a hue. Each appearance may map that role
-to a different foreground when contrast requires it: selected search results use
-oxblood text on parchment in light appearance and the normal light text on an
-oxblood surface in dark appearance. Always consume the complete selection
-foreground/background/border set rather than combining parts from other roles.
-
 ## Semantic color
 
 HP is independent of the brand palette. Healthy is green, wounded is amber,
@@ -80,11 +95,9 @@ Keep supplied light and dark anchors intact. Add new generic component states vi
 Ant component or global tokens, and add product-specific roles to the theme
 definition. Do not introduce raw color literals in feature components or CSS.
 
-Each authored palette defines its brand text and navigation foreground/background
-roles. The projection layer passes those roles directly to Ant `Menu` and `Tabs`
-component tokens without choosing colors based on appearance; feature CSS must not
-recreate those states. The full PF2e Atlas wordmark remains visible at every
-supported width.
+Menu and Tabs receive colors from shared tokens. The shell owns one route
+marker across horizontal Menu and TopbarDropdown in `shell.css`. Ant's bar also
+marks hover in light mode and disappears in dark mode. Preserve the full wordmark.
 
 Filter polarity is semantic rather than a variation of the primary action color.
 Included choices use the sage accent role and excluded choices use the error
@@ -95,13 +108,8 @@ The primary search filter region does not introduce a separate tinted surface.
 Context bars use the content surface in both appearances, with rules providing
 separation from the workbench below. The shared surface keeps the context region
 and panes visually continuous; the top-level shell carries the distinct page
-chrome. Selected results use the selected surface, text and border roles as a
-set; they must not reuse the primary action foreground on the selected
-background.
-
-Table headers use the neutral content surface and separators rather than a brown
-fill. The light palette assigns oxblood to active navigation, while the dark
-palette assigns brass, so active views remain distinct from inactive labels.
+chrome. Selected results use normal text on a tint with a leading accent.
+Table headers retain a neutral content surface and separators.
 
 ## Brand and typography
 
@@ -116,23 +124,24 @@ enlarged faceted d20. The inline header mark takes its colors from the
 light or dark favicon SVG.
 
 Pathfinder action glyphs in reference content use the surrounding body-text
-color. Glyphs inside solid encounter resource controls inherit the control
-foreground, so their contrast follows the Ant `primary`/`onPrimary` token pair.
+color. Glyphs in available resource slots inherit their resource foreground.
 
 ## Validation
 
-Check authored text/background pairs, solid-control foregrounds, HP fills against
-their missing-HP track, and rendered Ant tokens. Review the header mark and favicon
-at their actual sizes. Visual acceptance in both appearances
-remains separate from focused contrast tests and the full frontend gate.
+- Run `npm --prefix web/atlas-ui run check:styles` and the focused theme tests.
+  Check both projections, light fallback and desktop startup when affected.
+- Exercise the affected component in light and dark with a selected item and a
+  hovered peer, keyboard focus, press, disabled and pending states as applicable.
+  Check touch, popups and appearance switches with an open draft. Record owner,
+  cases, widths, inputs and exceptions.
+- Measure settled rendered colors. Require 4.5:1 for enabled text, 7:1 for reading
+  text and 3:1 for essential boundaries, focus, selection and meaningful glyphs.
+  Inspect overlapping states and clipping visually. Verify mark and favicon at
+  actual size. Keep visual acceptance separate from automated checks.
+- Update both browser suites (`test:e2e` and `test:devices`) for shared roles. See
+  [validation](../../../docs/development/validation.md) for run selection.
 
 ## Selected controls and interaction contrast
-
-Brand action fills and readable control ink are separate roles. `atlasTheme.ts`
-owns selected radio-button surfaces and ink, quiet primary button colors, and
-neutral outlined-button hover/pressed colors. `AtlasLayout` installs its public
-Ant semantic hooks once, so dialogs and popovers inherit the same treatment.
-Features must not add local providers to repair generic selected-state contrast.
 
 Radio button choices use the complete selection surface/text/border set. The
 radio label semantic slot supplies readable ink while the ordinary radio glyph

@@ -14,7 +14,10 @@ read the relevant sections below before changing their behavior.
 - Before adding a feature-local interaction, inspect `src/shared/ui`. Compose
   existing shared primitives with feature requests, labels and DTOs. Move repeated
   behavior to its existing shared owner rather than copying it.
-- Use semantic theme tokens and Atlas variables, not ad hoc colors or palettes.
+- Before adding or changing any control, themed graphic or interaction state,
+  follow [Choosing a role](docs/theme-design.md#choosing-a-role) even when
+  changing only props. Identify its shared owner and verify both appearances.
+  Include evidence for the affected states and explain any local exception.
 - Review rendered copy and interactions, including backend-projected text, against
   [product presentation](../../docs/product-guidelines.md).
 - Audit authored fields through source views and projections before redesigning a
