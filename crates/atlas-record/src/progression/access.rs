@@ -2,6 +2,7 @@
 mod class_archetype;
 mod preparation;
 pub mod qualification;
+pub mod selectable;
 pub use preparation::AccessPreparation;
 
 use super::normalize_title;
@@ -35,6 +36,10 @@ pub struct FeatAccess {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AccessMechanism {
+    Selectable {
+        level: u8,
+        pool: selectable::Pool,
+    },
     ArchetypeFeat {
         level: u8,
         skill: bool,
@@ -69,7 +74,8 @@ pub enum AccessMechanism {
 impl AccessMechanism {
     pub fn level(&self) -> u8 {
         match self {
-            Self::ArchetypeFeat { level, .. }
+            Self::Selectable { level, .. }
+            | Self::ArchetypeFeat { level, .. }
             | Self::ClassOption { level }
             | Self::ClassArchetypeEntry { level, .. }
             | Self::ClassArchetypeDedication { level, .. } => *level,

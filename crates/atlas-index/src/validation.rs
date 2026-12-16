@@ -121,13 +121,14 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
     let mut relationships = 0;
     let mut root_query=c.prepare("SELECT r.record_id,r.key,r.pack_id,p.label,r.source_path,r.content_hash,b.codec_version,b.encoding,b.snapshot FROM records r JOIN packs p USING(pack_id) LEFT JOIN record_bodies b USING(record_id) ORDER BY r.record_id")?;
     // Retain only the existing resolver's compact checked identity/name index.
-    // No source bodies or prose survive this first pass; later edge checks use
+    // Alongside checked journal and selection evidence, later edge checks use
     // that same source-owner resolver instead of decoding a target per edge.
     let mut reference_index = atlas_record::source_record::SourceReferenceIndex::default();
     let abilities = crate::references::audit_catalog(c, &context)?;
     let mut trait_evidence = crate::traits::TraitEvidence::default();
     let mut progression_index = atlas_record::progression::ProgressionIndex::new()
         .map_err(|error| IndexError::Invalid(error.to_owned()))?;
+    let mut outcomes = crate::progression_outcomes::Preparation::default();
     let stored_progression = crate::progression::stored_roots(c)?;
     let total_roots = count(c, "records")?;
     {
@@ -141,6 +142,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                 "pf2e",
                 record.key().pack().as_str(),
             ) {
+                outcomes.observe(&record);
                 progression_index.insert(&record, &row.get::<_, String>(4)?);
                 atlas_record::source_record::owned_action_localizations(&record, context.audience)
             } else {
@@ -159,6 +161,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
         }
     }
     trait_evidence.validate(c)?;
+    let prepared_outcomes = outcomes.finish();
     let mut access = atlas_record::progression::access::AccessPreparation::default();
     let mut cursor = root_query.query([])?;
     while let Some(row) = cursor.next()? {
@@ -265,13 +268,13 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
         } else {
             None
         };
-        let skill_grants = if applies {
-            atlas_record::progression::fixed_skill_grants(&input.record)
+        let outcomes = if applies {
+            prepared_outcomes.project(&input.record)?
         } else {
             Vec::new()
         };
         if expected_progression.is_some()
-            || !skill_grants.is_empty()
+            || !outcomes.is_empty()
             || stored_progression.contains(&id)
         {
             relationships += crate::progression::validate(
@@ -279,7 +282,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                 id,
                 &input.record,
                 expected_progression.as_ref(),
-                &skill_grants,
+                &outcomes,
                 &input.content,
             )?;
         }

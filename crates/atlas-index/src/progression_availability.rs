@@ -55,6 +55,9 @@ pub(crate) fn compile_has_progression(
             admitted("peer")
         )
     };
+    let selections = reader.selection_sql(&packs, None, parameters)?.map_or(String::new(), |rows| format!(
+        "OR r.record_id IN (WITH choices AS MATERIALIZED (SELECT source,target FROM ({rows})) SELECT source FROM choices UNION ALL SELECT target FROM choices)"
+    ));
     let declared = batched_declared_grant_relation(&packs);
     let native_ancestry = native_ancestry_definitions(&packs);
     // EXISTS probes only one endpoint at a time. A class feat reached through a
@@ -64,11 +67,14 @@ pub(crate) fn compile_has_progression(
            EXISTS(SELECT 1 FROM record_progression q WHERE q.record_id=r.record_id
                   AND q.requirements_json IS NOT NULL)
            OR EXISTS(SELECT 1 FROM progression_edges e WHERE e.source_record_id=r.record_id
-                     AND e.kind IN ('prerequisite','skill_grant'))
+                     AND e.kind='prerequisite')
+           OR EXISTS(SELECT 1 FROM progression_outcomes o WHERE o.owner_record_id=r.record_id)
+           OR EXISTS(SELECT 1 FROM progression_outcomes o WHERE o.target_subject=r.key AND o.operation='deferred_grant')
            OR EXISTS(SELECT 1 FROM progression_edges e WHERE e.referenced_record_id=r.record_id
                      AND e.kind='prerequisite')
            OR {explicit_out}
            OR {explicit_in}
+           {selections}
            OR r.record_id IN (
                  WITH granted AS MATERIALIZED (
                      SELECT o.record_id AS source,o.target_record_id AS target {declared}

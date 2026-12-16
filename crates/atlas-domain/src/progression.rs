@@ -37,6 +37,8 @@ pub enum ProficiencySubject {
     SavingThrow { save: ActorSave },
     ClassCategory { category: ClassProficiency },
     MartialFirearms,
+    Spellcasting,
+    ClassDc { class: String },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

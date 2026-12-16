@@ -87,6 +87,7 @@ pub(crate) fn write(
     let trait_vocabulary_changed = previous_traits != kept_traits;
     let mut next_roots = crate::BuildFrameStream::<RootUpdate>::new_in(scratch)?;
     let mut sections_to_prune = BTreeMap::<i64, BTreeSet<i64>>::new();
+    let prepared_outcomes = input.outcomes.finish();
     let prior_progression = crate::progression::stored_roots(c)?;
     input.records(&mut |frame|{
         let source=frame.source;
@@ -125,15 +126,15 @@ pub(crate) fn write(
             if relationship.locator.record!=*source.record.key() || source.record.node_at(&relationship.locator.owners).is_none(){return Err(IndexError::Invalid("structured relationship owner differs".into()));}
             crate::writer::write_relationship(c,id,&SourceStoredRelationship{locator:relationship.locator.clone(),ordinal,origin:"structured".into(),kind:serde_json::from_str(&serde_json::to_string(&relationship.kind)?)?,authored_target:relationship.authored_target.clone(),occurrence_path:None,resolution:relationship.resolution.clone(),details:SourceRelationshipDetails{availability:Some(relationship.availability.clone()),reference_kind:None,label:None,audiences:Vec::new()}},&ids)?;
         }}
-        let skill_grants = if products.contains_key(source.record.key()) && crate::reference_pack_applies(
+        let outcomes = if products.contains_key(source.record.key()) && crate::reference_pack_applies(
             input.context.reference_preparation.as_ref(), "pf2e", source.record.key().pack().as_str(),
         ) {
-            atlas_record::progression::fixed_skill_grants(&source.record)
+            prepared_outcomes.project(&source.record)?
         } else {
             Vec::new()
         };
         crate::progression::replace(c, &products, id, source.record.key(),
-            prior_progression.contains(&id), source.progression.as_ref(), &skill_grants)?;
+            prior_progression.contains(&id), source.progression.as_ref(), &outcomes)?;
         if sections_changed {
             let kept=sections_to_prune.entry(id).or_default();
             for section in derived.sections {kept.insert(crate::selected_sections::upsert(c,id,&section)?);}

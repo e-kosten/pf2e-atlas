@@ -196,6 +196,21 @@ atlas filters values --field traits --text deadly
 atlas record definition trait:deadly-d8
 ```
 
+## Find possible benefits
+
+```sh
+atlas search --kind ancestry_feat --where 'proficiency_grants.exists(g, g.subject == "deception" && g.rank == "expert")'
+atlas search --where 'progression_effects.exists(e, e.target == "darkvision" && e.operation == "grant")'
+atlas record progression 'Expert Longevity' --direction outgoing-connections --json
+```
+
+Use one `exists` clause to require a subject, rank and duration on the same
+outcome. Use `g.rank >= "expert"` for Expert or better. The usual Search
+result shape is unchanged. Open the provider’s Progression connections for
+conditions and timing. An outcome route carries its typed `outcome` and
+readable `notes`. A connection ID identifies a witness within that reference
+generation. Use the record key or subject link to return after a refresh.
+
 ## Explore feat progression
 
 ```bash

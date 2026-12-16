@@ -2,6 +2,7 @@ mod access;
 mod directory;
 mod graph;
 mod occurrence;
+mod outcomes;
 mod page;
 #[cfg(test)]
 mod page_metrics;
@@ -1144,6 +1145,59 @@ struct RequirementLabel {
     target: Option<RecordKey>,
 }
 
+fn proficiency_subject_label(subject: &ProficiencySubject) -> std::borrow::Cow<'_, str> {
+    let label: &str = match subject {
+        ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
+        ProficiencySubject::SkillGroup { group } => match group {
+            SkillGroup::AnySkill => "at least one skill",
+            SkillGroup::AnyLore => "a Lore skill",
+            SkillGroup::TerrainLore => "Lore about a specific terrain",
+            SkillGroup::RecallKnowledge => "a skill used to Recall Knowledge",
+            SkillGroup::DecipherWriting => "a skill used for Decipher Writing",
+        },
+        ProficiencySubject::TraditionSkill { source } => match source {
+            TraditionSkillSource::BloodragerTradition => {
+                "Arcana or Religion, depending on your chosen tradition"
+            }
+            TraditionSkillSource::SorcererBloodline => {
+                "Arcana, Nature, Occultism, or Religion, depending on bloodline"
+            }
+            TraditionSkillSource::SummonerEidolon => {
+                "the skill associated with your eidolon’s tradition"
+            }
+            TraditionSkillSource::WitchPatron => {
+                "the skill associated with your patron’s tradition"
+            }
+        },
+        ProficiencySubject::Perception => "Perception",
+        ProficiencySubject::SavingThrow { save } => match save {
+            ActorSave::Fortitude => "Fortitude saves",
+            ActorSave::Reflex => "Reflex saves",
+            ActorSave::Will => "Will saves",
+        },
+        ProficiencySubject::ClassCategory { category } => match category {
+            ClassProficiency::Simple => "simple weapons",
+            ClassProficiency::Martial => "all martial weapons",
+            ClassProficiency::Advanced => "advanced weapons",
+            ClassProficiency::Unarmed => "unarmed attacks",
+            ClassProficiency::Unarmored => "unarmored defense",
+            ClassProficiency::Light => "light armor",
+            ClassProficiency::Medium => "medium armor",
+            ClassProficiency::Heavy => "heavy armor",
+        },
+        ProficiencySubject::Spellcasting => "spellcasting",
+        ProficiencySubject::ClassDc { class } => {
+            let mut name = class.clone();
+            if let Some(first) = name.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            return format!("{name} class DC").into();
+        }
+        ProficiencySubject::MartialFirearms => "martial firearms",
+    };
+    label.into()
+}
+
 fn requirement_label(
     expression: &PrerequisiteExpression,
     titles: &BTreeMap<RecordKey, String>,
@@ -1155,47 +1209,7 @@ fn requirement_label(
         Expr::Record { label, .. } => label.clone(),
         Expr::Casting { requirement } => casting_label(requirement),
         Expr::Proficiency { subject, minimum } => {
-            let subject = match subject {
-                ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
-                ProficiencySubject::SkillGroup { group } => match group {
-                    SkillGroup::AnySkill => "at least one skill",
-                    SkillGroup::AnyLore => "a Lore skill",
-                    SkillGroup::TerrainLore => "Lore about a specific terrain",
-                    SkillGroup::RecallKnowledge => "a skill used to Recall Knowledge",
-                    SkillGroup::DecipherWriting => "a skill used for Decipher Writing",
-                },
-                ProficiencySubject::TraditionSkill { source } => match source {
-                    TraditionSkillSource::BloodragerTradition => {
-                        "Arcana or Religion, depending on your chosen tradition"
-                    }
-                    TraditionSkillSource::SorcererBloodline => {
-                        "Arcana, Nature, Occultism, or Religion, depending on bloodline"
-                    }
-                    TraditionSkillSource::SummonerEidolon => {
-                        "the skill associated with your eidolon’s tradition"
-                    }
-                    TraditionSkillSource::WitchPatron => {
-                        "the skill associated with your patron’s tradition"
-                    }
-                },
-                ProficiencySubject::Perception => "Perception",
-                ProficiencySubject::SavingThrow { save } => match save {
-                    ActorSave::Fortitude => "Fortitude saves",
-                    ActorSave::Reflex => "Reflex saves",
-                    ActorSave::Will => "Will saves",
-                },
-                ProficiencySubject::ClassCategory { category } => match category {
-                    ClassProficiency::Simple => "simple weapons",
-                    ClassProficiency::Martial => "all martial weapons",
-                    ClassProficiency::Advanced => "advanced weapons",
-                    ClassProficiency::Unarmed => "unarmed attacks",
-                    ClassProficiency::Unarmored => "unarmored defense",
-                    ClassProficiency::Light => "light armor",
-                    ClassProficiency::Medium => "medium armor",
-                    ClassProficiency::Heavy => "heavy armor",
-                },
-                ProficiencySubject::MartialFirearms => "martial firearms",
-            };
+            let subject = proficiency_subject_label(subject);
             let rank = proficiency_rank_label(*minimum);
             format!("{rank} in {subject}")
         }
@@ -1550,7 +1564,7 @@ fn casting_label(requirement: &CastingRequirement) -> String {
 }
 
 #[cfg(test)]
-fn graph_preparation() -> atlas_search::test_support::ReferencePreparation {
+pub(crate) fn graph_preparation() -> atlas_search::test_support::ReferencePreparation {
     use atlas_search::ReferenceCoverage;
     use atlas_search::test_support::{ReferencePreparation, hash, reference_inventory_identity};
     let (expected_entry_count, entry_keys_sha256) =

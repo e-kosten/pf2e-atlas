@@ -1,4 +1,5 @@
 //! Read-time progression connections shared by graph pages and query membership.
+mod selectable;
 use crate::{
     FeatLevelSelection, IndexError, IndexedFeatAccess, ProgressionPage,
     SourceRelationshipDirection, SqliteIndexReader,
@@ -30,6 +31,7 @@ pub enum ProgressionAccessKind {
     ClassArchetypeEntry,
     ClassArchetypeDedication,
     MulticlassFeat,
+    Selectable,
     AncestryFeat,
     ScheduledGrant,
     FixedGrant,
@@ -54,6 +56,7 @@ impl ProgressionAccessKind {
             "class_archetype_entry" => Self::ClassArchetypeEntry,
             Self::REQUIRED_DEDICATION_KIND => Self::ClassArchetypeDedication,
             "multiclass_feat" => Self::MulticlassFeat,
+            "selectable" => Self::Selectable,
             "ancestry_feat" => Self::AncestryFeat,
             "scheduled_grant" => Self::ScheduledGrant,
             "fixed_grant" => Self::FixedGrant,
@@ -95,6 +98,7 @@ pub struct ProgressionPathNeighbor {
 pub struct ClassFeatProviders {
     pub native_classes: Vec<RecordKey>,
     pub multiclass: Vec<IndexedFeatAccess>,
+    pub selectable: Vec<IndexedFeatAccess>,
 }
 
 pub(crate) fn compile_progression_from(
@@ -334,6 +338,9 @@ fn connection_sql(
         None
     };
     if let Some(packs) = packs.filter(|_| offers) {
+        if let Some(selectable) = reader.selection_sql(&packs, endpoint, parameters)? {
+            branches.push(format!("SELECT * FROM ({selectable})"));
+        }
         let class_feats = class_feat_membership_sql(&packs, parameters)?;
         definitions.push(format!("class_feats AS {materialized} ({class_feats})"));
         let selector = multiclass_selector_sql("a.mechanism", "a.source");
@@ -564,7 +571,7 @@ impl SqliteIndexReader {
              FROM ({edges}) e CROSS JOIN records provider ON provider.record_id=e.source
              LEFT JOIN records authored ON authored.record_id=e.authored_target
              WHERE e.target=(SELECT record_id FROM records WHERE key={target})
-               AND e.kind IN ('class_feat','multiclass_feat')"
+               AND e.kind IN ('class_feat','multiclass_feat','selectable')"
         );
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&sql)?;
@@ -576,7 +583,12 @@ impl SqliteIndexReader {
             } else {
                 let source: String = row.get(2)?;
                 let mechanism: String = row.get(4)?;
-                providers.multiclass.push(IndexedFeatAccess {
+                let routes = if row.get::<_, String>(0)? == "selectable" {
+                    &mut providers.selectable
+                } else {
+                    &mut providers.multiclass
+                };
+                routes.push(IndexedFeatAccess {
                     occurrence_id: row.get(5)?,
                     fact: FeatAccess {
                         source: serde_json::from_str(&source)?,

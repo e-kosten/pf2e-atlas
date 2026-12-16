@@ -116,6 +116,7 @@ fn expect_new_reference_storage(
         "deity_sanctification_options",
         "hazard_disable_skills",
         "progression_edges",
+        "progression_outcomes",
         "record_progression",
         "spell_filter_cast_actions",
         "spell_filter_defenses",
@@ -407,6 +408,7 @@ fn publish_schema_42_reference_fixture(
         for schema in [
             include_str!("../../atlas-index/src/record_progression.sql"),
             include_str!("../../atlas-index/src/progression_edges.sql"),
+            include_str!("../../atlas-index/src/progression_outcomes.sql"),
         ] {
             write.connection().execute_batch(schema).unwrap();
         }
@@ -414,10 +416,11 @@ fn publish_schema_42_reference_fixture(
     }
     atlas_index::test_support::publish_input_in(workspace, 42, input).unwrap();
     let write = workspace.write(42).unwrap();
-    for table in projection_tables
-        .into_iter()
-        .chain(["record_progression", "progression_edges"])
-    {
+    for table in projection_tables.into_iter().chain([
+        "record_progression",
+        "progression_edges",
+        "progression_outcomes",
+    ]) {
         let count: usize = write
             .connection()
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
@@ -478,6 +481,7 @@ fn schema_54_upgrade_rebuilds_cast_actions_from_stored_forms() {
     for schema in [
         include_str!("../../atlas-index/src/spell_cast_actions.sql"),
         include_str!("../../atlas-index/src/progression_edges.sql"),
+        include_str!("../../atlas-index/src/progression_outcomes.sql"),
     ] {
         write.connection().execute_batch(schema).unwrap();
     }
@@ -500,6 +504,7 @@ fn schema_54_upgrade_rebuilds_cast_actions_from_stored_forms() {
         .connection()
         .execute_batch(
             "DROP TABLE spell_filter_cast_actions;
+         DROP TABLE progression_outcomes;
          DROP TABLE progression_edges;
          ALTER TABLE spell_projection DROP COLUMN cast_actions_state;
          INSERT INTO saved_lists(owner_id,list_key,slug,name,created_at,updated_at)
@@ -1441,4 +1446,50 @@ fn schema_56_upgrade_adds_empty_tags_after_capturing_the_old_archive() {
         archived_json(WorkspaceArchive::capture(&after).unwrap()),
         original
     );
+}
+
+#[test]
+fn schema_58_keeps_record_edges_and_retires_only_the_old_grants() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = schema_42(&directory.path().join("workspace.sqlite"));
+    workspace
+        .migrate_history(release_history_through(57), |_| Ok(()))
+        .unwrap();
+    let write = workspace.write(57).unwrap();
+    let db = write.connection();
+    db.execute_batch(
+        "INSERT INTO progression_edges(kind,owner_record_id,source_subject,target_record_id,field_path,occurrence_path,ordinal)
+         SELECT 'prerequisite',record_id,'subject',record_id,'/system/prerequisites','/0',0 FROM records LIMIT 1;
+         INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,mechanism_json,ordinal)
+         SELECT 'feat_access',min(record_id),min(record_id),max(record_id),'/system/items','{}',0 FROM records;
+         INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_subject,field_path,ordinal)
+         SELECT 'skill_grant',record_id,record_id,'subject','/system/rules/0',1 FROM records LIMIT 1;"
+    ).unwrap();
+    let retained="SELECT edge_id,kind,owner_record_id,source_record_id,source_subject,target_record_id,
+            referenced_record_id,field_path,occurrence_path,ordinal,mechanism_json FROM progression_edges
+            WHERE kind IN ('prerequisite','feat_access') ORDER BY edge_id";
+    let before = sql_rows(db, retained);
+    assert_eq!(before.len(), 2);
+    let saved = sql_rows(db, "SELECT * FROM saved_lists ORDER BY list_key");
+    write.commit().unwrap();
+
+    initialize_workspace(workspace.path()).unwrap();
+    assert!(archive_path(&workspace).is_file());
+    assert!(workspace.read(57).is_err());
+    let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
+    let db = read.connection();
+    assert_eq!(sql_rows(db, retained), before);
+    assert_eq!(
+        sql_rows(db, "SELECT * FROM saved_lists ORDER BY list_key"),
+        saved
+    );
+    assert!(sql_rows(db, "SELECT * FROM progression_outcomes").is_empty());
+    assert!(
+        sql_rows(
+            db,
+            "SELECT * FROM progression_edges WHERE kind='skill_grant'"
+        )
+        .is_empty()
+    );
+    assert!(sql_rows(db, "PRAGMA foreign_key_check").is_empty());
 }

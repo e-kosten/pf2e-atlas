@@ -1,0 +1,316 @@
+use super::*;
+
+impl Context<'_> {
+    pub(super) fn prompt(&self, index: usize, flag: &str) -> Option<(usize, &ChoiceSetRule)> {
+        let (producer, prompt) = awards::unique_producer(
+            self.rules
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| Some((i, r.as_ref()?))),
+            self.item,
+            flag,
+        )?;
+        (producer < index).then_some((producer, prompt))
+    }
+
+    pub(super) fn bind(
+        &self,
+        row: &mut ProficiencyOutcome,
+        producer: usize,
+        option: usize,
+        prompt: &ChoiceSetRule,
+        entry: &Entry,
+    ) -> Option<()> {
+        row.producer = Some(producer);
+        row.option = Some(option);
+        row.selection = OutcomeSelection::Named;
+        row.availability = self.condition(&prompt.predicate, None)?;
+        row.eligibility = self.eligibility(entry)?;
+        Some(())
+    }
+
+    /// The chosen value sets the floor, rather than choosing the affected skill.
+    pub(super) fn automatic(
+        &self,
+        index: usize,
+        flag: &str,
+        field: &str,
+        subject: ProficiencySubject,
+        activation: Option<OutcomeCondition>,
+    ) -> Option<Vec<ProficiencyOutcome>> {
+        let (producer, prompt) = self.prompt(index, flag)?;
+        let Choices::Array(entries) = prompt.choices.as_value()? else {
+            return None;
+        };
+        let mut rows = Vec::new();
+        for (i, entry) in entries.iter().enumerate() {
+            let Value::Number(value) = entry.value.as_value()? else {
+                return None;
+            };
+            let mut row = ProficiencyOutcome::fixed(
+                field.into(),
+                subject.clone(),
+                numeric_rank(value.as_u64())?,
+            );
+            self.bind(&mut row, producer, i, prompt, entry)?;
+            row.activation = activation.clone();
+            rows.push(row);
+        }
+        // A numerical value alone does not prove there was no decision.
+        if let [a, b] = rows.as_mut_slice()
+            && (complements(a, b) || complements(b, a))
+        {
+            a.selection = OutcomeSelection::Automatic;
+            b.selection = OutcomeSelection::Automatic;
+        }
+        Some(rows)
+    }
+
+    pub(super) fn selected_path(
+        &self,
+        index: usize,
+        path: &str,
+        value: &JSONValue,
+        field: &str,
+        activation: Option<OutcomeCondition>,
+    ) -> Option<Vec<ProficiencyOutcome>> {
+        let (producer, prompt) = self.prompt(index, awards::binding_flag(path)?)?;
+        let Choices::Array(entries) = prompt.choices.as_value()? else {
+            return None;
+        };
+        let mut results = Vec::new();
+        for (i, entry) in entries.iter().enumerate() {
+            let Value::String(path) = entry.value.as_value()? else {
+                return None;
+            };
+            let subject = match path.as_str() {
+                "system.perception.rank" => ProficiencySubject::Perception,
+                "system.saves.fortitude.rank" => ProficiencySubject::SavingThrow {
+                    save: ActorSave::Fortitude,
+                },
+                "system.saves.reflex.rank" => ProficiencySubject::SavingThrow {
+                    save: ActorSave::Reflex,
+                },
+                "system.saves.will.rank" => ProficiencySubject::SavingThrow {
+                    save: ActorSave::Will,
+                },
+                _ => return None,
+            };
+            for (level, rank) in stages(value)? {
+                let mut row = ProficiencyOutcome::fixed(field.into(), subject.clone(), rank);
+                self.bind(&mut row, producer, i, prompt, entry)?;
+                row.level = level;
+                row.activation = activation.clone();
+                results.push(row);
+            }
+        }
+        Some(results)
+    }
+
+    pub(super) fn selected_skill(
+        &self,
+        index: usize,
+        binding: &str,
+        value: &JSONValue,
+        field: &str,
+        activation: Option<OutcomeCondition>,
+    ) -> Option<Vec<ProficiencyOutcome>> {
+        let b = binding.strip_prefix("{item|flags.")?.strip_suffix('}')?;
+        let binding = b
+            .strip_prefix("system.rulesSelections.")
+            .or_else(|| b.strip_prefix("pf2e.rulesSelections."))?;
+        let (flag, key) = binding
+            .split_once('.')
+            .map_or((binding, None), |(flag, key)| (flag, Some(key)));
+        let mut rows = Vec::new();
+        if matches!(flag, "firstTomeSkill" | "secondTomeSkill") {
+            if key.is_some() {
+                return None;
+            }
+            return self.tome(index, flag, value, field, activation);
+        }
+        if let Some((producer, prompt)) = self.prompt(index, flag) {
+            match prompt.choices.as_value()? {
+                Choices::ChoiceSetConfig(config) if key.is_none() => {
+                    rows = self.configured(config, producer, field, value)?;
+                    for row in &mut rows {
+                        row.availability = self.condition(&prompt.predicate, None)?;
+                    }
+                }
+                Choices::Array(entries) => {
+                    for (i, entry) in entries.iter().enumerate() {
+                        let (subject, schedule) = match (entry.value.as_value()?, key) {
+                            (option, None | Some("skill")) => {
+                                let skill =
+                                    class_choices::literal_skill_option(option, key.is_some())?;
+                                (named_skill(&skill)?, stages(value)?)
+                            }
+                            (
+                                Value::Object(SourceValue::Object(object)),
+                                Some(name @ ("slug" | "skillOne" | "skillTwo" | "value")),
+                            ) => {
+                                let SourceValue::String(skill) = member(object, name)? else {
+                                    return None;
+                                };
+                                let schedule = if matches!(value,JSONValue::String(s) if s==&format!("@item.flags.system.rulesSelections.{flag}.rank"))
+                                {
+                                    let SourceValue::Number(n) = member(object, "rank")? else {
+                                        return None;
+                                    };
+                                    vec![(None, numeric_rank(n.as_u64())?)]
+                                } else {
+                                    stages(value)?
+                                };
+                                (named_skill(skill)?, schedule)
+                            }
+                            _ => return None,
+                        };
+                        for (level, rank) in schedule {
+                            let mut row =
+                                ProficiencyOutcome::fixed(field.into(), subject.clone(), rank);
+                            self.bind(&mut row, producer, i, prompt, entry)?;
+                            row.level = level;
+                            rows.push(row);
+                        }
+                    }
+                }
+                _ => return None,
+            }
+        } else if key.is_none() {
+            let (option, expires) = match flag {
+                "expertLongevity" => ("expert-longevity", Some("Ancestral Longevity")),
+                "endlessMemories" => ("endless-memories", Some("Ancient Memories")),
+                "ancestralLongevity" => ("ancestral-longevity", None),
+                "ancientMemories" => ("ancient-memories", None),
+                "agelessSpirit" => ("ageless-spirit", None),
+                "flexibleStudies" => ("flexible-studies", None),
+                _ => return None,
+            };
+            let text = self.description()?;
+            let statement = if let Some(parent) = expires {
+                if !text.contains(&format!("@UUID[Compendium.pf2e.feats-srd.Item.{parent}]")) {
+                    return None;
+                }
+                format!("This lasts until your {parent} expires.")
+            } else {
+                "This proficiency lasts until you prepare again.".into()
+            };
+            if !text.contains(&statement) {
+                return None;
+            }
+            let (producer, config) = self.temporary_prompt(index, option)?;
+            rows = self.configured(config, producer, field, value)?;
+            for row in &mut rows {
+                row.duration = OutcomeDuration::Temporary;
+                row.expires_with = expires.map(str::to_owned);
+                row.written = Some(statement.clone());
+            }
+        }
+        for row in &mut rows {
+            row.activation = activation.clone();
+        }
+        Some(rows)
+    }
+
+    pub(super) fn temporary_prompt(
+        &self,
+        index: usize,
+        option: &str,
+    ) -> Option<(usize, &ChoiceSetConfig)> {
+        use atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaPhase::BeforeDerived;
+        let mut prompts = self
+            .rules
+            .iter()
+            .enumerate()
+            .filter_map(|(i, rule)| match rule {
+                Some(RuleSource::RollOption(r))
+                    if r.option.as_value().is_some_and(|v| v == option) =>
+                {
+                    Some((i, r))
+                }
+                _ => None,
+            });
+        let (producer, roll) = prompts.next()?;
+        if producer >= index
+            || prompts.next().is_some()
+            || roll.always_active.as_value() != Some(&true)
+            || roll.toggleable.as_value() != Some(&Toggle::Boolean(true))
+            || roll.phase.as_value() != Some(&BeforeDerived)
+            || roll.mergeable.as_value() == Some(&true)
+            || roll.domain.as_value().is_some_and(|d| d != "all")
+            || !matches!(roll.disabled_if, SourcePresence::Missing)
+            || !matches!(roll.selection, SourcePresence::Missing)
+            || !roll.additional_fields.fields().is_empty()
+            || !class_choices::unconditional(
+                &roll.ignored,
+                &roll.predicate,
+                &roll.requires_equipped,
+                &roll.requires_investment,
+            )
+            || !matches!(roll.spinoff, SourcePresence::Missing)
+        {
+            return None;
+        }
+        let Suboptions::SourceFromSchemaSuboptionConfigSchema(config) =
+            roll.suboptions.as_value()?
+        else {
+            return None;
+        };
+        if config.config.as_value()?.as_str() != "skills"
+            || !config.additional_fields.fields().is_empty()
+        {
+            return None;
+        }
+        Some((producer, config))
+    }
+
+    pub(super) fn configured(
+        &self,
+        config: &ChoiceSetConfig,
+        producer: usize,
+        field: &str,
+        value: &JSONValue,
+    ) -> Option<Vec<ProficiencyOutcome>> {
+        if config.config.as_value().map(String::as_str) != Some("skills") {
+            return None;
+        }
+        let mut rows = Vec::new();
+        for (i, name) in STANDARD_SKILLS.iter().enumerate() {
+            for (level, rank) in stages(value)? {
+                let mut row = ProficiencyOutcome::fixed(field.into(), named_skill(name)?, rank);
+                row.producer = Some(producer);
+                row.option = Some(i);
+                row.level = level;
+                row.selection = OutcomeSelection::Open;
+                row.eligibility = self.condition(&config.predicate, Some(name))?;
+                rows.push(row);
+            }
+        }
+        Some(rows)
+    }
+}
+
+fn complements(high: &ProficiencyOutcome, low: &ProficiencyOutcome) -> bool {
+    use GrantComparison::*;
+    use OutcomeCondition::{Not, Rank};
+    let Some(Rank {
+        skill,
+        comparison,
+        rank: Some(ProficiencyRank::Trained),
+    }) = &high.eligibility
+    else {
+        return false;
+    };
+    match (comparison, &low.eligibility) {
+        (
+            AtLeast,
+            Some(Rank {
+                skill: other,
+                comparison: Exact | AtMost,
+                rank: None,
+            }),
+        ) => skill == other,
+        (Exact, Some(Not(test))) => Some(test.as_ref()) == high.eligibility.as_ref(),
+        _ => false,
+    }
+}

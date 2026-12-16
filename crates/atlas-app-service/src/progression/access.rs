@@ -43,6 +43,17 @@ pub(super) fn pools(
     {
         result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
     }
+    let selections = retrieval.selection_pool_page(&record.key, 0, 1)?;
+    if let Some(group) = selections.entries.first() {
+        let mut notes =
+            vec!["These are possible choices. Eligibility depends on your character.".to_owned()];
+        notes.extend(
+            group
+                .iter()
+                .flat_map(|route| access_notes(&route.fact.mechanism)),
+        );
+        result.push(pool(Pool::Selectable, "Possible choices", notes));
+    }
     let explicit = retrieval.feat_access_from(&record.key)?;
     for (kind, label) in [
         (Pool::ClassChoices, "Class choices"),
@@ -176,6 +187,20 @@ pub(super) fn from_pool(
     let retrieval = projection.retrieval;
     if !retrieval.is_pf2e_record(&record.key) {
         return Err(unavailable());
+    }
+    if kind == Pool::Selectable {
+        let page = retrieval.selection_pool_page(&record.key, offset, limit)?;
+        if offset == 0 && page.entries.is_empty() {
+            return Err(unavailable());
+        }
+        return project_groups(
+            projection,
+            record,
+            page.entries,
+            kind,
+            page.has_more.then_some(offset + limit),
+            false,
+        );
     }
     if kind == Pool::ClassFeats {
         return class_feat_page(
@@ -396,6 +421,7 @@ fn pool_kind(mechanism: &AccessMechanism) -> Pool {
         AccessMechanism::ClassArchetypeEntry { .. } => Pool::ClassArchetypeEntries,
         AccessMechanism::ClassArchetypeDedication { .. } => Pool::ClassArchetypeDedication,
         AccessMechanism::MulticlassPool { .. } => Pool::MulticlassFeats,
+        AccessMechanism::Selectable { .. } => Pool::Selectable,
     }
 }
 
@@ -404,6 +430,39 @@ pub(super) fn access_notes(mechanism: &AccessMechanism) -> Vec<String> {
         AccessMechanism::ArchetypeFeat { notes, .. }
         | AccessMechanism::ClassArchetypeEntry { notes, .. }
         | AccessMechanism::ClassArchetypeDedication { notes, .. } => notes.clone(),
+        AccessMechanism::Selectable { pool, .. } => {
+            use atlas_record::progression::access::selectable::Pool::*;
+            let note = match pool {
+                GeneralTraining => {
+                    "Choose a 1st-level general feat you qualify for, including skill feats with the general trait. Choose a different feat each time. You can wait until later in character creation."
+                }
+                NaturalAmbition => {
+                    "Choose a qualifying 1st-level feat for your class. Draconic Arrogance requires dragon instinct. You can wait until later in character creation."
+                }
+                AncestralParagon => {
+                    "Choose an applicable 1st-level ancestry feat without the lineage trait. Ancestry and heritage requirements still apply."
+                }
+                AdoptedAncestry => {
+                    "Choose another common ancestry or one you have access to. You gain access to its feats. The GM decides whether you lack a required physical feature."
+                }
+                ElfAtavism => {
+                    "Choose an elf heritage of an elven ancestor. The GM adjudicates benefits that rely on features you lack. Only at 1st level, with no retraining."
+                }
+                Multitalented => {
+                    "Choose a 2nd-level multiclass dedication even if your current archetype prevents taking another dedication. Only aiuvarins can ignore the selected feat’s attribute modifier prerequisites. Other prerequisites still apply."
+                }
+                CombatFlexibility => {
+                    "During daily preparations, choose a fighter feat of 8th level or lower you qualify for and don’t have. It lasts until your next daily preparations."
+                }
+                ImprovedFlexibilityFirst => {
+                    "First daily choice, a fighter feat of 8th level or lower you qualify for and don’t have. It lasts until your next daily preparations."
+                }
+                ImprovedFlexibilitySecond => {
+                    "Second daily choice, a fighter feat of 14th level or lower you don’t have. Your first choice may help meet its prerequisites. Both expire at your next daily preparations."
+                }
+            };
+            vec![note.into()]
+        }
         AccessMechanism::ClassOption { .. } => Vec::new(),
         AccessMechanism::MulticlassPool { .. } => Vec::new(),
     }
@@ -418,7 +477,6 @@ fn forward(
     limit: usize,
     group_by_level: bool,
 ) -> AppServiceResult<ProgressionAccessPageView> {
-    let retrieval = projection.retrieval;
     routes.sort_by(|a, b| {
         a.fact
             .mechanism
@@ -450,6 +508,18 @@ fn forward(
         .skip(offset)
         .take(limit)
         .collect::<Vec<_>>();
+    project_groups(projection, owner, routes, kind, next_offset, group_by_level)
+}
+
+fn project_groups(
+    projection: &mut Projection<'_>,
+    owner: &SourceRecordSummary,
+    routes: Vec<Vec<IndexedFeatAccess>>,
+    kind: Pool,
+    next_offset: Option<usize>,
+    group_by_level: bool,
+) -> AppServiceResult<ProgressionAccessPageView> {
+    let retrieval = projection.retrieval;
     let mut fields = Vec::new();
     if group_by_level {
         for route in routes.iter().flatten() {
@@ -498,7 +568,12 @@ fn forward(
                     "Access destination is unavailable.",
                 ));
             };
-            let mut row = entry(retrieval, target, Some(route.fact.mechanism.level()));
+            let level = if kind == Pool::Selectable {
+                display_level(target)
+            } else {
+                Some(route.fact.mechanism.level())
+            };
+            let mut row = entry(retrieval, target, level);
             row.routes = group
                 .iter()
                 .map(|route| {
@@ -620,6 +695,19 @@ pub(super) fn reverse(
     {
         rows.push(AccessRow::route(route));
     }
+    // Ordered picks can offer the same target twice. Keep all occurrences
+    // on a single provider row, including at a page boundary.
+    let mut choices = BTreeMap::<_, Vec<_>>::new();
+    for route in &providers.selectable {
+        choices
+            .entry(&route.fact.source.record)
+            .or_default()
+            .push(route);
+    }
+    for group in choices.values_mut() {
+        group.sort_by_key(|route| &route.occurrence_id);
+        rows.push(AccessRow::route(group[0]));
+    }
     rows.sort_by(|a, b| {
         (a.level.unwrap_or(u8::MAX), a.record, &a.id).cmp(&(
             b.level.unwrap_or(u8::MAX),
@@ -664,7 +752,16 @@ pub(super) fn reverse(
             let occurrence = row
                 .occurrence(&record.key, feat_level, direction)
                 .ok_or_else(unavailable)?;
-            Ok((row, occurrence))
+            let mut occurrences = vec![occurrence];
+            if matches!(row.mechanism(), Some(AccessMechanism::Selectable { .. })) {
+                for other in &choices[row.record][1..] {
+                    occurrences.push(
+                        occurrence::explicit(other, &record.key, feat_level)
+                            .ok_or_else(unavailable)?,
+                    );
+                }
+            }
+            Ok((row, occurrences))
         })
         .collect::<AppServiceResult<Vec<_>>>()?;
     let keys = selected
@@ -673,7 +770,7 @@ pub(super) fn reverse(
         .collect::<Vec<_>>();
     let mut inputs = qualification::project(
         retrieval,
-        selected.iter_mut().map(|(_, occurrence)| occurrence),
+        selected.iter_mut().flat_map(|(_, occurrences)| occurrences),
         Selection {
             summaries,
             omit_witnesses: !projection.include_entry_requirements,
@@ -707,11 +804,11 @@ pub(super) fn reverse(
     }
     let mut entries = selected
         .into_iter()
-        .map(|(row, occurrence)| {
+        .map(|(row, occurrences)| {
             let owner = &summaries[row.record];
             let mechanism = row.mechanism();
             let mut entry = row.project(retrieval, owner);
-            entry.routes.push(occurrence);
+            entry.routes = occurrences;
             if let Some(AccessMechanism::MulticlassPool {
                 dedication,
                 option_tag,

@@ -3,15 +3,14 @@
 use crate::{IndexError, SqliteIndexReader, progression_families::ANCESTRY_FEAT_LEVEL};
 use atlas_domain::RecordKey;
 use atlas_record::progression::{
-    AncestryFeatAccess, CastingRequirement, FixedSkillGrant, PrerequisiteClause,
-    PrerequisiteEvidence, PrerequisiteExpression, ProgressionRecord, ProgressionSubject,
-    is_standalone_casting_operand,
+    AncestryFeatAccess, CastingRequirement, PrerequisiteClause, PrerequisiteEvidence,
+    PrerequisiteExpression, ProgressionRecord, ProgressionSubject, is_standalone_casting_operand,
 };
 use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, SourceContentStatus};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v12";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v13";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -363,7 +362,6 @@ struct ProgressionEdge {
     kind: &'static str,
     source_record: Option<RecordKey>,
     source_subject: Option<String>,
-    target_subject: Option<String>,
     referenced_record: Option<RecordKey>,
     field: String,
     occurrence_path: Option<String>,
@@ -372,7 +370,6 @@ struct ProgressionEdge {
 fn projected_edges(
     key: &RecordKey,
     progression: Option<&ProgressionRecord>,
-    grants: &[FixedSkillGrant],
 ) -> Result<Vec<ProgressionEdge>, IndexError> {
     let mut edges = Vec::new();
     for (index, clause) in progression
@@ -413,7 +410,6 @@ fn projected_edges(
                     kind: "prerequisite",
                     source_record,
                     source_subject,
-                    target_subject: None,
                     referenced_record,
                     field: clause.locator.field.clone(),
                     occurrence_path: Some(path.into()),
@@ -423,32 +419,14 @@ fn projected_edges(
         });
         leaves?;
     }
-    for grant in grants {
-        let expression = PrerequisiteExpression::Proficiency {
-            subject: grant.subject.clone(),
-            minimum: grant.rank,
-        };
-        let Some(ProgressionSubject::Requirement(subject)) = expression.progression_subject(key)?
-        else {
-            return Err(IndexError::Invalid("skill grant has no subject".into()));
-        };
-        edges.push(ProgressionEdge {
-            kind: "skill_grant",
-            source_record: Some(key.clone()),
-            source_subject: None,
-            target_subject: Some(subject),
-            referenced_record: None,
-            field: grant.field.clone(),
-            occurrence_path: None,
-        });
-    }
     Ok(edges)
 }
 
 pub(crate) fn stored_roots(c: &Connection) -> Result<BTreeSet<i64>, IndexError> {
     let mut statement = c.prepare(
         "SELECT record_id FROM record_progression
-         UNION SELECT owner_record_id FROM progression_edges WHERE kind IN ('prerequisite','skill_grant')",
+         UNION SELECT owner_record_id FROM progression_edges WHERE kind='prerequisite'
+         UNION SELECT owner_record_id FROM progression_outcomes",
     )?;
     Ok(statement
         .query_map([], |row| row.get(0))?
@@ -497,29 +475,26 @@ fn decode_progression(
 
 fn read_edges(c: &Connection, id: i64) -> Result<Vec<ProgressionEdge>, IndexError> {
     let mut statement = c.prepare_cached(
-        "SELECT e.kind,s.key,e.source_subject,e.target_subject,ref.key,e.field_path,e.occurrence_path
+        "SELECT e.kind,s.key,e.source_subject,ref.key,e.field_path,e.occurrence_path
          FROM progression_edges e
          LEFT JOIN records s ON s.record_id=e.source_record_id
          LEFT JOIN records ref ON ref.record_id=e.referenced_record_id
-         WHERE e.owner_record_id=? AND e.kind IN ('prerequisite','skill_grant') ORDER BY e.ordinal",
+         WHERE e.owner_record_id=? AND e.kind='prerequisite' ORDER BY e.ordinal",
     )?;
     let rows = statement.query_map([id], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, Option<String>>(1)?,
             row.get(2)?,
-            row.get(3)?,
-            row.get::<_, Option<String>>(4)?,
+            row.get::<_, Option<String>>(3)?,
+            row.get(4)?,
             row.get(5)?,
-            row.get(6)?,
         ))
     })?;
     rows.map(|row| {
-        let (kind, source, source_subject, target_subject, referenced, field, occurrence_path) =
-            row?;
+        let (kind, source, source_subject, referenced, field, occurrence_path) = row?;
         let kind = match kind.as_str() {
             "prerequisite" => "prerequisite",
-            "skill_grant" => "skill_grant",
             _ => {
                 return Err(IndexError::Invalid(
                     "invalid stored progression edge kind".into(),
@@ -530,7 +505,6 @@ fn read_edges(c: &Connection, id: i64) -> Result<Vec<ProgressionEdge>, IndexErro
             kind,
             source_record: source.map(indexed_key).transpose()?,
             source_subject,
-            target_subject,
             referenced_record: referenced.map(indexed_key).transpose()?,
             field,
             occurrence_path,
@@ -546,12 +520,16 @@ pub(crate) fn replace(
     key: &RecordKey,
     had_progression: bool,
     progression: Option<&ProgressionRecord>,
-    grants: &[FixedSkillGrant],
+    grants: &[crate::progression_outcomes::Row],
 ) -> Result<(), IndexError> {
     if progression.is_none() && grants.is_empty() && !had_progression {
         return Ok(());
     }
-    let edges = projected_edges(key, progression, grants)?;
+    let edges = projected_edges(key, progression)?;
+    let outcomes = grants;
+    if !had_progression || !crate::progression_outcomes::matches(c, id, outcomes)? {
+        crate::progression_outcomes::replace(c, id, outcomes)?;
+    }
     if had_progression {
         if read_persisted(c, READ_PROGRESSION_BY_ID, [id])?.as_ref() == progression
             && read_edges(c, id)? == edges
@@ -559,7 +537,7 @@ pub(crate) fn replace(
             return Ok(());
         }
         c.execute(
-            "DELETE FROM progression_edges WHERE owner_record_id=? AND kind IN ('prerequisite','skill_grant')",
+            "DELETE FROM progression_edges WHERE owner_record_id=? AND kind='prerequisite'",
             [id],
         )?;
     }
@@ -583,8 +561,8 @@ pub(crate) fn replace(
     }
     let mut insert = c.prepare_cached(
         "INSERT INTO progression_edges(kind, owner_record_id, source_record_id, source_subject,
-            target_record_id, target_subject, referenced_record_id, field_path, occurrence_path, ordinal)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            target_record_id, referenced_record_id, field_path, occurrence_path, ordinal)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
     )?;
     let record_id = |key: &RecordKey| crate::writer::product_id(ids, key);
     for (ordinal, edge) in edges.into_iter().enumerate() {
@@ -593,8 +571,7 @@ pub(crate) fn replace(
             id,
             edge.source_record.as_ref().map(record_id).transpose()?,
             edge.source_subject,
-            edge.target_subject.is_none().then_some(id),
-            edge.target_subject,
+            id,
             edge.referenced_record.as_ref().map(record_id).transpose()?,
             edge.field,
             edge.occurrence_path,
@@ -726,7 +703,7 @@ pub(crate) fn validate(
     id: i64,
     record: &SourceBackedRecord,
     expected: Option<&ProgressionRecord>,
-    grants: &[FixedSkillGrant],
+    grants: &[crate::progression_outcomes::Row],
     content: &[SourceContentOutcome],
 ) -> Result<usize, IndexError> {
     let stored = read_persisted(c, READ_PROGRESSION_BY_ID, [id])?;
@@ -751,12 +728,15 @@ pub(crate) fn validate(
         _ => false,
     };
     let edges = read_edges(c, id)?;
-    if !matches || projected_edges(record.key(), stored.as_ref(), grants)? != edges {
+    if !matches
+        || projected_edges(record.key(), stored.as_ref())? != edges
+        || !crate::progression_outcomes::matches(c, id, grants)?
+    {
         return Err(IndexError::Invalid(
             "published progression expression or edge evidence differs".into(),
         ));
     }
-    Ok(edges.len())
+    Ok(edges.len() + grants.len())
 }
 
 #[cfg(test)]
@@ -1086,7 +1066,7 @@ mod tests {
         let mut index = ProgressionIndex::new().unwrap();
         index.insert(&deity.record, &deity.source_path);
         let replayed = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
-        let edges = projected_edges(owner.record.key(), Some(&replayed), &[]).unwrap();
+        let edges = projected_edges(owner.record.key(), Some(&replayed)).unwrap();
         assert!(edges[0].source_subject.is_some());
         assert!(edges[0].referenced_record.is_none());
         index.exclude_name("deities", "Walkena");

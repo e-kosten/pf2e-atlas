@@ -27,13 +27,19 @@ pub(crate) fn pending_choice(choice: &ChoiceSetRule) -> bool {
 }
 
 pub(crate) fn pending_on_branch(choice: &ChoiceSetRule) -> bool {
+    pending_item_selection(choice) && !matches!(choice.actor_flag, SourcePresence::Value(true))
+}
+
+/// A ChoiceSet always writes the item selection. actorFlag additionally
+/// publishes it on the actor. Observing the local binding is sufficient for
+/// discovery, while established award proof keeps its stricter scope.
+pub(crate) fn pending_item_selection(choice: &ChoiceSetRule) -> bool {
     unconditional(
         &choice.ignored,
         &SourcePresence::Missing,
         &choice.requires_equipped,
         &choice.requires_investment,
-    ) && !matches!(choice.actor_flag, SourcePresence::Value(true))
-        && !matches!(choice.allow_no_selection, SourcePresence::Value(true))
+    ) && !matches!(choice.allow_no_selection, SourcePresence::Value(true))
         && matches!(
             choice.selection,
             SourcePresence::Missing | SourcePresence::Null
@@ -56,7 +62,7 @@ pub(crate) fn rules(item: ItemSourceView<'_>) -> Option<Vec<RuleSource>> {
         .collect()
 }
 
-fn unaltered_grant(grant: &SourceFromSchemaGrantItemSchema) -> bool {
+pub(crate) fn unaltered_grant(grant: &SourceFromSchemaGrantItemSchema) -> bool {
     unconditional(
         &grant.ignored,
         &grant.predicate,
@@ -224,38 +230,47 @@ pub fn class_option_key_attributes<'a>(
     values.as_value().map(Vec::as_slice)
 }
 
+/// The class reader and discovery share the background filter's checked
+/// literal or nested skill value. Additional selectors stay out of that filter.
+pub(crate) fn literal_skill_option(value: &StringOrNumberOrObject, nested: bool) -> Option<String> {
+    let skill = choice_skill(value, nested)?;
+    let serde_json::Value::String(slug) = serde_json::to_value(skill).ok()? else {
+        return None;
+    };
+    Some(slug)
+}
+
 /// A literal starting skill prompt must drive a corresponding rank write.
 pub fn class_skill_choice(item: ItemSourceView<'_>) -> Option<Vec<String>> {
     let rules = rules(item)?;
-    let mut prompts = rules.iter().filter_map(|rule| {
-        let RuleSource::ChoiceSet(choice) = rule else { return None };
-        if !pending_choice(choice) {
+    let mut prompts=rules.iter().enumerate().filter_map(|(index,rule)|{
+        let RuleSource::ActiveEffectLike(effect)=rule else{return None};
+        let (flag,false)=skill_binding(effect.path.as_value()?)? else{return None};
+        if !unconditional(&effect.ignored,&effect.predicate,&effect.requires_equipped,&effect.requires_investment)
+            || !matches!(effect.phase,SourcePresence::Missing|SourcePresence::Value(SourceFromSchemaAELikeSchemaPhase::ApplyAEs))
+            || effect.mode.as_value()!=Some(&SourceFromSchemaAELikeSchemaMode::Upgrade)
+            || matches!(effect.merge,SourcePresence::Value(true))
+            || effect.spinoff.as_value().is_some_and(|s|!s.is_empty())
+            || !matches!(effect.test_domains,SourcePresence::Missing)
+            || !effect.additional_fields.fields().is_empty()
+            || !matches!(effect.value.as_value(), Some(JSONValue::Number(value)) if value.as_u64() == Some(1)) {
             return None;
         }
-        let SourceFromSchemaChoiceSetSchemaChoices::Array(options) = choice.choices.as_value()? else { return None };
-        let flag = choice.flag.as_value()?;
-        if !rules.iter().any(|rule| matches!(rule, RuleSource::ActiveEffectLike(effect)
-            if effect.path.as_value().and_then(|path| skill_binding(path)) == Some((flag.as_str(), false))
-            && unconditional(&effect.ignored, &effect.predicate, &effect.requires_equipped, &effect.requires_investment)
-            && matches!(effect.phase, SourcePresence::Missing | SourcePresence::Value(SourceFromSchemaAELikeSchemaPhase::ApplyAEs))
-            && effect.mode.as_value() == Some(&SourceFromSchemaAELikeSchemaMode::Upgrade)
-            && !matches!(effect.merge, SourcePresence::Value(true))
-            && matches!(effect.value.as_value(), Some(JSONValue::Number(value)) if value.as_u64() == Some(1))))
-        {
-            return None;
-        }
-        options.iter().map(|option| {
-            if !matches!(option.predicate, SourcePresence::Missing) {
-                return None;
-            }
-            let value = option.value.as_value()?;
-            choice_skill(value, false)?;
-            let StringOrNumberOrObject::String(value) = value else { return None };
-            Some(value.to_owned())
-        }).collect::<Option<Vec<_>>>().filter(|values| !values.is_empty())
+        let mut writers=rules.iter().enumerate().filter_map(|(ordinal,rule)|{
+            let RuleSource::ChoiceSet(choice)=rule else{return None};
+            (choice.flag.as_value()?==flag).then_some((ordinal,choice))
+        });
+        let (producer,choice)=writers.next()?;
+        if writers.next().is_some() || producer>=index || !pending_choice(choice)
+            || choice.spinoff.as_value().is_some_and(|s|!s.is_empty()){return None}
+        let SourceFromSchemaChoiceSetSchemaChoices::Array(options)=choice.choices.as_value()? else{return None};
+        options.iter().map(|option|{
+            if !matches!(option.predicate,SourcePresence::Missing){return None}
+            literal_skill_option(option.value.as_value()?,false)
+        }).collect::<Option<Vec<_>>>().filter(|values|!values.is_empty())
     });
-    let options = prompts.next()?;
-    prompts.next().is_none().then_some(options)
+    let values = prompts.next()?;
+    prompts.next().is_none().then_some(values)
 }
 
 /// The simple category AND group-pair condition used by class weapon training.

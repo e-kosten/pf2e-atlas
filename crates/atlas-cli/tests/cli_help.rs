@@ -114,6 +114,8 @@ fn record_progression_help_and_prerequisite_search_examples_are_supported() {
         assert!(progression.contains(option), "{option}");
     }
     for expression in [
+        r#"progression_effects.exists(e, e.target == "darkvision" && e.operation == "grant")"#,
+        r#"proficiency_grants.exists(g, g.subject == "deception" && g.rank == "expert")"#,
         r#"feat.skill_prerequisites.exists(p, p.skill == "medicine" && p.rank == "trained")"#,
         r#"feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)"#,
     ] {

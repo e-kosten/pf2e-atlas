@@ -57,12 +57,12 @@ fn default_flag(item: ItemSourceView<'_>, rule: &ChoiceSetRule) -> Option<String
     Some(result)
 }
 
-fn unique_choice<'a>(
-    rules: &'a [RuleSource],
+pub(super) fn unique_producer<'a>(
+    rules: impl Iterator<Item = (usize, &'a RuleSource)>,
     item: ItemSourceView<'_>,
     flag: &str,
 ) -> Option<(usize, &'a ChoiceSetRule)> {
-    let mut matches = rules.iter().enumerate().filter_map(|(i, rule)| match rule {
+    let mut matches = rules.filter_map(|(i, rule)| match rule {
         RuleSource::ChoiceSet(c)
             if match c.flag.as_value() {
                 Some(f) if !f.is_empty() => f == flag,
@@ -75,12 +75,21 @@ fn unique_choice<'a>(
     });
     let (i, c) = matches.next()?;
     (matches.next().is_none()
-        && class_choices::pending_on_branch(c)
+        && class_choices::pending_item_selection(c)
         && c.spinoff.as_value().is_none_or(String::is_empty))
     .then_some((i, c))
 }
 
-fn binding_flag(expression: &str) -> Option<&str> {
+fn unique_choice<'a>(
+    rules: &'a [RuleSource],
+    item: ItemSourceView<'_>,
+    flag: &str,
+) -> Option<(usize, &'a ChoiceSetRule)> {
+    let (i, c) = unique_producer(rules.iter().enumerate(), item, flag)?;
+    class_choices::pending_on_branch(c).then_some((i, c))
+}
+
+pub(super) fn binding_flag(expression: &str) -> Option<&str> {
     let path = expression.strip_prefix("{item|flags.")?.strip_suffix('}')?;
     let flag = path
         .strip_prefix("system.rulesSelections.")

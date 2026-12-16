@@ -121,10 +121,10 @@ pub use progression::{
     ProgressionRequirementView, ProgressionResidualView, ProgressionResult,
     ProgressionRouteEvidenceKind, ProgressionRouteEvidenceView, ProgressionRouteLevelView,
     ProgressionRoutePrerequisitePolicy, ProgressionRouteQualificationView, ProgressionRulesView,
-    ProgressionSanctification, ProgressionSelectorView, ProgressionSize, ProgressionSubject,
-    ProgressionSubjectRead, ProgressionSubjectRequest, ProgressionSubjectResponse,
-    ProgressionSubjectResult, ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
-    ProgressionWorkspaceHeaderView, RecordProgressionHintView,
+    ProgressionSanctification, ProgressionSelectionView, ProgressionSelectorView, ProgressionSize,
+    ProgressionSubject, ProgressionSubjectRead, ProgressionSubjectRequest,
+    ProgressionSubjectResponse, ProgressionSubjectResult, ProgressionSubjectView, ProgressionView,
+    ProgressionWitnessView, ProgressionWorkspaceHeaderView, RecordProgressionHintView,
 };
 mod definitions;
 mod traits;

@@ -1060,6 +1060,190 @@ export interface AdvanceEncounterTurnView {
   encounter_key: string;
 }
 
+export type CapabilityGuard = typeof CapabilityGuard[keyof typeof CapabilityGuard];
+
+
+export const CapabilityGuard = {
+  ancestry_gives_low_light_vision: 'ancestry_gives_low_light_vision',
+  ancestry_lacks_low_light_vision: 'ancestry_lacks_low_light_vision',
+  raging: 'raging',
+  fuath: 'fuath',
+  haniver_or_second_fuath_selection: 'haniver_or_second_fuath_selection',
+  has_incredible_investiture: 'has_incredible_investiture',
+  lacks_incredible_investiture: 'lacks_incredible_investiture',
+  witch: 'witch',
+  common_or_accessible_language: 'common_or_accessible_language',
+} as const;
+
+export type OutcomeDuration = typeof OutcomeDuration[keyof typeof OutcomeDuration];
+
+
+export const OutcomeDuration = {
+  permanent: 'permanent',
+  temporary: 'temporary',
+  unknown: 'unknown',
+} as const;
+
+export type ChangeOperation = {
+  kind: 'grant';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'choose';
+} | {
+  /** @minimum 0 */
+  feet: number;
+  kind: 'speed_floor';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'base_capacity';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'additional_capacity';
+} | {
+  kind: 'suppress';
+} | {
+  kind: 'replace';
+  with: string;
+};
+
+export type SpellTradition = typeof SpellTradition[keyof typeof SpellTradition];
+
+
+export const SpellTradition = {
+  arcane: 'arcane',
+  divine: 'divine',
+  occult: 'occult',
+  primal: 'primal',
+} as const;
+
+export type Capability = {
+  kind: 'sense';
+  sense: string;
+} | {
+  kind: 'language';
+  language: string;
+} | {
+  kind: 'language_choice';
+} | {
+  kind: 'speed';
+  movement: string;
+} | {
+  kind: 'familiar_abilities';
+} | {
+  kind: 'invested_items';
+} | {
+  kind: 'class_feature';
+  reference: string;
+} | {
+  kind: 'spellcasting';
+  tradition: SpellTradition;
+};
+
+export interface CapabilityChange {
+  condition?: CapabilityGuard | null;
+  duration: OutcomeDuration;
+  field: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  operation: ChangeOperation;
+  target: Capability;
+  /** @nullable */
+  written?: string | null;
+}
+
+export type SpellAdvancementEffect = {
+  /** @minimum 0 */
+  count: number;
+  kind: 'spellbook_cantrips';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'prepare_cantrips';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'repertoire_cantrips';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'spellbook_additions';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'repertoire_additions';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'spell_slot';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  /** @minimum 0 */
+  except_highest_ranks: number;
+  /** @minimum 0 */
+  increase: number;
+  kind: 'slot_capacity';
+} | {
+  at_will: boolean;
+  /** @minimum 0 */
+  count: number;
+  kind: 'innate_cantrip';
+} | {
+  kind: 'signature_spell';
+  /** @minimum 0 */
+  ordinal: number;
+} | {
+  kind: 'unresolved_schedule';
+};
+
+export interface SpellScheduleEvidence {
+  authored_target: string;
+  field: string;
+  heading: string;
+  page: OwnedContentLocator;
+  record: RecordKey;
+}
+
+export type CastingMode = typeof CastingMode[keyof typeof CastingMode];
+
+
+export const CastingMode = {
+  prepared: 'prepared',
+  repertoire: 'repertoire',
+} as const;
+
+export interface SpellAdvancement {
+  archetype?: RecordKey | null;
+  effect: SpellAdvancementEffect;
+  /** Authored field on the provider. */
+  field: string;
+  journal?: SpellScheduleEvidence | null;
+  /**
+     * A later level on a schedule. None means on acquisition or as specified by the effect.
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  mode?: CastingMode | null;
+  tradition: SpellTradition;
+  /** The source passage that supports this effect or describes an unresolved schedule. */
+  written: string;
+}
+
+export type Advancement = {
+  kind: 'capability';
+  value: CapabilityChange;
+} | {
+  kind: 'spell';
+  value: SpellAdvancement;
+};
+
 export interface AmmunitionReferenceView {
   maximum_uses: NumberFactView;
   source_uses: NumberFactView;
@@ -1675,24 +1859,6 @@ export type BuildCapability = {
 } | {
   kind: 'implement_grants_reaction';
 };
-
-export type SpellTradition = typeof SpellTradition[keyof typeof SpellTradition];
-
-
-export const SpellTradition = {
-  arcane: 'arcane',
-  divine: 'divine',
-  occult: 'occult',
-  primal: 'primal',
-} as const;
-
-export type CastingMode = typeof CastingMode[keyof typeof CastingMode];
-
-
-export const CastingMode = {
-  prepared: 'prepared',
-  repertoire: 'repertoire',
-} as const;
 
 export type RankComparison = typeof RankComparison[keyof typeof RankComparison];
 
@@ -3120,6 +3286,46 @@ export interface CreatureOverrideView {
   adjustment: EncounterParticipantVariantView;
   record_key: string;
   use_id: string;
+}
+
+export type DeferredGrantScope = typeof DeferredGrantScope[keyof typeof DeferredGrantScope];
+
+
+export const DeferredGrantScope = {
+  research_field: 'research_field',
+  doctrine: 'doctrine',
+  gunslinger_way: 'gunslinger_way',
+  thaumaturge_dedication: 'thaumaturge_dedication',
+  thaumaturge_implement: 'thaumaturge_implement',
+  adept_benefit: 'adept_benefit',
+} as const;
+
+export interface DeferredGrant {
+  /**
+     * An option cannot be selected if this feature is already present.
+     * @nullable
+     */
+  excludes?: string | null;
+  /** GrantItem UUID on the provider. */
+  field: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  /** Authored actor property or exact feature token consumed by this provider. */
+  option: string;
+  producer: RecordKey;
+  producer_field: string;
+  provider: RecordKey;
+  scope: DeferredGrantScope;
+  /**
+     * Local ChoiceSet supplying this grant from a pool of earlier contributions.
+     * @minimum 0
+     * @nullable
+     */
+  selector?: number | null;
+  target: RecordKey;
 }
 
 export interface DefinitionDetailRequest {
@@ -5962,6 +6168,112 @@ export const NecromancerSelector = {
   fatal_method: 'fatal_method',
 } as const;
 
+export type SkillGroup = typeof SkillGroup[keyof typeof SkillGroup];
+
+
+export const SkillGroup = {
+  any_skill: 'any_skill',
+  any_lore: 'any_lore',
+  terrain_lore: 'terrain_lore',
+  recall_knowledge: 'recall_knowledge',
+  decipher_writing: 'decipher_writing',
+} as const;
+
+/**
+ * A choice of tradition selects Arcana (arcane), Nature (primal), Occultism
+ * (occult), or Religion (divine). Bloodrager only allows arcane or divine.
+ */
+export type TraditionSkillSource = typeof TraditionSkillSource[keyof typeof TraditionSkillSource];
+
+
+export const TraditionSkillSource = {
+  bloodrager_tradition: 'bloodrager_tradition',
+  sorcerer_bloodline: 'sorcerer_bloodline',
+  summoner_eidolon: 'summoner_eidolon',
+  witch_patron: 'witch_patron',
+} as const;
+
+export type ProficiencySubject = {
+  kind: 'skill';
+  name: string;
+} | {
+  kind: 'lore';
+  name: string;
+} | {
+  group: SkillGroup;
+  kind: 'skill_group';
+} | {
+  kind: 'tradition_skill';
+  source: TraditionSkillSource;
+} | {
+  kind: 'perception';
+} | {
+  kind: 'saving_throw';
+  save: ActorSave;
+} | {
+  category: ClassProficiency;
+  kind: 'class_category';
+} | {
+  kind: 'martial_firearms';
+} | {
+  kind: 'spellcasting';
+} | {
+  class: string;
+  kind: 'class_dc';
+};
+
+export type OutcomeCondition = {
+  kind: 'prior_rank';
+  value: {
+  comparison: GrantComparison;
+  rank?: ProficiencyRank | null;
+  subject: ProficiencySubject;
+};
+} | {
+  kind: 'prior_selection';
+  value: {
+  flag: string;
+  providers: string[];
+  value: string;
+};
+} | {
+  kind: 'class_feature_rank';
+  value: {
+  rank: ProficiencyRank;
+  subject: ProficiencySubject;
+};
+} | {
+  kind: 'rank';
+  /** None on the input side is rank zero (untrained). A floor always has a positive rank. */
+  value: {
+  comparison: GrantComparison;
+  rank?: ProficiencyRank | null;
+  skill: string;
+};
+} | {
+  kind: 'all';
+  value: OutcomeCondition[];
+} | {
+  kind: 'any';
+  value: OutcomeCondition[];
+} | {
+  kind: 'not';
+  value: OutcomeCondition;
+} | {
+  kind: 'grant';
+  value: GrantExpression;
+};
+
+export type OutcomeSelection = typeof OutcomeSelection[keyof typeof OutcomeSelection];
+
+
+export const OutcomeSelection = {
+  fixed: 'fixed',
+  automatic: 'automatic',
+  named: 'named',
+  open: 'open',
+} as const;
+
 export interface PartySummaryView {
   /** @minimum 0 */
   member_count: number;
@@ -6224,54 +6536,45 @@ export interface PreviewImportDetailsRequest {
   json: string;
 }
 
-export type SkillGroup = typeof SkillGroup[keyof typeof SkillGroup];
-
-
-export const SkillGroup = {
-  any_skill: 'any_skill',
-  any_lore: 'any_lore',
-  terrain_lore: 'terrain_lore',
-  recall_knowledge: 'recall_knowledge',
-  decipher_writing: 'decipher_writing',
-} as const;
-
-/**
- * A choice of tradition selects Arcana (arcane), Nature (primal), Occultism
- * (occult), or Religion (divine). Bloodrager only allows arcane or divine.
- */
-export type TraditionSkillSource = typeof TraditionSkillSource[keyof typeof TraditionSkillSource];
-
-
-export const TraditionSkillSource = {
-  bloodrager_tradition: 'bloodrager_tradition',
-  sorcerer_bloodline: 'sorcerer_bloodline',
-  summoner_eidolon: 'summoner_eidolon',
-  witch_patron: 'witch_patron',
-} as const;
-
-export type ProficiencySubject = {
-  kind: 'skill';
-  name: string;
-} | {
-  kind: 'lore';
-  name: string;
-} | {
-  group: SkillGroup;
-  kind: 'skill_group';
-} | {
-  kind: 'tradition_skill';
-  source: TraditionSkillSource;
-} | {
-  kind: 'perception';
-} | {
-  kind: 'saving_throw';
-  save: ActorSave;
-} | {
-  category: ClassProficiency;
-  kind: 'class_category';
-} | {
-  kind: 'martial_firearms';
-};
+export interface ProficiencyOutcome {
+  activation?: OutcomeCondition | null;
+  availability?: OutcomeCondition | null;
+  /**
+     * The choice is made during preparations and only functions while
+     * carrying the tome. Neither pick qualifies for permanent options.
+     * @minimum 0
+     * @nullable
+     */
+  daily_tome_pick?: number | null;
+  duration: OutcomeDuration;
+  eligibility?: OutcomeCondition | null;
+  /** @nullable */
+  expires_with?: string | null;
+  field: string;
+  /**
+     * Threshold of this stage. The provider's own level is independent.
+     * @minimum 0
+     * @nullable
+     */
+  level?: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  option?: number | null;
+  /**
+     * Rule ordinal and option ordinal within this provider. Configured skills use
+     * STANDARD_SKILLS order, independent of the character's current eligibility.
+     * @minimum 0
+     * @nullable
+     */
+  producer?: number | null;
+  rank: ProficiencyRank;
+  selection: OutcomeSelection;
+  subject: ProficiencySubject;
+  /** @nullable */
+  written?: string | null;
+}
 
 export interface ProgressionAccessContextView {
   navigation: RecordNavigationView;
@@ -6718,6 +7021,7 @@ export const ProgressionRouteEvidenceKind = {
   class_choice: 'class_choice',
   class_archetype_rule: 'class_archetype_rule',
   multiclass_selector: 'multiclass_selector',
+  selection: 'selection',
   ancestry_pool: 'ancestry_pool',
   grant: 'grant',
   route_prerequisite_rule: 'route_prerequisite_rule',
@@ -6741,6 +7045,46 @@ export const ProgressionAccessRole = {
   required_dedication: 'required_dedication',
   declared_grant: 'declared_grant',
 } as const;
+
+/**
+ * A possible choice. Actor-dependent restrictions remain on the route.
+ */
+export type ProgressionSelectionView = {
+  distinct_on_repeat: boolean;
+  kind: 'general_feat';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'own_class_feat';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'applicable_ancestry_feat';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'adopted_ancestry_feat';
+  requires_gm_ruling: boolean;
+} | {
+  kind: 'elf_heritage';
+  requires_existing_features: boolean;
+} | {
+  kind: 'multiclass_dedication';
+  /** @minimum 0 */
+  level: number;
+  /** Applies only to attribute prerequisites of this selected dedication. */
+  waive_attributes_if_aiuvarin: boolean;
+  /** Only the lock on taking another dedication is waived. */
+  waive_prior_archetype_lock: boolean;
+} | {
+  expires_at_next_daily_preparations: boolean;
+  kind: 'daily_fighter_feat';
+  /** @minimum 0 */
+  maximum_level: number;
+  may_use_first_pick: boolean;
+  /** @minimum 0 */
+  pick: number;
+};
 
 export type ProgressionPrerequisiteLevelView = {
   authored_text: string;
@@ -6797,6 +7141,9 @@ export type ProgressionAccessMechanismView = {
   kind: 'class_archetype_choice';
 } | {
   kind: 'required_dedication';
+} | {
+  kind: 'selectable';
+  selection: ProgressionSelectionView;
 } | {
   kind: 'multiclass_feat';
   selector: ProgressionSelectorView;
@@ -6945,6 +7292,7 @@ export const ProgressionAccessPoolKind = {
   fixed_grants: 'fixed_grants',
   archetype_feats: 'archetype_feats',
   multiclass_feats: 'multiclass_feats',
+  selectable: 'selectable',
 } as const;
 
 export interface ProgressionAccessPoolView {
@@ -6977,7 +7325,7 @@ export const ProgressionConnectionScope = {
   records: 'records',
   native_ancestry: 'native_ancestry',
   declared_grants: 'declared_grants',
-  skill_grants: 'skill_grants',
+  outcomes: 'outcomes',
   companion_access: 'companion_access',
   requirements: 'requirements',
   references: 'references',
@@ -7151,12 +7499,27 @@ export type ProgressionPathAccessKind = typeof ProgressionPathAccessKind[keyof t
 
 
 export const ProgressionPathAccessKind = {
-  skill_grant: 'skill_grant',
+  proficiency_grant: 'proficiency_grant',
+  effect: 'effect',
   rank_increase: 'rank_increase',
   reference: 'reference',
   companion_access: 'companion_access',
   heritage_choice: 'heritage_choice',
 } as const;
+
+/**
+ * One possible source-backed outcome, prior to any character selection.
+ */
+export type ProgressionOutcome = {
+  kind: 'proficiency';
+  value: ProficiencyOutcome;
+} | {
+  kind: 'advancement';
+  value: Advancement;
+} | {
+  kind: 'deferred';
+  value: DeferredGrant;
+};
 
 export interface ProgressionRelatedSubjectView {
   evidence?: RecordNavigationView | null;
@@ -7170,6 +7533,7 @@ export interface ProgressionRelatedSubjectView {
      */
   level?: number | null;
   notes?: string[];
+  outcome?: ProgressionOutcome;
 }
 
 export type ProgressionPathAccessView = ProgressionAccessOccurrenceView | ProgressionRelatedSubjectView;

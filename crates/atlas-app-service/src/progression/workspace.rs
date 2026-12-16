@@ -17,7 +17,7 @@ use atlas_domain::{
 };
 use atlas_record::progression::{
     ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability,
-    companions::catalogs, skill_rank, skill_rank_subject_key,
+    companions::catalogs, proficiency_rank, skill_rank, skill_rank_subject_key,
 };
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
 use std::collections::{BTreeMap, BTreeSet};
@@ -447,7 +447,7 @@ fn resolve_requirement(
     if !graph::known_subject(retrieval, key)? {
         return Err(not_found());
     }
-    if let Some((skill, rank)) = skill_rank(key) {
+    if let Some((skill, rank)) = proficiency_rank(key) {
         return Ok(RequirementCandidate::new(graph::rank_node(
             key, &skill, rank,
         )));
@@ -474,6 +474,20 @@ fn requirement_candidates(
     authored.retain(|key| {
         if let Some((skill, _)) = skill_rank(key) {
             skills.insert(skill_name(&skill).to_owned(), skill);
+            return false;
+        }
+        if let Some((subject, rank)) = proficiency_rank(key) {
+            candidates.insert(
+                key.clone(),
+                RequirementCandidate::new(graph::rank_node(key, &subject, rank)),
+            );
+            return false;
+        }
+        if let Some(target) = atlas_record::progression::capability(key) {
+            candidates.insert(
+                key.clone(),
+                RequirementCandidate::new(graph::capability_node(key, &target)),
+            );
             return false;
         }
         companion_capability(key).is_none()

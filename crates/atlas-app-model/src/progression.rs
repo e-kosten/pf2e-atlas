@@ -168,7 +168,7 @@ pub enum ProgressionConnectionScope {
     Records,
     NativeAncestry,
     DeclaredGrants,
-    SkillGrants,
+    Outcomes,
     CompanionAccess,
     Requirements,
     References,
@@ -237,6 +237,7 @@ pub enum ProgressionAccessPoolKind {
     FixedGrants,
     ArchetypeFeats,
     MulticlassFeats,
+    Selectable,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -420,7 +421,8 @@ pub enum ProgressionAccessRole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProgressionPathAccessKind {
-    SkillGrant,
+    ProficiencyGrant,
+    Effect,
     RankIncrease,
     Reference,
     CompanionAccess,
@@ -541,6 +543,9 @@ pub enum ProgressionAccessMechanismView {
     ClassChoice {},
     ClassArchetypeChoice {},
     RequiredDedication {},
+    Selectable {
+        selection: ProgressionSelectionView,
+    },
     MulticlassFeat {
         selector: Box<ProgressionSelectorView>,
     },
@@ -557,6 +562,42 @@ pub enum ProgressionAccessMechanismView {
         /// None means the declaration could not be checked.
         #[cfg_attr(feature = "openapi", schema(required))]
         declaration: Option<Box<ProgressionGrantDeclarationView>>,
+    },
+}
+
+/// A possible choice. Actor-dependent restrictions remain on the route.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionSelectionView {
+    GeneralFeat {
+        level: u8,
+        distinct_on_repeat: bool,
+    },
+    OwnClassFeat {
+        level: u8,
+    },
+    ApplicableAncestryFeat {
+        level: u8,
+    },
+    AdoptedAncestryFeat {
+        requires_gm_ruling: bool,
+    },
+    ElfHeritage {
+        requires_existing_features: bool,
+    },
+    MulticlassDedication {
+        level: u8,
+        /// Only the lock on taking another dedication is waived.
+        waive_prior_archetype_lock: bool,
+        /// Applies only to attribute prerequisites of this selected dedication.
+        waive_attributes_if_aiuvarin: bool,
+    },
+    DailyFighterFeat {
+        pick: u8,
+        maximum_level: u8,
+        may_use_first_pick: bool,
+        expires_at_next_daily_preparations: bool,
     },
 }
 
@@ -621,6 +662,7 @@ pub enum ProgressionRouteEvidenceKind {
     ClassChoice,
     ClassArchetypeRule,
     MulticlassSelector,
+    Selection,
     AncestryPool,
     Grant,
     RoutePrerequisiteRule,
@@ -638,6 +680,9 @@ pub enum ProgressionPathAccessView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionRelatedSubjectView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub outcome: Option<atlas_domain::ProgressionOutcome>,
     pub id: String,
     pub kind: ProgressionPathAccessKind,
     pub label: String,

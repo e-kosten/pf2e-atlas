@@ -1,6 +1,8 @@
 mod build_conditions;
 mod build_facts;
+mod deferred;
 mod mixed;
+mod outcomes;
 mod qualified_casting;
 mod qualified_requirements;
 mod reviewed;
@@ -13,7 +15,7 @@ use atlas_foundry_model::{SourceContext, admit_document_source};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 
-fn record(pack: &str, source: Value) -> SourceBackedRecord {
+pub(super) fn record(pack: &str, source: Value) -> SourceBackedRecord {
     let body = serde_json::to_vec(&source).unwrap();
     let admission = admit_document_source(
         "Item",
@@ -75,7 +77,7 @@ fn indexed_requirements_preserve_storage_and_subject_keys() {
 }
 
 #[test]
-fn fixed_skill_grants_exclude_equipment_and_spinoff_rules() {
+fn proficiency_outcomes_exclude_equipment_and_spinoff_rules() {
     for (pack, kind, rule_fields) in [
         ("equipment-srd", "equipment", json!({})),
         (
@@ -100,7 +102,7 @@ fn fixed_skill_grants_exclude_equipment_and_spinoff_rules() {
                    "system": {"rules": [rule]}}),
         );
         assert!(
-            fixed_skill_grants(&source).is_empty(),
+            proficiency_outcomes(&source).is_empty(),
             "{kind}: {rule_fields}"
         );
     }
@@ -2365,7 +2367,11 @@ fn only_an_unconditional_upgrade_from_the_bound_choice_establishes_training() {
                upgrade, {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}
             ]}}),
         );
-        assert!(fixed_skill_grants(&source).is_empty());
+        assert!(
+            proficiency_outcomes(&source)
+                .iter()
+                .all(|row| row.selection != OutcomeSelection::Fixed)
+        );
         assert!(award_skills(&source, 1).choices.is_empty());
         let grants = award_skills(&source, 3);
         assert_eq!(grants.choices.len(), usize::from(expected));
@@ -2513,7 +2519,7 @@ fn matching_rechecked_training_excludes_other_branches_and_acquisition() {
     let matched = award_skills(&provider, 1).fixed;
     assert_eq!(matched.len(), 1);
     assert_eq!(matched[0].field, "/system/rules/3");
-    assert_eq!(fixed_skill_grants(&provider)[0].field, "/system/rules/0");
+    assert_eq!(proficiency_outcomes(&provider)[0].field, "/system/rules/0");
 }
 
 #[test]
@@ -2538,7 +2544,11 @@ fn guarded_training_belongs_to_the_exact_earlier_prompt_and_award() {
             ]}
         }),
     );
-    assert!(fixed_skill_grants(&provider).is_empty());
+    assert!(
+        proficiency_outcomes(&provider)
+            .iter()
+            .all(|row| row.selection != OutcomeSelection::Fixed)
+    );
     for (index, expected) in [(8, "/system/rules/2"), (10, "/system/rules/4")] {
         let matched = award_skills(&provider, index).fixed;
         assert_eq!(matched.len(), 1, "{matched:?}");

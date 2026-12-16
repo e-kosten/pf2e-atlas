@@ -282,6 +282,7 @@ impl PreparedRecordFrame {
 }
 
 pub struct PublicationSpool {
+    pub(crate) outcomes: crate::progression_outcomes::Preparation,
     pub(crate) context: SourceArtifactBuildContext,
     pub(crate) packs: Vec<IndexBuildPack>,
     pub(crate) inventory: CompleteSourceInventory,
@@ -316,6 +317,7 @@ impl PublicationSpool {
             inventory,
             expected,
             preparation_hash,
+            outcomes: Default::default(),
             root_keys: std::collections::BTreeSet::new(),
             identities: Vec::new(),
             records: BuildFrameStream::new_in(scratch)?,
@@ -364,6 +366,13 @@ impl PublicationSpool {
             source.record.source(),
         )?)
         .map_err(io)?;
+        if crate::reference_pack_applies(
+            self.context.reference_preparation.as_ref(),
+            "pf2e",
+            source.record.key().pack().as_str(),
+        ) {
+            self.outcomes.observe(&source.record);
+        }
         self.records.push(&PreparedRecordFrame {
             pack: source.record.key().pack().as_str().into(),
             snapshot,

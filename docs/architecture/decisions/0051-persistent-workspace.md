@@ -41,7 +41,7 @@ transaction.
 ### Release schema and migration admission
 
 Fresh workspaces apply the frozen schema 42 baseline and subsequent migrations
-through schema 57. Schema 42 is the minimum direct upgrade. The schema 42 checksum
+through schema 58. Schema 42 is the minimum direct upgrade. The schema 42 checksum
 still binds the original domain SQL and the retired cutover inputs, including
 the schema 41 ledger fingerprint and bridge identity. Earlier builds can
 upgrade an older workspace to schema 42.
@@ -180,6 +180,23 @@ an inference session, whose lifetime ends with its profile. New/forced values ar
 staged, while published values remain stable input/checksum handles. Compact
 capture/resolver identities, live sets and component digests grow with corpus size;
 model memory and observed process RSS remain separate measurements.
+
+### Progression outcome storage
+
+Schema 58 separates generated outcomes from prerequisite and feat-access
+edges. An outcome can have a target rank, selection, duration and effect
+threshold, while a prerequisite needs an exact expression path. Separate
+constraints keep those checks local to each relationship. In a private
+comparison of 1,933 outcomes on the same source, the dedicated table used
+220 KiB less than the tuned combined table. Exact search tied and forward
+paging was slower. The separate table keeps a compact `WITHOUT ROWID`
+owner sequence and pages distinct targets before loading the selected
+witnesses. These measurements describe the comparison corpus.
+
+Source preparation owns these facts. A choice in an individual build would
+need its own occurrence identity and the facts applicable at that point.
+The generated ordinal is local to a reference publication. The saved-domain
+schema and archive contain no choice history.
 
 ## Saved-domain integrity
 

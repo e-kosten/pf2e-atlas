@@ -89,13 +89,14 @@ pub use progression_families::{
 };
 mod progression_grants;
 pub use progression_grants::CheckedProgressionGrant;
+mod progression_outcomes;
 mod progression_paths;
 mod progression_subjects;
 pub use progression_paths::{
     ClassFeatProviders, ClassFeatSelection, ProgressionAccessKind, ProgressionPathNeighbor,
     ProgressionPathRoute,
 };
-pub use progression_subjects::{DeclaredGrantPath, ProgressionSubjectEvidence, SkillGrantPath};
+pub use progression_subjects::{DeclaredGrantPath, OutcomePath, ProgressionSubjectEvidence};
 mod projections;
 mod publication_delta;
 pub mod query;

@@ -158,16 +158,16 @@ impl AtlasRetrievalService {
         Ok(self.index.read_subject_references(subject)?)
     }
 
-    pub fn read_skill_grant_paths(
+    pub fn read_outcome_paths(
         &self,
         record: Option<&RecordKey>,
         subject: Option<&str>,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<atlas_index::SkillGrantPath>, SearchError> {
+    ) -> Result<ProgressionPage<atlas_index::OutcomePath>, SearchError> {
         Ok(self
             .index
-            .read_skill_grant_paths(record, subject, offset, limit)?)
+            .read_outcome_paths(record, subject, offset, limit)?)
     }
 
     pub fn read_declared_grant_paths(
@@ -181,6 +181,15 @@ impl AtlasRetrievalService {
         Ok(self
             .index
             .read_declared_grant_paths(record, direction, checked, offset, limit)?)
+    }
+
+    pub fn selection_pool_page(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<Vec<atlas_index::IndexedFeatAccess>>, SearchError> {
+        Ok(self.index.selection_pool_page(key, offset, limit)?)
     }
 
     pub fn feat_access_from(

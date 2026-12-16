@@ -15,10 +15,11 @@ pub struct ProgressionSubjectEvidence {
     pub occurrences: BTreeMap<RecordKey, BTreeMap<String, String>>,
 }
 
-pub struct SkillGrantPath {
+pub struct OutcomePath {
     pub record: RecordKey,
     pub subject: String,
-    pub field: String,
+    pub ordinal: usize,
+    pub outcome: atlas_domain::ProgressionOutcome,
 }
 
 pub struct DeclaredGrantPath {
@@ -105,8 +106,8 @@ impl SqliteIndexReader {
              FROM progression_edges e JOIN records r ON r.record_id=e.owner_record_id
              WHERE e.kind='prerequisite' AND e.source_subject IS NOT NULL {subject_source}
              UNION
-             SELECT e.target_subject,NULL,NULL FROM progression_edges e
-             WHERE e.kind='skill_grant' AND e.target_subject IS NOT NULL {grant_target}"
+             SELECT e.target_subject,NULL,NULL FROM progression_outcomes e
+             WHERE e.operation<>'deferred_grant' {grant_target}"
         );
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&query)?;
@@ -134,7 +135,7 @@ impl SqliteIndexReader {
             .prepare_cached(
                 "SELECT 1 WHERE
              EXISTS(SELECT 1 FROM progression_edges WHERE source_subject=?1)
-             OR EXISTS(SELECT 1 FROM progression_edges WHERE target_subject=?1)",
+             OR EXISTS(SELECT 1 FROM progression_outcomes WHERE target_subject=?1 AND operation<>'deferred_grant')",
             )?
             .exists([subject])?)
     }
@@ -182,65 +183,64 @@ impl SqliteIndexReader {
             .collect()
     }
 
-    pub fn read_skill_grant_paths(
+    pub fn read_outcome_paths(
         &self,
         record: Option<&RecordKey>,
         subject: Option<&str>,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<SkillGrantPath>, IndexError> {
+    ) -> Result<ProgressionPage<OutcomePath>, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
-        let sql = if record.is_some() {
+        let (neighbor, filter, anchor) = match (record, subject) {
+            (Some(key), None) => ("e.target_subject", "r.key", key.to_string()),
+            (None, Some(key)) => ("r.key", "e.target_subject", key.to_owned()),
+            _ => {
+                return Err(IndexError::Invalid(
+                    "outcome path requires one anchor".into(),
+                ));
+            }
+        };
+        // Page distinct destinations before attaching all the witnesses. A
+        // repeated award can cross the page boundary in either direction.
+        let sql = format!(
             "WITH edges AS MATERIALIZED (
-                 SELECT e.target_subject AS neighbor,r.key AS owner,e.target_subject AS subject,
-                        e.field_path AS field,r.level,r.name_lookup_key,e.ordinal
-                 FROM progression_edges e
-                 JOIN records r ON r.record_id=e.source_record_id
-                 WHERE e.kind='skill_grant' AND r.key=?1
-             ),
-             neighbors AS (
+                 SELECT {neighbor} AS neighbor,r.key AS owner,e.target_subject,
+                        e.ordinal,e.operation,e.binding_json,r.level,r.name_lookup_key
+                 FROM progression_outcomes e JOIN records r ON r.record_id=e.owner_record_id
+                 WHERE {filter}=?1
+             ), neighbors AS (
                  SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
                  ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
              )
-             SELECT e.neighbor,e.owner,e.subject,e.field
+             SELECT e.owner,e.ordinal,e.target_subject,e.operation,e.binding_json,e.neighbor
              FROM neighbors p JOIN edges e USING(neighbor)
              ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
-        } else {
-            "SELECT r.key,r.key,e.target_subject,e.field_path
-             FROM progression_edges e
-             JOIN records r ON r.record_id=e.source_record_id
-             WHERE e.kind='skill_grant' AND e.target_subject=?1
-             ORDER BY r.level IS NULL,r.level,r.name_lookup_key,r.key,e.ordinal
-             LIMIT ?2 OFFSET ?3"
-        };
-        let mut statement = self.native()?.prepare_cached(sql)?;
-        let anchor = record
-            .map(ToString::to_string)
-            .or_else(|| subject.map(str::to_owned))
-            .ok_or_else(|| IndexError::Invalid("skill grant path requires an anchor".into()))?;
-        let rows = statement.query_map(params![anchor, requested, offset], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })?;
-        let entries = rows.collect::<Result<Vec<_>, _>>()?;
-        let grouped = entries.chunk_by(|a, b| record.is_some() && a.0 == b.0);
+        );
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let entries = statement
+            .query_map(params![anchor, requested, offset], |row| {
+                Ok((
+                    row.get::<_, String>(5)?,
+                    crate::progression_outcomes::Witness::read(row)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let grouped = entries.chunk_by(|a, b| a.0 == b.0);
         let has_more = grouped.clone().count() > limit;
-        let entries = grouped
-            .take(limit)
-            .flatten()
-            .map(|(_, record, subject, field)| {
-                Ok(SkillGrantPath {
-                    record: indexed_key(record.clone())?,
-                    subject: subject.clone(),
-                    field: field.clone(),
-                })
+        let n = grouped.take(limit).map(<[_]>::len).sum();
+        let page: Vec<_> = entries.into_iter().take(n).map(|(_, w)| w).collect();
+        let facts = self.resolve_outcomes(&page)?;
+        let entries = page
+            .into_iter()
+            .zip(facts)
+            .map(|(w, outcome)| OutcomePath {
+                record: w.owner,
+                subject: w.target,
+                ordinal: w.ordinal,
+                outcome,
             })
-            .collect::<Result<_, IndexError>>()?;
+            .collect();
         Ok(ProgressionPage { entries, has_more })
     }
 

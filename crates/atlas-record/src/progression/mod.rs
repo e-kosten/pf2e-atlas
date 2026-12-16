@@ -1,6 +1,7 @@
 //! Root character-building progression prepared against a complete source inventory.
 pub mod access;
 mod awards;
+pub mod capabilities;
 pub use awards::GrantSelection;
 mod build_condition;
 mod build_facts;
@@ -8,18 +9,28 @@ mod casting_requirement;
 mod class_choice;
 pub mod class_sources;
 pub mod companions;
+mod deferred;
+pub use deferred::DeferredGrantPreparation;
 mod grant_predicate;
 mod identity;
 pub use identity::{
-    ProgressionSubject, companion_capability, companion_subject_key, selected_class_option,
-    skill_rank, skill_rank_subject_key,
+    ProgressionSubject, capability, capability_key, companion_capability, companion_subject_key,
+    proficiency_rank, selected_class_option, skill_rank, skill_rank_subject_key,
 };
 mod mappings;
+mod outcomes;
 mod parse;
+pub use outcomes::{
+    OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyDiagnostic,
+    ProficiencyEvidence, ProficiencyIssue, ProficiencyOutcome, proficiency_evidence,
+    proficiency_outcomes,
+};
+mod spell_advancement;
+pub use spell_advancement::SpellAdvancementPreparation;
 mod subjects;
 pub use subjects::{
     AwardSkills, CheckedDeclaredGrant, FixedSkillGrant, SkillChoiceGrant, declared_grant_condition,
-    fixed_skill_grants, skill_grants_at_award,
+    skill_grants_at_award,
 };
 #[cfg(test)]
 mod tests;

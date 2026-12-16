@@ -35,10 +35,6 @@ pub struct AwardSkills {
     pub passage: Option<SourceContentLocator>,
 }
 
-pub fn fixed_skill_grants(record: &SourceBackedRecord) -> Vec<FixedSkillGrant> {
-    skill_grants(record, None).fixed
-}
-
 /// Check training on this declaration only. At acquisition, an upgrade can be
 /// simultaneous if it is unconditional, otherwise its binding must be earlier.
 /// Reevaluation can only use upgrades still active under the same selection.
@@ -81,12 +77,12 @@ pub fn skill_grants_at_award(
     };
     skill_grants(
         record,
-        Some(Award {
+        Award {
             before: grant.rule_index,
             guard,
             rechecked,
             prose,
-        }),
+        },
     )
 }
 
@@ -97,7 +93,7 @@ struct Award<'a> {
     prose: Option<(FixedSkillGrant, SourceContentLocator)>,
 }
 
-fn skill_grants(record: &SourceBackedRecord, award: Option<Award<'_>>) -> AwardSkills {
+fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return AwardSkills::default();
     };
@@ -105,15 +101,12 @@ fn skill_grants(record: &SourceBackedRecord, award: Option<Award<'_>>) -> AwardS
     if item.is_physical() {
         return AwardSkills::default();
     }
-    let rechecked = award.as_ref().is_some_and(|g| g.rechecked);
-    let before = award.as_ref().and_then(|g| g.before);
+    let rechecked = award.rechecked;
+    let before = award.before;
     let mut training = AwardSkills::default();
     let grants = &mut training.fixed;
     let mut guarded = Vec::new();
-    let written = award
-        .as_ref()
-        .and_then(|g| g.prose.as_ref())
-        .map(|(grant, _)| &grant.subject);
+    let written = award.prose.as_ref().map(|(grant, _)| &grant.subject);
     let mut written_skill_has_rule = false;
     if let Some(rules) = item.rules().value() {
         for (index, rule) in rules.iter().enumerate() {
@@ -134,8 +127,7 @@ fn skill_grants(record: &SourceBackedRecord, award: Option<Award<'_>>) -> AwardS
             };
             let skill = named_skill(binding);
             written_skill_has_rule |= written.is_some() && skill.as_ref() == written;
-            let Some((rank, conditional)) =
-                active_upgrade(record, item, &rule, index, award.as_ref())
+            let Some((rank, conditional)) = active_upgrade(record, item, &rule, index, &award)
             else {
                 continue;
             };
@@ -152,8 +144,7 @@ fn skill_grants(record: &SourceBackedRecord, award: Option<Award<'_>>) -> AwardS
                 } else {
                     grants.push(grant);
                 }
-            } else if award.is_some()
-                && !rechecked
+            } else if !rechecked
                 && before.is_none_or(|award| index < award)
                 && let Some((producer, values)) = super::awards::producer(item, index, binding)
                 && let Some(options) = values
@@ -176,7 +167,7 @@ fn skill_grants(record: &SourceBackedRecord, award: Option<Award<'_>>) -> AwardS
         return training;
     }
     initial_training(item, grants);
-    if let Some((written, passage)) = award.and_then(|g| g.prose) {
+    if let Some((written, passage)) = award.prose {
         // Do not use prose to bypass an inactive upgrade for this skill, or
         // to resolve disagreement about the selected branch. Independent
         // training (including other skill choices) retains its own evidence.
@@ -203,24 +194,11 @@ fn active_upgrade(
     item: ItemSourceView<'_>,
     rule: &ActiveEffectLikeRule,
     index: usize,
-    award: Option<&Award<'_>>,
+    award: &Award<'_>,
 ) -> Option<(ProficiencyRank, bool)> {
-    if rule.mode.as_value() != Some(&Mode::Upgrade)
-        || rule.spinoff.as_value().is_some_and(|slug| !slug.is_empty())
-        || !class_choices::unconditional(
-            &rule.ignored,
-            &SourcePresence::Missing,
-            &rule.requires_equipped,
-            &rule.requires_investment,
-        )
-        || !matches!(
-            rule.phase,
-            SourcePresence::Missing | SourcePresence::Value(Phase::ApplyAEs | Phase::BeforeDerived)
-        )
-    {
+    if !supported_upgrade(rule) || disputed_training(record, rule.path.as_value()?) {
         return None;
     }
-
     let JSONValue::Number(rank) = rule.value.as_value()? else {
         return None;
     };
@@ -231,10 +209,9 @@ fn active_upgrade(
         _ => return None,
     };
     if predicate.is_empty() {
-        return award.is_none_or(|a| !a.rechecked).then_some((rank, false));
+        return (!award.rechecked).then_some((rank, false));
     }
 
-    let award = award?;
     let expected = award.guard.as_ref()?;
     if (!award.rechecked && index >= award.before?)
         || !matches!(rule.test_domains, SourcePresence::Missing)
@@ -246,7 +223,34 @@ fn active_upgrade(
     (selection(&guard, index).as_ref() == Some(expected)).then_some((rank, true))
 }
 
-fn initial_training(item: ItemSourceView<'_>, grants: &mut Vec<FixedSkillGrant>) {
+pub(super) fn supported_upgrade(rule: &ActiveEffectLikeRule) -> bool {
+    supported_rank_change(rule, Mode::Upgrade)
+}
+
+/// Lizardfolk Lore's unconditional Nature effect disagrees with the
+/// written choice of Nature or Occultism. Keep Survival independent.
+pub(super) fn disputed_training(record: &SourceBackedRecord, path: &str) -> bool {
+    record.key().pack().as_str() == "feats-srd"
+        && record.key().id().as_str() == "FhCsnHjdIUyKteCM"
+        && path == "system.skills.nature.rank"
+}
+
+pub(super) fn supported_rank_change(rule: &ActiveEffectLikeRule, mode: Mode) -> bool {
+    rule.mode.as_value() == Some(&mode)
+        && rule.spinoff.as_value().is_none_or(String::is_empty)
+        && class_choices::unconditional(
+            &rule.ignored,
+            &SourcePresence::Missing,
+            &rule.requires_equipped,
+            &rule.requires_investment,
+        )
+        && matches!(
+            rule.phase,
+            SourcePresence::Missing | SourcePresence::Value(Phase::ApplyAEs | Phase::BeforeDerived)
+        )
+}
+
+pub(super) fn initial_training(item: ItemSourceView<'_>, grants: &mut Vec<FixedSkillGrant>) {
     let skills = match item {
         ItemSourceView::ClassSource(class) => class
             .system

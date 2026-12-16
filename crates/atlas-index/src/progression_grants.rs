@@ -65,8 +65,14 @@ struct CheckedGrantBatch {
     sql_input: Option<String>,
 }
 
+pub(crate) type SelectionPools = Vec<(
+    RecordKey,
+    atlas_record::progression::access::selectable::Pool,
+    u8,
+)>;
 #[derive(Default)]
 pub(crate) struct ProgressionGrantCache {
+    pub(crate) selections: std::cell::OnceCell<SelectionPools>,
     batches: RefCell<BTreeMap<GrantScope, CheckedGrantBatch>>,
     provider_sources: RefCell<BTreeMap<RecordKey, Arc<SourceBackedRecord>>>,
 }
@@ -173,7 +179,7 @@ impl SqliteIndexReader {
         read(batch)
     }
 
-    fn progression_pack_applies(&self, key: &RecordKey) -> bool {
+    pub(crate) fn progression_pack_applies(&self, key: &RecordKey) -> bool {
         reference_pack_applies(
             self.context().reference_preparation.as_ref(),
             "pf2e",

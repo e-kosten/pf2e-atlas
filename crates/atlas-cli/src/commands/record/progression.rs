@@ -83,7 +83,7 @@ enum AccessSection {
 
 use ProgressionAccessPoolKind as PoolKind;
 
-const ACCESS_POOLS: [PoolKind; 8] = [
+const ACCESS_POOLS: [PoolKind; 9] = [
     PoolKind::ClassFeats,
     PoolKind::ClassFeatures,
     PoolKind::ClassChoices,
@@ -92,6 +92,7 @@ const ACCESS_POOLS: [PoolKind; 8] = [
     PoolKind::FixedGrants,
     PoolKind::ArchetypeFeats,
     PoolKind::MulticlassFeats,
+    PoolKind::Selectable,
 ];
 
 fn access_pool_name(kind: PoolKind) -> &'static str {
@@ -104,6 +105,7 @@ fn access_pool_name(kind: PoolKind) -> &'static str {
         PoolKind::FixedGrants => "fixed-grants",
         PoolKind::ArchetypeFeats => "archetype-feats",
         PoolKind::MulticlassFeats => "multiclass-feats",
+        PoolKind::Selectable => "selectable",
     }
 }
 

@@ -81,7 +81,7 @@ fn choice_path(expr: &Expression) -> Option<String> {
     }
 }
 
-fn text(expr: &Expression, timing: Timing) -> Option<String> {
+pub(super) fn text(expr: &Expression, timing: Timing) -> Option<String> {
     let selected = |path: String| match timing {
         Timing::Rechecked => format!("you have {path} selected"),
         _ => format!("you choose {path}"),

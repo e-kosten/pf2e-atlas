@@ -148,6 +148,26 @@ separate condition. For example, combine **Duration** of at least 10 minutes
 with **Sustained** set to **No**. The spell page shows the original duration,
 including any conditions in the rules text.
 
+### Find a feat that improves a proficiency
+
+Choose **Ancestry Feat** in **Kind**, then open **Advanced → Add condition**
+and choose **Grants proficiency**. Select **Deception** and **Expert**.
+Open **Expert Longevity** and select **Progression** to see the conditions.
+During daily preparations, Ancestral Longevity trains you in one skill.
+Expert Longevity lets you also become an expert in a skill you’re already
+trained in, such as Deception. Both benefits end at your next daily preparations.
+
+Clear **Ancestry Feat** to include **Captivator Dedication**. It lets you
+choose Deception or Diplomacy. You become trained in your chosen skill,
+or an expert if you’re already trained in it.
+
+**Expert** matches an explicit Expert stage. Choose **at least** to include
+higher ranks. Selection, duration and level in one condition must describe
+the same benefit. Two separate conditions can match alternatives that you
+can’t take together. Use **Progression effect** to find other changes such as
+darkvision or a spell slot. Excluding either condition removes records with
+a matching indexed outcome. Atlas can miss exceptions written only in prose.
+
 ### Find feats and dedications by prerequisite
 
 To focus on feats, choose **Character Advancement** in **Kind**. For skill and

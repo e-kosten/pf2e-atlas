@@ -1,5 +1,9 @@
 //! Project the requirements of a selected access occurrence without rewriting the feat's own tree.
 mod predicate;
+
+pub(super) fn outcome_guard(expr: &atlas_domain::GrantExpression) -> Option<String> {
+    predicate::text(&predicate::project(expr.clone()), Timing::OnGrant)
+}
 use super::{
     graph::invalid_artifact,
     occurrence,
@@ -673,6 +677,11 @@ fn qualify(
             Policy::Adjusted
         }
         None => match route.mechanism {
+            // Neither the provider nor the target establishes an aiuvarin
+            // heritage. Keep the conditional attribute requirements visible.
+            Mechanism::Selectable {
+                selection: atlas_app_model::ProgressionSelectionView::MulticlassDedication { .. },
+            } => Policy::Adjusted,
             Mechanism::ArchetypeFeat { .. } if context == Some(ProofContext::PossibleException) => {
                 Policy::Unresolved
             }

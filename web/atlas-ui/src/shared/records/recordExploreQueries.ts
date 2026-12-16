@@ -320,7 +320,8 @@ export function progressionConnectionsQuery(
 const recordConnectionSections = [
   { direction: "incoming", scope: "declared_grants", heading: "Granted by" },
   { direction: "outgoing", scope: "declared_grants", heading: "Grants" },
-  { direction: "outgoing", scope: "skill_grants", heading: "Skill training" },
+  { direction: "incoming", scope: "outcomes", heading: "Conditional grants from" },
+  { direction: "outgoing", scope: "outcomes", heading: "Benefits and changes" },
   { direction: "outgoing", scope: "companion_access", heading: "Companion access" },
 ] as const;
 

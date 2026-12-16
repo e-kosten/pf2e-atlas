@@ -1,0 +1,789 @@
+use super::*;
+use ProficiencyRank::*;
+use atlas_domain::{GrantComparison, GrantExpression};
+
+fn outcomes(rules: Value) -> Vec<ProficiencyOutcome> {
+    proficiency_outcomes(&record(
+        "feats-srd",
+        json!({
+            "_id":"Proficiencies001","name":"Training","type":"feat","system":{"rules":rules}
+        }),
+    ))
+}
+
+fn eligible(
+    name: &str,
+    comparison: GrantComparison,
+    rank: Option<ProficiencyRank>,
+) -> OutcomeCondition {
+    OutcomeCondition::Rank {
+        skill: name.into(),
+        comparison,
+        rank,
+    }
+}
+
+fn upgrade(skill: &str, value: Value) -> Value {
+    json!({"key":"ActiveEffectLike","mode":"upgrade","path":format!("system.skills.{skill}.rank"),"value":value})
+}
+
+#[test]
+fn captivator_and_guerrilla_preserve_entry_eligibility_independently_of_prompt_and_effect() {
+    for (other, both) in [("diplomacy", false), ("thievery", true)] {
+        let mut rules = vec![json!({
+            "key":"ChoiceSet","rollOption":"training",
+            "predicate":[{"or":[{"lte":["skill:deception:rank",1]},{"lte":[format!("skill:{other}:rank"),1]}]}],
+            "choices":[]
+        })];
+        for skill in ["deception", other] {
+            for rank in 1..=2 {
+                let value = format!("{skill}-{rank}");
+                let mut guards = vec![json!(format!("skill:{skill}:rank:{}", rank - 1))];
+                if both && rank == 2 {
+                    let remaining = if skill == other { "deception" } else { other };
+                    guards.push(json!({"gte":[format!("skill:{remaining}:rank"),1]}));
+                }
+                rules[0]["choices"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"value":value,"predicate":guards}));
+                let mut effect = upgrade(skill, json!(rank));
+                effect["predicate"] = json!([format!("training:{value}")]);
+                rules.push(effect);
+            }
+        }
+        let rows = outcomes(json!(rules));
+        assert_eq!(rows.len(), 4);
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.selection, OutcomeSelection::Named);
+            assert_eq!(row.producer, Some(0));
+            assert_eq!(row.option, Some(i));
+            assert_eq!(row.field, format!("/system/rules/{}", i + 1));
+            assert!(matches!(&row.availability,Some(OutcomeCondition::Any(v)) if v.len()==2));
+            assert!(
+                matches!(&row.activation,Some(OutcomeCondition::Grant(GrantExpression::Choice{producer:0,option,..})) if *option==i)
+            );
+        }
+        assert_eq!(
+            rows[0].eligibility,
+            Some(eligible("Deception", GrantComparison::Exact, None))
+        );
+        let trained = eligible("Deception", GrantComparison::Exact, Some(Trained));
+        assert_eq!(
+            rows[1].eligibility,
+            Some(if both {
+                OutcomeCondition::All(vec![
+                    trained,
+                    eligible("Thievery", GrantComparison::AtLeast, Some(Trained)),
+                ])
+            } else {
+                trained
+            })
+        );
+        assert_eq!(rows[1].rank, Expert);
+        rules[0]["rollOption"] = json!("stale");
+        rules.push(upgrade("medicine", json!(1)));
+        let rows = outcomes(json!(rules));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].selection, OutcomeSelection::Fixed);
+    }
+}
+
+#[test]
+fn dandy_automatically_resolves_two_independent_ranks() {
+    let mut rules = Vec::new();
+    for skill in ["deception", "society"] {
+        rules.push(
+            json!({"key":"ChoiceSet","flag":format!("{skill}Rank"),"choices":[
+                {"predicate":[{"gte":[format!("skill:{skill}:rank"),1]}],"value":2},
+                {"predicate":[{"lte":[format!("skill:{skill}:rank"),0]}],"value":1}
+            ]}),
+        );
+        rules.push(upgrade(
+            skill,
+            json!(format!("{{item|flags.system.rulesSelections.{skill}Rank}}")),
+        ));
+    }
+    let rows = outcomes(json!(rules));
+    assert_eq!(rows.len(), 4);
+    assert!(
+        rows.iter()
+            .all(|r| r.selection == OutcomeSelection::Automatic)
+    );
+    assert_eq!(rows[0].producer, Some(0));
+    assert_eq!(rows[2].producer, Some(2));
+    assert_eq!(rows[0].rank, Expert);
+    assert_eq!(
+        rows[0].eligibility,
+        Some(eligible(
+            "Deception",
+            GrantComparison::AtLeast,
+            Some(Trained)
+        ))
+    );
+    assert_eq!(
+        rows[3].eligibility,
+        Some(eligible("Society", GrantComparison::AtMost, None))
+    );
+}
+
+#[test]
+fn longevity_requires_exact_expiration_and_bound_selection() {
+    for (flag, slug, parent) in [
+        ("expertLongevity", "expert-longevity", "Ancestral Longevity"),
+        ("endlessMemories", "endless-memories", "Ancient Memories"),
+    ] {
+        let mut doc = json!({"_id":"LongevityExample","name":"Long memory","type":"feat","system":{
+            "description":{"value":format!("<p>@UUID[Compendium.pf2e.feats-srd.Item.{parent}]. This lasts until your {parent} expires.</p>")},
+            "rules":[
+                {"key":"RollOption","option":slug,"alwaysActive":true,"toggleable":true,"phase":"beforeDerived",
+                 "suboptions":{"config":"skills","predicate":["skill:{choice|value}:rank:1"]}},
+                upgrade(&format!("{{item|flags.system.rulesSelections.{flag}}}"),json!(2))
+            ]
+        }});
+        let rows = proficiency_outcomes(&record("feats-srd", doc.clone()));
+        assert_eq!(rows.len(), 16);
+        for row in rows {
+            let ProficiencySubject::Skill { name } = row.subject else {
+                panic!()
+            };
+            assert_eq!(row.selection, OutcomeSelection::Open);
+            assert_eq!(row.rank, Expert);
+            assert_eq!(
+                row.eligibility,
+                Some(eligible(&name, GrantComparison::Exact, Some(Trained)))
+            );
+            assert_eq!(row.duration, OutcomeDuration::Temporary);
+            assert_eq!(row.expires_with.as_deref(), Some(parent));
+        }
+        doc["system"]["description"]["value"] = json!("expired witness");
+        assert!(proficiency_outcomes(&record("feats-srd", doc)).is_empty());
+    }
+}
+
+#[test]
+fn canny_acumen_keeps_later_master_on_the_same_selected_target() {
+    let rows = outcomes(json!([
+        {"key":"ChoiceSet","flag":"stat","choices":[{"value":"system.perception.rank"},{"value":"system.saves.will.rank"}]},
+        {"key":"ActiveEffectLike","path":"{item|flags.system.rulesSelections.stat}","mode":"upgrade",
+         "value":"ternary(gte(@actor.level,17),3,2)"}
+    ]));
+    assert_eq!(rows.len(), 4);
+    for group in rows.as_chunks::<2>().0 {
+        assert_eq!(group[0].option, group[1].option);
+        assert_eq!(group[0].subject, group[1].subject);
+        assert_eq!((group[0].level, group[0].rank), (None, Expert));
+        assert_eq!((group[1].level, group[1].rank), (Some(17), Master));
+    }
+    assert_eq!(rows[0].subject, ProficiencySubject::Perception);
+    assert_eq!(
+        rows[2].subject,
+        ProficiencySubject::SavingThrow {
+            save: ActorSave::Will
+        }
+    );
+}
+
+fn skill(name: &str) -> ProficiencySubject {
+    ProficiencySubject::Skill { name: name.into() }
+}
+
+#[test]
+fn background_options_retain_the_prompt_entry_for_both_strings_and_objects() {
+    for (name, key, entries, expected) in [
+        (
+            "Able Carter",
+            "skill",
+            json!([{"value":"deception"},{"value":"diplomacy"}]),
+            ["Deception", "Diplomacy"],
+        ),
+        (
+            "Glory Hound",
+            "choice.skill",
+            json!([{"value":{"skill":"intimidation","feat":"Intimidating Glare"}},{"value":{"skill":"performance","feat":"Impressive Performance"}}]),
+            ["Intimidation", "Performance"],
+        ),
+    ] {
+        let prompt =
+            json!({"key":"ChoiceSet","flag":key.split('.').next().unwrap(),"choices":entries});
+        let effect = upgrade(
+            &format!("{{item|flags.system.rulesSelections.{key}}}"),
+            json!(1),
+        );
+        let read = |rules: Value| {
+            proficiency_outcomes(&record(
+                "backgrounds",
+                json!({
+                    "_id":"ChoiceBackground","type":"background","name":name,"system":{"rules":rules}
+                }),
+            ))
+        };
+        let rows = read(json!([prompt, effect]));
+        assert_eq!(rows.len(), 2);
+        for (i, name) in expected.iter().enumerate() {
+            assert_eq!(rows[i].subject, skill(name));
+            assert_eq!(rows[i].selection, OutcomeSelection::Named);
+            assert_eq!((rows[i].producer, rows[i].option), (Some(0), Some(i)));
+        }
+        assert!(read(json!([effect, prompt])).is_empty());
+        assert!(read(json!([prompt, effect, prompt])).is_empty());
+    }
+}
+
+#[test]
+fn object_choice_cannot_cross_product_skill_with_rank() {
+    let prompt = json!({"key":"ChoiceSet","flag":"skill","choices":[
+        {"predicate":["skill:acrobatics:rank:0"],"value":{"slug":"acrobatics","rank":1}},
+        {"predicate":["skill:athletics:rank:1"],"value":{"slug":"athletics","rank":2}}
+    ]});
+    let read = |flag: &str| {
+        outcomes(json!([
+            prompt,
+            upgrade(
+                "{item|flags.system.rulesSelections.skill.slug}",
+                json!(format!("@item.flags.system.rulesSelections.{flag}.rank"))
+            )
+        ]))
+    };
+    let rows = read("skill");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        (&rows[0].subject, rows[0].rank),
+        (&skill("Acrobatics"), Trained)
+    );
+    assert_eq!(
+        (&rows[1].subject, rows[1].rank),
+        (&skill("Athletics"), Expert)
+    );
+    assert_eq!(
+        rows[1].eligibility,
+        Some(eligible("Athletics", GrantComparison::Exact, Some(Trained)))
+    );
+    assert!(read("other").is_empty());
+}
+
+#[test]
+fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
+    let prompt = |flag: &str, guard: Value| json!({"key":"ChoiceSet","choices":{"config":"skills","predicate":[guard]},"flag":flag});
+    let raise = |flag: &str, rank: u8| {
+        upgrade(
+            &format!("{{item|flags.system.rulesSelections.{flag}}}"),
+            json!(rank),
+        )
+    };
+    let natural = outcomes(json!([
+        prompt("skillOne", json!("skill:{choice|value}:rank:0")),
+        raise("skillOne", 1),
+        prompt("skillTwo", json!("skill:{choice|value}:rank:0")),
+        raise("skillTwo", 1)
+    ]));
+    assert_eq!(natural.len(), 32);
+    for (i, row) in natural.iter().enumerate() {
+        assert_eq!(row.selection, OutcomeSelection::Open);
+        assert_eq!(row.producer, Some(if i < 16 { 0 } else { 2 }));
+        assert_eq!(
+            row.eligibility,
+            Some(eligible(
+                STANDARD_SKILLS[i % 16],
+                GrantComparison::Exact,
+                None
+            ))
+        );
+    }
+    let rules = json!([
+        prompt(
+            "skillMaster",
+            json!({"gte":["skill:{choice|value}:rank",2]})
+        ),
+        prompt(
+            "skillExpert",
+            json!({"gte":["skill:{choice|value}:rank",1]})
+        ),
+        raise("skillExpert", 2),
+        raise("skillMaster", 3)
+    ]);
+    let read = |text: &str| {
+        proficiency_evidence(&record(
+            "feats-srd",
+            json!({
+                "_id":"c9rhGmKft1BVT4JO","type":"feat","name":"Skill Mastery","system":{
+                    "description":{"value":text},"rules":rules
+                }
+            }),
+        ))
+    };
+    let rows=read("Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert.").outcomes;
+    assert_eq!(rows.len(), 32);
+    for row in rows {
+        let ProficiencySubject::Skill { name } = row.subject else {
+            panic!()
+        };
+        let (prior, pick) = if row.rank == Master {
+            (Expert, 0)
+        } else {
+            (Trained, 1)
+        };
+        assert_eq!(row.producer, Some(pick));
+        assert_eq!(
+            row.eligibility,
+            Some(eligible(&name, GrantComparison::Exact, Some(prior)))
+        );
+        assert!(row.written.is_some());
+    }
+    let changed = read("Choose a skill.");
+    assert!(changed.outcomes.is_empty());
+    assert_eq!(
+        changed.diagnostics[0].reason,
+        ProficiencyIssue::MissingWitness
+    );
+}
+
+#[test]
+fn withdraw_disputed_nature_and_preserve_survival_in_discovery_and_award_proof() {
+    let source = record(
+        "feats-srd",
+        json!({
+            "_id":"FhCsnHjdIUyKteCM","name":"Lizardfolk Lore","type":"feat","system":{
+                "description":{"value":"You gain the trained proficiency rank in Survival and either Nature or Occultism."},
+                "rules":[upgrade("nature",json!(1)),upgrade("survival",json!(1)),{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Additional Lore"}]
+            }
+        }),
+    );
+    let evidence = proficiency_evidence(&source);
+    assert_eq!(
+        evidence.diagnostics,
+        vec![ProficiencyDiagnostic {
+            field: "/system/rules/0".into(),
+            reason: ProficiencyIssue::Conflict
+        }]
+    );
+    assert_eq!(evidence.outcomes.len(), 1);
+    assert_eq!(evidence.outcomes[0].subject, skill("Survival"));
+    let award = award_skills(&source, 2);
+    assert_eq!(award.fixed.len(), 1);
+    assert_eq!(award.fixed[0].subject, skill("Survival"));
+}
+
+#[test]
+fn written_expert_choice_depends_on_deception_for_both_targets() {
+    let read = |text: &str| {
+        proficiency_outcomes(&record(
+            "feats-srd",
+            json!({
+                "_id":"LlV0KHIebzdczgyD","name":"Rose Warden Dedication","type":"feat",
+                "system":{"description":{"value":text},"rules":[]}
+            }),
+        ))
+    };
+    let span = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth.";
+    let rows = read(span);
+    assert_eq!(rows.len(), 3);
+    for (i, name) in ["Deception", "Stealth"].iter().enumerate() {
+        let row = &rows[i + 1];
+        assert_eq!(row.subject, skill(name));
+        assert_eq!(row.rank, Expert);
+        assert_eq!(
+            row.eligibility,
+            Some(eligible(
+                "Deception",
+                GrantComparison::AtLeast,
+                Some(Trained)
+            ))
+        );
+        assert_eq!(row.written.as_deref(), Some(span));
+    }
+    assert!(read(&span.replace("Stealth", "Thievery")).is_empty());
+}
+
+#[test]
+fn lore_stages_derive_from_the_whole_skill_and_legendary_guard() {
+    let lore = |slug: &str, formula: &str| {
+        json!({"key":"ActiveEffectLike","mode":"override","path":format!("system.skills.{slug}"),
+            "value":{"attribute":"int","rank":formula,"label":"{item|name}"}
+        })
+    };
+    let schedule = "match(when(gte(@actor.level, 15), 4), when(gte(@actor.level, 7), 3),when(gte(@actor.level, 3), 2),1)";
+    let rows = outcomes(json!([
+        lore("elf-lore", schedule),
+        lore(
+            "bardic-lore",
+            "match(when(gte(@actor.system.skills.occultism.rank, 4), 2),1)"
+        ),
+        lore("any-lore", schedule),
+        lore("unknown-lore", "match(when(gte(@actor.level, 5), 4),1)")
+    ]));
+    assert_eq!(rows.len(), 6);
+    assert!(rows[..4].iter().all(|r| r.subject
+        == ProficiencySubject::Lore {
+            name: "Elf Lore".into()
+        }));
+    assert_eq!(
+        rows[..4]
+            .iter()
+            .map(|r| (r.level, r.rank))
+            .collect::<Vec<_>>(),
+        vec![
+            (None, Trained),
+            (Some(3), Expert),
+            (Some(7), Master),
+            (Some(15), Legendary)
+        ]
+    );
+    assert_eq!(rows[5].rank, Expert);
+    assert_eq!(
+        rows[5].subject,
+        ProficiencySubject::Lore {
+            name: "Bardic Lore".into()
+        }
+    );
+    assert_eq!(
+        rows[5].activation,
+        Some(eligible(
+            "Occultism",
+            GrantComparison::AtLeast,
+            Some(Legendary)
+        ))
+    );
+}
+
+#[test]
+fn unsupported_guards_withdraw_skills_without_losing_spellcasting() {
+    let rows = proficiency_outcomes(&record(
+        "feats-srd",
+        json!({
+            "_id":"WithdrawGuard001","name":"Captivator Dedication","type":"feat","system":{
+                "subfeatures":{"proficiencies":{"spellcasting":{"rank":1}}},
+                "rules":[
+                    {"key":"ChoiceSet","rollOption":"training","choices":[{"value":"expert","predicate":["unknown:selection"]}]},
+                    {"key":"ActiveEffectLike","path":"system.skills.deception.rank","mode":"upgrade","predicate":["training:expert"],"value":2}
+                ]
+            }
+        }),
+    ));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].subject, ProficiencySubject::Spellcasting);
+    assert_eq!(rows[0].rank, Trained);
+}
+
+#[test]
+fn possible_expert_routes_do_not_establish_an_award_without_their_exact_trigger() {
+    let provider = record(
+        "feats-srd",
+        json!({"_id":"TrainingSignal01","name":"Training","type":"feat","system":{"rules":[
+            {"key":"ChoiceSet","rollOption":"pick","choices":[
+                {"value":"deception","predicate":["skill:deception:rank:1"]},
+                {"value":"diplomacy","predicate":["skill:diplomacy:rank:1"]}
+            ]},
+            {"key":"ActiveEffectLike","mode":"upgrade","value":2,"path":"system.skills.deception.rank","predicate":["pick:deception"]},
+            {"key":"ActiveEffectLike","mode":"upgrade","value":2,"path":"system.skills.diplomacy.rank","predicate":["pick:diplomacy"]},
+            {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"},
+            {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example","predicate":["pick:deception"]},
+            {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example","predicate":["pick:diplomacy"]}
+        ]}}),
+    );
+    let rows = proficiency_outcomes(&provider);
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .all(|r| r.rank == Expert && r.selection == OutcomeSelection::Named)
+    );
+    let award = award_skills(&provider, 3);
+    assert!(award.fixed.is_empty() && award.choices.is_empty());
+    for (index, name) in [(4, "Deception"), (5, "Diplomacy")] {
+        let match_only = award_skills(&provider, index);
+        assert_eq!(match_only.fixed.len(), 1);
+        assert_eq!(match_only.fixed[0].subject, skill(name));
+    }
+}
+
+fn pin() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e")
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof() {
+    let mut input: Value = serde_json::from_slice(
+        &std::fs::read(pin().join("class-features/thaumaturge/initiate-benefit-tome.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let rules = input["system"]["rules"].as_array_mut().unwrap();
+    let award_index = rules.len();
+    rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}));
+    let provider = record("classfeatures", input.clone());
+    let rows = proficiency_outcomes(&provider);
+    assert_eq!(rows.len(), 128);
+    for (pick, expert, master) in [(1, 3, None), (2, 5, Some(9))] {
+        let chosen = rows
+            .iter()
+            .filter(|r| r.producer == Some(pick) && r.subject == skill("Deception"))
+            .collect::<Vec<_>>();
+        let stages = chosen.iter().map(|r| (r.rank, r.level)).collect::<Vec<_>>();
+        assert_eq!(
+            stages,
+            [
+                (Trained, None),
+                (Expert, Some(expert)),
+                (Master, master),
+                (Legendary, None)
+            ]
+        );
+        for row in chosen {
+            assert_eq!(row.duration, OutcomeDuration::Temporary);
+            assert!(
+                row.written
+                    .as_deref()
+                    .unwrap()
+                    .contains("you can't use them as a prerequisite")
+            );
+            if pick == 2 {
+                let Some(OutcomeCondition::All(guards)) = &row.eligibility else {
+                    panic!()
+                };
+                let OutcomeCondition::Not(earlier) = &guards[0] else {
+                    panic!()
+                };
+                assert!(
+                    matches!(earlier.as_ref(),OutcomeCondition::Grant(GrantExpression::Choice{producer:1,option,value,..}) if Some(*option)==row.option && value=="deception")
+                );
+            }
+        }
+    }
+    let proof = award_skills(&provider, award_index);
+    assert!(proof.fixed.is_empty() && proof.choices.is_empty());
+    let changed = |doc: Value| proficiency_outcomes(&record("classfeatures", doc));
+    let mut no_prior = input.clone();
+    no_prior["system"]["rules"][2]["suboptions"]["predicate"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    let remaining = changed(no_prior);
+    assert_eq!(remaining.len(), 64);
+    assert!(remaining.iter().all(|r| r.producer == Some(1)));
+    let mut missing_gate = input.clone();
+    missing_gate["system"]["rules"][7]["predicate"] = json!(["feature:adept-benefit-tome"]);
+    assert_eq!(changed(missing_gate).len(), 112);
+    input["system"]["description"]["value"] = json!("Skill training.");
+    assert!(changed(input).is_empty());
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
+    fn files(path: &std::path::Path, out: &mut Vec<Value>) {
+        if path.is_dir() {
+            for entry in std::fs::read_dir(path).unwrap() {
+                files(&entry.unwrap().path(), out);
+            }
+        } else if path.extension().is_some_and(|s| s == "json") {
+            let item: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            if matches!(item["type"].as_str(), Some("background" | "class")) {
+                out.push(item)
+            }
+        }
+    }
+    let mut docs = vec![];
+    files(&pin().join("backgrounds"), &mut docs);
+    files(&pin().join("classes"), &mut docs);
+    let mut existing = 0;
+    let mut extra = 0;
+    let mut owners = 0;
+    let mut classes = 0;
+    let mut backgrounds = 0;
+    let mut starters = 0;
+    let mut extras = BTreeMap::new();
+    for doc in docs {
+        let class = doc["type"] == "class";
+        let source = record(if class { "classes" } else { "backgrounds" }, doc.clone());
+        let SourceNodeView::Item(item) = SourceNodeView::from(source.source()) else {
+            panic!()
+        };
+        let rows = proficiency_outcomes(&source);
+        let names = |selection: Option<OutcomeSelection>| {
+            rows.iter()
+                .filter_map(|r| {
+                    if selection.is_some_and(|scope| scope != r.selection) || r.rank != Trained {
+                        return None;
+                    }
+                    let ProficiencySubject::Skill { name } = &r.subject else {
+                        return None;
+                    };
+                    Some(name.to_ascii_lowercase())
+                })
+                .collect::<BTreeSet<_>>()
+        };
+        let name = doc["name"].as_str().unwrap();
+        let named = names(Some(OutcomeSelection::Named));
+        if class {
+            classes += 1;
+            let reader = crate::source_record::class_skill_choice(item).unwrap_or_default();
+            starters += reader.len();
+            assert_eq!(named, reader.into_iter().collect(), "{name}");
+            continue;
+        }
+        backgrounds += 1;
+        let expected = item
+            .background_skill_options(source.key())
+            .value()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| {
+                serde_json::to_value(s)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<BTreeSet<_>>();
+        let choices = item
+            .background_skill_choices(source.key())
+            .into_iter()
+            .flat_map(|c| c.skills)
+            .map(|s| {
+                serde_json::to_value(s)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<BTreeSet<_>>();
+        let discovered = names(None);
+        assert!(expected.is_subset(&discovered), "{name}");
+        assert!(choices.is_subset(&named), "{name}");
+        let additional = expected
+            .difference(&names(Some(OutcomeSelection::Fixed)))
+            .count();
+        extra += additional;
+        owners += usize::from(additional > 0);
+        existing += expected.len();
+        if expected != discovered {
+            extras.insert(name.to_owned(), discovered.difference(&expected).count());
+        }
+        if matches!(name, "Able Carter" | "Glory Hound") {
+            assert_eq!(choices.len(), 2);
+            assert_eq!(choices, named);
+        }
+    }
+    assert_eq!((classes, starters, backgrounds), (29, 6, 547));
+    assert_eq!((existing, extra, owners), (582, 119, 46));
+    assert_eq!(
+        extras,
+        BTreeMap::from([
+            ("Brevic Noble".into(), 6),
+            ("Banished Celestial".into(), 16),
+            ("Chosen One".into(), 16),
+            ("The Returned".into(), 16)
+        ])
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
+    use atlas_domain::{
+        Advancement, Capability as Target, CapabilityGuard as Guard, ChangeOperation as Op,
+    };
+    let changes = |name: &str| {
+        let pack = if name.starts_with("class-features/") {
+            "classfeatures"
+        } else {
+            "feats-srd"
+        };
+        let raw =
+            serde_json::from_slice(&std::fs::read(pin().join(format!("{name}.json"))).unwrap())
+                .unwrap();
+        capabilities::from_record(&record(pack, raw))
+            .into_iter()
+            .map(|row| match row {
+                Advancement::Capability(c) => c,
+                _ => panic!("spell in capability projection"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let sight = changes("feats/ancestry/versatile-heritages/dragonblood/draconic-sight");
+    assert_eq!(sight.len(), 2);
+    assert_eq!(sight[0].condition, Some(Guard::AncestryLacksLowLightVision));
+    assert_eq!(sight[1].condition, Some(Guard::AncestryGivesLowLightVision));
+    let acute = changes("feats/class/barbarian/level-1/acute-vision");
+    assert_eq!(acute[0].target, sight[1].target);
+    assert_eq!(acute[0].duration, OutcomeDuration::Temporary);
+    assert_eq!(acute[0].condition, Some(Guard::Raging));
+    let language = changes("feats/ancestry/elf/level-1/ancestral-linguistics");
+    assert_eq!(language[0].target, Target::LanguageChoice);
+    assert_eq!(language[0].duration, OutcomeDuration::Temporary);
+    assert!(
+        language[0]
+            .written
+            .as_ref()
+            .unwrap()
+            .contains("permanent character option")
+    );
+    let swim = changes("feats/ancestry/gremlin/level-5/sea-gremlin");
+    assert_eq!(
+        swim.iter()
+            .map(|row| (&row.operation, &row.condition))
+            .collect::<Vec<_>>(),
+        [
+            (&Op::SpeedFloor { feet: 15 }, &Some(Guard::Fuath)),
+            (
+                &Op::SpeedFloor { feet: 25 },
+                &Some(Guard::HaniverOrSecondFuathSelection)
+            )
+        ]
+    );
+    let items = changes("feats/archetype/hedge-mage/level-10/keepsake-of-power");
+    assert_eq!(items[0].operation, Op::BaseCapacity { count: 12 });
+    assert_eq!(items[0].condition, Some(Guard::LacksIncredibleInvestiture));
+    assert_eq!(items[1].operation, Op::BaseCapacity { count: 14 });
+    assert_eq!(items[1].condition, Some(Guard::HasIncredibleInvestiture));
+    assert_eq!(
+        changes("feats/class/shared-class-feats/level-2/enhanced-familiar")[0].operation,
+        Op::BaseCapacity { count: 4 }
+    );
+    assert_eq!(
+        changes("feats/class/shared-class-feats/level-8/incredible-familiar")[0].operation,
+        Op::BaseCapacity { count: 6 }
+    );
+    assert_eq!(
+        changes("class-features/familiar-witch")
+            .iter()
+            .map(|c| (c.level, &c.operation))
+            .collect::<Vec<_>>(),
+        [
+            (None, &Op::AdditionalCapacity { count: 2 }),
+            (Some(6), &Op::AdditionalCapacity { count: 3 }),
+            (Some(12), &Op::AdditionalCapacity { count: 4 }),
+            (Some(18), &Op::AdditionalCapacity { count: 5 })
+        ]
+    );
+    assert!(
+        changes("class-features/runelord")
+            .iter()
+            .any(|c| matches!(c.operation, Op::Replace { .. }))
+    );
+    assert!(changes("class-features/avenger").iter().any(
+        |c| matches!(c.operation, Op::Suppress) && c.target.search_term() == "surprise attack"
+    ));
+    assert!(
+        changes("class-features/battle-creed")
+            .iter()
+            .filter(|c| matches!(c.operation, Op::Suppress))
+            .count()
+            >= 6
+    );
+}
+
+#[test]
+fn unreviewed_predicate_does_not_grant_vision() {
+    let entry = record(
+        "feats-srd",
+        json!({"_id":"SampleVision0001","name":"Sight","type":"feat","system":{"rules":[
+            {"key":"Sense","selector":"darkvision","predicate":["self:unknown"]},
+            {"key":"Sense","selector":"darkvision","predicate":["self:effect:rage"]}
+        ]}}),
+    );
+    let facts = capabilities::from_record(&entry);
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].field(), "/system/rules/1");
+}

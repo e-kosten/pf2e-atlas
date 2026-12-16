@@ -1345,7 +1345,7 @@ function RecordConnections({
             const metadata =
               route.label !== heading &&
               (!compactConnections ||
-                (route.kind !== "declared_grant" && scope !== "skill_grants"))
+                (route.kind !== "declared_grant" && route.kind !== "proficiency_grant"))
                 ? route.label
                 : undefined;
             return (

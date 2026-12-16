@@ -19,6 +19,9 @@ pub enum ProgressionSubject<'a> {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Identity {
+    Capability {
+        target: atlas_domain::Capability,
+    },
     Proficiency {
         subject: ProficiencySubject,
         minimum: ProficiencyRank,
@@ -133,6 +136,13 @@ pub fn skill_rank_subject_key(
     Identity::Proficiency { subject, minimum }.encode()
 }
 
+pub fn proficiency_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
+    match Identity::decode(key)? {
+        Identity::Proficiency { subject, minimum } => Some((subject, minimum)),
+        _ => None,
+    }
+}
+
 pub fn skill_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
     match Identity::decode(key)? {
         Identity::Proficiency {
@@ -140,6 +150,17 @@ pub fn skill_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
             minimum,
         } => Some((subject, minimum)),
         _ => None,
+    }
+}
+
+pub fn capability_key(target: atlas_domain::Capability) -> Result<String, serde_json::Error> {
+    Identity::Capability { target }.encode()
+}
+pub fn capability(key: &str) -> Option<atlas_domain::Capability> {
+    if let Identity::Capability { target } = Identity::decode(key)? {
+        Some(target)
+    } else {
+        None
     }
 }
 

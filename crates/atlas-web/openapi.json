@@ -1007,6 +1007,46 @@
         ],
         "type": "object"
       },
+      "Advancement": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "capability"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/CapabilityChange"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spell"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/SpellAdvancement"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "AmmunitionReferenceView": {
         "properties": {
           "maximum_uses": {
@@ -1823,6 +1863,203 @@
           }
         ]
       },
+      "Capability": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "sense"
+                ],
+                "type": "string"
+              },
+              "sense": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sense",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "language"
+                ],
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "language",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "language_choice"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "speed"
+                ],
+                "type": "string"
+              },
+              "movement": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "movement",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "familiar_abilities"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "invested_items"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_feature"
+                ],
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reference",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spellcasting"
+                ],
+                "type": "string"
+              },
+              "tradition": {
+                "$ref": "#/components/schemas/SpellTradition"
+              }
+            },
+            "required": [
+              "tradition",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "CapabilityChange": {
+        "properties": {
+          "condition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CapabilityGuard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration": {
+            "$ref": "#/components/schemas/OutcomeDuration"
+          },
+          "field": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "operation": {
+            "$ref": "#/components/schemas/ChangeOperation"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "written": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "target",
+          "operation",
+          "duration"
+        ],
+        "type": "object"
+      },
+      "CapabilityGuard": {
+        "enum": [
+          "ancestry_gives_low_light_vision",
+          "ancestry_lacks_low_light_vision",
+          "raging",
+          "fuath",
+          "haniver_or_second_fuath_selection",
+          "has_incredible_investiture",
+          "lacks_incredible_investiture",
+          "witch",
+          "common_or_accessible_language"
+        ],
+        "type": "string"
+      },
       "CastingCriterion": {
         "oneOf": [
           {
@@ -2150,6 +2387,136 @@
           "extra_strike_damage"
         ],
         "type": "string"
+      },
+      "ChangeOperation": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "grant"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "choose"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "feet": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "speed_floor"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "feet",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "base_capacity"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "additional_capacity"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "suppress"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "replace"
+                ],
+                "type": "string"
+              },
+              "with": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "with",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "CharacterIndexView": {
         "properties": {
@@ -5527,6 +5894,77 @@
           "normal",
           "double",
           "half"
+        ],
+        "type": "string"
+      },
+      "DeferredGrant": {
+        "properties": {
+          "excludes": {
+            "description": "An option cannot be selected if this feature is already present.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "field": {
+            "description": "GrantItem UUID on the provider.",
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "option": {
+            "description": "Authored actor property or exact feature token consumed by this provider.",
+            "type": "string"
+          },
+          "producer": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "producer_field": {
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/DeferredGrantScope"
+          },
+          "selector": {
+            "description": "Local ChoiceSet supplying this grant from a pool of earlier contributions.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/RecordKey"
+          }
+        },
+        "required": [
+          "provider",
+          "field",
+          "target",
+          "producer",
+          "producer_field",
+          "scope",
+          "option"
+        ],
+        "type": "object"
+      },
+      "DeferredGrantScope": {
+        "enum": [
+          "research_field",
+          "doctrine",
+          "gunslinger_way",
+          "thaumaturge_dedication",
+          "thaumaturge_implement",
+          "adept_benefit"
         ],
         "type": "string"
       },
@@ -14267,6 +14705,254 @@
         ],
         "type": "object"
       },
+      "OutcomeCondition": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "prior_rank"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "properties": {
+                  "comparison": {
+                    "$ref": "#/components/schemas/GrantComparison"
+                  },
+                  "rank": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/ProficiencyRank"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "subject": {
+                    "$ref": "#/components/schemas/ProficiencySubject"
+                  }
+                },
+                "required": [
+                  "subject",
+                  "comparison"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "prior_selection"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "properties": {
+                  "flag": {
+                    "type": "string"
+                  },
+                  "providers": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "providers",
+                  "flag",
+                  "value"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "class_feature_rank"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "properties": {
+                  "rank": {
+                    "$ref": "#/components/schemas/ProficiencyRank"
+                  },
+                  "subject": {
+                    "$ref": "#/components/schemas/ProficiencySubject"
+                  }
+                },
+                "required": [
+                  "subject",
+                  "rank"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "None on the input side is rank zero (untrained). A floor always has a positive rank.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "rank"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "description": "None on the input side is rank zero (untrained). A floor always has a positive rank.",
+                "properties": {
+                  "comparison": {
+                    "$ref": "#/components/schemas/GrantComparison"
+                  },
+                  "rank": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/ProficiencyRank"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "skill": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "skill",
+                  "comparison"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "all"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "items": {
+                  "$ref": "#/components/schemas/OutcomeCondition"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "any"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "items": {
+                  "$ref": "#/components/schemas/OutcomeCondition"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "not"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/OutcomeCondition"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "grant"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/GrantExpression"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "OutcomeDuration": {
+        "enum": [
+          "permanent",
+          "temporary",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "OutcomeSelection": {
+        "enum": [
+          "fixed",
+          "automatic",
+          "named",
+          "open"
+        ],
+        "type": "string"
+      },
       "OvernightHealingMode": {
         "enum": [
           "natural",
@@ -16278,6 +16964,108 @@
         ],
         "type": "object"
       },
+      "ProficiencyOutcome": {
+        "properties": {
+          "activation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutcomeCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "availability": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutcomeCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "daily_tome_pick": {
+            "description": "The choice is made during preparations and only functions while\ncarrying the tome. Neither pick qualifies for permanent options.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "duration": {
+            "$ref": "#/components/schemas/OutcomeDuration"
+          },
+          "eligibility": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutcomeCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expires_with": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "field": {
+            "type": "string"
+          },
+          "level": {
+            "description": "Threshold of this stage. The provider's own level is independent.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "option": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "producer": {
+            "description": "Rule ordinal and option ordinal within this provider. Configured skills use\nSTANDARD_SKILLS order, independent of the character's current eligibility.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rank": {
+            "$ref": "#/components/schemas/ProficiencyRank"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/OutcomeSelection"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/ProficiencySubject"
+          },
+          "written": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "subject",
+          "rank",
+          "selection",
+          "duration"
+        ],
+        "type": "object"
+      },
       "ProficiencyRank": {
         "enum": [
           "trained",
@@ -16421,6 +17209,38 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spellcasting"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "class": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "class_dc"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "class",
               "kind"
             ],
             "type": "object"
@@ -16595,6 +17415,24 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "selectable"
+                ],
+                "type": "string"
+              },
+              "selection": {
+                "$ref": "#/components/schemas/ProgressionSelectionView"
+              }
+            },
+            "required": [
+              "selection",
               "kind"
             ],
             "type": "object"
@@ -16796,7 +17634,8 @@
           "class_archetype_dedication",
           "fixed_grants",
           "archetype_feats",
-          "multiclass_feats"
+          "multiclass_feats",
+          "selectable"
         ],
         "type": "string"
       },
@@ -17180,7 +18019,7 @@
           "records",
           "native_ancestry",
           "declared_grants",
-          "skill_grants",
+          "outcomes",
           "companion_access",
           "requirements",
           "references",
@@ -18061,6 +18900,65 @@
         ],
         "type": "string"
       },
+      "ProgressionOutcome": {
+        "description": "One possible source-backed outcome, prior to any character selection.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "proficiency"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/ProficiencyOutcome"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "advancement"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/Advancement"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "deferred"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/DeferredGrant"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProgressionOverviewView": {
         "properties": {
           "access_pools": {
@@ -18143,7 +19041,8 @@
       },
       "ProgressionPathAccessKind": {
         "enum": [
-          "skill_grant",
+          "proficiency_grant",
+          "effect",
           "rank_increase",
           "reference",
           "companion_access",
@@ -19636,6 +20535,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ProgressionOutcome"
           }
         },
         "required": [
@@ -20357,6 +21259,7 @@
           "class_choice",
           "class_archetype_rule",
           "multiclass_selector",
+          "selection",
           "ancestry_pool",
           "grant",
           "route_prerequisite_rule",
@@ -20553,6 +21456,175 @@
           "unholy"
         ],
         "type": "string"
+      },
+      "ProgressionSelectionView": {
+        "description": "A possible choice. Actor-dependent restrictions remain on the route.",
+        "oneOf": [
+          {
+            "properties": {
+              "distinct_on_repeat": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "general_feat"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "level",
+              "distinct_on_repeat",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "own_class_feat"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "applicable_ancestry_feat"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "adopted_ancestry_feat"
+                ],
+                "type": "string"
+              },
+              "requires_gm_ruling": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "requires_gm_ruling",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "elf_heritage"
+                ],
+                "type": "string"
+              },
+              "requires_existing_features": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "requires_existing_features",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "multiclass_dedication"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "waive_attributes_if_aiuvarin": {
+                "description": "Applies only to attribute prerequisites of this selected dedication.",
+                "type": "boolean"
+              },
+              "waive_prior_archetype_lock": {
+                "description": "Only the lock on taking another dedication is waived.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "level",
+              "waive_prior_archetype_lock",
+              "waive_attributes_if_aiuvarin",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expires_at_next_daily_preparations": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "daily_fighter_feat"
+                ],
+                "type": "string"
+              },
+              "maximum_level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "may_use_first_pick": {
+                "type": "boolean"
+              },
+              "pick": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "pick",
+              "maximum_level",
+              "may_use_first_pick",
+              "expires_at_next_daily_preparations",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ProgressionSelectorView": {
         "properties": {
@@ -28041,6 +29113,287 @@
           }
         ]
       },
+      "SpellAdvancement": {
+        "properties": {
+          "archetype": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordKey",
+                "description": "Scope the contribution to the reviewed source of these slots or spells."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effect": {
+            "$ref": "#/components/schemas/SpellAdvancementEffect"
+          },
+          "field": {
+            "description": "Authored field on the provider.",
+            "type": "string"
+          },
+          "journal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpellScheduleEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "level": {
+            "description": "A later level on a schedule. None means on acquisition or as specified by the effect.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CastingMode",
+                "description": "Innate casting has no prepared or repertoire mode."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tradition": {
+            "$ref": "#/components/schemas/SpellTradition"
+          },
+          "written": {
+            "description": "The source passage that supports this effect or describes an unresolved schedule.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "tradition",
+          "effect",
+          "written"
+        ],
+        "type": "object"
+      },
+      "SpellAdvancementEffect": {
+        "oneOf": [
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "spellbook_cantrips"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "prepare_cantrips"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "repertoire_cantrips"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "At each new spell rank granted by the same archetype.",
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "spellbook_additions"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "repertoire_additions"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "spell_slot"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "except_highest_ranks": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "increase": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "slot_capacity"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "increase",
+              "except_highest_ranks",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at_will": {
+                "type": "boolean"
+              },
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "innate_cantrip"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "at_will",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "signature_spell"
+                ],
+                "type": "string"
+              },
+              "ordinal": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ordinal",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unresolved_schedule"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "SpellEffectChoiceView": {
         "properties": {
           "facts": {
@@ -28576,6 +29929,33 @@
             "type": "object"
           }
         ]
+      },
+      "SpellScheduleEvidence": {
+        "properties": {
+          "authored_target": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "heading": {
+            "type": "string"
+          },
+          "page": {
+            "$ref": "#/components/schemas/OwnedContentLocator"
+          },
+          "record": {
+            "$ref": "#/components/schemas/RecordKey"
+          }
+        },
+        "required": [
+          "record",
+          "page",
+          "field",
+          "heading",
+          "authored_target"
+        ],
+        "type": "object"
       },
       "SpellTradition": {
         "enum": [
