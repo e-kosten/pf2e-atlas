@@ -352,6 +352,25 @@ function storeRelationship(
   };
 }
 
+function selectEntry(
+  saved: GraphVisitSnapshot,
+  id: string,
+  rootId: string,
+): GraphVisitSnapshot {
+  const next = storeRelationship(saved);
+  if ((saved.selected ?? rootId) === id) return next;
+  // The old inspector's focus and scroll position belong to its own entry.
+  return {
+    ...next,
+    selected: id,
+    bookmark: {
+      ...next.bookmark,
+      entry: { inspectorTop: 0 },
+      returnConnector: undefined,
+    },
+  };
+}
+
 function readRelationship(
   client: QueryClient,
   root: ProgressionGraphRoot,
@@ -826,7 +845,7 @@ export function useProgressionGraph(
   function select(id: string) {
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
       if (!old || old.staleError || !old.frame?.canvas.items.has(id)) return old;
-      return { ...storeRelationship(old), selected: id };
+      return selectEntry(old, id, rootId);
     });
   }
 
@@ -1098,9 +1117,8 @@ export function useProgressionGraph(
                 edge.access === frame.canvas.relations.get(edge.id)?.access,
             ));
         return {
-          ...(staysSelected ? old : storeRelationship(old)),
+          ...(staysSelected ? old : selectEntry(old, nextSelected, rootId)),
           frame: next,
-          selected: nextSelected,
         };
       });
     });

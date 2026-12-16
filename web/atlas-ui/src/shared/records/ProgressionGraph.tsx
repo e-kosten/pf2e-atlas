@@ -330,6 +330,7 @@ function GraphWorkspace({
       ((root.kind === "record" && !root.recordRoot) ||
         [...graph.inspection.values()].some(({ pending }) => pending)),
     placement.fullscreen,
+    selected,
   );
   const {
     scroller: detailScroller,
