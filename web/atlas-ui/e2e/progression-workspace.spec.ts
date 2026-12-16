@@ -86,7 +86,9 @@ test("stacks skill directions with outline jumps and one link per read destinati
   await page.getByRole("link", { name: "Trained in Nature", exact: true }).click();
   // The first hundred neighbors include multiple options from a provider.
   await expect(available.getByRole("listitem")).toHaveCount(114);
-  await available.getByRole("button", { name: "Show more ways to get it" }).click();
+  await page
+    .getByRole("button", { name: "Show more ways to get it", exact: true })
+    .click();
   await expect(available.getByRole("listitem")).toHaveCount(120);
   await expect(leads.getByRole("listitem")).toHaveCount(39);
   await expect(
