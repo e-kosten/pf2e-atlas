@@ -1561,7 +1561,15 @@ test("draws the qualified prerequisite beside its spell in the reverse graph", a
   await qualification.press("Enter");
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
   await expect(
-    inspector.getByRole("link", { name: "Dispel Magic in your spell repertoire" }),
+    inspector.getByRole("heading", {
+      name: "Dispel Magic in your spell repertoire",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    inspector
+      .getByRole("region", { name: "Referenced record", exact: true })
+      .getByRole("link", { name: "Dispel Magic", exact: true }),
   ).toHaveAttribute("href", recordHref(DISPEL_MAGIC));
   await expect(
     inspector.getByRole("link", { name: "Interweave Dispel", exact: true }),
