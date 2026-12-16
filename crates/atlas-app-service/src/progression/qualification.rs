@@ -1,5 +1,6 @@
 //! Project the requirements of a selected access occurrence without rewriting the feat's own tree.
 mod predicate;
+pub(super) use predicate::{choice_labels::label as choice_label, label as option_label};
 
 pub(super) fn outcome_guard(expr: &atlas_domain::GrantExpression) -> Option<String> {
     predicate::text(&predicate::project(expr.clone()), Timing::OnGrant)

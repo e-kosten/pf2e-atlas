@@ -12,7 +12,12 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useState, lazy, Suspense, useCallback, useLayoutEffect, useRef } from "react";
-import { accessSection, groupedSections, sectionTitles } from "./progressionSections";
+import {
+  listConnections,
+  accessSection,
+  groupedSections,
+  sectionTitles,
+} from "./progressionSections";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
@@ -258,8 +263,10 @@ function Connections({
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
   const pages = isArtifactGenerationChanged(query.error) ? [] : query.data.pages;
-  const links = pages.flatMap((page) =>
-    page.links.filter(({ route }) => route.kind !== "reference"),
+  const links = listConnections(
+    pages.flatMap((page) =>
+      page.links.filter(({ route }) => route.kind !== "reference"),
+    ),
   );
   const dependents = pages.flatMap((page) => page.dependents);
   const groups = groupedSections(links, ({ route }) =>

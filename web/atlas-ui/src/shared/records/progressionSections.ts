@@ -1,9 +1,55 @@
 import type {
   ProgressionFamilyView,
+  ProgressionGraphLinkView,
   ProgressionFeatGroupPool,
   ProgressionPathAccessView,
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
+
+// List shows a single destination for named alternatives of one prompt.
+// Preserve distinct producers, stages, restrictions and the graph's individual edges.
+export function listConnections<T extends ProgressionGraphLinkView>(links: T[]): T[] {
+  const groups = new Map<string, { index: number; labels: Set<string> }>();
+  const rows: T[] = [];
+  for (const link of links) {
+    const { neighbor, route } = link;
+    if (
+      route.kind !== "proficiency_grant" ||
+      !("outcome" in route) ||
+      route.outcome?.kind !== "proficiency" ||
+      !route.notes?.length
+    ) {
+      rows.push(link);
+      continue;
+    }
+    const { option, ...grant } = route.outcome.value;
+    if (grant.selection !== "named" || grant.producer == null || option == null) {
+      rows.push(link);
+      continue;
+    }
+    const [label, ...restrictions] = route.notes;
+    const key = JSON.stringify([neighbor.subject, grant, restrictions]);
+    const group = groups.get(key);
+    if (group) {
+      group.labels.add(label);
+    } else {
+      groups.set(key, { index: rows.length, labels: new Set([label]) });
+      rows.push(link);
+    }
+  }
+  for (const { index, labels } of groups.values()) {
+    const row = rows[index];
+    if (labels.size < 2 || !("notes" in row.route)) continue;
+    const choices = [...labels];
+    const last = choices.pop();
+    const notes = [
+      choices.join(", ") + " or " + last,
+      ...(row.route.notes ?? []).slice(1),
+    ];
+    rows[index] = { ...row, route: { ...row.route, notes } };
+  }
+  return rows;
+}
 
 export function featLevelLabel(level: number | null) {
   return level === null ? "Level not listed" : `Level ${level}`;

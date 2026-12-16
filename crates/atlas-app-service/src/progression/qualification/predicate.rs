@@ -1,4 +1,4 @@
-mod choice_labels;
+pub(in crate::progression) mod choice_labels;
 use super::{Comparison, Expression, Timing};
 use atlas_domain::{GrantOption as OptionKind, ProficiencyRank, ProficiencySubject};
 
@@ -42,7 +42,7 @@ fn comparator(op: Comparison) -> &'static str {
         Comparison::AtMost => "at most ",
     }
 }
-fn label(value: &str) -> String {
+pub(in crate::progression) fn label(value: &str) -> String {
     value
         .split(':')
         .map(|part| {

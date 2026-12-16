@@ -1,6 +1,42 @@
 use super::*;
 
 impl Context<'_> {
+    pub(super) fn choice(&self, row: &ProficiencyOutcome) -> Option<ProficiencyChoice> {
+        let RuleSource::ChoiceSet(prompt) = self.rules.get(row.producer?)?.as_ref()? else {
+            return None;
+        };
+        match prompt.choices.as_value()? {
+            Choices::Array(entries) if row.selection == OutcomeSelection::Named => {
+                let entry = entries.get(row.option?)?;
+                let Value::Object(SourceValue::Object(object)) = entry.value.as_value()? else {
+                    return None;
+                };
+                // Here the player chooses a clan or tradition and the skill
+                // is a consequence. Ordinary skill choices already name it.
+                if !matches!(row.subject, ProficiencySubject::Skill { .. })
+                    || (member(object, "clan").is_none() && member(object, "tradition").is_none())
+                {
+                    return None;
+                }
+                Some(ProficiencyChoice::OptionLabel {
+                    token: entry.label.as_value()?.clone(),
+                    tradition: match member(object, "tradition") {
+                        Some(SourceValue::String(value)) => Some(value.clone()),
+                        _ => None,
+                    },
+                })
+            }
+            Choices::ChoiceSetConfig(_) if row.selection == OutcomeSelection::Open => {
+                match prompt.flag.as_value()?.as_str() {
+                    "skillOne" => Some(ProficiencyChoice::FirstSkill),
+                    "skillTwo" => Some(ProficiencyChoice::SecondSkill),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn prompt(&self, index: usize, flag: &str) -> Option<(usize, &ChoiceSetRule)> {
         let (producer, prompt) = awards::unique_producer(
             self.rules

@@ -135,8 +135,21 @@ pub struct ProficiencyDiagnostic {
     pub reason: ProficiencyIssue,
 }
 
+/// A source choice whose identity is not the skill it awards. Captions
+/// are resolved when reading the page, never used to match an outcome.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProficiencyChoice {
+    OptionLabel {
+        token: String,
+        tradition: Option<String>,
+    },
+    FirstSkill,
+    SecondSkill,
+}
+
 #[derive(Default, Debug)]
 pub struct ProficiencyEvidence {
+    pub choices: std::collections::BTreeMap<usize, ProficiencyChoice>,
     pub outcomes: Vec<ProficiencyOutcome>,
     pub diagnostics: Vec<ProficiencyDiagnostic>,
 }
@@ -219,7 +232,10 @@ pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence 
     );
     context.written(&mut evidence);
     context.written_lore(&mut evidence);
-    for row in &mut evidence.outcomes {
+    for (ordinal, row) in evidence.outcomes.iter_mut().enumerate() {
+        if let Some(choice) = context.choice(row) {
+            evidence.choices.insert(ordinal, choice);
+        }
         if let Some(condition) = &row.activation {
             row.level = row.level.max(required_level(condition));
         }

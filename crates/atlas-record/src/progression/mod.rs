@@ -21,7 +21,7 @@ mod mappings;
 mod outcomes;
 mod parse;
 pub use outcomes::{
-    OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyDiagnostic,
+    OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyChoice, ProficiencyDiagnostic,
     ProficiencyEvidence, ProficiencyIssue, ProficiencyOutcome, proficiency_evidence,
     proficiency_outcomes,
 };

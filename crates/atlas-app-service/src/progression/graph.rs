@@ -535,7 +535,7 @@ fn outcome_link(
             "Grants proficiency",
             p.level,
             p.field.clone(),
-            super::outcomes::notes(p),
+            super::outcomes::notes(p, path.choice.as_ref()),
         ),
         Effect::Advancement(a) => {
             let (verb, notes) = super::outcomes::change_notes(a);

@@ -1,5 +1,5 @@
-import { Select, Typography } from "antd";
-import { useState } from "react";
+import { Button, Flex, Select, Typography } from "antd";
+import { useRef, useState } from "react";
 import type { RuleGroupType, RuleType } from "react-querybuilder";
 import type { FilterEditorFieldView, FilterEditorView } from "../../generated/atlas";
 import type { FilterPanelState } from "./filterControls";
@@ -58,6 +58,10 @@ export function OutcomeInput({
   onChange: (query: RuleGroupType) => void;
 }) {
   const [comparisons, setComparisons] = useState<Record<string, string>>({});
+  const [added, setAdded] = useState<string[]>(() =>
+    query.rules.flatMap((rule) => ("rules" in rule ? [] : [rule.field])),
+  );
+  const focusMember = useRef<string | null>(null);
   const paths = orderedMembers.get(field.definition.id) ?? [];
   const members = editor.groups
     .flatMap((group) => group.fields)
@@ -74,99 +78,136 @@ export function OutcomeInput({
   const rules = (query.rules as RuleType[]).filter(
     (rule) => rule.field !== BOOLEAN_CONDITION,
   );
+  const optional = members.filter(
+    ({ definition: { path, id } }) =>
+      ["selection", "duration", "level"].includes(path) &&
+      !added.includes(id) &&
+      !rules.some((rule) => rule.field === id),
+  );
+  function control(member: FilterEditorFieldView) {
+    const id = member.definition.id;
+    const rule = rules.find((entry) => entry.field === id);
+    // An unaddressed member would add an independent exists condition,
+    // so it is only meaningful before choosing the first operand.
+    const canStart = canAddFacet && rules.length === 0;
+    const clauseId = rule?.id ?? null;
+    const operator = rule?.operator ?? comparisons[id] ?? "eq";
+    const options = member.operators.filter((item) =>
+      ["eq", "gte", "lte"].includes(item.operator),
+    );
+    function update(op: string, value: unknown) {
+      const next = {
+        id: rule?.id ?? crypto.randomUUID(),
+        field: id,
+        operator: op,
+        value,
+      };
+      onChange({
+        ...query,
+        rules:
+          value === "" || value == null
+            ? rules.filter((entry) => entry !== rule)
+            : rule
+              ? rules.map((entry) => (entry === rule ? next : entry))
+              : [...rules, next],
+      });
+    }
+    let error: string | undefined;
+    if (member.definition.field_type === "number" && rule) {
+      try {
+        numericLiteral(rule.value);
+      } catch (e) {
+        error = e instanceof Error ? e.message : "Enter a numeric value";
+      }
+    }
+    return (
+      <div
+        className="filter-range__bound"
+        key={id}
+        ref={(node) => {
+          if (node && focusMember.current === id) {
+            focusMember.current = null;
+            node.querySelector("input")?.focus();
+          }
+        }}
+      >
+        {member !== members[0] && <Typography.Text>{member.label}</Typography.Text>}
+        <div className={options.length > 1 ? "filter-collection-amount" : undefined}>
+          {options.length > 1 && (
+            <Select
+              aria-label={member.label + " comparison"}
+              value={operator}
+              virtual={false}
+              options={options.map(({ operator, label }) => ({
+                value: operator,
+                label,
+              }))}
+              onChange={(op) => {
+                setComparisons({ ...comparisons, [id]: op });
+                if (rule) update(op, rule.value);
+              }}
+            />
+          )}
+          <FilterValueInput
+            field={member}
+            wrapSelection
+            excluded={excluded}
+            operator={operator}
+            value={rule?.value ?? ""}
+            onChange={(value) => update(operator, value)}
+            scope={workspace.vocabularyScope ?? { kind: "artifact" }}
+            countContext={countContext}
+            allowUnaddressedMember={canStart}
+            countsEnabled={
+              !excluded &&
+              workspace.filterCountsEnabled !== false &&
+              (canStart || !!existingClauseId(context, clauseId))
+            }
+            countQueryKey={workspace.filterCountQueryKey}
+            countLimit={editor.limits.literal_list}
+            clauseId={clauseId}
+          />
+        </div>
+        {error && (
+          <Typography.Text type="danger" role="status">
+            {error}
+          </Typography.Text>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="filter-collection-compact">
-      {field.help && <Typography.Text type="secondary">{field.help}</Typography.Text>}
+      {members[0] && control(members[0])}
       {query.rules.length > 0 && rules.length === 0 && (
-        <Typography.Text>
+        <Typography.Text type="secondary">
           {field.definition.id === PROFICIENCY_GRANTS
             ? "Any proficiency"
-            : "Any indexed effect"}
+            : "Any effect"}
         </Typography.Text>
       )}
-      {members.map((member) => {
-        const id = member.definition.id;
-        const rule = rules.find((entry) => entry.field === id);
-        // An unaddressed member would add an independent exists condition,
-        // so it is only meaningful before choosing the first operand.
-        const canStart = canAddFacet && rules.length === 0;
-        const clauseId = rule?.id ?? null;
-        const operator = rule?.operator ?? comparisons[id] ?? "eq";
-        const options = member.operators.filter((item) =>
-          ["eq", "gte", "lte"].includes(item.operator),
-        );
-        function update(op: string, value: unknown) {
-          const next = {
-            id: rule?.id ?? crypto.randomUUID(),
-            field: id,
-            operator: op,
-            value,
-          };
-          onChange({
-            ...query,
-            rules:
-              value === "" || value == null
-                ? rules.filter((entry) => entry !== rule)
-                : rule
-                  ? rules.map((entry) => (entry === rule ? next : entry))
-                  : [...rules, next],
-          });
-        }
-        let error: string | undefined;
-        if (member.definition.field_type === "number" && rule) {
-          try {
-            numericLiteral(rule.value);
-          } catch (e) {
-            error = e instanceof Error ? e.message : "Enter a numeric value";
-          }
-        }
-        return (
-          <div className="filter-range__bound" key={id}>
-            <Typography.Text>{member.label}</Typography.Text>
-            <div
-              className={options.length > 1 ? "filter-collection-amount" : undefined}
-            >
-              {options.length > 1 && (
-                <Select
-                  aria-label={member.label + " comparison"}
-                  value={operator}
-                  virtual={false}
-                  options={options.map(({ operator, label }) => ({
-                    value: operator,
-                    label,
-                  }))}
-                  onChange={(op) => {
-                    setComparisons({ ...comparisons, [id]: op });
-                    if (rule) update(op, rule.value);
-                  }}
-                />
-              )}
-              <FilterValueInput
-                field={member}
-                operator={operator}
-                value={rule?.value ?? ""}
-                onChange={(value) => update(operator, value)}
-                scope={workspace.vocabularyScope ?? { kind: "artifact" }}
-                countContext={countContext}
-                allowUnaddressedMember={canStart}
-                countsEnabled={
-                  !excluded &&
-                  workspace.filterCountsEnabled !== false &&
-                  (canStart || !!existingClauseId(context, clauseId))
-                }
-                countQueryKey={workspace.filterCountQueryKey}
-                countLimit={editor.limits.literal_list}
-                clauseId={clauseId}
-              />
-            </div>
-            {error && (
-              <Typography.Text type="danger" role="status">
-                {error}
-              </Typography.Text>
-            )}
-          </div>
-        );
-      })}
+      <div className="filter-collection-details">
+        {members
+          .slice(1)
+          .filter((member) => !optional.includes(member))
+          .map(control)}
+        {optional.length > 0 && (
+          <Flex wrap="wrap">
+            {optional.map(({ definition: { id }, label }) => (
+              <Button
+                type="text"
+                key={id}
+                onClick={() => {
+                  focusMember.current = id;
+                  setAdded([...added, id]);
+                }}
+              >
+                Add {label.toLowerCase()}
+              </Button>
+            ))}
+          </Flex>
+        )}
+      </div>
     </div>
   );
 }

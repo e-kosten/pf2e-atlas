@@ -2129,18 +2129,14 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
     field?.operators.filter(
       (operator) => operator.operator !== "state" || props.value === "state",
     ) ?? [];
-  const outcomeLabel =
-    props.field === PROFICIENCY_GRANTS
-      ? "grant"
-      : props.field === PROGRESSION_EFFECTS
-        ? "effect"
-        : undefined;
+  const outcome =
+    props.field === PROFICIENCY_GRANTS || props.field === PROGRESSION_EFFECTS;
   const options = operators.map((operator) => ({
     value: operator.operator,
     label:
       operator.operator === "exists"
-        ? outcomeLabel
-          ? "Matching " + outcomeLabel
+        ? outcome
+          ? "matches"
           : "has"
         : operator.operator === "excludes_any"
           ? "includes none"
@@ -2155,8 +2151,8 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
         value: "not:" + operator.operator,
         label:
           operator.operator === "exists"
-            ? outcomeLabel
-              ? "No matching " + outcomeLabel
+            ? outcome
+              ? "doesn’t match"
               : "has no"
             : operator.operator === "in"
               ? "is none of"
@@ -2398,8 +2394,9 @@ function BuilderValueEditor(props: ValueEditorProps) {
     const memberQuery = isBuilderGroup(props.value) ? props.value : emptyGroup();
     if (compactOutcome(props.field, memberQuery)) {
       return (
-        <div className="filter-collection-condition">
+        <div className="filter-rule-value filter-collection-condition">
           <OutcomeInput
+            key={props.field}
             field={field}
             editor={editor}
             workspace={workspace}

@@ -24,6 +24,7 @@ pub struct OutcomePage {
 }
 
 pub struct OutcomePath {
+    pub choice: Option<atlas_record::progression::ProficiencyChoice>,
     pub record: RecordKey,
     pub subject: String,
     pub ordinal: usize,
@@ -243,17 +244,7 @@ impl SqliteIndexReader {
             ..Default::default()
         };
         let owner = record.filter(|_| offset == 0);
-        let facts = self.resolve_outcomes(&page, owner, &mut result)?;
-        result.entries = page
-            .into_iter()
-            .zip(facts)
-            .map(|(w, outcome)| OutcomePath {
-                record: w.owner,
-                subject: w.target,
-                ordinal: w.ordinal,
-                outcome,
-            })
-            .collect();
+        result.entries = self.resolve_outcomes(page, owner, &mut result)?;
         Ok(result)
     }
 

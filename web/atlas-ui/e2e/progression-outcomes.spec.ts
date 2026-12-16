@@ -16,6 +16,10 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
     dialog.getByRole("combobox", { name, exact: true }).first();
   await select("Add condition").fill("Grants proficiency");
   await select("Add condition").press("Enter");
+  await expect(dialog).not.toContainText(/Each condition matches|indexed outcomes/);
+  await expect(select("Duration")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Add duration" }).press("Enter");
+  await expect(select("Duration")).toBeFocused();
   await dialog.getByRole("button", { name: "Edit Proficiency values" }).press("Enter");
   await page
     .getByRole("textbox", { name: "Search proficiency choices" })
@@ -114,4 +118,56 @@ test("explains Captivator’s single choice once and preserves all four paths", 
     }
   }
   await expect(section).not.toContainText("You can choose Deception");
+});
+
+test("lists a shared skill once with the choices and exception that grant it", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=classfeatures%3AZHabYxSgYK0XbjhM");
+  const section = page.getByRole("region", { name: "Benefits and changes" });
+  const arcana = section.getByRole("link", { name: "Trained in Arcana", exact: true });
+  await expect(arcana).toBeVisible();
+  const row = section.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Trained in Arcana", exact: true }),
+  });
+  await expect(row).toContainText("Arcane Dragon, Barrage Dragon");
+  await expect(row).toContainText("Sky Dragon (arcane)");
+  await expect(row).not.toContainText("Sky Dragon (divine)");
+  await expect(
+    section.getByRole("listitem").filter({ hasText: "Trained in Religion" }),
+  ).toContainText("Sky Dragon (divine)");
+  await expect(row).toContainText(
+    "Doesn’t apply if you gained this bloodline through Crossblooded Evolution.",
+  );
+  await arcana.press("Enter");
+  const ways = page.getByRole("region", { name: "Available through" });
+  await expect(
+    ways
+      .getByRole("listitem")
+      .filter({ hasText: "Arcane Dragon, Barrage Dragon" })
+      .first(),
+  ).toBeVisible();
+});
+
+test("restores a negated temporary grant with its optional control visible", async ({
+  page,
+}) => {
+  const filter = encodeFilterUrl({
+    kind: "not",
+    predicate: {
+      kind: "exists",
+      collection: "proficiency_grants",
+      scope_id: "grant",
+      predicate: { kind: "compare", field: "duration", op: "eq", value: "temporary" },
+    },
+  });
+  await page.goto("/search?filter=" + filter);
+  await page.getByRole("button", { name: "Advanced filters", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Advanced filters" });
+  await expect(dialog).toContainText("doesn’t match");
+  await expect(
+    dialog.getByRole("combobox", { name: "Duration", exact: true }),
+  ).toBeVisible();
+  await expect(dialog).toContainText("Temporary");
+  await expect(dialog.getByRole("button", { name: "Add duration" })).toHaveCount(0);
 });

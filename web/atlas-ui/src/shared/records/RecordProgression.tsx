@@ -8,7 +8,12 @@ import {
   ProgressionListLayout,
   ProgressionListSection,
 } from "./ProgressionListLayout";
-import { featLevelLabel, sectionTitles, type SectionKind } from "./progressionSections";
+import {
+  listConnections,
+  featLevelLabel,
+  sectionTitles,
+  type SectionKind,
+} from "./progressionSections";
 import { Select } from "antd";
 import {
   Fragment,
@@ -1157,7 +1162,7 @@ function RecordConnections({
   const pages = isArtifactGenerationChanged(query.error)
     ? undefined
     : query.data?.pages;
-  const links =
+  const links = listConnections(
     pages?.flatMap((page) => {
       const supplemental: ProgressionGraphLinkView[] = [];
       for (const record of page.record_routes ?? []) {
@@ -1178,7 +1183,8 @@ function RecordConnections({
         ...link,
         companionAcquisition: page.companionAcquisition,
       }));
-    }) ?? [];
+    }) ?? [],
+  );
   if (query.isPending) return null;
   const pageNotes = pages?.flatMap((page) => page.source_notes ?? []) ?? [];
   // Keep every route ID while showing each shared choice only once across pages.

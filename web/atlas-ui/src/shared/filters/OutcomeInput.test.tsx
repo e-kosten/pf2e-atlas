@@ -89,6 +89,16 @@ it("edits one possible outcome and restores repeated grants from the URL", async
   const rankId = current.rules[1].id;
   await choose("Granted rank comparison", "gte");
   expect(current.rules[1].id).toBe(rankId);
+  for (const label of ["Selection", "Duration", "Effect level"]) {
+    expect(screen.queryByLabelText(label)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add " + label.toLowerCase() }));
+    expect(
+      screen.getByLabelText(
+        label === "Effect level" ? "Effect level comparison" : label,
+      ),
+    ).toHaveFocus();
+    expect(current.rules).toHaveLength(2);
+  }
   await choose("Selection", "named");
   await choose("Duration", "permanent");
   fireEvent.change(screen.getByRole("textbox", { name: "Effect level" }), {

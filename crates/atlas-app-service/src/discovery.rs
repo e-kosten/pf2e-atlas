@@ -198,8 +198,6 @@ pub(crate) fn filter_editor_view(
             .map(|operator| operator_view(operator))
             .collect::<crate::AppServiceResult<Vec<_>>>()?;
         let help = match definition.id.as_str() {
-            PROGRESSION_EFFECTS => Some("Each condition checks one indexed effect. Choose an operation to distinguish grants from choices, replacements and removals. “No matching effect” only checks indexed outcomes.".into()),
-            PROFICIENCY_GRANTS => Some("Each condition matches one possible grant, including choices and temporary benefits. Separate choices may be mutually exclusive. “No matching grant” only checks indexed outcomes.".into()),
             "has_description" => Some("Includes a record’s own description, creature background, or journal text. Carried spells, equipment, and other embedded mechanics don’t count.".into()),
             "background.restricted_attribute_boosts" => Some("An attribute offered by a fixed or limited-choice boost.".into()),
             "background.has_free_attribute_boost" => Some("A standard boost slot that offers all six attributes.".into()),

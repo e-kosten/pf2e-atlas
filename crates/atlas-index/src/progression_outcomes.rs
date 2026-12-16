@@ -322,6 +322,19 @@ pub(crate) struct Witness {
     pub binding: Option<String>,
 }
 impl Witness {
+    fn into_path(
+        self,
+        outcome: Effect,
+        choice: Option<progression::ProficiencyChoice>,
+    ) -> crate::OutcomePath {
+        crate::OutcomePath {
+            record: self.owner,
+            subject: self.target,
+            ordinal: self.ordinal,
+            outcome,
+            choice,
+        }
+    }
     pub(crate) fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
         let key: String = row.get(0)?;
         let owner = RecordKey::parse(&key).map_err(|_| rusqlite::Error::InvalidQuery)?;
@@ -338,10 +351,10 @@ impl Witness {
 impl crate::SqliteIndexReader {
     pub(crate) fn resolve_outcomes(
         &self,
-        witnesses: &[Witness],
+        witnesses: Vec<Witness>,
         owner: Option<&RecordKey>,
         page: &mut crate::OutcomePage,
-    ) -> Result<Vec<Effect>, IndexError> {
+    ) -> Result<Vec<crate::OutcomePath>, IndexError> {
         let mut keys = std::collections::BTreeSet::new();
         if let Some(owner) = owner
             && matches!(
@@ -357,7 +370,7 @@ impl crate::SqliteIndexReader {
             keys.insert(owner.clone());
         }
         let mut needs_spells = false;
-        for w in witnesses {
+        for w in &witnesses {
             if w.binding.is_none() {
                 keys.insert(w.owner.clone());
                 needs_spells |= w.operation != "proficiency_floor"
@@ -408,11 +421,11 @@ impl crate::SqliteIndexReader {
                         .into_iter()
                         .map(Effect::Advancement),
                 );
-                local.insert(record.key().clone(), effects);
+                local.insert(record.key().clone(), (effects, proficiency.choices));
             }
         }
         witnesses
-            .iter()
+            .into_iter()
             .map(|w| {
                 let stale = || IndexError::Invalid("progression witness no longer resolves".into());
                 if let Some(binding) = &w.binding {
@@ -423,12 +436,10 @@ impl crate::SqliteIndexReader {
                     {
                         return Err(stale());
                     }
-                    return Ok(Effect::Deferred(grant));
+                    return Ok(w.into_path(Effect::Deferred(grant), None));
                 }
-                let effect = local
-                    .get(&w.owner)
-                    .and_then(|v| v.get(w.ordinal))
-                    .ok_or_else(stale)?;
+                let (effects, choices) = local.get(&w.owner).ok_or_else(stale)?;
+                let effect = effects.get(w.ordinal).ok_or_else(stale)?;
                 let valid = match effect {
                     Effect::Proficiency(p) => {
                         w.operation == proficiency_operation(p)
@@ -440,7 +451,10 @@ impl crate::SqliteIndexReader {
                     }
                     Effect::Deferred(_) => false,
                 };
-                valid.then(|| effect.clone()).ok_or_else(stale)
+                let choice = choices.get(&w.ordinal).cloned();
+                valid
+                    .then(|| w.into_path(effect.clone(), choice))
+                    .ok_or_else(stale)
             })
             .collect()
     }
