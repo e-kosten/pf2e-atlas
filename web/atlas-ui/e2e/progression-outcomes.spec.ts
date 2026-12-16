@@ -215,7 +215,11 @@ test("attribute modifiers keep the exact prerequisite and restore the previous v
   await expect(page.getByRole("region", { name: "18 records" })).toBeVisible();
   await expect(page).toHaveURL(previous);
   gate.resolve();
-  await page.getByRole("alert").getByRole("button", { name: "Retry" }).click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Could not open Charisma prerequisites" })
+    .getByRole("button", { name: "Retry" })
+    .click();
   await expect(page.getByRole("region", { name: "4 records" })).toBeVisible();
   await expect(page).not.toHaveURL(previous);
   await page.goBack();
