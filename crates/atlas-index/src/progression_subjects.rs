@@ -15,6 +15,14 @@ pub struct ProgressionSubjectEvidence {
     pub occurrences: BTreeMap<RecordKey, BTreeMap<String, String>>,
 }
 
+#[derive(Default)]
+pub struct OutcomePage {
+    pub entries: Vec<OutcomePath>,
+    pub has_more: bool,
+    pub diagnostics: Vec<atlas_record::progression::ProficiencyDiagnostic>,
+    pub unresolved: Vec<atlas_domain::SpellAdvancement>,
+}
+
 pub struct OutcomePath {
     pub record: RecordKey,
     pub subject: String,
@@ -189,7 +197,7 @@ impl SqliteIndexReader {
         subject: Option<&str>,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<OutcomePath>, IndexError> {
+    ) -> Result<OutcomePage, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
         let (neighbor, filter, anchor) = match (record, subject) {
@@ -230,8 +238,13 @@ impl SqliteIndexReader {
         let has_more = grouped.clone().count() > limit;
         let n = grouped.take(limit).map(<[_]>::len).sum();
         let page: Vec<_> = entries.into_iter().take(n).map(|(_, w)| w).collect();
-        let facts = self.resolve_outcomes(&page)?;
-        let entries = page
+        let mut result = OutcomePage {
+            has_more,
+            ..Default::default()
+        };
+        let owner = record.filter(|_| offset == 0);
+        let facts = self.resolve_outcomes(&page, owner, &mut result)?;
+        result.entries = page
             .into_iter()
             .zip(facts)
             .map(|(w, outcome)| OutcomePath {
@@ -241,7 +254,7 @@ impl SqliteIndexReader {
                 outcome,
             })
             .collect();
-        Ok(ProgressionPage { entries, has_more })
+        Ok(result)
     }
 
     pub fn read_declared_grant_paths(

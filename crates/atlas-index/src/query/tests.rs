@@ -3340,7 +3340,7 @@ fn progression_effects_bind_operation_and_target_before_counting_distinct_roots(
             6,
             0,
             "deferred_grant",
-            "classfeatures:test123456789012",
+            "classfeatures:Test123456789012",
             "named",
             "permanent",
             Some(11),
@@ -3384,8 +3384,12 @@ fn progression_effects_bind_operation_and_target_before_counting_distinct_roots(
         ),
         ("e.operation == 'spell_slot' && e.level >= 8", vec![]),
         (
-            "e.operation == 'deferred_grant' && e.target == 'classfeatures:test123456789012' && e.level == 11",
+            "e.operation == 'deferred_grant' && e.target == 'classfeatures:Test123456789012' && e.level == 11",
             vec![6],
+        ),
+        (
+            "e.operation == 'deferred_grant' && e.target == 'classfeatures:test123456789012'",
+            vec![],
         ),
         ("e.target == 'deception'", vec![]),
     ] {
@@ -3460,4 +3464,99 @@ fn progression_effects_bind_operation_and_target_before_counting_distinct_roots(
     );
     assert_eq!(targets.total_values, 2);
     assert!(targets.options.iter().all(|v| v.distinct_roots == 1));
+}
+
+#[test]
+fn progression_target_discovery_searches_titles_and_returns_exact_operands() {
+    use crate::discovery::{
+        QueryFacetContext, QueryValuesRequest, QueryVocabularyRequest, field_values,
+        field_vocabulary,
+    };
+    let db = database();
+    root(&db, 1, "feat", "common");
+    let action = "actionspf2e:Test123456789012";
+    let feature = "classfeatures:MixedCaseKey0001";
+    for (id, key, family, name) in [
+        (2_i64, action, "action", "Raise Shield"),
+        (3, feature, "feat", "Advanced Vials"),
+    ] {
+        let pack = key.split_once(':').unwrap().0;
+        db.execute("INSERT INTO packs VALUES(?1,?1)", [pack])
+            .unwrap();
+        db.execute(
+            "INSERT INTO record_identity(id,key,availability) VALUES(?,?,'available')",
+            rusqlite::params![id, key],
+        )
+        .unwrap();
+        row(
+            &db,
+            "records",
+            &[
+                ("record_id", id.into()),
+                ("key", text(key)),
+                ("pack_id", text(pack)),
+                ("document_kind", text("Item")),
+                ("source_path", text("fixture.json")),
+                ("content_hash", text("hash")),
+                ("name_state", text("value")),
+                ("name", text(name)),
+                ("name_lookup_key", text(&name.to_lowercase())),
+                ("source_type_state", text("value")),
+                ("source_type", text(family)),
+            ],
+        );
+    }
+    for (i, target) in [action, feature, "darkvision"].into_iter().enumerate() {
+        let deferred = target != "darkvision";
+        db.execute("INSERT INTO progression_outcomes
+            (owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,binding_json)
+            VALUES(1,?1,'/system/rules/0',?2,?3,?2,'fixed','permanent',?4)",
+            rusqlite::params![i,target,if deferred {"deferred_grant"} else {"grant"},deferred.then_some("{}")]).unwrap();
+    }
+    for (text, expected) in [
+        ("viaLS", feature),
+        ("shiELD", action),
+        ("visiON", "darkvision"),
+        ("mixedcase", feature),
+    ] {
+        let page = field_vocabulary(
+            &db,
+            &QueryVocabularyRequest {
+                field: PROGRESSION_EFFECT_TARGET.into(),
+                eligible_keys: None,
+                text: Some(text.into()),
+                offset: 0,
+                limit: 1,
+                selected_values: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(page.total_values, 1);
+        assert_eq!(page.options[0].value, QueryLiteral::String(expected.into()));
+    }
+    let page = available(
+        field_values(
+            &db,
+            None,
+            &QueryValuesRequest {
+                field: PROGRESSION_EFFECT_TARGET.into(),
+                clause_id: None,
+                query: validate_query(&QueryPredicate::boolean(true)).unwrap(),
+                context: QueryFacetContext::default(),
+                text: None,
+                only_matching: true,
+                offset: 0,
+                limit: 10,
+            },
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        page.options
+            .iter()
+            .map(|v| v.value.clone())
+            .collect::<Vec<_>>(),
+        [feature, "darkvision", action].map(|value| QueryLiteral::String(value.into()))
+    );
+    assert!(page.options.iter().all(|o| o.distinct_roots == 1));
 }

@@ -1,6 +1,7 @@
 mod build_conditions;
 mod build_facts;
 mod deferred;
+mod lore;
 mod mixed;
 mod outcomes;
 mod qualified_casting;

@@ -1493,3 +1493,58 @@ fn schema_58_keeps_record_edges_and_retires_only_the_old_grants() {
     );
     assert!(sql_rows(db, "PRAGMA foreign_key_check").is_empty());
 }
+
+#[test]
+fn schema_58_failure_after_edge_replacement_rolls_back_and_supports_retry_and_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = schema_42(&dir.path().join("workspace.sqlite"));
+    workspace
+        .migrate_history(release_history_through(57), |_| Ok(()))
+        .unwrap();
+    let write = workspace.write(57).unwrap();
+    // Fail at the last index, after the old table has been dropped.
+    write.connection().execute_batch(
+        "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_subject,field_path,ordinal)
+         SELECT 'skill_grant',record_id,record_id,'subject','/system/rules/0',1 FROM records LIMIT 1;
+         CREATE INDEX progression_outcomes_proficiency ON records(name);"
+    ).unwrap();
+    let before = sql_rows(write.connection(), "SELECT * FROM progression_edges");
+    assert_eq!(before.len(), 1);
+    write.commit().unwrap();
+    let failure = initialize_workspace(workspace.path()).err().unwrap();
+    assert!(
+        failure
+            .to_string()
+            .contains("progression_outcomes_proficiency"),
+        "{failure}"
+    );
+    let archive =
+        WorkspaceArchive::read(std::fs::File::open(archive_path(&workspace)).unwrap()).unwrap();
+    let write = workspace.write(57).unwrap();
+    assert_eq!(
+        sql_rows(write.connection(), "SELECT * FROM progression_edges"),
+        before
+    );
+    assert!(
+        sql_rows(
+            write.connection(),
+            "SELECT name FROM sqlite_schema WHERE name='progression_outcomes'"
+        )
+        .is_empty()
+    );
+    write
+        .connection()
+        .execute_batch("DROP INDEX progression_outcomes_proficiency;")
+        .unwrap();
+    write.commit().unwrap();
+    let upgraded = initialize_workspace(workspace.path()).unwrap();
+    let restored = runtime(&initialize_workspace(dir.path().join("restore.sqlite")).unwrap());
+    let preflight = restored.preflight_workspace_restore().unwrap();
+    restored
+        .restore_workspace_archive(&archive, &preflight, false)
+        .unwrap();
+    assert_eq!(
+        archived_json(runtime(&upgraded).capture_workspace_archive().unwrap()),
+        archived_json(restored.capture_workspace_archive().unwrap())
+    );
+}

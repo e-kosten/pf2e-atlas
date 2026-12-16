@@ -367,7 +367,9 @@ pub(super) fn family_applicability(d: &Descriptor, scope: Option<&str>) -> Optio
 }
 fn outcome_operation(binding: &Binding, alias: &str) -> Option<String> {
     match binding {
-        Binding::ProficiencyGrants => Some(format!("{alias}.operation='proficiency_floor'")),
+        Binding::ProficiencyGrants => Some(format!(
+            "{alias}.operation IN ('proficiency_floor','proficiency_increase')"
+        )),
         Binding::ProgressionEffects => {
             let operations = super::catalog::EFFECT_OPERATIONS.join("','");
             Some(format!("{alias}.operation IN ('{operations}')"))

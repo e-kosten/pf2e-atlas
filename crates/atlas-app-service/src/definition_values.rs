@@ -1,7 +1,7 @@
 //! Product labels/help decorate query-owned choices without changing their scope.
 use crate::{AppServiceResult, definitions::HelpContext};
 use atlas_app_model::*;
-use atlas_domain::query::CASTING_PREREQUISITE_SPELL;
+use atlas_domain::query::{CASTING_PREREQUISITE_SPELL, PROGRESSION_EFFECT_TARGET};
 use atlas_domain::{
     DefinitionKey, DefinitionNamespace as N, QueryFieldDefinition, QueryLiteral, RecordKey,
 };
@@ -135,7 +135,9 @@ fn record_choices<'a>(
     values: impl Iterator<Item = &'a QueryLiteral>,
 ) -> AppServiceResult<BTreeMap<String, FilterChoiceView>> {
     let casting_spell = field == CASTING_PREREQUISITE_SPELL;
-    if field != "actions" && !casting_spell {
+    let effect_target = field == PROGRESSION_EFFECT_TARGET;
+    let disambiguate = casting_spell || effect_target;
+    if field != "actions" && !disambiguate {
         return Ok(BTreeMap::new());
     }
     let keys: Vec<_> = values
@@ -143,18 +145,30 @@ fn record_choices<'a>(
             QueryLiteral::String(key) => RecordKey::parse(key).ok(),
             _ => None,
         })
-        .filter(|key| casting_spell || key.pack().as_str() == "bestiary-ability-glossary-srd")
+        .filter(|key| match field {
+            PROGRESSION_EFFECT_TARGET => {
+                matches!(key.pack().as_str(), "classfeatures" | "actionspf2e")
+            }
+            CASTING_PREREQUISITE_SPELL => true,
+            _ => key.pack().as_str() == "bestiary-ability-glossary-srd",
+        })
         .collect();
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let source_type = if casting_spell { "spell" } else { "action" };
     let mut sources = BTreeMap::new();
     let mut choices: BTreeMap<_, _> = r
         .get_records(GetRecordsRequest { record_keys: &keys })?
         .records
         .into_iter()
         .filter(|record| {
+            let source_type = match field {
+                CASTING_PREREQUISITE_SPELL => "spell",
+                PROGRESSION_EFFECT_TARGET if record.key.pack().as_str() == "classfeatures" => {
+                    "feat"
+                }
+                _ => "action",
+            };
             record.document_kind == "Item"
                 && record
                     .source_type
@@ -164,7 +178,7 @@ fn record_choices<'a>(
         .filter_map(|record| {
             let label = record.name.as_value()?.clone();
             let key = record.key.to_string();
-            if casting_spell {
+            if disambiguate {
                 let source = record
                     .publication_title
                     .as_value()
@@ -193,7 +207,7 @@ fn record_choices<'a>(
             ))
         })
         .collect();
-    if casting_spell {
+    if disambiguate {
         let mut titles = BTreeMap::new();
         for choice in choices.values() {
             *titles.entry(choice.label.to_lowercase()).or_insert(0_u32) += 1;
@@ -216,7 +230,11 @@ fn record_choices<'a>(
                 .entry(key.clone())
                 .or_insert_with(|| FilterChoiceView {
                     value: QueryLiteral::String(key.clone()),
-                    label: format!("Spell unavailable ({key})"),
+                    label: if effect_target {
+                        format!("Target unavailable ({key})")
+                    } else {
+                        format!("Spell unavailable ({key})")
+                    },
                     help: None,
                     parent_kind: None,
                     search_aliases: vec![],
@@ -329,16 +347,24 @@ pub(crate) fn vocabulary(
             decorate(&context, namespace, o.value, label)
         })
         .collect::<Vec<_>>();
-    // Record selections need readable labels even outside this page or scope.
-    options.extend(
-        values
-            .selected_values
-            .iter()
-            .filter_map(|value| match value {
-                QueryLiteral::String(key) => records.remove(key),
-                _ => None,
-            }),
-    );
+    // A target selection outside this page may be a literal capability or
+    // a record. Resolve both here so the picker never has to guess which.
+    for value in &values.selected_values {
+        if let QueryLiteral::String(key) = value
+            && let Some(choice) = records.remove(key)
+        {
+            options.push(choice);
+        } else if values.field == PROGRESSION_EFFECT_TARGET
+            && !options.iter().any(|o| &o.value == value)
+        {
+            options.push(decorate(
+                &context,
+                namespace,
+                value.clone(),
+                fallback_label(field, value),
+            ));
+        }
+    }
     Ok(FilterVocabularyView {
         field: values.field.clone(),
         selected_values: values.selected_values,
@@ -374,4 +400,86 @@ pub(crate) fn editor(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atlas_search::test_support::{open_source_fixture, record};
+    use serde_json::json;
+
+    #[test]
+    fn progression_targets_resolve_for_discovery_and_off_page_selections() {
+        let feature = |id: &str| {
+            record(
+                "classfeatures",
+                "Item",
+                json!({"_id":id,"name":"Advanced Vials","type":"feat","system":{"category":"classfeature"}}),
+            )
+        };
+        let (service,_artifact)=open_source_fixture(vec![
+            feature("MixedCaseKey0001"),feature("MixedCaseKey0002"),
+            record("actionspf2e","Item",json!({"_id":"Test123456789012","name":"Raise Shield","type":"action","system":{}})),
+        ],false).unwrap();
+        let keys = [
+            "classfeatures:MixedCaseKey0001",
+            "classfeatures:MixedCaseKey0002",
+            "actionspf2e:Test123456789012",
+            "darkvision",
+        ];
+        let values = keys.map(|s| QueryLiteral::String(s.into()));
+        let results = options(
+            &service,
+            atlas_domain::QueryValueOptions {
+                field: PROGRESSION_EFFECT_TARGET.into(),
+                options: values
+                    .iter()
+                    .map(|v| atlas_domain::QueryValueOption {
+                        value: v.clone(),
+                        distinct_roots: 1,
+                        selected: false,
+                    })
+                    .collect(),
+                total_values: 4,
+                exhaustive: true,
+                count_basis: "fixture".into(),
+            },
+        )
+        .unwrap();
+        for (i, choice) in results.options.iter().enumerate() {
+            assert_eq!(choice.value, values[i]);
+            if i < 2 {
+                assert!(choice.label.starts_with("Advanced Vials ("));
+                assert!(choice.label.contains(keys[i]));
+            } else {
+                assert_eq!(
+                    choice.label,
+                    if i == 2 { "Raise Shield" } else { "Darkvision" }
+                );
+            }
+            if i < 3 {
+                let ReferenceDestinationView::Record { navigation } =
+                    &choice.help.as_ref().unwrap().destination
+                else {
+                    panic!("expected record link")
+                };
+                assert_eq!(navigation.record_key.to_string(), keys[i]);
+            } else {
+                assert!(choice.help.is_none());
+            }
+        }
+        let page = vocabulary(
+            &service,
+            atlas_domain::QueryVocabulary {
+                field: PROGRESSION_EFFECT_TARGET.into(),
+                options: vec![],
+                selected_values: values[2..].to_vec(),
+                total_values: 0,
+                basis: atlas_domain::QueryVocabularyBasis::ProductArtifact,
+            },
+        )
+        .unwrap();
+        assert_eq!(page.options[0].label, "Raise Shield");
+        assert_eq!(page.options[1].label, "Darkvision");
+    }
 }

@@ -96,7 +96,9 @@ pub use progression_paths::{
     ClassFeatProviders, ClassFeatSelection, ProgressionAccessKind, ProgressionPathNeighbor,
     ProgressionPathRoute,
 };
-pub use progression_subjects::{DeclaredGrantPath, OutcomePath, ProgressionSubjectEvidence};
+pub use progression_subjects::{
+    DeclaredGrantPath, OutcomePage, OutcomePath, ProgressionSubjectEvidence,
+};
 mod projections;
 mod publication_delta;
 pub mod query;

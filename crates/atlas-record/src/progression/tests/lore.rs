@@ -1,0 +1,266 @@
+use super::*;
+use ProficiencyRank::*;
+use atlas_domain::{Advancement, Capability, ChangeOperation, GrantComparison, SkillGroup};
+
+const ALDORI: &str = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Dueling Lore; if you were already trained in Dueling Lore, you also become trained in a Lore skill of your choice.";
+const FAMILIARITY: &str = "You have familiarity with Aldori dueling swords, treating them as martial weapons for the purposes of proficiency.";
+const ADDITIONAL: &str = "Choose a Lore skill subcategory. You become trained in it. At 3rd, 7th, and 15th levels, you gain an additional skill increase you can apply only to the chosen Lore subcategory.";
+const REPEAT: &str = "Each time you must select a new subcategory of Lore and you gain the additional skill increases to that subcategory for the listed levels.";
+
+fn any_lore() -> ProficiencySubject {
+    ProficiencySubject::SkillGroup {
+        group: SkillGroup::AnyLore,
+    }
+}
+
+fn additional(text: &str) -> SourceBackedRecord {
+    record(
+        "feats-srd",
+        json!({"_id":"BocFD2KV0qgUC76x","type":"feat","name":"Additional Lore","system":{
+            "description":{"value":text},"rules":[],"level":{"value":1},"traits":{"value":["general","skill"]}
+        }}),
+    )
+}
+
+fn aldori() -> Value {
+    json!({"_id":"pI97a5xSg4LbBY1g","type":"feat","name":"Aldori Duelist Dedication","system":{
+        "description":{"value":format!("<p>{ALDORI}</p><p>{FAMILIARITY}</p>")},
+        "rules":[
+            {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Additional Lore"},
+            {"key":"MartialProficiency","definition":["item:base:aldori-dueling-sword"],"sameAs":"martial","slug":"aldori-dueling-sword"}
+        ],
+        "traits":{"value":["dedication","archetype"]},"level":{"value":2}
+    }})
+}
+
+#[test]
+fn additional_lore_stages_share_one_open_subcategory() {
+    let source = additional(&format!("{ADDITIONAL} {REPEAT}"));
+    let rows = proficiency_outcomes(&source);
+    assert_eq!(
+        rows.iter().map(|r| r.increase_from).collect::<Vec<_>>(),
+        [None, Some(Trained), Some(Expert), Some(Master)]
+    );
+    assert_eq!(
+        rows.iter().map(|r| (r.level, r.rank)).collect::<Vec<_>>(),
+        [
+            (None, Trained),
+            (Some(3), Expert),
+            (Some(7), Master),
+            (Some(15), Legendary)
+        ]
+    );
+    for row in rows {
+        assert_eq!(row.subject, any_lore());
+        assert_eq!(row.selection, OutcomeSelection::Open);
+        assert_eq!(row.field, "/system/description/value");
+        assert!(row.written.unwrap().contains(REPEAT));
+    }
+    for drift in [ADDITIONAL.replace("7th", "8th"), ADDITIONAL.into()] {
+        assert!(proficiency_outcomes(&additional(&drift)).is_empty())
+    }
+}
+
+fn assert_aldori(source: &SourceBackedRecord, grant: usize, weapon: usize) {
+    let rows = proficiency_outcomes(source);
+    let named = ProficiencySubject::Lore {
+        name: "Dueling Lore".into(),
+    };
+    let lore = rows
+        .iter()
+        .filter(|r| r.subject == named || r.subject == any_lore())
+        .collect::<Vec<_>>();
+    assert_eq!(lore.len(), 2);
+    assert_eq!(lore[0].subject, named);
+    assert_eq!(lore[0].selection, OutcomeSelection::Fixed);
+    assert_eq!(lore[0].field, format!("/system/rules/{grant}/uuid"));
+    assert!(access::grants_fixed_feat(
+        source,
+        &lore[0].field,
+        "Compendium.pf2e.feats-srd.Item.Additional Lore"
+    ));
+    assert_eq!(lore[1].selection, OutcomeSelection::Open);
+    assert_eq!(lore[1].subject, any_lore());
+    assert_eq!(
+        lore[1].eligibility,
+        Some(OutcomeCondition::PriorRank {
+            subject: named,
+            comparison: GrantComparison::AtLeast,
+            rank: Some(Trained)
+        })
+    );
+    assert!(lore.iter().all(|r| r.rank == Trained && r.level.is_none()));
+    assert!(
+        !rows
+            .iter()
+            .any(|r| matches!(&r.subject, ProficiencySubject::ClassCategory { .. }))
+    );
+    let changes = capabilities::from_record(source);
+    let [Advancement::Capability(change)] = changes.as_slice() else {
+        panic!("{changes:?}")
+    };
+    assert_eq!(
+        change.target,
+        Capability::WeaponProficiency {
+            weapon: "aldori-dueling-sword".into()
+        }
+    );
+    assert_eq!(
+        change.operation,
+        ChangeOperation::InheritCategory {
+            category: ClassProficiency::Martial
+        }
+    );
+    assert_eq!(change.field, format!("/system/rules/{weapon}"));
+    assert_eq!(change.written.as_deref(), Some(FAMILIARITY));
+}
+
+#[test]
+fn aldori_inherits_a_category_and_fallback_lore_is_conditional() {
+    assert_aldori(&record("feats-srd", aldori()), 0, 1);
+    for (field, change) in [
+        ("sameAs", json!("simple")),
+        ("maxRank", json!("trained")),
+        ("predicate", json!(["class:fighter"])),
+        ("definition", json!(["item:base:dagger"])),
+        ("value", json!(2)),
+    ] {
+        let mut body = aldori();
+        body["system"]["rules"][1][field] = change;
+        let source = record("feats-srd", body);
+        assert!(capabilities::from_record(&source).is_empty());
+        assert_eq!(proficiency_outcomes(&source).len(), 2);
+    }
+    let mut body = aldori();
+    body["system"]["rules"][0]["predicate"] = json!(["class:fighter"]);
+    let source = record("feats-srd", body);
+    assert!(proficiency_outcomes(&source).is_empty());
+    assert_eq!(capabilities::from_record(&source).len(), 1);
+}
+
+#[test]
+fn required_level_preserves_the_conjunction_but_does_not_cross_or_or_not() {
+    let defense = "feature:divine-defense";
+    let threshold = json!({"gte":["self:level",13]});
+    let read = |guard: Value| {
+        let source = record(
+            "classfeatures",
+            json!({
+                "_id":"xxkszluN9icAiTO4","type":"feat","name":"First Doctrine (Warpriest)",
+                "system":{"rules":[
+                    {"key":"ActiveEffectLike","mode":"upgrade","path":"system.proficiencies.defenses.light.rank","value":2,"predicate":guard},
+                    {"key":"ActiveEffectLike","mode":"upgrade","path":"system.proficiencies.defenses.medium.rank","value":2,"predicate":guard}
+                ]}
+            }),
+        );
+        let rows = proficiency_outcomes(&source);
+        assert_eq!(rows.len(), 2);
+        rows
+    };
+    for row in read(json!([threshold, defense])) {
+        assert_eq!(row.level, Some(13));
+        assert!(matches!(&row.activation,Some(OutcomeCondition::All(parts)) if parts.len()==2));
+    }
+    for (guard, level) in [
+        (json!([{"or":[threshold,defense]}]), None),
+        (json!([{"not":threshold}]), None),
+        (
+            json!([threshold,{"and":[defense,{"gte":["self:level",15]}]}]),
+            Some(15),
+        ),
+        (json!([{"lte":["self:level",13]}, defense]), None),
+    ] {
+        for row in read(guard) {
+            assert_eq!(row.level, level);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
+    use crate::source_content::{ContentReferenceResolution, ContentReferenceTarget};
+    use crate::source_record::{SourceRelationshipKind, resolve_source_relationships};
+    let root =
+        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
+    let load = |pack: &str, path: &str| {
+        record(
+            pack,
+            serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap())
+                .unwrap(),
+        )
+    };
+    let feat = |name: &str| load("feats-srd", &format!("feats/{name}"));
+    let additional = feat("skill/level-1/additional-lore");
+    let aldori = feat("archetype/aldori-duelist/level-2/aldori-duelist-dedication");
+    let mut resolver = SourceReferenceIndex::default();
+    for record in [&additional, &aldori] {
+        resolver.insert_source(record.key(), record.source());
+    }
+    let grants = resolve_source_relationships(&aldori, Some(&resolver));
+    assert!(grants.iter().any(|r|r.kind==SourceRelationshipKind::DeclaredGrant
+        && r.locator.field=="/system/rules/2/uuid"
+        && matches!(&r.resolution,ContentReferenceResolution::Resolved(ContentReferenceTarget::Record{key}) if key==additional.key())));
+    assert_aldori(&aldori, 2, 3);
+    assert_eq!(proficiency_outcomes(&additional).len(), 4);
+    for (path, expected) in [
+        (
+            "archetype/blackjacket/blackjacket-dedication",
+            "Warfare Lore",
+        ),
+        (
+            "archetype/hellknight/level-2/hellknight-dedication",
+            "Hell Lore",
+        ),
+    ] {
+        let rows = proficiency_outcomes(&feat(path));
+        assert!(rows.iter().any(|r|r.subject==any_lore() && matches!(&r.eligibility,
+            Some(OutcomeCondition::PriorRank{subject:ProficiencySubject::Lore{name},..}) if name==expected)));
+    }
+    for path in [
+        "heritages/jotunborn/sage-jotunborn",
+        "heritages/automaton/newly-minted-automaton",
+    ] {
+        let rows = proficiency_outcomes(&load("heritages", path));
+        assert!(rows.iter().any(|r| r.subject == any_lore()
+            && r.eligibility.is_none()
+            && r.selection == OutcomeSelection::Open));
+    }
+    assert!(
+        !proficiency_outcomes(&feat("archetype/pirate/level-2/pirate-dedication"))
+            .iter()
+            .any(|r| r.subject == any_lore())
+    );
+    for (path, base, category) in [
+        (
+            "level-2/crossbow-infiltrator-dedication",
+            "repeating-hand-crossbow",
+            ClassProficiency::Martial,
+        ),
+        (
+            "level-4/crescent-cross-training",
+            "crescent-cross",
+            ClassProficiency::Simple,
+        ),
+    ] {
+        let source = feat(&format!("archetype/crossbow-infiltrator/{path}"));
+        let changes = capabilities::from_record(&source);
+        let [Advancement::Capability(c)] = changes.as_slice() else {
+            panic!()
+        };
+        assert_eq!(
+            c.target,
+            Capability::WeaponProficiency {
+                weapon: base.into()
+            }
+        );
+        assert_eq!(c.operation, ChangeOperation::InheritCategory { category });
+    }
+    let first = load("classfeatures", "class-features/first-doctrine-warpriest");
+    let rows = proficiency_outcomes(&first);
+    for i in [1, 2] {
+        assert!(rows.iter().any(|r| r.field == format!("/system/rules/{i}")
+            && r.level == Some(13)
+            && matches!(&r.activation,Some(OutcomeCondition::All(terms)) if terms.len()==2)));
+    }
+}

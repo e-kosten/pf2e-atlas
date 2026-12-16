@@ -1303,7 +1303,9 @@ function RecordConnections({
   const SectionHeading = compactConnections ? "h2" : "h3";
   if (query.isPending)
     return context.workspace ? null : <LoadingStatus label="Loading connections…" />;
-  if (!links.length && !query.hasNextPage && !query.error) return null;
+  const notes = pages?.flatMap((page) => page.source_notes ?? []) ?? [];
+  const explained = new Set(notes.flatMap((note) => note.alternatives ?? []));
+  if (!links.length && !notes.length && !query.hasNextPage && !query.error) return null;
   return (
     <ProgressionListSection
       title={
@@ -1314,6 +1316,9 @@ function RecordConnections({
       pages={JSON.stringify(options.queryKey)}
       className={compactConnections ? "record-progression__compact-rows" : undefined}
     >
+      {notes.map((note, i) => (
+        <p key={note.location.field + ":" + i}>{note.text}</p>
+      ))}
       {links.length > 0 && (
         <ul className="record-progression__relations">
           {links.map(({ neighbor, route, companionAcquisition }) => {
@@ -1335,7 +1340,7 @@ function RecordConnections({
               route.level !== neighborLevel
             )
               facts.unshift(`Level ${route.level}`);
-            facts.push(...accessRouteNotes(route));
+            if (!explained.has(route.id)) facts.push(...accessRouteNotes(route));
             const rowContext = {
               ...context,
               companionAcquisition,
@@ -1344,8 +1349,8 @@ function RecordConnections({
             const read = neighbor.navigation;
             const metadata =
               route.label !== heading &&
-              (!compactConnections ||
-                (route.kind !== "declared_grant" && route.kind !== "proficiency_grant"))
+              route.kind !== "proficiency_grant" &&
+              (!compactConnections || route.kind !== "declared_grant")
                 ? route.label
                 : undefined;
             return (
@@ -1358,7 +1363,9 @@ function RecordConnections({
                 {compactConnections || !read ? (
                   <ProgressionRelationshipIdentity
                     title={
-                      compactConnections ? (
+                      compactConnections ||
+                      route.kind === "proficiency_grant" ||
+                      route.kind === "effect" ? (
                         <ProgressionSubjectLink
                           subject={neighbor.subject}
                           label={neighbor.label}

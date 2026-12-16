@@ -1067,6 +1067,7 @@ export const CapabilityGuard = {
   ancestry_gives_low_light_vision: 'ancestry_gives_low_light_vision',
   ancestry_lacks_low_light_vision: 'ancestry_lacks_low_light_vision',
   raging: 'raging',
+  raging_with_low_light_vision: 'raging_with_low_light_vision',
   fuath: 'fuath',
   haniver_or_second_fuath_selection: 'haniver_or_second_fuath_selection',
   has_incredible_investiture: 'has_incredible_investiture',
@@ -1084,7 +1085,24 @@ export const OutcomeDuration = {
   unknown: 'unknown',
 } as const;
 
+export type ClassProficiency = typeof ClassProficiency[keyof typeof ClassProficiency];
+
+
+export const ClassProficiency = {
+  simple: 'simple',
+  martial: 'martial',
+  advanced: 'advanced',
+  unarmed: 'unarmed',
+  unarmored: 'unarmored',
+  light: 'light',
+  medium: 'medium',
+  heavy: 'heavy',
+} as const;
+
 export type ChangeOperation = {
+  category: ClassProficiency;
+  kind: 'inherit_category';
+} | {
   kind: 'grant';
 } | {
   /** @minimum 0 */
@@ -1120,6 +1138,9 @@ export const SpellTradition = {
 } as const;
 
 export type Capability = {
+  kind: 'weapon_proficiency';
+  weapon: string;
+} | {
   kind: 'sense';
   sense: string;
 } | {
@@ -2410,20 +2431,6 @@ export interface ClassJournalView {
   spell_slots?: RecordNavigationView | null;
   starting_skills?: RecordNavigationView | null;
 }
-
-export type ClassProficiency = typeof ClassProficiency[keyof typeof ClassProficiency];
-
-
-export const ClassProficiency = {
-  simple: 'simple',
-  martial: 'martial',
-  advanced: 'advanced',
-  unarmed: 'unarmed',
-  unarmored: 'unarmored',
-  light: 'light',
-  medium: 'medium',
-  heavy: 'heavy',
-} as const;
 
 export interface ReferenceFilterActionView {
   label: string;
@@ -6223,6 +6230,8 @@ export type ProficiencySubject = {
 };
 
 export type OutcomeCondition = {
+  kind: 'related_to_prophecy';
+} | {
   kind: 'prior_rank';
   value: {
   comparison: GrantComparison;
@@ -6551,6 +6560,7 @@ export interface ProficiencyOutcome {
   /** @nullable */
   expires_with?: string | null;
   field: string;
+  increase_from?: ProficiencyRank | null;
   /**
      * Threshold of this stage. The provider's own level is independent.
      * @minimum 0
@@ -7543,6 +7553,13 @@ export interface ProgressionGraphLinkView {
   route: ProgressionPathAccessView;
 }
 
+export interface ProgressionSourceNoteView {
+  /** When present, the note explains the listed alternatives as one choice. */
+  alternatives?: string[];
+  location: ContentLocationView;
+  text: string;
+}
+
 export interface ProgressionGraphPageView {
   dependents: ProgressionEntryView[];
   links: ProgressionGraphLinkView[];
@@ -7552,6 +7569,7 @@ export interface ProgressionGraphPageView {
      */
   next_offset?: number | null;
   record_routes?: ProgressionEntryView[];
+  source_notes?: ProgressionSourceNoteView[];
 }
 
 export interface ProgressionInlineLinkView {

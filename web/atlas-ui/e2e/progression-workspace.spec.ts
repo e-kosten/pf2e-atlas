@@ -84,7 +84,10 @@ test("stacks skill directions with outline jumps and one link per read destinati
 
   await page.getByRole("link", { name: "Back to results" }).click();
   await page.getByRole("link", { name: "Trained in Nature", exact: true }).click();
-  await expect(available.getByRole("listitem")).toHaveCount(64);
+  // The first hundred neighbors include multiple options from a provider.
+  await expect(available.getByRole("listitem")).toHaveCount(114);
+  await available.getByRole("button", { name: "Show more ways to get it" }).click();
+  await expect(available.getByRole("listitem")).toHaveCount(120);
   await expect(leads.getByRole("listitem")).toHaveCount(40);
   await expect(
     page.getByRole("button", { name: /Show more (connections|ways to get it)/ }),
@@ -106,7 +109,7 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
         throw new Error("Expected a subject overview");
       const incoming = view.result.incoming;
       const [first, second, third] = incoming.links.filter(
-        ({ route }) => route.kind === "skill_grant",
+        ({ route }) => route.kind === "proficiency_grant",
       );
       if (!first || !second || !third)
         throw new Error("Expected at least three Medicine grant routes");
@@ -906,7 +909,7 @@ test("shows real class grants and keeps a long exact level together", async ({
 
   await page.getByRole("link", { name: "Back to results", exact: true }).click();
   await page.getByRole("link", { name: "Wizard", exact: true }).click();
-  const training = page.getByRole("region", { name: "Skill training" });
+  const training = page.getByRole("region", { name: "Benefits and changes" });
   await expect(
     training.getByRole("link", { name: "Trained in Arcana", exact: true }),
   ).toBeVisible();
@@ -1734,14 +1737,27 @@ test("shows full skill grant names and skips ancestry witness links", async ({
   page,
 }) => {
   await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
-  const training = page.getByRole("region", { name: "Skill training", exact: true });
+  const training = page.getByRole("region", {
+    name: "Benefits and changes",
+    exact: true,
+  });
   await expect(training.getByRole("link")).toHaveText([
+    "Expert in Perception",
+    "Expert in Fortitude saves",
+    "Expert in Will saves",
+    "Trained in light armor",
+    "Trained in all martial weapons",
+    "Trained in medium armor",
+    "Trained in simple weapons",
+    "Trained in unarmed attacks",
+    "Trained in unarmored defense",
+    "Trained in Reflex saves",
     "Trained in Arcana",
     "Trained in Nature",
     "Trained in Occultism",
     "Trained in Religion",
   ]);
-  await expect(training.getByText("Grants skill rank")).toHaveCount(0);
+  await expect(training.getByText("Grants proficiency")).toHaveCount(0);
   await training.getByRole("link", { name: "Trained in Occultism" }).click();
   await expect(
     page.getByRole("heading", { name: "Trained in Occultism", level: 1 }),
@@ -2074,7 +2090,12 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   const outline = page.getByRole("navigation", { name: "On this page", exact: true });
   const trigger = outline.getByRole("button", { name: "On this page", exact: true });
   await trigger.press("Enter");
-  for (const name of ["Advancement by level", "Class archetypes", "Class feats"]) {
+  for (const name of [
+    "Advancement by level",
+    "Class archetypes",
+    "Benefits and changes",
+    "Class feats",
+  ]) {
     await page.keyboard.press("Tab");
     await expect(outline.getByRole("button", { name, exact: true })).toBeFocused();
   }

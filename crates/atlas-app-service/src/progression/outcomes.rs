@@ -7,6 +7,9 @@ use atlas_domain::{
 
 fn condition(value: &Condition) -> String {
     match value {
+        Condition::RelatedToProphecy => {
+            "the skill relates to the prophecy you worked out with your GM".into()
+        }
         Condition::PriorRank {
             subject,
             comparison,
@@ -88,15 +91,44 @@ fn condition(value: &Condition) -> String {
 pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
     let mut notes = Vec::new();
     let name = proficiency_subject_label(&outcome.subject);
-    if let Some(pick) = outcome.daily_tome_pick {
-        let mut notes = vec![format!(
-            "During daily preparations, choose two different skills. {name} can be your {} choice.",
-            if pick == 1 { "first" } else { "second" }
+    if let Some(from) = outcome.increase_from {
+        return vec![format!(
+            "You can use this skill increase only on the Lore subcategory you chose. It can raise that skill from {} to {}.",
+            proficiency_rank_label(from),
+            proficiency_rank_label(outcome.rank)
         )];
-        if let Some(activation) = &outcome.activation {
-            notes.push(format!("Applies if {}.", condition(activation)));
+    }
+    if matches!(
+        outcome.subject,
+        atlas_domain::ProficiencySubject::SkillGroup {
+            group: atlas_domain::SkillGroup::AnyLore
         }
-        notes.push("This lasts until your next daily preparations while you carry the tome. It can’t qualify you for a skill increase or a permanent option.".into());
+    ) {
+        return vec![match &outcome.eligibility {
+            Some(guard) => format!(
+                "If {}, choose a different Lore skill to become trained in.",
+                condition(guard)
+            ),
+            None => "Choose a new Lore subcategory to become trained in.".into(),
+        }];
+    }
+    if let Some(pick) = outcome.daily_tome_pick {
+        let position = if pick == 1 { "first" } else { "second" };
+        let mut notes = vec![format!(
+            "Choose two different skills during daily preparations. For this rank in {name}, choose it {position}."
+        )];
+        if outcome.activation.is_some() {
+            match outcome.rank {
+                atlas_domain::ProficiencyRank::Master => {
+                    notes.push("Requires the tome’s adept benefit.".into())
+                }
+                atlas_domain::ProficiencyRank::Legendary => {
+                    notes.push("Requires the tome’s paragon benefit.".into())
+                }
+                _ => {}
+            }
+        }
+        notes.push("You keep this rank while carrying the tome, until your next daily preparations. It can’t qualify you for a skill increase or a permanent option.".into());
         return notes;
     }
     if let Some(parent) = &outcome.expires_with {
@@ -187,6 +219,7 @@ pub(super) fn change_notes(effect: &Advancement) -> (&'static str, Vec<String>) 
                 notes.push(match g{
                     Guard::AncestryGivesLowLightVision=>"If your ancestry already gives you low-light vision.",
                     Guard::AncestryLacksLowLightVision=>"If your ancestry doesn’t give you low-light vision.",
+                    Guard::RagingWithLowLightVision=>"Only while raging and only if you have low-light vision.",
                     Guard::Raging=>"Only while raging.",
                     Guard::Fuath=>"If you’re a fuath gremlin.",
                     Guard::HaniverOrSecondFuathSelection=>"If you’re a haniver gremlin or you take this feat a second time as a fuath gremlin.",
@@ -197,6 +230,16 @@ pub(super) fn change_notes(effect: &Advancement) -> (&'static str, Vec<String>) 
                 }.into());
             }
             match &c.operation {
+                Operation::InheritCategory { category } => {
+                    let subject = atlas_domain::ProficiencySubject::ClassCategory {
+                        category: *category,
+                    };
+                    notes.push(format!(
+                        "Uses your proficiency with {}.",
+                        proficiency_subject_label(&subject)
+                    ));
+                    "Matches proficiency"
+                }
                 Operation::Grant => "Grants",
                 Operation::Choose { .. } => "Offers a choice",
                 Operation::SpeedFloor { feet } => {
@@ -245,4 +288,97 @@ pub(super) fn change_notes(effect: &Advancement) -> (&'static str, Vec<String>) 
         }
     };
     (verb, notes)
+}
+
+pub(super) fn diagnostic(reason: atlas_record::progression::ProficiencyIssue) -> &'static str {
+    use atlas_record::progression::ProficiencyIssue::*;
+    match reason {
+        Conflict => {
+            "The proficiency rules disagree. Check the original description before relying on this benefit."
+        }
+        MissingSelection => {
+            "The skill choice for this benefit couldn’t be verified. Check the original description."
+        }
+        UnboundTarget => {
+            "The skill affected by this benefit couldn’t be identified. Check the original description."
+        }
+        UnsupportedCondition => {
+            "This proficiency has additional conditions. Check the original description."
+        }
+        UnsupportedEffect => "Check the original description for how this skill changes.",
+        MissingWitness => "The source doesn’t confirm this proficiency change.",
+    }
+}
+
+pub(super) fn choice_summary(options: &[(String, &ProficiencyOutcome)]) -> Option<String> {
+    use atlas_domain::{ProficiencyRank::*, ProficiencySubject};
+    let (_, first) = options.first()?;
+    if let Some(parent) = &first.expires_with
+        && options
+            .iter()
+            .all(|(_, o)| o.expires_with == first.expires_with && o.rank == Expert)
+    {
+        return Some(format!(
+            "During daily preparations, {parent} trains you in one skill. You can also become an expert in one skill you’re already trained in. Both benefits last until your next daily preparations."
+        ));
+    }
+    if options.len() != 4 {
+        return None;
+    }
+    let mut skills = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for (_, row) in options {
+        let ProficiencySubject::Skill { name } = &row.subject else {
+            return None;
+        };
+        let Some(Condition::Rank {
+            skill,
+            comparison: GrantComparison::Exact,
+            rank,
+        }) = &row.eligibility
+        else {
+            return None;
+        };
+        if skill != name
+            || row.level.is_some()
+            || row.duration != OutcomeDuration::Permanent
+            || row.selection != OutcomeSelection::Named
+            || !matches!((row.rank, rank), (Trained, None) | (Expert, Some(Trained)))
+        {
+            return None;
+        }
+        // A selected skill at rank zero or one satisfies the parent's
+        // “at most trained in either skill” gate on its own.
+        if let Some(available) = &row.availability {
+            let Condition::Any(branches) = available else {
+                return None;
+            };
+            if !branches.contains(&Condition::Rank {
+                skill: skill.clone(),
+                comparison: GrantComparison::AtMost,
+                rank: Some(Trained),
+            }) {
+                return None;
+            }
+        }
+        if let Some(guard) = &row.activation
+            && !matches!(guard, Condition::Grant(GrantExpression::Choice { producer, option, .. })
+                if Some(*producer) == row.producer && Some(*option) == row.option)
+        {
+            return None;
+        }
+        skills.entry(name).or_default().push(row.rank);
+    }
+    let mut values = skills.into_iter();
+    let (a, left) = values.next()?;
+    let (b, right) = values.next()?;
+    if values.next().is_some()
+        || ![left, right]
+            .iter()
+            .all(|r| r.contains(&Trained) && r.contains(&Expert))
+    {
+        return None;
+    }
+    Some(format!(
+        "Choose {a} or {b}. You become trained in the skill you choose, or an expert if you’re already trained in it."
+    ))
 }

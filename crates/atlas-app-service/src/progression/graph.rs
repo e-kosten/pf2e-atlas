@@ -246,6 +246,22 @@ pub(super) fn record_paths(
         if page.has_more {
             response.next_offset = Some(offset + limit);
         }
+        for diagnostic in page.diagnostics {
+            let text = super::outcomes::diagnostic(diagnostic.reason);
+            response
+                .source_notes
+                .push(source_note(key, diagnostic.field, text.into()));
+        }
+        for schedule in page.unresolved {
+            response.source_notes.push(source_note(
+                key,
+                schedule.field,
+                format!(
+                    "{} Check the cited spellcasting rules for the exact schedule.",
+                    schedule.written
+                ),
+            ));
+        }
         let records = summaries(
             retrieval,
             page.entries.iter().flat_map(|p| match &p.outcome {
@@ -271,6 +287,10 @@ pub(super) fn record_paths(
                 .links
                 .push(outcome_link(neighbor, path, &records, retrieval));
         }
+    }
+    if direction == ProgressionPathDirection::Outgoing && scope.is_none_or(|s| s == Scope::Outcomes)
+    {
+        summarize_choices(&mut response, key);
     }
     if direction == ProgressionPathDirection::Outgoing
         && offset == 0
@@ -465,6 +485,41 @@ pub(super) fn capability_node(key: &str, target: &Capability) -> ProgressionSubj
         level: None,
         navigation: None,
         fact: None,
+    }
+}
+
+fn source_note(
+    owner: &RecordKey,
+    field: String,
+    text: String,
+) -> atlas_app_model::ProgressionSourceNoteView {
+    atlas_app_model::ProgressionSourceNoteView {
+        location: crate::projection::content_location(evidence(owner.clone(), field)),
+        text,
+        alternatives: vec![],
+    }
+}
+
+fn summarize_choices(page: &mut ProgressionGraphPageView, owner: &RecordKey) {
+    let mut choices = BTreeMap::<usize, Vec<_>>::new();
+    for link in &page.links {
+        if let ProgressionPathAccessView::Relation(route) = &link.route
+            && let Some(Effect::Proficiency(p)) = &route.outcome
+            && let Some(producer) = p.producer
+        {
+            choices
+                .entry(producer)
+                .or_default()
+                .push((route.id.clone(), p));
+        }
+    }
+    for (producer, options) in choices {
+        let Some(text) = super::outcomes::choice_summary(&options) else {
+            continue;
+        };
+        let mut note = source_note(owner, format!("/system/rules/{producer}"), text);
+        note.alternatives = options.into_iter().map(|(id, _)| id).collect();
+        page.source_notes.push(note);
     }
 }
 
@@ -710,18 +765,36 @@ mod tests {
     #[test]
     fn capability_links_share_one_identity_and_do_not_create_skill_steps() {
         let mut data = input(
-            vec![record(
-                "feats-srd",
-                "Item",
-                json!({
-                    "_id":"ExampleSight0001","type":"feat","name":"Clear sight",
-                    "system":{"rules":[{"key":"Sense","selector":"darkvision","predicate":["self:effect:rage"]}]}
-                }),
-            )],
+            vec![
+                record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":"ExampleSight0001","type":"feat","name":"Clear sight",
+                        "system":{"rules":[{"key":"Sense","selector":"darkvision","predicate":["self:effect:rage"]}]}
+                    }),
+                ),
+                record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":"G1BPXzTzrUE4IndV","type":"feat","name":"Defy the Darkness",
+                        "system":{"category":"ancestry","level":{"value":5},"prerequisites":{"value":[{"value":"darkvision"}]}}
+                    }),
+                ),
+            ],
             false,
         );
         data.context.reference_preparation = Some(graph_preparation());
-        data.records[0].preparation_context_hash = data.context.preparation_sha256().unwrap();
+        let hash = data.context.preparation_sha256().unwrap();
+        let mut index = ProgressionIndex::new().unwrap();
+        for entry in &data.records {
+            index.insert(&entry.record, &entry.source_path);
+        }
+        for entry in &mut data.records {
+            entry.preparation_context_hash.clone_from(&hash);
+            entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+        }
         let key = data.records[0].record.key().clone();
         let (retrieval, _artifact) = open_input_fixture(data).unwrap();
         let page = record_paths(
@@ -757,6 +830,12 @@ mod tests {
         let outgoing =
             requirement_page(&retrieval, key, ProgressionPathDirection::Outgoing, 0, None).unwrap();
         assert!(outgoing.links.is_empty());
+        assert_eq!(outgoing.dependents.len(), 1);
+        assert_eq!(outgoing.dependents[0].title, "Defy the Darkness");
+        assert_eq!(
+            key,
+            r#"{"condition":{"kind":"character","requirement":{"kind":"sense","sense":"darkvision"}},"kind":"build_condition"}"#
+        );
     }
 
     #[test]

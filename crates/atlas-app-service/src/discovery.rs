@@ -5,8 +5,8 @@ use atlas_app_model::{
     FilterOperatorView,
 };
 use atlas_domain::query::{
-    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, PROFICIENCY_GRANTS, PROGRESSION_EFFECTS,
-    SKILL_PREREQUISITES,
+    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, PROFICIENCY_GRANTS,
+    PROGRESSION_EFFECT_TARGET, PROGRESSION_EFFECTS, SKILL_PREREQUISITES,
 };
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLiteral};
 use std::collections::BTreeMap;
@@ -269,7 +269,7 @@ pub(crate) fn filter_editor_view(
             ) || (!choices.is_empty() && choices.len() <= 12),
             allow_custom_values: (definition.id == "actions"
                 || definition.id == "proficiency_grants[].subject"
-                || definition.id == "progression_effects[].target"
+                || definition.id == PROGRESSION_EFFECT_TARGET
                 || definition.id == "deity.favored_weapons"
                 || definition.id == CASTING_PREREQUISITE_SPELL)
                 .then_some(false),
@@ -375,6 +375,7 @@ pub(crate) fn field_choice_label(path: &str, value: &str) -> Option<String> {
     let label = match (path, value) {
         ("operation", "grant") => "Grants",
         ("operation", "choose") => "Offers a choice",
+        ("operation", "inherit_category") => "Uses another proficiency rank",
         ("operation", "speed_floor") => "Sets a minimum Speed",
         ("operation", "base_capacity") => "Sets base capacity",
         ("operation", "additional_capacity") => "Adds capacity",

@@ -756,6 +756,17 @@ pub struct ProgressionSubjectView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionSourceNoteView {
+    pub location: ContentLocationView,
+    pub text: String,
+    /// When present, the note explains the listed alternatives as one choice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub alternatives: Vec<String>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionGraphLinkView {
     pub neighbor: ProgressionSubjectView,
     pub route: ProgressionPathAccessView,
@@ -764,6 +775,9 @@ pub struct ProgressionGraphLinkView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionGraphPageView {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub source_notes: Vec<ProgressionSourceNoteView>,
     pub dependents: Vec<ProgressionEntryView>,
     pub links: Vec<ProgressionGraphLinkView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

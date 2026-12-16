@@ -8,7 +8,7 @@ use crate::{
     IndexError,
     query::{ValidatedQuery, validate_query},
 };
-use atlas_domain::query::CASTING_PREREQUISITE_SPELL;
+use atlas_domain::query::{CASTING_PREREQUISITE_SPELL, PROGRESSION_EFFECT_TARGET};
 use atlas_domain::{
     FacetUnavailableReason, QueryFacetOutcome, QueryVocabulary, QueryVocabularyBasis,
     QueryVocabularyOption, RecordKey,
@@ -853,8 +853,11 @@ fn matches_value_text(
     }
 }
 
-fn casting_spell_choices(
+// Search titles before paging, but leave literal identity and case intact.
+// Effect targets also include capability tokens with no associated record.
+fn record_choice_values(
     connection: &Connection,
+    field: &str,
     values: &mut Vec<QueryLiteral>,
     selected: &[QueryLiteral],
     text: Option<&str>,
@@ -863,10 +866,14 @@ fn casting_spell_choices(
         serde_json::to_string(values).map_err(|error| IndexError::Invalid(error.to_string()))?;
     let mut statement = connection.prepare(
         "SELECT r.key, r.name FROM json_each(?1) keys JOIN records r ON r.key=keys.value
-         WHERE r.source_type='spell' AND r.name_state='value'",
+         WHERE r.document_kind='Item' AND r.name_state='value'
+           AND ((?2 AND r.source_type='spell')
+                OR (NOT ?2 AND ((r.pack_id='classfeatures' AND r.source_type='feat')
+                             OR (r.pack_id='actionspf2e' AND r.source_type='action'))))",
     )?;
+    let spells = field == CASTING_PREREQUISITE_SPELL;
     let names = statement
-        .query_map([keys], |row| {
+        .query_map(rusqlite::params![keys, spells], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?.to_lowercase(),
@@ -885,9 +892,13 @@ fn casting_spell_choices(
     values.sort_by_cached_key(|value| match value {
         QueryLiteral::String(key) => {
             let name = names.get(key);
-            (name.is_none(), name, key.clone())
+            (
+                spells && name.is_none(),
+                name.cloned().unwrap_or_else(|| key.to_lowercase()),
+                key.clone(),
+            )
         }
-        _ => (true, None, String::new()),
+        _ => (true, String::new(), String::new()),
     });
     Ok(())
 }
@@ -969,8 +980,17 @@ pub(crate) fn field_values(
         }
     }
     let selected = selected(target.as_ref());
-    if request.field == CASTING_PREREQUISITE_SPELL {
-        casting_spell_choices(connection, &mut values, &selected, request.text.as_deref())?;
+    if matches!(
+        request.field.as_str(),
+        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET
+    ) {
+        record_choice_values(
+            connection,
+            &request.field,
+            &mut values,
+            &selected,
+            request.text.as_deref(),
+        )?;
     } else {
         super::value_order::sort_values(&d.definition.path, &mut values);
         if let Some(text) = &request.text {
@@ -1158,8 +1178,17 @@ pub(crate) fn field_vocabulary(
         eligible_keys: request.eligible_keys.clone(),
     };
     let mut values = enumerate_values(connection, None, d, &base, &context, None)?;
-    if request.field == CASTING_PREREQUISITE_SPELL {
-        casting_spell_choices(connection, &mut values, &[], request.text.as_deref())?;
+    if matches!(
+        request.field.as_str(),
+        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET
+    ) {
+        record_choice_values(
+            connection,
+            &request.field,
+            &mut values,
+            &[],
+            request.text.as_deref(),
+        )?;
     } else {
         if let Some(text) = &request.text {
             let text = text.to_lowercase();

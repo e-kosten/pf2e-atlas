@@ -1869,6 +1869,24 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "weapon_proficiency"
+                ],
+                "type": "string"
+              },
+              "weapon": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "weapon",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "sense"
                 ],
                 "type": "string"
@@ -2051,6 +2069,7 @@
           "ancestry_gives_low_light_vision",
           "ancestry_lacks_low_light_vision",
           "raging",
+          "raging_with_low_light_vision",
           "fuath",
           "haniver_or_second_fuath_selection",
           "has_incredible_investiture",
@@ -2390,6 +2409,24 @@
       },
       "ChangeOperation": {
         "oneOf": [
+          {
+            "properties": {
+              "category": {
+                "$ref": "#/components/schemas/ClassProficiency"
+              },
+              "kind": {
+                "enum": [
+                  "inherit_category"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "category",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "kind": {
@@ -14711,6 +14748,20 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "related_to_prophecy"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "prior_rank"
                 ],
                 "type": "string"
@@ -17017,6 +17068,17 @@
           "field": {
             "type": "string"
           },
+          "increase_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProficiencyRank",
+                "description": "For a restricted skill increase, this is the preceding rank on\nthe same selected skill. Other outcomes set a minimum directly."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "level": {
             "description": "Threshold of this stage. The provider's own level is independent.",
             "format": "int32",
@@ -18796,6 +18858,12 @@
           "record_routes": {
             "items": {
               "$ref": "#/components/schemas/ProgressionEntryView"
+            },
+            "type": "array"
+          },
+          "source_notes": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionSourceNoteView"
             },
             "type": "array"
           }
@@ -21706,6 +21774,28 @@
           "gargantuan"
         ],
         "type": "string"
+      },
+      "ProgressionSourceNoteView": {
+        "properties": {
+          "alternatives": {
+            "description": "When present, the note explains the listed alternatives as one choice.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "location": {
+            "$ref": "#/components/schemas/ContentLocationView"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "text"
+        ],
+        "type": "object"
       },
       "ProgressionSubject": {
         "oneOf": [

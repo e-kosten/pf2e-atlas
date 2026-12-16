@@ -283,6 +283,17 @@ impl Context<'_> {
                 row.level = level;
                 row.selection = OutcomeSelection::Open;
                 row.eligibility = self.condition(&config.predicate, Some(name))?;
+                if self.record.key().to_string() == "backgrounds:w2GSRC5uMcSUfPGJ" {
+                    let span = "Decide with your GM the basics of the prophecy in which you're meant to play a major part. You're trained in one skill related to the prophecy";
+                    if !self.description()?.contains(span) {
+                        return None;
+                    }
+                    row.written = Some(span.into());
+                    row.eligibility = Some(OutcomeCondition::All(vec![
+                        row.eligibility?,
+                        OutcomeCondition::RelatedToProphecy,
+                    ]));
+                }
                 rows.push(row);
             }
         }

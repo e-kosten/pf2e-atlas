@@ -614,6 +614,9 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
                 .collect::<BTreeSet<_>>()
         };
         let name = doc["name"].as_str().unwrap();
+        if name == "Chosen One" {
+            assert_eq!(rows.iter().filter(|r|matches!(&r.eligibility,Some(OutcomeCondition::All(terms)) if terms.contains(&OutcomeCondition::RelatedToProphecy))).count(),16);
+        }
         let named = names(Some(OutcomeSelection::Named));
         if class {
             classes += 1;
@@ -709,6 +712,12 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
     assert_eq!(acute[0].target, sight[1].target);
     assert_eq!(acute[0].duration, OutcomeDuration::Temporary);
     assert_eq!(acute[0].condition, Some(Guard::Raging));
+    let nocturnal = changes("feats/class/barbarian/level-6/nocturnal-senses");
+    assert_eq!(
+        nocturnal[0].condition,
+        Some(Guard::RagingWithLowLightVision)
+    );
+    assert_eq!(nocturnal[0].duration, OutcomeDuration::Temporary);
     let language = changes("feats/ancestry/elf/level-1/ancestral-linguistics");
     assert_eq!(language[0].target, Target::LanguageChoice);
     assert_eq!(language[0].duration, OutcomeDuration::Temporary);

@@ -158,6 +158,66 @@ fn singleton(input: &SourcePresence<Vec<Atom>>) -> Option<&str> {
 
 fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rule: &RuleSource) {
     match rule {
+        RuleSource::MartialProficiency(p)
+            if class_choices::unconditional(
+                &p.ignored,
+                &p.predicate,
+                &p.requires_equipped,
+                &p.requires_investment,
+            ) && matches!(p.spinoff, SourcePresence::Missing)
+                && matches!(p.value, SourcePresence::Missing)
+                && matches!(p.max_rank, SourcePresence::Missing)
+                && p.additional_fields.fields().is_empty() =>
+        {
+            use atlas_foundry_model::generated::{
+                SourceFromSchemaMartialProficiencySchemaKind::Attack,
+                SourceFromSchemaMartialProficiencySchemaSameAs as SameAs,
+            };
+            if !matches!(
+                p.kind,
+                SourcePresence::Missing | SourcePresence::Value(Attack)
+            ) {
+                return;
+            }
+            let Some(base) = singleton(&p.definition).and_then(|s| s.strip_prefix("item:base:"))
+            else {
+                return;
+            };
+            if p.slug.as_value().is_some_and(|slug| slug != base) {
+                return;
+            }
+            let (category, span) = match (key, base, p.same_as.as_value()) {
+                ("feats-srd:pI97a5xSg4LbBY1g", "aldori-dueling-sword", Some(SameAs::Martial)) => (
+                    atlas_domain::ClassProficiency::Martial,
+                    "You have familiarity with Aldori dueling swords, treating them as martial weapons for the purposes of proficiency.",
+                ),
+                (
+                    "feats-srd:NwMiszlcqNZWtezq",
+                    "repeating-hand-crossbow",
+                    Some(SameAs::Martial),
+                ) => (
+                    atlas_domain::ClassProficiency::Martial,
+                    "treating the repeating hand crossbow as a martial weapon for the purposes of proficiency",
+                ),
+                ("feats-srd:FZVKV1529A2jWYSH", "crescent-cross", Some(SameAs::Simple)) => (
+                    atlas_domain::ClassProficiency::Simple,
+                    "For the purposes of proficiency, you treat both its configurations as simple weapons.",
+                ),
+                _ => return,
+            };
+            if !text.contains(span) {
+                return;
+            }
+            let mut row = change(
+                field,
+                Target::WeaponProficiency {
+                    weapon: base.into(),
+                },
+                Operation::InheritCategory { category },
+            );
+            row.written = Some(span.into());
+            rows.push(row)
+        }
         RuleSource::Sense(s)
             if class_choices::unconditional(
                 &s.ignored,
@@ -180,7 +240,16 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
                     row.condition = Some(Guard::AncestryGivesLowLightVision)
                 }
                 Some("self:effect:rage") => {
-                    row.condition = Some(Guard::Raging);
+                    if key == "feats-srd:k0NNa5Ko4XhDdBYB" {
+                        let span = "While raging, if you have low-light vision you gain darkvision";
+                        if name != "darkvision" || !text.contains(span) {
+                            return;
+                        }
+                        row.condition = Some(Guard::RagingWithLowLightVision);
+                        row.written = Some(span.into());
+                    } else {
+                        row.condition = Some(Guard::Raging);
+                    }
                     row.duration = OutcomeDuration::Temporary;
                 }
                 None if matches!(s.predicate, SourcePresence::Missing)

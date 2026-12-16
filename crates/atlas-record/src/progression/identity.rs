@@ -69,6 +69,7 @@ enum CastingKey {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", content = "requirement", rename_all = "snake_case")]
 enum BuildKey {
+    Character(super::CharacterRequirement),
     Selection(SelectionKey),
     #[serde(skip_deserializing)]
     Divine(DivineKey),
@@ -153,14 +154,58 @@ pub fn skill_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
     }
 }
 
+/// An unqualified capability and the identical prerequisite must share
+/// the existing destination, even when no current provider requires it.
 pub fn capability_key(target: atlas_domain::Capability) -> Result<String, serde_json::Error> {
-    Identity::Capability { target }.encode()
+    use super::CharacterRequirement as Requirement;
+    use atlas_domain::Capability::*;
+    let condition = match target {
+        Sense { sense } => Requirement::Sense {
+            sense: serde_json::from_value(sense.into())?,
+        },
+        Language { language } => Requirement::Language {
+            language: serde_json::from_value(language.into())?,
+        },
+        Speed { movement } => Requirement::HasSpeed {
+            movement: serde_json::from_value(movement.into())?,
+        },
+        _ => return Identity::Capability { target }.encode(),
+    };
+    Identity::BuildCondition {
+        condition: BuildKey::Character(condition),
+        context_owner: None,
+    }
+    .encode()
 }
 pub fn capability(key: &str) -> Option<atlas_domain::Capability> {
-    if let Identity::Capability { target } = Identity::decode(key)? {
-        Some(target)
-    } else {
-        None
+    use super::CharacterRequirement as Requirement;
+    use atlas_domain::Capability::*;
+    fn token(value: impl Serialize) -> Option<String> {
+        serde_json::to_value(value)
+            .ok()?
+            .as_str()
+            .map(str::to_owned)
+    }
+    match Identity::decode(key)? {
+        Identity::Capability { target } if capability_key(target.clone()).ok()?.as_str() == key => {
+            Some(target)
+        }
+        Identity::BuildCondition {
+            condition: BuildKey::Character(requirement),
+            context_owner: None,
+        } => match requirement {
+            Requirement::Sense { sense } => Some(Sense {
+                sense: token(sense)?,
+            }),
+            Requirement::Language { language } => Some(Language {
+                language: token(language)?,
+            }),
+            Requirement::HasSpeed { movement } => Some(Speed {
+                movement: token(movement)?,
+            }),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

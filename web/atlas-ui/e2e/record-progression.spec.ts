@@ -986,7 +986,7 @@ test("closes an unrelated line without losing the card's reading position", asyn
     .press("Enter");
   const entry = graphEntry(page);
   const grants = entry.getByRole("region", { name: "Available through", exact: true });
-  await expect(grants.getByRole("listitem")).toHaveCount(31);
+  await expect(grants.getByRole("listitem")).toHaveCount(57);
   const scroller = entry.locator(
     ".progression-graph__entry-layer .progression-graph__sections",
   );
@@ -1857,9 +1857,9 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
     name: "Available through",
     exact: true,
   });
-  await expect(providers.getByRole("listitem")).toHaveCount(31);
+  await expect(providers.getByRole("listitem")).toHaveCount(57);
   await expect(
-    providers.getByRole("heading", { name: "Available through (31)" }),
+    providers.getByRole("heading", { name: "Available through (57)" }),
   ).toBeVisible();
   await expect(edges).toHaveCount(edgeCount);
   expect(await height()).toBe(before);
@@ -2006,7 +2006,7 @@ test("keeps the first grant page visible and retries a failed continuation", asy
   await expect(retry).toBeVisible();
   fail = false;
   await retry.press("Enter");
-  await expect(providers.getByRole("listitem")).toHaveCount(31);
+  await expect(providers.getByRole("listitem")).toHaveCount(57);
   await expect(edges).toHaveCount(3);
 });
 

@@ -315,13 +315,6 @@ pub(super) fn append_rules(context: &Context<'_>, evidence: &mut ProficiencyEvid
             let mut outcome = ProficiencyOutcome::fixed(field.clone(), subject, rank);
             if activation.is_some() {
                 outcome.selection = OutcomeSelection::Automatic;
-                if let Some(Condition::Grant(atlas_domain::GrantExpression::Level {
-                    comparison: GrantComparison::AtLeast,
-                    level,
-                })) = &activation
-                {
-                    outcome.level = Some(*level);
-                }
                 outcome.activation = activation;
             }
             Some(vec![outcome])

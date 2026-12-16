@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Capability {
+    WeaponProficiency { weapon: String },
     Sense { sense: String },
     Language { language: String },
     LanguageChoice,
@@ -23,6 +24,7 @@ pub enum CapabilityGuard {
     AncestryGivesLowLightVision,
     AncestryLacksLowLightVision,
     Raging,
+    RagingWithLowLightVision,
     Fuath,
     HaniverOrSecondFuathSelection,
     HasIncredibleInvestiture,
@@ -35,6 +37,7 @@ pub enum CapabilityGuard {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum ChangeOperation {
+    InheritCategory { category: crate::ClassProficiency },
     Grant,
     Choose { count: u8 },
     SpeedFloor { feet: u16 },
@@ -101,6 +104,9 @@ impl Capability {
     /// Stable search vocabulary independent of a particular source witness.
     pub fn search_term(&self) -> String {
         match self {
+            Self::WeaponProficiency { weapon } => {
+                format!("{} proficiency", weapon.replace('-', " ").to_lowercase())
+            }
             Self::Sense { sense } => sense.replace("-vision", " vision"),
             Self::Language { language } => format!("{language} language"),
             Self::LanguageChoice => "language choice".into(),

@@ -505,7 +505,8 @@ impl Followup<'_> {
 }
 
 fn has_connections(page: &ProgressionGraphPageView) -> bool {
-    !page.links.is_empty()
+    !page.source_notes.is_empty()
+        || !page.links.is_empty()
         || !page.record_routes.is_empty()
         || !page.dependents.is_empty()
         || page.next_offset.is_some()
@@ -531,6 +532,9 @@ fn connection_rows(
     limit: usize,
     followup: &Followup<'_>,
 ) {
+    for note in &page.source_notes {
+        line(2, &note.text);
+    }
     let links = page.links.iter().take(limit);
     let records = page
         .record_routes
@@ -552,8 +556,14 @@ fn connection_rows(
             }
             atlas_app_model::ProgressionPathAccessView::Relation(relation) => {
                 line(4, &title_at_level(&relation.label, relation.level));
-                for note in &relation.notes {
-                    line(4, note);
+                if !page
+                    .source_notes
+                    .iter()
+                    .any(|note| note.alternatives.contains(&relation.id))
+                {
+                    for note in &relation.notes {
+                        line(4, note);
+                    }
                 }
             }
         }

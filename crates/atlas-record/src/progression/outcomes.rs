@@ -218,7 +218,27 @@ pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence 
             .map(|g| ProficiencyOutcome::fixed(g.field, g.subject, g.rank)),
     );
     context.written(&mut evidence);
+    context.written_lore(&mut evidence);
+    for row in &mut evidence.outcomes {
+        if let Some(condition) = &row.activation {
+            row.level = row.level.max(required_level(condition));
+        }
+    }
     evidence
+}
+
+/// Project only thresholds required by every route through a conjunction.
+/// The complete condition remains attached to the outcome for explanation.
+fn required_level(condition: &OutcomeCondition) -> Option<u8> {
+    match condition {
+        OutcomeCondition::Grant(GrantExpression::Level { comparison, level }) => match comparison {
+            GrantComparison::AtLeast | GrantComparison::Exact => Some(*level),
+            GrantComparison::Above => level.checked_add(1),
+            _ => None,
+        },
+        OutcomeCondition::All(terms) => terms.iter().filter_map(required_level).max(),
+        _ => None,
+    }
 }
 
 fn member<'a>(object: &'a atlas_foundry_model::SourceObject, key: &str) -> Option<&'a SourceValue> {

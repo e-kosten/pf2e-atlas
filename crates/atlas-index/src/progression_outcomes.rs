@@ -58,10 +58,21 @@ fn searchable_subject(subject: &ProficiencySubject) -> Result<String, IndexError
         Spellcasting => "spellcasting".into(),
         ClassDc { class } => format!("{class} class dc"),
         MartialFirearms => "martial firearms".into(),
+        SkillGroup {
+            group: atlas_domain::SkillGroup::AnyLore,
+        } => "any lore".into(),
         SkillGroup { .. } | TraditionSkill { .. } => {
             return Err(IndexError::Invalid("unbound proficiency outcome".into()));
         }
     })
+}
+
+fn proficiency_operation(p: &ProficiencyOutcome) -> &'static str {
+    if p.increase_from.is_some() {
+        "proficiency_increase"
+    } else {
+        "proficiency_floor"
+    }
 }
 
 fn proficiency_rows(grants: &[ProficiencyOutcome]) -> Result<Vec<Row>, IndexError> {
@@ -77,7 +88,7 @@ fn proficiency_rows(grants: &[ProficiencyOutcome]) -> Result<Vec<Row>, IndexErro
                 target: skill_rank_subject_key(g.subject.clone(), g.rank)?,
                 subject: searchable_subject(&g.subject)?,
                 binding: None,
-                operation: "proficiency_floor".into(),
+                operation: proficiency_operation(g).into(),
                 rank: Some(match g.rank {
                     ProficiencyRank::Trained => 1,
                     ProficiencyRank::Expert => 2,
@@ -201,6 +212,7 @@ fn local_effects(
 fn operation(effect: &Advancement) -> &'static str {
     match effect {
         Advancement::Capability(c) => match c.operation {
+            ChangeOperation::InheritCategory { .. } => "inherit_category",
             ChangeOperation::Grant => "grant",
             ChangeOperation::Choose { .. } => "choose",
             ChangeOperation::SpeedFloor { .. } => "speed_floor",
@@ -287,7 +299,7 @@ impl Prepared<'_> {
                 }
                 .into(),
                 duration: "permanent".into(),
-                subject: grant.target.to_string().to_lowercase(),
+                subject: grant.target.to_string(),
                 target: grant.target.to_string(),
             });
         }
@@ -323,8 +335,23 @@ impl crate::SqliteIndexReader {
     pub(crate) fn resolve_outcomes(
         &self,
         witnesses: &[Witness],
+        owner: Option<&RecordKey>,
+        page: &mut crate::OutcomePage,
     ) -> Result<Vec<Effect>, IndexError> {
         let mut keys = std::collections::BTreeSet::new();
+        if let Some(owner) = owner
+            && matches!(
+                owner.pack().as_str(),
+                "classfeatures"
+                    | "feats-srd"
+                    | "backgrounds"
+                    | "classes"
+                    | "ancestries"
+                    | "heritages"
+            )
+        {
+            keys.insert(owner.clone());
+        }
         let mut needs_spells = false;
         for w in witnesses {
             if w.binding.is_none() {
@@ -346,7 +373,29 @@ impl crate::SqliteIndexReader {
         let mut local = BTreeMap::new();
         for chunk in keys.into_iter().collect::<Vec<_>>().chunks(256) {
             for record in self.read_source_records(chunk)? {
-                let mut effects = progression::proficiency_outcomes(&record)
+                let proficiency = progression::proficiency_evidence(&record);
+                if Some(record.key()) == owner {
+                    page.diagnostics = proficiency.diagnostics;
+                    let mut schedules = spells.for_record(&record);
+                    if !needs_spells
+                        && schedules
+                            .iter()
+                            .any(|s| matches!(s.effect, Spell::UnresolvedSchedule))
+                    {
+                        // A page of other outcomes might precede the spell schedule.
+                        let journal = crate::progression::indexed_key(ARCHETYPES_JOURNAL.into())?;
+                        if let Some(source) = self.read_source_record(&journal)? {
+                            schedules = SpellAdvancementPreparation::from_journal(&source)
+                                .for_record(&record);
+                        }
+                    }
+                    page.unresolved = schedules
+                        .into_iter()
+                        .filter(|s| matches!(s.effect, Spell::UnresolvedSchedule))
+                        .collect();
+                }
+                let mut effects = proficiency
+                    .outcomes
                     .into_iter()
                     .map(Effect::Proficiency)
                     .collect::<Vec<_>>();
@@ -378,7 +427,7 @@ impl crate::SqliteIndexReader {
                     .ok_or_else(stale)?;
                 let valid = match effect {
                     Effect::Proficiency(p) => {
-                        w.operation == "proficiency_floor"
+                        w.operation == proficiency_operation(p)
                             && skill_rank_subject_key(p.subject.clone(), p.rank)? == w.target
                     }
                     Effect::Advancement(a) => {

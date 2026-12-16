@@ -2,7 +2,8 @@ use super::prerequisites::PrerequisiteKind;
 use atlas_domain::query::{
     ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, CASTING_PREREQUISITES,
     COMPANION_PREREQUISITE_CATEGORY, COMPANION_PREREQUISITES, PROFICIENCY_GRANTS,
-    PROGRESSION_EFFECTS, QueryChoiceGroup, QueryValueDiscovery, SKILL_PREREQUISITES,
+    PROGRESSION_EFFECT_TARGET, PROGRESSION_EFFECTS, QueryChoiceGroup, QueryValueDiscovery,
+    SKILL_PREREQUISITES,
 };
 use atlas_domain::root_kind::{JOURNAL_PACK_PREFIX, ROOT_KINDS};
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLimits};
@@ -15,6 +16,7 @@ pub(crate) const EFFECT_OPERATIONS: &[&str] = &[
     "grant",
     "choose",
     "speed_floor",
+    "inherit_category",
     "base_capacity",
     "additional_capacity",
     "suppress",
@@ -1865,7 +1867,7 @@ fn build() -> Result<Vec<Descriptor>, String> {
             .map(std::string::String::as_str)
             .unwrap_or(match d.id.as_str() {
                 "proficiency_grants[].subject" => "deception",
-                "progression_effects[].target" => "darkvision",
+                PROGRESSION_EFFECT_TARGET => "darkvision",
                 CASTING_PREREQUISITE_SPELL => "spells-srd:9WGeBwIIbbUuWKq0",
                 _ => "example",
             });

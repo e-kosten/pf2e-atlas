@@ -164,7 +164,7 @@ impl AtlasRetrievalService {
         subject: Option<&str>,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<atlas_index::OutcomePath>, SearchError> {
+    ) -> Result<atlas_index::OutcomePage, SearchError> {
         Ok(self
             .index
             .read_outcome_paths(record, subject, offset, limit)?)

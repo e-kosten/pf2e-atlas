@@ -24,6 +24,7 @@ pub enum OutcomeDuration {
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum OutcomeCondition {
+    RelatedToProphecy,
     PriorRank {
         subject: ProficiencySubject,
         comparison: GrantComparison,
@@ -59,6 +60,9 @@ pub struct ProficiencyOutcome {
     pub field: String,
     pub subject: ProficiencySubject,
     pub rank: ProficiencyRank,
+    /// For a restricted skill increase, this is the preceding rank on
+    /// the same selected skill. Other outcomes set a minimum directly.
+    pub increase_from: Option<ProficiencyRank>,
     /// Threshold of this stage. The provider's own level is independent.
     pub level: Option<u8>,
     pub selection: OutcomeSelection,
@@ -83,6 +87,7 @@ impl ProficiencyOutcome {
             field,
             subject,
             rank,
+            increase_from: None,
             level: None,
             selection: OutcomeSelection::Fixed,
             duration: OutcomeDuration::Permanent,

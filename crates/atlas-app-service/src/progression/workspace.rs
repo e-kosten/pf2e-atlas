@@ -483,13 +483,6 @@ fn requirement_candidates(
             );
             return false;
         }
-        if let Some(target) = atlas_record::progression::capability(key) {
-            candidates.insert(
-                key.clone(),
-                RequirementCandidate::new(graph::capability_node(key, &target)),
-            );
-            return false;
-        }
         companion_capability(key).is_none()
     });
     if subject.is_none() {
@@ -517,6 +510,13 @@ fn requirement_candidates(
     for (owner, key, label) in finder_requirement_labels(retrieval, &occurrences)? {
         let candidate = accumulate_requirement(&mut candidates, &key, label);
         candidate.context_owner = owner;
+    }
+    for key in authored {
+        if let Some(target) = atlas_record::progression::capability(&key) {
+            candidates.entry(key.clone()).or_insert_with(|| {
+                RequirementCandidate::new(graph::capability_node(&key, &target))
+            });
+        }
     }
     Ok(candidates)
 }

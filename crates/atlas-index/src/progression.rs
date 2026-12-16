@@ -1021,7 +1021,7 @@ mod tests {
         let (_dir, path) = build(&input);
         let c = Connection::open(&path).unwrap();
         let mut old = input.context.clone();
-        old.progression_recipe = "record-progression/v11".into();
+        old.progression_recipe = "record-progression/v12".into();
         let old_json = serde_json::to_string(&old).unwrap();
         c.execute(
             "UPDATE artifact_context SET context_hash=?1, context_json=?2",
@@ -1579,6 +1579,63 @@ mod tests {
             assert_eq!(required[0].leaf_paths, dependents[0].leaf_paths);
             assert_eq!(required[0].leaf_paths.len(), 2);
         }
+    }
+
+    #[test]
+    fn refresh_withdraws_an_outcome_only_owner_atomically() {
+        let providers = |withdraw: bool| {
+            let (mut input, hash) = progression_fixture(BTreeMap::new());
+            for (id, name) in [
+                ("trainingowner001", "First Training"),
+                ("trainingowner002", "Second Training"),
+            ] {
+                let mut rules = vec![
+                    json!({"key":"ActiveEffectLike","path":"system.skills.deception.rank","mode":"upgrade","value":1}),
+                ];
+                if withdraw && id == "trainingowner001" {
+                    rules.clear();
+                }
+                let mut prepared = record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id": id, "name": name, "type":"feat", "system":{
+                            "category":"skill","level":{"value":1},"rules": rules,
+                            "prerequisites":{"value":[]},"traits":{"value":[]}
+                        }
+                    }),
+                );
+                prepared.preparation_context_hash.clone_from(&hash);
+                input.records.push(prepared);
+            }
+            resolve_fixture_grants(&mut input);
+            input
+        };
+        let (_dir, path) = build(&providers(false));
+        let db = Connection::open(&path).unwrap();
+        let owners = || {
+            db.prepare("SELECT r.key FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
+            LEFT JOIN record_progression p ON p.record_id=r.record_id
+            WHERE p.record_id IS NULL AND o.subject='deception' ORDER BY r.key")
+            .unwrap().query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<Result<Vec<_>,_>>().unwrap()
+        };
+        let before = owners();
+        assert_eq!(
+            before,
+            ["feats-srd:trainingowner001", "feats-srd:trainingowner002"]
+        );
+        let update = providers(true);
+        db.execute_batch(
+            "CREATE TRIGGER interrupt_refresh AFTER DELETE ON progression_outcomes
+            BEGIN SELECT RAISE(ABORT,'interrupted refresh'); END;",
+        )
+        .unwrap();
+        let error = crate::test_support::publish_input(&path, &update).unwrap_err();
+        assert!(error.to_string().contains("interrupted refresh"), "{error}");
+        assert_eq!(owners(), before);
+        db.execute_batch("DROP TRIGGER interrupt_refresh").unwrap();
+        crate::test_support::publish_input(&path, &update).unwrap();
+        assert_eq!(owners(), ["feats-srd:trainingowner002"]);
     }
 
     #[test]
