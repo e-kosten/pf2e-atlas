@@ -1,10 +1,14 @@
 import { progressionScroller } from "./progressionScroller";
 import {
   ProgressionListContinuation,
+  listTarget,
+  markListTarget,
+  type ListTarget,
   ProgressionListHeading,
   ProgressionListLayout,
   ProgressionListSection,
 } from "./ProgressionListLayout";
+import { featLevelLabel, sectionTitles, type SectionKind } from "./progressionSections";
 import { Select } from "antd";
 import {
   Fragment,
@@ -209,6 +213,7 @@ function RecordProgressionContent({
     initialData: entry,
     enabled: false,
   });
+  const [target, setTarget] = useState<ListTarget>();
   const mode = transition.mode;
   const switchingFrom = useRef<ProgressionMode>(undefined);
   const preparingGraph = mode === "list" && transition.pending === "graph";
@@ -381,6 +386,10 @@ function RecordProgressionContent({
         },
     );
   }, [client, mode, viewKey]);
+
+  // Only the graph staged for this switch should consume the List jump.
+  if (mode === "graph" && target) setTarget(undefined);
+
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
   }
@@ -418,6 +427,18 @@ function RecordProgressionContent({
   }
 
   function changeMode(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
+    if (next === "graph" && mode === "list") {
+      const saved = client.getQueryData<GraphVisitSnapshot>(
+        progressionVisitKey(visit, generation, selection, "graph"),
+      );
+      setTarget(
+        listTarget(
+          surface.current,
+          progressionScroller(surface.current),
+          !!saved?.frame,
+        ),
+      );
+    } else setTarget(undefined);
     transition.request(
       next,
       rememberMode,
@@ -492,6 +513,7 @@ function RecordProgressionContent({
           }
         >
           <ProgressionGraph
+            listTarget={target}
             key={JSON.stringify(viewKey)}
             detail={detail}
             workspace={workspace.fillPane}
@@ -639,14 +661,22 @@ function ProgressionList({
           }
           case "prerequisites":
             return (
-              <ProgressionListSection key={section.kind} title="Prerequisites">
+              <ProgressionListSection
+                key={section.kind}
+                title={sectionTitles.prerequisites}
+                sectionKey="prerequisites"
+              >
                 <RequirementList entries={prerequisites} context={root} />
               </ProgressionListSection>
             );
           case "required-by":
             return (
               showDependents && (
-                <ProgressionListSection key={section.kind} title="Required by">
+                <ProgressionListSection
+                  key={section.kind}
+                  title={sectionTitles.required_by}
+                  sectionKey="required_by"
+                >
                   <ProgressionResults
                     selection={selection}
                     context={withPrerequisites(root, selection, prerequisites)}
@@ -658,7 +688,11 @@ function ProgressionList({
             );
           case "available-through":
             return (
-              <ProgressionListSection key={section.kind} title="Available through">
+              <ProgressionListSection
+                key={section.kind}
+                title={sectionTitles.providers}
+                sectionKey="providers"
+              >
                 {showAccessProviders && (
                   <>
                     {bothAccessRoutes && <h3>Access routes</h3>}
@@ -706,6 +740,7 @@ function ProgressionList({
               <ProgressionListSection
                 key={`access-pool:${section.pool.kind}`}
                 title={section.title}
+                sectionKey={section.pool.kind}
               >
                 {(section.pool.selector
                   ? selectorSummary(section.pool.selector)
@@ -726,7 +761,7 @@ function ProgressionList({
                 key={`connection:${section.direction}:${section.scope}`}
                 direction={section.direction}
                 scope={section.scope}
-                heading={section.heading}
+                sectionKey={section.sectionKey}
                 selection={selection}
                 context={root}
               />
@@ -744,10 +779,6 @@ function ProgressionList({
   );
 }
 
-function featLevelLabel(level: number | null) {
-  return level === null ? "Level not listed" : `Level ${level}`;
-}
-
 function ClassProgression({
   value,
   context,
@@ -758,7 +789,9 @@ function ClassProgression({
   const explorable = new Set(value.explorable_features);
   return (
     <ClassAdvancement
-      renderHeading={(title) => <ProgressionListHeading title={title} />}
+      renderHeading={(title) => (
+        <ProgressionListHeading sectionKey="class_features" title={title} />
+      )}
       value={{ advancement: value.advancement, journal: null, feat_search: null }}
       onReference={context.onReference}
       featureLink={(destination, name, occurrence) =>
@@ -789,6 +822,7 @@ function useFeatLevelReveal() {
   const reveal = useCallback((level: string) => {
     if (request.current !== level) return;
     request.current = undefined;
+    markListTarget(heading.current);
     requestAnimationFrame(() => {
       if (request.current !== undefined) return;
       const target = heading.current;
@@ -929,6 +963,11 @@ function FeatLevelSection({
     <ProgressionListSection
       title={title}
       headingRef={heading}
+      sectionKey={
+        pool.kind === "heritage"
+          ? JSON.stringify(["heritage_feats", pool.trait_key])
+          : `${pool.kind}_feats`
+      }
       className="record-progression__compact-rows"
       controls={
         <ProgressionFeatLevelPicker
@@ -1054,7 +1093,8 @@ function HeritageChoices({
   if (!choices.length) return null;
   return (
     <ProgressionListSection
-      title="Heritage choices"
+      title={sectionTitles.heritage_choice}
+      sectionKey="heritage_choice"
       className="record-progression__compact-rows"
     >
       <ul className="record-progression__relations">
@@ -1080,7 +1120,8 @@ function HeritageProgression({
   if (!value.parent) return value.versatile ? <p>Versatile heritage</p> : null;
   return (
     <ProgressionListSection
-      title="Heritage of"
+      title={sectionTitles.parent}
+      sectionKey="parent"
       className="record-progression__compact-rows"
     >
       <ul className="record-progression__relations">
@@ -1095,14 +1136,15 @@ function RecordConnections({
   selection,
   context,
   scope,
-  heading,
+  sectionKey,
 }: {
   direction: ProgressionPathDirection;
   selection: RecordNavigationView;
   context: ProgressionContext;
   scope: ProgressionConnectionScope;
-  heading: string;
+  sectionKey: SectionKind;
 }) {
+  const heading = sectionTitles[sectionKey];
   const client = useQueryClient();
   const options = progressionConnectionsQuery(
     client,
@@ -1142,6 +1184,7 @@ function RecordConnections({
   return (
     <ProgressionListSection
       title={heading}
+      sectionKey={sectionKey}
       pages={JSON.stringify(options.queryKey)}
       className="record-progression__compact-rows"
     >

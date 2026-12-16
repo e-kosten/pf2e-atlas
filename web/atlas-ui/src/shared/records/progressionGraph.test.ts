@@ -10,6 +10,8 @@ import { routeLevel } from "./progressionAccessPresentation";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import {
   inspectorGroups,
+  levelSections,
+  sectionOptions,
   needsOfferRequirements,
   projectConnection,
   resolveChoices,
@@ -375,6 +377,112 @@ describe("Progression graph relationships", () => {
     expect(edges[0].access?.map(({ id }) => id)).toEqual(["offer", "other offering"]);
   });
 
+  it("keeps each offer level and the prerequisite when cutting shared connectors", () => {
+    const model = start(overview(), "Root");
+    const root = model.nodes.get(model.anchor)!;
+    const choices = [
+      ...branchChoices(root, {
+        kind: "graph",
+        direction: "outgoing",
+        subject: { kind: "record", record_key: "root" },
+        offset: 0,
+        page: {
+          links: [],
+          dependents: [],
+          record_routes: [
+            {
+              ...dependent("option"),
+              routes: [
+                offer("a", "root", "option", 4),
+                offer("b", "root", "option", 6),
+              ],
+            },
+          ],
+        },
+      }),
+    ];
+    const graph = addGraphChoices(model, root, choices)!;
+    const drawn = graphContents(graph);
+    const groups = inspectorGroups(
+      model.anchor,
+      "down",
+      drawn,
+      [...drawn.relations.values()],
+      resolveChoices(
+        model.anchor,
+        "down",
+        choices.map((choice) => ({
+          choice,
+          connector: choiceConnector(choiceConnectors(drawn), choice),
+        })),
+      ),
+    );
+    expect(groups.map((g) => g.title)).toEqual(["Required by", "Archetype feats"]);
+    const levels = levelSections(groups[1]);
+    expect(levels.map((g) => g.title)).toEqual(["Level 4", "Level 6"]);
+    const cut = sectionOptions(levels[0].rows, "down");
+    expect(cut.shown).toBe(1);
+    const next = collapseGraphBranch(
+      graph,
+      graph.anchor,
+      "down",
+      drawn,
+      drawn,
+      cut.choices,
+    )!;
+    const edge = [...graphContents(next).relations.values()][0];
+    expect(edge.access?.map((route) => route.id)).toEqual(["b"]);
+    expect(edge.witnesses).toHaveLength(1);
+    expect(
+      collapseGraphBranch(
+        next,
+        next.anchor,
+        "down",
+        graphContents(next),
+        graphContents(next),
+        cut.choices,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("counts incoming providers separately and retains all routes for a repeated provider", () => {
+    const model = start(overview(), "Root");
+    const choices = [
+      ...branchChoices(model.nodes.get(model.anchor)!, {
+        kind: "graph",
+        direction: "incoming",
+        subject: { kind: "record", record_key: "root" },
+        offset: 0,
+        page: {
+          links: [],
+          dependents: [],
+          record_routes: ["a", "b"].map((key) => ({
+            ...dependent(key),
+            title: "Shared name",
+            routes: (key === "a" ? ["1", "2"] : ["3"]).map((id) =>
+              offer(id, key, "root"),
+            ),
+          })),
+        },
+      }),
+    ];
+    const result = sectionOptions(
+      choices.map((choice, i) => ({ choice, connector: i ? "visible" : undefined })),
+      "up",
+    );
+    expect(result).toMatchObject({ total: 2, shown: 1 });
+    expect(result.choices).toHaveLength(3);
+    expect(result.display).toHaveLength(2);
+    expect(result.display[0]).toMatchObject({
+      occurrences: choices.slice(0, 2),
+      connector: undefined,
+    });
+    expect(result.display[1]).toMatchObject({
+      choice: choices[2],
+      connector: "visible",
+    });
+  });
+
   it("combines unpainted direct offers by exact relationship and leaves grouped offers separate", () => {
     const root = start(overview(), "Root").nodes.get("record:root")!;
     const direct = { ...dependent("direct"), title: "Option" };
@@ -455,6 +563,8 @@ describe("Progression graph relationships", () => {
       4, 6,
     ]);
     expect(offers.rows).toMatchObject([
+      { choice: { route: { id: "direct-offer-4" } } },
+      { choice: { route: { id: "direct-offer-6" } } },
       { choice: { route: { id: "offer-1" } } },
       { choice: { route: { id: "offer-2" } } },
     ]);
@@ -530,7 +640,7 @@ describe("Progression graph relationships", () => {
           rows,
         );
         const row = groups.find(
-          ({ title }) => title === (incoming ? "Available through" : "Access routes"),
+          ({ title }) => title === (incoming ? "Available through" : "Archetype feats"),
         )?.rows[0];
         if (!row || !("choice" in row)) throw new Error("Expected a separate listing");
         const projection = projectConnection(contents, {

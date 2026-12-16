@@ -41,6 +41,7 @@
   touch-action: none;
   cursor: grab;
 }
+.progression-graph__highlight-connector,
 .progression-graph__selected-connector,
 .progression-graph__focused-connector {
   /* Use SVG paint so the model's marker offset and route stay fixed. */
@@ -512,12 +513,42 @@
   border-block-start: 1px solid var(--line);
 }
 .progression-graph__branch-rows {
+  border-block-start: 1px solid var(--line);
   margin-block-start: 6px;
 }
-.progression-graph__branch-rows h6 {
-  margin: 0 0 2px;
-  color: var(--muted);
-  font-size: 0.75rem;
+.progression-graph__group-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  align-items: center;
+  padding-block: 3px;
+}
+.progression-graph__group-header h6 {
+  flex: 1 1 auto;
+  margin: 0;
+  min-inline-size: 0;
+}
+.progression-graph__group-header .ant-btn {
+  padding-inline: 3px;
+  min-height: 28px;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+  gap: 3px;
+}
+.progression-graph__group-header h6 .ant-btn {
+  font-weight: 600;
+}
+.progression-graph__level {
+  margin-inline-start: 12px;
+}
+.progression-graph__level .progression-graph__group-header {
+  border-block-start: 1px solid var(--line);
+}
+@media (pointer: coarse) {
+  .progression-graph__group-header .ant-btn {
+    min-height: 38px;
+  }
 }
 .progression-graph__requirements > summary {
   cursor: pointer;
@@ -526,17 +557,14 @@
   padding-block: 4px;
 }
 .progression-graph__section-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  column-gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 6px;
+  align-items: center;
   min-block-size: 29px;
 }
-.progression-graph__section-heading > * {
-  grid-row: 1;
-}
 .progression-graph__section-heading h5 {
-  grid-column: 1;
   padding-block: 4px;
 }
 .progression-graph__section-heading h5,
@@ -545,8 +573,8 @@
   font-size: 0.8125rem;
 }
 .progression-graph__section-actions {
-  grid-column: 2;
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 2px;
 }
 @container graph-inspector (width < 13rem) {
@@ -637,7 +665,7 @@
     display: none;
   }
   .progression-graph__body {
-    grid-template-columns: minmax(0, 1fr) clamp(185px, 24%, 15rem);
+    grid-template-columns: minmax(0, 1fr) clamp(210px, 28%, 19rem);
   }
   .progression-graph--workspace > .progression-graph__body {
     /* Wrapped controls and the viewport minimum both take space before the legend. */

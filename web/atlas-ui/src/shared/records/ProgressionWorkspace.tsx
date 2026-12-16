@@ -506,12 +506,19 @@ export function ProgressionWorkspace({
     [generation, rejected, tab?.activation, tab?.active],
   );
 
+  // The embedded position is observed through the query cache. Keep the staged
+  // graph mounted until the reader sees the new mode, including its List target.
+  useLayoutEffect(() => {
+    if (embedded && currentMode && committingMode.current?.mode === currentMode) {
+      committingMode.current = undefined;
+      setModeSwitch(undefined);
+    }
+  }, [currentMode, embedded]);
+
   const commitMode = useCallback(
     async (request: ModeRequest) => {
       if (!active) return;
       if (embedded) {
-        setModeSwitch(undefined);
-        committingMode.current = undefined;
         embedded.changeMode(request.mode);
         return;
       }
