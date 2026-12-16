@@ -11,7 +11,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 25;
+pub const QUERY_CAPABILITY_VERSION: u32 = 26;
 pub(crate) const EFFECT_OPERATIONS: &[&str] = &[
     "grant",
     "choose",
@@ -384,7 +384,7 @@ fn field(
                 "background.restricted_attribute_boosts" => "attributes offered by authored fixed or limited-choice boost slots",
                 "background.has_free_attribute_boost" => "a standard authored boost slot listing all six attributes",
                 "background.skill_training" => "directly named skills and verified finite skill-training choices",
-                PROGRESSION_EFFECTS => "verified non-proficiency changes. Target, operation, selection, duration and effect level refer to the same outcome. Negation means no matching indexed outcome",
+                PROGRESSION_EFFECTS => "verified non-proficiency changes. Target, operation, selection, duration, timing, earliest level and explicit stage level refer to the same outcome. Negation means no matching indexed outcome",
                 PROFICIENCY_GRANTS => "verified possible proficiency outcomes, including choices and temporary benefits. Negation means no matching indexed outcome",
                 SKILL_PREREQUISITES => "modeled named skill and unrestricted skill prerequisites, including alternatives",
                 ATTRIBUTE_PREREQUISITES => "modeled attribute modifier requirements, including alternatives",
@@ -1632,6 +1632,13 @@ fn build() -> Result<Vec<Descriptor>, String> {
             choices::<atlas_domain::OutcomeDuration>()?,
         ),
         (PROFICIENCY_GRANTS, "level", Number, Vec::new()),
+        (
+            PROFICIENCY_GRANTS,
+            "timing",
+            String,
+            choices::<atlas_domain::OutcomeTrigger>()?,
+        ),
+        (PROFICIENCY_GRANTS, "earliest_level", Number, Vec::new()),
         (PROGRESSION_EFFECTS, "target", String, Vec::new()),
         (
             PROGRESSION_EFFECTS,
@@ -1656,6 +1663,13 @@ fn build() -> Result<Vec<Descriptor>, String> {
             choices::<atlas_domain::OutcomeDuration>()?,
         ),
         (PROGRESSION_EFFECTS, "level", Number, Vec::new()),
+        (
+            PROGRESSION_EFFECTS,
+            "timing",
+            String,
+            choices::<atlas_domain::OutcomeTrigger>()?,
+        ),
+        (PROGRESSION_EFFECTS, "earliest_level", Number, Vec::new()),
         (
             SKILL_PREREQUISITES,
             "skill",

@@ -1,7 +1,8 @@
 import { BookOpen } from "lucide-react";
 import type { MouseEventHandler, ReactNode, Ref } from "react";
 import { recordDestination } from "../../app/destinations";
-import { destinationHref } from "../../app/navigation";
+import { useReferenceRecordNavigation } from "./ReferenceHelp";
+import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import type { RecordNavigationView } from "../../generated/atlas";
 import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 
@@ -67,6 +68,27 @@ export function ProgressionReadLink({
       icon={<BookOpen aria-hidden="true" />}
       className="record-progression__read-icon"
       onClick={onClick}
+    />
+  );
+}
+
+export function ReadRecord({
+  navigation,
+  label,
+}: {
+  navigation: RecordNavigationView;
+  label: string;
+}) {
+  const onReference = useReferenceRecordNavigation();
+  return (
+    <ProgressionReadLink
+      navigation={navigation}
+      label={label}
+      onClick={(event) => {
+        if (!onReference || !isPrimaryActivation(event)) return;
+        event.preventDefault();
+        onReference(navigation.record_key, event.currentTarget, navigation);
+      }}
     />
   );
 }

@@ -1198,6 +1198,17 @@ fn proficiency_subject_label(subject: &ProficiencySubject) -> std::borrow::Cow<'
     label.into()
 }
 
+fn attribute_name(attribute: Attribute) -> &'static str {
+    match attribute {
+        Attribute::Strength => "Strength",
+        Attribute::Dexterity => "Dexterity",
+        Attribute::Constitution => "Constitution",
+        Attribute::Intelligence => "Intelligence",
+        Attribute::Wisdom => "Wisdom",
+        Attribute::Charisma => "Charisma",
+    }
+}
+
 fn requirement_label(
     expression: &PrerequisiteExpression,
     titles: &BTreeMap<RecordKey, String>,
@@ -1229,15 +1240,7 @@ fn requirement_label(
             }
         }
         Expr::AttributeMinimum { attribute, minimum } => {
-            let attribute = match attribute {
-                Attribute::Strength => "Strength",
-                Attribute::Dexterity => "Dexterity",
-                Attribute::Constitution => "Constitution",
-                Attribute::Intelligence => "Intelligence",
-                Attribute::Wisdom => "Wisdom",
-                Attribute::Charisma => "Charisma",
-            };
-            format!("{attribute} {minimum:+} or higher")
+            format!("{} {minimum:+}", attribute_name(*attribute))
         }
         Expr::Companion { label, .. } => label.clone(),
         Expr::BuildCondition { label, .. } => label.clone(),

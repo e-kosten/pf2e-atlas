@@ -14,12 +14,14 @@ pub use deferred::DeferredGrantPreparation;
 mod grant_predicate;
 mod identity;
 pub use identity::{
-    ProgressionSubject, capability, capability_key, companion_capability, companion_subject_key,
-    proficiency_rank, selected_class_option, skill_rank, skill_rank_subject_key,
+    ProgressionSubject, attribute_minimum, capability, capability_key, companion_capability,
+    companion_subject_key, proficiency_rank, selected_class_option, skill_rank,
+    skill_rank_subject_key,
 };
 mod mappings;
 mod outcomes;
 mod parse;
+pub mod timing;
 pub use outcomes::{
     OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyChoice, ProficiencyDiagnostic,
     ProficiencyEvidence, ProficiencyIssue, ProficiencyOutcome, proficiency_evidence,

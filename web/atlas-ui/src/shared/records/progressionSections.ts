@@ -6,49 +6,77 @@ import type {
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
 
-// List shows a single destination for named alternatives of one prompt.
-// Preserve distinct producers, stages, restrictions and the graph's individual edges.
-export function listConnections<T extends ProgressionGraphLinkView>(links: T[]): T[] {
-  const groups = new Map<string, { index: number; labels: Set<string> }>();
+export function presentation(route: ProgressionPathAccessView) {
+  return "presentation" in route ? route.presentation : undefined;
+}
+
+// Merge only explicitly equivalent option paths, retaining every Graph edge.
+export function listConnections<T extends ProgressionGraphLinkView>(
+  links: T[],
+  incoming = false,
+): T[] {
+  const groups = new Map<
+    string,
+    { index: number; options: string[]; restrictions: string[] }
+  >();
+  const stages = new Map<
+    string,
+    { index: number; summary?: string | null; steps: string[] }
+  >();
   const rows: T[] = [];
   for (const link of links) {
-    const { neighbor, route } = link;
-    if (
-      route.kind !== "proficiency_grant" ||
-      !("outcome" in route) ||
-      route.outcome?.kind !== "proficiency" ||
-      !route.notes?.length
-    ) {
+    const view = presentation(link.route);
+    if (incoming && view?.layout.kind === "skills" && view.summary) {
+      const stage = stages.get(view.group_id);
+      if (stage) stage.steps.push(view.layout.stage);
+      else {
+        stages.set(view.group_id, {
+          index: rows.length,
+          summary: view.summary,
+          steps: [view.layout.stage],
+        });
+        rows.push(link);
+      }
+      continue;
+    }
+    if (view?.layout.kind !== "alternatives") {
       rows.push(link);
       continue;
     }
-    const { option, ...grant } = route.outcome.value;
-    if (grant.selection !== "named" || grant.producer == null || option == null) {
-      rows.push(link);
-      continue;
-    }
-    const [label, ...restrictions] = route.notes;
-    const key = JSON.stringify([neighbor.subject, grant, restrictions]);
-    const group = groups.get(key);
-    if (group) {
-      group.labels.add(label);
-    } else {
-      groups.set(key, { index: rows.length, labels: new Set([label]) });
+    const { option, restrictions } = view.layout;
+    const group = groups.get(view.group_id);
+    if (group) group.options.push(option);
+    else {
+      groups.set(view.group_id, {
+        index: rows.length,
+        options: [option],
+        restrictions,
+      });
       rows.push(link);
     }
   }
-  for (const { index, labels } of groups.values()) {
+  for (const { index, options, restrictions } of groups.values()) {
     const row = rows[index];
-    if (labels.size < 2 || !("notes" in row.route)) continue;
-    const choices = [...labels];
-    const last = choices.pop();
-    const notes = [
-      choices.join(", ") + " or " + last,
-      ...(row.route.notes ?? []).slice(1),
-    ];
-    rows[index] = { ...row, route: { ...row.route, notes } };
+    const last = options.pop()!;
+    const caption = options.length ? options.join(", ") + " or " + last : last;
+    rows[index] = {
+      ...row,
+      route: { ...row.route, notes: [caption, ...restrictions] },
+    };
+  }
+  for (const { index, steps, summary } of stages.values()) {
+    if (steps.length < 2) continue;
+    const row = rows[index];
+    rows[index] = {
+      ...row,
+      route: { ...row.route, level: null, notes: [...steps, summary!] },
+    };
   }
   return rows;
+}
+
+export function outcomeSection(title: string): Section {
+  return { kind: "outcomes", key: "outcomes/" + title, title };
 }
 
 export function featLevelLabel(level: number | null) {
@@ -74,7 +102,7 @@ export const sectionTitles = {
   selectable: "Possible choices",
   declared_grants: "Grants",
   conditional_grants: "Conditional grants from",
-  outcomes: "Benefits and changes",
+  outcomes: "Proficiencies",
   companion_access: "Companion access",
   referenced_record: "Referenced record",
   referenced_by: "Referenced by",
@@ -122,6 +150,15 @@ export function accessSection(
       return section(incoming ? "previous_rank" : "rank_increase");
     case "proficiency_grant":
     case "effect":
+      if (route.presentation) {
+        const title = incoming
+          ? route.presentation.reverse_heading
+          : route.presentation.heading;
+        if (title === sectionTitles.providers) return section("providers");
+        if (title === sectionTitles.conditional_grants)
+          return section("conditional_grants");
+        return outcomeSection(title);
+      }
       if (!incoming) return section("outcomes");
       return section(
         route.outcome?.kind === "deferred" ? "conditional_grants" : "providers",

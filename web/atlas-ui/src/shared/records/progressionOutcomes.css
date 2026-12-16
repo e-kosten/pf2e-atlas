@@ -1,0 +1,43 @@
+.progression-comparison {
+  inline-size: 100%;
+  border-collapse: collapse;
+  margin-block-start: var(--space-group);
+  overflow-wrap: anywhere;
+}
+.progression-comparison caption {
+  caption-side: top;
+  text-align: start;
+  font-weight: 600;
+  color: var(--heading-color);
+}
+.progression-comparison :is(th, td) {
+  text-align: start;
+  padding: var(--space-control) var(--space-control) var(--space-control) 0;
+}
+.progression-comparison tbody th {
+  font-weight: 400;
+}
+.progression-comparison tbody tr {
+  border-block-start: 1px solid var(--line);
+}
+.progression-skill-choices summary {
+  cursor: pointer;
+  padding-block: var(--space-control);
+}
+.progression-skill-choices ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-control);
+  list-style: none;
+  padding-inline-start: var(--space-group);
+}
+.progression-skill-choices details + details {
+  border-block-start: 1px solid var(--line);
+}
+
+.progression-schedule {
+  margin-block: var(--space-control);
+}
+.progression-skill-stages {
+  padding-inline-start: var(--space-group);
+}

@@ -1586,6 +1586,7 @@ function StructuredBuilder({
             },
           } satisfies BuilderContext
         }
+        accessibleDescriptionGenerator={() => ""}
         translations={{
           addRule: { label: "Add condition", title: "Add condition" },
           addGroup: { label: "Add group", title: "Add group" },

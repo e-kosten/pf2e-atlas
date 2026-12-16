@@ -13,8 +13,22 @@ import {
 } from "./queryBuilder";
 
 const orderedMembers = new Map([
-  [PROFICIENCY_GRANTS, ["subject", "rank", "selection", "duration", "level"]],
-  [PROGRESSION_EFFECTS, ["target", "operation", "selection", "duration", "level"]],
+  [
+    PROFICIENCY_GRANTS,
+    ["subject", "rank", "selection", "duration", "timing", "earliest_level", "level"],
+  ],
+  [
+    PROGRESSION_EFFECTS,
+    [
+      "target",
+      "operation",
+      "selection",
+      "duration",
+      "timing",
+      "earliest_level",
+      "level",
+    ],
+  ],
 ]);
 
 // Complex imported predicates keep the full nested editor. Never flatten an
@@ -33,6 +47,13 @@ export function compactOutcome(scope: string, query: RuleGroupType): boolean {
       );
     const path = members.find((member) => scope + "[]." + member === rule.field);
     if (!path) return false;
+    if (path === "timing" || path === "earliest_level") {
+      if (seen.has("timing")) return false;
+      seen.add("timing");
+      return path === "timing"
+        ? rule.operator === "eq" && rule.value === "acquisition"
+        : ["eq", "lte", "gt"].includes(rule.operator);
+    }
     return (
       rule.operator === "eq" ||
       ((path === "rank" || path === "level") && ["gte", "lte"].includes(rule.operator))
@@ -78,9 +99,107 @@ export function OutcomeInput({
   const rules = (query.rules as RuleType[]).filter(
     (rule) => rule.field !== BOOLEAN_CONDITION,
   );
+  const trigger = members.find((m) => m.definition.path === "timing");
+  const earliest = members.find((m) => m.definition.path === "earliest_level");
+  const timingRule = rules.find(
+    (r) => r.field === trigger?.definition.id || r.field === earliest?.definition.id,
+  );
+  const [draftMode, setDraftMode] = useState<string>();
+  const [draftValue, setDraftValue] = useState("");
+  const timingMode = timingRule
+    ? timingRule.field === trigger?.definition.id
+      ? "acquisition"
+      : timingRule.operator
+    : draftMode;
+  function timingControl() {
+    if (!trigger || !earliest) return null;
+    function updateTiming(mode?: string, value = "") {
+      if (!trigger || !earliest) return;
+      const acquired = mode === "acquisition";
+      const complete =
+        acquired ||
+        (!!mode && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)));
+      setDraftMode(mode);
+      setDraftValue(complete ? "" : value);
+      if (!complete && !timingRule) return;
+      const next = {
+        id: timingRule?.id ?? crypto.randomUUID(),
+        field: acquired ? trigger.definition.id : earliest.definition.id,
+        operator: acquired ? "eq" : mode!,
+        value: acquired ? "acquisition" : value,
+      };
+      onChange({
+        ...query,
+        rules: !complete
+          ? rules.filter((r) => r !== timingRule)
+          : timingRule
+            ? rules.map((r) => (r === timingRule ? next : r))
+            : [...rules, next],
+      });
+    }
+    const numeric = timingMode && timingMode !== "acquisition";
+    return (
+      <div
+        className="filter-range__bound"
+        key={trigger.definition.id}
+        ref={(node) => {
+          if (node && focusMember.current === trigger.definition.id) {
+            focusMember.current = null;
+            node.querySelector("input")?.focus();
+          }
+        }}
+      >
+        <Typography.Text>{trigger.label}</Typography.Text>
+        <div className={numeric ? "filter-timing" : undefined}>
+          <Select
+            aria-label={trigger.label}
+            style={{ width: "100%" }}
+            popupMatchSelectWidth={false}
+            virtual={false}
+            allowClear
+            placeholder="Any timing"
+            value={timingMode}
+            options={[
+              { value: "acquisition", label: "When acquired" },
+              { value: "eq", label: "At level" },
+              { value: "lte", label: "By level" },
+              { value: "gt", label: "After level" },
+            ]}
+            onChange={(mode) =>
+              updateTiming(
+                mode,
+                mode && mode !== "acquisition" && numeric
+                  ? String(timingRule?.value ?? draftValue)
+                  : "",
+              )
+            }
+          />
+          {numeric && (
+            <FilterValueInput
+              field={earliest}
+              operator={timingMode}
+              value={timingRule?.value ?? draftValue}
+              onChange={(value) => updateTiming(timingMode, String(value))}
+              scope={workspace.vocabularyScope ?? { kind: "artifact" }}
+              excluded={excluded}
+            />
+          )}
+        </div>
+        {numeric && draftValue && (
+          <Typography.Text type="danger" role="status">
+            Enter a whole level.
+          </Typography.Text>
+        )}
+      </div>
+    );
+  }
   const optional = members.filter(
     ({ definition: { path, id } }) =>
-      ["selection", "duration", "level"].includes(path) &&
+      ["selection", "duration", "timing"].includes(path) &&
+      !(
+        path === "timing" &&
+        (timingRule || (earliest && added.includes(earliest.definition.id)))
+      ) &&
       !added.includes(id) &&
       !rules.some((rule) => rule.field === id),
   );
@@ -190,7 +309,14 @@ export function OutcomeInput({
         {members
           .slice(1)
           .filter((member) => !optional.includes(member))
-          .map(control)}
+          .filter(
+            ({ definition: { path, id } }) =>
+              path !== "earliest_level" &&
+              (path !== "level" ||
+                rules.some((r) => r.field === id) ||
+                added.includes(id)),
+          )
+          .map((member) => (member === trigger ? timingControl() : control(member)))}
         {optional.length > 0 && (
           <Flex wrap="wrap">
             {optional.map(({ definition: { id }, label }) => (

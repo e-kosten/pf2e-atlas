@@ -1,5 +1,6 @@
 import {
   accessSection,
+  presentation,
   groupedSections,
   orderSections,
   section,
@@ -142,11 +143,23 @@ export function inspectorRowPresentation(
     context?.targetLevel ?? (direction === "up" ? subject.level : item.level);
   const accessRoute = choice?.kind === "access" ? choice.route : undefined;
   const relatedOffers = "choice" in row ? row.relatedOffers : undefined;
+  const occurrences = "choice" in row ? row.occurrences : undefined;
   const routes = accessRoute
-    ? [accessRoute]
+    ? (occurrences?.map(({ route }) => route) ?? [accessRoute])
     : (relatedOffers ?? []).map((offer) => offer.route);
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
+    const outcome = presentation(route);
+    if (outcome)
+      return [
+        ...(outcome.timing.trigger === "acquisition" && route.notes?.length
+          ? ["When acquired"]
+          : []),
+        ...("level" in route && route.level != null && route.level !== item.level
+          ? ["Level " + route.level]
+          : []),
+        ...(route.notes ?? []),
+      ];
     const labelInHeading =
       groupKind === "heritage_choice" ||
       groupKind === "parent" ||
@@ -168,6 +181,9 @@ export function inspectorRowPresentation(
   const facts = (summaries[0] ?? []).filter((fact) =>
     summaries.every((summary) => summary.includes(fact)),
   );
+  if (occurrences?.length && accessRoute && presentation(accessRoute)) {
+    facts.push(occurrences.length + " paths");
+  }
   return {
     id: inspectorRowKey(row),
     label: choice?.label ?? item.label,
@@ -615,7 +631,7 @@ function optionKey(choice: Offer, direction: GraphDirection) {
   return JSON.stringify([
     direction === "up" ? choice.source : choice.target,
     route.kind,
-    accessSection(route, direction === "up", undefined, choice.fromLink).kind,
+    accessSection(route, direction === "up", undefined, choice.fromLink).key,
     mechanism?.kind,
     mechanism?.kind === "ancestry_feat" ? mechanism.trait_key : undefined,
     featLevel(route) === undefined ? routeLevel(route) : featLevel(route),

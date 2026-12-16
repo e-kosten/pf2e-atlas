@@ -532,10 +532,34 @@ fn connection_rows(
     limit: usize,
     followup: &Followup<'_>,
 ) {
+    use atlas_app_model::{ProgressionOutcomeLayout as Layout, ProgressionPathAccessView as Route};
+    let mut links = page.links.iter().take(limit).collect::<Vec<_>>();
+    let incoming = direction == ProgressionPathDirection::Incoming;
+    links.sort_by_key(|link| match &link.route {
+        Route::Relation(r) => r.presentation.as_ref().map(|view| {
+            (
+                if incoming {
+                    &view.reverse_heading
+                } else {
+                    &view.heading
+                },
+                matches!(
+                    view.layout,
+                    Layout::Skills { .. } | Layout::Comparison { .. }
+                ),
+                &view.group_id,
+                view.order,
+            )
+        }),
+        _ => None,
+    });
     for note in &page.source_notes {
-        line(2, &note.text);
+        line(2, &note.heading);
+        line(4, &note.text);
     }
-    let links = page.links.iter().take(limit);
+    let mut heading = None;
+    let mut group = None;
+    let mut last_stage = None;
     let records = page
         .record_routes
         .iter()
@@ -549,21 +573,108 @@ fn connection_rows(
         ProgressionPathDirection::Outgoing => RouteContext::NormalEntry,
     };
     for link in links {
+        if let Route::Relation(r) = &link.route
+            && let Some(view) = &r.presentation
+        {
+            let title = if incoming {
+                &view.reverse_heading
+            } else {
+                &view.heading
+            };
+            if heading != Some(title) {
+                line(2, title);
+                heading = Some(title);
+            }
+            let first = group != Some(&view.group_id);
+            if first {
+                group = Some(&view.group_id);
+                last_stage = None;
+                if incoming
+                    && matches!(
+                        view.layout,
+                        Layout::Skills { .. } | Layout::Alternatives { .. }
+                    )
+                {
+                    line(4, &link.neighbor.label);
+                }
+                if let Some(summary) = &view.summary
+                    && (!incoming || matches!(view.layout, Layout::Skills { .. }))
+                {
+                    line(4, summary);
+                }
+                if !incoming
+                    && let Some(schedule) = &page.skill_schedule
+                    && schedule.group_id == view.group_id
+                {
+                    for step in &schedule.steps {
+                        line(
+                            4,
+                            &format!("{} · {} / {}", step.when, step.first, step.second),
+                        );
+                    }
+                    line(4, &schedule.upgrades);
+                }
+            }
+            if let Layout::Alternatives {
+                option,
+                restrictions,
+            } = &view.layout
+            {
+                if first {
+                    if !incoming {
+                        line(4, &link.neighbor.label);
+                    }
+                    for restriction in restrictions {
+                        line(6, restriction);
+                    }
+                }
+                line(6, option);
+                continue;
+            }
+            if incoming && let Layout::Skills { stage } = &view.layout {
+                line(6, stage);
+                continue;
+            }
+            if !incoming {
+                match &view.layout {
+                    Layout::Comparison {
+                        skill,
+                        rank,
+                        if_trained,
+                    } => {
+                        let prior = if *if_trained { "trained" } else { "untrained" };
+                        line(6, &format!("{skill} ({prior}) → {rank}"));
+                        continue;
+                    }
+                    Layout::Skills { stage } => {
+                        if last_stage != Some(stage) {
+                            line(4, stage);
+                            last_stage = Some(stage);
+                        }
+                        line(6, &link.neighbor.label);
+                        continue;
+                    }
+                    Layout::Alternatives { .. } | Layout::Single | Layout::Schedule { .. } => (),
+                }
+            }
+        }
         line(2, &link.neighbor.label);
         match &link.route {
             atlas_app_model::ProgressionPathAccessView::Access(route) => {
                 print_routes(std::slice::from_ref(route.as_ref()), context, followup)
             }
             atlas_app_model::ProgressionPathAccessView::Relation(relation) => {
-                line(4, &title_at_level(&relation.label, relation.level));
-                if !page
-                    .source_notes
-                    .iter()
-                    .any(|note| note.alternatives.contains(&relation.id))
+                if let Some(view) = &relation.presentation
+                    && let Layout::Schedule { stage } = &view.layout
                 {
-                    for note in &relation.notes {
-                        line(4, note);
-                    }
+                    line(4, stage);
+                } else if relation.presentation.is_none() {
+                    line(4, &title_at_level(&relation.label, relation.level));
+                } else if let Some(level) = relation.level {
+                    line(4, &format!("Level {level}"));
+                }
+                for note in &relation.notes {
+                    line(4, note);
                 }
             }
         }

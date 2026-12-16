@@ -9,6 +9,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl AtlasRetrievalService {
+    pub fn attribute_modifiers(
+        &self,
+        attribute: atlas_record::progression::Attribute,
+    ) -> Result<BTreeMap<i8, String>, SearchError> {
+        Ok(self.index.attribute_modifiers(attribute)?)
+    }
+
     pub fn progression_record_keys(
         &self,
         keys: &[RecordKey],

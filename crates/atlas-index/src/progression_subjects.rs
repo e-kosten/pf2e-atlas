@@ -24,6 +24,9 @@ pub struct OutcomePage {
 }
 
 pub struct OutcomePath {
+    /// Complete provider context from the same replay, even on a partial page.
+    pub provider_effects: std::sync::Arc<[atlas_domain::ProgressionOutcome]>,
+    pub timing: atlas_domain::OutcomeTiming,
     pub choice: Option<atlas_record::progression::ProficiencyChoice>,
     pub record: RecordKey,
     pub subject: String,
@@ -137,6 +140,27 @@ impl SqliteIndexReader {
         Ok(evidence)
     }
 
+    pub fn attribute_modifiers(
+        &self,
+        attribute: atlas_record::progression::Attribute,
+    ) -> Result<BTreeMap<i8, String>, IndexError> {
+        // Canonical attribute keys begin with the serialized attribute. Bound
+        // the indexed scan to siblings, then validate each complete identity.
+        let pattern = format!(r#"{{"attribute":{},*"#, serde_json::to_string(&attribute)?);
+        self.count_statement();
+        let mut statement=self.native()?.prepare_cached("SELECT DISTINCT source_subject FROM progression_edges WHERE source_subject GLOB ? AND kind='prerequisite'")?;
+        let mut modifiers = BTreeMap::new();
+        for row in statement.query_map([pattern], |row| row.get::<_, String>(0))? {
+            let key = row?;
+            if let Some((other, minimum)) = atlas_record::progression::attribute_minimum(&key)
+                && other == attribute
+            {
+                modifiers.insert(minimum, key);
+            }
+        }
+        Ok(modifiers)
+    }
+
     pub fn has_progression_subject(&self, subject: &str) -> Result<bool, IndexError> {
         self.count_statement();
         Ok(self
@@ -215,14 +239,14 @@ impl SqliteIndexReader {
         let sql = format!(
             "WITH edges AS MATERIALIZED (
                  SELECT {neighbor} AS neighbor,r.key AS owner,e.target_subject,
-                        e.ordinal,e.operation,e.binding_json,r.level,r.name_lookup_key
+                        e.ordinal,e.operation,e.binding_json,e.timing,e.earliest_level,r.level,r.name_lookup_key
                  FROM progression_outcomes e JOIN records r ON r.record_id=e.owner_record_id
                  WHERE {filter}=?1
              ), neighbors AS (
                  SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
                  ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
              )
-             SELECT e.owner,e.ordinal,e.target_subject,e.operation,e.binding_json,e.neighbor
+             SELECT e.owner,e.ordinal,e.target_subject,e.operation,e.binding_json,e.neighbor,e.timing,e.earliest_level
              FROM neighbors p JOIN edges e USING(neighbor)
              ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
         );

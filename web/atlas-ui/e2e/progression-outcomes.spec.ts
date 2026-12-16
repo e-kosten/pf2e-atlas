@@ -51,9 +51,13 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
   await expect(explanation).toHaveCount(0);
   await open.click();
   const section = page.getByRole("region", {
-    name: "Benefits and changes",
+    name: "Proficiencies",
     exact: true,
   });
+  await section
+    .locator("summary")
+    .filter({ hasText: "Expert in one trained skill" })
+    .press("Enter");
   const deception = section.getByRole("link", {
     name: "Expert in Deception",
     exact: true,
@@ -81,7 +85,7 @@ test("navigates from a conditional sense to both permanent and temporary provide
 }) => {
   await page.setViewportSize({ width: 390, height: 814 });
   await page.goto("/characters/progression?record=feats-srd%3A8JyyB66LK0pOpnYv");
-  const changes = page.getByRole("region", { name: "Benefits and changes" });
+  const changes = page.getByRole("region", { name: "Senses" });
   const darkvision = changes.getByRole("link", { name: "Darkvision", exact: true });
   await expect(darkvision).toBeVisible();
   await darkvision.press("Enter");
@@ -105,11 +109,15 @@ test("explains Captivator’s single choice once and preserves all four paths", 
   page,
 }) => {
   await page.goto("/characters/progression?record=feats-srd%3AIrxtH1BFlUOS0DnQ");
-  const section = page.getByRole("region", { name: "Benefits and changes" });
-  await expect(
-    section.getByText("Choose Deception or Diplomacy.", { exact: false }),
-  ).toHaveCount(1);
-  await expect(section).toContainText("or an expert if you’re already trained in it.");
+  const section = page.getByRole("region", { name: "Proficiencies" });
+  const table = section.getByRole("table", { name: "Choose one skill" });
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "Skill",
+    "If untrained",
+    "If trained",
+  ]);
+  await expect(table.getByRole("rowheader")).toHaveText(["Deception", "Diplomacy"]);
+  await expect(section.getByRole("link").first()).toHaveText("Trained in spellcasting");
   for (const skill of ["Deception", "Diplomacy"]) {
     for (const rank of ["Expert", "Trained"]) {
       await expect(
@@ -124,7 +132,7 @@ test("lists a shared skill once with the choices and exception that grant it", a
   page,
 }) => {
   await page.goto("/characters/progression?record=classfeatures%3AZHabYxSgYK0XbjhM");
-  const section = page.getByRole("region", { name: "Benefits and changes" });
+  const section = page.getByRole("region", { name: "Proficiencies" });
   const arcana = section.getByRole("link", { name: "Trained in Arcana", exact: true });
   await expect(arcana).toBeVisible();
   const row = section.getByRole("listitem").filter({
@@ -170,4 +178,153 @@ test("restores a negated temporary grant with its optional control visible", asy
   ).toBeVisible();
   await expect(dialog).toContainText("Temporary");
   await expect(dialog.getByRole("button", { name: "Add duration" })).toHaveCount(0);
+});
+
+test("attribute modifiers keep the exact prerequisite and restore the previous visit", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3AIrxtH1BFlUOS0DnQ");
+  await page
+    .getByRole("link", { name: "Charisma +2", exact: true })
+    .first()
+    .press("Enter");
+  const title = page.getByRole("heading", { name: "Charisma prerequisites", level: 1 });
+  await expect(title).toBeFocused();
+  const previous = page.url();
+  const selector = page.getByRole("combobox", { name: "Required modifier" });
+  await expect(page.getByRole("region", { name: "18 records" })).toContainText(
+    "Cathartic Mage Dedication",
+  );
+  await expect(page.getByText("No known connections.")).toHaveCount(0);
+  let fail = true;
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { key } = route.request().postDataJSON();
+    if (fail && key.includes('"minimum":3')) {
+      fail = false;
+      await gate.promise;
+      return route.abort();
+    }
+    return route.fallback();
+  });
+  await selector.press("ArrowDown");
+  await page.getByRole("option", { name: "+3", exact: true }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Opening Charisma prerequisites" }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "18 records" })).toBeVisible();
+  await expect(page).toHaveURL(previous);
+  gate.resolve();
+  await page.getByRole("alert").getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("region", { name: "4 records" })).toBeVisible();
+  await expect(page).not.toHaveURL(previous);
+  await page.goBack();
+  await expect(page).toHaveURL(previous);
+  await expect(selector).toBeFocused();
+  await expect(page.getByRole("region", { name: "18 records" })).toBeVisible();
+});
+
+test("keeps both Natural Skill prompts and the two Tome schedules navigable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  for (const [key, stages, links] of [
+    ["feats-srd:Rfyhlyql1GSoDkI2", 2, 32],
+    ["classfeatures:oADE2kM43wpF7MT5", 8, 128],
+  ] as const) {
+    await page.goto("/characters/progression?record=" + encodeURIComponent(key));
+    const skills = page.getByRole("region", { name: "Proficiencies" });
+    if (stages === 8) {
+      const table = skills.getByRole("table", { name: "Temporary skill ranks" });
+      await expect(table.getByRole("row").last().getByRole("cell")).toHaveText([
+        "Legendary",
+        "Legendary",
+      ]);
+      await expect(skills).toContainText("if it already has the adept benefit");
+      await skills.getByText("Explore skill ranks", { exact: true }).press("Enter");
+    }
+    await expect(skills.locator("summary")).toHaveCount(
+      stages + (stages === 8 ? 1 : 0),
+    );
+    await expect(skills.locator("details a")).toHaveCount(links);
+    await skills.locator("summary").last().press("Enter");
+    await expect(
+      skills.locator("details").last().getByRole("link").first(),
+    ).toBeVisible();
+    const destination = skills.locator("details").last().getByRole("link").first();
+    await destination.press("Enter");
+    await expect(
+      page.getByRole("heading", { level: 1, name: /in Acrobatics/ }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(destination).toBeVisible();
+    await expect(destination).toBeFocused();
+    expect(
+      await skills.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+    ).toBeTruthy();
+  }
+});
+
+test("Timing fits a narrow drawer and keeps legacy level comparisons separate", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 780 });
+  const filter = (field: string) =>
+    encodeFilterUrl({
+      kind: "all_of",
+      children: [
+        { kind: "in", field: "kind", values: ["ancestry_feat"] },
+        {
+          kind: "exists",
+          collection: "proficiency_grants",
+          scope_id: "grant",
+          predicate: {
+            kind: "all_of",
+            children: [
+              { kind: "compare", field: "subject", op: "eq", value: "deception" },
+              { kind: "compare", field: "rank", op: "gte", value: "trained" },
+              { kind: "compare", field: "selection", op: "eq", value: "open" },
+              { kind: "compare", field, op: "lte", value: 9 },
+            ],
+          },
+        },
+      ],
+    });
+  for (const legacy of [false, true]) {
+    await page.goto("/search?filter=" + filter(legacy ? "level" : "earliest_level"));
+    await expect(
+      page.getByText(legacy ? "0 results" : "8 records", { exact: true }).first(),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: /^Filters/ })
+      .first()
+      .click();
+    await page.getByRole("button", { name: "Advanced filters", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Advanced filters" });
+    if (legacy) {
+      await expect(
+        drawer.getByRole("textbox", { name: "Explicit stage level" }),
+      ).toHaveValue("9");
+      continue;
+    }
+    const input = drawer.getByRole("textbox", { name: "Earliest level" });
+    await input.fill("");
+    await expect(input).toBeFocused();
+    await input.fill("5");
+    const timing = drawer.getByRole("combobox", { name: "Timing", exact: true });
+    await timing.click();
+    const option = page.getByRole("option", { name: "When acquired", exact: true });
+    await expect(option).toBeVisible();
+    expect(
+      await option
+        .locator(".ant-select-item-option-content")
+        .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+    ).toBeTruthy();
+    expect(
+      await timing.evaluate((node) => node.closest('[title="Query builder"]') === null),
+    ).toBeTruthy();
+    await option.click();
+    await expect(input).toHaveCount(0);
+    await expect(drawer.getByTitle("When acquired", { exact: true })).toBeVisible();
+  }
 });

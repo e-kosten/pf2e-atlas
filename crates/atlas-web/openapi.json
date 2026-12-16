@@ -15004,6 +15004,36 @@
         ],
         "type": "string"
       },
+      "OutcomeTiming": {
+        "properties": {
+          "earliest_level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/OutcomeTrigger"
+          }
+        },
+        "required": [
+          "trigger"
+        ],
+        "type": "object"
+      },
+      "OutcomeTrigger": {
+        "description": "Trigger and first supported level are independent of choice and duration.",
+        "enum": [
+          "acquisition",
+          "level",
+          "daily_preparations",
+          "event",
+          "unknown"
+        ],
+        "type": "string"
+      },
       "OvernightHealingMode": {
         "enum": [
           "natural",
@@ -17735,6 +17765,29 @@
         ],
         "type": "string"
       },
+      "ProgressionAttributeView": {
+        "properties": {
+          "minimum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "modifiers": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionModifierView"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "minimum",
+          "modifiers"
+        ],
+        "type": "object"
+      },
       "ProgressionAvailableThroughView": {
         "properties": {
           "access_providers": {
@@ -18861,6 +18914,9 @@
             },
             "type": "array"
           },
+          "skill_schedule": {
+            "$ref": "#/components/schemas/ProgressionSkillScheduleView"
+          },
           "source_notes": {
             "items": {
               "$ref": "#/components/schemas/ProgressionSourceNoteView"
@@ -18959,6 +19015,22 @@
           }
         ]
       },
+      "ProgressionModifierView": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "minimum": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "minimum"
+        ],
+        "type": "object"
+      },
       "ProgressionMovement": {
         "enum": [
           "burrow",
@@ -19026,6 +19098,149 @@
             "type": "object"
           }
         ]
+      },
+      "ProgressionOutcomeLayout": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "single"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "if_trained": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "comparison"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "type": "string"
+              },
+              "skill": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "skill",
+              "rank",
+              "if_trained",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "skills"
+                ],
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stage",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "alternatives"
+                ],
+                "type": "string"
+              },
+              "option": {
+                "type": "string"
+              },
+              "restrictions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "option",
+              "restrictions",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "schedule"
+                ],
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stage",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ProgressionOutcomePresentation": {
+        "properties": {
+          "group_id": {
+            "type": "string"
+          },
+          "heading": {
+            "type": "string"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/ProgressionOutcomeLayout"
+          },
+          "order": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reverse_heading": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timing": {
+            "$ref": "#/components/schemas/OutcomeTiming"
+          }
+        },
+        "required": [
+          "timing",
+          "heading",
+          "reverse_heading",
+          "group_id",
+          "order",
+          "layout"
+        ],
+        "type": "object"
       },
       "ProgressionOverviewView": {
         "properties": {
@@ -20606,6 +20821,9 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/ProgressionOutcome"
+          },
+          "presentation": {
+            "$ref": "#/components/schemas/ProgressionOutcomePresentation"
           }
         },
         "required": [
@@ -21775,14 +21993,61 @@
         ],
         "type": "string"
       },
-      "ProgressionSourceNoteView": {
+      "ProgressionSkillScheduleView": {
         "properties": {
-          "alternatives": {
-            "description": "When present, the note explains the listed alternatives as one choice.",
+          "group_id": {
+            "type": "string"
+          },
+          "steps": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ProgressionSkillStepView"
             },
             "type": "array"
+          },
+          "upgrades": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "steps",
+          "upgrades"
+        ],
+        "type": "object"
+      },
+      "ProgressionSkillStepView": {
+        "properties": {
+          "feature": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordNavigationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first": {
+            "type": "string"
+          },
+          "second": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "when",
+          "first",
+          "second"
+        ],
+        "type": "object"
+      },
+      "ProgressionSourceNoteView": {
+        "properties": {
+          "heading": {
+            "type": "string"
           },
           "location": {
             "$ref": "#/components/schemas/ContentLocationView"
@@ -21793,7 +22058,8 @@
         },
         "required": [
           "location",
-          "text"
+          "text",
+          "heading"
         ],
         "type": "object"
       },
@@ -21931,6 +22197,9 @@
         "oneOf": [
           {
             "properties": {
+              "attribute": {
+                "$ref": "#/components/schemas/ProgressionAttributeView"
+              },
               "context": {
                 "type": [
                   "string",

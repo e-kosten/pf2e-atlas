@@ -49,6 +49,8 @@ CREATE TABLE progression_outcomes (
     selection TEXT NOT NULL CHECK(selection IN ('fixed','automatic','named','open')),
     duration TEXT NOT NULL CHECK(duration IN ('permanent','temporary','unknown')),
     level INTEGER CHECK(level >= 0),
+    timing TEXT NOT NULL CHECK(timing IN ('acquisition','level','daily_preparations','event','unknown')),
+    earliest_level INTEGER CHECK(earliest_level BETWEEN 0 AND 255),
     binding_json TEXT CHECK(binding_json IS NULL OR json_type(binding_json)='object'),
     CHECK((operation='deferred_grant') = (binding_json IS NOT NULL)),
     CHECK((operation='proficiency_floor' AND rank IS NOT NULL AND rank BETWEEN 1 AND 4)

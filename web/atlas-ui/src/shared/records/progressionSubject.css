@@ -224,3 +224,14 @@
 .progression-page__detail[data-embedded="true"] .progression-page__subject h2 {
   font-size: 1.125rem;
 }
+
+.progression-modifier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-control);
+  margin-block-start: var(--space-control);
+}
+.progression-modifier .ant-select {
+  min-inline-size: 5.5rem;
+}

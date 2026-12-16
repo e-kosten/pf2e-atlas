@@ -213,6 +213,14 @@ to typed skill ranks in either direction. The requirements scope pages outgoing
 dependents for either subject type. A record's incoming authored prerequisites
 use the focused prerequisite read, which preserves the full grouping tree.
 
+The app service projects content headings and grouping identities from
+replayed provider evidence, including choices outside the current page.
+List and CLI can group compatible alternatives while Graph and JSON retain
+the original route IDs. A removal or replacement has a separate incoming
+heading. For attribute minima the subject overview returns the exact
+selected modifier and canonical sibling keys from indexed prerequisites
+in the same generation. Changing the modifier opens another subject visit.
+
 The app service projects each dependent with its exact prerequisite paths.
 Every node carries a tagged `body`. Only groups contain children. Mechanical
 leaves carry typed operands alongside a readable label, path and source

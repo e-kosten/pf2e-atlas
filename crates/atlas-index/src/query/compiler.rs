@@ -167,8 +167,8 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 };
                 BoundField {
                     value,
-                    state: if *column == "level" {
-                        "CASE WHEN c.level IS NULL THEN 'missing' ELSE 'value' END".into()
+                    state: if matches!(*column, "level" | "earliest_level") {
+                        format!("CASE WHEN c.{column} IS NULL THEN 'missing' ELSE 'value' END")
                     } else {
                         "'value'".into()
                     },

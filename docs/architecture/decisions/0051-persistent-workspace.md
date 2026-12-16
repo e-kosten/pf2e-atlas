@@ -184,8 +184,8 @@ model memory and observed process RSS remain separate measurements.
 ### Progression outcome storage
 
 Schema 58 separates generated outcomes from prerequisite and feat-access
-edges. An outcome can have a target rank, selection, duration and effect
-threshold, while a prerequisite needs an exact expression path. Separate
+edges. An outcome can have a target rank, selection, duration, explicit
+threshold, timing trigger and earliest supported level, while a prerequisite needs an exact expression path. Separate
 constraints keep those checks local to each relationship. In a private
 comparison of 1,933 outcomes on the same source, the dedicated table used
 220 KiB less than the tuned combined table. Exact search tied and forward
@@ -193,7 +193,7 @@ paging was slower. The separate table keeps a compact `WITHOUT ROWID`
 owner sequence and pages distinct targets before loading the selected
 witnesses. These measurements describe the comparison corpus.
 
-On PF2e 8.7.0 the implemented table and its two indexes used 1,148 KiB for
+On PF2e 8.7.0 the implemented table and its two indexes used 1,180 KiB for
 3,399 occurrences across 1,353 providers. SQLite used the primary key for
 provider reads, the subject and rank index for exact filters, and the target
 index for reverse navigation. A fresh build and a schema 57 upgrade agreed

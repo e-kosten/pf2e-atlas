@@ -58,7 +58,9 @@ pub(super) fn known_subject(
     if retrieval.has_progression_subject(key)? {
         return Ok(true);
     }
-    if companion_capability(key).is_some() {
+    if companion_capability(key).is_some()
+        || atlas_record::progression::attribute_minimum(key).is_some()
+    {
         return Ok(true);
     }
     let Some((subject, _)) = skill_rank(key) else {
@@ -248,9 +250,12 @@ pub(super) fn record_paths(
         }
         for diagnostic in page.diagnostics {
             let text = super::outcomes::diagnostic(diagnostic.reason);
-            response
-                .source_notes
-                .push(source_note(key, diagnostic.field, text.into()));
+            response.source_notes.push(source_note(
+                key,
+                diagnostic.field,
+                text.into(),
+                "Proficiencies",
+            ));
         }
         for schedule in page.unresolved {
             response.source_notes.push(source_note(
@@ -260,6 +265,7 @@ pub(super) fn record_paths(
                     "{} Check the cited spellcasting rules for the exact schedule.",
                     schedule.written
                 ),
+                "Spellcasting",
             ));
         }
         let records = summaries(
@@ -271,6 +277,14 @@ pub(super) fn record_paths(
                 _ => vec![],
             }),
         )?;
+        if !incoming
+            && let Some(path) = page.entries.iter().find(
+                |p| matches!(&p.outcome,Effect::Proficiency(g) if g.daily_tome_pick.is_some()),
+            )
+        {
+            response.skill_schedule =
+                super::outcomes::tome_schedule(path, retrieval)?.map(Box::new);
+        }
         for path in page.entries {
             let neighbor = match &path.outcome {
                 Effect::Proficiency(g) => rank_node(&path.subject, &g.subject, g.rank),
@@ -287,10 +301,6 @@ pub(super) fn record_paths(
                 .links
                 .push(outcome_link(neighbor, path, &records, retrieval));
         }
-    }
-    if direction == ProgressionPathDirection::Outgoing && scope.is_none_or(|s| s == Scope::Outcomes)
-    {
-        summarize_choices(&mut response, key);
     }
     if direction == ProgressionPathDirection::Outgoing
         && offset == 0
@@ -492,34 +502,12 @@ fn source_note(
     owner: &RecordKey,
     field: String,
     text: String,
+    heading: &str,
 ) -> atlas_app_model::ProgressionSourceNoteView {
     atlas_app_model::ProgressionSourceNoteView {
         location: crate::projection::content_location(evidence(owner.clone(), field)),
         text,
-        alternatives: vec![],
-    }
-}
-
-fn summarize_choices(page: &mut ProgressionGraphPageView, owner: &RecordKey) {
-    let mut choices = BTreeMap::<usize, Vec<_>>::new();
-    for link in &page.links {
-        if let ProgressionPathAccessView::Relation(route) = &link.route
-            && let Some(Effect::Proficiency(p)) = &route.outcome
-            && let Some(producer) = p.producer
-        {
-            choices
-                .entry(producer)
-                .or_default()
-                .push((route.id.clone(), p));
-        }
-    }
-    for (producer, options) in choices {
-        let Some(text) = super::outcomes::choice_summary(&options) else {
-            continue;
-        };
-        let mut note = source_note(owner, format!("/system/rules/{producer}"), text);
-        note.alternatives = options.into_iter().map(|(id, _)| id).collect();
-        page.source_notes.push(note);
+        heading: heading.into(),
     }
 }
 
@@ -571,6 +559,7 @@ fn outcome_link(
         // Within one immutable publication, the ordinal indexes exactly one
         // provider declaration, producer, option, stage and destination.
         route.id = format!("outcome:{}:{}:{}", path.record, path.ordinal, path.subject);
+        route.presentation = Some(super::outcomes::presentation(&path, &route.id));
         route.outcome = Some(path.outcome);
     }
     result
@@ -646,7 +635,7 @@ fn companion_link(
     )
 }
 
-fn summaries<'a>(
+pub(super) fn summaries<'a>(
     retrieval: &AtlasRetrievalService,
     keys: impl Iterator<Item = &'a RecordKey>,
 ) -> AppServiceResult<BTreeMap<RecordKey, SourceRecordSummary>> {
@@ -727,6 +716,7 @@ fn link(
         route: ProgressionPathAccessView::Relation(Box::new(ProgressionRelatedSubjectView {
             id,
             outcome: None,
+            presentation: None,
             kind,
             label: label.into(),
             level,
@@ -1162,6 +1152,11 @@ mod tests {
         .unwrap();
         assert!(!known_subject(&retrieval, &made_up).unwrap());
         assert!(!known_subject(&retrieval, "{").unwrap());
+        let empty_attribute = r#"{"attribute":"charisma","kind":"attribute_minimum","minimum":6}"#;
+        assert!(known_subject(&retrieval, empty_attribute).unwrap());
+        assert!(!known_subject(&retrieval, &empty_attribute.replace(":6", ":-1")).unwrap());
+        assert!(!known_subject(&retrieval, &empty_attribute.replace("charisma", "speed")).unwrap());
+        assert!(!known_subject(&retrieval, &empty_attribute.replace(":6", ": 6")).unwrap());
         assert!(known_subject(&retrieval, &expert).unwrap());
         for (key, direction, neighbor) in [
             (

@@ -86,14 +86,18 @@ test("stacks skill directions with outline jumps and one link per read destinati
   await page.getByRole("link", { name: "Trained in Nature", exact: true }).click();
   // The first hundred providers include distinct grants and grouped alternatives.
   const natureRows = available.getByRole("listitem");
-  await expect(natureRows).toHaveCount(102);
+  await expect(natureRows).toHaveCount(101);
+  const tome = natureRows.filter({ hasText: "Initiate Benefit (Tome)" });
+  await expect(tome).toHaveCount(1);
+  await expect(tome).toContainText("First skill");
+  await expect(tome).toContainText("Second skill");
   const draconic = natureRows.filter({ hasText: "Bloodline: Draconic" });
   await expect(draconic).toHaveCount(1);
   await expect(draconic).toContainText("Primal Dragon, Adamantine Dragon");
   await page
     .getByRole("button", { name: "Show more ways to get it", exact: true })
     .click();
-  await expect(natureRows).toHaveCount(108);
+  await expect(natureRows).toHaveCount(107);
   await expect(draconic).toHaveCount(1);
   await expect(leads.getByRole("listitem")).toHaveCount(39);
   await expect(
@@ -193,8 +197,10 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
     exact: true,
   });
   const rows = providers.getByRole("listitem");
-  const firstFact = rows.first().getByText("Grants", { exact: true });
+  const firstFact = rows.first().getByRole("link").first();
   await expect(firstFact).toBeVisible();
+  const original = await firstFact.getAttribute("href");
+  expect(original).toBeTruthy();
   await page.getByRole("button", { name: "Show more ways to get it" }).click();
   await expect(
     page
@@ -202,6 +208,7 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
       .getByText("Declares a grant", { exact: true }),
   ).toBeVisible();
   await expect(firstFact).toBeVisible();
+  expect(await firstFact.getAttribute("href")).toBe(original);
 });
 
 test("opens short browse directories in one step", async ({ page }) => {
@@ -949,7 +956,7 @@ test("shows real class grants and keeps a long exact level together", async ({
 
   await page.getByRole("link", { name: "Back to results", exact: true }).click();
   await page.getByRole("link", { name: "Wizard", exact: true }).click();
-  const training = page.getByRole("region", { name: "Benefits and changes" });
+  const training = page.getByRole("region", { name: "Proficiencies" });
   await expect(
     training.getByRole("link", { name: "Trained in Arcana", exact: true }),
   ).toBeVisible();
@@ -1853,7 +1860,7 @@ test("shows full skill grant names and skips ancestry witness links", async ({
 }) => {
   await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
   const training = page.getByRole("region", {
-    name: "Benefits and changes",
+    name: "Proficiencies",
     exact: true,
   });
   await expect(training.getByRole("link")).toHaveText([
@@ -2208,7 +2215,7 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   for (const name of [
     "Advancement by level",
     "Class archetypes",
-    "Benefits and changes",
+    "Proficiencies",
     "Class feats",
   ]) {
     await page.keyboard.press("Tab");

@@ -1,0 +1,351 @@
+//! Group only paths with checked common source context. The page may contain
+//! just one destination of a choice, including on reverse reads.
+use super::{option_label, proficiency_rank_label, restriction};
+use atlas_app_model::{
+    ProgressionOutcomeLayout as Layout, ProgressionOutcomePresentation as Presentation,
+};
+use atlas_domain::{
+    Advancement, Capability, ChangeOperation as Operation, GrantComparison, GrantExpression,
+    OutcomeCondition as Condition, OutcomeDuration, OutcomeSelection, ProficiencyOutcome,
+    ProficiencyRank::*, ProficiencySubject, ProgressionOutcome as Effect,
+};
+use atlas_record::progression::ProficiencyChoice;
+use atlas_search::OutcomePath;
+
+fn headings(effect: &Effect) -> (&'static str, &'static str) {
+    let available = "Available through";
+    match effect {
+        Effect::Deferred(g) if g.selector.is_some() => {
+            ("Feature choices", "Conditional choices from")
+        }
+        Effect::Deferred(_) => ("Granted features", "Conditional grants from"),
+        Effect::Proficiency(_) => ("Proficiencies", available),
+        Effect::Advancement(Advancement::Spell(_)) => ("Spellcasting", "Spellcasting changes"),
+        Effect::Advancement(Advancement::Capability(c)) => match &c.operation {
+            Operation::Suppress => ("Removed features", "Removed by"),
+            Operation::Replace { .. } => ("Replaced features", "Replaced by"),
+            _ => match c.target {
+                Capability::WeaponProficiency { .. } => ("Proficiencies", "Proficiency changes"),
+                Capability::Sense { .. } => ("Senses", available),
+                Capability::Language { .. } | Capability::LanguageChoice => {
+                    ("Languages", available)
+                }
+                Capability::Speed { .. } => ("Speeds", "Speed changes"),
+                Capability::FamiliarAbilities => ("Familiar abilities", "Familiar ability limits"),
+                Capability::InvestedItems => ("Invested item limit", "Investment limits"),
+                Capability::ClassFeature { .. } => ("Granted features", available),
+                Capability::Spellcasting { .. } => ("Spellcasting", "Spellcasting changes"),
+            },
+        },
+    }
+}
+
+fn comparison(options: &[&ProficiencyOutcome]) -> Option<()> {
+    if options.len() != 4 {
+        return None;
+    }
+    let mut skills = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for row in options {
+        let ProficiencySubject::Skill { name } = &row.subject else {
+            return None;
+        };
+        let Some(Condition::Rank {
+            skill,
+            comparison: GrantComparison::Exact,
+            rank,
+        }) = &row.eligibility
+        else {
+            return None;
+        };
+        if skill != name
+            || row.level.is_some()
+            || row.duration != OutcomeDuration::Permanent
+            || row.selection != OutcomeSelection::Named
+            || !matches!((row.rank, rank), (Trained, None) | (Expert, Some(Trained)))
+        {
+            return None;
+        }
+        // A selected skill at rank zero or one satisfies the parent's
+        // “at most trained in either skill” gate on its own.
+        if let Some(available) = &row.availability {
+            let Condition::Any(branches) = available else {
+                return None;
+            };
+            if !branches.contains(&Condition::Rank {
+                skill: skill.clone(),
+                comparison: GrantComparison::AtMost,
+                rank: Some(Trained),
+            }) {
+                return None;
+            }
+        }
+        if let Some(guard) = &row.activation
+            && !matches!(guard, Condition::Grant(GrantExpression::Choice { producer, option, .. })
+                if Some(*producer) == row.producer && Some(*option) == row.option)
+        {
+            return None;
+        }
+        skills.entry(name).or_default().push(row.rank);
+    }
+    let mut values = skills.into_iter();
+    let (_, left) = values.next()?;
+    let (_, right) = values.next()?;
+    if values.next().is_some()
+        || ![left, right]
+            .iter()
+            .all(|r| r.contains(&Trained) && r.contains(&Expert))
+    {
+        return None;
+    }
+
+    Some(())
+}
+
+fn stage(level: Option<u8>) -> String {
+    level.map_or_else(|| "When acquired".into(), |n| format!("Level {n}"))
+}
+
+pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Presentation {
+    let (heading, reverse) = headings(&path.outcome);
+    let mut view = Presentation {
+        timing: path.timing,
+        heading: heading.into(),
+        reverse_heading: reverse.into(),
+        group_id: id.into(),
+        order: path.ordinal,
+        summary: None,
+        layout: Layout::Single,
+    };
+    match &path.outcome {
+        Effect::Proficiency(p) => {
+            if let ProficiencySubject::Skill { name } = &p.subject {
+                skill(&mut view, path, p, name);
+            } else if matches!(p.subject, ProficiencySubject::SkillGroup { .. })
+                && (p.increase_from.is_some() || p.eligibility.is_none())
+            {
+                view.order = p.level.unwrap_or_default().into();
+                view.group_id = format!("{}:lore:{}", path.record, p.field);
+                view.layout = Layout::Schedule {
+                    stage: stage(p.level),
+                };
+            }
+        }
+        Effect::Advancement(Advancement::Capability(c))
+            if matches!(c.operation, Operation::AdditionalCapacity { .. }) =>
+        {
+            view.group_id = format!("{}:capacity:{}", path.record, c.field);
+            view.order = c.level.unwrap_or_default().into();
+            view.layout = Layout::Schedule {
+                stage: stage(c.level),
+            };
+        }
+        _ => (),
+    }
+    view
+}
+
+fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, name: &str) {
+    let Some(producer) = p.producer else { return };
+    let owner = &path.record;
+    let rank = proficiency_rank_label(p.rank);
+    let prompt = format!("{owner}:choice:{producer}");
+    if let Some(pick) = p.daily_tome_pick {
+        view.group_id = tome_id(path);
+        view.summary=Some("During daily preparations, choose two different skills. You must carry the tome to keep these ranks. They last until your next daily preparations and can’t qualify you for a skill increase or a permanent option.".into());
+        let position = if pick == 1 {
+            "First skill"
+        } else {
+            "Second skill"
+        };
+        let requirement = match p.rank {
+            Trained => "".into(),
+            Expert => format!(" at level {}", p.level.unwrap_or_default()),
+            Master if let Some(level) = p.level => {
+                format!(" with the adept benefit at level {level}")
+            }
+            Master => " with the adept benefit".into(),
+            Legendary => " with the paragon benefit".into(),
+        };
+        view.order = usize::from(pick) * 10 + p.rank as usize;
+        view.layout = Layout::Skills {
+            stage: format!("{position} · {rank}{requirement}"),
+        };
+        return;
+    }
+    if let Some(ProficiencyChoice::OptionLabel { token, tradition }) = &path.choice
+        && let Some(option) = option_label(token, tradition.as_deref())
+    {
+        let restrictions = [&p.eligibility, &p.availability, &p.activation]
+            .into_iter()
+            .flatten()
+            .map(restriction)
+            .collect();
+        // Combine only alternatives with identical guards, except for the
+        // option coordinate. Use the first equivalent source ordinal as ID.
+        let canonical = path
+            .provider_effects
+            .iter()
+            .position(|effect| {
+                let Effect::Proficiency(other) = effect else {
+                    return false;
+                };
+                let mut candidate = other.clone();
+                candidate.option = p.option;
+                candidate == *p
+            })
+            .unwrap_or(path.ordinal);
+        view.group_id = format!("{prompt}:option:{canonical}");
+        view.layout = Layout::Alternatives {
+            option,
+            restrictions,
+        };
+        return;
+    }
+    let siblings = path
+        .provider_effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Proficiency(o) if o.producer == Some(producer) => Some(o),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if p.selection == OutcomeSelection::Named && comparison(&siblings).is_some() {
+        view.group_id = prompt;
+        view.summary = Some("Choose one skill".into());
+        view.layout = Layout::Comparison {
+            skill: name.into(),
+            rank: rank.into(),
+            if_trained: p.rank == Expert,
+        };
+        return;
+    }
+    if p.selection != OutcomeSelection::Open || p.activation.is_some() || p.availability.is_some() {
+        return;
+    }
+    let position = match path.choice {
+        Some(ProficiencyChoice::FirstSkill) => "first ",
+        Some(ProficiencyChoice::SecondSkill) => "second ",
+        _ => "",
+    };
+    let prior = match &p.eligibility {
+        Some(Condition::Rank {
+            skill,
+            comparison: GrantComparison::Exact,
+            rank,
+        }) if skill == name => Some(rank.map(proficiency_rank_label).unwrap_or("Untrained")),
+        None => None,
+        _ => return,
+    };
+    let stage = if let Some(parent) = &p.expires_with {
+        view.summary = Some(format!(
+            "During daily preparations, {parent} trains you in one skill. You can also become an expert in one skill you’re already trained in. Both benefits last until your next daily preparations."
+        ));
+        "Expert in one trained skill".into()
+    } else if let Some(prior) = prior {
+        let prior = prior.to_lowercase();
+        if p.duration == OutcomeDuration::Temporary {
+            view.summary=Some("Choose during daily preparations. The benefit lasts until your next daily preparations.".into());
+        }
+        let pick = if position.is_empty() {
+            "one ".into()
+        } else {
+            format!("your {position}")
+        };
+        let description = if prior == "untrained" {
+            "untrained skill".into()
+        } else {
+            format!("skill at {prior} rank")
+        };
+        format!("Choose {pick}{description} · {rank}")
+    } else if let Some(level) = p.level {
+        format!("Level {level} · {rank} in the same skill")
+    } else {
+        format!("Choose one skill · {rank}")
+    };
+    view.group_id = prompt;
+    view.order = producer * 256 + usize::from(p.level.unwrap_or_default());
+    view.layout = Layout::Skills { stage };
+}
+
+fn tome_id(path: &OutcomePath) -> String {
+    format!("{}:tome", path.record)
+}
+
+/// The record interpreter validates each of the eight pick/rank combinations.
+/// Only summarize the schedule when all are present in the provider replay.
+/// An implement choice remains a condition even at its printed level.
+pub(in crate::progression) fn tome_schedule(
+    path: &OutcomePath,
+    retrieval: &atlas_search::AtlasRetrievalService,
+) -> crate::AppServiceResult<Option<atlas_app_model::ProgressionSkillScheduleView>> {
+    use super::super::{display_level, graph, navigation, record_title};
+    use atlas_app_model::{ProgressionSkillScheduleView, ProgressionSkillStepView};
+    let stages = path
+        .provider_effects
+        .iter()
+        .filter_map(|effect| {
+            let Effect::Proficiency(p) = effect else {
+                return None;
+            };
+            Some((p.daily_tome_pick?, p.rank, p.level))
+        })
+        .collect::<Vec<_>>();
+    if ![
+        (1, Trained, None),
+        (2, Trained, None),
+        (1, Expert, Some(3)),
+        (2, Expert, Some(5)),
+        (1, Master, None),
+        (2, Master, Some(9)),
+        (1, Legendary, None),
+        (2, Legendary, None),
+    ]
+    .iter()
+    .all(|s| stages.contains(s))
+    {
+        return Ok(None);
+    }
+    let keys = [
+        "classfeatures:gR8ODlO6au0laXo4",
+        "classfeatures:IGv5wS17AAi0U87W",
+        "classfeatures:Obm4ItMIIr0whYeO",
+        "classfeatures:QEtgbY8N2V4wTbsI",
+    ]
+    .into_iter()
+    .map(atlas_domain::RecordKey::parse)
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(graph::invalid_artifact)?;
+    let records = graph::summaries(retrieval, keys.iter())?;
+    let lookup = |index: usize, name: &str| {
+        records
+            .get(&keys[index])
+            .filter(|s| record_title(s) == name)
+    };
+    let adept = lookup(0, "Adept Benefit (Tome)");
+    let paragon = lookup(1, "Paragon Benefit (Tome)");
+    let upgrades=match (lookup(2,"Implement Adept").and_then(display_level),lookup(3,"Implement Paragon").and_then(display_level)){
+        (Some(a),Some(p))=>format!("You can choose Tome for Implement Adept as early as level {a}. At level {p}, you can choose Tome for Implement Paragon if it already has the adept benefit."),
+        _=>"You can choose Tome for Implement Adept. To choose it for Implement Paragon, it must already have the adept benefit.".into(),
+    };
+    let steps = [
+        ("Initiate", Trained, Trained, None),
+        ("Level 3", Expert, Trained, None),
+        ("Level 5", Expert, Expert, None),
+        ("Adept", Master, Expert, adept),
+        ("Adept, level 9", Master, Master, None),
+        ("Paragon", Legendary, Legendary, paragon),
+    ]
+    .into_iter()
+    .map(|(when, first, second, feature)| ProgressionSkillStepView {
+        when: when.into(),
+        first: proficiency_rank_label(first).into(),
+        second: proficiency_rank_label(second).into(),
+        feature: feature.map(|f| navigation(&f.key, retrieval)),
+    })
+    .collect();
+    Ok(Some(ProgressionSkillScheduleView {
+        group_id: tome_id(path),
+        steps,
+        upgrades,
+    }))
+}

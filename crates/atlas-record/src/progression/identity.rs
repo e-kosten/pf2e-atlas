@@ -137,6 +137,15 @@ pub fn skill_rank_subject_key(
     Identity::Proficiency { subject, minimum }.encode()
 }
 
+pub fn attribute_minimum(key: &str) -> Option<(Attribute, i8)> {
+    match Identity::decode(key)? {
+        Identity::AttributeMinimum { attribute, minimum } if minimum >= 0 => {
+            Some((attribute, minimum))
+        }
+        _ => None,
+    }
+}
+
 pub fn proficiency_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
     match Identity::decode(key)? {
         Identity::Proficiency { subject, minimum } => Some((subject, minimum)),

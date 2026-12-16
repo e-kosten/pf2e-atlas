@@ -16,7 +16,7 @@ import { DEFAULT_SEARCH_STATE } from "./searchState";
 const member = (path: string, label: string, choices: string[] = []) => ({
   ...fieldFixture(
     PROFICIENCY_GRANTS + "[]." + path,
-    path === "level" ? "number" : "string",
+    path.endsWith("level") ? "number" : "string",
     label,
   ),
   path,
@@ -32,7 +32,9 @@ const fields = [
   },
   member("duration", "Duration", ["temporary", "permanent"]),
   member("selection", "Selection", ["fixed", "named"]),
-  member("level", "Effect level"),
+  member("level", "Explicit stage level"),
+  member("timing", "Timing", ["acquisition"]),
+  { ...member("earliest_level", "Earliest level"), operators: ["eq", "lte", "gt"] },
 ];
 const editor = editorFixture(fields);
 const provider = (value: RuleGroupType, id = "grant") => ({
@@ -66,7 +68,7 @@ it("edits one possible outcome and restores repeated grants from the URL", async
       />
     );
   }
-  render(
+  const { rerender } = render(
     <QueryClientProvider client={new QueryClient()}>
       <Harness />
     </QueryClientProvider>,
@@ -89,21 +91,28 @@ it("edits one possible outcome and restores repeated grants from the URL", async
   const rankId = current.rules[1].id;
   await choose("Granted rank comparison", "gte");
   expect(current.rules[1].id).toBe(rankId);
-  for (const label of ["Selection", "Duration", "Effect level"]) {
+  for (const label of ["Selection", "Duration", "Timing"]) {
     expect(screen.queryByLabelText(label)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add " + label.toLowerCase() }));
-    expect(
-      screen.getByLabelText(
-        label === "Effect level" ? "Effect level comparison" : label,
-      ),
-    ).toHaveFocus();
+    expect(screen.getByLabelText(label)).toHaveFocus();
     expect(current.rules).toHaveLength(2);
   }
   await choose("Selection", "named");
   await choose("Duration", "permanent");
-  fireEvent.change(screen.getByRole("textbox", { name: "Effect level" }), {
+  await choose("Timing", "When acquired");
+  expect(current.rules[4]).toMatchObject({ operator: "eq", value: "acquisition" });
+  await choose("Timing", "By level");
+  expect(current.rules).toHaveLength(4);
+  fireEvent.change(screen.getByRole("textbox", { name: "Earliest level" }), {
+    target: { value: "-" },
+  });
+  expect(current.rules).toHaveLength(4);
+  fireEvent.change(screen.getByRole("textbox", { name: "Earliest level" }), {
     target: { value: "7" },
   });
+  await choose("Timing", "After level");
+  expect(current.rules[4]).toMatchObject({ operator: "gt", value: "7" });
+  await choose("Timing", "At level");
   expect(predicate()).toMatchObject({
     kind: "all_of",
     children: [
@@ -117,7 +126,7 @@ it("edits one possible outcome and restores repeated grants from the URL", async
             { field: "rank", op: "gte", value: "expert" },
             { field: "selection", op: "eq", value: "named" },
             { field: "duration", op: "eq", value: "permanent" },
-            { field: "level", op: "eq", value: 7 },
+            { field: "earliest_level", op: "eq", value: 7 },
           ],
         },
       },
@@ -136,6 +145,31 @@ it("edits one possible outcome and restores repeated grants from the URL", async
   const decoded = predicateBuilder(decodeFilterUrl(encoded), fields);
   expect(decoded.rules).toHaveLength(2);
   expect(encodeFilterUrl(builderPredicate(decoded, fields)!)).toBe(encoded);
+  rerender(
+    <QueryClientProvider client={new QueryClient()}>
+      <Harness key="restored" />
+    </QueryClientProvider>,
+  );
+  const input = screen.getByRole("textbox", { name: "Earliest level" });
+  input.focus();
+  fireEvent.change(input, { target: { value: "" } });
+  expect(input).toHaveFocus();
+  expect(current.rules).toHaveLength(4);
+  fireEvent.change(input, { target: { value: "9" } });
+  expect(current.rules[4]).toMatchObject({ operator: "eq", value: "9" });
+  current = {
+    combinator: "and",
+    rules: [{ field: PROFICIENCY_GRANTS + "[].level", operator: "eq", value: "7" }],
+  };
+  rerender(
+    <QueryClientProvider client={new QueryClient()}>
+      <Harness key="legacy" />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("textbox", { name: "Explicit stage level" })).toHaveValue(
+    "7",
+  );
+  expect(screen.queryByLabelText("Timing")).toBeNull();
 });
 
 it("preserves complex alternatives and range constraints in the nested builder", () => {

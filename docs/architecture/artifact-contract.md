@@ -386,7 +386,7 @@ records.
 Workspace migration 58 rebuilds `progression_edges` under its original name
 and preserves prerequisite and feat-access IDs and witnesses. The released
 migration 56 stays unchanged. Fixed skill rows lack the source conditions
-needed for the new relation. The reference refresh at `record-progression/v13`
+needed for the new relation. The reference refresh at `record-progression/v16`
 derives them again alongside conditional grants. Schema admission alone
 cannot make an unprepared generation usable. Saved records, existing subject
 links, archive format and compatible numerical embeddings survive the refresh.
@@ -399,8 +399,15 @@ Verification compares the complete ordered projection, including providers
 with outcomes alone. Removal of the last outcome also withdraws the owner’s
 previous projection. See the [storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
 
-Catalog v25 adds `proficiency_grants` and `progression_effects`. A negative
-clause means no indexed occurrence matched. Unknown or disputed evidence
+The draft migration 58 includes timing in its authenticated definition. A
+database prepared with an earlier draft checksum needs a separate preparation
+from compatible inputs. Export saved work before retiring that preview and
+compare the new export before switching. Never rewrite the migration ledger.
+
+Catalog v26 adds `proficiency_grants` and `progression_effects`. Each occurrence
+has a trigger (acquisition, level, daily preparations, event or unknown) and
+a nullable earliest supported level. Both are independent of duration and
+the existing explicit stage. A negative clause means no indexed occurrence matched. Unknown or disputed evidence
 cannot establish a positive match. Stored queries with `has_progression`
 can find additional participants. `progression_from` retains its route types.
 

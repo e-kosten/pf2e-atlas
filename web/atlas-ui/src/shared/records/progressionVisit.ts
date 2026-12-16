@@ -27,11 +27,11 @@ export type ProgressionViewState = {
   heritageLevels?: Record<string, ProgressionFeatLevel>;
 };
 
-export type ProgressionOpener = {
+export type ProgressionOpener = (
+  { modifier: true } | { modifier?: false; href: string; occurrence: number }
+) & {
   full?: boolean;
   entry: string;
-  href: string;
-  occurrence: number;
   scroll?: number;
   featSelection?: {
     level: ProgressionFeatLevel;

@@ -84,6 +84,7 @@ impl AtlasAppService {
                         finder_summaries(retrieval, candidate.context_owner.iter().cloned())?;
                     let context = candidate.context(&titles);
                     ProgressionSubjectResult::Overview {
+                        attribute: attribute_context(retrieval, &key)?,
                         node: Box::new(candidate.into_node(retrieval)),
                         context,
                         incoming: graph::requirement_page(
@@ -440,12 +441,44 @@ fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>
         .collect()
 }
 
+fn attribute_context(
+    retrieval: &AtlasRetrievalService,
+    key: &str,
+) -> AppServiceResult<Option<atlas_app_model::ProgressionAttributeView>> {
+    let Some((attribute, minimum)) = atlas_record::progression::attribute_minimum(key) else {
+        return Ok(None);
+    };
+    let mut modifiers = retrieval.attribute_modifiers(attribute)?;
+    modifiers.insert(minimum, key.into());
+    Ok(Some(atlas_app_model::ProgressionAttributeView {
+        title: format!("{} prerequisites", super::attribute_name(attribute)),
+        minimum,
+        modifiers: modifiers
+            .into_iter()
+            .map(|(minimum, key)| atlas_app_model::ProgressionModifierView { minimum, key })
+            .collect(),
+    }))
+}
+
 fn resolve_requirement(
     retrieval: &AtlasRetrievalService,
     key: &str,
 ) -> AppServiceResult<RequirementCandidate> {
     if !graph::known_subject(retrieval, key)? {
         return Err(not_found());
+    }
+    if let Some((attribute, minimum)) = atlas_record::progression::attribute_minimum(key) {
+        let expression = atlas_record::progression::PrerequisiteExpression::AttributeMinimum {
+            attribute,
+            minimum,
+        };
+        return Ok(RequirementCandidate::new(ProgressionSubjectView {
+            subject: ProgressionSubject::Requirement { key: key.into() },
+            label: format!("{} {minimum:+}", super::attribute_name(attribute)),
+            fact: Some(super::requirement_facts::body(&expression)),
+            level: None,
+            navigation: None,
+        }));
     }
     if let Some((skill, rank)) = proficiency_rank(key) {
         return Ok(RequirementCandidate::new(graph::rank_node(

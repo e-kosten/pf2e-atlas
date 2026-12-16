@@ -6283,6 +6283,29 @@ export const OutcomeSelection = {
   open: 'open',
 } as const;
 
+/**
+ * Trigger and first supported level are independent of choice and duration.
+ */
+export type OutcomeTrigger = typeof OutcomeTrigger[keyof typeof OutcomeTrigger];
+
+
+export const OutcomeTrigger = {
+  acquisition: 'acquisition',
+  level: 'level',
+  daily_preparations: 'daily_preparations',
+  event: 'event',
+  unknown: 'unknown',
+} as const;
+
+export interface OutcomeTiming {
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  earliest_level?: number | null;
+  trigger: OutcomeTrigger;
+}
+
 export interface PartySummaryView {
   /** @minimum 0 */
   member_count: number;
@@ -7312,6 +7335,17 @@ export interface ProgressionAccessPoolView {
   selector?: ProgressionSelectorView;
 }
 
+export interface ProgressionModifierView {
+  key: string;
+  minimum: number;
+}
+
+export interface ProgressionAttributeView {
+  minimum: number;
+  modifiers: ProgressionModifierView[];
+  title: string;
+}
+
 export interface ProgressionAvailableThroughView {
   access_providers: ProgressionAccessPageView;
   ancestry_routes: ProgressionAccessPageView;
@@ -7531,6 +7565,37 @@ export type ProgressionOutcome = {
   value: DeferredGrant;
 };
 
+export type ProgressionOutcomeLayout = {
+  kind: 'single';
+} | {
+  if_trained: boolean;
+  kind: 'comparison';
+  rank: string;
+  skill: string;
+} | {
+  kind: 'skills';
+  stage: string;
+} | {
+  kind: 'alternatives';
+  option: string;
+  restrictions: string[];
+} | {
+  kind: 'schedule';
+  stage: string;
+};
+
+export interface ProgressionOutcomePresentation {
+  group_id: string;
+  heading: string;
+  layout: ProgressionOutcomeLayout;
+  /** @minimum 0 */
+  order: number;
+  reverse_heading: string;
+  /** @nullable */
+  summary?: string | null;
+  timing: OutcomeTiming;
+}
+
 export interface ProgressionRelatedSubjectView {
   evidence?: RecordNavigationView | null;
   evidence_location?: ContentLocationView;
@@ -7544,6 +7609,7 @@ export interface ProgressionRelatedSubjectView {
   level?: number | null;
   notes?: string[];
   outcome?: ProgressionOutcome;
+  presentation?: ProgressionOutcomePresentation;
 }
 
 export type ProgressionPathAccessView = ProgressionAccessOccurrenceView | ProgressionRelatedSubjectView;
@@ -7553,9 +7619,21 @@ export interface ProgressionGraphLinkView {
   route: ProgressionPathAccessView;
 }
 
+export interface ProgressionSkillStepView {
+  feature?: RecordNavigationView | null;
+  first: string;
+  second: string;
+  when: string;
+}
+
+export interface ProgressionSkillScheduleView {
+  group_id: string;
+  steps: ProgressionSkillStepView[];
+  upgrades: string;
+}
+
 export interface ProgressionSourceNoteView {
-  /** When present, the note explains the listed alternatives as one choice. */
-  alternatives?: string[];
+  heading: string;
   location: ContentLocationView;
   text: string;
 }
@@ -7569,6 +7647,7 @@ export interface ProgressionGraphPageView {
      */
   next_offset?: number | null;
   record_routes?: ProgressionEntryView[];
+  skill_schedule?: ProgressionSkillScheduleView;
   source_notes?: ProgressionSourceNoteView[];
 }
 
@@ -7768,6 +7847,7 @@ export interface ProgressionSubjectRequest {
 }
 
 export type ProgressionSubjectResult = {
+  attribute?: ProgressionAttributeView;
   /** @nullable */
   context?: string | null;
   incoming: ProgressionGraphPageView;

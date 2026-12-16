@@ -6,7 +6,10 @@ pub use advancement::{
     Advancement, Capability, CapabilityChange, CapabilityGuard, ChangeOperation, ProgressionOutcome,
 };
 mod outcomes;
-pub use outcomes::{OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyOutcome};
+pub use outcomes::{
+    OutcomeCondition, OutcomeDuration, OutcomeSelection, OutcomeTiming, OutcomeTrigger,
+    ProficiencyOutcome,
+};
 mod progression;
 pub use progression::{
     ActorSave, AttackScope, Attribute, BuildCapability, ChampionReactionEffect, ClassProficiency,

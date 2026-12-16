@@ -1,5 +1,30 @@
 //! Compact derived occurrences. Detailed guards belong to the source interpreter.
 use crate::IndexError;
+use atlas_domain::{OutcomeTiming, OutcomeTrigger};
+use atlas_record::progression::timing;
+fn trigger_name(trigger: OutcomeTrigger) -> &'static str {
+    match trigger {
+        OutcomeTrigger::Acquisition => "acquisition",
+        OutcomeTrigger::DailyPreparations => "daily_preparations",
+        OutcomeTrigger::Level => "level",
+        OutcomeTrigger::Event => "event",
+        OutcomeTrigger::Unknown => "unknown",
+    }
+}
+fn read_timing(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<OutcomeTiming> {
+    let trigger = match row.get_ref(column)?.as_str()? {
+        "acquisition" => OutcomeTrigger::Acquisition,
+        "daily_preparations" => OutcomeTrigger::DailyPreparations,
+        "level" => OutcomeTrigger::Level,
+        "event" => OutcomeTrigger::Event,
+        "unknown" => OutcomeTrigger::Unknown,
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    };
+    Ok(OutcomeTiming {
+        trigger,
+        earliest_level: row.get(column + 1)?,
+    })
+}
 use atlas_domain::{ActorSave, ClassProficiency, ProficiencyRank, ProficiencySubject};
 use atlas_domain::{
     Advancement, ChangeOperation, DeferredGrant, ProgressionOutcome as Effect, RecordKey,
@@ -16,6 +41,7 @@ use atlas_record::{
 };
 use rusqlite::{Connection, params};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Row {
@@ -31,6 +57,7 @@ pub(super) struct Row {
     selection: String,
     duration: String,
     level: Option<u8>,
+    timing: OutcomeTiming,
 }
 
 fn searchable_subject(subject: &ProficiencySubject) -> Result<String, IndexError> {
@@ -75,7 +102,10 @@ fn proficiency_operation(p: &ProficiencyOutcome) -> &'static str {
     }
 }
 
-fn proficiency_rows(grants: &[ProficiencyOutcome]) -> Result<Vec<Row>, IndexError> {
+fn proficiency_rows(
+    provider: Option<u8>,
+    grants: &[ProficiencyOutcome],
+) -> Result<Vec<Row>, IndexError> {
     grants
         .iter()
         .enumerate()
@@ -109,6 +139,7 @@ fn proficiency_rows(grants: &[ProficiencyOutcome]) -> Result<Vec<Row>, IndexErro
                 }
                 .into(),
                 level: g.level,
+                timing: timing::proficiency(provider, g),
             })
         })
         .collect()
@@ -116,7 +147,7 @@ fn proficiency_rows(grants: &[ProficiencyOutcome]) -> Result<Vec<Row>, IndexErro
 
 pub(super) fn matches(c: &Connection, id: i64, expected: &[Row]) -> Result<bool, IndexError> {
     let mut stmt=c.prepare_cached(
-        "SELECT ordinal,field_path,producer,option_index,target_subject,subject,rank,selection,duration,level,operation,binding_json
+        "SELECT ordinal,field_path,producer,option_index,target_subject,subject,rank,selection,duration,level,operation,binding_json,timing,earliest_level
          FROM progression_outcomes WHERE owner_record_id=? ORDER BY ordinal")?;
     let actual = stmt
         .query_map([id], |r| {
@@ -133,6 +164,7 @@ pub(super) fn matches(c: &Connection, id: i64, expected: &[Row]) -> Result<bool,
                 level: r.get(9)?,
                 operation: r.get(10)?,
                 binding: r.get(11)?,
+                timing: read_timing(r, 12)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -146,8 +178,8 @@ pub(super) fn replace(c: &Connection, id: i64, rows: &[Row]) -> Result<(), Index
     )?;
     let mut insert = c.prepare_cached(
         "INSERT INTO progression_outcomes(owner_record_id,ordinal,field_path,producer,option_index,
-         target_subject,operation,subject,rank,selection,duration,level,binding_json)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+         target_subject,operation,subject,rank,selection,duration,level,binding_json,timing,earliest_level)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )?;
     for row in rows {
         insert.execute(params![
@@ -163,7 +195,9 @@ pub(super) fn replace(c: &Connection, id: i64, rows: &[Row]) -> Result<(), Index
             row.selection,
             row.duration,
             row.level,
-            row.binding
+            row.binding,
+            trigger_name(row.timing.trigger),
+            row.timing.earliest_level
         ])?;
     }
     Ok(())
@@ -238,7 +272,8 @@ fn operation(effect: &Advancement) -> Option<&'static str> {
 
 impl Prepared<'_> {
     pub(crate) fn project(&self, record: &SourceBackedRecord) -> Result<Vec<Row>, IndexError> {
-        let mut rows = proficiency_rows(&progression::proficiency_outcomes(record))?;
+        let provider = timing::provider_level(record);
+        let mut rows = proficiency_rows(provider, &progression::proficiency_outcomes(record))?;
         for effect in local_effects(record, self.spells) {
             let target = effect.target();
             let (selection, duration) = match &effect {
@@ -275,6 +310,7 @@ impl Prepared<'_> {
                     .into(),
                 binding: None,
                 level: effect.level(),
+                timing: timing::advancement(provider, &effect),
                 selection: selection.into(),
                 duration: match duration {
                     OutcomeDuration::Temporary => "temporary",
@@ -296,6 +332,7 @@ impl Prepared<'_> {
                 operation: "deferred_grant".into(),
                 binding: Some(serde_json::to_string(grant)?),
                 level: grant.level,
+                timing: timing::deferred(grant.level),
                 selection: if grant.selector.is_some() {
                     "named"
                 } else {
@@ -315,6 +352,7 @@ impl Prepared<'_> {
 // the selected page only. A deferred binding spans two records and retains
 // both source addresses, established during publication and replay.
 pub(crate) struct Witness {
+    timing: OutcomeTiming,
     pub owner: RecordKey,
     pub ordinal: usize,
     pub target: String,
@@ -325,13 +363,16 @@ impl Witness {
     fn into_path(
         self,
         outcome: Effect,
+        provider_effects: Arc<[Effect]>,
         choice: Option<progression::ProficiencyChoice>,
     ) -> crate::OutcomePath {
         crate::OutcomePath {
             record: self.owner,
+            timing: self.timing,
             subject: self.target,
             ordinal: self.ordinal,
             outcome,
+            provider_effects,
             choice,
         }
     }
@@ -344,6 +385,7 @@ impl Witness {
             target: row.get(2)?,
             operation: row.get(3)?,
             binding: row.get(4)?,
+            timing: read_timing(row, 6)?,
         })
     }
 }
@@ -421,7 +463,14 @@ impl crate::SqliteIndexReader {
                         .into_iter()
                         .map(Effect::Advancement),
                 );
-                local.insert(record.key().clone(), (effects, proficiency.choices));
+                local.insert(
+                    record.key().clone(),
+                    (
+                        Arc::<[Effect]>::from(effects),
+                        proficiency.choices,
+                        timing::provider_level(&record),
+                    ),
+                );
             }
         }
         witnesses
@@ -430,30 +479,33 @@ impl crate::SqliteIndexReader {
                 let stale = || IndexError::Invalid("progression witness no longer resolves".into());
                 if let Some(binding) = &w.binding {
                     let grant: DeferredGrant = serde_json::from_str(binding)?;
-                    if grant.provider != w.owner
+                    if w.timing != timing::deferred(grant.level)
+                        || grant.provider != w.owner
                         || grant.target.to_string() != w.target
                         || w.operation != "deferred_grant"
                     {
                         return Err(stale());
                     }
-                    return Ok(w.into_path(Effect::Deferred(grant), None));
+                    return Ok(w.into_path(Effect::Deferred(grant), Arc::default(), None));
                 }
-                let (effects, choices) = local.get(&w.owner).ok_or_else(stale)?;
+                let (effects, choices, provider) = local.get(&w.owner).ok_or_else(stale)?;
                 let effect = effects.get(w.ordinal).ok_or_else(stale)?;
                 let valid = match effect {
                     Effect::Proficiency(p) => {
-                        w.operation == proficiency_operation(p)
+                        w.timing == timing::proficiency(*provider, p)
+                            && w.operation == proficiency_operation(p)
                             && skill_rank_subject_key(p.subject.clone(), p.rank)? == w.target
                     }
                     Effect::Advancement(a) => {
-                        Some(w.operation.as_str()) == operation(a)
+                        w.timing == timing::advancement(*provider, a)
+                            && Some(w.operation.as_str()) == operation(a)
                             && progression::capability_key(a.target())? == w.target
                     }
                     Effect::Deferred(_) => false,
                 };
                 let choice = choices.get(&w.ordinal).cloned();
                 valid
-                    .then(|| w.into_path(effect.clone(), choice))
+                    .then(|| w.into_path(effect.clone(), Arc::clone(effects), choice))
                     .ok_or_else(stale)
             })
             .collect()

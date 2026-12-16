@@ -164,6 +164,19 @@ fn selected_branch(guard: &Condition, outcome: &ProficiencyOutcome) -> bool {
     }
 }
 
+fn option_label(token: &str, tradition: Option<&str>) -> Option<String> {
+    let label = qualification::choice_label(token)?;
+    Some(match (token, tradition) {
+        ("PF2E.Dragon.Sky", Some(magic @ ("arcane" | "divine"))) => {
+            format!("{label} ({magic})")
+        }
+        ("PF2E.TraitArcane" | "PF2E.TraitDivine" | "PF2E.TraitOccult" | "PF2E.TraitPrimal", _) => {
+            format!("If you choose the {} tradition.", label.to_lowercase())
+        }
+        _ => label.to_owned(),
+    })
+}
+
 pub(super) fn notes(
     outcome: &ProficiencyOutcome,
     choice: Option<&ProficiencyChoice>,
@@ -222,20 +235,8 @@ pub(super) fn notes(
     );
     match (choice, &outcome.eligibility, selected) {
         (Some(ProficiencyChoice::OptionLabel { token, tradition }), guard, _) => {
-            if let Some(label) = qualification::choice_label(token) {
-                // The two Sky Dragon entries share a caption but grant
-                // different skills. Keep the tradition from the same option.
-                notes.push(match (token.as_str(), tradition.as_deref()) {
-                    ("PF2E.Dragon.Sky", Some(magic @ ("arcane" | "divine"))) => {
-                        format!("{label} ({magic})")
-                    }
-                    (
-                        "PF2E.TraitArcane" | "PF2E.TraitDivine" | "PF2E.TraitOccult"
-                        | "PF2E.TraitPrimal",
-                        _,
-                    ) => format!("If you choose the {} tradition.", label.to_lowercase()),
-                    _ => label.to_owned(),
-                });
+            if let Some(label) = option_label(token, tradition.as_deref()) {
+                notes.push(label);
             } else {
                 notes.push(
                     "Check the original description for which choice grants this skill.".into(),
@@ -429,78 +430,8 @@ pub(super) fn diagnostic(reason: atlas_record::progression::ProficiencyIssue) ->
     }
 }
 
-pub(super) fn choice_summary(options: &[(String, &ProficiencyOutcome)]) -> Option<String> {
-    use atlas_domain::{ProficiencyRank::*, ProficiencySubject};
-    let (_, first) = options.first()?;
-    if let Some(parent) = &first.expires_with
-        && options
-            .iter()
-            .all(|(_, o)| o.expires_with == first.expires_with && o.rank == Expert)
-    {
-        return Some(format!(
-            "During daily preparations, {parent} trains you in one skill. You can also become an expert in one skill you’re already trained in. Both benefits last until your next daily preparations."
-        ));
-    }
-    if options.len() != 4 {
-        return None;
-    }
-    let mut skills = std::collections::BTreeMap::<_, Vec<_>>::new();
-    for (_, row) in options {
-        let ProficiencySubject::Skill { name } = &row.subject else {
-            return None;
-        };
-        let Some(Condition::Rank {
-            skill,
-            comparison: GrantComparison::Exact,
-            rank,
-        }) = &row.eligibility
-        else {
-            return None;
-        };
-        if skill != name
-            || row.level.is_some()
-            || row.duration != OutcomeDuration::Permanent
-            || row.selection != OutcomeSelection::Named
-            || !matches!((row.rank, rank), (Trained, None) | (Expert, Some(Trained)))
-        {
-            return None;
-        }
-        // A selected skill at rank zero or one satisfies the parent's
-        // “at most trained in either skill” gate on its own.
-        if let Some(available) = &row.availability {
-            let Condition::Any(branches) = available else {
-                return None;
-            };
-            if !branches.contains(&Condition::Rank {
-                skill: skill.clone(),
-                comparison: GrantComparison::AtMost,
-                rank: Some(Trained),
-            }) {
-                return None;
-            }
-        }
-        if let Some(guard) = &row.activation
-            && !matches!(guard, Condition::Grant(GrantExpression::Choice { producer, option, .. })
-                if Some(*producer) == row.producer && Some(*option) == row.option)
-        {
-            return None;
-        }
-        skills.entry(name).or_default().push(row.rank);
-    }
-    let mut values = skills.into_iter();
-    let (a, left) = values.next()?;
-    let (b, right) = values.next()?;
-    if values.next().is_some()
-        || ![left, right]
-            .iter()
-            .all(|r| r.contains(&Trained) && r.contains(&Expert))
-    {
-        return None;
-    }
-    Some(format!(
-        "Choose {a} or {b}. You become trained in the skill you choose, or an expert if you’re already trained in it."
-    ))
-}
+mod presentation;
+pub(super) use presentation::{presentation, tome_schedule};
 
 #[cfg(test)]
 mod tests {

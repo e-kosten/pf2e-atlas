@@ -14,11 +14,12 @@ import {
 import { useState, lazy, Suspense, useCallback, useLayoutEffect, useRef } from "react";
 import {
   listConnections,
+  presentation,
   accessSection,
   groupedSections,
   sectionTitles,
 } from "./progressionSections";
-import { isPrimaryActivation } from "../../app/navigation";
+
 import type { ProgressionMode } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
 import type {
@@ -27,17 +28,13 @@ import type {
   ProgressionPathAccessView,
   ProgressionSubjectView,
   ProgressionEntryView,
-  RecordNavigationView,
 } from "../../generated/atlas";
 import {
   isArtifactGenerationChanged,
   boundReferenceMeta,
 } from "../queries/referenceQueries";
 import { LoadingStatus } from "../ui/LoadingStatus";
-import {
-  ProgressionReadLink,
-  ProgressionRelationshipIdentity,
-} from "./ProgressionRelationship";
+import { ReadRecord, ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import { progressionLevelFacts } from "./progressionAccessPresentation";
 import {
   ProgressionModeControl,
@@ -48,6 +45,7 @@ import { ProgressionError } from "./ProgressionError";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import {
   flatPrerequisites,
+  attributeAndSkills,
   requirementPhrase,
 } from "./progressionRequirementPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
@@ -58,7 +56,7 @@ import {
   progressionVisitKey,
 } from "./progressionVisit";
 import { useRecordReadingVisit } from "./recordExploreLocation";
-import { useReferenceRecordNavigation } from "./ReferenceHelp";
+
 import {
   requirementConnectionsQuery,
   type RequirementOverview,
@@ -267,6 +265,7 @@ function Connections({
     pages.flatMap((page) =>
       page.links.filter(({ route }) => route.kind !== "reference"),
     ),
+    direction === "incoming",
   );
   const dependents = pages.flatMap((page) => page.dependents);
   const groups = groupedSections(links, ({ route }) =>
@@ -274,6 +273,20 @@ function Connections({
   );
   const settledEmpty =
     !links.length && !dependents.length && !query.hasNextPage && !query.error;
+  if (
+    settledEmpty &&
+    direction === "incoming" &&
+    (overview.attribute ||
+      overview.outgoing.links.length ||
+      overview.outgoing.dependents.length)
+  )
+    return null;
+  if (
+    settledEmpty &&
+    direction === "outgoing" &&
+    (overview.incoming.links.length || overview.incoming.dependents.length)
+  )
+    return null;
   const pagesKey = JSON.stringify(queryKey);
   return (
     <>
@@ -286,7 +299,11 @@ function Connections({
           }
           navigable={false}
         >
-          <p>No known connections.</p>
+          <p>
+            {overview.attribute
+              ? "No records require " + overview.node.label + "."
+              : "No known connections."}
+          </p>
         </ProgressionListSection>
       )}
       {groups.map((group) => (
@@ -309,7 +326,11 @@ function Connections({
       ))}
       {!!dependents.length && (
         <ProgressionListSection
-          title={sectionTitles.required_by}
+          title={
+            overview.attribute && !query.hasNextPage && !query.error
+              ? dependents.length + (dependents.length === 1 ? " record" : " records")
+              : sectionTitles.required_by
+          }
           sectionKey="required_by"
           pages={pagesKey}
         >
@@ -331,7 +352,9 @@ function Connections({
             ? {
                 label:
                   direction === "incoming"
-                    ? "Show more ways to get it"
+                    ? groups.every((group) => group.kind === "providers")
+                      ? "Show more ways to get it"
+                      : "Show more incoming connections"
                     : "Show more connections",
                 loading: query.isFetchingNextPage,
                 activate: () => void query.fetchNextPage(),
@@ -340,27 +363,6 @@ function Connections({
         }
       />
     </>
-  );
-}
-
-function ReadRecord({
-  navigation,
-  label,
-}: {
-  navigation: RecordNavigationView;
-  label: string;
-}) {
-  const onReference = useReferenceRecordNavigation();
-  return (
-    <ProgressionReadLink
-      navigation={navigation}
-      label={label}
-      onClick={(event) => {
-        if (!onReference || !isPrimaryActivation(event)) return;
-        event.preventDefault();
-        onReference(navigation.record_key, event.currentTarget, navigation);
-      }}
-    />
   );
 }
 
@@ -385,7 +387,14 @@ function ConnectionRecord({
           )
         }
         level={node.level}
-        facts={route && [accessLabel(route), ...progressionLevelFacts(route)]}
+        facts={
+          route &&
+          (presentation(route)
+            ? "level" in route && route.level != null && route.level !== node.level
+              ? ["Level " + route.level]
+              : []
+            : [accessLabel(route), ...progressionLevelFacts(route)])
+        }
         metadata={route?.notes?.join(" · ")}
       />
     </li>
@@ -399,6 +408,15 @@ function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
       )
     : undefined;
   const conditions = others ?? entry.requirements;
+  const compact = attributeAndSkills(entry.requirements);
+  const remaining =
+    compact &&
+    entry.witnesses.length === 1 &&
+    entry.witnesses[0].path === compact.attribute.path &&
+    !entry.witnesses[0].alternative &&
+    !entry.witnesses[0].retain_requirement
+      ? compact
+      : undefined;
   const alternative =
     entry.witnesses.length > 0 &&
     entry.witnesses.every((witness) => witness.alternative);
@@ -418,25 +436,38 @@ function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
         }
         level={entry.level}
       >
-        {conditions.length > 0 && (
+        {remaining ? (
           <div className="record-progression__meta">
-            <strong>{others ? "Also requires" : "Prerequisites"}</strong>{" "}
-            {requirementPhrase(conditions, (item) => {
-              const label = item.label + (item.link_suffix ?? "");
-              const subject = item.subject_key
-                ? { kind: "requirement" as const, key: item.subject_key }
-                : item.navigation
-                  ? { kind: "record" as const, record_key: item.navigation.record_key }
-                  : undefined;
-              return subject ? (
-                <ProgressionSubjectLink subject={subject} label={label}>
-                  {label}
-                </ProgressionSubjectLink>
-              ) : (
-                label
-              );
-            })}
+            <strong>Also requires</strong>{" "}
+            {remaining.rank === "Trained"
+              ? "training"
+              : remaining.rank.toLowerCase() + " proficiency"}{" "}
+            in {remaining.links}
           </div>
+        ) : (
+          conditions.length > 0 && (
+            <div className="record-progression__meta">
+              <strong>{others ? "Also requires" : "Prerequisites"}</strong>{" "}
+              {requirementPhrase(conditions, (item) => {
+                const label = item.label + (item.link_suffix ?? "");
+                const subject = item.subject_key
+                  ? { kind: "requirement" as const, key: item.subject_key }
+                  : item.navigation
+                    ? {
+                        kind: "record" as const,
+                        record_key: item.navigation.record_key,
+                      }
+                    : undefined;
+                return subject ? (
+                  <ProgressionSubjectLink subject={subject} label={label}>
+                    {label}
+                  </ProgressionSubjectLink>
+                ) : (
+                  label
+                );
+              })}
+            </div>
+          )
         )}
         {alternative && (
           <div className="record-progression__meta">Alternative prerequisite</div>

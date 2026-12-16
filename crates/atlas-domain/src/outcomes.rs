@@ -102,3 +102,22 @@ impl ProficiencyOutcome {
         }
     }
 }
+
+/// Trigger and first supported level are independent of choice and duration.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum OutcomeTrigger {
+    Acquisition,
+    Level,
+    DailyPreparations,
+    Event,
+    Unknown,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OutcomeTiming {
+    pub trigger: OutcomeTrigger,
+    pub earliest_level: Option<u8>,
+}

@@ -2168,7 +2168,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 25);
+    assert_eq!(catalog.version, 26);
     let kind = catalog
         .fields
         .iter()
@@ -3159,11 +3159,23 @@ fn proficiency_grants_match_one_stage_and_count_distinct_providers() {
         (6, 0, "deception", 1, "fixed", "permanent", None),
     ] {
         db.execute("INSERT INTO progression_outcomes
-            (owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration,level)
-            VALUES(?,?,'/system/rules/0',?,'proficiency_floor',?,?,?,?,?)",
-            rusqlite::params![id, ordinal, format!("{subject}:{rank}"), subject, rank, selection, duration, level]).unwrap();
+            (owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration,level,timing,earliest_level)
+            VALUES(?,?,'/system/rules/0',?,'proficiency_floor',?,?,?,?,?,?,?)",
+            rusqlite::params![id, ordinal, format!("{subject}:{rank}"), subject, rank, selection, duration, level,
+                match id {1=>"daily_preparations",2=>"acquisition", _ if level.is_some()=>"level",_=>"unknown"},
+                match id {1=>Some(9),2=>Some(2),_=>level}]).unwrap();
     }
     for (condition, expected) in [
+        (
+            "g.timing == 'acquisition' && g.subject == 'deception'",
+            vec![2],
+        ),
+        ("g.earliest_level <= 9", vec![1, 2, 3]),
+        ("g.earliest_level > 9", vec![4]),
+        (
+            "g.timing == 'daily_preparations' && g.earliest_level == 9",
+            vec![1],
+        ),
         ("g.subject == 'deception' && g.rank == 'expert'", vec![1]),
         ("g.subject == 'deception' && g.rank >= 'expert'", vec![1, 3]),
         (
@@ -3347,18 +3359,18 @@ fn progression_effects_bind_operation_and_target_before_counting_distinct_roots(
         ),
     ] {
         db.execute("INSERT INTO progression_outcomes
-            (owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,level,binding_json)
-            VALUES(?,?,'/system/rules/0',?,?,?,?,?,?,?)",
+            (owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,level,binding_json,timing,earliest_level)
+            VALUES(?,?,'/system/rules/0',?,?,?,?,?,?,?,'unknown',?8)",
             rusqlite::params![id, ordinal, subject, operation, subject, selection, duration, level,
                 (operation=="deferred_grant").then_some("{}")]).unwrap();
     }
     db.execute("INSERT INTO progression_outcomes
-        (owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration)
-        VALUES(5,0,'/system/rules/0','deception:2','proficiency_floor','deception',2,'fixed','permanent')",[]).unwrap();
+        (owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration,timing)
+        VALUES(5,0,'/system/rules/0','deception:2','proficiency_floor','deception',2,'fixed','permanent','acquisition')",[]).unwrap();
 
     for (condition, expected) in [
         (
-            "e.target == 'darkvision' && e.operation == 'grant'",
+            "e.target == 'darkvision' && e.timing == 'unknown' && e.operation == 'grant'",
             vec![1],
         ),
         (
@@ -3509,8 +3521,8 @@ fn progression_target_discovery_searches_titles_and_returns_exact_operands() {
     for (i, target) in [action, feature, "darkvision"].into_iter().enumerate() {
         let deferred = target != "darkvision";
         db.execute("INSERT INTO progression_outcomes
-            (owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,binding_json)
-            VALUES(1,?1,'/system/rules/0',?2,?3,?2,'fixed','permanent',?4)",
+            (owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,binding_json,timing)
+            VALUES(1,?1,'/system/rules/0',?2,?3,?2,'fixed','permanent',?4,'unknown')",
             rusqlite::params![i,target,if deferred {"deferred_grant"} else {"grant"},deferred.then_some("{}")]).unwrap();
     }
     for (text, expected) in [

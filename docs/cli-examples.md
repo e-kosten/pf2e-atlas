@@ -200,9 +200,20 @@ atlas record definition trait:deadly-d8
 
 ```sh
 atlas search --kind ancestry_feat --where 'proficiency_grants.exists(g, g.subject == "deception" && g.rank == "expert")'
+atlas search --where 'proficiency_grants.exists(g, g.subject == "deception" && g.timing == "acquisition")'
+atlas search --kind ancestry_feat --where 'proficiency_grants.exists(g, g.subject == "deception" && g.earliest_level <= 9)'
 atlas search --where 'progression_effects.exists(e, e.target == "darkvision" && e.operation == "grant")'
 atlas record progression 'Expert Longevity' --direction outgoing-connections --json
 ```
+
+**Level / Rank** filters the record. **Timing** describes an opportunity
+under its stated conditions. **When acquired** uses the acquisition trigger.
+**At level**, **By level** and **After level** compare the earliest supported
+character level with `==`, `<=` and `>`. A missing level fails these comparisons.
+For instance, an upgrade during daily preparations can first be available at
+level 9 and last until the next preparations. **Duration** filters that last
+part. Existing `g.level` filters still test the explicit stage printed in the
+rule, shown as **Explicit stage level**.
 
 Use one `exists` clause to require a subject, rank and duration on the same
 outcome. Use `g.rank >= "expert"` for Expert or better. The usual Search

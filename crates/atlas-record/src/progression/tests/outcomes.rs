@@ -59,6 +59,13 @@ fn captivator_and_guerrilla_preserve_entry_eligibility_independently_of_prompt_a
             assert_eq!(row.producer, Some(0));
             assert_eq!(row.option, Some(i));
             assert_eq!(row.field, format!("/system/rules/{}", i + 1));
+            assert_eq!(
+                timing::proficiency(Some(2), row),
+                atlas_domain::OutcomeTiming {
+                    trigger: atlas_domain::OutcomeTrigger::Acquisition,
+                    earliest_level: Some(2)
+                }
+            );
             assert!(matches!(&row.availability,Some(OutcomeCondition::Any(v)) if v.len()==2));
             assert!(
                 matches!(&row.activation,Some(OutcomeCondition::Grant(GrantExpression::Choice{producer:0,option,..})) if *option==i)
@@ -530,6 +537,19 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
             ]
         );
         for row in chosen {
+            let when = timing::proficiency(Some(1), row);
+            assert_eq!(
+                when.trigger,
+                atlas_domain::OutcomeTrigger::DailyPreparations
+            );
+            assert_eq!(
+                when.earliest_level,
+                match row.rank {
+                    Trained => Some(1),
+                    Expert => Some(expert),
+                    Master | Legendary => None,
+                }
+            );
             assert_eq!(row.duration, OutcomeDuration::Temporary);
             assert!(
                 row.written

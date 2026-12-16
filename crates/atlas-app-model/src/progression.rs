@@ -679,7 +679,44 @@ pub enum ProgressionPathAccessView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionOutcomeLayout {
+    Single,
+    Comparison {
+        skill: String,
+        rank: String,
+        if_trained: bool,
+    },
+    Skills {
+        stage: String,
+    },
+    Alternatives {
+        option: String,
+        restrictions: Vec<String>,
+    },
+    Schedule {
+        stage: String,
+    },
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionOutcomePresentation {
+    pub timing: atlas_domain::OutcomeTiming,
+    pub heading: String,
+    pub reverse_heading: String,
+    pub group_id: String,
+    pub order: usize,
+    pub summary: Option<String>,
+    pub layout: ProgressionOutcomeLayout,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionRelatedSubjectView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub presentation: Option<ProgressionOutcomePresentation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub outcome: Option<atlas_domain::ProgressionOutcome>,
@@ -759,10 +796,7 @@ pub struct ProgressionSubjectView {
 pub struct ProgressionSourceNoteView {
     pub location: ContentLocationView,
     pub text: String,
-    /// When present, the note explains the listed alternatives as one choice.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub alternatives: Vec<String>,
+    pub heading: String,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -773,8 +807,27 @@ pub struct ProgressionGraphLinkView {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionSkillScheduleView {
+    pub group_id: String,
+    pub steps: Vec<ProgressionSkillStepView>,
+    pub upgrades: String,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionSkillStepView {
+    pub when: String,
+    pub first: String,
+    pub second: String,
+    pub feature: Option<RecordNavigationView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionGraphPageView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub skill_schedule: Option<Box<ProgressionSkillScheduleView>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub source_notes: Vec<ProgressionSourceNoteView>,
@@ -927,9 +980,27 @@ pub struct ProgressionSubjectRequest {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionModifierView {
+    pub key: String,
+    pub minimum: i8,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionAttributeView {
+    pub title: String,
+    pub minimum: i8,
+    pub modifiers: Vec<ProgressionModifierView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionSubjectResult {
     Overview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        attribute: Option<ProgressionAttributeView>,
         node: Box<ProgressionSubjectView>,
         context: Option<String>,
         incoming: ProgressionGraphPageView,
