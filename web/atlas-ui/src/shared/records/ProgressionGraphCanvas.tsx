@@ -120,6 +120,7 @@ export function ProgressionGraphCanvas({
   toolbar,
   ref,
   selected,
+  highlight,
   connector,
   getCamera,
   initialCenter,
@@ -142,6 +143,7 @@ export function ProgressionGraphCanvas({
   toolbar: ReactNode;
   ref?: Ref<ProgressionCanvasActions>;
   selected: string;
+  highlight?: { nodes: Set<string>; edges: Set<string> };
   connector?: ProgressionEdge;
   getCamera: () => GraphCamera | undefined;
   initialCenter?: GraphViewport;
@@ -887,6 +889,8 @@ export function ProgressionGraphCanvas({
   useLayoutEffect(() => {
     const instance = graph.current!;
     const styles = new Map<string, string>();
+    for (const id of highlight?.edges ?? [])
+      styles.set(id, "progression-graph__highlight-connector");
     if (connector) styles.set(connector.id, "progression-graph__selected-connector");
     if (focusedConnection)
       styles.set(
@@ -906,7 +910,7 @@ export function ProgressionGraphCanvas({
       edge.attr("line/class", classes ?? "");
     }
     styledConnectors.current = new Set(styles.keys());
-  }, [connector, focusedConnection, layout]);
+  }, [connector, focusedConnection, layout, highlight]);
 
   function focusConnection(edge: ProgressionEdge, button: HTMLButtonElement) {
     focusedControl.current = button;
@@ -1061,7 +1065,11 @@ export function ProgressionGraphCanvas({
               orientation={orientation}
               directions={branches.get(node.id)}
               selected={selected === node.id}
-              endpoint={node.id === connector?.source || node.id === connector?.target}
+              endpoint={
+                highlight?.nodes.has(node.id) ||
+                node.id === connector?.source ||
+                node.id === connector?.target
+              }
               connectionFocus={
                 node.id === focusedConnection?.source ||
                 node.id === focusedConnection?.target

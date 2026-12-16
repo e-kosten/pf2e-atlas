@@ -668,6 +668,9 @@ async function elkPositions(
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "DOWN",
+      // Atlas routes the connectors after placement. Reserving a separate
+      // orthogonal channel per edge pushes dense branches out of view.
+      "elk.layered.spacing.edgeEdgeBetweenLayers": "1",
       "elk.spacing.nodeNode": "28",
       "elk.layered.spacing.nodeNodeBetweenLayers": "36",
     },
