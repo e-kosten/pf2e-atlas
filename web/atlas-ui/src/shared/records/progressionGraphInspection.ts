@@ -149,7 +149,7 @@ export function inspectorRowPresentation(
     : (relatedOffers ?? []).map((offer) => offer.route);
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
-    const outcome = presentation(route);
+    const outcome = "outcome" in route ? route.outcome : undefined;
     if (outcome)
       return [
         ...(outcome.timing.trigger === "acquisition" && route.notes?.length

@@ -58,8 +58,8 @@ impl Context<'_> {
             let ProficiencySubject::Skill { name } = named_skill(slug)? else {
                 return None;
             };
-            Some(Condition::Rank {
-                skill: name,
+            Some(Condition::PriorRank {
+                subject: atlas_domain::ProficiencySubject::Skill { name },
                 comparison,
                 rank: if n == 0 {
                     None

@@ -51,18 +51,34 @@ impl ProficiencySupport {
         }
     }
     pub fn observe(&mut self, record: &SourceBackedRecord) {
-        let key = record.key().to_string();
-        match key.as_str(){
-   DECIPHER=>{
-    // Reviewed action table includes Society. The feat formula substitutes Nature.
-    self.decipher=description(record).is_some_and(|text| format!("{:x}",Sha256::digest(text.as_bytes()))=="43a18f7f39c4202635b1206b5b7c2315383e81fdb4980974c44a32741daa1957");
-   }
-   ADEPT=>self.adept=description(record).is_some_and(|s|s.contains("one is at expert proficiency and the other at master proficiency. At 9th level, you have master proficiency in both.")),
-   PARAGON=>self.paragon=description(record).is_some_and(|s|s.contains("when you gain temporary skill proficiencies, both are legendary.")),
-   CHOOSE_ADEPT=>self.choose_adept=description(record).is_some_and(|s|s.contains("Choose one of your implements and gain the adept benefit for that implement.")),
-   CHOOSE_PARAGON=>self.choose_paragon=description(record).is_some_and(|s|s.contains("Choose one of your implements that already gained the adept benefit")),
-   _=>{}
-  }
+        let (slot, clause) = match record.key().to_string().as_str() {
+            DECIPHER => {
+                // The reviewed action lists Society. The feat formula substitutes Nature.
+                self.decipher = description(record).is_some_and(|text| {
+                    let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
+                    hash == "43a18f7f39c4202635b1206b5b7c2315383e81fdb4980974c44a32741daa1957"
+                });
+                return;
+            }
+            ADEPT => (
+                &mut self.adept,
+                "one is at expert proficiency and the other at master proficiency. At 9th level, you have master proficiency in both.",
+            ),
+            PARAGON => (
+                &mut self.paragon,
+                "when you gain temporary skill proficiencies, both are legendary.",
+            ),
+            CHOOSE_ADEPT => (
+                &mut self.choose_adept,
+                "Choose one of your implements and gain the adept benefit for that implement.",
+            ),
+            CHOOSE_PARAGON => (
+                &mut self.choose_paragon,
+                "Choose one of your implements that already gained the adept benefit",
+            ),
+            _ => return,
+        };
+        *slot = description(record).is_some_and(|s| s.contains(clause));
     }
     pub fn interpret(&self, record: &SourceBackedRecord) -> ProficiencyEvidence {
         super::interpret(record, self)
@@ -84,7 +100,7 @@ impl ProficiencySupport {
    });
         } else if owner == TOME {
             evidence.outcomes.retain(|row| {
-                if row.daily_tome_pick.is_none() {
+                if row.requires_carried.as_deref() != Some("tome") {
                     return true;
                 }
                 let adept = self.adept && self.choose_adept;

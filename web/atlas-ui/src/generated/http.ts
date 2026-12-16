@@ -6233,6 +6233,7 @@ export type OutcomeCondition = {
   kind: 'related_to_prophecy';
 } | {
   kind: 'prior_rank';
+  /** None on the input side is untrained. An absent condition makes no rank assertion. */
   value: {
   comparison: GrantComparison;
   rank?: ProficiencyRank | null;
@@ -6250,14 +6251,6 @@ export type OutcomeCondition = {
   value: {
   rank: ProficiencyRank;
   subject: ProficiencySubject;
-};
-} | {
-  kind: 'rank';
-  /** None on the input side is rank zero (untrained). A floor always has a positive rank. */
-  value: {
-  comparison: GrantComparison;
-  rank?: ProficiencyRank | null;
-  skill: string;
 };
 } | {
   kind: 'all';
@@ -6568,16 +6561,25 @@ export interface PreviewImportDetailsRequest {
   json: string;
 }
 
+export type ProficiencyDecision = {
+  kind: 'option_label';
+  token: string;
+  /** @nullable */
+  tradition?: string | null;
+} | {
+  kind: 'game_master';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'pick';
+  /** @minimum 0 */
+  position: number;
+};
+
 export interface ProficiencyOutcome {
   activation?: OutcomeCondition | null;
   availability?: OutcomeCondition | null;
-  /**
-     * The choice is made during preparations and only functions while
-     * carrying the tome. Neither pick qualifies for permanent options.
-     * @minimum 0
-     * @nullable
-     */
-  daily_tome_pick?: number | null;
+  decision?: ProficiencyDecision | null;
   duration: OutcomeDuration;
   eligibility?: OutcomeCondition | null;
   /** @nullable */
@@ -6603,6 +6605,11 @@ export interface ProficiencyOutcome {
      */
   producer?: number | null;
   rank: ProficiencyRank;
+  /**
+     * An additional retention condition on a temporary benefit.
+     * @nullable
+     */
+  requires_carried?: string | null;
   selection: OutcomeSelection;
   subject: ProficiencySubject;
   /** @nullable */
@@ -7593,6 +7600,12 @@ export interface ProgressionOutcomePresentation {
   reverse_heading: string;
   /** @nullable */
   summary?: string | null;
+}
+
+export interface ProgressionOutcomeView {
+  effect: ProgressionOutcome;
+  presentation: ProgressionOutcomePresentation;
+  selection: OutcomeSelection;
   timing: OutcomeTiming;
 }
 
@@ -7608,8 +7621,7 @@ export interface ProgressionRelatedSubjectView {
      */
   level?: number | null;
   notes?: string[];
-  outcome?: ProgressionOutcome;
-  presentation?: ProgressionOutcomePresentation;
+  outcome?: ProgressionOutcomeView;
 }
 
 export type ProgressionPathAccessView = ProgressionAccessOccurrenceView | ProgressionRelatedSubjectView;

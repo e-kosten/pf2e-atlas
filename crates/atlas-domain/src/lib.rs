@@ -8,7 +8,7 @@ pub use advancement::{
 mod outcomes;
 pub use outcomes::{
     OutcomeCondition, OutcomeDuration, OutcomeSelection, OutcomeTiming, OutcomeTrigger,
-    ProficiencyOutcome,
+    ProficiencyDecision, ProficiencyOutcome,
 };
 mod progression;
 pub use progression::{

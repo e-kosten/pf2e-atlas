@@ -95,7 +95,11 @@ impl Context<'_> {
             });
             row.activation = activation.clone();
             row.duration = OutcomeDuration::Temporary;
-            row.daily_tome_pick = Some(if second { 2 } else { 1 });
+            row.decision = Some(ProficiencyDecision::Pick {
+                position: if second { 2 } else { 1 },
+                count: 2,
+            });
+            row.requires_carried = Some("tome".into());
             row.written = Some(TOME.into());
         }
         Some(rows)

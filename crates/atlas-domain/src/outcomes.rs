@@ -25,6 +25,7 @@ pub enum OutcomeDuration {
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum OutcomeCondition {
     RelatedToProphecy,
+    /// None on the input side is untrained. An absent condition makes no rank assertion.
     PriorRank {
         subject: ProficiencySubject,
         comparison: GrantComparison,
@@ -39,12 +40,6 @@ pub enum OutcomeCondition {
         subject: ProficiencySubject,
         rank: ProficiencyRank,
     },
-    /// None on the input side is rank zero (untrained). A floor always has a positive rank.
-    Rank {
-        skill: String,
-        comparison: GrantComparison,
-        rank: Option<ProficiencyRank>,
-    },
     #[cfg_attr(feature = "openapi", schema(no_recursion))]
     All(Vec<Self>),
     #[cfg_attr(feature = "openapi", schema(no_recursion))]
@@ -52,6 +47,22 @@ pub enum OutcomeCondition {
     #[cfg_attr(feature = "openapi", schema(no_recursion))]
     Not(Box<Self>),
     Grant(GrantExpression),
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum ProficiencyDecision {
+    /// The selected option determines the proficiency, rather than naming it.
+    OptionLabel {
+        token: String,
+        tradition: Option<String>,
+    },
+    GameMaster,
+    Pick {
+        position: u8,
+        count: u8,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -75,13 +86,20 @@ pub struct ProficiencyOutcome {
     pub eligibility: Option<OutcomeCondition>,
     pub activation: Option<OutcomeCondition>,
     pub expires_with: Option<String>,
-    /// The choice is made during preparations and only functions while
-    /// carrying the tome. Neither pick qualifies for permanent options.
-    pub daily_tome_pick: Option<u8>,
+    pub decision: Option<ProficiencyDecision>,
+    /// An additional retention condition on a temporary benefit.
+    pub requires_carried: Option<String>,
     pub written: Option<String>,
 }
 
 impl ProficiencyOutcome {
+    pub fn pick(&self) -> Option<u8> {
+        match self.decision {
+            Some(ProficiencyDecision::Pick { position, .. }) => Some(position),
+            _ => None,
+        }
+    }
+
     pub fn fixed(field: String, subject: ProficiencySubject, rank: ProficiencyRank) -> Self {
         Self {
             field,
@@ -97,7 +115,8 @@ impl ProficiencyOutcome {
             eligibility: None,
             activation: None,
             expires_with: None,
-            daily_tome_pick: None,
+            decision: None,
+            requires_carried: None,
             written: None,
         }
     }

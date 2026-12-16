@@ -541,6 +541,16 @@ pub fn description() -> &'static str {
     DESCRIPTION
 }
 
+pub(super) fn feat_level(system: &atlas_foundry_model::generated::FeatSystemSource) -> Option<u8> {
+    system
+        .level
+        .as_value()?
+        .value
+        .as_value()?
+        .as_u64()
+        .and_then(|value| u8::try_from(value).ok())
+}
+
 pub fn feat_facts(source: &SourceBackedRecord) -> Option<(u8, bool, bool, bool)> {
     let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
         SourceNodeView::from(source.source())
@@ -548,13 +558,7 @@ pub fn feat_facts(source: &SourceBackedRecord) -> Option<(u8, bool, bool, bool)>
         return None;
     };
     let system = feat.system.as_value()?;
-    let level = system
-        .level
-        .as_value()?
-        .value
-        .as_value()?
-        .as_u64()
-        .and_then(|value| u8::try_from(value).ok())?;
+    let level = feat_level(system)?;
     let traits = system.traits.as_value()?.value.as_value()?;
     Some((
         level,

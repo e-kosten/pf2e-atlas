@@ -23,7 +23,7 @@ mod outcomes;
 mod parse;
 pub mod timing;
 pub use outcomes::{
-    OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyChoice, ProficiencyDiagnostic,
+    OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyDiagnostic,
     ProficiencyEvidence, ProficiencyIssue, ProficiencyOutcome, ProficiencySupport,
     proficiency_evidence, proficiency_outcomes, restricts_increases,
 };

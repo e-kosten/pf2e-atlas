@@ -7,7 +7,7 @@ import type {
 import { routeLevel } from "./progressionAccessPresentation";
 
 export function presentation(route: ProgressionPathAccessView) {
-  return "presentation" in route ? route.presentation : undefined;
+  return "outcome" in route ? route.outcome?.presentation : undefined;
 }
 
 // Merge only explicitly equivalent option paths, retaining every Graph edge.
@@ -150,19 +150,17 @@ export function accessSection(
       return section(incoming ? "previous_rank" : "rank_increase");
     case "proficiency_grant":
     case "effect":
-      if (route.presentation) {
+      if (route.outcome) {
         const title = incoming
-          ? route.presentation.reverse_heading
-          : route.presentation.heading;
+          ? route.outcome.presentation.reverse_heading
+          : route.outcome.presentation.heading;
         if (title === sectionTitles.providers) return section("providers");
         if (title === sectionTitles.conditional_grants)
           return section("conditional_grants");
         return outcomeSection(title);
       }
       if (!incoming) return section("outcomes");
-      return section(
-        route.outcome?.kind === "deferred" ? "conditional_grants" : "providers",
-      );
+      return section("providers");
     case "companion_access":
       return section(incoming ? "providers" : "companion_access");
     case "declared_grant":

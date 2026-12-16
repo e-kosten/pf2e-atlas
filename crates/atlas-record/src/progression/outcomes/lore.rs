@@ -37,8 +37,8 @@ fn legendary_guard(formula: &str) -> Option<OutcomeCondition> {
         let ProficiencySubject::Skill { name } = named_skill(skill)? else {
             return None;
         };
-        guards.push(OutcomeCondition::Rank {
-            skill: name,
+        guards.push(OutcomeCondition::PriorRank {
+            subject: atlas_domain::ProficiencySubject::Skill { name },
             comparison: GrantComparison::AtLeast,
             rank: Some(Legendary),
         });

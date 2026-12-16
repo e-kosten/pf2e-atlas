@@ -28,7 +28,6 @@ pub struct OutcomePath {
     /// Complete provider context from the same replay, even on a partial page.
     pub provider_effects: std::sync::Arc<[atlas_domain::ProgressionOutcome]>,
     pub timing: atlas_domain::OutcomeTiming,
-    pub choice: Option<atlas_record::progression::ProficiencyChoice>,
     pub record: RecordKey,
     pub subject: String,
     pub ordinal: usize,

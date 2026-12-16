@@ -701,8 +701,16 @@ pub enum ProgressionOutcomeLayout {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ProgressionOutcomePresentation {
+pub struct ProgressionOutcomeView {
+    pub effect: atlas_domain::ProgressionOutcome,
     pub timing: atlas_domain::OutcomeTiming,
+    pub selection: atlas_domain::OutcomeSelection,
+    pub presentation: ProgressionOutcomePresentation,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionOutcomePresentation {
     pub heading: String,
     pub reverse_heading: String,
     pub group_id: String,
@@ -716,10 +724,7 @@ pub struct ProgressionOutcomePresentation {
 pub struct ProgressionRelatedSubjectView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub presentation: Option<ProgressionOutcomePresentation>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub outcome: Option<atlas_domain::ProgressionOutcome>,
+    pub outcome: Option<ProgressionOutcomeView>,
     pub id: String,
     pub kind: ProgressionPathAccessKind,
     pub label: String,

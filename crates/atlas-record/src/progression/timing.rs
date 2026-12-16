@@ -6,7 +6,14 @@ use atlas_domain::{
 };
 
 pub fn provider_level(record: &SourceBackedRecord) -> Option<u8> {
-    super::access::feat_facts(record).map(|facts| facts.0)
+    use crate::source_record::{ItemSourceView, SourceNodeView};
+    let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
+        SourceNodeView::from(record.source())
+    else {
+        return None;
+    };
+    // A boon may have a zero placeholder and no level of acquisition.
+    super::access::feat_level(feat.system.as_value()?).filter(|level| *level > 0)
 }
 
 fn opportunity(provider: Option<u8>, stage: Option<u8>, trigger: Trigger) -> OutcomeTiming {
@@ -48,12 +55,13 @@ fn local(condition: &Condition, subject: &atlas_domain::ProficiencySubject) -> b
                         && local(c, subject)
                 })
         }
-        Condition::Rank {
-            skill,
-            comparison: atlas_domain::GrantComparison::Exact,
+        Condition::PriorRank {
+            subject: atlas_domain::ProficiencySubject::Skill { name: skill },
+            comparison,
             ..
         } => {
-            matches!(subject,atlas_domain::ProficiencySubject::Skill{name} if name.eq_ignore_ascii_case(skill))
+            *comparison == atlas_domain::GrantComparison::Exact
+                && matches!(subject,atlas_domain::ProficiencySubject::Skill{name} if name.eq_ignore_ascii_case(skill))
         }
         Condition::PriorRank {
             subject: atlas_domain::ProficiencySubject::SkillGroup { .. },
@@ -81,7 +89,7 @@ pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTim
         .activation
         .as_ref()
         .is_some_and(|c| !c.implied_by(row) && !local(c, &row.subject));
-    if row.daily_tome_pick.is_some() {
+    if row.requires_carried.is_some() && row.duration == OutcomeDuration::Temporary {
         // Adept and paragon depend on separate features. A level gate
         // on one pick does not establish when the feature is acquired.
         return OutcomeTiming {
@@ -160,8 +168,10 @@ mod tests {
         );
         assert_eq!(proficiency(Some(1), &row), direct(Some(1), None));
         row.rank = atlas_domain::ProficiencyRank::Expert;
-        row.activation = Some(Condition::Rank {
-            skill: "Occultism".into(),
+        row.activation = Some(Condition::PriorRank {
+            subject: atlas_domain::ProficiencySubject::Skill {
+                name: "Occultism".into(),
+            },
             comparison: atlas_domain::GrantComparison::AtLeast,
             rank: Some(atlas_domain::ProficiencyRank::Legendary),
         });
@@ -209,7 +219,7 @@ mod tests {
         assert_eq!(proficiency(Some(2), &row), direct(Some(2), None));
         row.duration = OutcomeDuration::Temporary;
         assert_eq!(proficiency(Some(2), &row), unknown());
-        row.daily_tome_pick = Some(1);
+        row.requires_carried = Some("tome".into());
         row.activation = Some(Condition::Grant(GrantExpression::Option {
             family: GrantOption::Feature,
             value: "adept".into(),

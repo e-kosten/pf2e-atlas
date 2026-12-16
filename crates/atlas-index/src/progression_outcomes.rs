@@ -323,12 +323,7 @@ impl Prepared<'_> {
                 binding: Some(serde_json::to_string(grant)?),
                 level: grant.level,
                 timing: timing::deferred(grant.level),
-                selection: if grant.selector.is_some() {
-                    "named"
-                } else {
-                    "automatic"
-                }
-                .into(),
+                selection: selection_name(grant.selection()).into(),
                 duration: "permanent".into(),
                 subject: grant.target.to_string(),
                 target: grant.target.to_string(),
@@ -350,12 +345,7 @@ pub(crate) struct Witness {
     pub binding: Option<String>,
 }
 impl Witness {
-    fn into_path(
-        self,
-        outcome: Effect,
-        provider_effects: Arc<[Effect]>,
-        choice: Option<progression::ProficiencyChoice>,
-    ) -> crate::OutcomePath {
+    fn into_path(self, outcome: Effect, provider_effects: Arc<[Effect]>) -> crate::OutcomePath {
         crate::OutcomePath {
             record: self.owner,
             timing: self.timing,
@@ -363,7 +353,6 @@ impl Witness {
             ordinal: self.ordinal,
             outcome,
             provider_effects,
-            choice,
         }
     }
     pub(crate) fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
@@ -474,7 +463,6 @@ impl crate::SqliteIndexReader {
                     record.key().clone(),
                     (
                         Arc::<[Effect]>::from(effects),
-                        proficiency.choices,
                         timing::provider_level(&record),
                     ),
                 );
@@ -493,9 +481,9 @@ impl crate::SqliteIndexReader {
                     {
                         return Err(stale());
                     }
-                    return Ok(w.into_path(Effect::Deferred(grant), Arc::default(), None));
+                    return Ok(w.into_path(Effect::Deferred(grant), Arc::default()));
                 }
-                let (effects, choices, provider) = local.get(&w.owner).ok_or_else(stale)?;
+                let (effects, provider) = local.get(&w.owner).ok_or_else(stale)?;
                 let effect = effects.get(w.ordinal).ok_or_else(stale)?;
                 let valid = match effect {
                     Effect::Proficiency(p) => {
@@ -510,9 +498,8 @@ impl crate::SqliteIndexReader {
                     }
                     Effect::Deferred(_) => false,
                 };
-                let choice = choices.get(&w.ordinal).cloned();
                 valid
-                    .then(|| w.into_path(effect.clone(), Arc::clone(effects), choice))
+                    .then(|| w.into_path(effect.clone(), Arc::clone(effects)))
                     .ok_or_else(stale)
             })
             .collect()

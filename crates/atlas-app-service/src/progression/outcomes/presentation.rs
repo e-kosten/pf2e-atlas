@@ -4,12 +4,12 @@ use super::{option_label, proficiency_rank_label, restriction};
 use atlas_app_model::{
     ProgressionOutcomeLayout as Layout, ProgressionOutcomePresentation as Presentation,
 };
+use atlas_domain::ProficiencyDecision;
 use atlas_domain::{
     Advancement, Capability, ChangeOperation as Operation, GrantComparison, GrantExpression,
     OutcomeCondition as Condition, OutcomeDuration, OutcomeSelection, ProficiencyOutcome,
     ProficiencyRank::*, ProficiencySubject, ProgressionOutcome as Effect,
 };
-use atlas_record::progression::ProficiencyChoice;
 use atlas_search::OutcomePath;
 
 fn headings(effect: &Effect) -> (&'static str, &'static str) {
@@ -49,8 +49,8 @@ fn comparison(options: &[&ProficiencyOutcome]) -> Option<()> {
         let ProficiencySubject::Skill { name } = &row.subject else {
             return None;
         };
-        let Some(Condition::Rank {
-            skill,
+        let Some(Condition::PriorRank {
+            subject: ProficiencySubject::Skill { name: skill },
             comparison: GrantComparison::Exact,
             rank,
         }) = &row.eligibility
@@ -71,8 +71,10 @@ fn comparison(options: &[&ProficiencyOutcome]) -> Option<()> {
             let Condition::Any(branches) = available else {
                 return None;
             };
-            if !branches.contains(&Condition::Rank {
-                skill: skill.clone(),
+            if !branches.contains(&Condition::PriorRank {
+                subject: ProficiencySubject::Skill {
+                    name: skill.clone(),
+                },
                 comparison: GrantComparison::AtMost,
                 rank: Some(Trained),
             }) {
@@ -108,7 +110,6 @@ fn stage(level: Option<u8>) -> String {
 pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Presentation {
     let (heading, reverse) = headings(&path.outcome);
     let mut view = Presentation {
-        timing: path.timing,
         heading: heading.into(),
         reverse_heading: reverse.into(),
         group_id: id.into(),
@@ -149,7 +150,9 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
     let owner = &path.record;
     let rank = proficiency_rank_label(p.rank);
     let prompt = format!("{owner}:choice:{producer}");
-    if let Some(pick) = p.daily_tome_pick {
+    if p.requires_carried.as_deref() == Some("tome")
+        && let Some(pick) = p.pick()
+    {
         view.group_id = tome_id(path);
         view.summary=Some("During daily preparations, choose two different skills. You must carry the tome to keep these ranks. They last until your next daily preparations and can’t qualify you for a skill increase or a permanent option.".into());
         let position = if pick == 1 {
@@ -172,7 +175,7 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
         };
         return;
     }
-    if let Some(ProficiencyChoice::OptionLabel { token, tradition }) = &path.choice
+    if let Some(ProficiencyDecision::OptionLabel { token, tradition }) = &p.decision
         && let Some(option) = option_label(token, tradition.as_deref())
     {
         let restrictions = [&p.eligibility, &p.availability, &p.activation]
@@ -191,6 +194,7 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
                 };
                 let mut candidate = other.clone();
                 candidate.option = p.option;
+                candidate.decision.clone_from(&p.decision);
                 candidate == *p
             })
             .unwrap_or(path.ordinal);
@@ -222,14 +226,14 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
     if p.selection != OutcomeSelection::Open || p.activation.is_some() || p.availability.is_some() {
         return;
     }
-    let position = match path.choice {
-        Some(ProficiencyChoice::FirstSkill) => "first ",
-        Some(ProficiencyChoice::SecondSkill) => "second ",
+    let position = match p.decision {
+        Some(ProficiencyDecision::Pick { position: 1, .. }) => "first ",
+        Some(ProficiencyDecision::Pick { position: 2, .. }) => "second ",
         _ => "",
     };
     let prior = match &p.eligibility {
-        Some(Condition::Rank {
-            skill,
+        Some(Condition::PriorRank {
+            subject: ProficiencySubject::Skill { name: skill },
             comparison: GrantComparison::Exact,
             rank,
         }) if skill == name => Some(rank.map(proficiency_rank_label).unwrap_or("Untrained")),
@@ -280,28 +284,33 @@ pub(in crate::progression) fn tome_schedule(
 ) -> crate::AppServiceResult<Option<atlas_app_model::ProgressionSkillScheduleView>> {
     use super::super::{display_level, graph, navigation, record_title};
     use atlas_app_model::{ProgressionSkillScheduleView, ProgressionSkillStepView};
-    let stages = path
-        .provider_effects
-        .iter()
-        .filter_map(|effect| {
-            let Effect::Proficiency(p) = effect else {
-                return None;
-            };
-            Some((p.daily_tome_pick?, p.rank, p.level))
-        })
-        .collect::<Vec<_>>();
-    if ![
-        (1, Trained, None),
-        (2, Trained, None),
-        (1, Expert, Some(3)),
-        (2, Expert, Some(5)),
-        (1, Master, None),
-        (2, Master, Some(9)),
-        (1, Legendary, None),
-        (2, Legendary, None),
-    ]
-    .iter()
-    .all(|s| stages.contains(s))
+    // Each validated stage is repeated across skills. A partial or
+    // inconsistent stage cannot describe a two-choice schedule.
+    let mut stages = std::collections::BTreeMap::new();
+    for effect in path.provider_effects.iter() {
+        let Effect::Proficiency(row) = effect else {
+            continue;
+        };
+        if row.requires_carried.as_deref() != Some("tome") {
+            continue;
+        }
+        let Some(pick) = row.pick() else {
+            return Ok(None);
+        };
+        let (level, subjects) = stages
+            .entry((pick, row.rank as u8))
+            .or_insert_with(|| (row.level, std::collections::BTreeSet::new()));
+        let ProficiencySubject::Skill { name } = &row.subject else {
+            return Ok(None);
+        };
+        if *level != row.level || !subjects.insert(name) {
+            return Ok(None);
+        }
+    }
+    if stages.len() != 8
+        || stages
+            .values()
+            .any(|(_, subjects)| subjects.len() != atlas_record::progression::STANDARD_SKILLS.len())
     {
         return Ok(None);
     }
@@ -327,22 +336,36 @@ pub(in crate::progression) fn tome_schedule(
         (Some(a),Some(p))=>format!("You can choose Tome for Implement Adept as early as level {a}. At level {p}, you can choose Tome for Implement Paragon if it already has the adept benefit."),
         _=>"You can choose Tome for Implement Adept. To choose it for Implement Paragon, it must already have the adept benefit.".into(),
     };
-    let steps = [
-        ("Initiate", Trained, Trained, None),
-        ("Level 3", Expert, Trained, None),
-        ("Level 5", Expert, Expert, None),
-        ("Adept", Master, Expert, adept),
-        ("Adept, level 9", Master, Master, None),
-        ("Paragon", Legendary, Legendary, paragon),
-    ]
-    .into_iter()
-    .map(|(when, first, second, feature)| ProgressionSkillStepView {
-        when: when.into(),
-        first: proficiency_rank_label(first).into(),
-        second: proficiency_rank_label(second).into(),
-        feature: feature.map(|f| navigation(&f.key, retrieval)),
-    })
-    .collect();
+    let mut steps = Vec::new();
+    let mut current = [Trained; 2];
+    for rank in [Trained, Expert, Master, Legendary] {
+        let mut changes = std::collections::BTreeMap::<Option<u8>, Vec<usize>>::new();
+        for (slot, pick) in [1, 2].into_iter().enumerate() {
+            let Some((level, _)) = stages.get(&(pick, rank as u8)) else {
+                return Ok(None);
+            };
+            changes.entry(*level).or_default().push(slot);
+        }
+        for (level, slots) in changes {
+            for slot in slots {
+                current[slot] = rank;
+            }
+            let (when, feature) = match (rank, level) {
+                (Trained, None) => ("Initiate".into(), None),
+                (Expert, Some(n)) => (format!("Level {n}"), None),
+                (Master, None) => ("Adept".into(), adept),
+                (Master, Some(n)) => (format!("Adept, level {n}"), None),
+                (Legendary, None) => ("Paragon".into(), paragon),
+                _ => return Ok(None),
+            };
+            steps.push(ProgressionSkillStepView {
+                when,
+                first: proficiency_rank_label(current[0]).into(),
+                second: proficiency_rank_label(current[1]).into(),
+                feature: feature.map(|f| navigation(&f.key, retrieval)),
+            });
+        }
+    }
     Ok(Some(ProgressionSkillScheduleView {
         group_id: tome_id(path),
         steps,

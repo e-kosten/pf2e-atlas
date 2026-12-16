@@ -16,8 +16,8 @@ fn eligible(
     comparison: GrantComparison,
     rank: Option<ProficiencyRank>,
 ) -> OutcomeCondition {
-    OutcomeCondition::Rank {
-        skill: name.into(),
+    OutcomeCondition::PriorRank {
+        subject: atlas_domain::ProficiencySubject::Skill { name: name.into() },
         comparison,
         rank,
     }

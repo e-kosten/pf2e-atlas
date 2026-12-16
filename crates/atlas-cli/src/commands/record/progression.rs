@@ -536,7 +536,8 @@ fn connection_rows(
     let mut links = page.links.iter().take(limit).collect::<Vec<_>>();
     let incoming = direction == ProgressionPathDirection::Incoming;
     links.sort_by_key(|link| match &link.route {
-        Route::Relation(r) => r.presentation.as_ref().map(|view| {
+        Route::Relation(r) => r.outcome.as_ref().map(|outcome| {
+            let view = &outcome.presentation;
             (
                 if incoming {
                     &view.reverse_heading
@@ -574,7 +575,7 @@ fn connection_rows(
     };
     for link in links {
         if let Route::Relation(r) = &link.route
-            && let Some(view) = &r.presentation
+            && let Some(view) = r.outcome.as_ref().map(|o| &o.presentation)
         {
             let title = if incoming {
                 &view.reverse_heading
@@ -664,11 +665,11 @@ fn connection_rows(
                 print_routes(std::slice::from_ref(route.as_ref()), context, followup)
             }
             atlas_app_model::ProgressionPathAccessView::Relation(relation) => {
-                if let Some(view) = &relation.presentation
+                if let Some(view) = relation.outcome.as_ref().map(|o| &o.presentation)
                     && let Layout::Schedule { stage } = &view.layout
                 {
                     line(4, stage);
-                } else if relation.presentation.is_none() {
+                } else if relation.outcome.is_none() {
                     line(4, &title_at_level(&relation.label, relation.level));
                 } else if let Some(level) = relation.level {
                     line(4, &format!("Level {level}"));

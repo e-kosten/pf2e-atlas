@@ -14759,6 +14759,7 @@
             "type": "object"
           },
           {
+            "description": "None on the input side is untrained. An absent condition makes no rank assertion.",
             "properties": {
               "kind": {
                 "enum": [
@@ -14767,6 +14768,7 @@
                 "type": "string"
               },
               "value": {
+                "description": "None on the input side is untrained. An absent condition makes no rank assertion.",
                 "properties": {
                   "comparison": {
                     "$ref": "#/components/schemas/GrantComparison"
@@ -14855,48 +14857,6 @@
                 "required": [
                   "subject",
                   "rank"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "description": "None on the input side is rank zero (untrained). A floor always has a positive rank.",
-            "properties": {
-              "kind": {
-                "enum": [
-                  "rank"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "description": "None on the input side is rank zero (untrained). A floor always has a positive rank.",
-                "properties": {
-                  "comparison": {
-                    "$ref": "#/components/schemas/GrantComparison"
-                  },
-                  "rank": {
-                    "oneOf": [
-                      {
-                        "$ref": "#/components/schemas/ProficiencyRank"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "skill": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "skill",
-                  "comparison"
                 ],
                 "type": "object"
               }
@@ -17045,6 +17005,75 @@
         ],
         "type": "object"
       },
+      "ProficiencyDecision": {
+        "oneOf": [
+          {
+            "description": "The selected option determines the proficiency, rather than naming it.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "option_label"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
+              },
+              "tradition": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "token",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "game_master"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "pick"
+                ],
+                "type": "string"
+              },
+              "position": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "position",
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProficiencyOutcome": {
         "properties": {
           "activation": {
@@ -17067,13 +17096,14 @@
               }
             ]
           },
-          "daily_tome_pick": {
-            "description": "The choice is made during preparations and only functions while\ncarrying the tome. Neither pick qualifies for permanent options.",
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProficiencyDecision"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "duration": {
@@ -17135,6 +17165,13 @@
           },
           "rank": {
             "$ref": "#/components/schemas/ProficiencyRank"
+          },
+          "requires_carried": {
+            "description": "An additional retention condition on a temporary benefit.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "selection": {
             "$ref": "#/components/schemas/OutcomeSelection"
@@ -19227,18 +19264,37 @@
               "string",
               "null"
             ]
+          }
+        },
+        "required": [
+          "heading",
+          "reverse_heading",
+          "group_id",
+          "order",
+          "layout"
+        ],
+        "type": "object"
+      },
+      "ProgressionOutcomeView": {
+        "properties": {
+          "effect": {
+            "$ref": "#/components/schemas/ProgressionOutcome"
+          },
+          "presentation": {
+            "$ref": "#/components/schemas/ProgressionOutcomePresentation"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/OutcomeSelection"
           },
           "timing": {
             "$ref": "#/components/schemas/OutcomeTiming"
           }
         },
         "required": [
+          "effect",
           "timing",
-          "heading",
-          "reverse_heading",
-          "group_id",
-          "order",
-          "layout"
+          "selection",
+          "presentation"
         ],
         "type": "object"
       },
@@ -20820,10 +20876,7 @@
             "type": "array"
           },
           "outcome": {
-            "$ref": "#/components/schemas/ProgressionOutcome"
-          },
-          "presentation": {
-            "$ref": "#/components/schemas/ProgressionOutcomePresentation"
+            "$ref": "#/components/schemas/ProgressionOutcomeView"
           }
         },
         "required": [

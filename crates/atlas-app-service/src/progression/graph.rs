@@ -282,7 +282,7 @@ pub(super) fn record_paths(
         )?;
         if !incoming
             && let Some(path) = page.entries.iter().find(
-                |p| matches!(&p.outcome,Effect::Proficiency(g) if g.daily_tome_pick.is_some()),
+                |p| matches!(&p.outcome,Effect::Proficiency(g) if g.requires_carried.as_deref()==Some("tome")),
             )
         {
             response.skill_schedule =
@@ -546,7 +546,7 @@ fn outcome_link(
             "Grants proficiency",
             p.level,
             p.field.clone(),
-            super::outcomes::notes(p, path.choice.as_ref()),
+            super::outcomes::notes(p),
         ),
         Effect::Advancement(a) => {
             let (verb, notes) = super::outcomes::change_notes(a);
@@ -582,8 +582,12 @@ fn outcome_link(
         // Within one immutable publication, the ordinal indexes exactly one
         // provider declaration, producer, option, stage and destination.
         route.id = format!("outcome:{}:{}:{}", path.record, path.ordinal, path.subject);
-        route.presentation = Some(super::outcomes::presentation(&path, &route.id));
-        route.outcome = Some(path.outcome);
+        route.outcome = Some(atlas_app_model::ProgressionOutcomeView {
+            presentation: super::outcomes::presentation(&path, &route.id),
+            timing: path.timing,
+            selection: path.outcome.selection(),
+            effect: path.outcome,
+        });
     }
     result
 }
@@ -739,7 +743,6 @@ fn link(
         route: ProgressionPathAccessView::Relation(Box::new(ProgressionRelatedSubjectView {
             id,
             outcome: None,
-            presentation: None,
             kind,
             label: label.into(),
             level,

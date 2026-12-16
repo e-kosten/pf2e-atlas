@@ -157,3 +157,22 @@ impl Advancement {
         }
     }
 }
+
+impl crate::DeferredGrant {
+    pub fn selection(&self) -> crate::OutcomeSelection {
+        if self.selector.is_some() {
+            crate::OutcomeSelection::Named
+        } else {
+            crate::OutcomeSelection::Automatic
+        }
+    }
+}
+impl ProgressionOutcome {
+    pub fn selection(&self) -> crate::OutcomeSelection {
+        match self {
+            Self::Proficiency(p) => p.selection,
+            Self::Advancement(a) => a.selection(),
+            Self::Deferred(g) => g.selection(),
+        }
+    }
+}

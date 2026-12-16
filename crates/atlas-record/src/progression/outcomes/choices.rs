@@ -1,7 +1,7 @@
 use super::*;
 
 impl Context<'_> {
-    pub(super) fn choice(&self, row: &ProficiencyOutcome) -> Option<ProficiencyChoice> {
+    pub(super) fn choice(&self, row: &ProficiencyOutcome) -> Option<ProficiencyDecision> {
         let RuleSource::ChoiceSet(prompt) = self.rules.get(row.producer?)?.as_ref()? else {
             return None;
         };
@@ -9,7 +9,7 @@ impl Context<'_> {
             Choices::Array(entries) if row.selection == OutcomeSelection::Named => {
                 let entry = entries.get(row.option?)?;
                 if self.record.key().to_string() == "backgrounds:wGB222d5UIBGYWsK" {
-                    return Some(ProficiencyChoice::GameMaster);
+                    return Some(ProficiencyDecision::GameMaster);
                 }
                 if matches!(
                     prompt.prompt.as_value().map(String::as_str),
@@ -20,7 +20,7 @@ impl Context<'_> {
                     )
                 ) && matches!(entry.value.as_value()?, Value::String(_))
                 {
-                    return Some(ProficiencyChoice::OptionLabel {
+                    return Some(ProficiencyDecision::OptionLabel {
                         token: entry.label.as_value()?.clone(),
                         tradition: None,
                     });
@@ -35,7 +35,7 @@ impl Context<'_> {
                 {
                     return None;
                 }
-                Some(ProficiencyChoice::OptionLabel {
+                Some(ProficiencyDecision::OptionLabel {
                     token: entry.label.as_value()?.clone(),
                     tradition: match member(object, "tradition") {
                         Some(SourceValue::String(value)) => Some(value.clone()),
@@ -45,8 +45,14 @@ impl Context<'_> {
             }
             Choices::ChoiceSetConfig(_) if row.selection == OutcomeSelection::Open => {
                 match prompt.flag.as_value()?.as_str() {
-                    "skillOne" => Some(ProficiencyChoice::FirstSkill),
-                    "skillTwo" => Some(ProficiencyChoice::SecondSkill),
+                    "skillOne" => Some(ProficiencyDecision::Pick {
+                        position: 1,
+                        count: 2,
+                    }),
+                    "skillTwo" => Some(ProficiencyDecision::Pick {
+                        position: 2,
+                        count: 2,
+                    }),
                     _ => None,
                 }
             }
@@ -384,9 +390,9 @@ impl Context<'_> {
 
 fn complements(high: &ProficiencyOutcome, low: &ProficiencyOutcome) -> bool {
     use GrantComparison::*;
-    use OutcomeCondition::{Not, Rank};
-    let Some(Rank {
-        skill,
+    use OutcomeCondition::{Not, PriorRank};
+    let Some(PriorRank {
+        subject: skill,
         comparison,
         rank: Some(ProficiencyRank::Trained),
     }) = &high.eligibility
@@ -396,8 +402,8 @@ fn complements(high: &ProficiencyOutcome, low: &ProficiencyOutcome) -> bool {
     match (comparison, &low.eligibility) {
         (
             AtLeast,
-            Some(Rank {
-                skill: other,
+            Some(PriorRank {
+                subject: other,
                 comparison: Exact | AtMost,
                 rank: None,
             }),

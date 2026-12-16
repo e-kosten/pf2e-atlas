@@ -1,10 +1,10 @@
 //! User-facing restrictions shared by both directions and embedded routes.
 use super::{proficiency_rank_label, proficiency_subject_label, qualification};
+use atlas_domain::ProficiencyDecision;
 use atlas_domain::{
     GrantComparison, GrantExpression, OutcomeCondition as Condition, OutcomeDuration,
     OutcomeSelection, ProficiencyOutcome,
 };
-use atlas_record::progression::{ProficiencyChoice, STANDARD_SKILLS};
 
 fn class_name(guard: &Condition) -> Option<String> {
     match guard {
@@ -22,15 +22,6 @@ fn condition(value: &Condition) -> Option<String> {
         Condition::RelatedToProphecy => {
             "the skill relates to the prophecy you worked out with your GM".into()
         }
-        Condition::PriorRank {
-            subject,
-            comparison,
-            rank,
-        } => condition(&Condition::Rank {
-            skill: proficiency_subject_label(subject).into_owned(),
-            comparison: *comparison,
-            rank: *rank,
-        })?,
         Condition::ClassFeatureRank { subject, rank } => format!(
             "a class feature grants you {} proficiency in {}",
             proficiency_rank_label(*rank).to_lowercase(),
@@ -39,16 +30,12 @@ fn condition(value: &Condition) -> Option<String> {
         Condition::PriorSelection { .. } => {
             "you chose this save for either of your earlier Paths to Perfection".into()
         }
-        Condition::Rank {
-            skill,
+        Condition::PriorRank {
+            subject,
             comparison,
             rank,
         } => {
-            let skill = STANDARD_SKILLS
-                .iter()
-                .copied()
-                .find(|s| s.eq_ignore_ascii_case(skill))
-                .unwrap_or(skill);
+            let skill = proficiency_subject_label(subject);
             let rank = rank
                 .map(proficiency_rank_label)
                 .unwrap_or("Untrained")
@@ -154,11 +141,9 @@ fn option_label(token: &str, tradition: Option<&str>) -> Option<String> {
     })
 }
 
-pub(super) fn notes(
-    outcome: &ProficiencyOutcome,
-    choice: Option<&ProficiencyChoice>,
-) -> Vec<String> {
+pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
     let mut notes = Vec::new();
+    let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
     if let Some(from) = outcome.increase_from {
         return vec![format!(
@@ -182,7 +167,9 @@ pub(super) fn notes(
             None => "Choose a new Lore subcategory to become trained in.".into(),
         }];
     }
-    if let Some(pick) = outcome.daily_tome_pick {
+    if outcome.requires_carried.as_deref() == Some("tome")
+        && let Some(pick) = outcome.pick()
+    {
         let position = if pick == 1 { "first" } else { "second" };
         let mut notes = vec![format!(
             "During daily preparations, choose {name} as the {position} of two different skills."
@@ -211,10 +198,10 @@ pub(super) fn notes(
         OutcomeSelection::Named | OutcomeSelection::Open
     );
     match (choice, &outcome.eligibility, selected) {
-        (Some(ProficiencyChoice::GameMaster), _, _) => {
+        (Some(ProficiencyDecision::GameMaster), _, _) => {
             notes.push("The GM determines the clockwork entity’s skill.".into())
         }
-        (Some(ProficiencyChoice::OptionLabel { token, tradition }), guard, _) => {
+        (Some(ProficiencyDecision::OptionLabel { token, tradition }), guard, _) => {
             if let Some(label) = option_label(token, tradition.as_deref()) {
                 notes.push(label);
             } else {
@@ -228,16 +215,16 @@ pub(super) fn notes(
         }
         (
             _,
-            Some(Condition::Rank {
-                skill,
+            Some(Condition::PriorRank {
+                subject: atlas_domain::ProficiencySubject::Skill { name: skill },
                 comparison: GrantComparison::Exact,
                 rank,
             }),
             true,
         ) if skill.eq_ignore_ascii_case(&name) => {
             let position = match choice {
-                Some(ProficiencyChoice::FirstSkill) => " as your first skill",
-                Some(ProficiencyChoice::SecondSkill) => " as your second skill",
+                Some(ProficiencyDecision::Pick { position: 1, .. }) => " as your first skill",
+                Some(ProficiencyDecision::Pick { position: 2, .. }) => " as your second skill",
                 _ => "",
             };
             let prior = match rank {
