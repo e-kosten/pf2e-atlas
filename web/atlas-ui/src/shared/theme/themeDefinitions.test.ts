@@ -34,16 +34,48 @@ function contrast(foreground: string, background: string) {
 describe("shared control contrast", () => {
   for (const scheme of ["light", "dark"] as const) {
     it(`${scheme} keeps destructive confirmation labels readable in every enabled state`, () => {
-      const { destructive, primary, primaryHover, primaryActive } =
-        resolveAtlasPalette(scheme);
+      const { destructive, action } = resolveAtlasPalette(scheme);
       for (const [fill, ordinaryFill] of [
-        [destructive.fill, primary],
-        [destructive.hover, primaryHover],
-        [destructive.pressed, primaryActive],
+        [destructive.fill, action.fill],
+        [destructive.hover, action.hover],
+        [destructive.pressed, action.pressed],
       ]) {
+        expect(contrast(action.text, ordinaryFill)).toBeGreaterThanOrEqual(4.5);
         expect(fill).not.toBe(ordinaryFill);
         expect(contrast(destructive.text, fill)).toBeGreaterThanOrEqual(4.5);
       }
+    });
+
+    it(`${scheme} separates action, current, neutral and keyboard states`, () => {
+      const p = resolveAtlasPalette(scheme);
+      for (const bg of [
+        p.surface,
+        p.elevated,
+        p.subtle,
+        p.background,
+        p.menu.background,
+        p.selection.background,
+        p.hover,
+      ]) {
+        for (const ink of [
+          p.action.border,
+          p.destructive.border,
+          p.selection.border,
+          p.focus,
+          p.inspected,
+        ]) {
+          expect(contrast(ink, bg), ink + " on " + bg).toBeGreaterThanOrEqual(3);
+        }
+        expect(contrast(p.text, bg)).toBeGreaterThanOrEqual(7);
+      }
+      for (const bg of [p.surface, p.elevated, p.subtle, p.background]) {
+        expect(contrast(p.border, bg)).toBeGreaterThanOrEqual(3);
+        expect(contrast(p.hint, bg)).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(p.resource.text, p.resource.fill)).toBeGreaterThanOrEqual(4.5);
+      expect(p.hover).not.toBe(p.selection.background);
+      expect(p.focus).not.toBe(p.selection.border);
+      expect(antDesignTheme(scheme).components?.Dropdown?.colorPrimary).toBe(p.text);
     });
 
     it(`${scheme} keeps selected radio, quiet button, tab and segmented ink readable`, () => {
@@ -94,12 +126,12 @@ describe("shared control contrast", () => {
       ).toBeGreaterThanOrEqual(4.5);
     });
   }
-  it("leaves solid and disabled button colors to Ant while styling quiet primary controls", () => {
+  it("scopes action and quiet button styles to enabled controls", () => {
     if (typeof atlasButtonClassNames !== "function")
       throw new Error("Button uses a semantic class function");
     expect(
       atlasButtonClassNames({ props: { color: "primary", variant: "solid" } }),
-    ).toEqual({});
+    ).toEqual({ root: "atlas-primary-action" });
     expect(
       atlasButtonClassNames({
         props: { color: "primary", variant: "outlined", disabled: true },
@@ -122,7 +154,9 @@ describe("Atlas product palette", () => {
         expect(contrast(palette.text, surface)).toBeGreaterThanOrEqual(7);
         expect(contrast(palette.muted, surface)).toBeGreaterThanOrEqual(4.5);
       }
-      expect(contrast(palette.onPrimary, palette.primary)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(palette.action.text, palette.action.fill)).toBeGreaterThanOrEqual(
+        4.5,
+      );
       expect(
         contrast(palette.selection.text, palette.selection.background),
       ).toBeGreaterThanOrEqual(4.5);
@@ -167,7 +201,9 @@ describe("Atlas product palette", () => {
       const variables = atlasCssVariables(scheme);
 
       expect(antDesignTheme(scheme)).toBe(config);
-      expect(tokens.colorPrimary.toLowerCase()).toBe(palette.primary.toLowerCase());
+      expect(tokens.colorPrimary.toLowerCase()).toBe(
+        palette.selection.text.toLowerCase(),
+      );
       expect(tokens.colorBgLayout.toLowerCase()).toBe(palette.background.toLowerCase());
       expect(tokens.colorBgContainer.toLowerCase()).toBe(palette.surface.toLowerCase());
       expect(tokens.colorText.toLowerCase()).toBe(palette.text.toLowerCase());
@@ -238,8 +274,8 @@ describe("Atlas product palette", () => {
       expect(config.components?.Segmented).toMatchObject({
         trackBg: palette.surface,
         itemColor: palette.muted,
-        itemSelectedBg: palette.primary,
-        itemSelectedColor: palette.onPrimary,
+        itemSelectedBg: palette.selection.background,
+        itemSelectedColor: palette.selection.text,
       });
       expect(config.components?.Table?.headerBg).toBe(palette.surface);
       expect(atlasPopoverStyles(scheme).root.filter).toContain(palette.border);
@@ -336,7 +372,7 @@ describe("Atlas product palette", () => {
       expect(contrast(palette.text, surface)).toBeGreaterThanOrEqual(7);
       expect(contrast(palette.muted, surface)).toBeGreaterThanOrEqual(4.5);
     }
-    expect(contrast(palette.primary, ramp.surface)).toBeGreaterThanOrEqual(3);
+    expect(contrast(palette.action.fill, ramp.surface)).toBeGreaterThanOrEqual(3);
     expect(contrast(palette.selection.border, ramp.surface)).toBeGreaterThanOrEqual(3);
     expect(contrast(ramp.border, ramp.surface)).toBeGreaterThanOrEqual(3);
   });
@@ -357,14 +393,16 @@ describe("Atlas product palette", () => {
     const tokens = antTheme.getDesignToken(config);
     const variables = atlasCssVariables("dark");
 
-    expect(palette.selection.text).toBe(palette.text);
+    expect(palette.selection.text).toBe(palette.navigation.activeText);
     expect(palette.shell.text).toBe(palette.text);
     expect(tokens.colorText).toBe(palette.text);
     expect(tokens.colorTextDescription).toBe(palette.muted);
     expect(variables["--text" as keyof typeof variables]).toBe(palette.text);
     expect(variables["--muted" as keyof typeof variables]).toBe(palette.muted);
     expect(variables["--shell-text" as keyof typeof variables]).toBe(palette.text);
-    expect(variables["--selection-text" as keyof typeof variables]).toBe(palette.text);
+    expect(variables["--selection-text" as keyof typeof variables]).toBe(
+      palette.selection.text,
+    );
     expect(resolveAtlasPalette("dark")).toBe(atlasPalettes.dark);
   });
 
@@ -379,7 +417,11 @@ describe("Atlas product palette", () => {
       ]),
     );
 
-    for (const [name, value] of Object.entries(atlasCssVariables("light"))) {
+    const variables = atlasCssVariables("light");
+    expect(Object.keys(fallback).sort()).toEqual(
+      [...Object.keys(variables), "--document-measure"].sort(),
+    );
+    for (const [name, value] of Object.entries(variables)) {
       expect(fallback[name], name).toBe(normalizeCssValue(String(value)));
     }
   });

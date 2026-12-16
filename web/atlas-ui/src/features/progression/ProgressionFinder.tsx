@@ -316,7 +316,8 @@ export function ProgressionFinder({
           {categories.map(({ id, label }) => (
             <Button
               key={id}
-              type={!text && draft.category === id ? "primary" : "default"}
+              variant="outlined"
+              color={!text && draft.category === id ? "primary" : "default"}
               aria-pressed={!text && draft.category === id}
               onClick={() => update({ text: "", category: id })}
             >

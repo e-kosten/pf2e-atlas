@@ -149,7 +149,7 @@
   margin-block-start: 0;
 }
 .prepared-content__table-scroll:focus-visible {
-  outline: 2px solid var(--link);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .record-reference__header {
@@ -703,11 +703,11 @@
 .actor-activity__name > a[href]:focus-visible,
 :is(.detail-panel, .record-reference, .record-explore__task)
   a.ant-typography:where([href]:not(.record-trait-badge *)):focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .prepared-content [role="button"]:focus-visible {
-  outline-color: var(--link);
+  outline-color: var(--focus);
 }
 
 .record-reference__prerequisites {

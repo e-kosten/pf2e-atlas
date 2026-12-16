@@ -160,6 +160,12 @@
 .search-workspace:has(.search-results-toolbar__status[data-retained-page]) {
   --reference-loading-opacity: 0.9;
 }
+.reference-result:hover {
+  background: var(--hover);
+}
+.reference-result--selected:hover {
+  background: var(--selection-hover-bg);
+}
 .reference-result--selected {
   background: var(--selection-bg);
   border-inline-start-color: var(--selection-border);
@@ -315,7 +321,7 @@
 @keyframes reference-landing {
   from {
     background: var(--selection-bg);
-    outline: 2px solid var(--selection-border);
+    outline: 2px solid var(--focus);
   }
   to {
     background: transparent;
@@ -326,7 +332,7 @@
   .reference-landing-highlight {
     animation: none;
     background: var(--selection-bg);
-    outline: 2px solid var(--selection-border);
+    outline: 2px solid var(--focus);
   }
 }
 @media (max-width: 991px) {
@@ -532,7 +538,7 @@
 }
 
 .search-results-table .search-results-table__name a:focus-visible {
-  outline: 2px solid var(--link);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 

@@ -18,7 +18,7 @@
 }
 
 .display-chip.ant-tag > a.ant-typography:focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 

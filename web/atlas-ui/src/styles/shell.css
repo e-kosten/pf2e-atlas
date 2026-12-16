@@ -22,7 +22,7 @@
   overflow: visible;
 }
 .atlas-app__content:focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .atlas-app > .skip-link {
@@ -39,13 +39,12 @@
 }
 .atlas-app > .skip-link:focus-visible {
   clip-path: none;
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .topbar {
   --topbar-nav-padding: var(--space-group);
-  --topbar-nav-underline-offset: -2px;
   flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
@@ -101,28 +100,57 @@
   color: var(--shell-text);
 }
 
-.topbar .topbar__dropdown.ant-btn:is(:hover, :active, [aria-expanded="true"]) {
+/* Menu's built-in horizontal bar also marks hover in light and disappears in dark. */
+.topbar .topbar__nav.ant-menu-horizontal > .ant-menu-item::after {
+  display: none;
+}
+
+.topbar .topbar__nav.ant-menu-horizontal > .ant-menu-item,
+.topbar .topbar__dropdown.ant-btn {
+  position: relative;
+  isolation: isolate;
   background: transparent;
+  color: var(--muted);
+}
+
+.topbar .topbar__dropdown[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.topbar
+  :is(.topbar__nav.ant-menu-horizontal > .ant-menu-item, .topbar__dropdown.ant-btn):is(
+    :hover,
+    [aria-expanded="true"]
+  ):not(.topbar__current) {
   color: var(--shell-nav-hover-text);
+  background: transparent;
 }
 
-.topbar .topbar__dropdown.ant-btn[data-active] {
+.topbar
+  :is(.topbar__nav.ant-menu-horizontal > .ant-menu-item, .topbar__dropdown.ant-btn):is(
+    :hover,
+    [aria-expanded="true"]
+  ):not(.topbar__current)::before {
+  content: "";
+  position: absolute;
+  inset: 8px 4px;
+  border-radius: var(--radius-md);
+  background: var(--shell-nav-hover-bg);
+  z-index: -1;
+}
+
+.topbar .topbar__sections .topbar__current:is(.ant-menu-item, .ant-btn) {
   color: var(--shell-nav-selected-text);
+  background: transparent;
 }
 
-[data-theme="dark"] .topbar .topbar__dropdown.ant-btn[data-active] {
-  background: var(--shell-nav-selected-bg);
-}
-
-[data-theme="light"]
-  .topbar__dropdown:is(:hover, [aria-expanded="true"], [data-active])::after {
+.topbar .topbar__sections .topbar__current::before {
+  content: "";
   position: absolute;
   inset-inline: var(--topbar-nav-padding);
-  /* Account for the button border and align with the desktop menu underline. */
-  inset-block-end: var(--topbar-nav-underline-offset);
-  border-block-end: 2px solid var(--primary);
+  inset-block-end: 0;
+  border-block-end: 2px solid var(--shell-nav-selected-text);
   pointer-events: none;
-  content: "";
 }
 
 .topbar__actions {
@@ -365,7 +393,7 @@
 
 .pane-resizer:hover::before,
 .pane-resizer:focus-visible::before {
-  background: color-mix(in srgb, var(--primary) 24%, transparent);
+  background: color-mix(in srgb, var(--focus) 24%, transparent);
 }
 
 .pane-resizer[aria-disabled="true"] {
@@ -375,7 +403,7 @@
 .pane-rail:hover,
 .pane-rail:focus-visible {
   color: var(--link);
-  border-color: var(--primary);
+  border-color: var(--focus);
 }
 
 .filter-panel,

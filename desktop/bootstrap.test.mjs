@@ -371,3 +371,30 @@ test("a busy workspace upgrade shows the remedy and retries preparation", async 
     f.close();
   }
 });
+
+test("generated setup and opening cover share both authored palettes", async () => {
+  await import("./prepare-bootstrap.mjs");
+  const read = (name) => readFileSync(
+    new URL(`./.generated/bootstrap/${name}`, import.meta.url), "utf8",
+  );
+  const branding = read("branding.css");
+  const handoff = read("opening-handoff.js");
+  const setup = read("setup.css");
+  const opening = read("opening.css");
+  for (const [fill, ink, edge, focus, accent] of [
+    ["#CBA65F", "#292621", "#876428", "#185A83", "#765319"],
+    ["#D6BA86", "#1B1815", "#D6BA86", "#93CFEE", "#D6BA86"],
+  ]) {
+    for (const [role, color] of Object.entries({
+      primary: fill, "on-primary": ink, "primary-border": edge, focus,
+    })) {
+      assert.ok(branding.includes(`--setup-${role}: ${color};`));
+      assert.ok(setup.includes(`var(--setup-${role})`));
+    }
+    const declaration = `--opening-accent: ${accent};`;
+    assert.ok(branding.includes(declaration));
+    assert.ok(handoff.includes(declaration));
+  }
+  assert.ok(opening.includes("var(--opening-accent)"));
+  assert.doesNotMatch(branding, /: undefined;/);
+});

@@ -49,7 +49,8 @@ export function RollModeControl({
         <Button
           size="small"
           disabled={disabled}
-          type={value === "normal" ? "text" : "primary"}
+          variant={value === "normal" ? "text" : "outlined"}
+          color={value === "normal" ? "default" : "primary"}
           aria-label={`${label} roll options: ${value}`}
           aria-haspopup="menu"
           aria-expanded={open}

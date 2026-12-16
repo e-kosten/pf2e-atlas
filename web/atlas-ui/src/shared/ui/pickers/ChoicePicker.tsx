@@ -388,7 +388,7 @@ export function ChoicePicker({
               {applied !== "neutral" && (
                 <span className="common-choice-marker" aria-hidden="true">
                   {selectOnly ? (
-                    <CheckOutlined style={{ color: token.colorPrimary }} />
+                    <CheckOutlined style={{ color: "var(--selection-text)" }} />
                   ) : applied === "include" ? (
                     <PlusOutlined />
                   ) : (

@@ -2,7 +2,7 @@ export type ResolvedColorScheme = "light" | "dark";
 export type StatusRole = "success" | "warning" | "error" | "info";
 export type RarityRole = "common" | "uncommon" | "rare" | "unique";
 
-const darkTextPalette = { text: "#F7F1E7", muted: "#D0C6B7" } as const;
+const darkTextPalette = { text: "#F7F1E7", muted: "#B8AFA1" } as const;
 
 export interface BadgeColors {
   text: string;
@@ -48,15 +48,27 @@ export const darkNeutralRamp = {
   elevated: "#1B1815",
   subtle: "#221D19",
   separator: "#342C25",
-  border: "#705F50",
+  border: "#897967",
 } as const satisfies DarkNeutralRamp;
 
+interface ActionColors {
+  fill: string;
+  hover: string;
+  pressed: string;
+  text: string;
+  border: string;
+}
+
 export interface AtlasPalette {
-  primary: string;
-  primaryHover: string;
-  primaryActive: string;
-  onPrimary: string;
-  destructive: { fill: string; hover: string; pressed: string; text: string };
+  action: ActionColors;
+  destructive: ActionColors;
+  resource: { fill: string; text: string };
+  hover: string;
+  pressed: string;
+  focus: string;
+  inspected: string;
+  hint: string;
+  menu: { background: string; edge: string };
   link: string;
   background: string;
   surface: string;
@@ -111,16 +123,27 @@ export interface AtlasPalette {
 // palette in low light. Semantic roles remain stable between appearances.
 export const atlasPalettes: Record<ResolvedColorScheme, AtlasPalette> = {
   light: {
-    primary: "#8C333A",
-    primaryHover: "#9D4349",
-    primaryActive: "#74272E",
-    onPrimary: "#FFFFFF",
-    destructive: {
-      fill: "#A01F38",
-      hover: "#B02743",
-      pressed: "#7F1730",
-      text: "#FFFFFF",
+    action: {
+      fill: "#CBA65F",
+      hover: "#D9B773",
+      pressed: "#B9904C",
+      text: "#292621",
+      border: "#876428",
     },
+    destructive: {
+      fill: "#8C333A",
+      hover: "#9D4349",
+      pressed: "#74272E",
+      text: "#FFFFFF",
+      border: "#74272E",
+    },
+    resource: { fill: "#765319", text: "#FFFCF4" },
+    hover: "#EBE7DF",
+    pressed: "#E4DCCF",
+    focus: "#185A83",
+    inspected: "#716B62",
+    hint: "#6D6459",
+    menu: { background: "#FFFDF8", edge: "#D8CEBF" },
     link: "#346C63",
     background: "#F6EFE3",
     surface: "#FFFCF4",
@@ -128,13 +151,13 @@ export const atlasPalettes: Record<ResolvedColorScheme, AtlasPalette> = {
     subtle: "#EFE4D4",
     text: "#292621",
     muted: "#685F54",
-    border: "#C3B096",
+    border: "#937E68",
     separator: "#D6C6AD",
     selection: {
-      background: "#EADDCB",
-      text: "#6E272D",
-      hover: "#E1D0B9",
-      border: "#8C333A",
+      background: "#F5EBD5",
+      text: "#765319",
+      hover: "#EEE0C2",
+      border: "#765319",
     },
     contextBar: "#FFFCF4",
     shell: { background: "#F6EFE3", text: "#292621", border: "#D6C6AD" },
@@ -163,11 +186,11 @@ export const atlasPalettes: Record<ResolvedColorScheme, AtlasPalette> = {
     },
     tooltip: { background: "#292621", text: "#FFFFFF" },
     navigation: {
-      activeText: "#8C333A",
-      hoverText: "#9D4349",
-      pressedText: "#74272E",
-      activeBackground: "#EADDCB",
-      hoverBackground: "#EADDCB",
+      activeText: "#765319",
+      hoverText: "#292621",
+      pressedText: "#765319",
+      activeBackground: "#F6EFE3",
+      hoverBackground: "#EBE7DF",
     },
     recordKind: { text: "#2D625A", background: "#EEF4F0", border: "#9EB8B1" },
     filter: {
@@ -197,16 +220,27 @@ export const atlasPalettes: Record<ResolvedColorScheme, AtlasPalette> = {
     shadow: "rgba(72, 52, 33, 0.18)",
   },
   dark: {
-    primary: "#AD4D3B",
-    primaryHover: "#B35844",
-    primaryActive: "#963B2F",
-    onPrimary: "#FFF8EF",
-    destructive: {
-      fill: "#F0A8B9",
-      hover: "#F6BBCA",
-      pressed: "#DF91A6",
-      text: "#391322",
+    action: {
+      fill: "#D6BA86",
+      hover: "#E4CC9E",
+      pressed: "#C3A56E",
+      text: "#1B1815",
+      border: "#D6BA86",
     },
+    destructive: {
+      fill: "#AD4D3B",
+      hover: "#B35844",
+      pressed: "#963B2F",
+      text: "#FFF8EF",
+      border: "#EE9A89",
+    },
+    resource: { fill: "#D6BA86", text: "#1B1815" },
+    hover: "#2B2926",
+    pressed: "#3F3A33",
+    focus: "#93CFEE",
+    inspected: "#ACA59B",
+    hint: darkTextPalette.muted,
+    menu: { background: "#24211E", edge: "#594F44" },
     link: "#D6BA86",
     background: darkNeutralRamp.background,
     surface: darkNeutralRamp.surface,
@@ -217,10 +251,10 @@ export const atlasPalettes: Record<ResolvedColorScheme, AtlasPalette> = {
     border: darkNeutralRamp.border,
     separator: darkNeutralRamp.separator,
     selection: {
-      background: "#503129",
-      text: darkTextPalette.text,
-      hover: "#5A3930",
-      border: "#B55D49",
+      background: "#302A20",
+      text: "#D6BA86",
+      hover: "#413727",
+      border: "#D6BA86",
     },
     contextBar: darkNeutralRamp.surface,
     shell: {
@@ -254,10 +288,10 @@ export const atlasPalettes: Record<ResolvedColorScheme, AtlasPalette> = {
     tooltip: { background: darkNeutralRamp.shell, text: "#FFF8EF" },
     navigation: {
       activeText: "#D6BA86",
-      hoverText: "#D6BA86",
+      hoverText: darkTextPalette.text,
       pressedText: "#D6BA86",
-      activeBackground: "#503129",
-      hoverBackground: "#503129",
+      activeBackground: darkNeutralRamp.shell,
+      hoverBackground: "#2B2926",
     },
     recordKind: { text: "#A8C7B0", background: "#29312B", border: "#5C7662" },
     filter: {

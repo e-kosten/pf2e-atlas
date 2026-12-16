@@ -14,23 +14,32 @@
   --muted: #685f54;
   --comparison-reference-text: color-mix(in srgb, #292621 64%, #fffcf4);
   --comparison-reference-badge-text: color-mix(in srgb, #292621 68%, #fffcf4);
-  --comparison-selected-bg: color-mix(in srgb, #eaddcb 35%, #fffcf4);
+  --comparison-selected-bg: color-mix(in srgb, #f5ebd5 35%, #fffcf4);
   --text-dimmed: color-mix(in srgb, #292621 65%, #fffcf4);
   --line: #d6c6ad;
   --split: #d6c6ad;
-  --primary: #8c333a;
-  --primary-hover: #9d4349;
-  --on-primary: #ffffff;
-  --primary-active: #74272e;
-  --destructive-fill: #a01f38;
-  --destructive-hover: #b02743;
-  --destructive-pressed: #7f1730;
+  --action-fill: #cba65f;
+  --action-hover: #d9b773;
+  --action-pressed: #b9904c;
+  --action-text: #292621;
+  --action-border: #876428;
+  --resource-fill: #765319;
+  --resource-text: #fffcf4;
+  --focus: #185a83;
+  --hover: #ebe7df;
+  --field-border: #937e68;
+  --inspected: #716b62;
+  --menu-edge: #d8cebf;
+  --destructive-border: #74272e;
+  --destructive-fill: #8c333a;
+  --destructive-hover: #9d4349;
+  --destructive-pressed: #74272e;
   --destructive-text: #ffffff;
   --link: #346c63;
-  --selection-bg: #eaddcb;
-  --selection-text: #6e272d;
-  --selection-hover-bg: #e1d0b9;
-  --selection-border: #8c333a;
+  --selection-bg: #f5ebd5;
+  --selection-text: #765319;
+  --selection-hover-bg: #eee0c2;
+  --selection-border: #765319;
   --record-kind-text: #2d625a;
   --record-kind-bg: #eef4f0;
   --record-kind-border: #9eb8b1;
@@ -38,9 +47,9 @@
   --shell-bg: #f6efe3;
   --shell-text: #292621;
   --shell-border: #d6c6ad;
-  --shell-nav-hover-text: #9d4349;
-  --shell-nav-selected-text: #8c333a;
-  --shell-nav-selected-bg: #eaddcb;
+  --shell-nav-hover-text: #292621;
+  --shell-nav-selected-text: #765319;
+  --shell-nav-hover-bg: #ebe7df;
   --brand-text: #8c333a;
   --brand-mark-ring: #8c333a;
   --brand-mark-cardinal: #fffcf4;
@@ -102,22 +111,39 @@
   --panel-padding: 16px;
 }
 
-/* Solid destructive confirmations have their own fills and label color. */
-.atlas-destructive-confirm.atlas-destructive-confirm:enabled:not(
-    [aria-disabled="true"]
+/* Button exposes one primary token for both ink and fill. Scope solid states
+   here so an ordinary link or quiet choice never inherits action ink. */
+.atlas-primary-action {
+  --solid-bg: var(--action-fill);
+  --solid-hover: var(--action-hover);
+  --solid-pressed: var(--action-pressed);
+  --solid-ink: var(--action-text);
+  --solid-edge: var(--action-border);
+}
+.atlas-destructive-confirm {
+  --solid-bg: var(--destructive-fill);
+  --solid-hover: var(--destructive-hover);
+  --solid-pressed: var(--destructive-pressed);
+  --solid-ink: var(--destructive-text);
+  --solid-edge: var(--destructive-border);
+}
+.ant-btn:is(.atlas-primary-action, .atlas-destructive-confirm):not(
+    :disabled,
+    [aria-disabled="true"],
+    .ant-btn-disabled
   ) {
-  background: var(--destructive-fill);
-  color: var(--destructive-text);
-}
-.atlas-destructive-confirm.atlas-destructive-confirm:enabled:not(
-    [aria-disabled="true"]
-  ):hover {
-  background: var(--destructive-hover);
-}
-.atlas-destructive-confirm.atlas-destructive-confirm:enabled:not(
-    [aria-disabled="true"]
-  ):active {
-  background: var(--destructive-pressed);
+  background: var(--solid-bg);
+  border-color: var(--solid-edge);
+  color: var(--solid-ink);
+  font-weight: 600;
+  &:hover {
+    background: var(--solid-hover);
+    color: var(--solid-ink);
+    border-color: var(--solid-edge);
+  }
+  &:active {
+    background: var(--solid-pressed);
+  }
 }
 
 /* These classes are supplied through Ant's public Button semantic hook. */
@@ -128,6 +154,7 @@
     [aria-disabled="true"]
   ) {
   border-color: var(--selection-border);
+  font-weight: 600;
   background: var(--selection-bg);
 }
 .atlas-accent-control--filled.atlas-accent-control--filled:not(:disabled):not(
@@ -162,4 +189,65 @@
     [aria-disabled="true"]
   ):is(:hover, :active) {
   background: var(--selection-hover-bg);
+}
+
+.atlas-menu.ant-dropdown-menu {
+  box-shadow:
+    0 0 0 1px var(--menu-edge),
+    var(--shadow);
+}
+.atlas-menu
+  .atlas-menu-item.ant-dropdown-menu-item-selected:not(
+    .ant-dropdown-menu-item-disabled,
+    .ant-dropdown-menu-item-danger
+  ),
+.atlas-select-popup
+  .atlas-select-option.ant-select-item-option-selected:not(
+    .ant-select-item-option-disabled
+  ) {
+  box-shadow: inset 3px 0 var(--selection-border);
+  font-weight: 600;
+  &:hover {
+    background: var(--selection-hover-bg);
+  }
+}
+.atlas-menu
+  .atlas-menu-item:not(.ant-dropdown-menu-item-disabled, .ant-dropdown-menu-item-danger)
+  a {
+  color: inherit;
+}
+.atlas-menu
+  .atlas-menu-item.ant-dropdown-menu-item-danger:not(
+    .ant-dropdown-menu-item-disabled
+  ):is(:hover, .ant-dropdown-menu-item-active) {
+  color: var(--danger);
+  background: var(--filter-exclude-bg);
+}
+.atlas-menu .atlas-menu-item:is(:focus-visible, :has(:focus-visible)) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.atlas-menu .atlas-menu-item a:focus-visible {
+  outline: none;
+}
+.ant-segmented .ant-segmented-item-selected:not(.ant-segmented-item-disabled) {
+  box-shadow: inset 0 0 0 1px var(--selection-border);
+  font-weight: 600;
+}
+.ant-input-outlined:focus-within,
+.ant-input-number-outlined:focus-within,
+.ant-select-outlined.ant-select-focused {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .atlas-menu-item.ant-dropdown-menu-item-selected,
+  .atlas-select-option.ant-select-item-option-selected,
+  .ant-segmented-item-selected {
+    border-inline-start: 3px solid Highlight;
+  }
 }

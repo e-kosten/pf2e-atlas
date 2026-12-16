@@ -426,13 +426,6 @@ export function MarkdownEditor({
       <ConfigProvider
         theme={{
           token: { motion: false },
-          components: {
-            Segmented: {
-              itemSelectedBg: "var(--panel-elevated)",
-              itemSelectedColor: "var(--text)",
-              trackBg: "var(--panel)",
-            },
-          },
         }}
       >
         <div className="markdown-editor__toolbar">

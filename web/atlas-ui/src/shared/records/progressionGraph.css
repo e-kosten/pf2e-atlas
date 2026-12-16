@@ -348,7 +348,7 @@
 .progression-graph__node[data-connector-endpoint]:has(
     > .progression-graph__card:focus
   ) {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
   background: var(--selection-bg);
 }
