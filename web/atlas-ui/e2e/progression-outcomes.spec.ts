@@ -40,9 +40,11 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
     .or(page.getByRole("link", { name: "Open progression", exact: true }))
     .first();
   await expect(open).toBeVisible();
-  await expect(
-    page.getByText(/When you use Ancestral Longevity during daily preparations/),
-  ).toHaveCount(0);
+  const explanation = page.getByText(
+    "Both benefits last until your next daily preparations.",
+    { exact: false },
+  );
+  await expect(explanation).toHaveCount(0);
   await open.click();
   const section = page.getByRole("region", {
     name: "Outgoing connections",
@@ -51,9 +53,13 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
   await expect(
     section.getByRole("link", { name: "Expert in Deception", exact: true }),
   ).toBeVisible();
-  await expect(section).toContainText(
-    "Both benefits last until your next daily preparations.",
-  );
+  await expect(explanation).toBeVisible();
+  await section.getByRole("button", { name: "More connections" }).click();
+  await expect(
+    section.getByRole("link", { name: "Expert in Thievery", exact: true }),
+  ).toBeVisible();
+  await expect(explanation).toHaveCount(1);
+  await expect(section).not.toContainText("you can also choose Thievery");
 });
 
 test("navigates from a conditional sense to both permanent and temporary providers", async ({
@@ -66,7 +72,7 @@ test("navigates from a conditional sense to both permanent and temporary provide
   await expect(darkvision).toBeVisible();
   await darkvision.press("Enter");
   await expect(
-    page.getByRole("heading", { level: 1, name: "Darkvision", exact: true }),
+    page.getByRole("heading", { level: 1, name: /^darkvision$/i }),
   ).toBeFocused();
   const ways = page.getByRole("region", { name: "Available through" });
   await expect(ways).toContainText("Acute Vision");

@@ -1303,9 +1303,14 @@ function RecordConnections({
   const SectionHeading = compactConnections ? "h2" : "h3";
   if (query.isPending)
     return context.workspace ? null : <LoadingStatus label="Loading connections…" />;
-  const notes = pages?.flatMap((page) => page.source_notes ?? []) ?? [];
-  const explained = new Set(notes.flatMap((note) => note.alternatives ?? []));
-  if (!links.length && !notes.length && !query.hasNextPage && !query.error) return null;
+  const pageNotes = pages?.flatMap((page) => page.source_notes ?? []) ?? [];
+  // Each page identifies the routes covered by a shared choice. Keep every
+  // route ID while showing the explanation only once across continuations.
+  const explained = new Set(pageNotes.flatMap((note) => note.alternatives ?? []));
+  const notes = new Map(
+    pageNotes.map((note) => [JSON.stringify([note.location, note.text]), note.text]),
+  );
+  if (!links.length && !notes.size && !query.hasNextPage && !query.error) return null;
   return (
     <ProgressionListSection
       title={
@@ -1316,8 +1321,8 @@ function RecordConnections({
       pages={JSON.stringify(options.queryKey)}
       className={compactConnections ? "record-progression__compact-rows" : undefined}
     >
-      {notes.map((note, i) => (
-        <p key={note.location.field + ":" + i}>{note.text}</p>
+      {Array.from(notes, ([key, text]) => (
+        <p key={key}>{text}</p>
       ))}
       {links.length > 0 && (
         <ul className="record-progression__relations">
