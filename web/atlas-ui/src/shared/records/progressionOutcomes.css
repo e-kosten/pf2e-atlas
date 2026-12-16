@@ -24,7 +24,7 @@
   cursor: pointer;
   padding-block: var(--space-control);
 }
-.progression-skill-choices ul {
+.progression-skill-choices ul:not(.progression-skill-index) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: var(--space-control);
@@ -38,6 +38,47 @@
 .progression-schedule {
   margin-block: var(--space-control);
 }
-.progression-skill-stages {
-  padding-inline-start: var(--space-group);
+.progression-skill-index {
+  container-type: inline-size;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-inline-size: 40rem;
+}
+.progression-skill-index li {
+  padding-block: var(--space-control);
+}
+.progression-skill-index li + li {
+  border-block-start: 1px solid var(--line);
+}
+.progression-skill-index li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-control);
+}
+.progression-skill-index a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.5rem;
+}
+@container (width < 32rem) {
+  .progression-skill-index li > span {
+    font-weight: 600;
+  }
+}
+@container (min-width: 32rem) {
+  .progression-skill-index li {
+    display: grid;
+    grid-template-columns: 28% 1fr;
+    align-items: center;
+    padding-block: 0;
+  }
+}
+@container (max-width: 18rem) {
+  .progression-skill-index li > div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
 }

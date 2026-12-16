@@ -228,45 +228,72 @@ test("attribute modifiers keep the exact prerequisite and restore the previous v
   await expect(page.getByRole("region", { name: "18 records" })).toBeVisible();
 });
 
-test("keeps both Natural Skill prompts and the two Tome schedules navigable", async ({
+test("keeps both Natural Skill prompts navigable", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/characters/progression?record=feats-srd%3ARfyhlyql1GSoDkI2");
+  const skills = page.getByRole("region", { name: "Proficiencies" });
+  await expect(skills.locator("summary")).toHaveCount(2);
+  await expect(skills.locator("details a")).toHaveCount(32);
+  await skills.locator("summary").last().press("Enter");
+  const destination = skills.locator("details").last().getByRole("link").first();
+  await destination.press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: /in Acrobatics/ }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(destination).toBeFocused();
+  expect(
+    await skills.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+  ).toBeTruthy();
+});
+
+test("Tome shows both picks together and links each distinct skill rank once", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 800 });
-  for (const [key, stages, links] of [
-    ["feats-srd:Rfyhlyql1GSoDkI2", 2, 32],
-    ["classfeatures:oADE2kM43wpF7MT5", 8, 128],
-  ] as const) {
-    await page.goto("/characters/progression?record=" + encodeURIComponent(key));
-    const skills = page.getByRole("region", { name: "Proficiencies" });
-    if (stages === 8) {
-      const table = skills.getByRole("table", { name: "Temporary skill ranks" });
-      await expect(table.getByRole("row").last().getByRole("cell")).toHaveText([
-        "Legendary",
-        "Legendary",
-      ]);
-      await expect(skills).toContainText("if it already has the adept benefit");
-      await skills.getByText("Explore skill ranks", { exact: true }).press("Enter");
-    }
-    await expect(skills.locator("summary")).toHaveCount(
-      stages + (stages === 8 ? 1 : 0),
-    );
-    await expect(skills.locator("details a")).toHaveCount(links);
-    await skills.locator("summary").last().press("Enter");
-    await expect(
-      skills.locator("details").last().getByRole("link").first(),
-    ).toBeVisible();
-    const destination = skills.locator("details").last().getByRole("link").first();
-    await destination.press("Enter");
-    await expect(
-      page.getByRole("heading", { level: 1, name: /in Acrobatics/ }),
-    ).toBeVisible();
-    await page.goBack();
-    await expect(destination).toBeVisible();
-    await expect(destination).toBeFocused();
-    expect(
-      await skills.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
-    ).toBeTruthy();
-  }
+  await page.goto("/characters/progression?record=classfeatures%3AoADE2kM43wpF7MT5");
+  const skills = page.getByRole("region", { name: "Proficiencies" });
+  const table = skills.getByRole("table", { name: "Temporary skill ranks" });
+  await expect(table.getByRole("row").last().getByRole("cell")).toHaveText([
+    "Legendary",
+    "Legendary",
+  ]);
+  await expect(skills).toContainText("if it already has the adept benefit");
+  const disclosure = skills.locator("details");
+  await expect(disclosure).toHaveCount(1);
+  const destination = disclosure.getByRole("link", {
+    name: "Expert in Deception",
+    exact: true,
+  });
+  await expect(destination).toBeHidden();
+  await skills.getByText("Skill progression", { exact: true }).press("Enter");
+  const rows = disclosure.getByRole("listitem");
+  await expect(rows).toHaveCount(16);
+  await expect(rows.first()).toContainText("Acrobatics");
+  await expect(rows.last()).toContainText("Thievery");
+  await expect(rows.filter({ hasText: "Deception" }).getByRole("link")).toHaveText([
+    "Trained",
+    "Expert",
+    "Master",
+    "Legendary",
+  ]);
+  const links = disclosure.getByRole("link");
+  await expect(links).toHaveCount(64);
+  expect(
+    await links.evaluateAll(
+      (nodes) => new Set(nodes.map((node) => node.getAttribute("href"))).size,
+    ),
+  ).toBe(64);
+  expect(
+    await skills.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+  ).toBeTruthy();
+  await destination.press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Expert in Deception" }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(destination).toBeVisible();
+  await expect(destination).toBeFocused();
 });
 
 test("Timing fits a narrow drawer and keeps legacy level comparisons separate", async ({

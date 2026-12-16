@@ -129,6 +129,37 @@ function SkillSchedule({ schedule }: { schedule: ProgressionSkillScheduleView })
   );
 }
 
+// The schedule already explains each pick. Link each distinct destination
+// once, even when both picks reach it at different stages.
+function skillRankIndex(links: Link[]) {
+  const skills = new Map<string, Map<string, ReactNode>>();
+  for (const link of links) {
+    const { subject, fact } = link.neighbor;
+    if (
+      subject.kind !== "requirement" ||
+      fact?.kind !== "proficiency" ||
+      fact.subject.kind !== "skill"
+    )
+      return null;
+    const ranks = skills.get(fact.subject.name) ?? new Map<string, ReactNode>();
+    if (!ranks.has(subject.key))
+      ranks.set(subject.key, destination(link, fact.rank_label));
+    skills.set(fact.subject.name, ranks);
+  }
+  return (
+    <ul className="progression-skill-index">
+      {Array.from(skills)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, ranks]) => (
+          <li key={name}>
+            <span>{name}</span>
+            <div>{Array.from(ranks.values())}</div>
+          </li>
+        ))}
+    </ul>
+  );
+}
+
 function SkillChoices({
   links,
   expansion,
@@ -138,6 +169,24 @@ function SkillChoices({
   expansion: Expansion;
   schedule?: ProgressionSkillScheduleView;
 }) {
+  const summary = presentation(links[0].route)?.summary;
+  const index = schedule && skillRankIndex(links);
+  if (schedule && index) {
+    return (
+      <div className="progression-skill-choices">
+        {summary && <p>{summary}</p>}
+        <SkillSchedule schedule={schedule} />
+        <SkillDisclosure
+          branch={schedule.group_id}
+          label="Skill progression"
+          expansion={expansion}
+        >
+          {index}
+        </SkillDisclosure>
+      </div>
+    );
+  }
+
   const stages = new Map<number, Link[]>();
   for (const link of links) {
     const view = presentation(link.route)!;
@@ -145,7 +194,6 @@ function SkillChoices({
     entries.push(link);
     stages.set(view.order, entries);
   }
-  const summary = presentation(links[0].route)?.summary;
   const choices = Array.from(stages, ([order, rows]) => {
     const layout = presentation(rows[0].route)?.layout;
     if (layout?.kind !== "skills") return null;
@@ -174,20 +222,7 @@ function SkillChoices({
   return (
     <div className="progression-skill-choices">
       {summary && <p>{summary}</p>}
-      {schedule ? (
-        <>
-          <SkillSchedule schedule={schedule} />
-          <SkillDisclosure
-            branch={schedule.group_id}
-            label="Explore skill ranks"
-            expansion={expansion}
-          >
-            <div className="progression-skill-stages">{choices}</div>
-          </SkillDisclosure>
-        </>
-      ) : (
-        choices
-      )}
+      {choices}
     </div>
   );
 }
