@@ -2035,6 +2035,14 @@
           "field": {
             "type": "string"
           },
+          "imprecise_range_feet": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "level": {
             "format": "int32",
             "minimum": 0,
@@ -2065,19 +2073,124 @@
         "type": "object"
       },
       "CapabilityGuard": {
-        "enum": [
-          "ancestry_gives_low_light_vision",
-          "ancestry_lacks_low_light_vision",
-          "raging",
-          "raging_with_low_light_vision",
-          "fuath",
-          "haniver_or_second_fuath_selection",
-          "has_incredible_investiture",
-          "lacks_incredible_investiture",
-          "witch",
-          "common_or_accessible_language"
-        ],
-        "type": "string"
+        "oneOf": [
+          {
+            "description": "The enabled alternatives are disjunctive. Otherwise selects the\ncomplementary benefit when none of the alternatives applies.",
+            "properties": {
+              "prior_vision": {
+                "description": "The enabled alternatives are disjunctive. Otherwise selects the\ncomplementary benefit when none of the alternatives applies.",
+                "properties": {
+                  "ancestry_low_light": {
+                    "type": "boolean"
+                  },
+                  "exclude_darkvision": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/DarkvisionExclusion",
+                        "description": "Applies to both branches before testing the alternatives."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "otherwise": {
+                    "type": "boolean"
+                  },
+                  "prior_low_light": {
+                    "type": "boolean"
+                  },
+                  "repeat": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ancestry_low_light",
+                  "prior_low_light",
+                  "repeat",
+                  "otherwise"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "prior_vision"
+            ],
+            "type": "object"
+          },
+          {
+            "enum": [
+              "raging"
+            ],
+            "type": "string"
+          },
+          {
+            "enum": [
+              "raging_with_low_light_vision"
+            ],
+            "type": "string"
+          },
+          {
+            "properties": {
+              "heritage": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "or_repeat_for": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "heritage"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "feat": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "present": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "present"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "feat"
+            ],
+            "type": "object"
+          },
+          {
+            "enum": [
+              "witch"
+            ],
+            "type": "string"
+          },
+          {
+            "enum": [
+              "common_or_accessible_language"
+            ],
+            "type": "string"
+          }
+        ]
       },
       "CastingCriterion": {
         "oneOf": [
@@ -5931,6 +6044,13 @@
           "normal",
           "double",
           "half"
+        ],
+        "type": "string"
+      },
+      "DarkvisionExclusion": {
+        "enum": [
+          "ancestry",
+          "any"
         ],
         "type": "string"
       },

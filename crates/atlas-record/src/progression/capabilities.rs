@@ -17,6 +17,7 @@ fn change(field: String, target: Target, operation: Operation) -> Change {
         level: None,
         duration: OutcomeDuration::Permanent,
         condition: None,
+        imprecise_range_feet: None,
         written: None,
     }
 }
@@ -47,14 +48,29 @@ pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
         .unwrap_or_default();
     if let Some(features) = system.subfeatures.as_value() {
         if let Some(senses) = features.senses.as_value() {
+            use atlas_foundry_model::generated::FeatSystemSourceSubfeaturesSourceFromSchemaSensesPartialBloodsenseSourceFromSchemaAcuity as Acuity;
+            // All false means an ordinary grant. Unknown or partial flags
+            // cannot justify either half of a conditional vision change.
+            let vision = match senses.darkvision.as_value().map(|entry| &entry.special) {
+                None | Some(SourcePresence::Missing) => Some((false, false, false)),
+                Some(SourcePresence::Value(special))
+                    if special.additional_fields.fields().is_empty() =>
+                {
+                    special
+                        .ancestry
+                        .as_value()
+                        .zip(special.llv.as_value())
+                        .zip(special.second.as_value())
+                        .map(|((a, l), s)| (*a, *l, *s))
+                }
+                _ => None,
+            };
             for (name, entry) in [
                 ("low-light-vision", &senses.low_light_vision),
                 ("darkvision", &senses.darkvision),
                 ("greater-darkvision", &senses.greater_darkvision),
             ] {
                 if let Some(entry) = entry.as_value()
-                    && entry.special.as_value().is_none()
-                    && entry.range.as_value().is_none()
                     && entry.additional_fields.fields().is_empty()
                 {
                     let mut row = change(
@@ -62,12 +78,61 @@ pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
                         sense(name),
                         Operation::Grant,
                     );
+                    if name != "darkvision" && !matches!(entry.special, SourcePresence::Missing) {
+                        continue;
+                    }
+                    match (&entry.range, &entry.acuity) {
+                        (
+                            SourcePresence::Missing | SourcePresence::Null,
+                            SourcePresence::Missing | SourcePresence::Value(Acuity::Precise),
+                        ) => {}
+                        (
+                            SourcePresence::Value(range),
+                            SourcePresence::Value(Acuity::Imprecise),
+                        ) => {
+                            let Some(feet) = range
+                                .as_u64()
+                                .and_then(|n| u16::try_from(n).ok())
+                                .filter(|n| *n > 0)
+                            else {
+                                continue;
+                            };
+                            row.imprecise_range_feet = Some(feet);
+                        }
+                        _ => continue,
+                    }
+                    if name != "greater-darkvision" {
+                        let Some((ancestry_low_light, prior_low_light, repeat)) = vision else {
+                            continue;
+                        };
+                        if ancestry_low_light || prior_low_light || repeat {
+                            row.condition = Some(Guard::PriorVision {
+                                exclude_darkvision: Some(if name == "low-light-vision"
+                                    && text.contains("If you don't have low-light vision or darkvision, you gain low-light vision")
+                                {
+                                    atlas_domain::DarkvisionExclusion::Any
+                                } else {
+                                    atlas_domain::DarkvisionExclusion::Ancestry
+                                }),
+                                ancestry_low_light,
+                                prior_low_light,
+                                repeat,
+                                otherwise: name == "low-light-vision",
+                            });
+                        }
+                    }
                     if key == "feats-srd:8JyyB66LK0pOpnYv" && name == "low-light-vision" {
                         let span = "You gain low-light vision, or you gain darkvision if your ancestry already grants you low-light vision.";
                         if !text.contains(span) {
                             continue;
                         }
-                        row.condition = Some(Guard::AncestryLacksLowLightVision);
+                        row.condition = Some(Guard::PriorVision {
+                            exclude_darkvision: None,
+                            ancestry_low_light: true,
+                            prior_low_light: false,
+                            repeat: false,
+                            otherwise: true,
+                        });
                         row.written = Some(span.into());
                     }
                     changes.push(row);
@@ -237,7 +302,13 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
             let mut row = change(field, sense(&name), Operation::Grant);
             match singleton(&s.predicate) {
                 Some("self:low-light-vision:from-ancestry") => {
-                    row.condition = Some(Guard::AncestryGivesLowLightVision)
+                    row.condition = Some(Guard::PriorVision {
+                        exclude_darkvision: None,
+                        ancestry_low_light: true,
+                        prior_low_light: false,
+                        repeat: false,
+                        otherwise: false,
+                    })
                 }
                 Some("self:effect:rage") => {
                     if key == "feats-srd:k0NNa5Ko4XhDdBYB" {
@@ -286,12 +357,18 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
             );
             let (condition, span) = match (feet, speed.predicate.as_value().map(Vec::as_slice)) {
                 (15, None) => (
-                    Guard::Fuath,
+                    Guard::Heritage {
+                        name: "fuath gremlin".into(),
+                        or_repeat_for: None,
+                    },
                     "If you have the fuath gremlin heritage, you gain a swim Speed of 15 feet.",
                 ),
                 (25, Some([Atom::Disjunction(or)])) if matches!(or.or.as_value().map(Vec::as_slice),Some([Atom::String(h),Atom::String(s)]) if h=="heritage:haniver-gremlin"&&s=="feat:sea-gremlin:2") => {
                     (
-                        Guard::HaniverOrSecondFuathSelection,
+                        Guard::Heritage {
+                            name: "haniver gremlin".into(),
+                            or_repeat_for: Some("fuath gremlin".into()),
+                        },
                         "you can take this feat a second time to increase your swim Speed to 25 feet.",
                     )
                 }
@@ -327,10 +404,16 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
                     let mut row = change(field, Target::InvestedItems, op);
                     row.condition = match effect.predicate.as_value().map(Vec::as_slice) {
                         Some([Atom::String(s)]) if s == "feat:incredible-investiture" => {
-                            Some(Guard::HasIncredibleInvestiture)
+                            Some(Guard::Feat {
+                                name: "Incredible Investiture".into(),
+                                present: true,
+                            })
                         }
                         Some([Atom::Negation(n)]) if matches!(n.not.as_value(),Some(Atom::String(s)) if s=="feat:incredible-investiture") => {
-                            Some(Guard::LacksIncredibleInvestiture)
+                            Some(Guard::Feat {
+                                name: "Incredible Investiture".into(),
+                                present: false,
+                            })
                         }
                         None if matches!(effect.predicate, SourcePresence::Missing) => None,
                         _ => return,

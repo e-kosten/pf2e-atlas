@@ -536,9 +536,9 @@ pub(crate) fn field_value_counts(
     let total_values = values.len() as u64;
     let clause_id = request.clause_id.as_deref();
     let selection = selected(target.as_ref());
-    let options = if !values.is_empty() && is_prerequisite_choice(d) {
-        validate_prerequisite_replacements(d, &request.query, clause_id, &values)?;
-        let counts = grouped_prerequisite_counts(
+    let options = if !values.is_empty() && is_grouped_string_member(d) {
+        validate_member_replacements(d, &request.query, clause_id, &values)?;
+        let counts = grouped_member_counts(
             connection,
             reader,
             d,
@@ -621,12 +621,14 @@ fn facet_value_context(
     }
 }
 
-fn is_prerequisite_choice(d: &Descriptor) -> bool {
-    matches!(d.binding, Binding::PrerequisiteMember { .. })
-        && d.definition.field_type == QueryFieldType::String
+fn is_grouped_string_member(d: &Descriptor) -> bool {
+    matches!(
+        d.binding,
+        Binding::PrerequisiteMember { .. } | Binding::OutcomeMember { .. }
+    ) && d.definition.field_type == QueryFieldType::String
 }
 
-fn grouped_prerequisite_counts(
+fn grouped_member_counts(
     connection: &Connection,
     reader: Option<&crate::SqliteIndexReader>,
     d: &Descriptor,
@@ -650,7 +652,7 @@ fn grouped_prerequisite_counts(
         .unwrap_or_else(|| "1".to_owned());
     // The self-excluded root query preserves other collection clauses. Applying
     // the remaining member predicate here keeps the value and its rank or
-    // modifier on the same prerequisite, even if multiple members match a root.
+    // modifier on the same member, even if multiple members match a root.
     let sql = format!(
         "SELECT {value}, COUNT(DISTINCT r.record_id) FROM {from} ({eligible}) AND ({member})
          AND ({state})='value' AND ({value}) IS NOT NULL GROUP BY 1",
@@ -666,7 +668,7 @@ fn grouped_prerequisite_counts(
         .collect::<Result<_, _>>()?)
 }
 
-fn validate_prerequisite_replacements(
+fn validate_member_replacements(
     d: &Descriptor,
     query: &ValidatedQuery,
     clause_id: Option<&str>,
@@ -926,9 +928,9 @@ pub(crate) fn field_values(
     let kind_counts = matches!(d.binding, Binding::RootKind)
         .then(|| kind_counts(connection, reader, &base, &request.context))
         .transpose()?;
-    let prerequisite_counts = is_prerequisite_choice(d)
+    let member_counts = is_grouped_string_member(d)
         .then(|| {
-            grouped_prerequisite_counts(
+            grouped_member_counts(
                 connection,
                 reader,
                 d,
@@ -938,7 +940,7 @@ pub(crate) fn field_values(
             )
         })
         .transpose()?;
-    let mut values = match kind_counts.as_ref().or(prerequisite_counts.as_ref()) {
+    let mut values = match kind_counts.as_ref().or(member_counts.as_ref()) {
         Some(counts) => counts.keys().cloned().map(QueryLiteral::String).collect(),
         None => enumerate_values(
             connection,
@@ -1018,8 +1020,8 @@ pub(crate) fn field_values(
     }
     let options = if let Some(counts) = kind_counts {
         kind_options(d, &base, page, &selected, &counts)?
-    } else if let Some(counts) = prerequisite_counts {
-        validate_prerequisite_replacements(d, &request.query, clause_id, &page)?;
+    } else if let Some(counts) = member_counts {
+        validate_member_replacements(d, &request.query, clause_id, &page)?;
         string_count_options(page, &selected, &counts)
     } else {
         count_options(

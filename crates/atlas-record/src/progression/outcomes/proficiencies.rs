@@ -258,12 +258,11 @@ pub(super) fn append_rules(context: &Context<'_>, evidence: &mut ProficiencyEvid
             }
             let value = effect.value.as_value()?;
             let activation = context.condition(&effect.predicate, None)?;
-            if path == "system.proficiencies.defenses.heavy.rank"
-                && context.record.key().to_string() == "feats-srd:0XdK3BJBA66jBcbQ"
-                && activation.is_none()
-                && matches!(value,JSONValue::String(v) if v=="@actor.system.proficiencies.defenses.medium.rank")
+            if activation.is_none()
+                && let JSONValue::String(v) = value
+                && v.starts_with("@actor.system.proficiencies.defenses.")
             {
-                return warpriest(context, &field);
+                return inherited_armor(context, &field, path, v);
             }
             if let Some(key) = path
                 .strip_prefix("system.saves.")
@@ -357,6 +356,41 @@ fn selected_save(
 ) -> Option<Vec<ProficiencyOutcome>> {
     let flag = super::awards::binding_flag(key)?;
     let (producer, prompt) = context.prompt(index, flag)?;
+    if let Choices::ChoiceSetConfig(config) = prompt.choices.as_value()? {
+        if config.config.as_value()?.as_str() != "saves"
+            || !config.additional_fields.fields().is_empty()
+        {
+            return None;
+        }
+        let [Statement::String(test)] = config.predicate.as_value()?.as_slice() else {
+            return None;
+        };
+        let digit = test.strip_prefix("save:{choice|value}:rank:")?;
+        if digit.len() != 1 {
+            return None;
+        }
+        let prior = numeric_rank(Some(digit.parse().ok()?))?;
+        let available = context.condition(&prompt.predicate, None)?;
+        return ["fortitude", "reflex", "will"]
+            .into_iter()
+            .enumerate()
+            .map(|(option, name)| {
+                let subject = save(name)?;
+                let mut row = ProficiencyOutcome::fixed(field.into(), subject.clone(), rank);
+                row.producer = Some(producer);
+                row.option = Some(option);
+                row.selection = OutcomeSelection::Named;
+                row.availability = available.clone();
+                row.activation = activation.clone();
+                row.eligibility = Some(Condition::PriorRank {
+                    subject,
+                    comparison: GrantComparison::Exact,
+                    rank: Some(prior),
+                });
+                Some(row)
+            })
+            .collect();
+    }
     let Choices::Array(options) = prompt.choices.as_value()? else {
         return None;
     };
@@ -475,26 +509,63 @@ fn armor(context: &Context<'_>, index: usize, field: &str) -> Option<Vec<Profici
     Some(rows)
 }
 
-fn warpriest(context: &Context<'_>, field: &str) -> Option<Vec<ProficiencyOutcome>> {
-    let text = "You are trained in heavy armor. Whenever you gain a class feature that grants you expert or greater proficiency in medium armor, you also gain that proficiency in heavy armor.";
-    if !context.description()?.contains(text) {
+fn inherited_armor(
+    context: &Context<'_>,
+    field: &str,
+    path: &str,
+    value: &str,
+) -> Option<Vec<ProficiencyOutcome>> {
+    use ProficiencyRank::*;
+    let (target, base, highest, text) = match (
+        context.record.key().to_string().as_str(),
+        path,
+        value,
+    ) {
+        (
+            "feats-srd:0XdK3BJBA66jBcbQ",
+            "system.proficiencies.defenses.heavy.rank",
+            "@actor.system.proficiencies.defenses.medium.rank",
+        ) => (
+            Heavy,
+            Medium,
+            Legendary,
+            "You are trained in heavy armor. Whenever you gain a class feature that grants you expert or greater proficiency in medium armor, you also gain that proficiency in heavy armor.",
+        ),
+        (
+            "classfeatures:ONKUKCdsbGwhVoUb",
+            "system.proficiencies.defenses.medium.rank",
+            "@actor.system.proficiencies.defenses.light.rank",
+        ) => (
+            Medium,
+            Light,
+            Master,
+            "When you gain light armor expertise, you also gain expert proficiency in medium armor, and when you gain light armor mastery, you also gain master proficiency in medium armor.",
+        ),
+        _ => return None,
+    };
+    let description = context.description()?;
+    if !description.contains(text)
+        || (target == Medium
+            && !description
+                .contains("You're trained in your deity's divine skill and medium armor"))
+    {
         return None;
     }
-    use ProficiencyRank::*;
     Some(
         [Trained, Expert, Master, Legendary]
             .into_iter()
+            .take(if highest == Master { 3 } else { 4 })
             .map(|rank| {
                 let mut row = ProficiencyOutcome::fixed(
                     field.into(),
-                    Subject::ClassCategory { category: Heavy },
+                    Subject::ClassCategory { category: target },
                     rank,
                 );
                 row.written = Some(text.into());
                 if rank != Trained {
                     row.selection = OutcomeSelection::Automatic;
                     row.activation = Some(Condition::ClassFeatureRank {
-                        subject: Subject::ClassCategory { category: Medium },
+                        subject: Subject::ClassCategory { category: base },
                         rank,
                     });
                 }

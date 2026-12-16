@@ -176,7 +176,10 @@ uses existing indexed facts and requires no additional refresh.
 Explicit feat access and prerequisites share the edge table. The separate
 outcomes table indexes possible benefits and changes. Ordinary relationships
 retain literal grant evidence. The app service generates standard skill
-increases only for a skill or applicable Lore rank.
+increases only for a skill or applicable Lore rank. The index checks the
+training source for restrictions when loading Lore subjects. The finder and
+both graph directions honor the same restriction while retaining authored
+prerequisites and independently supported upgrades.
 
 The record interpreter distinguishes choice availability, option eligibility,
 effect activation and the provider’s own prerequisites. For example, Captivator
@@ -187,11 +190,14 @@ covers every valid choice at the relevant time. Temporary proficiency cannot
 supply permanent training. Award proof retains its acquisition and recheck
 rules independently of discovery.
 
-The publication spool collects earlier selection bindings and the checked
-archetype journal page as admitted records arrive. Deep verification rebuilds
+The publication spool collects earlier selection bindings, the checked
+archetype journal page and linked proficiency evidence as admitted records
+arrive. The record interpreter checks the linked action for Loremaster Lore
+and the implement features for Tome. A missing witness withholds the affected
+stage. Display titles supply no mechanical evidence. Deep verification rebuilds
 them in its identity pass. Both passes interpret benefits in the context of
 that complete inventory. Retrieval pages distinct neighbors before resolving
-all their witnesses, batching source reads for those owners. A deferred grant
+all their witnesses, batching source reads for owners and their dependencies. A deferred grant
 retains both the producer and consumer addresses. A spell slot retains its
 tradition, source and rank. Replacement and suppression describe a change to
 an ordinary class schedule without rewriting that schedule.
@@ -216,7 +222,10 @@ use the focused prerequisite read, which preserves the full grouping tree.
 The app service projects content headings and grouping identities from
 replayed provider evidence, including choices outside the current page.
 List and CLI can group compatible alternatives while Graph and JSON retain
-the original route IDs. A removal or replacement has a separate incoming
+the original route IDs. Timing and selection belong to the outcome itself.
+The two daily choices for Tome share destinations. Its schedule summarizes
+the validated stages only when both choices cover the complete skill set.
+A removal or replacement has a separate incoming
 heading. For attribute minima the subject overview returns the exact
 selected modifier and canonical sibling keys from indexed prerequisites
 in the same generation. Changing the modifier opens another subject visit.

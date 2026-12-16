@@ -838,9 +838,9 @@ mod tests {
         };
         assert_eq!(route.notes, ["Only while raging."]);
         let encoded = serde_json::to_value(route).unwrap();
-        assert_eq!(encoded["outcome"]["kind"], "advancement");
+        assert_eq!(encoded["outcome"]["effect"]["kind"], "advancement");
         assert_eq!(
-            encoded["outcome"]["value"]["value"]["duration"],
+            encoded["outcome"]["effect"]["value"]["value"]["duration"],
             "temporary"
         );
         let outgoing =

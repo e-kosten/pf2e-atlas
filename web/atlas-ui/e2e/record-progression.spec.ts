@@ -2015,12 +2015,18 @@ test("keeps the first grant page visible and retries a failed continuation", asy
       if (view.result.kind !== "connections")
         throw new Error("Expected a page of Medicine providers");
       const { links } = view.result.page;
+      // A provider can have multiple grants. Keep all its witnesses together
+      // just as the production cursor does when it pages distinct neighbors.
+      const keys = links.map((link) => link.neighbor.navigation?.record_key);
+      const next = [...new Set(keys)][firstPageSize];
+      if (!next) throw new Error("Expected another page of Medicine providers");
+      const split = keys.indexOf(next);
       continuation = {
         ...view,
         result: {
           ...view.result,
           offset: firstPageSize,
-          page: { links: links.slice(firstPageSize), dependents: [] },
+          page: { links: links.slice(split), dependents: [] },
         },
       };
       return route.fulfill({
@@ -2031,7 +2037,7 @@ test("keeps the first grant page visible and retries a failed continuation", asy
             ...view.result,
             page: {
               ...view.result.page,
-              links: links.slice(0, firstPageSize),
+              links: links.slice(0, split),
               next_offset: firstPageSize,
             },
           },

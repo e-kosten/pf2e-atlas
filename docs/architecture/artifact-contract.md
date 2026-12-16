@@ -386,7 +386,7 @@ records.
 Workspace migration 58 rebuilds `progression_edges` under its original name
 and preserves prerequisite and feat-access IDs and witnesses. The released
 migration 56 stays unchanged. Fixed skill rows lack the source conditions
-needed for the new relation. The reference refresh at `record-progression/v16`
+needed for the new relation. The reference refresh at `record-progression/v17`
 derives them again alongside conditional grants. Schema admission alone
 cannot make an unprepared generation usable. Saved records, existing subject
 links, archive format and compatible numerical embeddings survive the refresh.
@@ -397,7 +397,10 @@ replay. The target index serves reverse traversal. Proficiency floors and restri
 proficiency increases carry a target rank. A spell’s rank belongs to the spell effect.
 Verification compares the complete ordered projection, including providers
 with outcomes alone. Removal of the last outcome also withdraws the owner’s
-previous projection. See the [storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
+previous projection. Changes to supporting records also require replay of
+dependent outcomes, even if the provider itself is unchanged. For example,
+Loremaster Lore keeps its training if the linked Decipher Writing evidence
+is missing, but loses the disputed upgrade. See the [storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
 
 The draft migration 58 includes timing in its authenticated definition. A
 database prepared with an earlier draft checksum needs a separate preparation

@@ -90,14 +90,27 @@ impl ProficiencySupport {
                 && context
                     .description()
                     .is_some_and(|text| text.contains(REQUIREMENT));
-            evidence.outcomes.retain_mut(|row|{
-    if row.rank!=ProficiencyRank::Expert || !matches!(&row.subject,ProficiencySubject::Lore{name} if name=="Loremaster Lore"){return true}
-    evidence.diagnostics.push(ProficiencyDiagnostic{field:row.field.clone(),reason:ProficiencyIssue::Conflict});
-    if !supported{return false}
-    row.activation=Some(OutcomeCondition::PriorRank{subject:ProficiencySubject::SkillGroup{group:SkillGroup::DecipherWriting},comparison:GrantComparison::AtLeast,rank:Some(ProficiencyRank::Legendary)});
-    row.written=Some(REQUIREMENT.into());
-    true
-   });
+            evidence.outcomes.retain_mut(|row| {
+                if row.rank != ProficiencyRank::Expert
+                    || !matches!(&row.subject, ProficiencySubject::Lore { name } if name == "Loremaster Lore")
+                {
+                    return true;
+                }
+                evidence.diagnostics.push(ProficiencyDiagnostic {
+                    field: row.field.clone(),
+                    reason: ProficiencyIssue::Conflict,
+                });
+                if !supported {
+                    return false;
+                }
+                row.activation = Some(OutcomeCondition::PriorRank {
+                    subject: ProficiencySubject::SkillGroup { group: SkillGroup::DecipherWriting },
+                    comparison: GrantComparison::AtLeast,
+                    rank: Some(ProficiencyRank::Legendary),
+                });
+                row.written = Some(REQUIREMENT.into());
+                true
+            });
         } else if owner == TOME {
             evidence.outcomes.retain(|row| {
                 if row.requires_carried.as_deref() != Some("tome") {

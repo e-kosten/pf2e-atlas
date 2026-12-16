@@ -192,7 +192,7 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
                 let Effect::Proficiency(other) = effect else {
                     return false;
                 };
-                let mut candidate = other.clone();
+                let mut candidate = other.as_ref().clone();
                 candidate.option = p.option;
                 candidate.decision.clone_from(&p.decision);
                 candidate == *p
@@ -209,7 +209,7 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
         .provider_effects
         .iter()
         .filter_map(|e| match e {
-            Effect::Proficiency(o) if o.producer == Some(producer) => Some(o),
+            Effect::Proficiency(o) if o.producer == Some(producer) => Some(o.as_ref()),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -231,7 +231,8 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
         Some(ProficiencyDecision::Pick { position: 2, .. }) => "second ",
         _ => "",
     };
-    let prior = match &p.eligibility {
+    let second = super::second_pick_rank(p);
+    let prior = match second.or(p.eligibility.as_ref()) {
         Some(Condition::PriorRank {
             subject: ProficiencySubject::Skill { name: skill },
             comparison: GrantComparison::Exact,
@@ -250,7 +251,9 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
         if p.duration == OutcomeDuration::Temporary {
             view.summary=Some("Choose during daily preparations. The benefit lasts until your next daily preparations.".into());
         }
-        let pick = if position.is_empty() {
+        let pick = if second.is_some() {
+            "a different ".into()
+        } else if position.is_empty() {
             "one ".into()
         } else {
             format!("your {position}")
@@ -266,7 +269,11 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
     } else {
         format!("Choose one skill · {rank}")
     };
-    view.group_id = prompt;
+    view.group_id = if p.increase_from.is_some() {
+        format!("{prompt}:rank:{rank}")
+    } else {
+        prompt
+    };
     view.order = producer * 256 + usize::from(p.level.unwrap_or_default());
     view.layout = Layout::Skills { stage };
 }
@@ -314,27 +321,29 @@ pub(in crate::progression) fn tome_schedule(
     {
         return Ok(None);
     }
-    let keys = [
-        "classfeatures:gR8ODlO6au0laXo4",
-        "classfeatures:IGv5wS17AAi0U87W",
-        "classfeatures:Obm4ItMIIr0whYeO",
-        "classfeatures:QEtgbY8N2V4wTbsI",
-    ]
-    .into_iter()
-    .map(atlas_domain::RecordKey::parse)
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(graph::invalid_artifact)?;
-    let records = graph::summaries(retrieval, keys.iter())?;
-    let lookup = |index: usize, name: &str| {
-        records
-            .get(&keys[index])
-            .filter(|s| record_title(s) == name)
+    let keys = atlas_record::progression::ProficiencySupport::dependencies(&path.record)
+        .iter()
+        .copied()
+        .map(atlas_domain::RecordKey::parse)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(graph::invalid_artifact)?;
+    let [adept_key, paragon_key, choose_adept, choose_paragon] = keys.as_slice() else {
+        return Ok(None);
     };
-    let adept = lookup(0, "Adept Benefit (Tome)");
-    let paragon = lookup(1, "Paragon Benefit (Tome)");
-    let upgrades=match (lookup(2,"Implement Adept").and_then(display_level),lookup(3,"Implement Paragon").and_then(display_level)){
-        (Some(a),Some(p))=>format!("You can choose Tome for Implement Adept as early as level {a}. At level {p}, you can choose Tome for Implement Paragon if it already has the adept benefit."),
-        _=>"You can choose Tome for Implement Adept. To choose it for Implement Paragon, it must already have the adept benefit.".into(),
+    let records = graph::summaries(retrieval, keys.iter())?;
+    let lookup = |key: &atlas_domain::RecordKey, name: &str| {
+        records.get(key).filter(|s| record_title(s) == name)
+    };
+    let adept = lookup(adept_key, "Adept Benefit (Tome)");
+    let paragon = lookup(paragon_key, "Paragon Benefit (Tome)");
+    let upgrades = match (
+        lookup(choose_adept, "Implement Adept").and_then(display_level),
+        lookup(choose_paragon, "Implement Paragon").and_then(display_level),
+    ) {
+        (Some(a), Some(p)) => format!(
+            "You can choose Tome for Implement Adept as early as level {a}. At level {p}, you can choose Tome for Implement Paragon if it already has the adept benefit."
+        ),
+        _ => "You can choose Tome for Implement Adept. To choose it for Implement Paragon, it must already have the adept benefit.".into(),
     };
     let mut steps = Vec::new();
     let mut current = [Trained; 2];

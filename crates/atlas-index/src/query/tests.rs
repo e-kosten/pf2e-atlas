@@ -3287,6 +3287,17 @@ fn proficiency_grants_match_one_stage_and_count_distinct_providers() {
         .unwrap(),
     );
     assert_eq!(subjects.total_values, 3);
+    for entry in &subjects.options {
+        let QueryLiteral::String(value) = &entry.value else {
+            panic!("expected a subject")
+        };
+        let exact = result(
+            &db,
+            &format!("proficiency_grants.exists(g, g.subject == '{value}' && g.rank == 'expert')"),
+        );
+        assert_eq!(entry.distinct_roots, exact.len() as u64);
+        assert_eq!(entry.selected, value == "deception");
+    }
     assert!(
         subjects
             .options

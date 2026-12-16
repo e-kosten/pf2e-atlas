@@ -112,6 +112,16 @@ pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTim
             unknown()
         };
     }
+    if row.increase_from.is_some()
+        && matches!(row.subject, atlas_domain::ProficiencySubject::Skill { .. })
+    {
+        let minimum = match row.rank {
+            atlas_domain::ProficiencyRank::Master => Some(7),
+            atlas_domain::ProficiencyRank::Legendary => Some(15),
+            _ => None,
+        };
+        return direct(provider.max(minimum), row.level);
+    }
     direct(provider, row.level)
 }
 

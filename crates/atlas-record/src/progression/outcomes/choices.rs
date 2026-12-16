@@ -1,7 +1,38 @@
 use super::*;
 
 impl Context<'_> {
-    pub(super) fn choice(&self, row: &ProficiencyOutcome) -> Option<ProficiencyDecision> {
+    pub(super) fn paired_picks(&self, rows: &[ProficiencyOutcome]) -> Vec<[usize; 2]> {
+        let pick = |flag| {
+            let (index, prompt) = self.prompt(self.rules.len(), flag)?;
+            let Choices::ChoiceSetConfig(config) = prompt.choices.as_value()? else {
+                return None;
+            };
+            (config.config.as_value()?.as_str() == "skills"
+                && rows.iter().any(|r| {
+                    r.producer == Some(index)
+                        && r.selection == OutcomeSelection::Open
+                        && r.rank == ProficiencyRank::Trained
+                        && r.duration == OutcomeDuration::Permanent
+                }))
+            .then_some(index)
+        };
+        [
+            ("skillOne", "skillTwo"),
+            ("untrainedSkillOne", "untrainedSkillTwo"),
+        ]
+        .into_iter()
+        .filter_map(|(a, b)| {
+            let pair = [pick(a)?, pick(b)?];
+            (pair[0] < pair[1]).then_some(pair)
+        })
+        .collect()
+    }
+
+    pub(super) fn choice(
+        &self,
+        row: &ProficiencyOutcome,
+        paired: &[[usize; 2]],
+    ) -> Option<ProficiencyDecision> {
         let RuleSource::ChoiceSet(prompt) = self.rules.get(row.producer?)?.as_ref()? else {
             return None;
         };
@@ -44,17 +75,14 @@ impl Context<'_> {
                 })
             }
             Choices::ChoiceSetConfig(_) if row.selection == OutcomeSelection::Open => {
-                match prompt.flag.as_value()?.as_str() {
-                    "skillOne" => Some(ProficiencyDecision::Pick {
-                        position: 1,
-                        count: 2,
-                    }),
-                    "skillTwo" => Some(ProficiencyDecision::Pick {
-                        position: 2,
-                        count: 2,
-                    }),
-                    _ => None,
-                }
+                let producer = row.producer?;
+                let index = paired
+                    .iter()
+                    .find_map(|pair| pair.iter().position(|&i| i == producer))?;
+                Some(ProficiencyDecision::Pick {
+                    position: index as u8 + 1,
+                    count: 2,
+                })
             }
             _ => None,
         }
@@ -219,7 +247,7 @@ impl Context<'_> {
         if let Some((producer, prompt)) = self.prompt(index, flag) {
             match prompt.choices.as_value()? {
                 Choices::ChoiceSetConfig(config) if key.is_none() => {
-                    rows = self.configured(config, producer, field, value)?;
+                    rows = self.configured_choice(config, producer, field, value)?;
                     for row in &mut rows {
                         row.availability = self.condition(&prompt.predicate, None)?;
                     }

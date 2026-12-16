@@ -20,15 +20,35 @@ pub enum Capability {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum DarkvisionExclusion {
+    Ancestry,
+    Any,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CapabilityGuard {
-    AncestryGivesLowLightVision,
-    AncestryLacksLowLightVision,
+    /// The enabled alternatives are disjunctive. Otherwise selects the
+    /// complementary benefit when none of the alternatives applies.
+    PriorVision {
+        /// Applies to both branches before testing the alternatives.
+        exclude_darkvision: Option<DarkvisionExclusion>,
+        ancestry_low_light: bool,
+        prior_low_light: bool,
+        repeat: bool,
+        otherwise: bool,
+    },
     Raging,
     RagingWithLowLightVision,
-    Fuath,
-    HaniverOrSecondFuathSelection,
-    HasIncredibleInvestiture,
-    LacksIncredibleInvestiture,
+    Heritage {
+        name: String,
+        or_repeat_for: Option<String>,
+    },
+    Feat {
+        name: String,
+        present: bool,
+    },
     Witch,
     CommonOrAccessibleLanguage,
 }
@@ -54,6 +74,7 @@ pub struct CapabilityChange {
     pub target: Capability,
     pub operation: ChangeOperation,
     pub condition: Option<CapabilityGuard>,
+    pub imprecise_range_feet: Option<u16>,
     pub level: Option<u8>,
     pub duration: OutcomeDuration,
     pub written: Option<String>,
@@ -95,7 +116,7 @@ impl Advancement {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum ProgressionOutcome {
-    Proficiency(crate::ProficiencyOutcome),
+    Proficiency(Box<crate::ProficiencyOutcome>),
     Advancement(Advancement),
     Deferred(crate::DeferredGrant),
 }
@@ -136,17 +157,7 @@ impl Advancement {
         match self {
             Self::Capability(c) => match (&c.operation, &c.condition) {
                 (ChangeOperation::Choose { .. }, _) => Open,
-                (
-                    _,
-                    Some(
-                        AncestryGivesLowLightVision
-                        | AncestryLacksLowLightVision
-                        | Fuath
-                        | HaniverOrSecondFuathSelection
-                        | HasIncredibleInvestiture
-                        | LacksIncredibleInvestiture,
-                    ),
-                ) => Automatic,
+                (_, Some(PriorVision { .. } | Heritage { .. } | Feat { .. })) => Automatic,
                 _ => Fixed,
             },
             Self::Spell(s) => match s.effect {

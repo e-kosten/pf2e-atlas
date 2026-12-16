@@ -141,11 +141,45 @@ fn option_label(token: &str, tradition: Option<&str>) -> Option<String> {
     })
 }
 
+// Only collapse a checked exclusion of this exact skill from the first
+// pick. Other negations keep their own wording or remain unresolved.
+fn second_pick_rank(outcome: &ProficiencyOutcome) -> Option<&Condition> {
+    let Some(Condition::All(terms)) = &outcome.eligibility else {
+        return None;
+    };
+    let [
+        rank @ Condition::PriorRank { subject, .. },
+        Condition::Not(first),
+    ] = terms.as_slice()
+    else {
+        return None;
+    };
+    let Condition::Grant(GrantExpression::Choice {
+        producer,
+        option,
+        parent: None,
+        ..
+    }) = first.as_ref()
+    else {
+        return None;
+    };
+    (outcome.pick() == Some(2)
+        && *producer < outcome.producer?
+        && *option == outcome.option?
+        && *subject == outcome.subject)
+        .then_some(rank)
+}
+
 pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
     let mut notes = Vec::new();
     let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
-    if let Some(from) = outcome.increase_from {
+    if let Some(from) = outcome.increase_from
+        && matches!(
+            outcome.subject,
+            atlas_domain::ProficiencySubject::SkillGroup { .. }
+        )
+    {
         return vec![format!(
             "You can use this skill increase only on the Lore subcategory you chose. It can raise that skill from {} to {}.",
             proficiency_rank_label(from),
@@ -197,7 +231,8 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
         outcome.selection,
         OutcomeSelection::Named | OutcomeSelection::Open
     );
-    match (choice, &outcome.eligibility, selected) {
+    let second = second_pick_rank(outcome);
+    match (choice, second.or(outcome.eligibility.as_ref()), selected) {
         (Some(ProficiencyDecision::GameMaster), _, _) => {
             notes.push("The GM determines the clockwork entity’s skill.".into())
         }
@@ -234,8 +269,31 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
                 Some(atlas_domain::ProficiencyRank::Master) => "a master",
                 Some(atlas_domain::ProficiencyRank::Legendary) => "legendary",
             };
+            if second.is_some() {
+                notes.push(format!(
+                    "You can choose {name} as your second skill if you’re {prior} in it and chose a different skill first."
+                ));
+            } else {
+                notes.push(format!(
+                    "You can choose {name}{position} if you’re {prior} in it."
+                ));
+            }
+        }
+        (
+            _,
+            Some(Condition::PriorRank {
+                subject,
+                comparison: GrantComparison::Exact,
+                rank: Some(atlas_domain::ProficiencyRank::Expert),
+            }),
+            true,
+        ) if matches!(
+            subject,
+            atlas_domain::ProficiencySubject::SavingThrow { .. }
+        ) && subject == &outcome.subject =>
+        {
             notes.push(format!(
-                "You can choose {name}{position} if you’re {prior} in it."
+                "You can choose {name} if you’re already an expert in them."
             ));
         }
         (_, Some(guard), true) => notes.push(
@@ -303,18 +361,38 @@ pub(super) fn change_notes(effect: &Advancement) -> (&'static str, Vec<String>) 
     let verb = match effect {
         Advancement::Capability(c) => {
             if let Some(g) = &c.condition {
-                notes.push(match g{
-                    Guard::AncestryGivesLowLightVision=>"If your ancestry already gives you low-light vision.",
-                    Guard::AncestryLacksLowLightVision=>"If your ancestry doesn’t give you low-light vision.",
-                    Guard::RagingWithLowLightVision=>"Only while raging and only if you have low-light vision.",
-                    Guard::Raging=>"Only while raging.",
-                    Guard::Fuath=>"If you’re a fuath gremlin.",
-                    Guard::HaniverOrSecondFuathSelection=>"If you’re a haniver gremlin or you take this feat a second time as a fuath gremlin.",
-                    Guard::HasIncredibleInvestiture=>"If you have Incredible Investiture.",
-                    Guard::LacksIncredibleInvestiture=>"If you don’t have Incredible Investiture.",
-                    Guard::Witch=>"For a witch’s familiar.",
-                    Guard::CommonOrAccessibleLanguage=>"Choose a common language or one you have access to. You know it until your next daily preparations. It can’t qualify you for a permanent option.",
-                }.into());
+                notes.push(match g {
+                    Guard::PriorVision { ancestry_low_light, prior_low_light, repeat, otherwise, exclude_darkvision } => {
+                        let mut tests = vec![];
+                        if *prior_low_light {
+                            tests.push(if *otherwise { "you don’t already have low-light vision" } else { "you already have low-light vision" });
+                        } else if *ancestry_low_light {
+                            tests.push(if *otherwise { "your ancestry doesn’t give you low-light vision" } else { "your ancestry already gives you low-light vision" });
+                        }
+                        if *repeat {
+                            tests.push(if *otherwise { "this is your first selection" } else if *ancestry_low_light {
+                                "you take this feat a second time because your ancestry grants neither low-light vision nor darkvision"
+                            } else { "you take this feat a second time" });
+                        }
+                        let exclusion = match exclude_darkvision {
+                            Some(atlas_domain::DarkvisionExclusion::Ancestry) => " Your ancestry must not already grant darkvision.",
+                            Some(atlas_domain::DarkvisionExclusion::Any) => " You must not already have darkvision.",
+                            None => "",
+                        };
+                        format!("If {}.{exclusion}", tests.join(if *otherwise { " and " } else { " or " }))
+                    }
+                    Guard::RagingWithLowLightVision=>"Only while raging and only if you have low-light vision.".into(),
+                    Guard::Raging=>"Only while raging.".into(),
+                    Guard::Heritage{name,or_repeat_for:Some(prior)}=>format!("If you’re a {name} or you take this feat a second time as a {prior}."),
+                    Guard::Heritage{name,or_repeat_for:None}=>format!("If you’re a {name}."),
+                    Guard::Feat{name,present:true}=>format!("If you have {name}."),
+                    Guard::Feat{name,present:false}=>format!("If you don’t have {name}."),
+                    Guard::Witch=>"For a witch’s familiar.".into(),
+                    Guard::CommonOrAccessibleLanguage=>"Choose a common language or one you have access to. You know it until your next daily preparations. It can’t qualify you for a permanent option.".into(),
+                });
+            }
+            if let Some(feet) = c.imprecise_range_feet {
+                notes.push(format!("Imprecise within {feet} feet."));
             }
             match &c.operation {
                 Operation::InheritCategory { category } => {

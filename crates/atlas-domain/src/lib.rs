@@ -3,7 +3,8 @@
 mod advancement;
 pub mod categories;
 pub use advancement::{
-    Advancement, Capability, CapabilityChange, CapabilityGuard, ChangeOperation, ProgressionOutcome,
+    Advancement, Capability, CapabilityChange, CapabilityGuard, ChangeOperation,
+    DarkvisionExclusion, ProgressionOutcome,
 };
 mod outcomes;
 pub use outcomes::{

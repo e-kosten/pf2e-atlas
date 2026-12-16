@@ -1060,21 +1060,38 @@ export interface AdvanceEncounterTurnView {
   encounter_key: string;
 }
 
-export type CapabilityGuard = typeof CapabilityGuard[keyof typeof CapabilityGuard];
+export type DarkvisionExclusion = typeof DarkvisionExclusion[keyof typeof DarkvisionExclusion];
 
 
-export const CapabilityGuard = {
-  ancestry_gives_low_light_vision: 'ancestry_gives_low_light_vision',
-  ancestry_lacks_low_light_vision: 'ancestry_lacks_low_light_vision',
-  raging: 'raging',
-  raging_with_low_light_vision: 'raging_with_low_light_vision',
-  fuath: 'fuath',
-  haniver_or_second_fuath_selection: 'haniver_or_second_fuath_selection',
-  has_incredible_investiture: 'has_incredible_investiture',
-  lacks_incredible_investiture: 'lacks_incredible_investiture',
-  witch: 'witch',
-  common_or_accessible_language: 'common_or_accessible_language',
+export const DarkvisionExclusion = {
+  ancestry: 'ancestry',
+  any: 'any',
 } as const;
+
+export type CapabilityGuard = {
+  /**
+     * The enabled alternatives are disjunctive. Otherwise selects the
+     * complementary benefit when none of the alternatives applies.
+     */
+  prior_vision: {
+  ancestry_low_light: boolean;
+  exclude_darkvision?: DarkvisionExclusion | null;
+  otherwise: boolean;
+  prior_low_light: boolean;
+  repeat: boolean;
+};
+} | 'raging' | 'raging_with_low_light_vision' | {
+  heritage: {
+  name: string;
+  /** @nullable */
+  or_repeat_for?: string | null;
+};
+} | {
+  feat: {
+  name: string;
+  present: boolean;
+};
+} | 'witch' | 'common_or_accessible_language';
 
 export type OutcomeDuration = typeof OutcomeDuration[keyof typeof OutcomeDuration];
 
@@ -1167,6 +1184,11 @@ export interface CapabilityChange {
   condition?: CapabilityGuard | null;
   duration: OutcomeDuration;
   field: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  imprecise_range_feet?: number | null;
   /**
      * @minimum 0
      * @nullable

@@ -218,8 +218,12 @@ rule, shown as **Explicit stage level**.
 Use one `exists` clause to require a subject, rank and duration on the same
 outcome. Use `g.rank >= "expert"` for Expert or better. The usual Search
 result shape is unchanged. Open the provider’s Progression connections for
-conditions and timing. An outcome route carries its typed `outcome` and
-readable `notes`. A connection ID identifies a witness within that reference
+conditions and timing. In JSON, read `route.outcome.effect` for the
+rule and its conditions, `route.outcome.selection` for how the result is
+determined and `route.outcome.timing` for the trigger and earliest supported
+level. An unknown earliest level is `null`. Grouping and headings live under
+`route.outcome.presentation`. Other route types have no outcome.
+The route’s `notes` explain the conditions in words. A connection ID identifies a witness within that reference
 generation. Use the record key or subject link to return after a refresh.
 
 ## Explore feat progression

@@ -322,3 +322,24 @@ pub fn universal(source: &SourceBackedRecord) -> bool {
         .and_then(|t| t.other_tags.as_value())
         .is_some_and(|tags| tags.iter().any(|tag| tag == "universal"))
 }
+
+/// A versatile heritage contributes its own recognized ancestry slug, not
+/// incidental creature traits such as amphibious or oni.
+pub fn heritage_trait(source: &SourceBackedRecord) -> Option<String> {
+    let SourceNodeView::Item(ItemSourceView::HeritageSource(heritage)) =
+        SourceNodeView::from(source.source())
+    else {
+        return None;
+    };
+    let slug = match &heritage.system.as_value()?.slug {
+        SourcePresence::Value(slug) => slug.clone(),
+        SourcePresence::Missing | SourcePresence::Null => {
+            crate::source_record::foundry_slug(heritage.name.as_value()?)
+        }
+        _ => return None,
+    };
+    atlas_foundry_model::generated::trait_definition(&slug)?
+        .catalogs
+        .contains(&"ancestryTraits")
+        .then_some(slug)
+}

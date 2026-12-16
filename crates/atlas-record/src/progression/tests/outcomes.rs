@@ -67,9 +67,7 @@ fn captivator_and_guerrilla_preserve_entry_eligibility_independently_of_prompt_a
                 }
             );
             assert!(matches!(&row.availability,Some(OutcomeCondition::Any(v)) if v.len()==2));
-            assert!(
-                matches!(&row.activation,Some(OutcomeCondition::Grant(GrantExpression::Choice{producer:0,option,..})) if *option==i)
-            );
+            assert!(row.activation.is_none());
         }
         assert_eq!(
             rows[0].eligibility,
@@ -284,7 +282,15 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
         prompt("skillTwo", json!("skill:{choice|value}:rank:0")),
         raise("skillTwo", 1)
     ]));
+    let single = outcomes(json!([
+        prompt("skillOne", json!("skill:{choice|value}:rank:0")),
+        raise("skillOne", 1)
+    ]));
+    assert_eq!(single.len(), 16);
+    assert!(single.iter().all(|r| r.pick().is_none()));
     assert_eq!(natural.len(), 32);
+    assert_eq!(natural[0].pick(), Some(1));
+    assert_eq!(natural[16].pick(), Some(2));
     for (i, row) in natural.iter().enumerate() {
         assert_eq!(row.selection, OutcomeSelection::Open);
         assert_eq!(row.producer, Some(if i < 16 { 0 } else { 2 }));
@@ -742,8 +748,37 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
     };
     let sight = changes("feats/ancestry/versatile-heritages/dragonblood/draconic-sight");
     assert_eq!(sight.len(), 2);
-    assert_eq!(sight[0].condition, Some(Guard::AncestryLacksLowLightVision));
-    assert_eq!(sight[1].condition, Some(Guard::AncestryGivesLowLightVision));
+    assert_eq!(
+        sight[0].condition,
+        Some(Guard::PriorVision {
+            exclude_darkvision: None,
+            ancestry_low_light: true,
+            prior_low_light: false,
+            repeat: false,
+            otherwise: true
+        })
+    );
+    assert_eq!(
+        sight[1].condition,
+        Some(Guard::PriorVision {
+            exclude_darkvision: None,
+            ancestry_low_light: true,
+            prior_low_light: false,
+            repeat: false,
+            otherwise: false
+        })
+    );
+    let stargazer = changes("feats/archetype/oatia-skysage/stargazers-eyes");
+    let ember = changes("feats/ancestry/versatile-heritages/naari/embers-eyes");
+    for (change, exclusion) in [
+        (&stargazer[0], atlas_domain::DarkvisionExclusion::Any),
+        (&stargazer[1], atlas_domain::DarkvisionExclusion::Ancestry),
+        (&ember[1], atlas_domain::DarkvisionExclusion::Ancestry),
+    ] {
+        assert!(matches!(&change.condition, Some(Guard::PriorVision {
+            exclude_darkvision: Some(scope), repeat: true, ..
+        }) if *scope == exclusion));
+    }
     let acute = changes("feats/class/barbarian/level-1/acute-vision");
     assert_eq!(acute[0].target, sight[1].target);
     assert_eq!(acute[0].duration, OutcomeDuration::Temporary);
@@ -770,18 +805,39 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
             .map(|row| (&row.operation, &row.condition))
             .collect::<Vec<_>>(),
         [
-            (&Op::SpeedFloor { feet: 15 }, &Some(Guard::Fuath)),
+            (
+                &Op::SpeedFloor { feet: 15 },
+                &Some(Guard::Heritage {
+                    name: "fuath gremlin".into(),
+                    or_repeat_for: None
+                })
+            ),
             (
                 &Op::SpeedFloor { feet: 25 },
-                &Some(Guard::HaniverOrSecondFuathSelection)
+                &Some(Guard::Heritage {
+                    name: "haniver gremlin".into(),
+                    or_repeat_for: Some("fuath gremlin".into())
+                })
             )
         ]
     );
     let items = changes("feats/archetype/hedge-mage/level-10/keepsake-of-power");
     assert_eq!(items[0].operation, Op::BaseCapacity { count: 12 });
-    assert_eq!(items[0].condition, Some(Guard::LacksIncredibleInvestiture));
+    assert_eq!(
+        items[0].condition,
+        Some(Guard::Feat {
+            name: "Incredible Investiture".into(),
+            present: false
+        })
+    );
     assert_eq!(items[1].operation, Op::BaseCapacity { count: 14 });
-    assert_eq!(items[1].condition, Some(Guard::HasIncredibleInvestiture));
+    assert_eq!(
+        items[1].condition,
+        Some(Guard::Feat {
+            name: "Incredible Investiture".into(),
+            present: true
+        })
+    );
     assert_eq!(
         changes("feats/class/shared-class-feats/level-2/enhanced-familiar")[0].operation,
         Op::BaseCapacity { count: 4 }
@@ -857,6 +913,7 @@ fn selected_untrained_branch_does_not_hide_acquisition_timing() {
     assert_eq!(rows.len(), 2);
     for row in rows {
         assert!(row.availability.is_some() && row.eligibility.is_some());
+        assert_eq!(row.activation, None);
         assert_eq!(timing::proficiency(Some(1), &row).earliest_level, Some(1));
     }
 }
@@ -896,4 +953,100 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
     action["system"]["description"]["value"] = json!("changed");
     context.observe(&record("actionspf2e", action));
     assert_eq!(context.interpret(&provider).outcomes.len(), 1);
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
+    let load = |pack: &str, path: &str| {
+        record(
+            pack,
+            serde_json::from_slice(&std::fs::read(pin().join(format!("{path}.json"))).unwrap())
+                .unwrap(),
+        )
+    };
+    let provider = load("feats-srd", "feats/archetype/monk/perfections-path");
+    let rows = proficiency_outcomes(&provider);
+    assert_eq!(rows.len(), 3);
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(
+            (row.producer, row.option, row.rank),
+            (Some(1), Some(i), Master)
+        );
+        assert_eq!(
+            timing::proficiency(timing::provider_level(&provider), row).earliest_level,
+            Some(12)
+        );
+        assert!(
+            matches!(&row.eligibility,Some(OutcomeCondition::PriorRank{subject,rank:Some(Expert),comparison:GrantComparison::Exact}) if subject==&row.subject)
+        );
+    }
+    let provider = load(
+        "boons-and-curses",
+        "boons-and-curses/gruhastha-moderate-boon",
+    );
+    let rows = proficiency_outcomes(&provider);
+    assert_eq!(rows.len(), 80);
+    assert!(rows.iter().filter(|r|r.producer==Some(1)).all(|r|matches!(&r.eligibility,Some(OutcomeCondition::All(terms)) if matches!(terms[1],OutcomeCondition::Not(_)))));
+    assert_eq!(
+        rows.iter().filter(|r| r.increase_from.is_some()).count(),
+        48
+    );
+    let provider = load("classfeatures", "class-features/avenger");
+    let rows = proficiency_outcomes(&provider);
+    let ranks = rows
+        .iter()
+        .filter(|r| {
+            matches!(
+                r.subject,
+                ProficiencySubject::ClassCategory {
+                    category: atlas_domain::ClassProficiency::Medium
+                }
+            )
+        })
+        .map(|r| r.rank)
+        .collect::<Vec<_>>();
+    assert_eq!(ranks, [Trained, Expert, Master]);
+}
+
+#[test]
+fn darkvision_flags_are_disjunctive_and_incomplete_evidence_is_not_a_grant() {
+    use atlas_domain::{Advancement, CapabilityGuard, OutcomeSelection};
+    let change = |special: Value| {
+        capabilities::from_record(&record(
+            "feats-srd",
+            json!({
+              "_id":"VisionTraining01","name":"Sight","type":"feat","system":{"subfeatures":{"senses":{
+                "low-light-vision":{},"darkvision":{"special":special}
+              }}}
+            }),
+        ))
+    };
+    let both = change(json!({"ancestry":false,"llv":true,"second":true}));
+    assert_eq!(both.len(), 2);
+    for (index, row) in both.iter().enumerate() {
+        assert_eq!(row.selection(), OutcomeSelection::Automatic);
+        let Advancement::Capability(c) = row else {
+            panic!()
+        };
+        assert_eq!(
+            c.condition,
+            Some(CapabilityGuard::PriorVision {
+                exclude_darkvision: Some(atlas_domain::DarkvisionExclusion::Ancestry),
+                ancestry_low_light: false,
+                prior_low_light: true,
+                repeat: true,
+                otherwise: index == 0
+            })
+        );
+    }
+    assert!(change(json!({"llv":true})).is_empty());
+    assert!(change(json!({"ancestry":true,"llv":false,"second":true,"future":true})).is_empty());
+    let grants = change(json!({"ancestry":false,"llv":false,"second":false}));
+    assert_eq!(grants.len(), 2);
+    assert!(
+        grants
+            .iter()
+            .all(|a| a.selection() == OutcomeSelection::Fixed)
+    );
 }

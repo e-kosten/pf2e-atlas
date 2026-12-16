@@ -12,26 +12,6 @@ use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
 pub const QUERY_CAPABILITY_VERSION: u32 = 26;
-pub(crate) const EFFECT_OPERATIONS: &[&str] = &[
-    "grant",
-    "choose",
-    "speed_floor",
-    "inherit_category",
-    "base_capacity",
-    "additional_capacity",
-    "suppress",
-    "replace",
-    "spellbook_cantrips",
-    "prepare_cantrips",
-    "repertoire_cantrips",
-    "spellbook_additions",
-    "repertoire_additions",
-    "spell_slot",
-    "slot_capacity",
-    "innate_cantrip",
-    "signature_spell",
-    "deferred_grant",
-];
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -1644,7 +1624,7 @@ fn build() -> Result<Vec<Descriptor>, String> {
             PROGRESSION_EFFECTS,
             "operation",
             String,
-            EFFECT_OPERATIONS
+            crate::progression_outcomes::EFFECT_OPERATIONS
                 .iter()
                 .copied()
                 .map(str::to_owned)

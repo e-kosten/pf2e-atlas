@@ -161,6 +161,11 @@ Clear **Ancestry Feat** to include **Captivator Dedication**. It lets you
 choose Deception or Diplomacy. You become trained in your chosen skill,
 or an expert if you’re already trained in it.
 
+For a saving throw, try **Fortitude** and **Master**. Perfection’s Path
+lets you raise one save from Expert to Master when you take the feat.
+**Timing** describes when a benefit can start. **Duration** describes how
+long it lasts.
+
 **Expert** matches an explicit Expert stage. Choose **at least** to include
 higher ranks. Selection, duration and level in one condition must describe
 the same benefit. Two separate conditions can match alternatives that you

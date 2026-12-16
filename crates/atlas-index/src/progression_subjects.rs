@@ -154,7 +154,11 @@ impl SqliteIndexReader {
     // an upgrade has been withheld. Do not infer a restriction from its rank.
     fn restricted_lore(&self) -> Result<BTreeSet<String>, IndexError> {
         self.count_statement();
-        let mut stmt=self.native()?.prepare_cached("SELECT r.key,o.target_subject FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id WHERE o.rank=1 AND o.subject LIKE '% lore' AND o.field_path LIKE '/system/rules/%'")?;
+        let mut stmt = self.native()?.prepare_cached(
+            "SELECT r.key, o.target_subject FROM progression_outcomes o
+             JOIN records r ON r.record_id=o.owner_record_id
+             WHERE o.rank=1 AND o.subject LIKE '% lore' AND o.field_path LIKE '/system/rules/%'",
+        )?;
         let mut sources = BTreeMap::<RecordKey, Vec<String>>::new();
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {

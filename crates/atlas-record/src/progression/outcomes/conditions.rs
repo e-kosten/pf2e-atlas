@@ -132,3 +132,56 @@ impl Context<'_> {
         }
     }
 }
+
+// The selected option already carries its prompt and eligibility. A redundant
+// activation can contain a less expressive copy of the same prompt predicate.
+pub(super) fn check_activation(row: &mut ProficiencyOutcome) -> bool {
+    fn valid_grant(g: &GrantExpression, before: usize) -> bool {
+        match g {
+            GrantExpression::Unsupported { .. } => false,
+            GrantExpression::Choice {
+                producer, parent, ..
+            } => *producer < before && parent.as_deref().is_none_or(|p| valid_grant(p, *producer)),
+            GrantExpression::All { children } | GrantExpression::Any { children } => {
+                !children.is_empty() && children.iter().all(|c| valid_grant(c, before))
+            }
+            GrantExpression::Not { child } => valid_grant(child, before),
+            _ => true,
+        }
+    }
+    fn valid(c: &Condition, before: usize) -> bool {
+        match c {
+            Condition::Grant(g) => valid_grant(g, before),
+            Condition::All(parts) | Condition::Any(parts) => {
+                !parts.is_empty() && parts.iter().all(|part| valid(part, before))
+            }
+            Condition::Not(child) => valid(child, before),
+            _ => true,
+        }
+    }
+    let Some(index) = row
+        .field
+        .strip_prefix("/system/rules/")
+        .and_then(|v| v.parse().ok())
+    else {
+        return true;
+    };
+    if let Some(guard) = row.activation.take() {
+        row.activation = match guard {
+            Condition::All(mut parts) if !parts.is_empty() => {
+                parts.retain(|part| !part.implied_by(row));
+                match parts.len() {
+                    0 => None,
+                    1 => parts.pop(),
+                    _ => Some(Condition::All(parts)),
+                }
+            }
+            other => (!other.implied_by(row)).then_some(other),
+        };
+    }
+    row.activation.as_ref().is_none_or(|c| valid(c, index))
+        && [&row.eligibility, &row.availability]
+            .into_iter()
+            .flatten()
+            .all(|c| valid(c, row.producer.unwrap_or(index)))
+}

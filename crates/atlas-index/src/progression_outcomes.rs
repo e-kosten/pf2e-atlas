@@ -249,31 +249,47 @@ fn local_effects(
     facts
 }
 
-fn operation(effect: &Advancement) -> Option<&'static str> {
-    Some(match effect {
-        Advancement::Capability(c) => match c.operation {
-            ChangeOperation::InheritCategory { .. } => "inherit_category",
-            ChangeOperation::Grant => "grant",
-            ChangeOperation::Choose { .. } => "choose",
-            ChangeOperation::SpeedFloor { .. } => "speed_floor",
-            ChangeOperation::BaseCapacity { .. } => "base_capacity",
-            ChangeOperation::AdditionalCapacity { .. } => "additional_capacity",
-            ChangeOperation::Suppress => "suppress",
-            ChangeOperation::Replace { .. } => "replace",
-        },
-        Advancement::Spell(s) => match s.effect {
-            Spell::SpellbookCantrips { .. } => "spellbook_cantrips",
-            Spell::PrepareCantrips { .. } => "prepare_cantrips",
-            Spell::RepertoireCantrips { .. } => "repertoire_cantrips",
-            Spell::SpellbookAdditions { .. } => "spellbook_additions",
-            Spell::RepertoireAdditions { .. } => "repertoire_additions",
-            Spell::SpellSlot { .. } => "spell_slot",
-            Spell::SlotCapacity { .. } => "slot_capacity",
-            Spell::InnateCantrip { .. } => "innate_cantrip",
-            Spell::SignatureSpell { .. } => "signature_spell",
-            Spell::UnresolvedSchedule => return None,
-        },
-    })
+// One ordered query vocabulary and an exhaustive projection. The SQL
+// constraint remains independent so drift fails on publication.
+const DEFERRED_GRANT: &str = "deferred_grant";
+macro_rules! effect_operations {
+    (capabilities { $($change:pat => $cap:literal,)* }
+     spells { $($spell:pat => $name:literal,)* }) => {
+        pub(crate) const EFFECT_OPERATIONS: &[&str] = &[$($cap,)* $($name,)* DEFERRED_GRANT];
+        fn operation(effect: &Advancement) -> Option<&'static str> {
+            Some(match effect {
+                Advancement::Capability(c) => match c.operation { $($change => $cap,)* },
+                Advancement::Spell(s) => match s.effect {
+                    $($spell => $name,)*
+                    Spell::UnresolvedSchedule => return None,
+                },
+            })
+        }
+    };
+}
+
+effect_operations! {
+    capabilities {
+        ChangeOperation::Grant => "grant",
+        ChangeOperation::Choose { .. } => "choose",
+        ChangeOperation::SpeedFloor { .. } => "speed_floor",
+        ChangeOperation::InheritCategory { .. } => "inherit_category",
+        ChangeOperation::BaseCapacity { .. } => "base_capacity",
+        ChangeOperation::AdditionalCapacity { .. } => "additional_capacity",
+        ChangeOperation::Suppress => "suppress",
+        ChangeOperation::Replace { .. } => "replace",
+    }
+    spells {
+        Spell::SpellbookCantrips { .. } => "spellbook_cantrips",
+        Spell::PrepareCantrips { .. } => "prepare_cantrips",
+        Spell::RepertoireCantrips { .. } => "repertoire_cantrips",
+        Spell::SpellbookAdditions { .. } => "spellbook_additions",
+        Spell::RepertoireAdditions { .. } => "repertoire_additions",
+        Spell::SpellSlot { .. } => "spell_slot",
+        Spell::SlotCapacity { .. } => "slot_capacity",
+        Spell::InnateCantrip { .. } => "innate_cantrip",
+        Spell::SignatureSpell { .. } => "signature_spell",
+    }
 }
 
 impl Prepared<'_> {
@@ -319,7 +335,7 @@ impl Prepared<'_> {
                 producer: grant.selector,
                 option: None,
                 rank: None,
-                operation: "deferred_grant".into(),
+                operation: DEFERRED_GRANT.into(),
                 binding: Some(serde_json::to_string(grant)?),
                 level: grant.level,
                 timing: timing::deferred(grant.level),
@@ -452,6 +468,7 @@ impl crate::SqliteIndexReader {
                 let mut effects = proficiency
                     .outcomes
                     .into_iter()
+                    .map(Box::new)
                     .map(Effect::Proficiency)
                     .collect::<Vec<_>>();
                 effects.extend(
@@ -477,7 +494,7 @@ impl crate::SqliteIndexReader {
                     if w.timing != timing::deferred(grant.level)
                         || grant.provider != w.owner
                         || grant.target.to_string() != w.target
-                        || w.operation != "deferred_grant"
+                        || w.operation != DEFERRED_GRANT
                     {
                         return Err(stale());
                     }

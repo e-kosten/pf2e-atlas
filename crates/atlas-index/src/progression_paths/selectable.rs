@@ -49,19 +49,38 @@ impl SqliteIndexReader {
         let Some(context) = &self.context().reference_preparation else {
             return Ok("[]");
         };
+        let systems = serde_json::to_string(&context.pack_systems)?;
+        let heritage_sql = format!(
+            "SELECT r.key FROM heritage_projection h JOIN records r ON r.record_id=h.root_record_id
+             WHERE h.versatile=1 AND r.source_type='heritage' AND {}",
+            admitted_pack("r", "?1")
+        );
+        self.count_statement();
+        let heritage_keys = self
+            .native()?
+            .prepare_cached(&heritage_sql)?
+            .query_map([&systems], |row| row.get::<_, String>(0))?
+            .map(|key| indexed_key(key?))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut traits = Vec::new();
+        for chunk in heritage_keys.chunks(256) {
+            traits.extend(
+                self.read_source_records(chunk)?
+                    .iter()
+                    .filter_map(selectable::heritage_trait),
+            );
+        }
         let sql=format!("WITH {}, applicable AS (
           SELECT trait FROM ancestry_traits UNION SELECT 'ancestry' UNION
-          SELECT t.value FROM heritage_projection h JOIN records r ON r.record_id=h.root_record_id
-          JOIN trait_members t ON t.record_key=r.key AND t.owners_json='[]' AND t.lookup_member=1
-          WHERE h.versatile=1 AND r.source_type='heritage' AND {}
+          SELECT value FROM json_each(?2)
         )
         SELECT f.key, EXISTS(SELECT 1 FROM trait_members t WHERE t.record_key=f.key AND t.owners_json='[]'
            AND t.lookup_member=1 AND t.value IN (SELECT trait FROM applicable))
         FROM records f WHERE f.document_kind='Item' AND {} AND f.level=1 AND {}",
-         native_ancestry_definitions("?1"),admitted_pack("r","?1"),ancestry_feat_sql("f"),admitted_pack("f","?1"));
+         native_ancestry_definitions("?1"),ancestry_feat_sql("f"),admitted_pack("f","?1"));
         self.count_statement();
         let mut stmt = self.native()?.prepare_cached(&sql)?;
-        let mut rows = stmt.query([serde_json::to_string(&context.pack_systems)?])?;
+        let mut rows = stmt.query([systems, serde_json::to_string(&traits)?])?;
         let mut matched = Vec::<String>::new();
         let mut unchecked = Vec::new();
         while let Some(row) = rows.next()? {
@@ -124,9 +143,16 @@ impl SqliteIndexReader {
                     "AND f.level_state='value' AND typeof(f.level)='integer' AND f.level BETWEEN 1 AND {maximum}"
                 )
             });
+            // Adopted Ancestry unlocks a pool. Its own level is not an offer
+            // to take every member at that level.
+            let offer = if *pool == Pool::AdoptedAncestry {
+                "NULL".to_owned()
+            } else {
+                level.to_string()
+            };
             branches.push(format!(
               "SELECT p.record_id AS source,f.record_id AS target,'selectable' AS kind,
-                  'choice:'||json_extract({mechanism},'$.pool') AS witness,{level} AS level,f.level AS feat_level,
+                  'choice:'||json_extract({mechanism},'$.pool') AS witness,{offer} AS level,f.level AS feat_level,
                   NULL AS selector_level,{locator} AS evidence,NULL AS occurrence_path,
                   {mechanism} AS mechanism,NULL AS ancestry_trait,f.record_id AS authored_target
                FROM records p JOIN records f ON f.record_id<>p.record_id

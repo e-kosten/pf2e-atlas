@@ -86,7 +86,10 @@ test("stacks skill directions with outline jumps and one link per read destinati
   await page.getByRole("link", { name: "Trained in Nature", exact: true }).click();
   // The first hundred providers include distinct grants and grouped alternatives.
   const natureRows = available.getByRole("listitem");
-  await expect(natureRows).toHaveCount(101);
+  await expect(natureRows).toHaveCount(102);
+  const boon = natureRows.filter({ hasText: "Gruhastha - Moderate Boon" });
+  await expect(boon).toHaveCount(2);
+  await expect(boon).toHaveText([/first skill/, /second skill.*different skill/]);
   const tome = natureRows.filter({ hasText: "Initiate Benefit (Tome)" });
   await expect(tome).toHaveCount(1);
   await expect(tome).toContainText("First skill");
@@ -97,7 +100,7 @@ test("stacks skill directions with outline jumps and one link per read destinati
   await page
     .getByRole("button", { name: "Show more ways to get it", exact: true })
     .click();
-  await expect(natureRows).toHaveCount(107);
+  await expect(natureRows).toHaveCount(108);
   await expect(draconic).toHaveCount(1);
   await expect(leads.getByRole("listitem")).toHaveCount(39);
   await expect(

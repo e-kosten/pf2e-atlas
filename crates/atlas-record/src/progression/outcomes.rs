@@ -2,6 +2,7 @@
 //! establish a fact under every admissible selection (see skill_grants_at_award).
 mod choices;
 mod conditions;
+mod increases;
 mod lore;
 mod proficiencies;
 mod reviewed;
@@ -210,9 +211,22 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
     context.written(&mut evidence);
     context.written_lore(&mut evidence);
     support.reconcile(&context, &mut evidence);
+    evidence.outcomes.retain_mut(|row| {
+        if conditions::check_activation(row) {
+            return true;
+        }
+        if !evidence.diagnostics.iter().any(|d| d.field == row.field) {
+            evidence.diagnostics.push(ProficiencyDiagnostic {
+                field: row.field.clone(),
+                reason: ProficiencyIssue::UnsupportedCondition,
+            });
+        }
+        false
+    });
+    let paired = context.paired_picks(&evidence.outcomes);
     for row in &mut evidence.outcomes {
         if row.decision.is_none() {
-            row.decision = context.choice(row);
+            row.decision = context.choice(row, &paired);
         }
         if let Some(condition) = &row.activation {
             row.level = row.level.max(required_level(condition));
@@ -262,6 +276,12 @@ impl Context<'_> {
         }
         if let Some(rows) = self.reviewed(index, rule, path) {
             return rows;
+        }
+        if super::subjects::supported_rank_change(
+            rule,
+            atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaMode::Add,
+        ) {
+            return self.increase(index, rule, path).ok_or(UnsupportedEffect);
         }
         if !supported_upgrade(rule) {
             return Err(UnsupportedEffect);

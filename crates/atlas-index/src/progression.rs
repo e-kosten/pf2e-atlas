@@ -1581,6 +1581,227 @@ mod tests {
         }
     }
 
+    fn pinned_input(files: &[(&str, &str)], drift: bool) -> crate::IndexBuildInput {
+        let (mut input, hash) = progression_fixture(BTreeMap::new());
+        let pin = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+            .join("packs/pf2e");
+        for &(pack, file) in files {
+            let kind = if pack == "journals" {
+                "JournalEntry"
+            } else {
+                "Item"
+            };
+            if !input.packs.iter().any(|p| p.pack_id == pack) {
+                input.packs.push(crate::IndexBuildPack {
+                    pack_id: pack.into(),
+                    label: pack.into(),
+                    document_kind: kind.into(),
+                    declared_path: format!("packs/{pack}"),
+                });
+            }
+            let mut source: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(pin.join(format!("{file}.json"))).unwrap())
+                    .unwrap();
+            if drift && pack == "actionspf2e" {
+                source["system"]["description"]["value"] = json!("<p>Changed action.</p>");
+            }
+            let mut prepared = record(pack, kind, source);
+            prepared.preparation_context_hash.clone_from(&hash);
+            input.records.push(prepared);
+        }
+        let packs: Vec<_> = input.packs.iter().map(|p| p.pack_id.clone()).collect();
+        input.inventory = crate::CompleteSourceInventory::checked(
+            &input.context.source_fingerprint,
+            packs.clone(),
+            packs,
+        )
+        .unwrap();
+        resolve_fixture_grants(&mut input);
+        input
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn pinned_schedule_replay_checks_journal_admission() {
+        let files = [
+            (
+                "feats-srd",
+                "feats/archetype/wizard/level-4/basic-wizard-spellcasting",
+            ),
+            ("journals", "journals/archetypes"),
+        ];
+        for (present, admitted) in [(true, true), (false, false), (true, false)] {
+            let mut input = pinned_input(if present { &files } else { &files[..1] }, false);
+            if present && !admitted {
+                input
+                    .context
+                    .reference_preparation
+                    .as_mut()
+                    .unwrap()
+                    .pack_systems
+                    .insert("journals".into(), Some("sf2e".into()));
+                let hash = input.context.preparation_sha256().unwrap();
+                for prepared in &mut input.records {
+                    prepared.preparation_context_hash.clone_from(&hash);
+                }
+            }
+            let owner = input
+                .records
+                .iter()
+                .find(|p| p.record.key().pack().as_str() == "feats-srd")
+                .unwrap()
+                .record
+                .key()
+                .clone();
+            let (_dir, path) = build(&input);
+            crate::validate_artifact(&path).unwrap();
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let page = reader.read_outcome_paths(Some(&owner), None, 0, 1).unwrap();
+            assert_eq!(page.unresolved.is_empty(), admitted);
+            let slots = |entries: &[crate::OutcomePath]| {
+                entries.iter().filter(|row| matches!(
+                &row.outcome, atlas_domain::ProgressionOutcome::Advancement(atlas_domain::Advancement::Spell(s))
+                    if s.journal.is_some()
+            )).count()
+            };
+            assert_eq!(slots(&page.entries) > 0, admitted);
+            for row in page.entries {
+                let reverse = reader
+                    .read_outcome_paths(None, Some(&row.subject), 0, 1)
+                    .unwrap();
+                assert!(
+                    reverse
+                        .entries
+                        .iter()
+                        .any(|e| e.record == owner && e.outcome == row.outcome)
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn pinned_linked_evidence_refresh_replays_both_directions() {
+        let files = [
+            (
+                "feats-srd",
+                "feats/archetype/loremaster/loremaster-dedication",
+            ),
+            (
+                "boons-and-curses",
+                "boons-and-curses/nocticula-moderate-curse",
+            ),
+            ("actionspf2e", "actions/skill/decipher-writing"),
+        ];
+        let owner: RecordKey = "feats-srd:lyD6eXl4wc7Pq61q".parse().unwrap();
+        let original = pinned_input(&files, false);
+        let (_dir, path) = build(&original);
+        let target = {
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let page = reader
+                .read_outcome_paths(Some(&owner), None, 0, 10)
+                .unwrap();
+            page.entries
+                .iter()
+                .find(|e| e.subject.contains("expert"))
+                .unwrap()
+                .subject
+                .clone()
+        };
+        let check = |db: &std::path::Path, supported: bool| {
+            crate::validate_artifact(db).unwrap();
+            let reader = crate::test_support::open_reader(db).unwrap();
+            let page = reader
+                .read_outcome_paths(Some(&owner), None, 0, 10)
+                .unwrap();
+            assert!(page.entries.iter().any(|e| e.subject.contains("trained")));
+            assert_eq!(page.entries.iter().any(|e| e.subject == target), supported);
+            assert!(!page.diagnostics.is_empty());
+            let reverse = reader
+                .read_outcome_paths(None, Some(&target), 0, 1)
+                .unwrap();
+            assert_eq!(reverse.entries.iter().any(|e| e.record == owner), supported);
+            let nocticula = "boons-and-curses:6Cpm04jBSzSwe2oC".parse().unwrap();
+            let page = reader
+                .read_outcome_paths(Some(&nocticula), None, 0, 1)
+                .unwrap();
+            assert!(page.entries.is_empty());
+            assert!(!page.diagnostics.is_empty());
+        };
+        check(&path, true);
+        for (input, supported) in [
+            (pinned_input(&files, true), false),
+            (pinned_input(&files[..2], false), false),
+            (original, true),
+        ] {
+            crate::test_support::publish_input(&path, &input).unwrap();
+            check(&path, supported);
+            let (_fresh, rebuilt) = build(&input);
+            check(&rebuilt, supported);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn pinned_selectable_membership_and_offer_levels_are_bidirectional() {
+        use crate::ProgressionPathRoute::Access;
+        use SourceRelationshipDirection::{Incoming, Outgoing};
+        let input = pinned_input(
+            &[
+                ("feats-srd", "feats/general/level-3/ancestral-paragon"),
+                ("feats-srd", "feats/general/level-1/adopted-ancestry"),
+                ("ancestries", "ancestries/elf"),
+                ("heritages", "heritages/elf/ancient-elf"),
+                ("heritages", "heritages/versatile-heritages/hungerseed"),
+                (
+                    "feats-srd",
+                    "feats/ancestry/versatile-heritages/hungerseed/hungry-eyes",
+                ),
+                (
+                    "feats-srd",
+                    "feats/ancestry/shared-ancestry-feats/level-1/caustic-nectar",
+                ),
+                ("feats-srd", "feats/ancestry/elf/level-17/demon-slayer"),
+            ],
+            false,
+        );
+        let (_dir, path) = build(&input);
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        let id = |key: &str| format!("feats-srd:{key}").parse::<RecordKey>().unwrap();
+        let paragon = id("m7KjpkAAh9PptJsY");
+        for (target, valid) in [
+            (id("iW62jmvNlR5Y9cv3"), true),
+            (id("3wYqZuyaIredjSZ6"), false),
+        ] {
+            for (start, dir, end) in [(&paragon, Outgoing, &target), (&target, Incoming, &paragon)]
+            {
+                let page = reader.read_progression_paths(start, dir, 0, 20).unwrap();
+                assert_eq!(page.entries.iter().any(|e| &e.record_key == end), valid);
+            }
+        }
+        let adoption = id("ihN8gkHSdPG9Trte");
+        let slayer = id("OLa87RacjBfMIVEQ");
+        for (start, dir, end) in [
+            (&adoption, Outgoing, &slayer),
+            (&slayer, Incoming, &adoption),
+        ] {
+            let page = reader.read_progression_paths(start, dir, 0, 20).unwrap();
+            let found = page.entries.iter().find(|e| &e.record_key == end).unwrap();
+            assert!(
+                found.routes.iter().any(|r| matches!(
+                    r,
+                    Access {
+                        level: None,
+                        target_level: Some(17),
+                        ..
+                    }
+                )),
+                "{:?}",
+                found.routes
+            );
+        }
+    }
+
     #[test]
     fn refresh_withdraws_an_outcome_only_owner_atomically() {
         let providers = |withdraw: bool| {

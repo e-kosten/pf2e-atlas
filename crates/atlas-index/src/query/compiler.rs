@@ -371,7 +371,7 @@ fn outcome_operation(binding: &Binding, alias: &str) -> Option<String> {
             "{alias}.operation IN ('proficiency_floor','proficiency_increase')"
         )),
         Binding::ProgressionEffects => {
-            let operations = super::catalog::EFFECT_OPERATIONS.join("','");
+            let operations = crate::progression_outcomes::EFFECT_OPERATIONS.join("','");
             Some(format!("{alias}.operation IN ('{operations}')"))
         }
         _ => None,
