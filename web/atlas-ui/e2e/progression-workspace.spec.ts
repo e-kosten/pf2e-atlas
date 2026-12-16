@@ -615,6 +615,34 @@ test("keeps Results visible until a typed graph is ready", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("keeps finder text and focus while the first reference generation loads", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/readiness", async (route) => {
+    const response = await route.fetch();
+    await ready;
+    await route.fulfill({ response });
+  });
+  const finder = page.getByRole("textbox", { name: "Find a progression subject" });
+  try {
+    await page.goto("/characters/progression", { waitUntil: "domcontentloaded" });
+    await finder.fill("Trained Medicine");
+    await expect(finder).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL(/q=Trained\+Medicine$/);
+  await expect(finder).toHaveValue("Trained Medicine");
+  await expect(finder).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: "Trained in Medicine", exact: true }),
+  ).toBeVisible();
+});
+
 for (const { query, root, target } of [
   { query: "Medic Dedication", root: "Medic Dedication", target: "Battle Medicine" },
   { query: "Trained Medicine", root: "Trained in Medicine", target: "Battle Medicine" },

@@ -58,6 +58,19 @@ export type FinderBookmark = {
 };
 type FinderPage = ProgressionFinderView & { finderInput: ProgressionFinderInput };
 
+// Initial readiness binds the existing input. Retiring a known generation
+// must still discard pending focus, pagination and bookmark restoration.
+export function useFinderVisitKey(visit: string, generation?: string) {
+  const [bound, setBound] = useState({ generation, revision: 0 });
+  if (generation !== bound.generation) {
+    setBound({
+      generation,
+      revision: bound.revision + (bound.generation === undefined ? 0 : 1),
+    });
+  }
+  return JSON.stringify([visit, bound.revision]);
+}
+
 export function ProgressionFinder({
   generation,
   criteria,
