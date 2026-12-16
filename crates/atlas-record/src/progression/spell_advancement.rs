@@ -81,8 +81,7 @@ impl Source {
         };
         SpellAdvancement {
             field: description().into(),
-            archetype: id
-                .map(|id| RecordKey::parse(&format!("feats-srd:{id}")).expect("reviewed feat key")),
+            archetype: id.and_then(|id| RecordKey::parse(&format!("feats-srd:{id}")).ok()),
             level: None,
             tradition,
             mode,
@@ -184,6 +183,9 @@ impl SpellAdvancementPreparation {
                 }
                 self.schedule(origin, level, &content, &mut rows);
             }
+        }
+        if !matches!(origin, Source::Innate) {
+            rows.retain(|row| row.archetype.is_some());
         }
         rows
     }

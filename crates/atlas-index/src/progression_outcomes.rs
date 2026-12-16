@@ -209,8 +209,8 @@ fn local_effects(
     facts
 }
 
-fn operation(effect: &Advancement) -> &'static str {
-    match effect {
+fn operation(effect: &Advancement) -> Option<&'static str> {
+    Some(match effect {
         Advancement::Capability(c) => match c.operation {
             ChangeOperation::InheritCategory { .. } => "inherit_category",
             ChangeOperation::Grant => "grant",
@@ -231,9 +231,9 @@ fn operation(effect: &Advancement) -> &'static str {
             Spell::SlotCapacity { .. } => "slot_capacity",
             Spell::InnateCantrip { .. } => "innate_cantrip",
             Spell::SignatureSpell { .. } => "signature_spell",
-            Spell::UnresolvedSchedule => unreachable!("unresolved schedules are not indexed"),
+            Spell::UnresolvedSchedule => return None,
         },
-    }
+    })
 }
 
 impl Prepared<'_> {
@@ -268,7 +268,11 @@ impl Prepared<'_> {
                 producer: None,
                 option: None,
                 rank: None,
-                operation: operation(&effect).into(),
+                operation: operation(&effect)
+                    .ok_or_else(|| {
+                        IndexError::Invalid("cannot index an unresolved spell schedule".into())
+                    })?
+                    .into(),
                 binding: None,
                 level: effect.level(),
                 selection: selection.into(),
@@ -431,7 +435,7 @@ impl crate::SqliteIndexReader {
                             && skill_rank_subject_key(p.subject.clone(), p.rank)? == w.target
                     }
                     Effect::Advancement(a) => {
-                        w.operation == operation(a)
+                        Some(w.operation.as_str()) == operation(a)
                             && progression::capability_key(a.target())? == w.target
                     }
                     Effect::Deferred(_) => false,

@@ -166,7 +166,8 @@ impl Context<'_> {
             if self.description().is_some_and(|s|s.contains(TEXT)) && evidence.outcomes.iter().filter(|r|r.rank==Trained && matches!(&r.subject,ProficiencySubject::Skill{name} if name=="Deception"||name=="Diplomacy")).count()==2 {
                 for (i,skill) in STANDARD_SKILLS.iter().enumerate() {
                     if matches!(*skill,"Deception"|"Diplomacy") {continue;}
-                    let mut row=ProficiencyOutcome::fixed(field.into(),named_skill(skill).expect("standard skill"),Trained);
+                    let subject = ProficiencySubject::Skill { name: (*skill).into() };
+                    let mut row = ProficiencyOutcome::fixed(field.into(), subject, Trained);
                     row.written=Some(TEXT.into());
                     row.availability=Some(OutcomeCondition::All(["Deception","Diplomacy"].map(|s|test(s,GrantComparison::AtLeast,Some(Trained))).to_vec()));
                     row.option=Some(i);

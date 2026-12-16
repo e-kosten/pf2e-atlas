@@ -212,7 +212,7 @@ and non-null ownership, with owner-scoped slug uniqueness.
 | Trait membership and owned abilities | `trait_members` retains exact membership, lookup eligibility and source labels. Prepared trait definitions retain inline links. `owned_ability_evidence` records the reading target, declaration presence and matching general ability keys for an exact owner. |
 | Developer reports | `developer_diagnostics`: attributed admission/preparation/resolution/projection evidence. Product record responses do not expose these reports. |
 | Relationships | `relationship_occurrences`: attributed structured and visible content occurrences, preserving repeated links and resolved/unverified/unresolved/blocked status. |
-| Progression | `record_progression` stores typed root prerequisite expressions and literal ancestry feat-pool access. `progression_edges` indexes record and non-record subjects, exact prerequisite paths and explicit access routes. `progression_outcomes` indexes conditional and fixed proficiency floors, deferred awards and capability changes. Native class and multiclass pool membership is derived from indexed records. Declared grant evidence remains in `relationship_occurrences`. |
+| Progression | `record_progression` stores typed root prerequisite expressions and literal ancestry feat-pool access. `progression_edges` indexes record and non-record subjects, exact prerequisite paths and explicit access routes. `progression_outcomes` indexes conditional and fixed proficiency floors, restricted increases, deferred awards and capability changes. Native class and multiclass pool membership is derived from indexed records. Declared grant evidence remains in `relationship_occurrences`. |
 | Remaster context | `verified_aliases`, `remaster_pairs`, `record_remaster_context`: lookup aliases, explicit counterparts and compact per-record relationship/journal context. |
 | Selected sections | `selected_sections`: one canonical record/owner/field/ordinal, whole typed address and extent, body hash, role, labels, recipe and public selector. Address components are stored once in named columns. |
 | Precision lexical search | `lexical_units`, `lexical_fts`: root names, verified aliases, typed vocabulary, owned names, headings and structural definition labels. |
@@ -393,8 +393,8 @@ links, archive format and compatible numerical embeddings survive the refresh.
 
 The `progression_outcomes` primary key is the owner and the ordinal within
 one checked generation. It identifies a source occurrence for paging and
-replay. The target index serves reverse traversal. Only proficiency floors
-carry a proficiency rank. A spell’s rank belongs to the spell effect.
+replay. The target index serves reverse traversal. Proficiency floors and restricted
+proficiency increases carry a target rank. A spell’s rank belongs to the spell effect.
 Verification compares the complete ordered projection, including providers
 with outcomes alone. Removal of the last outcome also withdraws the owner’s
 previous projection. See the [storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
