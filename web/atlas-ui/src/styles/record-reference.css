@@ -1027,8 +1027,7 @@
   font-variant-numeric: tabular-nums;
 }
 .record-progression__meta,
-.record-progression__witness,
-.record-progression__empty {
+.record-progression__witness {
   color: var(--muted);
   font-size: 0.875em;
 }

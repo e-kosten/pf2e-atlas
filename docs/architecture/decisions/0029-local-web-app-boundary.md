@@ -247,8 +247,11 @@ Non-browser clients may omit the request header. This is a local compatibility
 guard, not authentication or database-generation validation. Existing source and
 revision checks still apply independently.
 
-Standalone record Progression List uses the generation-bound Overview read and
-opts into the header and reverse ancestry evidence. Standalone and embedded
+Standalone and embedded Progression share the same subject reads. Record List
+requests the generation-bound Overview with header and reverse ancestry
+evidence, the family, and the first grouped pages for the selected levels.
+Use list_page for List reads that support it, including continuations. Respect
+the returned next_offset and keep optional connection failures local. Both
 record graphs use the focused Graph root for the header and prerequisite tree.
 The incoming Records page uses a separate scoped read and can recover
 independently. Opening the reader loads record detail and uses its own

@@ -1,5 +1,45 @@
 import { createMemoryHistory, type RouterHistory } from "@tanstack/react-router";
 
+type Entry = Pick<RouterHistory["location"], "href" | "state">;
+const tabEntries = new WeakMap<RouterHistory, Entry[]>();
+
+/** A Windows GO checks the final target once. Prove every intervening step before allowing it. */
+export function retainsContextualDraft(
+  history: RouterHistory,
+  from: Entry,
+  to: Entry,
+  owns: (from: Entry, to: Entry) => boolean,
+) {
+  const start = from.state.__TSR_index;
+  const end = to.state.__TSR_index;
+  if (Math.abs(end - start) === 1) return owns(from, to);
+  const entries = tabEntries.get(history);
+  const matches = (entry: Entry | undefined, other: Entry) =>
+    entry?.href === other.href &&
+    !!entry.state.__TSR_key &&
+    entry.state.__TSR_key === other.state.__TSR_key;
+  if (
+    !entries ||
+    !matches(entries[start], from) ||
+    !matches(entries[end], to) ||
+    start === end
+  )
+    return false;
+  const direction = Math.sign(end - start);
+  for (let i = start; i !== end; i += direction) {
+    if (
+      !entries[i] ||
+      !entries[i + direction] ||
+      !owns(
+        i === start ? from : entries[i],
+        i + direction === end ? to : entries[i + direction],
+      )
+    )
+      return false;
+  }
+  return true;
+}
+
 /** TanStack's memory history runs its registered blockers for pushes and
  * replacements. Browser history also runs them for traversal via popstate;
  * a Windows tab has no browser popstate event. */
@@ -9,6 +49,7 @@ export function createDesktopTabHistory(
 ): RouterHistory {
   const history = createMemoryHistory({ initialEntries: [href] });
   const locations = [history.location];
+  tabEntries.set(history, locations);
   history.subscribe(({ action, location }) => {
     if (action.type === "PUSH" || action.type === "REPLACE") {
       locations[location.state.__TSR_index] = location;

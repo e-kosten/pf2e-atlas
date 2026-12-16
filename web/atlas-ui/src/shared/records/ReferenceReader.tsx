@@ -105,7 +105,13 @@ export function ReferenceReader({
     owner.current = selectedRecordKey;
     if (previewOpen && (changed || !active || !hasRequest)) closePreview();
   }, [active, closePreview, hasRequest, previewOpen, selectedRecordKey]);
-  const { mode, tab } = useRecordExploreLocation();
+  const { mode, tab, contextual } = useRecordExploreLocation();
+  const registerNested = contextual?.registerNested;
+  useLayoutEffect(
+    () => registerNested?.(preview.ownsTraversal),
+    [registerNested, preview.ownsTraversal],
+  );
+
   const localPositions = useBrowsePositions();
   const saved = positions ?? localPositions;
   const readerRef = useRef<HTMLElement>(null);
@@ -508,6 +514,8 @@ export function ReferenceReader({
         <PaneIconLink
           outlined
           label="Open full page"
+          target={contextual ? "_blank" : undefined}
+          rel={contextual ? "noopener" : undefined}
           icon={<ExternalLink size={16} aria-hidden="true" />}
           href={destinationHref(fullRoute)}
           onClick={(event) => {

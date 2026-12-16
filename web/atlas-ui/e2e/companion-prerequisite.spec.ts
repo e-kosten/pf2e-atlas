@@ -111,6 +111,20 @@ test("one companion condition switches categories and restores from its URL", as
   await expect(
     progression.getByText(/advanced construct companion/i).first(),
   ).toBeVisible();
+  const link = progression
+    .getByRole("link", { name: /^an advanced construct companion/i })
+    .first();
+  await expect(link).toHaveAttribute("href", /progression\?requirement=/);
+  const origin = page.url();
+  await link.click();
+  await expect(
+    page
+      .locator(".progression-page__subject")
+      .getByRole("heading", { name: /advanced construct companion/i }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(origin);
+  await page.goBack();
+  await expect(link).toBeFocused();
 });
 
 test("Saved Lists keeps all choices and filters the list membership", async ({

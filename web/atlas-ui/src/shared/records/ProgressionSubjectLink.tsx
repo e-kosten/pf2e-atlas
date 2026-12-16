@@ -4,7 +4,7 @@ import { AtlasLink } from "../../app/AtlasLink";
 import { progressionDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
-import type { ProgressionSubject } from "../../generated/atlas";
+import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 
 export type SubjectActivation = {
@@ -18,6 +18,7 @@ export type SubjectActivation = {
 };
 
 export const ProgressionActivation = createContext<{
+  readerSelection?: RecordNavigationView;
   mode?: ProgressionMode;
   pending?: SubjectActivation & { failed?: true; refresh?: boolean };
   activate: (intent: SubjectActivation) => void;

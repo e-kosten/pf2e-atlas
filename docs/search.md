@@ -388,18 +388,34 @@ also browse classes, archetypes, ancestries, and companions, or search for a nam
 like **Medicine**. Enter up to 180 characters. Search includes records and requirements, such as
 **Dispel Magic** and **Dispel Magic in your spell repertoire**.
 
-Select a connected subject in List to explore it. **Read record** opens its rules
-in the reader, and closing the reader returns you to that connection. In Graph,
-select a card to inspect it and choose **Explore from here** to make it the
-starting point. Use **Back to results** to reopen the finder where you left it.
-Returning through the Characters menu resumes the last subject and view in the
-tab. The link control beside the subject copies the current Progression destination.
+From a record, choose **Explore related records → Progression** or use the
+**Progression** shortcut when available. For example, start from **Battle
+Medicine** and select **Medic Dedication** in the List. You can now see its
+Medicine proficiency requirement and the feats it offers. Expand a branch to
+see its other requirements. For alternatives, Atlas shows the branch and its
+surrounding requirements together.
 
-From a rules entry, open **Battle Medicine** and choose **Progression** to see
-which feats use it as a prerequisite. Open **Medic Dedication** to see Battle Medicine alongside
-the Medicine proficiency it requires. Expand a branch to see its other
-requirements. For an alternative, Atlas shows the branch and the surrounding
-requirements together.
+Both entry points use the same List and Graph. Select a title to explore that
+subject, or use the book beside it to read its rules in a drawer. In Graph,
+**Follow** inspects a connection in the current graph. **Explore from here**
+makes the selected subject the new starting point. Use **Back** to return to
+your previous subject.
+
+In Explore, **Read document** returns to the original record. After you
+choose another record as your subject, use **Read record** to open it in a
+drawer. If the record header already links to the class or archetype rules,
+use that link.
+
+**Open full progression** takes the current subject and view to the larger page. In the
+same tab it also carries your filters and expanded branches or graph position.
+During a Pathbuilder import it opens a new tab so your draft stays in place.
+New tabs and copied progression links carry the subject and List or Graph view
+only. To share a subject you reached inside Explore, use the copy button beside
+the view controls. The browser address still identifies the original record.
+
+In **Characters → Progression**, use **Back to results** to reopen the finder
+where you left it. Returning through the Characters menu resumes the last
+standalone subject and view in the tab.
 
 Open **Aiuvarin** to browse the ancestry feat pools it opens. In an elf
 ancestry feat's progression view, **Available through** shows heritage

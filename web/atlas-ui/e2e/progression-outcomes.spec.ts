@@ -50,16 +50,26 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
     name: "Benefits and changes",
     exact: true,
   });
-  await expect(
-    section.getByRole("link", { name: "Expert in Deception", exact: true }),
-  ).toBeVisible();
+  const deception = section.getByRole("link", {
+    name: "Expert in Deception",
+    exact: true,
+  });
+  await expect(deception).toBeVisible();
   await expect(explanation).toBeVisible();
-  await page.getByRole("button", { name: "More connections" }).click();
   await expect(
     section.getByRole("link", { name: "Expert in Thievery", exact: true }),
   ).toBeVisible();
   await expect(explanation).toHaveCount(1);
   await expect(section).not.toContainText("you can also choose Thievery");
+  await deception.press("Enter");
+  const embedded = page.locator('.progression-page__detail[data-embedded="true"]');
+  await expect(
+    embedded.getByRole("heading", { name: "Expert in Deception", exact: true }),
+  ).toBeFocused();
+  await expect(
+    embedded.getByRole("region", { name: "Available through", exact: true }),
+  ).toContainText("Captivator Dedication");
+  await expect(expert).toBeVisible();
 });
 
 test("navigates from a conditional sense to both permanent and temporary providers", async ({

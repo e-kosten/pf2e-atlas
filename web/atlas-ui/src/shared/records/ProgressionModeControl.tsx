@@ -22,6 +22,7 @@ export type WorkspaceProgressionMode = {
   ) => void;
   cancel: () => void;
   retry: MouseEventHandler<HTMLElement>;
+  follow?: import("./EmbeddedProgression").EmbeddedHost["follow"];
   onGraphPrepared?: (error?: unknown, retry?: () => void) => void;
 };
 

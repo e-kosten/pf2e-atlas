@@ -14,6 +14,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -104,7 +105,11 @@ import {
   type ProgressionRecordRoot,
   type RequirementOverview,
 } from "./recordExploreQueries";
-import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import { sameSelection } from "../filters/linkPredicates";
+import {
+  ProgressionActivation,
+  ProgressionSubjectLink,
+} from "./ProgressionSubjectLink";
 import { needsSectionFamily } from "./progressionSections";
 import "./progressionGraph.css";
 
@@ -269,6 +274,7 @@ function GraphWorkspace({
   incomingError?: Error | null;
   retryIncoming?: () => Promise<ProgressionGraphPageView | undefined>;
 }) {
+  const readerSelection = useContext(ProgressionActivation)?.readerSelection;
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(root, visit, surface);
@@ -960,8 +966,9 @@ function GraphWorkspace({
   const { contents, layout } = frame;
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
   const navigation = item.navigation;
-  const pivot =
-    workspace && !connector && selected !== graph.rootId && graphSubject(item);
+  const alreadyReading =
+    readerSelection && navigation && sameSelection(navigation, readerSelection);
+  const pivot = !connector && selected !== graph.rootId && graphSubject(item);
   const hiding = graph.operation("hide");
   const upstream = graph.inspection.get("up");
   const scanned = graph.inspection.get("down");
@@ -1158,23 +1165,7 @@ function GraphWorkspace({
     >
       <div className="progression-graph__identity">
         <h4 ref={inspectorHeading} tabIndex={-1}>
-          {navigation && !workspace ? (
-            <AtlasLink
-              {...recordDestination({
-                recordKey: navigation.record_key,
-                selection: navigation,
-              })}
-              onClick={(event) => showReference(event, navigation)}
-            >
-              {item.linkLabel ?? item.label}
-            </AtlasLink>
-          ) : (
-            item.label
-          )}
-          {!workspace &&
-            navigation &&
-            item.linkLabel &&
-            item.label.slice(item.linkLabel.length)}
+          {item.label}
         </h4>
         {item.level != null && (
           <div className="progression-graph__meta">Level {item.level}</div>
@@ -1185,7 +1176,7 @@ function GraphWorkspace({
               Explore from here
             </ProgressionSubjectLink>
           )}
-          {workspace && !connector && navigation && (
+          {!connector && navigation && !alreadyReading && (
             <AtlasLink
               {...recordDestination({
                 recordKey: navigation.record_key,

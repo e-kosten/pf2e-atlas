@@ -64,7 +64,10 @@ function recordHref(key: string) {
 }
 
 async function openProgressionFor(page: Page, record: Locator, touch = false) {
-  await (touch ? record.tap() : record.click());
+  const read = record
+    .locator("xpath=ancestor::div[@class='record-progression__name'][1]")
+    .getByRole("link", { name: /^Read / });
+  await (touch ? read.tap() : read.click());
   const destination = page.getByRole("dialog").getByRole("link", {
     name: "Open progression",
     exact: true,
@@ -909,7 +912,7 @@ test("keeps a fullscreen Follow destination through a record drawer and full pag
   await page.keyboard.press("Enter");
   const heading = graph.getByRole("heading", { name: "Battle Medicine", exact: true });
   await expect(heading).toBeVisible();
-  const record = heading.getByRole("link", { name: "Battle Medicine", exact: true });
+  const record = graph.getByRole("link", { name: "Read record", exact: true });
   await record.press("Enter");
   const reader = page.getByRole("dialog", { name: /^Battle Medicine/ });
   await expect(reader).toBeVisible();
@@ -2944,9 +2947,12 @@ test("shows an exclusion and affiliation without presenting them as record prere
   ]) {
     await page.goto("/records/" + key + "?record_view=explore&record_tab=progression");
     await expect(explore.getByText(label, { exact: true })).toBeVisible();
-    await expect(explore.getByRole("link", { name: label, exact: true })).toHaveCount(
-      0,
-    );
+    await expect(
+      explore.getByRole("link", { name: label, exact: true }),
+    ).toHaveAttribute("href", /progression\?requirement=/);
+    await expect(
+      explore.getByRole("link", { name: "Read " + label, exact: true }),
+    ).toHaveCount(0);
   }
 });
 
@@ -3251,7 +3257,7 @@ test("opens the casting prerequisite in a spell drawer and follows its reverse e
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
   await expect(
     explore.getByRole("link", {
-      name: "Can cast the Detect Magic cantrip",
+      name: "Read Can cast the Detect Magic cantrip",
       exact: true,
     }),
   ).toHaveAttribute("href", recordHref(DETECT_MAGIC));
@@ -3345,7 +3351,10 @@ test("shows both Quick Vengeance alternatives through drawers and reverse progre
       ["Intercept Attack", INTERCEPT_ATTACK],
       ["Shield Block", SHIELD_BLOCK],
     ]) {
-      const alternative = explore.getByRole("link", { name, exact: true });
+      const alternative = explore.getByRole("link", {
+        name: "Read " + name,
+        exact: true,
+      });
       await expect(alternative).toHaveAttribute("href", recordHref(key));
       const origin = page.url();
       await alternative.tap();
@@ -3389,6 +3398,9 @@ test("preserves authored martial proficiency and shows each typed armor alternat
   ).toBeVisible();
   await expect(
     explore.getByRole("link", { name: "Trained in all martial weapons", exact: true }),
+  ).toHaveAttribute("href", /progression\?requirement=/);
+  await expect(
+    explore.getByRole("link", { name: "Read Trained in all martial weapons" }),
   ).toHaveCount(0);
 
   await page.goto("/records/" + ARMORED_EXERCISE);
@@ -3483,11 +3495,22 @@ test("reads a class choice in a drawer and explores its level-ordered dependents
     .getByRole("heading", { name: "Prerequisites" })
     .locator("..");
   const progressionChoice = requirements.getByRole("link", {
-    name: "Maestro",
+    name: "Maestro muse",
     exact: true,
   });
-  await expect(progressionChoice).toHaveAttribute("href", recordHref(MAESTRO));
-  await expect(progressionChoice.locator("..")).toHaveText("Maestro muse");
+  await expect(progressionChoice).toHaveAttribute("href", /progression\?requirement=/);
+  const embedded = page.url();
+  await progressionChoice.click();
+  const dependents = explore.getByRole("region", { name: "Required by", exact: true });
+  await expect(
+    dependents.getByRole("link", { name: "Harmonize", exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(embedded);
+  await page.goBack();
+
+  await expect(
+    requirements.getByRole("link", { name: "Read Maestro", exact: true }),
+  ).toHaveAttribute("href", recordHref(MAESTRO));
   await openProgressionFor(page, progressionChoice);
   await expect(
     explore.getByRole("heading", { name: "Required by", exact: true }),
@@ -3594,7 +3617,7 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
     1,
   );
   const visitation = explore.getByRole("link", {
-    name: "Doctor's Visitation",
+    name: "Read Doctor's Visitation",
     exact: true,
   });
   await visitation.click();
@@ -3623,10 +3646,14 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
 
   const origin = page.url();
   const handoff = explore.getByRole("link", {
-    name: "View Medic Dedication in graph",
+    name: "Read Medic Dedication",
     exact: true,
   });
   await handoff.press("Enter");
+  await page
+    .getByRole("dialog", { name: /^Medic Dedication/ })
+    .getByRole("link", { name: "View graph" })
+    .press("Enter");
   await expect(page).toHaveURL(
     (url) =>
       decodeURIComponent(url.pathname).endsWith(MEDIC) &&
@@ -3651,22 +3678,27 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
   await expect(handoff).toBeFocused();
 });
 
-test("expands prerequisites only and keeps access separate from dependents", async ({
+test("shows Medic offers once while keeping prerequisites and their evidence", async ({
   page,
 }) => {
-  await page.goto(`/records/${MEDIC}?record_view=explore&record_tab=progression`);
-  const explore = page.getByRole("region", { name: "Explore record", exact: true });
+  const groups = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/records/progression") &&
+      response.request().postDataJSON().read.kind === "feat_groups",
+  );
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  const explore = page.getByRole("region", { name: "Explore record" });
   const requirements = explore
     .getByRole("heading", { name: "Prerequisites", exact: true })
     .locator("..");
   await expect(
-    requirements.getByRole("link", { name: "View Battle Medicine in graph" }),
-  ).toHaveCount(0);
+    requirements.getByRole("link", { name: "Read Battle Medicine" }),
+  ).toHaveAttribute("href", recordHref(BATTLE_MEDICINE));
   await requirements
     .getByRole("button", { name: "Expand Battle Medicine", exact: true })
     .click();
   await expect(
-    requirements.getByRole("link", { name: "View Battle Medicine in graph" }),
+    requirements.getByRole("link", { name: "Read Battle Medicine" }),
   ).toBeVisible();
   await expect(
     requirements.getByText("Trained in Medicine", { exact: true }),
@@ -3675,46 +3707,30 @@ test("expands prerequisites only and keeps access separate from dependents", asy
     requirements.getByRole("link", { name: "Godless Healing", exact: true }),
   ).toHaveCount(0);
 
-  const requiredBy = explore
-    .getByRole("heading", { name: "Required by", exact: true })
-    .locator("..");
-  await requiredBy
-    .getByRole("button", { name: "Expand Treat Condition", exact: true })
-    .click();
   await expect(
-    (await expandedBranch(page, requiredBy, "Treat Condition")).getByRole("link", {
-      name: "Preventative Treatment",
-      exact: true,
-    }),
-  ).toBeVisible();
-  const pool = explore
-    .locator("details")
-    .filter({ has: page.getByText("Archetype feats", { exact: true }) });
-  const poolResponse = page.waitForResponse((response) => {
-    if (!response.url().endsWith("/api/records/progression")) return false;
-    const body: ProgressionRequest = response.request().postDataJSON();
-    return (
-      body.read.kind === "pool" &&
-      body.read.pool.kind === "access" &&
-      body.read.pool.access_pool === "archetype_feats"
-    );
-  });
-  await pool.getByText("Archetype feats", { exact: true }).click();
-  const response = await poolResponse;
+    explore.getByRole("heading", { name: "Required by", exact: true }),
+  ).toHaveCount(0);
+  const pool = explore.getByRole("region", { name: "Archetype feats", exact: true });
+  await expect(
+    pool.locator(".record-progression__name [data-progression-subject]"),
+  ).toHaveCount(5);
+  const response = await groups;
   const { result }: ProgressionView = await response.json();
-  if (result.kind !== "pool" || result.pool.kind !== "access")
-    throw Error("Expected an archetype access pool.");
-  const treatment = result.page.entries.find(
-    ({ navigation }) => navigation.record_key === "feats-srd:rfnEcjxIFqwlJwJT",
-  );
+  if (result.kind !== "feat_groups") throw Error("Expected grouped archetype feats.");
+  const treatment = result.page.groups
+    .flatMap((group) => group.entries)
+    .find(({ navigation }) => navigation.record_key === "feats-srd:rfnEcjxIFqwlJwJT");
   expect(treatment?.requirements).toEqual({ kind: "omitted" });
   const request: ProgressionRequest = response.request().postDataJSON();
   const detailed = await page.request.post(response.url(), {
     data: { ...request, read: { ...request.read, include_entry_requirements: true } },
   });
   const full: ProgressionView = await detailed.json();
-  if (full.result.kind !== "pool") throw Error("Expected a full pool");
-  const evidence = full.result.page.entries.find(({ id }) => id === treatment?.id);
+  if (full.result.kind !== "feat_groups")
+    throw Error("Expected full grouped archetype feats.");
+  const evidence = full.result.page.groups
+    .flatMap((group) => group.entries)
+    .find(({ id }) => id === treatment?.id);
   expect(evidence?.routes).toEqual(treatment?.routes);
   expect(evidence?.requirements).toMatchObject({
     kind: "included",
@@ -3757,11 +3773,12 @@ test("keeps the List readable during a cold Graph switch and restores its scroll
     const explore = page.getByRole("region", { name: "Explore record", exact: true });
     const list = explore.locator(".record-progression");
     await expect(list).toBeVisible();
-    // Both connection loaders reserve space, even before their labels appear.
-    // Capture the List height after those slots have settled.
-    await expect(list.getByText("Loading connections…", { exact: true })).toHaveCount(
-      0,
-    );
+    await expect(
+      explore.getByRole("link", { name: "Resuscitate", exact: true }),
+    ).toBeVisible();
+    await expect(
+      explore.getByRole("link", { name: "Expert in Medicine", exact: true }),
+    ).toBeVisible();
     // Reproduce the scroll clamp that can occur when the wider frame needs fewer lines.
     await page.addStyleTag({
       content:
@@ -3793,20 +3810,20 @@ test("keeps the List readable during a cold Graph switch and restores its scroll
       option.evaluate((element) => (element as HTMLInputElement).click());
     await activate(graphOption);
     await requested.promise;
-    await expect(graphOption).toBeChecked();
+    await expect(listOption).toBeChecked();
     await expect(list).toBeVisible();
-    await expect.poll(() => scroll()).toBeLessThan(originalOffset);
+    await expect.poll(() => scroll()).toBe(originalOffset);
     await expect(
       explore.getByRole("status", { name: "Loading progression graph…" }),
     ).toBeVisible();
     await expect(explore.locator(".progression-graph__viewport")).toHaveCount(0);
 
-    await activate(listOption);
+    await explore
+      .getByRole("button", { name: "Cancel opening graph" })
+      .evaluate((element) => (element as HTMLElement).click());
     await expect(list).toBeVisible();
-    await expect.poll(() => scroll()).toBe(originalOffset);
-
+    await expect(listOption).toBeChecked();
     await activate(graphOption);
-    await expect.poll(() => scroll()).toBeLessThan(originalOffset);
     release.resolve();
     await expect(explore.locator(".progression-graph__viewport")).toBeVisible();
     await expect(list).toHaveCount(0);
@@ -3832,47 +3849,31 @@ test("keeps the List readable during a cold Graph switch and restores its scroll
   }
 });
 
-test("keeps Werecreature offerings in each independently paged section", async ({
+test("keeps Werecreature's 28 unique offers in a single grouped section", async ({
   page,
 }) => {
   await page.goto(
-    `/records/${WERECREATURE}?record_view=explore&record_tab=progression`,
+    "/records/" + WERECREATURE + "?record_view=explore&record_tab=progression",
   );
-  const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  const requiredBy = explore
-    .getByRole("heading", { name: "Required by", exact: true })
-    .locator("..");
-  const offerings = explore.locator("details").filter({
-    has: page.getByText("Archetype feats", { exact: true }),
+  const explore = page.getByRole("region", { name: "Explore record" });
+  const offerings = explore.getByRole("region", {
+    name: "Archetype feats",
+    exact: true,
   });
-  const requiredLinks = requiredBy.locator(".record-progression__name a");
-  const offeredLinks = offerings.locator(".record-progression__name a");
-
-  await expect(requiredLinks).toHaveCount(12);
-  await offerings.getByText("Archetype feats", { exact: true }).click();
-  await expect(offeredLinks).toHaveCount(12);
-
-  const moreDependents = requiredBy.getByRole("button", { name: "Show more" });
-  const moreOfferings = offerings.getByRole("button", { name: "Show more" });
-  await moreDependents.click();
-  await expect(requiredLinks).toHaveCount(24);
-  await expect(offeredLinks).toHaveCount(12);
-
-  await moreOfferings.click();
-  await expect(offeredLinks).toHaveCount(24);
-  await expect(requiredLinks).toHaveCount(24);
-  await moreDependents.click();
-  await moreOfferings.click();
-  await expect(requiredLinks).toHaveCount(28);
-  await expect(offeredLinks).toHaveCount(28);
-  await expect(moreDependents).toHaveCount(0);
-  await expect(moreOfferings).toHaveCount(0);
-
-  const hrefs = (links: Locator) =>
-    links.evaluateAll((entries) =>
-      entries.map((entry) => entry.getAttribute("href")).sort(),
-    );
-  expect(await hrefs(requiredLinks)).toEqual(await hrefs(offeredLinks));
+  const links = offerings.locator(
+    ".record-progression__name [data-progression-subject]",
+  );
+  await expect(links).toHaveCount(28);
+  expect(
+    new Set(
+      await links.evaluateAll((entries) =>
+        entries.map((entry) => entry.getAttribute("href")),
+      ),
+    ).size,
+  ).toBe(28);
+  await expect(
+    explore.getByRole("heading", { name: "Required by", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("keeps a deep branch aligned with the full progression width", async ({
@@ -3931,9 +3932,35 @@ test("keeps the graph drawing as wide as its frame when reopening and resizing",
   const currentCamera = (await viewport.getAttribute("transform")) ?? "";
   expect(currentCamera).toBeTruthy();
   const reader = page.locator(".record-view__pane--document").filter({ has: graph });
+  const header = reader.locator(".progression-page__subject");
+  const mode = header.locator(".record-progression__mode");
+  await expect(
+    graphEntry(page).getByRole("heading", { name: "Medic Dedication" }),
+  ).toBeVisible();
+  await expect(graphEntry(page).getByRole("link", { name: "Read record" })).toHaveCount(
+    0,
+  );
+  await expect(
+    header.getByRole("link", { name: /Read record|Archetype rules/ }),
+  ).toHaveCount(0);
+  await expect(
+    reader
+      .locator(".record-reference__header")
+      .getByRole("link", { name: "Medic", exact: true }),
+  ).toBeVisible();
   const wide = await reader.evaluate(width);
-  await page.getByText("List", { exact: true }).click();
-  await expect.poll(() => reader.evaluate(width)).toBeLessThan(wide - 100);
+  const control = await mode.boundingBox();
+  await mode.getByText("List", { exact: true }).click();
+  const list = reader.locator(".progression-list-reading");
+  await expect(list).toBeVisible();
+  await reader.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished));
+  });
+  expect(await reader.evaluate(width)).toBe(wide);
+  expect(await mode.boundingBox()).toEqual(control);
+  const reading = (await list.boundingBox())!;
+  expect(reading.width).toBeLessThan(wide);
+  expect(reading.x + reading.width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0);
 
   await graph.click();
   await expect.poll(() => reader.evaluate(width)).toBeGreaterThan(wide - 2);
@@ -4060,9 +4087,7 @@ test("keeps the expanded fullscreen graph open beneath the record drawer", async
   await expect(
     inspector.getByRole("button", { name: "Expand downstream connections" }),
   ).toHaveCount(0);
-  const title = inspector
-    .getByRole("heading", { name: "Treat Condition" })
-    .getByRole("link", { name: "Treat Condition", exact: true });
+  const title = inspector.getByRole("link", { name: "Read record", exact: true });
   const viewport = dialog.locator(".x6-graph-svg-viewport");
   const camera = (await viewport.getAttribute("transform"))!;
   await title.click();
@@ -4598,6 +4623,49 @@ test("embedded Gnome progression keeps scoped graph actions separate from browsi
   await expect(group.getByRole("listitem")).toHaveCount(0);
 });
 
+test("embedded Graph keeps the selected Gnome level through List and full-page handoff", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/ancestries:CYlfsYLJcBOgqKtD?record_view=explore&record_tab=progression",
+  );
+  const feats = page.getByRole("region", { name: "Ancestry feats", exact: true });
+  await feats.getByRole("combobox").click();
+  await page.getByRole("option", { name: "Level 5", exact: true }).click();
+  await expect(feats.locator('[data-progression-feat-level="5"] > li')).toHaveCount(6);
+
+  const mode = (name: string) =>
+    page.getByRole("radio", { name, exact: true }).press("Space");
+  await mode("Graph");
+  const level = page.getByRole("button", {
+    name: "Ancestry feats, Level 5",
+    exact: true,
+  });
+  const cards = page.locator("[data-graph-node]");
+  await expect(level).toHaveAttribute("aria-expanded", "true");
+  await expect(cards).toHaveCount(1);
+  await level.press("Enter");
+  await page
+    .getByRole("button", { name: "Show all Ancestry feats, Level 5 in graph" })
+    .click();
+  await expect(cards).toHaveCount(7);
+  await mode("List");
+  await expect(feats.getByRole("list", { name: "Level 5" })).toBeVisible();
+  await mode("Graph");
+  await expect(level).toHaveAttribute("aria-expanded", "false");
+  await expect(cards).toHaveCount(7);
+
+  await level.press("Enter");
+  await expect(level).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("link", { name: "Open full progression", exact: true }).click();
+  await expect(page).toHaveURL(/\/characters\/progression\?/);
+  await expect(
+    page.locator('.progression-page__detail[data-embedded="false"]'),
+  ).toBeVisible();
+  await expect(level).toHaveAttribute("aria-expanded", "true");
+  await expect(cards).toHaveCount(7);
+});
+
 test("groups shared Werecreature relationships while keeping the canvas compact", async ({
   page,
 }) => {
@@ -4945,10 +5013,12 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
     const explore = page.getByRole("region", { name: "Explore record", exact: true });
     await explore.getByRole("tab", { name: "Progression", exact: true }).tap();
     await expect(
-      explore.getByRole("heading", { name: "Ancestry feat access", exact: true }),
+      explore.getByRole("heading", { name: "Elf feats", exact: true }),
     ).toBeVisible();
-    await explore.getByText("Elf", { exact: true }).tap();
-    const feat = explore.getByRole("link", { name: "Elven Lore", exact: true });
+    await expect(
+      explore.getByRole("heading", { name: "Aiuvarin feats", exact: true }),
+    ).toBeVisible();
+    const feat = explore.getByRole("link", { name: "Read Elven Lore", exact: true });
     await expect(feat).toHaveAttribute("href", recordHref(ELVEN_LORE));
     await feat.scrollIntoViewIfNeeded();
     const originUrl = page.url();
@@ -4968,7 +5038,11 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
       .toBeLessThanOrEqual(2);
 
     const before = await page.evaluate(() => Math.round(window.scrollY));
-    await openProgressionFor(page, feat, true);
+    await openProgressionFor(
+      page,
+      explore.getByRole("link", { name: "Elven Lore", exact: true }),
+      true,
+    );
     await expect(
       explore.getByRole("heading", { name: "Available through", exact: true }),
     ).toBeVisible();
@@ -5145,5 +5219,346 @@ test("displays an explicit stance threshold and heritage exclusion as authored c
     await expect(
       requirements.getByRole("link", { name: withoutLink, exact: true }),
     ).toHaveCount(0);
+  }
+});
+
+test("embedded pivot stays visible while the full progression route loads", async ({
+  page,
+}) => {
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  await page.route(
+    /\/(?:ProgressionPage\.tsx|characters\.progression-[\w-]+\.js)(?:\?.*)?$/,
+    async (route) => {
+      started.resolve();
+      await release.promise;
+      await route.continue().catch(() => {});
+    },
+  );
+  await page.goto(
+    "/records/" + BATTLE_MEDICINE + "?record_view=explore&record_tab=progression",
+  );
+  await page
+    .getByRole("link", { name: "Medic Dedication", exact: true })
+    .first()
+    .click();
+  const header = page.locator(".record-workspace .progression-page__subject");
+  const subject = header.getByRole("heading", { name: "Medic Dedication" });
+  const full = header.getByRole("link", { name: "Open full progression" });
+  await expect(subject).toBeFocused();
+  await expect(header.getByRole("link", { name: "Read record" })).toHaveAttribute(
+    "href",
+    recordHref(MEDIC),
+  );
+  await expect(header.getByRole("link", { name: "Archetype rules" })).toBeVisible();
+  // Sample through the route commit. A settled assertion misses a one-frame
+  // switch to Read or to the original Battle Medicine progression.
+  const frames = await subject.evaluateHandle((heading) => {
+    const reader = heading.closest(".record-workspace")!;
+    const title = heading.textContent;
+    const samples = { visible: 0, missed: 0 };
+    function sample() {
+      if (!reader.isConnected) return;
+      if (heading.getClientRects().length && heading.textContent === title)
+        samples.visible++;
+      else samples.missed++;
+      requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+    return samples;
+  });
+  try {
+    await full.click();
+    await started.promise;
+    await expect
+      .poll(() => frames.evaluate((samples) => samples.visible))
+      .toBeGreaterThan(1);
+    await expect(subject).toBeVisible();
+    await expect(full).toHaveAttribute("href", recordHref(MEDIC));
+  } finally {
+    release.resolve();
+  }
+  await expect(
+    page.getByRole("heading", { name: "Medic Dedication", level: 1 }),
+  ).toBeVisible();
+  expect(await frames.evaluate((samples) => samples.missed)).toBe(0);
+  await page.goBack();
+  await expect(subject).toBeVisible();
+  await expect(full).toBeFocused();
+});
+
+test("embedded subjects preserve the record, tabs, exact links and independent level choices", async ({
+  page,
+}) => {
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  const explore = page.getByRole("region", { name: "Explore record" });
+  const full = explore.getByRole("link", { name: "Open full progression" });
+  const header = explore.locator(".progression-page__subject");
+  const origin = page.url();
+  const level = page.getByRole("combobox", { name: "Offered feat level" });
+  await level.click();
+  await page.getByRole("option", { name: "Level 4", exact: true }).click();
+  const fourth = page.locator('[data-progression-feat-level="4"]');
+  const doctor = fourth.getByRole("link", { name: "Doctor's Visitation", exact: true });
+  await expect(doctor).toHaveAttribute(
+    "href",
+    /characters\/progression\?record=feats-srd%3A1fBHZpM3Z3MQtzvi/,
+  );
+  await doctor.press("Enter");
+  await expect(
+    header.getByRole("heading", { name: "Doctor's Visitation" }),
+  ).toBeFocused();
+  await expect(page).toHaveURL(origin);
+  await expect(full).toHaveAttribute("href", recordHref(DOCTORS_VISITATION));
+  await explore.getByRole("tab", { name: "References", exact: true }).click();
+  await explore.getByRole("tab", { name: "Progression", exact: true }).click();
+  await expect(full).toHaveAttribute("href", recordHref(DOCTORS_VISITATION));
+  await explore.getByRole("button", { name: "Back to previous progression" }).click();
+  await expect(doctor).toBeFocused();
+  await page.goForward();
+  await expect(full).toHaveAttribute("href", recordHref(DOCTORS_VISITATION));
+  await page.goBack();
+  await expect(doctor).toBeFocused();
+  await full.click();
+  await expect(page).toHaveURL(/characters\/progression\?record=/);
+  await expect(doctor).toBeVisible();
+  await level.click();
+  await page.getByRole("option", { name: "Level 6", exact: true }).click();
+  await expect(page.locator('[data-progression-feat-level="6"]')).toBeVisible();
+  await page.goBack();
+  await expect(full).toBeFocused();
+  await expect(doctor).toBeVisible();
+  const training = explore.getByRole("link", {
+    name: "Trained in Medicine",
+    exact: true,
+  });
+  const href = await training.getAttribute("href");
+  await training.click();
+  await expect(full).toHaveAttribute("href", href!);
+  await expect(header.getByRole("link", { name: "Read record" })).toHaveCount(0);
+  await expect(page).toHaveURL(origin);
+  await page.reload();
+  await expect(full).toHaveAttribute("href", recordHref(MEDIC));
+  await expect(explore.getByText("Any level", { exact: true })).toBeVisible();
+});
+
+test("embedded Graph separates Follow, a new root and a full-page inspection", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/" +
+      MEDIC +
+      "?record_view=explore&record_tab=progression&record_progression_view=graph",
+  );
+  const origin = page.url();
+  const inspector = graphEntry(page);
+  const full = page.getByRole("link", { name: "Open full progression" });
+  const selected = inspector.getByRole("heading", {
+    name: "Battle Medicine",
+    exact: true,
+  });
+  await inspector
+    .getByRole("button", { name: "Follow Battle Medicine in graph" })
+    .press("Enter");
+  await expect(selected).toBeFocused();
+  await expect(full).toHaveAttribute("href", recordHref(MEDIC));
+  await expect(inspector.getByRole("link", { name: "Read record" })).toHaveAttribute(
+    "href",
+    recordHref(BATTLE_MEDICINE),
+  );
+  const explore = inspector.getByRole("link", { name: "Explore from here" });
+  await expect(explore).toHaveAttribute("href", /view=graph/);
+  await explore.click();
+  await expect(full).toHaveAttribute("href", recordHref(BATTLE_MEDICINE));
+  await expect(page).toHaveURL(origin);
+  await page.goBack();
+  await expect(full).toHaveAttribute("href", recordHref(MEDIC));
+  await expect(selected).toBeVisible();
+  await full.click();
+  await expect(page).toHaveURL(/characters\/progression.*view=graph/);
+  await expect(selected).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(origin);
+  await expect(selected).toBeVisible();
+  await page.goBack();
+  await expect(
+    inspector.getByRole("heading", { name: "Medic Dedication", exact: true }),
+  ).toBeVisible();
+});
+
+test("embedded tab keeps the current panel through slow, cancelled and failed grouped reads", async ({
+  page,
+}) => {
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=outgoing");
+  const explore = page.getByRole("region", { name: "Explore record" });
+  const active = explore.getByRole("tab", { name: "References", exact: true });
+  const target = explore.getByRole("tab", { name: "Progression", exact: true });
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let count = 0;
+  await page.route("**/api/records/progression", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.read.kind !== "feat_groups" || ++count > 2) return route.continue();
+    started.resolve();
+    await gate.promise;
+    await route.fulfill({
+      status: 500,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+      json: { message: "Unavailable" },
+    });
+  });
+  try {
+    await expect(active).toHaveAttribute("aria-selected", "true");
+    await target.click();
+    await started.promise;
+    await expect(active).toHaveAttribute("aria-selected", "true");
+    await expect(explore.getByText("Loading progression…")).toBeHidden();
+    await expect(explore.getByText("Loading progression…")).toBeVisible();
+    await active.click();
+    await expect(explore.getByText("Loading progression…")).toBeHidden();
+    gate.resolve();
+    await expect.poll(() => count).toBe(1);
+    await target.click();
+    await expect(explore.getByRole("alert")).toContainText(
+      "Unable to load progression",
+    );
+    await expect(active).toHaveAttribute("aria-selected", "true");
+    await explore.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(
+      explore.getByRole("link", { name: "Resuscitate", exact: true }),
+    ).toBeVisible();
+  } finally {
+    gate.resolve();
+  }
+});
+
+test("embedded Fighter hands off displayed pages while another level is pending", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/classes:8zn3cD6GSmoo1LW4?record_view=explore&record_tab=progression",
+  );
+  const feats = page.getByRole("region", { name: "Class feats" });
+  const rows = feats.locator("[data-progression-feat-level='any'] > li");
+  await expect(page.getByRole("link", { name: "Full class rules" })).toBeVisible();
+  await expect(
+    page
+      .locator(".progression-page__subject")
+      .getByRole("link", { name: "Class rules" }),
+  ).toHaveCount(0);
+  await expect(rows).toHaveCount(72);
+  await feats.getByRole("button", { name: "More feats", exact: true }).click();
+  await expect(rows).toHaveCount(117);
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    if (route.request().postDataJSON().read.selection?.level === 20) {
+      started.resolve();
+      await release.promise;
+    }
+    await route.continue().catch(() => {});
+  });
+  try {
+    await feats.getByRole("combobox", { name: "Class feat level" }).click();
+    await page.getByRole("option", { name: "Level 20", exact: true }).click();
+    await started.promise;
+    await page.getByRole("link", { name: "Open full progression" }).click();
+    await expect(page).toHaveURL(/characters\/progression/);
+    await expect(rows).toHaveCount(117);
+    await page.goBack();
+    await expect(
+      page.getByRole("link", { name: "Open full progression" }),
+    ).toBeVisible();
+    await expect(rows).toHaveCount(117);
+  } finally {
+    release.resolve();
+  }
+});
+
+test("embedded level selection cancels an unfinished subject change", async ({
+  page,
+}) => {
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  const explore = page.getByRole("region", { name: "Explore record" });
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    if (route.request().postDataJSON().record_key === DOCTORS_VISITATION)
+      await release.promise;
+    await route.continue().catch(() => {});
+  });
+  try {
+    await explore
+      .getByRole("link", { name: "Doctor's Visitation", exact: true })
+      .click();
+    const pending = explore.getByText("Opening Doctor's Visitation…");
+    await expect(pending).toBeVisible();
+    await explore.getByRole("combobox", { name: "Offered feat level" }).click();
+    await page.getByRole("option", { name: "Level 6", exact: true }).click();
+    await expect(pending).toBeHidden();
+    const late = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/records/progression") &&
+        response.request().postDataJSON().record_key === DOCTORS_VISITATION,
+    );
+    release.resolve();
+    await late;
+    await expect(explore.locator('[data-progression-feat-level="6"]')).toBeVisible();
+    await expect(
+      explore.getByRole("link", { name: "Open full progression" }),
+    ).toHaveAttribute("href", recordHref(MEDIC));
+  } finally {
+    release.resolve();
+  }
+});
+
+test("embedded compact outline stays stable across the reader height threshold", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
+  const explore = page.getByRole("region", { name: "Explore record" });
+  await expect(
+    explore.getByRole("link", { name: "Resuscitate", exact: true }),
+  ).toBeVisible();
+  const list = explore.locator(".progression-list-reading");
+  const height = await list.evaluate((node) => node.offsetHeight);
+  await page.setViewportSize({ width: 390, height: height - 32 });
+  await explore.getByRole("button", { name: "On this page" }).click();
+  await page.getByRole("button", { name: "Archetype feats", exact: true }).click();
+  await expect(
+    explore.getByRole("heading", { name: "Archetype feats", exact: true }),
+  ).toBeFocused();
+});
+
+test("Read cancels an embedded pending tab even when returning to the same visit", async ({
+  page,
+}) => {
+  await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=outgoing");
+  const explore = page.getByRole("region", { name: "Explore record" });
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/records/progression", async (route) => {
+    await release.promise;
+    await route.continue().catch(() => {});
+  });
+  try {
+    await explore.getByRole("tab", { name: "Progression", exact: true }).click();
+    const pending = explore.getByText("Loading progression…");
+    await expect(pending).toBeVisible();
+    await page.getByRole("button", { name: "Read document", exact: true }).click();
+    await expect(explore).toBeHidden();
+    release.resolve();
+    await page.goBack();
+    await expect(
+      explore.getByRole("tab", { name: "References", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(pending).toBeHidden();
+    await explore.getByRole("tab", { name: "Progression", exact: true }).click();
+    await expect(
+      explore.getByRole("link", { name: "Resuscitate", exact: true }),
+    ).toBeVisible();
+  } finally {
+    release.resolve();
   }
 });

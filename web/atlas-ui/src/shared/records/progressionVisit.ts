@@ -16,12 +16,11 @@ import { recordReadingVisit } from "./recordExploreLocation";
 
 type VisitSubject =
   RecordNavigationView | ProgressionSubject | { kind: "results"; tab: string };
-type VisitFamily = "view" | "expanded" | "graph" | "finder";
+type VisitFamily = "view" | "expanded" | "graph" | "finder" | "position";
 type VisitGroup = ReturnType<typeof visitGroup>;
 export type ProgressionFeatLevel = "any" | number | null;
 
 export type ProgressionViewState = {
-  mode?: ProgressionMode;
   scroll: Partial<Record<ProgressionMode, number>>;
   handoffFocus?: string;
   featLevel?: ProgressionFeatLevel;
@@ -29,6 +28,7 @@ export type ProgressionViewState = {
 };
 
 export type ProgressionOpener = {
+  full?: boolean;
   entry: string;
   href: string;
   occurrence: number;
