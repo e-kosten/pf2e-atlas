@@ -127,55 +127,25 @@ selector.clause = "Choose one of your implements that already gained the adept b
 ["feats-srd:jTOxxy19o2VRJTbH"]
 reason = "The alternate pair replaces both named choices and requires training in the other skills."
 clause = "You gain expert proficiency in two of the following skills (or in two other skills of your choice in which you're trained, if you were already an expert in the listed skills): Athletics, Deception, Intimidation, or Stealth."
-rule.kind = "skill_choice"
+rule.kind = "alternate_skills"
 rule.picks = 2
 rule.skills = ["Athletics","Deception","Intimidation","Stealth"]
 rule.rank = "expert"
 rule.prior = "trained"
-rule.replacement = "if you were already an expert in the listed skills"
-
-["feats-srd:VeTrBvxupaS4uo1B"]
-reason = "Automatic training in both choices permits a replacement."
-clause = "This natural luster enhances your charm; you become trained in your choice of Diplomacy or Society. If you would automatically become trained in both these skills (from your background or class, for example), you instead become trained in a skill of your choice."
-rule.kind = "skill_choice"
-rule.effect = 1
-rule.picks = 1
-rule.skills = ["Diplomacy","Society"]
-rule.rank = "trained"
-rule.replacement = "If you would automatically become trained in both these skills (from your background or class, for example), you instead become trained in a skill of your choice."
 
 ["feats-srd:FhCsnHjdIUyKteCM"]
 reason = "Only the fixed Nature rule conflicts with the written alternatives. Survival is independent."
 clause = "You gain the trained proficiency rank in Survival and either Nature or Occultism. If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-rule.kind = "skill_choice"
+rule.kind = "corrected_choice"
 rule.conflict = 0
-rule.shared = "Survival"
-rule.picks = 1
 rule.skills = ["Nature","Occultism"]
-rule.rank = "trained"
-rule.replacement = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
 
 ["feats-srd:bCWieNDC1CD35tin"]
 reason = "One free choice accompanies the named choice. Prior training can replace the named choice."
 clause = "In addition, you become trained in Stealth or Thievery plus one skill of your choice; if you are already trained in both Stealth and Thievery, you become trained in an additional skill of your choice."
-rule.kind = "skill_choice"
+rule.kind = "other_skill"
 rule.effect = 1
-rule.picks = 1
-rule.additional = true
-rule.required = "trained"
 rule.skills = ["Stealth","Thievery"]
-rule.rank = "trained"
-rule.replacement = "if you are already trained in both Stealth and Thievery, you become trained in an additional skill of your choice."
-
-["feats-srd:RJClD7YYsAFutxNs"]
-reason = "Automatic training in Survival permits a replacement of that award alone."
-clause = "You gain the trained proficiency in your choice of Survival and either Arcana or Nature. If you would automatically become trained in Survival (from your background or class, for example), you instead become trained in a skill of your choice."
-rule.kind = "skill_choice"
-rule.effect = 0
-rule.picks = 1
-rule.skills = ["Survival"]
-rule.rank = "trained"
-rule.replacement = "If you would automatically become trained in Survival (from your background or class, for example), you instead become trained in a skill of your choice."
 
 ["feats-srd:qvxHGcOUYVG7Tqt4"]
 reason = "The same two selected subjects advance at three thresholds. No initial training is stated."
@@ -205,3 +175,24 @@ reason = "The first effect targets a skill object. Verify both training prompts 
 clause = "You become trained in two skills you are not already trained in, become an expert in one skill you are currently trained in,"
 rule.kind = "training_picks"
 rule.effects = [1,3,5]
+
+["feats-srd:4mLlHpD41101H0Iy"]
+reason = "The whole-skill schedule uses the feat's name. The granted Additional Lore subject is Hag Lore."
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Hag Lore."
+rule.kind = "named_lore"
+rule.name = "Hag Lore"
+rule.replaces = "Changeling Lore"
+
+["backgrounds:88WyCqU5x1eJ0MK2"]
+reason = "The single training slot misspells the written Lore subject."
+clause = "You're trained in the Performance skill and the Gladiatorial Lore skill."
+rule.kind = "named_lore"
+rule.name = "Gladiatorial Lore"
+rule.replaces = "Gladatorial Lore"
+
+["backgrounds:7K6ZSWOoihZKSdyd"]
+reason = "The single training slot misspells the written Lore subject."
+clause = "You're trained in the Athletics skill and the Gladiatorial Lore skill."
+rule.kind = "named_lore"
+rule.name = "Gladiatorial Lore"
+rule.replaces = "Gladatorial Lore"

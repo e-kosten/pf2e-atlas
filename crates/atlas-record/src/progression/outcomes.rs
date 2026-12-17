@@ -7,7 +7,7 @@ mod conditions;
 mod defense;
 mod grants;
 mod increases;
-mod lore;
+pub(super) mod lore;
 mod proficiencies;
 mod reviewed;
 
@@ -141,13 +141,10 @@ impl ProficiencyEvidence {
         self.grants
             .iter()
             .flat_map(|g| {
-                g.effects.iter().flat_map(move |b| {
+                g.branches().flat_map(move |(i, b)| {
                     b.outcomes()
                         .chain((b.width() == 0).then(|| b.effect.clone()))
-                        .map(move |mut outcome| {
-                            outcome.grant_key = Some(g.key.clone());
-                            outcome
-                        })
+                        .map(move |outcome| g.occurrence(i, outcome))
                 })
             })
             .collect()
@@ -159,7 +156,6 @@ impl ProficiencyEvidence {
 pub(super) struct SourceDecisions {
     pub(super) effects: Vec<ProficiencyOutcome>,
     pub(super) diagnostics: Vec<ProficiencyDiagnostic>,
-    domains: std::collections::BTreeMap<String, Vec<atlas_domain::SkillBinding>>,
 }
 fn selected_skill() -> ProficiencySubject {
     ProficiencySubject::SkillGroup {
@@ -175,16 +171,13 @@ fn members() -> impl Iterator<Item = atlas_domain::SkillBinding> {
             option: Some(i),
         })
 }
-pub fn proficiency_outcomes(record: &SourceBackedRecord) -> Vec<ProficiencyOutcome> {
-    proficiency_evidence(record).bindings()
-}
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
     ProficiencySupport::default().interpret(record)
 }
 fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> ProficiencyEvidence {
     let mut evidence = SourceDecisions::default();
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
-        return evidence.finish();
+        return evidence.finish(super::timing::provider_level(record));
     };
     if !matches!(
         item,
@@ -194,7 +187,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             | ItemSourceView::BackgroundSource(_)
             | ItemSourceView::ClassSource(_)
     ) {
-        return evidence.finish();
+        return evidence.finish(super::timing::provider_level(record));
     }
     // An unreadable catalog may contain an exclusion on an otherwise valid rule.
     // Never publish that rule as an unrestricted award.
@@ -203,7 +196,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             field: "/system".into(),
             reason: ProficiencyIssue::MissingWitness,
         });
-        return evidence.finish();
+        return evidence.finish(super::timing::provider_level(record));
     }
     let rules = item
         .rules()
@@ -241,7 +234,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
         if !path.starts_with("system.skills.") && awards::binding_flag(path).is_none() {
             continue;
         }
-        match context.rows(index, effect, path) {
+        match context.rows(index, effect, path, &mut evidence.diagnostics) {
             Ok(rows) => evidence.effects.extend(rows),
             Err(reason) if path.starts_with("system.skills.") => {
                 evidence.diagnostics.push(ProficiencyDiagnostic {
@@ -262,7 +255,6 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
     context.written_lore(support, &mut evidence);
     context.reviewed_grants(&mut evidence);
     context.written_branches(&mut evidence);
-    evidence.collect_literal_choices();
     support.reconcile(&context, &mut evidence);
     evidence.effects.retain_mut(|row| {
         if row.field.starts_with("/system/rules/")
@@ -297,7 +289,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             row.level = row.level.max(required_level(condition));
         }
     }
-    evidence.finish()
+    evidence.finish(super::timing::provider_level(record))
 }
 
 /// Project only thresholds required by every route through a conjunction.
@@ -326,6 +318,7 @@ impl Context<'_> {
         index: usize,
         rule: &ActiveEffectLikeRule,
         path: &str,
+        diagnostics: &mut Vec<ProficiencyDiagnostic>,
     ) -> Result<Vec<ProficiencyOutcome>, ProficiencyIssue> {
         use ProficiencyIssue::*;
         if !matches!(rule.test_domains, SourcePresence::Missing)
@@ -339,7 +332,7 @@ impl Context<'_> {
         if path.starts_with("system.skills.") && !path.ends_with(".rank") {
             return self.lore(index, rule).ok_or(UnboundTarget);
         }
-        if let Some(rows) = self.reviewed(index, rule, path) {
+        if let Some(rows) = self.reviewed(index, rule, path, diagnostics) {
             return rows;
         }
         if super::subjects::supported_rank_change(

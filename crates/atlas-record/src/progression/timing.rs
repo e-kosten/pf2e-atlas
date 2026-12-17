@@ -85,6 +85,21 @@ fn prompt_guard(g: &GrantExpression) -> bool {
 }
 
 pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTiming {
+    if let Some(stage) = &row.stage
+        && stage.selector.is_some()
+        && let atlas_domain::GrantLifetime::Temporary { trigger, .. } = &row.lifetime
+    {
+        let earliest_level = stage.selector_level.and_then(|level| {
+            stage.requires.iter().try_fold(
+                provider.max(row.level).unwrap_or_default().max(level),
+                |bound, gate| gate.level.map(|l| bound.max(l)),
+            )
+        });
+        return OutcomeTiming {
+            trigger: *trigger,
+            earliest_level,
+        };
+    }
     let unresolved = row
         .activation
         .as_ref()

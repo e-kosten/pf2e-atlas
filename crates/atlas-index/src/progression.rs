@@ -10,7 +10,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v20";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v21";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -1660,7 +1660,7 @@ mod tests {
         assert_eq!(next.entries.len(), 1);
         assert!(!next.has_more);
         let page = read(&broad, 0);
-        assert_eq!(page.grants[0].0.effects.len(), 3);
+        assert_eq!(page.grants[0].branches().count(), 3);
         assert!(page.entries.is_empty() && !page.has_more);
         assert!(reader.record_has_progression(&lore).unwrap());
         let page = read(&lore, 0);
@@ -1670,7 +1670,7 @@ mod tests {
         assert!(page.has_more);
         let next = read(&agent, 1);
         assert!(!next.has_more);
-        assert_ne!(page.grants[0].0.key, next.grants[0].0.key);
+        assert_ne!(page.grants[0].key, next.grants[0].key);
         let target = atlas_record::progression::skill_rank_subject_key(
             atlas_domain::ProficiencySubject::Skill {
                 name: "Deception".into(),

@@ -69,20 +69,6 @@ impl Context<'_> {
             .is_some_and(|text| text.matches(&review.clause).count() == 1)
             && witness(self.item).as_ref() == Some(&review.digest);
         if matches && review.apply(&mut evidence.effects) {
-            if let Effect::Temporary {
-                key,
-                target:
-                    Target::OneSkill {
-                        eligible: Some(skills),
-                    },
-                ..
-            } = &review.effect
-            {
-                evidence.domains.insert(
-                    format!("{}:{key}", review.field),
-                    members().filter(|m| skills.contains(&m.name)).collect(),
-                );
-            }
             return;
         }
         // An unverified qualification must not leave an unrestricted choice.
@@ -214,7 +200,16 @@ impl Target {
             rows.push(row);
         };
         match self {
-            Self::OneSkill { .. } => add(selected_skill(), Open, None, None, key),
+            Self::OneSkill { eligible } => {
+                add(selected_skill(), Open, None, None, key);
+                rows[0].members = members()
+                    .filter(|m| {
+                        eligible
+                            .as_ref()
+                            .is_none_or(|skills| skills.contains(&m.name))
+                    })
+                    .collect();
+            }
             Self::AllNamedSkills { grants } => {
                 for (id, name) in grants {
                     add(

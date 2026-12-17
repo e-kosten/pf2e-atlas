@@ -3,12 +3,13 @@ use ProficiencyRank::*;
 use atlas_domain::{GrantComparison, GrantExpression};
 
 fn outcomes(rules: Value) -> Vec<ProficiencyOutcome> {
-    proficiency_outcomes(&record(
+    proficiency_evidence(&record(
         "feats-srd",
         json!({
             "_id":"Proficiencies001","name":"Training","type":"feat","system":{"rules":rules}
         }),
     ))
+    .bindings()
 }
 
 fn eligible(
@@ -149,7 +150,7 @@ fn longevity_requires_exact_expiration_and_bound_selection() {
                 upgrade(&format!("{{item|flags.system.rulesSelections.{flag}}}"),json!(2))
             ]
         }});
-        let rows = proficiency_outcomes(&record("feats-srd", doc.clone()));
+        let rows = proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
         assert_eq!(rows.len(), 16);
         for row in rows {
             let ProficiencySubject::Skill { name } = row.subject else {
@@ -165,7 +166,11 @@ fn longevity_requires_exact_expiration_and_bound_selection() {
             assert_eq!(row.lifetime.parent(), Some(parent));
         }
         doc["system"]["description"]["value"] = json!("expired witness");
-        assert!(proficiency_outcomes(&record("feats-srd", doc)).is_empty());
+        assert!(
+            proficiency_evidence(&record("feats-srd", doc))
+                .bindings()
+                .is_empty()
+        );
     }
 }
 
@@ -219,12 +224,12 @@ fn background_options_retain_the_prompt_entry_for_both_strings_and_objects() {
             json!(1),
         );
         let read = |rules: Value| {
-            proficiency_outcomes(&record(
+            proficiency_evidence(&record(
                 "backgrounds",
                 json!({
                     "_id":"ChoiceBackground","type":"background","name":name,"system":{"rules":rules}
                 }),
-            ))
+            )).bindings()
         };
         let rows = read(json!([prompt, effect]));
         assert_eq!(rows.len(), 2);
@@ -288,10 +293,10 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
     let independent = outcomes(prompts.clone());
     assert_eq!(independent.len(), 32);
     assert!(independent.iter().all(|r| r.pick().is_none()));
-    let natural = proficiency_outcomes(&record(
+    let natural = proficiency_evidence(&record(
         "feats-srd",
         json!({"_id":"Proficiencies001","name":"Training","type":"feat","system":{"rules":prompts,"description":{"value":"You gain the trained proficiency rank in two skills of your choice."}}}),
-    ));
+    )).bindings();
     let single = outcomes(json!([
         prompt("skillOne", json!("skill:{choice|value}:rank:0")),
         raise("skillOne", 1)
@@ -391,13 +396,14 @@ fn withdraw_disputed_nature_and_preserve_survival_in_discovery_and_award_proof()
 #[test]
 fn written_expert_choice_depends_on_deception_for_both_targets() {
     let read = |text: &str| {
-        proficiency_outcomes(&record(
+        proficiency_evidence(&record(
             "feats-srd",
             json!({
                 "_id":"LlV0KHIebzdczgyD","name":"Rose Warden Dedication","type":"feat",
                 "system":{"description":{"value":text},"rules":[]}
             }),
         ))
+        .bindings()
     };
     let span = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth.";
     let rows = read(span);
@@ -472,7 +478,7 @@ fn lore_stages_derive_from_the_whole_skill_and_legendary_guard() {
 
 #[test]
 fn unsupported_guards_withdraw_skills_without_losing_spellcasting() {
-    let rows = proficiency_outcomes(&record(
+    let rows = proficiency_evidence(&record(
         "feats-srd",
         json!({
             "_id":"WithdrawGuard001","name":"Captivator Dedication","type":"feat","system":{
@@ -483,7 +489,7 @@ fn unsupported_guards_withdraw_skills_without_losing_spellcasting() {
                 ]
             }
         }),
-    ));
+    )).bindings();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].subject, ProficiencySubject::Spellcasting);
     assert_eq!(rows[0].rank, Trained);
@@ -505,7 +511,7 @@ fn possible_expert_routes_do_not_establish_an_award_without_their_exact_trigger(
             {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example","predicate":["pick:diplomacy"]}
         ]}}),
     );
-    let rows = proficiency_outcomes(&provider);
+    let rows = proficiency_evidence(&provider).bindings();
     assert_eq!(rows.len(), 2);
     assert!(
         rows.iter()
@@ -551,8 +557,9 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
             .unwrap(),
         ));
     }
-    assert_eq!(proficiency_outcomes(&provider).len(), 64);
-    let rows = support.interpret(&provider).bindings();
+    assert_eq!(proficiency_evidence(&provider).bindings().len(), 64);
+    let evidence = support.interpret(&provider);
+    let rows = evidence.bindings();
     assert_eq!(rows.len(), 128);
     for (pick, expert, master) in [(1, 3, None), (2, 5, Some(9))] {
         let chosen = rows
@@ -570,7 +577,20 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
             ]
         );
         for row in chosen {
-            let when = support.timing(&provider, row);
+            let when = evidence
+                .grants
+                .iter()
+                .flat_map(|g| g.branches())
+                .find(|(_, b)| b.effect.pick() == row.pick() && b.effect.rank == row.rank)
+                .unwrap()
+                .1
+                .timing;
+            if row.rank == Legendary {
+                let stage = row.stage.as_ref().unwrap();
+                assert_eq!(stage.selector_level, Some(17));
+                assert_eq!(stage.requires.len(), 1);
+                assert_eq!(stage.requires[0].level, Some(7));
+            }
             assert_eq!(
                 when.trigger,
                 atlas_domain::OutcomeTrigger::DailyPreparations
@@ -611,12 +631,24 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
     for (level, earliest) in [(json!(11), Some(11)), (json!(0), None), (json!(7), Some(9))] {
         selector["system"]["level"]["value"] = level;
         support.observe(&record("classfeatures", selector.clone()));
-        let second = rows
+        let evidence = support.interpret(&provider);
+        let second = evidence
+            .grants
             .iter()
-            .find(|r| r.pick() == Some(2) && r.rank == Master)
-            .unwrap();
-        assert_eq!(second.level, Some(9));
-        assert_eq!(support.timing(&provider, second).earliest_level, earliest);
+            .flat_map(|g| g.branches())
+            .find(|(_, b)| b.effect.pick() == Some(2) && b.effect.rank == Master)
+            .unwrap()
+            .1;
+        assert_eq!(second.effect.level, Some(9));
+        assert_eq!(second.timing.earliest_level, earliest);
+        let last = evidence
+            .grants
+            .iter()
+            .flat_map(|g| g.branches())
+            .find(|(_, b)| b.effect.rank == Legendary)
+            .unwrap()
+            .1;
+        assert_eq!(last.timing.earliest_level, earliest.map(|_| 17));
     }
     let proof = award_skills(&provider, award_index);
     assert!(proof.fixed.is_empty() && proof.choices.is_empty());
@@ -667,7 +699,7 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
         let SourceNodeView::Item(item) = SourceNodeView::from(source.source()) else {
             panic!()
         };
-        let rows = proficiency_outcomes(&source);
+        let rows = proficiency_evidence(&source).bindings();
         let names = |selection: Option<OutcomeSelection>| {
             rows.iter()
                 .filter_map(|r| {
@@ -995,7 +1027,7 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
         )
     };
     let provider = load("feats-srd", "feats/archetype/monk/perfections-path");
-    let rows = proficiency_outcomes(&provider);
+    let rows = proficiency_evidence(&provider).bindings();
     assert_eq!(rows.len(), 3);
     for (i, row) in rows.iter().enumerate() {
         assert_eq!(
@@ -1014,7 +1046,7 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
         "boons-and-curses",
         "boons-and-curses/gruhastha-moderate-boon",
     );
-    let rows = proficiency_outcomes(&provider);
+    let rows = proficiency_evidence(&provider).bindings();
     assert_eq!(rows.len(), 80);
     assert!(rows.iter().filter(|r|r.producer==Some(1)).all(|r|matches!(&r.eligibility,Some(OutcomeCondition::All(terms)) if matches!(terms[1],OutcomeCondition::Not(_)))));
     assert_eq!(
@@ -1037,19 +1069,25 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     assert!(diagnostics.is_empty());
     assert_eq!(grants.len(), 2);
     assert_eq!(
-        grants.iter().find(|g| g.picks == 2).unwrap().effects.len(),
+        grants
+            .iter()
+            .flat_map(|g| &g.alternatives)
+            .find(|g| g.picks == 2)
+            .unwrap()
+            .effects
+            .len(),
         2
     );
     assert_eq!(
         grants
             .iter()
-            .flat_map(|g| &g.effects)
+            .flat_map(|g| g.branches().map(|(_, b)| b))
             .map(|b| b.width())
             .sum::<usize>(),
         80
     );
     let provider = load("classfeatures", "class-features/avenger");
-    let rows = proficiency_outcomes(&provider);
+    let rows = proficiency_evidence(&provider).bindings();
     let ranks = rows
         .iter()
         .filter(|r| {
@@ -1133,7 +1171,7 @@ fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
         let parent = load(parent);
         let child = load(child);
         let mut support = ProficiencySupport::default();
-        let grants = proficiency_outcomes(&parent);
+        let grants = proficiency_evidence(&parent).bindings();
         assert_eq!(grants.len(), 16);
         assert!(
             matches!(&grants[0].lifetime,GrantLifetime::Temporary{prohibited,..} if prohibited==&[ProhibitedUse::SkillIncrease,ProhibitedUse::PermanentOption])
@@ -1157,10 +1195,20 @@ fn corrected_or_moved_skill_conflict_is_scoped_to_its_evidence() {
         );
         let provider = record(
             "feats-srd",
-            json!({"_id":"FhCsnHjdIUyKteCM","type":"feat","name":"Lore","system":{"rules":rules,"description":{"value":clause}}}),
+            json!({"_id":"FhCsnHjdIUyKteCM","type":"feat","name":"Lore","system":{"actionType":{"value":"passive"},"rules":rules,"description":{"value":clause}}}),
+        );
+        let evidence = proficiency_evidence(&provider);
+        assert!(
+            !evidence
+                .diagnostics
+                .iter()
+                .any(|d| d.reason == ProficiencyIssue::MissingWitness),
+            "{:?}",
+            evidence.diagnostics
         );
         assert_eq!(
-            proficiency_outcomes(&provider)
+            evidence
+                .bindings()
                 .iter()
                 .filter(|row| row.subject == skill("Nature"))
                 .count(),
@@ -1179,6 +1227,7 @@ fn corrected_or_moved_skill_conflict_is_scoped_to_its_evidence() {
         "You gain the trained proficiency rank in Survival and either Nature or Occultism.";
     let nature = upgrade("nature", json!(1));
     check(choice, json!([upgrade("survival", json!(1)), nature]), 0);
+    check(choice, json!([upgrade("survival", json!(1))]), 0);
     check("You become trained in Nature.", json!([nature]), 1);
     check(choice, json!([nature, upgrade("nature", json!(2))]), 1);
 }

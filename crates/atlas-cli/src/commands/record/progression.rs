@@ -537,9 +537,9 @@ fn connection_rows(
     let incoming = direction == ProgressionPathDirection::Incoming;
     let mut grant_heading = None;
     for grant in &page.grants {
-        if grant_heading != Some(&grant.heading) {
-            line(2, &grant.heading);
-            grant_heading = Some(&grant.heading);
+        if grant_heading != Some(grant.heading.kind) {
+            line(2, &grant.heading.label);
+            grant_heading = Some(grant.heading.kind);
         }
         if let Some(summary) = &grant.summary {
             line(4, summary);
@@ -581,10 +581,10 @@ fn connection_rows(
         .collect::<Vec<_>>();
     let mut seen_notes = std::collections::BTreeSet::new();
     for note in &page.source_notes {
-        if !seen_notes.insert((&note.heading, &note.text)) {
+        if !seen_notes.insert((note.heading.kind, &note.text)) {
             continue;
         }
-        line(2, &note.heading);
+        line(2, &note.heading.label);
         line(4, &note.text);
     }
     let mut heading = None;
@@ -609,9 +609,9 @@ fn connection_rows(
             } else {
                 &view.heading
             };
-            if heading != Some(title) {
-                line(2, title);
-                heading = Some(title);
+            if heading != Some(title.kind) {
+                line(2, &title.label);
+                heading = Some(title.kind);
             }
         }
         line(2, &link.neighbor.label);

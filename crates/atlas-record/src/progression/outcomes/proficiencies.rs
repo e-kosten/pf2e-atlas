@@ -511,7 +511,7 @@ fn armor(context: &Context<'_>, index: usize, field: &str) -> Option<Vec<Profici
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::progression::{proficiency_outcomes, tests::record};
+    use crate::progression::{proficiency_evidence, tests::record};
     use serde_json::json;
     #[test]
     fn source_proficiencies_and_activated_training_have_independent_evidence() {
@@ -523,7 +523,7 @@ mod tests {
                     "rules":[{"key":"ActiveEffectLike","mode":"upgrade","path":"system.proficiencies.spellcasting.rank","predicate":["feat:qi-spells"],"value":2}]}
             }),
         );
-        let outcomes = proficiency_outcomes(&provider);
+        let outcomes = proficiency_evidence(&provider).bindings();
         assert_eq!(outcomes.len(), 2);
         assert!(
             outcomes
@@ -552,7 +552,7 @@ mod tests {
                 ]}
             }),
         );
-        let outcomes = proficiency_outcomes(&provider);
+        let outcomes = proficiency_evidence(&provider).bindings();
         assert_eq!(outcomes.len(), 6);
         for (i, stages) in outcomes.as_chunks::<2>().0.iter().enumerate() {
             assert_eq!(stages[0].level, None);
@@ -567,13 +567,13 @@ mod tests {
     #[test]
     fn warpriest_requires_the_written_class_feature_restriction() {
         let check = |text: &str| {
-            proficiency_outcomes(&record(
+            proficiency_evidence(&record(
                 "feats-srd",
                 json!({
                     "_id":"0XdK3BJBA66jBcbQ","name":"Warpriest's Armor","type":"feat",
                     "system":{"description":{"value":text},"rules":[{"key":"ActiveEffectLike","mode":"upgrade","path":"system.proficiencies.defenses.heavy.rank","priority":41,"value":"@actor.system.proficiencies.defenses.medium.rank"}]}
                 }),
-            ))
+            )).bindings()
         };
         assert!(check("Medium armor").is_empty());
         let rows = check(

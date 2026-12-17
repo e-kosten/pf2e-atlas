@@ -349,9 +349,14 @@ pub(super) fn initial_training(
         let mut rows = Vec::new();
         for (index, name) in lore.iter().enumerate() {
             let field = format!("/system/trainedSkills/lore/{index}");
-            if let Some(row) =
-                background_lore(&field, name, lore.len(), only_skill.as_deref(), text)
-            {
+            if let Some(row) = background_lore(
+                record,
+                &field,
+                name,
+                lore.len(),
+                only_skill.as_deref(),
+                text,
+            ) {
                 rows.push(row);
             } else {
                 result.diagnostics.push(ProficiencyDiagnostic {
@@ -367,6 +372,7 @@ pub(super) fn initial_training(
 }
 
 fn background_lore(
+    record: &SourceBackedRecord,
     field: &str,
     name: &str,
     slots: usize,
@@ -385,10 +391,9 @@ fn background_lore(
     });
     let clause = clauses.next();
     let unique = slots == 1 && clauses.next().is_none();
-    // This reviewed disagreement has one structured skill and one Lore
-    // position. An unrelated mention of either spelling cannot repair it.
-    if name == "Gladatorial Lore" {
-        let corrected = "Gladiatorial Lore";
+    if let Some(corrected) =
+        super::outcomes::lore::correction(record, name, clause.unwrap_or_default())
+    {
         if !unique
             || clause?
                 != format!(
@@ -398,9 +403,7 @@ fn background_lore(
         {
             return None;
         }
-        row.subject = ProficiencySubject::Lore {
-            name: corrected.into(),
-        };
+        row.subject = super::parse::proficiency_subject(corrected)?;
         row.written = clause.map(str::to_owned);
         return Some(row);
     }

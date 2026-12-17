@@ -97,6 +97,7 @@ impl Context<'_> {
             let subject = selected_skill();
             let mut row =
                 ProficiencyOutcome::fixed(format!("/system/rules/{index}"), subject.clone(), rank);
+            row.members = members().collect();
             row.selection = OutcomeSelection::Open;
             row.producer = Some(producer);
 

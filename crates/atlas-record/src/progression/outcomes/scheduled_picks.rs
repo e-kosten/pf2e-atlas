@@ -116,6 +116,8 @@ impl Context<'_> {
         for row in &mut rows {
             use ProficiencyRank::*;
             let mut stage = ProficiencyStage {
+                selector_level: None,
+                requires: vec![],
                 label: String::new(),
                 feature: None,
                 selector: None,

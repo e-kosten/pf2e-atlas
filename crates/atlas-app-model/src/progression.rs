@@ -731,11 +731,47 @@ pub struct ProgressionOutcomeView {
     pub presentation: ProgressionOutcomePresentation,
 }
 
+/// Stable grouping identity, independent of the labels rendered to readers.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionOutcomeSectionKind {
+    Providers,
+    SkillChoices,
+    ConditionalChoices,
+    ConditionalGrants,
+    FeatureChoices,
+    GrantedFeatures,
+    Proficiencies,
+    Spellcasting,
+    SpellcastingChanges,
+    RemovedFeatures,
+    RemovedBy,
+    ReplacedFeatures,
+    ReplacedBy,
+    ProficiencyChanges,
+    Senses,
+    Languages,
+    Speeds,
+    SpeedChanges,
+    FamiliarAbilities,
+    FamiliarAbilityLimits,
+    InvestedItemLimit,
+    InvestmentLimits,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionOutcomeSection {
+    pub kind: ProgressionOutcomeSectionKind,
+    pub label: String,
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOutcomePresentation {
-    pub heading: String,
-    pub reverse_heading: String,
+    pub heading: ProgressionOutcomeSection,
+    pub reverse_heading: ProgressionOutcomeSection,
     pub group_id: String,
     pub order: usize,
     pub layout: ProgressionOutcomeLayout,
@@ -832,7 +868,7 @@ pub struct ProgressionSubjectView {
 pub struct ProgressionSourceNoteView {
     pub location: ContentLocationView,
     pub text: String,
-    pub heading: String,
+    pub heading: ProgressionOutcomeSection,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -847,9 +883,7 @@ pub struct ProgressionGraphLinkView {
 pub struct ProgressionGrantView {
     pub id: String,
     pub grant: atlas_domain::ProficiencyGrant,
-    /// One opportunity per effect, in the same order as the grant.
-    pub timing: Vec<atlas_domain::OutcomeTiming>,
-    pub heading: String,
+    pub heading: ProgressionOutcomeSection,
     pub browse_skills: bool,
     pub notes: Vec<String>,
     pub destinations: Vec<String>,

@@ -1,6 +1,8 @@
 //! Exact, passive proficiency clauses supplement missing automation. A
 //! declaration with conditions is never replaced by a less specific sentence.
+mod direct;
 mod picks;
+mod replacements;
 #[cfg(test)]
 mod tests;
 
@@ -10,9 +12,9 @@ use OutcomeSelection::{Automatic, Named, Open};
 use ProficiencyRank::{Expert, Trained};
 use ProficiencyState::Ranked;
 use ProficiencySubject as Subject;
-use atlas_domain::ProficiencyState;
 #[cfg(test)]
 use atlas_domain::SkillGroup;
+use atlas_domain::{ProficiencyState, ReplacementScope};
 use atlas_foundry_model::generated::AbilitySystemSourceActionTypeSourceFromSchemaValue::Passive;
 
 fn prior(
@@ -36,34 +38,65 @@ fn subject(name: &str) -> Option<Subject> {
 
 fn grant(span: &str, subject: Subject, rank: ProficiencyRank) -> ProficiencyOutcome {
     let mut row = ProficiencyOutcome::fixed(access::description().into(), subject, rank);
+    if row.subject == selected_skill() {
+        row.members = members().collect();
+    }
     row.written = Some(span.into());
     row
 }
 
+fn replacement(
+    clause: &str,
+    key: &str,
+    rank: ProficiencyRank,
+    subjects: Vec<Subject>,
+    scope: ReplacementScope,
+    condition: String,
+) -> ProficiencyOutcome {
+    let mut p = grant(clause, selected_skill(), rank);
+    p.selection = Open;
+    p.grant_key = Some(key.into());
+    p.members.retain(|m| {
+        !subjects
+            .iter()
+            .any(|s| matches!(s,Subject::Skill{name} if *name==m.name))
+    });
+    p.replacement = Some(atlas_domain::ProficiencyReplacement {
+        subjects,
+        scope,
+        condition,
+    });
+    p
+}
+
 impl Context<'_> {
     pub(super) fn written_branches(&self, evidence: &mut SourceDecisions) {
-        if self.record.key().pack().as_str() != "feats-srd" {
-            return;
-        }
-        let ItemSourceView::FeatSource(feat) = self.item else {
-            return;
+        let pack = self.record.key().pack().as_str();
+        let limited = match self.item {
+            ItemSourceView::FeatSource(feat) if matches!(pack, "classfeatures" | "feats-srd") => {
+                let Some(system) = feat.system.as_value() else {
+                    return;
+                };
+                if system
+                    .action_type
+                    .as_value()
+                    .and_then(|a| a.value.as_value())
+                    != Some(&Passive)
+                {
+                    return;
+                }
+                system.frequency.as_value().is_some()
+            }
+            ItemSourceView::HeritageSource(_) if pack == "heritages" => false,
+            _ => return,
         };
-        let Some(system) = feat.system.as_value() else {
-            return;
-        };
-        if system
-            .action_type
-            .as_value()
-            .and_then(|a| a.value.as_value())
-            != Some(&Passive)
-            || system.frequency.as_value().is_some()
-        {
-            return;
-        }
         let Some(text) = self.description() else {
             return;
         };
-        if let Some(review) = self.review() {
+        if !limited {
+            self.append_named_training(evidence);
+        }
+        if !limited && let Some(review) = self.review() {
             self.reviewed_choices(review, evidence);
         }
         let dedication = access::feat_facts(self.record).is_some_and(|(_, _, d, _)| d);
@@ -78,6 +111,24 @@ impl Context<'_> {
             for start in std::iter::once(0).chain(paragraph.match_indices(". ").map(|(i, _)| i + 2))
             {
                 let rest = &paragraph[start..];
+                let key = format!("{}:{paragraph_index}:{start}", access::description());
+                // A passive feat can also include a limited-use action. Only
+                // let its independent training clause qualify an existing
+                // unconditional award, never synthesize an action benefit.
+                if rest.starts_with("If you ")
+                    && (!limited
+                        || paragraph_index == 0
+                            && replacements::has_fixed_anchor(&paragraph[..start], rest, evidence))
+                {
+                    replacements::automatic(&paragraph[..start], rest, &key, evidence);
+                }
+                if limited || pack == "heritages" {
+                    continue;
+                }
+                self.direct_award(rest, &key, evidence);
+                if pack != "feats-srd" {
+                    continue;
+                }
                 if let Some(batch) =
                     simple_training(rest).or_else(|| dedication.then(|| training(rest)).flatten())
                 {
@@ -108,11 +159,6 @@ impl Context<'_> {
             let key = format!("{}:{paragraph}:{start}:{part}", access::description());
             for row in &mut group {
                 row.grant_key = Some(key.clone());
-            }
-            if group[0].subject == selected_skill()
-                && let Some(OutcomeCondition::All(guards)) = &group[0].availability
-            {
-                evidence.domains.insert(key.clone(),members().filter(|m| !guards.iter().any(|c| matches!(c,OutcomeCondition::PriorRank{subject:Subject::Skill{name},..} if *name==m.name))).collect());
             }
             part += 1;
             self.reconcile_group(group, evidence);
@@ -451,6 +497,11 @@ fn named(span: &str, names: &str, fallback: bool) -> Option<Vec<ProficiencyOutco
             );
             let mut row = grant(span, selected_skill(), Trained);
             row.selection = Open;
+            row.members.retain(|m| {
+                ![&a, &b]
+                    .into_iter()
+                    .any(|s| matches!(s, Subject::Skill {name} if name == &m.name))
+            });
             row.availability = Some(guard);
             rows.push(row);
         }

@@ -41,7 +41,7 @@ impl Witness<'_> {
             Self::OpenLore => proficiency_evidence(record)
                 .grants
                 .iter()
-                .flat_map(|g| &g.effects)
+                .flat_map(|g| g.branches().map(|(_, b)| b))
                 .any(|b| {
                     let r = &b.effect;
                     r.rank == ProficiencyRank::Trained
@@ -62,13 +62,16 @@ impl Witness<'_> {
                     .value()
                     .is_some_and(|n| n == *expected)
                     && evidence.grants.iter().any(|grant| {
-                        let [branch] = grant.effects.as_slice() else {
+                        let [alt] = grant.alternatives.as_slice() else {
                             return false;
                         };
-                        grant.picks == 1
+                        let [branch] = alt.effects.as_slice() else {
+                            return false;
+                        };
+                        alt.picks == 1
                             && branch.effect.subject == selected_skill()
                             && branch.effect.rank == ProficiencyRank::Trained
-                            && members().all(|m| branch.members.contains(&m))
+                            && members().all(|m| branch.effect.members.contains(&m))
                             && matches!(
                                 branch.effect.lifetime,
                                 atlas_domain::GrantLifetime::Temporary {
@@ -171,47 +174,6 @@ impl ProficiencySupport {
             }
         }
     }
-    /// A scheduled selection is an opportunity, never proof of the selection.
-    /// Only checked gates from scheduled_skill carry a selector.
-    pub fn timing(
-        &self,
-        record: &SourceBackedRecord,
-        effect: &ProficiencyOutcome,
-    ) -> atlas_domain::OutcomeTiming {
-        use crate::progression::timing;
-        let provider = timing::provider_level(record);
-        let Some(selector) = effect
-            .stage
-            .as_ref()
-            .and_then(|stage| stage.selector.as_deref())
-        else {
-            return timing::proficiency(provider, effect);
-        };
-        let mut time = timing::proficiency(provider, effect);
-        let Some((owner, review)) = CATALOG
-            .as_ref()
-            .ok()
-            .and_then(|c| c.get_key_value(record.key()))
-        else {
-            return time;
-        };
-        let Rule::DailyPicks { gates, .. } = &review.rule else {
-            return time;
-        };
-        let mut bound = provider.max(effect.level);
-        for gate in gates {
-            let Some(Some(level)) = self.verified.get(&(owner, &gate.selector.record)) else {
-                return time;
-            };
-            bound = bound.max(Some(*level));
-            if gate.selector.record.to_string() == selector {
-                time.earliest_level = bound;
-                break;
-            }
-        }
-        time
-    }
-
     pub fn interpret(&self, record: &SourceBackedRecord) -> ProficiencyEvidence {
         super::interpret(record, self)
     }
@@ -310,6 +272,32 @@ impl ProficiencySupport {
                     }
                 }
                 // Later gates depend on all earlier gates as well.
+                for row in &mut evidence.effects {
+                    let Some(stage) = &mut row.stage else {
+                        continue;
+                    };
+                    let Some(selector) = stage.selector.as_deref() else {
+                        continue;
+                    };
+                    for gate in gates {
+                        let level = lookup
+                            .and_then(|(owner, _)| {
+                                self.verified.get(&(owner, &gate.selector.record))
+                            })
+                            .copied()
+                            .flatten();
+                        if gate.selector.record.to_string() == selector {
+                            stage.selector_level = level;
+                            break;
+                        }
+                        stage.requires.push(atlas_domain::ProficiencyGate {
+                            label: gate.benefit.clone(),
+                            feature: gate.feature.record.to_string(),
+                            selector: gate.selector.record.to_string(),
+                            level,
+                        });
+                    }
+                }
                 let Some(gate) = gates
                     .iter()
                     .find(|g| !supported(&g.feature.record) || !supported(&g.selector.record))

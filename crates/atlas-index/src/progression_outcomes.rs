@@ -114,18 +114,11 @@ fn proficiency_operation(p: &ProficiencyOutcome) -> &'static str {
     }
 }
 
-fn proficiency_rows(
-    support: &progression::ProficiencySupport,
-    record: &SourceBackedRecord,
-    grants: &[ProficiencyGrant],
-) -> Result<Vec<Row>, IndexError> {
+fn proficiency_rows(grants: &[ProficiencyGrant]) -> Result<Vec<Row>, IndexError> {
     grants
         .iter()
-        .flat_map(|g| &g.effects)
-        .flat_map(|b| {
-            let timing = support.timing(record, &b.effect);
-            b.outcomes().map(move |p| (p, timing))
-        })
+        .flat_map(|g| g.branches())
+        .flat_map(|(_, b)| b.outcomes().map(move |p| (p, b.timing)))
         .enumerate()
         .map(|(ordinal, (g, timing))| {
             Ok(Row {
@@ -300,8 +293,7 @@ effect_operations! {
 impl Prepared<'_> {
     pub(crate) fn project(&self, record: &SourceBackedRecord) -> Result<Vec<Row>, IndexError> {
         let provider = timing::provider_level(record);
-        let mut rows =
-            proficiency_rows(self.support, record, &self.support.interpret(record).grants)?;
+        let mut rows = proficiency_rows(&self.support.interpret(record).grants)?;
         for effect in local_effects(record, self.spells) {
             let target = effect.target();
             let selection = selection_name(effect.selection());
@@ -455,10 +447,9 @@ impl crate::SqliteIndexReader {
         let mut ordinal = 0;
         for (position, grant) in grants.into_iter().enumerate() {
             let visible = position >= offset && position - offset < limit;
-            let mut times = Vec::new();
-            for branch in &grant.effects {
-                let expected = support.timing(&source, &branch.effect);
-                for mut effect in branch.outcomes() {
+            for (alternative, branch) in grant.branches() {
+                let expected = branch.timing;
+                for effect in branch.outcomes() {
                     let row = rows.next()?.ok_or_else(stale)?;
 
                     let subject = skill_rank_subject_key(effect.subject.clone(), effect.rank)?;
@@ -471,8 +462,8 @@ impl crate::SqliteIndexReader {
                         return Err(stale());
                     }
 
-                    if visible && branch.members.is_empty() {
-                        effect.grant_key = Some(grant.key.clone());
+                    if visible && branch.effect.members.is_empty() {
+                        let effect = grant.occurrence(alternative, effect);
                         page.entries.push(crate::OutcomePath {
                             broad_only: false,
                             record: key.clone(),
@@ -484,12 +475,9 @@ impl crate::SqliteIndexReader {
                     }
                     ordinal += 1;
                 }
-                if visible {
-                    times.push(expected);
-                }
             }
             if visible {
-                page.grants.push((grant, times));
+                page.grants.push(grant);
             }
         }
         if rows.next()?.is_some() {
@@ -575,13 +563,12 @@ impl crate::SqliteIndexReader {
                 let grants = support.interpret(&record).grants;
                 let mut ordinal = 0;
                 for grant in grants {
-                    for branch in grant.effects {
+                    for (alternative, branch) in grant.branches() {
                         let end = ordinal + branch.width();
-                        let time = support.timing(&record, &branch.effect);
+                        let time = branch.timing;
                         for i in ordinals.range(ordinal..end) {
-                            let mut effect =
-                                branch.outcomes().nth(*i - ordinal).ok_or_else(stale)?;
-                            effect.grant_key = Some(grant.key.clone());
+                            let effect = branch.outcomes().nth(*i - ordinal).ok_or_else(stale)?;
+                            let effect = grant.occurrence(alternative, effect);
                             resolved.insert(
                                 (key.clone(), *i),
                                 (Effect::Proficiency(Box::new(effect)), time),

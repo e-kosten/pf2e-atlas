@@ -376,7 +376,11 @@ fn two_choices_in_one_field_remain_independent() {
     assert_eq!(diagnostics, vec![]);
     assert_eq!(grants.len(), 2);
     assert_ne!(grants[0].key, grants[1].key);
-    assert!(grants.iter().all(|g| g.picks == 1 && g.effects.len() == 4));
+    assert!(
+        grants
+            .iter()
+            .all(|g| g.alternatives[0].picks == 1 && g.alternatives[0].effects.len() == 4)
+    );
 }
 
 #[test]
@@ -389,7 +393,7 @@ fn whole_rank_paths_bind_only_the_authored_options() {
     ]);
     let e = read(source("Choose a subject.", rules.clone()));
     assert_eq!(e.grants.len(), 1);
-    assert_eq!(e.grants[0].picks, 1);
+    assert_eq!(e.grants[0].alternatives[0].picks, 1);
     let bound = e.bindings();
     assert_eq!(bound.len(), 2);
     for (i, name) in ["Nature", "Arcana"].into_iter().enumerate() {
@@ -408,19 +412,47 @@ fn audited_missing_grants_and_conflicting_witnesses() {
     ));
     assert_eq!(xun.grants.len(), 1);
     let pair = &xun.grants[0];
-    assert_eq!(pair.picks, 2);
-    assert!(pair.distinct);
+    assert_eq!(pair.alternatives.len(), 2);
+    assert!(pair.alternatives.iter().all(|a| a.picks == 2 && a.distinct));
+    assert!(pair.alternatives[0].replacement.is_none());
+    assert!(
+        pair.alternatives[0]
+            .effects
+            .iter()
+            .all(|b| b.effect.selection == Named)
+    );
+    assert!(
+        pair.alternatives[1]
+            .effects
+            .iter()
+            .all(|b| b.effect.selection == Open)
+    );
+    assert_eq!(
+        pair.alternatives[1].replacement.as_ref().unwrap().scope,
+        ReplacementScope::Whole
+    );
     for pos in 1..=2 {
         let mut named = Vec::new();
         let mut alternatives = 0;
-        for b in pair.effects.iter().filter(|b| b.effect.pick() == Some(pos)) {
+        for b in pair
+            .branches()
+            .map(|(_, b)| b)
+            .filter(|b| b.effect.pick() == Some(pos))
+        {
             assert_eq!(b.effect.rank, Expert);
             if let Subject::Skill { name } = &b.effect.subject {
                 named.push(name.as_str());
             } else {
                 alternatives += 1;
-                assert_eq!(b.members.len(), 12);
-                assert!(b.effect.restrictions[0].contains("already an expert"));
+                assert_eq!(b.effect.members.len(), 12);
+                assert!(
+                    pair.alternatives[1]
+                        .replacement
+                        .as_ref()
+                        .unwrap()
+                        .condition
+                        .contains("already an expert")
+                );
                 assert_eq!(
                     b.effect.eligibility,
                     Some(prior(
@@ -436,8 +468,8 @@ fn audited_missing_grants_and_conflicting_witnesses() {
     }
     let soul = read(pinned("ancestry/versatile-heritages/dhampir/old-soul"));
     assert_eq!(soul.grants.len(), 1);
-    assert_eq!(soul.grants[0].picks, 2);
-    assert_eq!(soul.grants[0].effects.len(), 2);
+    assert_eq!(soul.grants[0].alternatives[0].picks, 2);
+    assert_eq!(soul.grants[0].alternatives[0].effects.len(), 2);
     assert_eq!(soul.bindings().len(), 32);
     let ice = read(pinned("archetype/pactbound-initiate/ice-crafter")).bindings();
     assert_eq!(ice.len(), 2);
@@ -467,9 +499,13 @@ fn audited_missing_grants_and_conflicting_witnesses() {
     let original = pinned("ancestry/versatile-heritages/talos/gildedsoul");
     let e = read(original.clone());
     assert_eq!(e.grants.len(), 1);
-    assert_eq!(e.grants[0].effects.len(), 3);
+    assert_eq!(e.grants[0].branches().count(), 3);
     assert!(
-        e.grants[0].effects[2].effect.restrictions[0]
+        e.grants[0].alternatives[1]
+            .replacement
+            .as_ref()
+            .unwrap()
+            .condition
             .contains("automatically become trained in both")
     );
     for (path, value) in [
@@ -489,4 +525,205 @@ fn audited_missing_grants_and_conflicting_witnesses() {
                 .any(|d| d.reason == ProficiencyIssue::Conflict)
         );
     }
+}
+
+#[test]
+fn automatic_training_substitutes_one_affected_award_only() {
+    let text = "You become trained in Athletics and Thievery. If you would automatically become trained in one of those skills, you instead become trained in a skill of your choice.";
+    let e = read(source(text, json!([])));
+    let [grant] = e.grants.as_slice() else {
+        panic!()
+    };
+    let [base, replacement] = grant.alternatives.as_slice() else {
+        panic!()
+    };
+    assert_eq!(base.picks, 0);
+    assert_eq!(base.effects.len(), 2);
+    assert_eq!(replacement.picks, 1);
+    assert_eq!(
+        replacement.replacement.as_ref().unwrap().scope,
+        ReplacementScope::Affected
+    );
+    let [pick] = replacement.effects.as_slice() else {
+        panic!()
+    };
+    assert_eq!(pick.effect.members.len(), 14);
+    assert!(
+        pick.effect
+            .members
+            .iter()
+            .all(|m| !matches!(m.name.as_str(), "Athletics" | "Thievery"))
+    );
+    assert!(pick.effect.availability.is_none());
+    for invalid in [
+        text.replace("would automatically become", "were already"),
+        text.replace("of your choice.", "of your choice for one day."),
+        text.replace("Athletics and Thievery", "one of Athletics or Thievery"),
+        text.replace("You become", "Your companion becomes"),
+    ] {
+        assert!(written(&invalid).is_empty(), "{invalid}");
+    }
+}
+
+#[test]
+fn single_replacement_binds_only_to_the_referenced_skill() {
+    let rules = json!([
+        {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.medicine.rank","value":1},
+        {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.religion.rank","value":1}
+    ]);
+    let text = "You become trained in Medicine. If you automatically become trained in Medicine, you become trained in another skill of your choice.";
+    let e = read(source(text, rules.clone()));
+    assert_eq!(e.grants.len(), 2);
+    let g = e.grants.iter().find(|g| g.alternatives.len() == 2).unwrap();
+    assert_eq!(
+        g.alternatives[0].effects[0].effect.subject,
+        named_skill("Medicine").unwrap()
+    );
+    assert_eq!(g.alternatives[1].effects[0].effect.members.len(), 15);
+    let wrong = read(source(&text.replace("Medicine,", "Deception,"), rules));
+    assert_eq!(wrong.bindings().len(), 2);
+}
+
+#[test]
+fn direct_expertise_and_replacement_keep_both_rank_conditions() {
+    let text = "You become an expert in Nature, or in another trained skill if you were already expert in Nature.";
+    let e = read(source(text, json!([])));
+    let rows = e.bindings();
+    assert_eq!(rows.len(), 16);
+    assert_eq!(e.grants[0].alternatives.len(), 2);
+    let nature = named_skill("Nature").unwrap();
+    for p in rows {
+        assert_eq!(p.rank, Expert);
+        assert!(p.increase_from().is_none());
+        if p.subject != nature {
+            assert_eq!(
+                p.availability,
+                Some(prior(&nature, GrantComparison::AtLeast, Ranked(Expert)))
+            );
+            assert_eq!(
+                p.eligibility,
+                Some(prior(&p.subject, GrantComparison::Exact, Ranked(Trained)))
+            );
+        } else {
+            assert_eq!(p.selection, OutcomeSelection::Fixed);
+        }
+    }
+    for invalid in [
+        "Your familiar becomes an expert in Nature.",
+        "If you become an expert in Nature, your bonus increases.",
+        "You become an expert in Nature until dawn.",
+        "You become an expert in Nature. This lasts for one day.",
+        "You become an expert in Nature, or in another trained skill if you were already expert in Medicine.",
+        "You become an expert in Nature and can use it while in your favored terrain.",
+        "You attempt a check as if you were an expert in Nature.",
+        "“You become an expert in Nature.”",
+    ] {
+        assert!(written(invalid).is_empty(), "{invalid}");
+    }
+    let pair = written("You become an expert in Nature and Survival.");
+    assert_eq!(pair.len(), 2);
+    assert!(
+        pair.iter()
+            .all(|p| p.rank == Expert && p.selection == OutcomeSelection::Fixed)
+    );
+    let lore = written("You gain expert proficiency in Astronomy Lore.");
+    assert_eq!(lore[0].subject, subject("Astronomy Lore").unwrap());
+}
+
+#[test]
+fn written_increases_match_the_prompt_regardless_of_option_order() {
+    let rules = json!([
+        {"key":"ChoiceSet","flag":"skill","choices":[{"value":"athletics","predicate":["skill:athletics:rank:1"]},{"value":"medicine","predicate":["skill:medicine:rank:1"]}]},
+        {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","value":2},
+        {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.thievery.rank","value":2}
+    ]);
+    let text = "You increase your proficiency from trained to expert in Thievery and in one of the following: Medicine or Athletics.";
+    let e = read(source(text, rules.clone()));
+    let rows = e.bindings();
+    assert_eq!(e.grants.len(), 1);
+    assert_eq!(rows.len(), 3);
+    assert!(
+        rows.iter()
+            .all(|p| p.increase_from() == Some(Ranked(Trained)))
+    );
+    assert_eq!(
+        rows.iter()
+            .find(|p| p.subject == named_skill("Athletics").unwrap())
+            .unwrap()
+            .option,
+        Some(0)
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|p| p.selection == OutcomeSelection::Fixed)
+            .count(),
+        1
+    );
+    let mismatch = read(source(&text.replace("Medicine", "Nature"), rules));
+    assert!(
+        mismatch
+            .bindings()
+            .iter()
+            .all(|p| p.increase_from().is_none())
+    );
+    let pair = written(
+        "Increase your proficiency rank in one of Arcana, Nature, or Medicine from expert to master and in another from trained to expert.",
+    );
+    assert_eq!(pair.len(), 6);
+    assert!(
+        pair.iter()
+            .all(|p| p.increase_from().is_some() && p.pick().is_some())
+    );
+}
+
+#[test]
+fn direct_expert_evidence_preserves_a_single_schedule_and_rejects_partial_pairs() {
+    let rules = json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.arcana.rank","value":"ternary(gte(@actor.level,15),4,ternary(gte(@actor.level,7),3,2))"}]);
+    let evidence = read(source("You become an expert in Arcana.", rules));
+    let [grant] = evidence.grants.as_slice() else {
+        panic!("{evidence:?}")
+    };
+    assert_eq!(
+        grant
+            .branches()
+            .map(|(_, b)| b.effect.level)
+            .collect::<Vec<_>>(),
+        [None, Some(7), Some(15)]
+    );
+    let guarded = json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.arcana.rank","value":1}]);
+    let evidence = read(source(
+        "You become an expert in Society and Arcana.",
+        guarded,
+    ));
+    assert!(evidence.bindings().iter().all(|p| p.rank == Trained));
+}
+
+#[test]
+fn limited_action_does_not_hide_a_separate_fixed_training_award() {
+    let text = "You gain the trained proficiency rank in Athletics. If you would automatically become trained in Athletics, you instead become trained in a skill of your choice.</p><p>You become an expert in Nature.";
+    let mut feat = source(
+        text,
+        json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","value":1}]),
+    );
+    feat["system"]["frequency"] = json!({"max":1,"per":"day","value":1});
+    let rows = read(feat.clone()).bindings();
+    assert_eq!(rows.len(), 16);
+    assert!(rows.iter().all(|p| p.rank == Trained));
+    feat["system"]["rules"] = json!([]);
+    assert!(read(feat).grants.is_empty());
+}
+
+#[test]
+fn restrictions_do_not_leak_across_independent_awards() {
+    let mut action = source(
+        "For one minute, you recall your past. You also become trained in Warfare Lore.",
+        json!([]),
+    );
+    action["system"]["actionType"]["value"] = json!("action");
+    assert!(read(action.clone()).grants.is_empty());
+    action["system"]["actionType"]["value"] = json!("passive");
+    action["system"]["frequency"] = json!({"max":1,"per":"day","value":1});
+    assert!(read(action).grants.is_empty());
+    let text = "You become trained in Athletics and Thievery. If you would automatically become trained in one of those skills, you instead become trained in a skill of your choice. Only during combat. If you're trained in Thievery, you also gain the @UUID[Compendium.pf2e.feats-srd.Item.Survey] skill feat.";
+    assert!(!written(text).iter().any(|p| p.selection == Open));
 }

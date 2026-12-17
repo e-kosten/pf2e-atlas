@@ -307,6 +307,15 @@ For conflicting evidence, test a corrected clause, a moved declaration
 and an independent award of the same skill. Compare discovery with
 qualification at the point of the award.
 
+The pinned Lore check compares written and structured subjects for the
+same award before applying reviewed corrections. Inspect the provider,
+field and original clause when it fails. If the source now agrees, remove
+the stale correction. Where a shared interpretation cannot resolve an
+exception, use the existing `named_lore` entry in `evidence.toml` with the
+expected original subject in `replaces`. Verify the written destination
+and the Additional Lore dependency before accepting its increases. Check
+that the other skill awards survive a change to the disputed field.
+
 Run `cargo test --locked -p atlas-record --lib progression:: -- --include-ignored`
 against the pin. Compare the resulting provider grants with the searchable
 occurrences and reverse rank pages. A new skill option can change the exact

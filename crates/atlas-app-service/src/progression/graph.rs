@@ -289,12 +289,14 @@ pub(super) fn record_paths(
             response.next_offset = Some(offset + limit);
         }
         for diagnostic in page.diagnostics {
-            let text = super::outcomes::diagnostic(diagnostic.reason);
+            let Some(text) = super::outcomes::diagnostic(diagnostic.reason) else {
+                continue;
+            };
             response.source_notes.push(source_note(
                 key,
                 diagnostic.field,
                 text.into(),
-                "Proficiencies",
+                atlas_app_model::ProgressionOutcomeSectionKind::Proficiencies,
             ));
         }
         for schedule in page.unresolved {
@@ -305,7 +307,7 @@ pub(super) fn record_paths(
                     "{} Check the cited spellcasting rules for the exact schedule.",
                     schedule.written
                 ),
-                "Spellcasting",
+                atlas_app_model::ProgressionOutcomeSectionKind::Spellcasting,
             ));
         }
         let records = summaries(
@@ -317,11 +319,10 @@ pub(super) fn record_paths(
                 _ => vec![],
             }),
         )?;
-        for (grant, timing) in page.grants {
+        for grant in page.grants {
             response.grants.push(super::outcomes::grant_view(
                 key,
                 grant,
-                timing,
                 &page.entries,
                 retrieval,
             )?);
@@ -543,12 +544,12 @@ fn source_note(
     owner: &RecordKey,
     field: String,
     text: String,
-    heading: &str,
+    heading: atlas_app_model::ProgressionOutcomeSectionKind,
 ) -> atlas_app_model::ProgressionSourceNoteView {
     atlas_app_model::ProgressionSourceNoteView {
         location: crate::projection::content_location(evidence(owner.clone(), field)),
         text,
-        heading: heading.into(),
+        heading: super::outcomes::section(heading),
     }
 }
 

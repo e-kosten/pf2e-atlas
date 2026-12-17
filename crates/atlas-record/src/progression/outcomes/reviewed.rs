@@ -85,8 +85,8 @@ impl Context<'_> {
         let Some(review) = self.review() else {
             return false;
         };
-        let Rule::SkillChoice {
-            conflict: Some(ordinal),
+        let Rule::CorrectedChoice {
+            conflict: ordinal,
             skills,
             ..
         } = &review.rule
@@ -131,6 +131,7 @@ impl Context<'_> {
         index: usize,
         rule: &ActiveEffectLikeRule,
         path: &str,
+        diagnostics: &mut Vec<ProficiencyDiagnostic>,
     ) -> Option<Result<Vec<ProficiencyOutcome>, ProficiencyIssue>> {
         let review = self.review()?;
         let field = format!("/system/rules/{index}");
@@ -142,13 +143,18 @@ impl Context<'_> {
                 {
                     return Some(Err(MissingWitness));
                 }
-                let binding = path.strip_prefix("system.skills.")?.strip_suffix(".rank")?;
-                let Some(rows) =
-                    self.selected_skill(index, binding, rule.value.as_value()?, &field, None)
-                else {
+                let choice = || {
+                    let binding = path.strip_prefix("system.skills.")?.strip_suffix(".rank")?;
+                    let flag = awards::binding_flag(binding)?;
+                    let (producer, prompt) = self.prompt(index, flag)?;
+                    self.literal_training(prompt, producer, &field, rule.value.as_value()?)
+                };
+                let Some((mut row, issues)) = choice() else {
                     return Some(Err(MissingSelection));
                 };
-                Some(Ok(rows))
+                diagnostics.extend(issues);
+                row.written = Some(review.clause.clone());
+                Some(Ok(vec![row]))
             }
             Rule::GuardedSkill {
                 effects,
@@ -198,72 +204,6 @@ impl Context<'_> {
         let field = super::super::access::description();
         let valid = sentence(self.description().unwrap_or_default(), &review.clause).is_some();
         match &review.rule {
-            Rule::UntrainedChoice { effect } => {
-                let effect_field = format!("/system/rules/{effect}");
-                evidence.effects.retain_mut(|row| {
-                    if row.field != effect_field {
-                        return true;
-                    }
-                    if let ProficiencySubject::Skill { name } = &row.subject
-                        && row.rank == Trained
-                        && row.eligibility == Some(untrained(name))
-                    {
-                        row.written = Some(review.clause.clone());
-                        row.selection = OutcomeSelection::Open;
-                        return true;
-                    }
-                    let field = match (row.producer, row.option) {
-                        (Some(i), Some(j)) => format!("/system/rules/{i}/choices/{j}/predicate"),
-                        _ => effect_field.clone(),
-                    };
-                    evidence.diagnostics.push(ProficiencyDiagnostic {
-                        field,
-                        reason: Conflict,
-                    });
-                    false
-                });
-                return;
-            }
-            Rule::OtherSkill { effect, skills } => {
-                let effect_field = format!("/system/rules/{effect}");
-                let candidates = evidence
-                    .effects
-                    .iter_mut()
-                    .filter(|r| r.field == effect_field)
-                    .collect::<Vec<_>>();
-                if valid
-                    && candidates.len() == skills.len()
-                    && skills.iter().all(|s| {
-                        candidates.iter().any(|r| {
-                        r.rank == Trained
-                            && r.producer.is_some()
-                            && matches!(&r.subject, ProficiencySubject::Skill {name} if name == s)
-                            && r.eligibility == Some(untrained(s))
-                    })
-                    })
-                {
-                    // The fallback replaces the original choice. It is never
-                    // an independent grant or an extra pick.
-                    let key = format!("{effect_field}:training");
-                    for row in candidates {
-                        row.grant_key = Some(key.clone());
-                    }
-                    evidence.domains.insert(
-                        key.clone(),
-                        members().filter(|m| !skills.contains(&m.name)).collect(),
-                    );
-                    let mut row =
-                        ProficiencyOutcome::fixed(field.into(), selected_skill(), Trained);
-                    row.written = Some(review.clause.clone());
-                    row.grant_key = Some(key);
-                    row.availability = Some(OutcomeCondition::All(
-                        skills.iter().map(|s| trained(s)).collect(),
-                    ));
-                    row.selection = OutcomeSelection::Open;
-                    evidence.effects.push(row);
-                    return;
-                }
-            }
             Rule::TrainedOrExpert {
                 skill,
                 alternatives,

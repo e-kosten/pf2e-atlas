@@ -14,35 +14,46 @@ impl Review {
         let nonempty = |s: &str| !s.trim().is_empty() && s.trim() == s;
         let skill = |s: &String| STANDARD_SKILLS.contains(&s.as_str());
         let valid = match &self.rule {
-            Rule::SkillChoice {
+            Rule::AlternateSkills {
                 skills,
                 picks,
                 rank,
-                effect,
-                conflict,
-                replacement,
-                additional,
-                shared,
                 prior,
-                required,
             } => {
+                let count = match picks {
+                    1 => "one",
+                    2 => "two",
+                    _ => return false,
+                };
+                let Some((last, names)) = skills.split_last() else {
+                    return false;
+                };
+                let choice = format!("expert proficiency in {count} of ");
+                let other =
+                    format!("in {count} other skills of your choice in which you're trained");
+                let named = format!(": {}, or {last}.", names.join(", "));
                 distinct(skills)
-                    && skills.iter().all(|s| skill(s) && self.clause.contains(s))
-                    && (1..=2).contains(picks)
+                    && skills.iter().all(skill)
                     && usize::from(*picks) <= skills.len()
                     && skills.len() + usize::from(*picks) <= STANDARD_SKILLS.len()
-                    && shared
-                        .as_ref()
-                        .is_none_or(|s| skill(s) && !skills.contains(s) && self.clause.contains(s))
-                    && prior.is_none_or(|r| r.value() < rank.value())
-                    && required
-                        .is_none_or(|r| r == Trained && self.clause.contains("trained in both"))
-                    && nonempty(replacement)
-                    && self.clause.contains(replacement)
-                    && matches!(rank, Trained | Expert)
-                    && !(effect.is_some() && conflict.is_some())
-                    && (conflict.is_none() || (*rank == Trained && *picks == 1))
-                    && (!additional || effect.is_some())
+                    && *rank == Expert
+                    && *prior == Trained
+                    && self.clause.contains(&choice)
+                    && self.clause.contains(&other)
+                    && self
+                        .clause
+                        .contains("already an expert in the listed skills")
+                    && self.clause.ends_with(&named)
+            }
+            Rule::CorrectedChoice { skills, .. } => {
+                distinct(skills)
+                    && skills.iter().all(skill)
+                    && self
+                        .clause
+                        .contains(&format!("either {} or {}.", skills[0], skills[1]))
+                    && self
+                        .clause
+                        .contains("automatically become trained in one of those skills")
             }
             Rule::LoreSchedule {
                 names,
@@ -70,10 +81,25 @@ impl Review {
             Rule::LoreIncreases { title, repeat } => {
                 nonempty(title) && nonempty(repeat) && owner.pack().as_str() == "feats-srd"
             }
-            Rule::NamedLore { name } => name.ends_with(" Lore") && self.clause.contains(name),
+            Rule::NamedLore { name, replaces } => {
+                name.ends_with(" Lore")
+                    && self.clause.contains(name)
+                    && replaces.as_ref().is_none_or(|source| {
+                        source.ends_with(" Lore") && source != name && !self.clause.contains(source)
+                    })
+                    && (owner.pack().as_str() != "backgrounds" || replaces.is_some())
+            }
             Rule::ExactIncreases { effects } => distinct(effects),
             Rule::UntrainedChoice { .. } => true,
-            Rule::OtherSkill { skills, .. } => distinct(skills) && skills.iter().all(skill),
+            Rule::OtherSkill { skills, .. } => {
+                let [first, second] = skills;
+                let bonus = format!("{first} or {second} plus one skill of your choice");
+                let both = format!("already trained in both {first} and {second}");
+                distinct(skills)
+                    && skills.iter().all(skill)
+                    && (self.clause.contains("trained in both skills")
+                        || self.clause.contains(&bonus) && self.clause.contains(&both))
+            }
             Rule::TrainedOrExpert {
                 skill: base,
                 alternatives,
@@ -169,6 +195,8 @@ impl Review {
         valid
             && nonempty(&self.reason)
             && nonempty(&self.clause)
-            && matches!(owner.pack().as_str(), "feats-srd" | "classfeatures")
+            && (matches!(owner.pack().as_str(), "feats-srd" | "classfeatures")
+                || (owner.pack().as_str() == "backgrounds"
+                    && matches!(self.rule, Rule::NamedLore { .. })))
     }
 }

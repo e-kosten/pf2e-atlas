@@ -229,42 +229,79 @@ fn second_pick_rank(outcome: &ProficiencyOutcome) -> Option<&Condition> {
         .then_some(rank)
 }
 
-/// Restrictions can cite a condition inside a longer rule. Supply the
-/// relevant consequence when that condition is not a complete sentence.
-fn qualification_note(outcome: &ProficiencyOutcome, text: &str, count: Option<u8>) -> String {
-    let Some(condition) = text.strip_prefix("if ") else {
-        return text.into();
-    };
-    let choice = if count == Some(2) {
-        "two other skills"
-    } else {
-        "another skill"
-    };
-    let qualifier = match &outcome.eligibility {
+/// A stage already states this minimum. Drop it only as a positive
+/// conjunct. Disjunctions and negations must retain the complete predicate.
+fn remaining_condition(guard: &Condition, effect: &ProficiencyOutcome) -> Option<Condition> {
+    match guard {
+        Condition::Grant(GrantExpression::Level {
+            comparison: GrantComparison::AtLeast,
+            level,
+        }) if Some(*level) == effect.level => None,
+        Condition::All(terms) => {
+            let mut remaining = terms
+                .iter()
+                .filter_map(|term| remaining_condition(term, effect))
+                .collect::<Vec<_>>();
+            match remaining.len() {
+                0 => None,
+                1 => remaining.pop(),
+                _ => Some(Condition::All(remaining)),
+            }
+        }
+        _ if guard.implied_by(effect) => None,
+        _ => Some(guard.clone()),
+    }
+}
+
+fn replacement_note(
+    replacement: &atlas_domain::ProficiencyReplacement,
+    effect: &ProficiencyOutcome,
+    count: u8,
+) -> String {
+    let when = &replacement.condition;
+    let prior = match &effect.eligibility {
         Some(Condition::PriorRank {
             subject,
             comparison: GrantComparison::Exact,
             rank,
-        }) if subject == &outcome.subject => format!(" you’re {} in", grants::standing(*rank)),
-        _ => String::new(),
+        }) if *subject == effect.subject => Some(grants::standing(*rank)),
+        _ => None,
     };
-    format!("If {condition}, you can choose {choice}{qualifier} instead.")
+    if let atlas_domain::ProficiencySubject::Skill { name } = &effect.subject {
+        let eligibility = prior
+            .map(|rank| format!(" and you’re {rank} in {name}"))
+            .unwrap_or_default();
+        let partner = match (count, prior) {
+            (2, Some(rank)) => format!(" and one other skill you’re {rank} in"),
+            (2, None) => " and one other skill".into(),
+            _ => String::new(),
+        };
+        return format!("If {when}{eligibility}, you can choose {name}{partner} instead.");
+    }
+    let skill = match (count, &replacement.scope) {
+        (2, atlas_domain::ReplacementScope::Whole) => "two other skills",
+        _ => "another skill",
+    };
+    let qualifier = prior
+        .map(|rank| format!(" you’re {rank} in"))
+        .unwrap_or_default();
+    let rank = grants::standing(atlas_domain::ProficiencyState::Ranked(effect.rank));
+    format!("If {when}, become {rank} in {skill}{qualifier} instead.")
 }
 
 pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
-    let mut notes = Vec::new();
+    let mut notes = outcome.restrictions.clone();
     let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
-    let count = match outcome.decision {
-        Some(ProficiencyDecision::Pick { count, .. }) => Some(count),
-        _ => None,
-    };
-    notes.extend(
-        outcome
-            .restrictions
-            .iter()
-            .map(|r| qualification_note(outcome, r, count)),
-    );
+    if let Some(replacement) = &outcome.replacement {
+        let count = match choice {
+            Some(ProficiencyDecision::Pick { count, .. }) => *count,
+            _ => 1,
+        };
+        notes.push(replacement_note(replacement, outcome, count));
+        notes.extend(lifetime_note(outcome));
+        return notes;
+    }
     if let Some(stage) = &outcome.stage {
         let pick = match outcome.pick() {
             Some(1) => "first",
@@ -273,7 +310,13 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
         };
         notes.push(format!("Choose {name} as the {pick} skill."));
         if !stage.label.is_empty() {
-            notes.push(format!("Requires {}.", stage.label));
+            let gates = stage
+                .requires
+                .iter()
+                .map(|g| g.label.as_str())
+                .chain([stage.label.as_str()])
+                .collect::<Vec<_>>();
+            notes.push(format!("Requires {}.", gates.join(" and ")));
         }
         notes.extend(lifetime_note(outcome));
         return notes;
@@ -293,15 +336,18 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
         OutcomeSelection::Named | OutcomeSelection::Open
     );
     let second = second_pick_rank(outcome);
-    match (choice, second.or(outcome.eligibility.as_ref()), selected) {
+    let eligibility = second
+        .or(outcome.eligibility.as_ref())
+        .and_then(|c| remaining_condition(c, outcome));
+    match (choice, eligibility.as_ref(), selected) {
         (Some(ProficiencyDecision::LoreAlternative { restriction }), _, _) => {
             notes.push(format!("Choose {name} or {restriction}."))
         }
-        (Some(ProficiencyDecision::GameMaster), _, _) => {
+        (Some(ProficiencyDecision::GameMaster), guard, _) => {
             if outcome.restrictions.is_empty() {
                 notes.push("The GM chooses the skill.".into());
             }
-            if let Some(guard) = &outcome.eligibility {
+            if let Some(guard) = guard {
                 notes.push(restriction(guard));
             }
         }
@@ -377,15 +423,15 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
         (_, None, true) => notes.push(format!("You can choose {name}.")),
         _ => {}
     }
-    if let Some(guard) = &outcome.availability
-        && Some(guard) != outcome.eligibility.as_ref()
+    for guard in [&outcome.availability, &outcome.activation]
+        .into_iter()
+        .flatten()
     {
-        notes.push(restriction(guard));
-    }
-    if let Some(guard) = &outcome.activation
-        && !guard.implied_by(outcome)
-    {
-        notes.push(restriction(guard));
+        if Some(guard) != outcome.eligibility.as_ref()
+            && let Some(other) = remaining_condition(guard, outcome)
+        {
+            notes.push(restriction(&other));
+        }
     }
     if let Some(summary) = lifetime_note(outcome) {
         notes.push(summary);
@@ -524,12 +570,12 @@ pub(super) fn change_notes(effect: &Advancement) -> (&'static str, Vec<String>) 
     (verb, notes)
 }
 
-pub(super) fn diagnostic(reason: atlas_record::progression::ProficiencyIssue) -> &'static str {
+pub(super) fn diagnostic(
+    reason: atlas_record::progression::ProficiencyIssue,
+) -> Option<&'static str> {
     use atlas_record::progression::ProficiencyIssue::*;
-    match reason {
-        Conflict => {
-            "The proficiency rules disagree. Check the original description before relying on this benefit."
-        }
+    Some(match reason {
+        Conflict => return None,
         MissingSelection => {
             "The skill choice for this benefit couldn’t be verified. Check the original description."
         }
@@ -541,11 +587,11 @@ pub(super) fn diagnostic(reason: atlas_record::progression::ProficiencyIssue) ->
         }
         UnsupportedEffect => "Check the original description for how this proficiency changes.",
         MissingWitness => "The source doesn’t confirm this proficiency change.",
-    }
+    })
 }
 
 mod presentation;
-pub(super) use presentation::presentation;
+pub(super) use presentation::{presentation, section};
 mod grants;
 pub(super) use grants::grant_view;
 

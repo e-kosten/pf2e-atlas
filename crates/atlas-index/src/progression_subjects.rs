@@ -18,10 +18,7 @@ pub struct ProgressionSubjectEvidence {
 
 #[derive(Default)]
 pub struct OutcomePage {
-    pub grants: Vec<(
-        atlas_domain::ProficiencyGrant,
-        Vec<atlas_domain::OutcomeTiming>,
-    )>,
+    pub grants: Vec<atlas_domain::ProficiencyGrant>,
     pub entries: Vec<OutcomePath>,
     pub has_more: bool,
     pub diagnostics: Vec<atlas_record::progression::ProficiencyDiagnostic>,

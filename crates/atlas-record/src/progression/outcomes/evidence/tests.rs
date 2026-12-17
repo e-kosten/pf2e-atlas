@@ -79,7 +79,7 @@ fn pinned_named_lore_and_conditional_choices() {
 
         let grants = evidence.grants;
         let _ = evidence.diagnostics;
-        assert!(grants.iter().any(|g| {
+        assert!(grants.iter().flat_map(|g| &g.alternatives).any(|g| {
             g.picks == 1
                 && g.effects
                     .iter()
@@ -87,7 +87,7 @@ fn pinned_named_lore_and_conditional_choices() {
         }));
     }
     let mut doc = source("feats/archetype/hellbreaker/level-2/hellbreaker-dedication");
-    let rows = proficiency_outcomes(&record("feats-srd", doc.clone()));
+    let rows = proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
     let other = rows.iter().filter(|r| is_lore(r)).collect::<Vec<_>>();
     assert_eq!(other.len(), 1);
     let Some(OutcomeCondition::Any(guards)) = &other[0].eligibility else {
@@ -110,7 +110,7 @@ fn pinned_named_lore_and_conditional_choices() {
         }));
     }
     doc["system"]["rules"][0]["predicate"] = json!(["class:rogue"]);
-    let rows = proficiency_outcomes(&record("feats-srd", doc));
+    let rows = proficiency_evidence(&record("feats-srd", doc)).bindings();
     assert!(!rows.iter().any(is_lore));
     assert_eq!(rows.len(), 8);
 }
@@ -138,6 +138,9 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         "class-features/thaumaturge/adept-benefit-tome",
         "class-features/thaumaturge/initiate-benefit-tome",
         "feats/skill/level-1/additional-lore",
+        "feats/ancestry/versatile-heritages/changeling/changeling-lore",
+        "backgrounds/gladiator",
+        "backgrounds/ruby-phoenix-enthusiast",
         "feats/ancestry/automaton/level-1/automaton-lore",
         "feats/archetype/game-hunter/game-hunter-dedication",
         "feats/archetype/gladiator/gladiator-dedication",
@@ -156,6 +159,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         let pack = match path.split_once('/').unwrap().0 {
             "class-features" => "classfeatures",
             "actions" => "actionspf2e",
+            "backgrounds" => "backgrounds",
             _ => "feats-srd",
         };
         let record = record(pack, source(path));
@@ -216,13 +220,13 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 let grants = evidence.grants;
                 let diagnostics = evidence.diagnostics;
                 assert_eq!(grants.len(), 1, "{diagnostics:?}");
-                assert_eq!(grants[0].picks, 2);
-                assert_eq!(grants[0].effects.len(), 8);
-                for branch in &grants[0].effects {
+                assert_eq!(grants[0].alternatives[0].picks, 2);
+                assert_eq!(grants[0].alternatives[0].effects.len(), 8);
+                for branch in &grants[0].alternatives[0].effects {
                     let stage = branch.effect.stage.as_ref().unwrap();
                     assert_eq!(stage.feature.is_some(), branch.effect.rank >= Master);
                     assert_eq!(stage.selector.is_some(), branch.effect.rank >= Master);
-                    assert_eq!(branch.members.len(), STANDARD_SKILLS.len());
+                    assert_eq!(branch.effect.members.len(), STANDARD_SKILLS.len());
                 }
             }
             Rule::DailyParent { .. } => {
@@ -237,70 +241,102 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 )));
             }
             Rule::ActionSkills { .. } => assert_eq!(evidence.bindings().len(), 2),
-            Rule::SkillChoice {
+            Rule::AlternateSkills {
                 skills,
                 picks,
                 rank,
                 ..
             } => {
+                let g = &evidence.grants[0];
+                assert_eq!(g.alternatives.len(), 2);
+                assert!(g.alternatives.iter().all(|a| a.picks == *picks));
+                assert_eq!(
+                    g.alternatives[0].effects.len(),
+                    skills.len() * usize::from(*picks)
+                );
+                assert!(g.branches().all(|(_, b)| b.effect.rank == *rank
+                    && b.effect.members.iter().all(|m| !skills.contains(&m.name))));
+            }
+            Rule::CorrectedChoice { skills, conflict } => {
+                let field = format!("/system/rules/{conflict}");
+                assert!(
+                    evidence
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.field == field && d.reason == ProficiencyIssue::Conflict),
+                    "stale correction for {key} at {field}"
+                );
                 let g = evidence
                     .grants
                     .iter()
-                    .find(|g| {
-                        g.effects
-                            .iter()
-                            .any(|b| b.effect.written.as_ref() == Some(&review.clause))
-                    })
+                    .find(|g| g.alternatives.len() == 2)
                     .unwrap();
-                assert_eq!(g.picks, *picks);
-                assert_eq!(
-                    g.effects
-                        .iter()
-                        .filter(|b| b.effect.rank == *rank && b.members.is_empty())
-                        .count(),
-                    skills.len() * usize::from(*picks)
-                );
-                assert!(
-                    g.effects
-                        .iter()
-                        .filter(|b| !b.members.is_empty())
-                        .all(|b| b.members.iter().all(|m| !skills.contains(&m.name)))
-                );
+                assert_eq!(g.alternatives[0].effects.len(), skills.len() + 1);
             }
             Rule::LoreSchedule { .. }
             | Rule::TrainingPicks { .. }
             | Rule::ConditionalPicks { .. } => assert!(!evidence.grants.is_empty()),
             Rule::ExactIncreases { .. } => assert_eq!(evidence.bindings().len(), 32),
-            Rule::OtherSkill { .. } => {
-                assert_eq!(evidence.bindings().len(), 16);
-
-                let grants = evidence.grants;
-                let diagnostics = evidence.diagnostics;
-                assert_eq!(grants.len(), 1, "{diagnostics:?}");
-                let grant = &grants[0];
-                assert_eq!(grant.picks, 1);
-                assert_eq!(grant.effects.len(), 3);
-                let open = grant
-                    .effects
+            Rule::OtherSkill { skills, .. } => {
+                let g = evidence
+                    .grants
                     .iter()
-                    .find(|e| e.effect.selection == OutcomeSelection::Open)
+                    .find(|g| g.alternatives.len() == 2)
                     .unwrap();
+                let open = &g.alternatives[1].effects[0].effect;
+                assert_eq!(g.alternatives[0].picks, 1);
+                assert_eq!(g.alternatives[0].effects.len(), 2);
                 assert_eq!(open.members.len(), 14);
-                assert!(
-                    open.members
-                        .iter()
-                        .all(|s| !matches!(s.name.as_str(), "Deception" | "Diplomacy"))
+                assert!(open.members.iter().all(|m| !skills.contains(&m.name)));
+                assert_eq!(
+                    open.availability,
+                    Some(OutcomeCondition::All(
+                        skills.iter().map(|s| trained(s)).collect()
+                    ))
                 );
                 assert_eq!(
-                    open.effect.availability,
-                    Some(OutcomeCondition::All(vec![
-                        trained("Deception"),
-                        trained("Diplomacy")
-                    ]))
+                    evidence.grants.iter().any(|g| g.alternatives.len() == 1
+                        && g.branches().any(|(_, b)| b.effect.members.len() == 16)),
+                    review.clause.contains("plus one skill")
                 );
             }
-            Rule::UntrainedChoice { .. } => assert_eq!(evidence.bindings().len(), 15),
+            Rule::UntrainedChoice { .. } => {
+                assert_eq!(evidence.bindings().len(), 15);
+                assert!(
+                    evidence
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.field == "/system/rules/1/choices/7/predicate"
+                            && d.reason == ProficiencyIssue::Conflict)
+                );
+                let choices = &evidence.grants[0].alternatives[0].effects[0].effect.members;
+                assert_eq!(choices[7].option, Some(8));
+                assert_eq!(choices[7].name, "Nature");
+            }
             Rule::TrainedOrExpert { .. } => assert_eq!(evidence.bindings().len(), 3),
+            Rule::NamedLore {
+                name,
+                replaces: Some(replaces),
+            } => {
+                let rows = evidence.bindings();
+                let corrected = rows.iter().filter(|r| matches!(&r.subject, ProficiencySubject::Lore { name: actual } if actual == name)).collect::<Vec<_>>();
+                assert_eq!(
+                    corrected.len(),
+                    if key.pack().as_str() == "backgrounds" {
+                        1
+                    } else {
+                        4
+                    },
+                    "{key}"
+                );
+                assert!(
+                    corrected
+                        .iter()
+                        .all(|r| r.written.as_ref() == Some(&review.clause)),
+                    "{key}"
+                );
+                assert!(!rows.iter().any(|r| matches!(&r.subject, ProficiencySubject::Lore { name } if name == replaces)), "{key}");
+            }
             Rule::NamedLore { .. } => assert_eq!(evidence.bindings().len(), 2),
             Rule::LoreIncreases { .. } => assert_eq!(evidence.bindings().len(), 4),
         }

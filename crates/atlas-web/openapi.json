@@ -17300,21 +17300,54 @@
         ],
         "type": "object"
       },
+      "ProficiencyAlternative": {
+        "properties": {
+          "distinct": {
+            "type": "boolean"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/ProficiencyBranch"
+            },
+            "type": "array"
+          },
+          "picks": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "replacement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProficiencyReplacement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "picks",
+          "distinct",
+          "replacement",
+          "effects"
+        ],
+        "type": "object"
+      },
       "ProficiencyBranch": {
         "description": "The selected skill in an open branch is represented by AnySkill, including\nin its prior-rank predicates. Only the verified members can bind that slot.",
         "properties": {
           "effect": {
             "$ref": "#/components/schemas/ProficiencyOutcome"
           },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/SkillBinding"
-            },
-            "type": "array"
+          "timing": {
+            "$ref": "#/components/schemas/OutcomeTiming"
           }
         },
         "required": [
-          "effect"
+          "effect",
+          "timing"
         ],
         "type": "object"
       },
@@ -17414,32 +17447,50 @@
           }
         ]
       },
-      "ProficiencyGrant": {
-        "description": "A single source decision or award. Picks are numbered within this grant.\nA count of zero means the award requires no selection.",
+      "ProficiencyGate": {
         "properties": {
-          "distinct": {
-            "type": "boolean"
+          "feature": {
+            "type": "string"
           },
-          "effects": {
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "selector": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "selector",
+          "feature",
+          "level"
+        ],
+        "type": "object"
+      },
+      "ProficiencyGrant": {
+        "description": "One source decision. Each alternative describes the awards taken together.",
+        "properties": {
+          "alternatives": {
             "items": {
-              "$ref": "#/components/schemas/ProficiencyBranch"
+              "$ref": "#/components/schemas/ProficiencyAlternative"
             },
             "type": "array"
           },
           "key": {
             "type": "string"
-          },
-          "picks": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "required": [
           "key",
-          "picks",
-          "distinct",
-          "effects"
+          "alternatives"
         ],
         "type": "object"
       },
@@ -17454,6 +17505,11 @@
                 "type": "null"
               }
             ]
+          },
+          "alternative": {
+            "description": "A concrete occurrence identifies its alternative within the grant.",
+            "minimum": 0,
+            "type": "integer"
           },
           "availability": {
             "oneOf": [
@@ -17506,6 +17562,13 @@
           "lifetime": {
             "$ref": "#/components/schemas/GrantLifetime"
           },
+          "members": {
+            "description": "Present on the unbound branch, never on an individual lookup result.",
+            "items": {
+              "$ref": "#/components/schemas/SkillBinding"
+            },
+            "type": "array"
+          },
           "option": {
             "minimum": 0,
             "type": [
@@ -17523,6 +17586,9 @@
           },
           "rank": {
             "$ref": "#/components/schemas/ProficiencyRank"
+          },
+          "replacement": {
+            "$ref": "#/components/schemas/ProficiencyReplacement"
           },
           "restrictions": {
             "description": "Qualifications from the cited source that the player or GM evaluates.",
@@ -17574,6 +17640,28 @@
         ],
         "type": "string"
       },
+      "ProficiencyReplacement": {
+        "properties": {
+          "condition": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ReplacementScope"
+          },
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/ProficiencySubject"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope",
+          "subjects",
+          "condition"
+        ],
+        "type": "object"
+      },
       "ProficiencyStage": {
         "properties": {
           "feature": {
@@ -17585,14 +17673,31 @@
           "label": {
             "type": "string"
           },
+          "requires": {
+            "description": "Earlier selections required for this same choice.",
+            "items": {
+              "$ref": "#/components/schemas/ProficiencyGate"
+            },
+            "type": "array"
+          },
           "selector": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "selector_level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
+          "requires",
+          "selector_level",
           "label",
           "feature",
           "selector"
@@ -19498,7 +19603,7 @@
             "$ref": "#/components/schemas/ProficiencyGrant"
           },
           "heading": {
-            "type": "string"
+            "$ref": "#/components/schemas/ProgressionOutcomeSection"
           },
           "id": {
             "type": "string"
@@ -19514,19 +19619,11 @@
           },
           "table": {
             "$ref": "#/components/schemas/ProgressionGrantTableView"
-          },
-          "timing": {
-            "description": "One opportunity per effect, in the same order as the grant.",
-            "items": {
-              "$ref": "#/components/schemas/OutcomeTiming"
-            },
-            "type": "array"
           }
         },
         "required": [
           "id",
           "grant",
-          "timing",
           "heading",
           "browse_skills",
           "notes",
@@ -19747,7 +19844,7 @@
             "type": "string"
           },
           "heading": {
-            "type": "string"
+            "$ref": "#/components/schemas/ProgressionOutcomeSection"
           },
           "layout": {
             "$ref": "#/components/schemas/ProgressionOutcomeLayout"
@@ -19757,7 +19854,7 @@
             "type": "integer"
           },
           "reverse_heading": {
-            "type": "string"
+            "$ref": "#/components/schemas/ProgressionOutcomeSection"
           }
         },
         "required": [
@@ -19768,6 +19865,49 @@
           "layout"
         ],
         "type": "object"
+      },
+      "ProgressionOutcomeSection": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProgressionOutcomeSectionKind"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
+      "ProgressionOutcomeSectionKind": {
+        "description": "Stable grouping identity, independent of the labels rendered to readers.",
+        "enum": [
+          "providers",
+          "skill_choices",
+          "conditional_choices",
+          "conditional_grants",
+          "feature_choices",
+          "granted_features",
+          "proficiencies",
+          "spellcasting",
+          "spellcasting_changes",
+          "removed_features",
+          "removed_by",
+          "replaced_features",
+          "replaced_by",
+          "proficiency_changes",
+          "senses",
+          "languages",
+          "speeds",
+          "speed_changes",
+          "familiar_abilities",
+          "familiar_ability_limits",
+          "invested_item_limit",
+          "investment_limits"
+        ],
+        "type": "string"
       },
       "ProgressionOutcomeView": {
         "properties": {
@@ -22611,7 +22751,7 @@
       "ProgressionSourceNoteView": {
         "properties": {
           "heading": {
-            "type": "string"
+            "$ref": "#/components/schemas/ProgressionOutcomeSection"
           },
           "location": {
             "$ref": "#/components/schemas/ContentLocationView"
@@ -26219,6 +26359,13 @@
           "placement"
         ],
         "type": "object"
+      },
+      "ReplacementScope": {
+        "enum": [
+          "whole",
+          "affected"
+        ],
+        "type": "string"
       },
       "ResolveDrainedConsequenceRequest": {
         "properties": {

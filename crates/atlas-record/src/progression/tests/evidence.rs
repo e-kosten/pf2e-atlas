@@ -16,7 +16,7 @@ fn background(description: &str, lore: &[&str]) -> SourceBackedRecord {
 fn initial_lore_alternatives_prove_only_shared_training() {
     let clause = "You're also trained in the Politics Lore skill or a Lore skill associated with your school.";
     let provider = background(clause, &["Politics Lore"]);
-    let results = proficiency_outcomes(&provider);
+    let results = proficiency_evidence(&provider).bindings();
     let row = results
         .iter()
         .find(|r| matches!(r.subject, ProficiencySubject::Lore { .. }))
@@ -65,37 +65,54 @@ fn initial_lore_alternatives_prove_only_shared_training() {
 
 #[test]
 fn conflicting_lore_spelling_requires_both_exact_witnesses_and_one_slot() {
-    let clause = "You're trained in the Arcana skill and the Gladiatorial Lore skill.";
-    let source = background(clause, &["Gladatorial Lore"]);
-    let corrected = proficiency_outcomes(&source);
+    let clause = "You're trained in the Performance skill and the Gladiatorial Lore skill.";
+    let reviewed = |text: &str, lore: &[&str]| {
+        record(
+            "backgrounds",
+            json!({"_id":"88WyCqU5x1eJ0MK2", "type":"background", "name":"Renamed",
+        "system":{"description":{"value":text},"trainedSkills":{"lore":lore,"value":["performance"]},
+        "rules":[{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}]}}),
+        )
+    };
+    let source = reviewed(clause, &["Gladatorial Lore"]);
+    let expected = ProficiencySubject::Lore {
+        name: "Gladiatorial Lore".into(),
+    };
+    let corrected = proficiency_evidence(&source).bindings();
     assert!(
         corrected
             .iter()
-            .any(|r| r.written.as_deref() == Some(clause)
-                && r.subject
-                    == ProficiencySubject::Lore {
-                        name: "Gladiatorial Lore".into()
-                    })
+            .any(|r| r.written.as_deref() == Some(clause) && r.subject == expected)
+    );
+    assert!(
+        award_skills(&source, 0)
+            .fixed
+            .iter()
+            .any(|g| g.subject == expected)
     );
     for changed in [
-        background(
-            &clause.replace("Arcana", "Athletics"),
+        reviewed(
+            &clause.replace("Performance", "Athletics"),
             &["Gladatorial Lore"],
         ),
-        background(
+        reviewed(
             &clause.replace("Gladiatorial", "Gladiator"),
             &["Gladatorial Lore"],
         ),
-        background(clause, &["Gladatorial Lore", "Academia Lore"]),
-        background(clause, &["Gladiatrial Lore"]),
+        reviewed(clause, &["Gladatorial Lore", "Academia Lore"]),
+        reviewed(clause, &["Gladiatrial Lore"]),
     ] {
         let e = proficiency_evidence(&changed);
-        assert!(!e.bindings().iter().any(|r| r.subject
-            == ProficiencySubject::Lore {
-                name: "Gladiatorial Lore".into()
-            }));
+        assert!(!e.bindings().iter().any(|r| r.subject == expected));
         assert!(!e.diagnostics.is_empty());
     }
+    let fixed = reviewed(clause, &["Gladiatorial Lore"]);
+    assert!(
+        proficiency_evidence(&fixed)
+            .bindings()
+            .iter()
+            .any(|r| r.subject == expected && r.written.is_none())
+    );
 }
 
 #[test]
@@ -105,7 +122,7 @@ fn literal_skill_choices_need_the_complete_untrained_domain() {
         json!({"label":format!("PF2E.Skill.{name}"),"predicate":[format!("skill:{value}:rank:0")],"value":value})
     }).collect::<Vec<_>>();
     let check = |entries: &[Value]| {
-        proficiency_outcomes(&record(
+        proficiency_evidence(&record(
             "feats-srd",
             json!({
                 "_id":"OpenChoice000001","type":"feat","name":"Study",
@@ -113,7 +130,7 @@ fn literal_skill_choices_need_the_complete_untrained_domain() {
                           "rules":[{"key":"ChoiceSet","flag":"skill","prompt":"PF2E.SpecificRule.Prompt.Skill","choices":entries},
                                    {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","value":1}]}
             }),
-        ))
+        )).bindings()
     };
     let open = check(&choices);
     assert_eq!(open.len(), STANDARD_SKILLS.len());
@@ -163,10 +180,11 @@ fn pinned_lore_conflicts_and_open_domain() {
         "convocation-scout",
         "waste-walker",
     ] {
-        let rows = proficiency_outcomes(&record(
+        let rows = proficiency_evidence(&record(
             "backgrounds",
             fixture(&format!("backgrounds/{name}")),
-        ));
+        ))
+        .bindings();
         assert_eq!(
             rows.iter()
                 .filter(|r| matches!(
@@ -178,10 +196,11 @@ fn pinned_lore_conflicts_and_open_domain() {
             "{name}"
         );
     }
-    let rows = proficiency_outcomes(&record(
+    let rows = proficiency_evidence(&record(
         "backgrounds",
         fixture("backgrounds/adventure-paths/fists-of-the-ruby-phoenix/ruby-phoenix-fanatic"),
-    ));
+    ))
+    .bindings();
     assert_eq!(
         rows.iter()
             .filter(|r| matches!(r.subject, ProficiencySubject::Lore { .. })
@@ -190,19 +209,21 @@ fn pinned_lore_conflicts_and_open_domain() {
         3
     );
     for name in ["gladiator", "ruby-phoenix-enthusiast"] {
-        let rows = proficiency_outcomes(&record(
+        let rows = proficiency_evidence(&record(
             "backgrounds",
             fixture(&format!("backgrounds/{name}")),
-        ));
+        ))
+        .bindings();
         assert!(rows.iter().any(|r| r.subject
             == ProficiencySubject::Lore {
                 name: "Gladiatorial Lore".into()
             }));
     }
-    let rows = proficiency_outcomes(&record(
+    let rows = proficiency_evidence(&record(
         "feats-srd",
         fixture("feats/miscellaneous/reincarnated/wisdom-from-another-life"),
-    ));
+    ))
+    .bindings();
     assert_eq!(
         rows.iter()
             .filter(|r| r.selection == OutcomeSelection::Open)
@@ -218,7 +239,7 @@ fn pinned_defense_triggers_preserve_their_source_and_exclusions() {
     let mut mountain = fixture("feats/archetype/stalwart-defender/mountain-skin");
     let mut rager = fixture("feats/class/barbarian/level-8/invulnerable-rager");
     let mut signifer = fixture("feats/archetype/hellknight-signifer/signifer-armor-expertise");
-    let check = |doc: &Value| proficiency_outcomes(&record("feats-srd", doc.clone()));
+    let check = |doc: &Value| proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
     // Changing identity does not change the meaning of these rules.
     for doc in [&mut mountain, &mut rager, &mut signifer] {
         doc["_id"] = json!("DefenseOrigin001");
@@ -311,7 +332,7 @@ fn timed_initial_training_is_never_permanent_award_evidence() {
         );
         assert!(award_skills(&provider, 0).fixed.is_empty());
         assert!(
-            !proficiency_outcomes(&provider)[0]
+            !proficiency_evidence(&provider).bindings()[0]
                 .lifetime
                 .supports_permanent_training()
         );

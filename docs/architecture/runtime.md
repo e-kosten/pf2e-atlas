@@ -206,13 +206,26 @@ A pair of sequential prompts needs a link or an explicit shared award to
 establish a joint choice. A configured skill selection keeps one effect
 per branch and the eligible members with their original option positions.
 Only a concrete lookup binds the selected skill into its rank conditions.
+Each alternative groups awards and identifies any replacement. A replacement
+can cover the entire selection or only the affected award. Independent
+awards retain separate grant identities. A second position must have a
+valid partner when the source requires distinct skills.
+
+Atlas applies its established interpretation when a Foundry rule disagrees
+about the same award. Reviewed corrections are checked against their source
+inputs. Developer validation checks for newly conflicting declarations and
+obsolete corrections. Only the resolved result reaches consumers.
 
 Timing describes the trigger and earliest supported opportunity. For a
 feature choice, the interpreter verifies the feature and the selector.
 It combines the applicable selection levels with the provider and stage
 thresholds. An unresolved required level leaves the opportunity unknown.
-The table, Search and reverse paths use the same result.
- Lifetime
+The table, Search and reverse paths use the same result. A scheduled branch
+retains earlier required selections for the same benefit alongside the
+current selector. This keeps the explicit threshold available even if the
+earliest opportunity is unknown.
+
+Lifetime
 describes retention and expiry. A daily frequency alone says nothing about
 the trigger. A temporary benefit can have explicit prohibitions and a
 separate permission for one dependent choice. For example, Haunting

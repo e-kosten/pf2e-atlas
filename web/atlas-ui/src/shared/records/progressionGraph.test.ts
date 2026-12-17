@@ -9,6 +9,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
+import { accessSection, withOutcomes } from "./progressionSections";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import {
   inspectorGroups,
@@ -450,6 +451,43 @@ describe("Progression graph relationships", () => {
     ).toBeUndefined();
   });
 
+  it("groups source notes by section identity across pages, even with equal or changed labels", () => {
+    const location = {
+      record: "feats-srd:sample",
+      embedded_path: [],
+      field: "/system/rules/1",
+    };
+    const groups = withOutcomes(
+      [],
+      [
+        {
+          source_notes: [
+            {
+              heading: { kind: "spellcasting", label: "Training" },
+              location,
+              text: "One",
+            },
+            {
+              heading: { kind: "proficiencies", label: "Training" },
+              location,
+              text: "Two",
+            },
+          ],
+        },
+        {
+          source_notes: [
+            {
+              heading: { kind: "spellcasting", label: "Magic" },
+              location,
+              text: "Three",
+            },
+          ],
+        },
+      ],
+    );
+    expect(groups.map((group) => group.notes)).toEqual([["One", "Three"], ["Two"]]);
+  });
+
   it("keeps a reverse skill witness on its provider without inventing other skill paths", () => {
     const item = {
       kind: "proficiency" as const,
@@ -488,13 +526,35 @@ describe("Progression graph relationships", () => {
         timing: { trigger: "acquisition", earliest_level: null },
         presentation: {
           group_id: "choice",
-          heading: "Proficiencies",
-          reverse_heading: "Available through a skill choice",
+          heading: { kind: "proficiencies", label: "Proficiencies" },
+          reverse_heading: {
+            kind: "skill_choices",
+            label: "Available through a skill choice",
+          },
           order: 0,
           layout: { kind: "single" },
         },
       },
     };
+    expect(accessSection(route, true).kind).toBe("skill_choices");
+    expect(
+      accessSection(
+        {
+          ...route,
+          outcome: {
+            ...route.outcome,
+            presentation: {
+              ...route.outcome.presentation,
+              reverse_heading: {
+                kind: "providers",
+                label: "Available through a skill choice",
+              },
+            },
+          },
+        },
+        true,
+      ),
+    ).toMatchObject({ kind: "providers", title: "Available through a skill choice" });
     const provider = { kind: "record", record_key: "provider" } as const;
     const contents = graphContents(
       expandGraphBranch(root, item, [
@@ -527,10 +587,14 @@ describe("Progression graph relationships", () => {
       grants: [
         {
           id: "choice",
-          grant: { key: "choice", picks: 1, distinct: false, effects: [] },
-          timing: [],
+          grant: {
+            key: "choice",
+            alternatives: [
+              { picks: 1, distinct: false, effects: [], replacement: null },
+            ],
+          },
           summary: "Choose a skill.",
-          heading: "Proficiencies",
+          heading: { kind: "proficiencies", label: "Proficiencies" },
           destinations: [],
           browse_skills: true,
           notes: [],

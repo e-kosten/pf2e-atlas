@@ -36,7 +36,7 @@ fn aldori() -> Value {
 #[test]
 fn additional_lore_stages_share_one_open_subcategory() {
     let source = additional(&format!("{ADDITIONAL} {REPEAT}"));
-    let rows = proficiency_outcomes(&source);
+    let rows = proficiency_evidence(&source).bindings();
     assert_eq!(
         rows.iter()
             .map(|r| r
@@ -62,7 +62,11 @@ fn additional_lore_stages_share_one_open_subcategory() {
         assert_eq!(row.restrictions, [REPEAT]);
     }
     for drift in [ADDITIONAL.replace("7th", "8th"), ADDITIONAL.into()] {
-        assert!(proficiency_outcomes(&additional(&drift)).is_empty())
+        assert!(
+            proficiency_evidence(&additional(&drift))
+                .bindings()
+                .is_empty()
+        )
     }
 }
 
@@ -151,7 +155,7 @@ fn aldori_inherits_a_category_and_fallback_lore_is_conditional() {
     let mut body = aldori();
     body["system"]["rules"][0]["predicate"] = json!(["class:fighter"]);
     let source = record("feats-srd", body);
-    assert!(proficiency_outcomes(&source).is_empty());
+    assert!(proficiency_evidence(&source).bindings().is_empty());
     assert_eq!(capabilities::from_record(&source).len(), 1);
 }
 
@@ -170,7 +174,7 @@ fn required_level_preserves_the_conjunction_but_does_not_cross_or_or_not() {
                 ]}
             }),
         );
-        let rows = proficiency_outcomes(&source);
+        let rows = proficiency_evidence(&source).bindings();
         assert_eq!(rows.len(), 2);
         rows
     };
@@ -220,7 +224,7 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
         && matches!(&r.resolution,ContentReferenceResolution::Resolved(ContentReferenceTarget::Record{key}) if key==additional.key())));
     let support = with_additional(&additional);
     assert_aldori(&support, &aldori, 2, 3);
-    assert_eq!(proficiency_outcomes(&additional).len(), 4);
+    assert_eq!(proficiency_evidence(&additional).bindings().len(), 4);
     for (path, expected) in [
         (
             "archetype/blackjacket/blackjacket-dedication",
@@ -242,7 +246,8 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
         let owner = load("heritages", path);
         assert_eq!(ProficiencySupport::dependencies(&owner), [additional.key()]);
         assert!(
-            !proficiency_outcomes(&owner)
+            !proficiency_evidence(&owner)
+                .bindings()
                 .iter()
                 .any(|r| r.subject == any_lore())
         );
@@ -284,7 +289,7 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
         assert_eq!(c.operation, ChangeOperation::InheritCategory { category });
     }
     let first = load("classfeatures", "class-features/first-doctrine-warpriest");
-    let rows = proficiency_outcomes(&first);
+    let rows = proficiency_evidence(&first).bindings();
     for i in [1, 2] {
         assert!(rows.iter().any(|r| r.field == format!("/system/rules/{i}")
             && r.level == Some(13)
@@ -422,10 +427,113 @@ fn a_separate_whole_skill_rule_does_not_hide_an_open_grants_dependency() {
     );
     let target = additional(&format!("{ADDITIONAL} {REPEAT}"));
     assert_eq!(ProficiencySupport::dependencies(&owner), [target.key()]);
-    let independent = proficiency_outcomes(&owner);
+    let independent = proficiency_evidence(&owner).bindings();
     assert_eq!(independent.len(), 4);
     assert!(independent.iter().all(|r| r.subject != any_lore()));
     let all = with_additional(&target).interpret(&owner).bindings();
     assert_eq!(all.len(), 5);
     assert_eq!(all[4].subject, any_lore());
+}
+
+#[test]
+fn standalone_lore_training_requires_a_complete_unqualified_award() {
+    let read = |text: &str| {
+        proficiency_evidence(&record(
+            "feats-srd",
+            json!({
+                "_id":"AnotherLoreAward","name":"Mariner","type":"feat",
+                "system":{"actionType":{"value":"passive"},"description":{"value":text},"rules":[]}
+            }),
+        ))
+        .bindings()
+    };
+    let clause = "You also become trained in High Seas Lore.";
+    let rows = read(clause);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].subject,
+        ProficiencySubject::Lore {
+            name: "High Seas Lore".into()
+        }
+    );
+    assert_eq!(rows[0].rank, Trained);
+    assert_eq!(rows[0].written.as_deref(), Some(clause));
+    for text in [
+        "If you are a sailor, you also become trained in Sailing Lore.",
+        "You also become trained in your choice of Sailing Lore or Fishing Lore.",
+        "You also become trained in Sailing Lore for one day.",
+        "You also become trained in Sailing Lore. This training lasts one day.",
+        "For example, You also become trained in Sailing Lore.",
+    ] {
+        assert!(read(text).is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
+    let schedule = |path: &str| {
+        json!({
+            "key":"ActiveEffectLike","mode":"override","path":path,
+            "value":{"attribute":"int","label":"{item|name}","rank":"match(when(gte(@actor.level, 15), 4), when(gte(@actor.level, 7), 3),when(gte(@actor.level, 3), 2),1)"}
+        })
+    };
+    let make = |id: &str, name: &str, mut rules: Vec<Value>| {
+        rules.push(
+            json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Additional Lore"}),
+        );
+        record(
+            "feats-srd",
+            json!({
+                "_id":id,"name":"Study","type":"feat","system":{
+                    "description":{"value":format!("You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for {name} Lore.")},
+                    "rules":rules
+                }
+            }),
+        )
+    };
+    let owner = make(
+        "4mLlHpD41101H0Iy",
+        "Hag",
+        vec![
+            schedule("system.skills.sailing-lore"),
+            schedule("system.skills.changeling-lore"),
+        ],
+    );
+    let linked = additional(&format!("{ADDITIONAL} {REPEAT}"));
+    assert_eq!(ProficiencySupport::dependencies(&owner), [linked.key()]);
+    let ranks = |support: &ProficiencySupport, owner: &SourceBackedRecord, name: &str| {
+        support.interpret(owner).bindings().into_iter().filter(|r| matches!(&r.subject, ProficiencySubject::Lore{name: subject} if subject == name)).map(|r|(r.level,r.rank,r.change)).collect::<Vec<_>>()
+    };
+    let mut support = ProficiencySupport::default();
+    use atlas_domain::ProficiencyChange::{GrantMinimum, IncreaseOne};
+    let stages = [
+        (None, Trained, GrantMinimum),
+        (Some(3), Expert, IncreaseOne),
+        (Some(7), Master, IncreaseOne),
+        (Some(15), Legendary, IncreaseOne),
+    ];
+    for _ in 0..2 {
+        assert!(ranks(&support, &owner, "Changeling Lore").is_empty());
+        assert!(ranks(&support, &owner, "Hag Lore").is_empty());
+        assert_eq!(ranks(&support, &owner, "Sailing Lore").len(), 4);
+        support.observe(&linked);
+        assert_eq!(ranks(&support, &owner, "Hag Lore"), stages);
+        support.observe(&additional("Other training."));
+    }
+    support.observe(&linked);
+    // No catalog entry. A complete Atlas rule still outranks owner-labelled automation.
+    let other = make(
+        "AnotherLoreAward",
+        "Harbor",
+        vec![schedule("system.skills.coast-lore")],
+    );
+    assert_eq!(ranks(&support, &other, "Harbor Lore"), stages);
+    assert!(ranks(&support, &other, "Coast Lore").is_empty());
+    let repaired = make(
+        "4mLlHpD41101H0Iy",
+        "Hag",
+        vec![schedule("system.skills.hag-lore")],
+    );
+    assert_eq!(ranks(&support, &repaired, "Hag Lore").len(), 4);
+    assert!(ProficiencySupport::dependencies(&repaired).is_empty());
 }

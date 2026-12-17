@@ -206,6 +206,7 @@ atlas search --where 'progression_effects.exists(e, e.target == "darkvision" && 
 atlas record progression 'Expert Longevity' --direction outgoing-connections --json
 atlas record progression 'Haunting Memories' --direction outgoing-connections --json
 atlas record progression 'Skill Mastery' --direction outgoing-connections --json
+atlas record progression 'Golden League Xun Dedication' --direction outgoing-connections --json
 ```
 
 **Level / Rank** filters the record. **Timing** describes an opportunity
@@ -237,7 +238,9 @@ Skill Mastery increases one skill from Expert to Master and another
 from Trained to Expert. Both effects use `increase_one`. A choice that
 sets a minimum rank uses `grant_minimum`, even when it checks a prior rank.
 
-Read `route.outcome.timing` for the trigger and earliest supported level. An unknown earliest level is `null`. The nightly JSON keeps grouping and headings under `route.outcome.presentation`.
+Read `route.outcome.timing` for the trigger and earliest supported level. An unknown earliest level is `null`. The nightly JSON keeps grouping and headings
+under `route.outcome.presentation`. Use `heading.kind` and `reverse_heading.kind`
+to group rows and their `label` fields for display.
 Read the optional summary on the provider grant. The former nullable
 route presentation summary has been removed. Other route types have no outcome.
 The route’s `notes` explain the conditions in words. A connection ID identifies a witness within that reference
@@ -276,12 +279,20 @@ normal requirement tree.
 
 For Captivator, compare the results for Deception and Diplomacy at your
 current rank. Memory of Skill instead lets you increase one skill temporarily.
-In nightly connection JSON, `page.grants` describes those decisions. Read
-`grant.picks` for the number of choices and `grant.effects` for the possible
-results. Each effect has a corresponding entry in `timing`. The grant's
-`destinations` and table cells reference route IDs in `page.links`. An open
-choice can have no direct links. Count it once when paging forward. Use the
-returned `next_args` instead of computing offsets from the number of links.
+In nightly connection JSON, each item in `page.grants` describes one grant.
+Read `grant.alternatives` before combining results. Each alternative has
+its own `picks`, `distinct` and `effects`. A fixed award requires no pick.
+Each entry in `effects` pairs an `effect` with its `timing`.
+
+Golden League Xun Dedication offers two of four listed skills. If you’re
+already an expert in the listed skills, you can choose two other trained
+skills. A `replacement.scope` of `whole` means the two picks must come from
+the same alternative. For Android Lore, `affected` means the replacement
+applies only to the skill you would automatically learn. Keep the other award.
+
+The grant's `destinations` and table cells reference route IDs in `page.links`.
+An open choice can have no direct links. Count it once when paging forward.
+Use the returned `next_args` instead of computing offsets from the number of links.
 
 For JSON access rows, the default `requirements.kind` is `omitted`. Add
 `--include-entry-requirements` to overview, pool or available-through reads

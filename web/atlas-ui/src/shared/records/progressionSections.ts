@@ -1,6 +1,7 @@
 import type {
   ProgressionFamilyView,
   ProgressionGrantView,
+  ProgressionOutcomeSection,
   ProgressionGraphPageView,
   ProgressionFeatGroupPool,
   ProgressionPathAccessView,
@@ -18,8 +19,15 @@ export function grantHasOverview(grant: ProgressionGrantView) {
   );
 }
 
-function outcomeSection(title: string): Section {
-  return { kind: "outcomes", key: "outcomes/" + title, title };
+function outcomeSection({ kind, label }: ProgressionOutcomeSection): Section {
+  switch (kind) {
+    case "providers":
+    case "skill_choices":
+    case "conditional_grants":
+      return section(kind, label);
+    default:
+      return { kind: "outcomes", key: "outcomes/" + kind, title: label };
+  }
 }
 
 type OutcomePage = Pick<ProgressionGraphPageView, "grants" | "source_notes">;
@@ -122,14 +130,8 @@ export function accessSection(
     case "rank_increase":
       return section(incoming ? "previous_rank" : "rank_increase");
     case "effect": {
-      const title = incoming
-        ? route.outcome.presentation.reverse_heading
-        : route.outcome.presentation.heading;
-      if (title === sectionTitles.providers) return section("providers");
-      if (title === sectionTitles.skill_choices) return section("skill_choices");
-      if (title === sectionTitles.conditional_grants)
-        return section("conditional_grants");
-      return outcomeSection(title);
+      const { heading, reverse_heading } = route.outcome.presentation;
+      return outcomeSection(incoming ? reverse_heading : heading);
     }
     case "companion_access":
       return section(incoming ? "providers" : "companion_access");

@@ -25,7 +25,7 @@ pub mod timing;
 pub use outcomes::{
     OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyDiagnostic,
     ProficiencyEvidence, ProficiencyIssue, ProficiencyOutcome, ProficiencySupport,
-    proficiency_evidence, proficiency_outcomes, restricts_increases, symbolic_providers,
+    proficiency_evidence, restricts_increases, symbolic_providers,
 };
 mod spell_advancement;
 pub use spell_advancement::SpellAdvancementPreparation;

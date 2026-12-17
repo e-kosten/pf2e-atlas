@@ -16,18 +16,15 @@ pub struct Review {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Rule {
-    SkillChoice {
+    AlternateSkills {
         skills: Vec<String>,
         picks: u8,
         rank: ProficiencyRank,
-        effect: Option<usize>,
-        conflict: Option<usize>,
-        replacement: String,
-        prior: Option<ProficiencyRank>,
-        required: Option<ProficiencyRank>,
-        shared: Option<String>,
-        #[serde(default)]
-        additional: bool,
+        prior: ProficiencyRank,
+    },
+    CorrectedChoice {
+        conflict: usize,
+        skills: [String; 2],
     },
     LoreSchedule {
         names: Vec<String>,
@@ -47,6 +44,8 @@ pub enum Rule {
     },
     NamedLore {
         name: String,
+        /// The authored Lore subject in the unique declaration this rule replaces.
+        replaces: Option<String>,
     },
     ExactIncreases {
         effects: [usize; 2],

@@ -175,8 +175,8 @@ impl SqliteIndexReader {
             let grants = atlas_record::progression::proficiency_evidence(&source).grants;
             if grants
                 .iter()
-                .flat_map(|g| &g.effects)
-                .any(|b| b.width() == 0)
+                .flat_map(|g| g.branches())
+                .any(|(_, b)| b.width() == 0)
             {
                 keys.insert(source.key().to_string());
             }

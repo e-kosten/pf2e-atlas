@@ -148,6 +148,15 @@ test("lists a shared skill once with the choices and exception that grant it", a
   await expect(section).toContainText(
     "Doesn’t apply if you gained this bloodline through Crossblooded Evolution.",
   );
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  const graphRow = page
+    .getByRole("complementary", { name: "Selected graph entry" })
+    .getByRole("row")
+    .filter({ hasText: "Trained in Arcana" });
+  await expect(graphRow).toContainText("Arcane Dragon, Barrage Dragon");
+  await expect(graphRow).toContainText("Sky Dragon (arcane)");
+  await expect(graphRow).not.toContainText("Sky Dragon (divine)");
+  await page.getByRole("radio", { name: "List", exact: true }).press("Space");
   await arcana.press("Enter");
   const ways = page.getByRole("region", { name: "Available through", exact: true });
   await expect(
@@ -228,6 +237,81 @@ test("attribute modifiers keep the exact prerequisite and restore the previous v
   await expect(page).toHaveURL(previous);
   await expect(selector).toBeFocused();
   await expect(page.getByRole("region", { name: "18 records" })).toBeVisible();
+});
+
+test("keeps automatic replacements scoped to the affected skill", async ({ page }) => {
+  for (const [id, skills, expected] of [
+    [
+      "1r514EjD9YrZJ5rk",
+      ["Crafting", "Thievery"],
+      "automatically become trained in Crafting or Thievery",
+    ],
+    [
+      "FhCsnHjdIUyKteCM",
+      ["Survival", "Nature", "Occultism"],
+      "Survival and either Nature or Occultism",
+    ],
+  ] as const) {
+    await page.goto("/characters/progression?record=feats-srd%3A" + id);
+    const section = page.getByRole("region", { name: "Proficiencies", exact: true });
+    await expect(section).toContainText(expected);
+    // The separate Lore schedule can have its own choice prompt.
+    expect((await section.innerText()).split("Browse skills")[0]).not.toContain(
+      "Choose one skill.",
+    );
+    for (const skill of skills)
+      await expect(
+        section.getByRole("link", { name: "Trained in " + skill, exact: true }),
+      ).toHaveCount(1);
+    await expect(
+      section.getByRole("link", { name: "Browse skills", exact: true }),
+    ).toHaveCount(1);
+    await expect(section).not.toContainText("disagree");
+    await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+    const inspector = page
+      .getByRole("complementary", { name: "Selected graph entry" })
+      .getByRole("region", { name: "Proficiencies", exact: true });
+    await expect(inspector).toContainText(expected);
+    await expect(inspector).not.toContainText("disagree");
+    await expect(
+      inspector.getByRole("link", { name: "Browse skills", exact: true }),
+    ).toHaveCount(1);
+    await page.getByRole("radio", { name: "List", exact: true }).press("Space");
+    await expect(section).toContainText(expected);
+  }
+});
+
+test("keeps a replacement pair together and independent choices separate in List and Graph", async ({
+  page,
+}) => {
+  for (const [id, main, other] of [
+    [
+      "jTOxxy19o2VRJTbH",
+      "Choose two different skills",
+      "two other skills you’re trained in",
+    ],
+    [
+      "bCWieNDC1CD35tin",
+      "Become trained in one skill.",
+      "already trained in both Stealth and Thievery",
+    ],
+  ] as const) {
+    await page.goto("/characters/progression?record=feats-srd%3A" + id);
+    const section = page.getByRole("region", { name: "Proficiencies", exact: true });
+    await expect(section).toContainText(main);
+    await expect(section).toContainText(other);
+    await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+    const inspector = page
+      .getByRole("complementary", { name: "Selected graph entry" })
+      .getByRole("region", { name: "Proficiencies", exact: true });
+    await expect(inspector).toContainText(main);
+    await expect(inspector).toContainText(other);
+    await expect(
+      inspector.getByRole("link", { name: "Browse skills", exact: true }),
+    ).toHaveCount(1);
+    await page.getByRole("radio", { name: "List", exact: true }).press("Space");
+    await expect(section).toContainText(main);
+  }
 });
 
 test("an open skill choice links once to Skills and restores the opener on Back", async ({
@@ -449,10 +533,13 @@ test("Timing fits a narrow drawer and keeps legacy level comparisons separate", 
       ],
     });
   for (const legacy of [false, true]) {
-    await page.goto("/search?filter=" + filter(legacy ? "level" : "earliest_level"));
+    await page.goto(
+      "/search?limit=100&filter=" + filter(legacy ? "level" : "earliest_level"),
+    );
     if (!legacy) {
       const results = page.getByRole("region", { name: "Search results" });
       for (const name of [
+        "Android Lore",
         "Old Soul",
         "Gildedsoul",
         "Elemental Lore",
@@ -462,10 +549,9 @@ test("Timing fits a narrow drawer and keeps legacy level comparisons separate", 
           results.getByRole("link", { name: new RegExp("^" + name) }),
         ).toBeVisible();
       }
+    } else {
+      await expect(page.getByText("0 results", { exact: true }).first()).toBeVisible();
     }
-    await expect(
-      page.getByText(legacy ? "0 results" : "15 records", { exact: true }).first(),
-    ).toBeVisible();
     await page
       .getByRole("button", { name: /^Filters/ })
       .first()

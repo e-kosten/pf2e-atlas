@@ -1,35 +1,64 @@
 //! Per-route labels. Provider decisions are presented once by grants.
 use atlas_app_model::{
     ProgressionOutcomeLayout as Layout, ProgressionOutcomePresentation as Presentation,
+    ProgressionOutcomeSection as Section, ProgressionOutcomeSectionKind as Kind,
 };
 use atlas_domain::{
     Advancement, Capability, ChangeOperation as Operation, ProgressionOutcome as Effect,
 };
 use atlas_search::OutcomePath;
 
-fn headings(effect: &Effect) -> (&'static str, &'static str) {
-    let available = "Available through";
+pub(in crate::progression) fn section(kind: Kind) -> Section {
+    let label = match kind {
+        Kind::Providers => "Available through",
+        Kind::SkillChoices => "Available through a skill choice",
+        Kind::ConditionalChoices => "Conditional choices from",
+        Kind::ConditionalGrants => "Conditional grants from",
+        Kind::FeatureChoices => "Feature choices",
+        Kind::GrantedFeatures => "Granted features",
+        Kind::Proficiencies => "Proficiencies",
+        Kind::Spellcasting => "Spellcasting",
+        Kind::SpellcastingChanges => "Spellcasting changes",
+        Kind::RemovedFeatures => "Removed features",
+        Kind::RemovedBy => "Removed by",
+        Kind::ReplacedFeatures => "Replaced features",
+        Kind::ReplacedBy => "Replaced by",
+        Kind::ProficiencyChanges => "Proficiency changes",
+        Kind::Senses => "Senses",
+        Kind::Languages => "Languages",
+        Kind::Speeds => "Speeds",
+        Kind::SpeedChanges => "Speed changes",
+        Kind::FamiliarAbilities => "Familiar abilities",
+        Kind::FamiliarAbilityLimits => "Familiar ability limits",
+        Kind::InvestedItemLimit => "Invested item limit",
+        Kind::InvestmentLimits => "Investment limits",
+    };
+    Section {
+        kind,
+        label: label.into(),
+    }
+}
+
+fn headings(effect: &Effect) -> (Kind, Kind) {
+    use Kind::*;
+
     match effect {
-        Effect::Deferred(g) if g.selector.is_some() => {
-            ("Feature choices", "Conditional choices from")
-        }
-        Effect::Deferred(_) => ("Granted features", "Conditional grants from"),
-        Effect::Proficiency(_) => ("Proficiencies", available),
-        Effect::Advancement(Advancement::Spell(_)) => ("Spellcasting", "Spellcasting changes"),
+        Effect::Deferred(g) if g.selector.is_some() => (FeatureChoices, ConditionalChoices),
+        Effect::Deferred(_) => (GrantedFeatures, ConditionalGrants),
+        Effect::Proficiency(_) => (Proficiencies, Providers),
+        Effect::Advancement(Advancement::Spell(_)) => (Spellcasting, SpellcastingChanges),
         Effect::Advancement(Advancement::Capability(c)) => match &c.operation {
-            Operation::Suppress => ("Removed features", "Removed by"),
-            Operation::Replace { .. } => ("Replaced features", "Replaced by"),
+            Operation::Suppress => (RemovedFeatures, RemovedBy),
+            Operation::Replace { .. } => (ReplacedFeatures, ReplacedBy),
             _ => match c.target {
-                Capability::WeaponProficiency { .. } => ("Proficiencies", "Proficiency changes"),
-                Capability::Sense { .. } => ("Senses", available),
-                Capability::Language { .. } | Capability::LanguageChoice => {
-                    ("Languages", available)
-                }
-                Capability::Speed { .. } => ("Speeds", "Speed changes"),
-                Capability::FamiliarAbilities => ("Familiar abilities", "Familiar ability limits"),
-                Capability::InvestedItems => ("Invested item limit", "Investment limits"),
-                Capability::ClassFeature { .. } => ("Granted features", available),
-                Capability::Spellcasting { .. } => ("Spellcasting", "Spellcasting changes"),
+                Capability::WeaponProficiency { .. } => (Proficiencies, ProficiencyChanges),
+                Capability::Sense { .. } => (Senses, Providers),
+                Capability::Language { .. } | Capability::LanguageChoice => (Languages, Providers),
+                Capability::Speed { .. } => (Speeds, SpeedChanges),
+                Capability::FamiliarAbilities => (FamiliarAbilities, FamiliarAbilityLimits),
+                Capability::InvestedItems => (InvestedItemLimit, InvestmentLimits),
+                Capability::ClassFeature { .. } => (GrantedFeatures, Providers),
+                Capability::Spellcasting { .. } => (Spellcasting, SpellcastingChanges),
             },
         },
     }
@@ -42,8 +71,8 @@ fn stage(level: Option<u8>) -> String {
 pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Presentation {
     let (heading, reverse) = headings(&path.outcome);
     let mut view = Presentation {
-        heading: heading.into(),
-        reverse_heading: reverse.into(),
+        heading: section(heading),
+        reverse_heading: section(reverse),
         group_id: id.into(),
         order: path.ordinal,
         layout: Layout::Single,
@@ -55,7 +84,7 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
                 view.group_id.push_str(key);
             }
             if path.broad_only {
-                view.reverse_heading = "Available through a skill choice".into();
+                view.reverse_heading = section(Kind::SkillChoices);
             }
         }
         Effect::Advancement(Advancement::Capability(c))

@@ -104,7 +104,7 @@ fn proficiency_outcomes_exclude_equipment_and_spinoff_rules() {
                    "system": {"rules": [rule]}}),
         );
         assert!(
-            proficiency_outcomes(&source).is_empty(),
+            proficiency_evidence(&source).bindings().is_empty(),
             "{kind}: {rule_fields}"
         );
     }
@@ -2370,7 +2370,8 @@ fn only_an_unconditional_upgrade_from_the_bound_choice_establishes_training() {
             ]}}),
         );
         assert!(
-            proficiency_outcomes(&source)
+            proficiency_evidence(&source)
+                .bindings()
                 .iter()
                 .all(|row| row.selection != OutcomeSelection::Fixed)
         );
@@ -2529,7 +2530,7 @@ fn linked_limited_training_cannot_prove_a_permanent_co_award() {
             assert_eq!(grants.len(), 1 + usize::from(end.is_empty()));
             assert!(grants.iter().any(|g| g.field == "/system/rules/0"));
             if automated {
-                let rows = proficiency_outcomes(&provider);
+                let rows = proficiency_evidence(&provider).bindings();
                 assert_eq!(
                     rows[1].lifetime.supports_permanent_training(),
                     end.is_empty()
@@ -2592,7 +2593,7 @@ fn timed_rule_training_cannot_prove_a_permanent_co_award() {
             let grants = award_skills(&source, 3);
             assert_eq!(grants.choices.len(), usize::from(selected && !temporary));
             assert_eq!(grants.fixed.len(), 1 + usize::from(!selected && !temporary));
-            let rows = proficiency_outcomes(&source);
+            let rows = proficiency_evidence(&source).bindings();
             let row = rows.iter().find(|r| r.field == "/system/rules/1").unwrap();
             assert_eq!(row.lifetime.supports_permanent_training(), !temporary);
         }
@@ -2614,7 +2615,10 @@ fn matching_rechecked_training_excludes_other_branches_and_acquisition() {
     let matched = award_skills(&provider, 1).fixed;
     assert_eq!(matched.len(), 1);
     assert_eq!(matched[0].field, "/system/rules/3");
-    assert_eq!(proficiency_outcomes(&provider)[0].field, "/system/rules/0");
+    assert_eq!(
+        proficiency_evidence(&provider).bindings()[0].field,
+        "/system/rules/0"
+    );
 }
 
 #[test]
@@ -2640,7 +2644,8 @@ fn guarded_training_belongs_to_the_exact_earlier_prompt_and_award() {
         }),
     );
     assert!(
-        proficiency_outcomes(&provider)
+        proficiency_evidence(&provider)
+            .bindings()
             .iter()
             .all(|row| row.selection != OutcomeSelection::Fixed)
     );

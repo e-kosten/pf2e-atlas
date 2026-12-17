@@ -80,7 +80,21 @@ pub enum ProficiencyDecision {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
+pub struct ProficiencyGate {
+    pub label: String,
+    pub selector: String,
+    pub feature: String,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub level: Option<u8>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyStage {
+    /// Earlier selections required for this same choice.
+    pub requires: Vec<ProficiencyGate>,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub selector_level: Option<u8>,
     pub label: String,
     #[cfg_attr(feature = "openapi", schema(required))]
     pub feature: Option<String>,
@@ -91,6 +105,16 @@ pub struct ProficiencyStage {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyOutcome {
+    /// Present on the unbound branch, never on an individual lookup result.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<SkillBinding>,
+    /// A concrete occurrence identifies its alternative within the grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub alternative: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub replacement: Option<ProficiencyReplacement>,
     pub field: String,
     pub subject: ProficiencySubject,
     pub rank: ProficiencyRank,
@@ -157,6 +181,9 @@ impl ProficiencyOutcome {
             decision: None,
             restrictions: vec![],
             grant_key: None,
+            members: Vec::new(),
+            alternative: None,
+            replacement: None,
             stage: None,
             written: None,
         }
@@ -197,15 +224,63 @@ impl OutcomeCondition {
     }
 }
 
-/// A single source decision or award. Picks are numbered within this grant.
-/// A count of zero means the award requires no selection.
+/// One source decision. Each alternative describes the awards taken together.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyGrant {
     pub key: String,
+    pub alternatives: Vec<ProficiencyAlternative>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
+pub struct ProficiencyAlternative {
     pub picks: u8,
     pub distinct: bool,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub replacement: Option<ProficiencyReplacement>,
     pub effects: Vec<ProficiencyBranch>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
+pub struct ProficiencyReplacement {
+    pub scope: ReplacementScope,
+    pub subjects: Vec<ProficiencySubject>,
+    pub condition: String,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplacementScope {
+    /// All picks in this option replace the original selection together.
+    Whole,
+    /// Replace only the affected award, preserving independent siblings.
+    Affected,
+}
+
+impl ProficiencyGrant {
+    /// All consumers use the same branch order for generation-local ordinals.
+    pub fn branches(&self) -> impl Iterator<Item = (usize, &ProficiencyBranch)> {
+        self.alternatives
+            .iter()
+            .enumerate()
+            .flat_map(|(i, a)| a.effects.iter().map(move |b| (i, b)))
+    }
+
+    pub fn occurrence(
+        &self,
+        alternative: usize,
+        mut effect: ProficiencyOutcome,
+    ) -> ProficiencyOutcome {
+        effect.grant_key = Some(self.key.clone());
+        effect.alternative = Some(alternative);
+        effect
+            .replacement
+            .clone_from(&self.alternatives[alternative].replacement);
+        effect
+    }
 }
 
 /// The selected skill in an open branch is represented by AnySkill, including
@@ -214,8 +289,7 @@ pub struct ProficiencyGrant {
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyBranch {
     pub effect: ProficiencyOutcome,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub members: Vec<SkillBinding>,
+    pub timing: OutcomeTiming,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -234,7 +308,7 @@ impl ProficiencyBranch {
         ) {
             0
         } else {
-            self.members.len().max(1)
+            self.effect.members.len().max(1)
         }
     }
 
@@ -242,7 +316,8 @@ impl ProficiencyBranch {
     pub fn outcomes(&self) -> impl Iterator<Item = ProficiencyOutcome> + '_ {
         (0..self.width()).map(|i| {
             let mut row = self.effect.clone();
-            if let Some(member) = self.members.get(i) {
+            if let Some(member) = self.effect.members.get(i) {
+                row.members = Vec::new();
                 row.bind_skill(member);
             }
             row
@@ -263,9 +338,13 @@ impl ProficiencyOutcome {
                 _ => {}
             }
         }
-        for c in [&mut self.eligibility, &mut self.activation]
-            .into_iter()
-            .flatten()
+        for c in [
+            &mut self.availability,
+            &mut self.eligibility,
+            &mut self.activation,
+        ]
+        .into_iter()
+        .flatten()
         {
             walk(c, &mut visit)
         }

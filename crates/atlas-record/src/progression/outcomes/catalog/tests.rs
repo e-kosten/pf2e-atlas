@@ -120,8 +120,8 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
         let reviewed: Vec<_> = grants
             .iter()
             .filter(|g| {
-                g.effects
-                    .iter()
+                g.branches()
+                    .map(|(_, b)| b)
                     .any(|b| b.effect.written.as_ref() == Some(&review.clause))
             })
             .collect();
@@ -134,7 +134,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             },
             "{path}"
         );
-        let effects = reviewed.iter().flat_map(|g| &g.effects);
+        let effects = reviewed.iter().flat_map(|g| g.branches().map(|(_, b)| b));
         let count = effects
             .map(|branch| {
                 if matches!(
@@ -313,7 +313,7 @@ fn permission_to_attempt_a_check_does_not_grant_training() {
         "feats/class/bard/level-8/eclectic-skill.json",
         "feats/archetype/starstone-aspirant/level-2/starstone-aspirant-dedication.json",
     ] {
-        let rows = proficiency_outcomes(&record("feats-srd", pin(path)));
+        let rows = proficiency_evidence(&record("feats-srd", pin(path))).bindings();
         assert!(rows.is_empty(), "{path}: {rows:?}");
     }
 }
@@ -329,7 +329,7 @@ fn attunement_refers_to_a_pair_of_lore_skills_and_does_not_itself_grant_a_rank()
     );
     let text = support::description(&attunement).unwrap();
     assert!(text.contains("you forget its apparition skills"));
-    assert!(proficiency_outcomes(&attunement).is_empty());
+    assert!(proficiency_evidence(&attunement).bindings().is_empty());
     for (path, pair) in [
         (
             "animist/lamentation-of-sinister-deals",
@@ -380,6 +380,6 @@ fn attunement_refers_to_a_pair_of_lore_skills_and_does_not_itself_grant_a_rank()
                 .any(|heading| text.contains(&format!("Apparition {heading}</strong> {pair}</p>"))),
             "{path}"
         );
-        assert!(proficiency_outcomes(&source).is_empty());
+        assert!(proficiency_evidence(&source).bindings().is_empty());
     }
 }

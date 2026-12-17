@@ -299,6 +299,18 @@ impl Context<'_> {
                         row.availability = self.condition(&prompt.predicate, None)?;
                     }
                 }
+                Choices::Array(_)
+                    if key.is_none()
+                        && self.open_skill_domain(prompt)
+                        && let Some((mut row, issues)) =
+                            self.literal_training(prompt, producer, field, value)
+                        && issues.is_empty()
+                        && row.members.len() == STANDARD_SKILLS.len()
+                        && row.availability.is_none() =>
+                {
+                    row.activation = activation;
+                    return Some(vec![row]);
+                }
                 Choices::Array(entries) => {
                     for (i, entry) in entries.iter().enumerate() {
                         let (subject, schedule) = match (entry.value.as_value()?, key) {
@@ -335,11 +347,6 @@ impl Context<'_> {
                             rows.push(row);
                         }
                     }
-                    if key.is_none() && self.open_skill_domain(prompt, &rows) {
-                        for row in &mut rows {
-                            row.selection = OutcomeSelection::Open;
-                        }
-                    }
                 }
                 _ => return None,
             }
@@ -358,15 +365,8 @@ impl Context<'_> {
 
     /// An exhaustive literal selector can express the same open choice as
     /// config:skills. Preserve source ordinals, even for a differently ordered list.
-    fn open_skill_domain(&self, prompt: &ChoiceSetRule, rows: &[ProficiencyOutcome]) -> bool {
-        if rows.iter().any(|r| r.option.is_none() || r.level.is_some())
-            || rows
-                .iter()
-                .enumerate()
-                .any(|(i, r)| rows[..i].iter().any(|other| other.subject == r.subject))
-            || prompt.prompt.as_value().map(String::as_str)
-                != Some("PF2E.SpecificRule.Prompt.Skill")
-        {
+    fn open_skill_domain(&self, prompt: &ChoiceSetRule) -> bool {
+        if prompt.prompt.as_value().map(String::as_str) != Some("PF2E.SpecificRule.Prompt.Skill") {
             return false;
         }
         let grants_choice = |text: &str| {
@@ -380,22 +380,58 @@ impl Context<'_> {
             })
         };
         self.description().is_some_and(grants_choice)
-            && STANDARD_SKILLS.iter().all(|&name| {
-                rows.iter().any(|row| {
-                    let Some(OutcomeCondition::PriorRank {
-                        subject,
-                        comparison: GrantComparison::Exact,
-                        rank: atlas_domain::ProficiencyState::Untrained,
-                    }) = &row.eligibility
-                    else {
-                        return false;
-                    };
-                    matches!(subject, ProficiencySubject::Skill { name: skill } if skill == name)
-                        && subject == &row.subject
-                        && row.rank == ProficiencyRank::Trained
-                        && row.availability.is_none()
-                })
-            })
+    }
+
+    /// Bind directly from the authored options. A reviewed subset keeps
+    /// the original option numbers even when an option has a conflicting guard.
+    pub(super) fn literal_training(
+        &self,
+        prompt: &ChoiceSetRule,
+        producer: usize,
+        field: &str,
+        value: &JSONValue,
+    ) -> Option<(ProficiencyOutcome, Vec<ProficiencyDiagnostic>)> {
+        let Choices::Array(entries) = prompt.choices.as_value()? else {
+            return None;
+        };
+        if stages(value)? != [(None, ProficiencyRank::Trained)] {
+            return None;
+        }
+        let untrained = |subject| OutcomeCondition::PriorRank {
+            subject,
+            comparison: GrantComparison::Exact,
+            rank: atlas_domain::ProficiencyState::Untrained,
+        };
+        let mut row =
+            ProficiencyOutcome::fixed(field.into(), selected_skill(), ProficiencyRank::Trained);
+        row.selection = OutcomeSelection::Open;
+        row.producer = Some(producer);
+        row.availability = self.condition(&prompt.predicate, None)?;
+        row.eligibility = Some(untrained(selected_skill()));
+        let mut issues = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (i, entry) in entries.iter().enumerate() {
+            let skill = class_choices::literal_skill_option(entry.value.as_value()?, false)?;
+            let subject = named_skill(&skill)?;
+            let ProficiencySubject::Skill { name } = &subject else {
+                return None;
+            };
+            if !seen.insert(name.clone()) {
+                return None;
+            }
+            if self.eligibility(entry)? == Some(untrained(subject.clone())) {
+                row.members.push(atlas_domain::SkillBinding {
+                    name: name.clone(),
+                    option: Some(i),
+                });
+            } else {
+                issues.push(ProficiencyDiagnostic {
+                    field: format!("/system/rules/{producer}/choices/{i}/predicate"),
+                    reason: ProficiencyIssue::Conflict,
+                });
+            }
+        }
+        (!row.members.is_empty()).then_some((row, issues))
     }
 
     pub(super) fn temporary_prompt(
@@ -463,6 +499,7 @@ impl Context<'_> {
         let mut rows = Vec::new();
         for (level, rank) in stages(value)? {
             let mut row = ProficiencyOutcome::fixed(field.into(), selected_skill(), rank);
+            row.members = members().collect();
             row.producer = Some(producer);
             row.level = level;
             row.selection = OutcomeSelection::Open;

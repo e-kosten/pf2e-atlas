@@ -6669,16 +6669,62 @@ export type ProficiencyDecision = {
   position: number;
 };
 
+export interface SkillBinding {
+  name: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  option: number | null;
+}
+
+export type ReplacementScope = typeof ReplacementScope[keyof typeof ReplacementScope];
+
+
+export const ReplacementScope = {
+  whole: 'whole',
+  affected: 'affected',
+} as const;
+
+export interface ProficiencyReplacement {
+  condition: string;
+  scope: ReplacementScope;
+  subjects: ProficiencySubject[];
+}
+
+export interface ProficiencyGate {
+  feature: string;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level: number | null;
+  selector: string;
+}
+
 export interface ProficiencyStage {
   /** @nullable */
   feature: string | null;
   label: string;
+  /** Earlier selections required for this same choice. */
+  requires: ProficiencyGate[];
   /** @nullable */
   selector: string | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  selector_level: number | null;
 }
 
 export interface ProficiencyOutcome {
   activation: OutcomeCondition | null;
+  /**
+     * A concrete occurrence identifies its alternative within the grant.
+     * @minimum 0
+     */
+  alternative?: number;
   availability: OutcomeCondition | null;
   change: ProficiencyChange;
   decision: ProficiencyDecision | null;
@@ -6692,6 +6738,8 @@ export interface ProficiencyOutcome {
      */
   level: number | null;
   lifetime: GrantLifetime;
+  /** Present on the unbound branch, never on an individual lookup result. */
+  members?: SkillBinding[];
   /**
      * @minimum 0
      * @nullable
@@ -6705,6 +6753,7 @@ export interface ProficiencyOutcome {
      */
   producer: number | null;
   rank: ProficiencyRank;
+  replacement?: ProficiencyReplacement;
   /** Qualifications from the cited source that the player or GM evaluates. */
   restrictions?: string[];
   selection: OutcomeSelection;
@@ -6714,34 +6763,29 @@ export interface ProficiencyOutcome {
   written: string | null;
 }
 
-export interface SkillBinding {
-  name: string;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  option: number | null;
-}
-
 /**
  * The selected skill in an open branch is represented by AnySkill, including
  * in its prior-rank predicates. Only the verified members can bind that slot.
  */
 export interface ProficiencyBranch {
   effect: ProficiencyOutcome;
-  members?: SkillBinding[];
+  timing: OutcomeTiming;
+}
+
+export interface ProficiencyAlternative {
+  distinct: boolean;
+  effects: ProficiencyBranch[];
+  /** @minimum 0 */
+  picks: number;
+  replacement: ProficiencyReplacement | null;
 }
 
 /**
- * A single source decision or award. Picks are numbered within this grant.
- * A count of zero means the award requires no selection.
+ * One source decision. Each alternative describes the awards taken together.
  */
 export interface ProficiencyGrant {
-  distinct: boolean;
-  effects: ProficiencyBranch[];
+  alternatives: ProficiencyAlternative[];
   key: string;
-  /** @minimum 0 */
-  picks: number;
 }
 
 export interface ProgressionAccessContextView {
@@ -7704,17 +7748,51 @@ export interface ProgressionGrantTableView {
   rows: ProgressionGrantRowView[];
 }
 
+/**
+ * Stable grouping identity, independent of the labels rendered to readers.
+ */
+export type ProgressionOutcomeSectionKind = typeof ProgressionOutcomeSectionKind[keyof typeof ProgressionOutcomeSectionKind];
+
+
+export const ProgressionOutcomeSectionKind = {
+  providers: 'providers',
+  skill_choices: 'skill_choices',
+  conditional_choices: 'conditional_choices',
+  conditional_grants: 'conditional_grants',
+  feature_choices: 'feature_choices',
+  granted_features: 'granted_features',
+  proficiencies: 'proficiencies',
+  spellcasting: 'spellcasting',
+  spellcasting_changes: 'spellcasting_changes',
+  removed_features: 'removed_features',
+  removed_by: 'removed_by',
+  replaced_features: 'replaced_features',
+  replaced_by: 'replaced_by',
+  proficiency_changes: 'proficiency_changes',
+  senses: 'senses',
+  languages: 'languages',
+  speeds: 'speeds',
+  speed_changes: 'speed_changes',
+  familiar_abilities: 'familiar_abilities',
+  familiar_ability_limits: 'familiar_ability_limits',
+  invested_item_limit: 'invested_item_limit',
+  investment_limits: 'investment_limits',
+} as const;
+
+export interface ProgressionOutcomeSection {
+  kind: ProgressionOutcomeSectionKind;
+  label: string;
+}
+
 export interface ProgressionGrantView {
   browse_skills: boolean;
   destinations: string[];
   grant: ProficiencyGrant;
-  heading: string;
+  heading: ProgressionOutcomeSection;
   id: string;
   notes: string[];
   summary?: string;
   table?: ProgressionGrantTableView;
-  /** One opportunity per effect, in the same order as the grant. */
-  timing: OutcomeTiming[];
 }
 
 export type ProgressionOutcomeLayout = {
@@ -7726,11 +7804,11 @@ export type ProgressionOutcomeLayout = {
 
 export interface ProgressionOutcomePresentation {
   group_id: string;
-  heading: string;
+  heading: ProgressionOutcomeSection;
   layout: ProgressionOutcomeLayout;
   /** @minimum 0 */
   order: number;
-  reverse_heading: string;
+  reverse_heading: ProgressionOutcomeSection;
 }
 
 export interface ProgressionOutcomeView {
@@ -7774,7 +7852,7 @@ export interface ProgressionGraphLinkView {
 }
 
 export interface ProgressionSourceNoteView {
-  heading: string;
+  heading: ProgressionOutcomeSection;
   location: ContentLocationView;
   text: string;
 }
