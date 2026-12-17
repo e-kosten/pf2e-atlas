@@ -6,7 +6,7 @@ import type {
   ProgressionGraphLinkView as Link,
 } from "../../generated/atlas";
 import { BrowseSkillsLink, ProgressionSubjectLink } from "./ProgressionSubjectLink";
-import { presentation } from "./progressionSections";
+import { presentation, grantHasOverview } from "./progressionSections";
 import "./progressionOutcomes.css";
 
 function destination(
@@ -37,12 +37,7 @@ export function ProgressionGrants({
 }) {
   const routes = new Map(links?.map((link) => [link.route.id, link]));
   const directory = grants.find((grant) => grant.browse_skills);
-  const descriptions = links
-    ? grants
-    : grants.filter(
-        ({ summary, table, notes, browse_skills }) =>
-          summary || table || notes.length || browse_skills,
-      );
+  const descriptions = links ? grants : grants.filter(grantHasOverview);
   return (
     <>
       {descriptions.length > 0 && (

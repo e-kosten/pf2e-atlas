@@ -1,5 +1,6 @@
 import {
   accessSection,
+  grantHasOverview,
   presentation,
   groupedSections,
   withOutcomes,
@@ -157,7 +158,14 @@ export function inspectorRowPresentation(
     const outcome = "outcome" in route ? route.outcome : undefined;
     if (outcome) {
       const grant = group?.grants?.find(({ id }) => id === outcome.grant_id);
-      const notes = route.notes?.filter((note) => !grant?.notes.includes(note));
+      const renderedInOverview =
+        grant &&
+        grantHasOverview(grant) &&
+        (grant.destinations.includes(route.id) ||
+          grant.table?.rows.some(({ cells }) =>
+            cells.some(({ route_id }) => route_id === route.id),
+          ));
+      const notes = renderedInOverview ? [] : route.notes;
       return [
         ...(outcome.timing.trigger === "acquisition" && notes?.length
           ? ["When acquired"]

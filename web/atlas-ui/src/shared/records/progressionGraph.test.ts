@@ -492,7 +492,6 @@ describe("Progression graph relationships", () => {
           reverse_heading: "Available through a skill choice",
           order: 0,
           layout: { kind: "single" },
-          summary: null,
         },
       },
     };
@@ -569,6 +568,24 @@ describe("Progression graph relationships", () => {
     );
     expect(focused.grants).toEqual(page.grants);
     expect(focused.rows).toHaveLength(1);
+    const owner = contents.items.get(id)!;
+    const details = inspectorRowPresentation(focused.rows[0], owner, "down", focused);
+    expect(details.facts).toContain("If already trained.");
+    const scoped = {
+      ...focused,
+      grants: [
+        {
+          ...page.grants![0],
+          summary: undefined,
+          browse_skills: false,
+          destinations: ["expert"],
+          notes: ["If already trained."],
+        },
+      ],
+    };
+    expect(
+      inspectorRowPresentation(focused.rows[0], owner, "down", scoped).facts,
+    ).toContain("If already trained.");
   });
 
   it("counts incoming providers separately and retains all routes for a repeated provider", () => {

@@ -1,6 +1,6 @@
 //! Render one decision from its verified branches. Destination IDs point to
 //! independent exact routes. No membership is inferred from the current page.
-use super::super::{display_level, graph, navigation, record_title};
+use super::super::{graph, navigation, record_title};
 use super::{
     condition, lifetime_note, option_label, proficiency_rank_label as rank,
     proficiency_subject_label as subject, restriction,
@@ -75,7 +75,7 @@ fn state(s: ProficiencyState) -> &'static str {
     s.earned().map(rank).unwrap_or("Untrained")
 }
 
-fn standing(s: ProficiencyState) -> &'static str {
+pub(super) fn standing(s: ProficiencyState) -> &'static str {
     match s.earned() {
         None => "untrained",
         Some(atlas_domain::ProficiencyRank::Trained) => "trained",
@@ -210,6 +210,7 @@ fn transitions(grant: &Grant) -> Option<Table> {
 
 fn schedule(
     grant: &Grant,
+    timing: &[OutcomeTiming],
     routes: &Routes,
     retrieval: &AtlasRetrievalService,
 ) -> crate::AppServiceResult<Option<Table>> {
@@ -221,10 +222,10 @@ fn schedule(
             grant.effects[0].effect.subject,
             Subject::RestrictedLore { .. }
         );
-    for b in &grant.effects {
+    for (b, time) in grant.effects.iter().zip(timing) {
         let p = &b.effect;
         if let Some(stage) = &p.stage {
-            for key in stage.feature.iter().chain(&stage.selector) {
+            for key in stage.feature.iter() {
                 features.insert(RecordKey::parse(key).map_err(graph::invalid_artifact)?);
             }
         }
@@ -232,11 +233,11 @@ fn schedule(
             names.insert(subject(&p.subject));
         }
         stages
-            .entry((p.rank, p.level))
+            .entry((p.rank, p.level, time.earliest_level))
             .or_insert_with(Vec::new)
             .push(p);
     }
-    if stages.len() < 2 || stages.keys().all(|(_, level)| level.is_none()) {
+    if stages.len() < 2 || stages.keys().all(|(_, level, _)| level.is_none()) {
         return Ok(None);
     }
     let records = graph::summaries(retrieval, features.iter())?;
@@ -257,7 +258,7 @@ fn schedule(
         columns.extend(names.iter().map(ToString::to_string));
     }
     let mut linked = BTreeSet::new();
-    for ((r, level), effects) in stages {
+    for ((r, level, earliest), effects) in stages {
         let mut when = cell(level.map_or_else(
             || match grant.effects[0].effect.lifetime {
                 atlas_domain::GrantLifetime::Temporary {
@@ -277,14 +278,8 @@ fn schedule(
                 .get(&key)
                 .map(record_title)
                 .unwrap_or_else(|| stage.label.clone());
-            let earliest = stage
-                .selector
-                .as_ref()
-                .and_then(|s| RecordKey::parse(s).ok())
-                .and_then(|s| records.get(&s))
-                .and_then(display_level);
             when.text = match (level, earliest) {
-                (Some(l), _) => format!("{} · Level {l}", stage.label),
+                (Some(l), Some(e)) if l == e => format!("{} · Level {l}", stage.label),
                 (_, Some(l)) => format!("{} · Level {l} or later", stage.label),
                 _ => stage.label.clone(),
             };
@@ -353,13 +348,15 @@ pub(in crate::progression) fn grant_view(
             .collect(),
     );
     let browse_skills = grant.effects.iter().any(|b| !b.members.is_empty());
-    let mut table = options(&grant, &routes).or_else(|| comparison(&grant, &routes));
-    if table.is_none() && browse_skills {
-        table = transitions(&grant);
+    let mut rank_table = comparison(&grant, &routes);
+    if rank_table.is_none() && browse_skills {
+        rank_table = transitions(&grant);
     }
+    let represents_prior = rank_table.is_some();
+    let mut table = rank_table.or_else(|| options(&grant, &routes));
     let scheduled = table.is_none();
     if scheduled {
-        table = schedule(&grant, &routes, retrieval)?;
+        table = schedule(&grant, &timing, &routes, retrieval)?;
     }
     let mut seen = BTreeSet::new();
     let destinations = routes
@@ -406,7 +403,8 @@ pub(in crate::progression) fn grant_view(
         ))
     } else if fallback {
         for branch in grant.effects.iter().filter(|b| !b.members.is_empty()) {
-            if let Some(guard) = &branch.effect.availability
+            if branch.effect.restrictions.is_empty()
+                && let Some(guard) = &branch.effect.availability
                 && let Some(when) = condition(guard)
             {
                 notes.push(format!(
@@ -415,21 +413,29 @@ pub(in crate::progression) fn grant_view(
                 ));
             }
         }
-        Some("Choose one of these skills you’re untrained in.".into())
+        let choice = match grant.picks {
+            2 => "Choose two different skills from the list.",
+            _ if same_prior.is_some_and(|(_, _, s)| s == ProficiencyState::Untrained) => {
+                "Choose one of these skills you’re untrained in."
+            }
+            _ if named.len() > 1 => "Choose one of these skills.",
+            _ => "",
+        };
+        (!choice.is_empty()).then(|| choice.into())
     } else if browse_skills {
         let count = if grant.picks == 2 {
             "two different skills"
         } else {
             "one skill"
         };
-        if first.increase_from().is_some() {
+        if first.increase_from().is_some() && grant.picks > 1 {
+            Some(format!(
+                "Choose {count}. Increase each by one rank as shown."
+            ))
+        } else if first.increase_from().is_some() {
             Some("Increase one skill by one rank.".into())
         } else if table.is_some() {
             Some(format!("Choose {count}."))
-        } else if let Some(parent) = first.lifetime.parent() {
-            Some(format!(
-                "When you use {parent}, choose a skill you’re trained in. You become an expert in it."
-            ))
         } else {
             let except = atlas_record::progression::STANDARD_SKILLS
                 .iter()
@@ -454,10 +460,14 @@ pub(in crate::progression) fn grant_view(
                 let qualifier = prior(first)
                     .map(|(_, _, s)| format!(" you’re {} in", standing(s)))
                     .unwrap_or_default();
-                Some(format!(
-                    "Become {} in {count}{qualifier}.",
+                let award = format!(
+                    "{} in {count}{qualifier}.",
                     standing(ProficiencyState::Ranked(first.rank))
-                ))
+                );
+                Some(match first.lifetime.parent() {
+                    Some(parent) => format!("When you use {parent}, become {award}"),
+                    None => format!("Become {award}"),
+                })
             }
         }
     } else if grant.picks > 1 {
@@ -518,7 +528,9 @@ pub(in crate::progression) fn grant_view(
     }
     for b in &view.grant.effects {
         let p = &b.effect;
-        extra.extend(p.restrictions.clone());
+        for text in &p.restrictions {
+            extra.push(super::qualification_note(p, text, Some(view.grant.picks)));
+        }
         extra.extend(lifetime_note(p));
         if p.stage.is_none() {
             if scheduled
@@ -539,6 +551,7 @@ pub(in crate::progression) fn grant_view(
                 extra.push(restriction(c));
             }
             if let Some(c) = &p.activation
+                && !(represents_prior && p.eligibility.is_none())
                 && !c.implied_by(p)
                 && (view.table.is_some() || p.eligibility.is_some())
             {

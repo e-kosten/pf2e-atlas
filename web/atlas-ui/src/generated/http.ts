@@ -7731,8 +7731,6 @@ export interface ProgressionOutcomePresentation {
   /** @minimum 0 */
   order: number;
   reverse_heading: string;
-  /** @nullable */
-  summary: string | null;
 }
 
 export interface ProgressionOutcomeView {

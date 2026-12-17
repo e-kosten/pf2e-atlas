@@ -613,9 +613,6 @@ fn connection_rows(
                 line(2, title);
                 heading = Some(title);
             }
-            if let Some(summary) = &view.summary {
-                line(4, summary);
-            }
         }
         line(2, &link.neighbor.label);
         match &link.route {

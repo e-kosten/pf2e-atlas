@@ -205,6 +205,7 @@ atlas search --kind ancestry_feat --where 'proficiency_grants.exists(g, g.subjec
 atlas search --where 'progression_effects.exists(e, e.target == "darkvision" && e.operation == "grant")'
 atlas record progression 'Expert Longevity' --direction outgoing-connections --json
 atlas record progression 'Haunting Memories' --direction outgoing-connections --json
+atlas record progression 'Skill Mastery' --direction outgoing-connections --json
 ```
 
 **Level / Rank** filters the record. **Timing** describes an opportunity
@@ -231,8 +232,14 @@ For a temporary proficiency, check `lifetime.expires`, `prohibited` and
 `permission` together. Haunting Memories bars use for permanent options
 while allowing the paired temporary skill feat. An empty prohibition list
 means Atlas found no explicit bar. It does not establish eligibility.
-Read `route.outcome.timing` for the trigger and earliest supported level. An unknown earliest level is `null`. Grouping and headings live under
-`route.outcome.presentation`. Other route types have no outcome.
+
+Skill Mastery increases one skill from Expert to Master and another
+from Trained to Expert. Both effects use `increase_one`. A choice that
+sets a minimum rank uses `grant_minimum`, even when it checks a prior rank.
+
+Read `route.outcome.timing` for the trigger and earliest supported level. An unknown earliest level is `null`. The nightly JSON keeps grouping and headings under `route.outcome.presentation`.
+Read the optional summary on the provider grant. The former nullable
+route presentation summary has been removed. Other route types have no outcome.
 The route’s `notes` explain the conditions in words. A connection ID identifies a witness within that reference
 generation. Use the record key or subject link to return after a refresh.
 

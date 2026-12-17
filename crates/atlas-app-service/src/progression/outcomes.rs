@@ -229,11 +229,42 @@ fn second_pick_rank(outcome: &ProficiencyOutcome) -> Option<&Condition> {
         .then_some(rank)
 }
 
+/// Restrictions can cite a condition inside a longer rule. Supply the
+/// relevant consequence when that condition is not a complete sentence.
+fn qualification_note(outcome: &ProficiencyOutcome, text: &str, count: Option<u8>) -> String {
+    let Some(condition) = text.strip_prefix("if ") else {
+        return text.into();
+    };
+    let choice = if count == Some(2) {
+        "two other skills"
+    } else {
+        "another skill"
+    };
+    let qualifier = match &outcome.eligibility {
+        Some(Condition::PriorRank {
+            subject,
+            comparison: GrantComparison::Exact,
+            rank,
+        }) if subject == &outcome.subject => format!(" you’re {} in", grants::standing(*rank)),
+        _ => String::new(),
+    };
+    format!("If {condition}, you can choose {choice}{qualifier} instead.")
+}
+
 pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
     let mut notes = Vec::new();
     let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
-    notes.extend(outcome.restrictions.iter().cloned());
+    let count = match outcome.decision {
+        Some(ProficiencyDecision::Pick { count, .. }) => Some(count),
+        _ => None,
+    };
+    notes.extend(
+        outcome
+            .restrictions
+            .iter()
+            .map(|r| qualification_note(outcome, r, count)),
+    );
     if let Some(stage) = &outcome.stage {
         let pick = match outcome.pick() {
             Some(1) => "first",
@@ -248,11 +279,7 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
         return notes;
     }
     if let Some(parent) = outcome.lifetime.parent() {
-        notes.push(format!(
-            "When you use {parent}, you can choose {name} if you’re already trained in it."
-        ));
-        notes.extend(lifetime_note(outcome));
-        return notes;
+        notes.push(format!("When you use {parent}."));
     }
     if matches!(
         outcome.subject,
@@ -351,7 +378,7 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
         _ => {}
     }
     if let Some(guard) = &outcome.availability
-        && outcome.eligibility.is_none()
+        && Some(guard) != outcome.eligibility.as_ref()
     {
         notes.push(restriction(guard));
     }

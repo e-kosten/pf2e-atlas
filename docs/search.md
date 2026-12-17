@@ -165,6 +165,11 @@ Clear **Ancestry Feat** to include **Captivator Dedication**. It lets you
 choose Deception or Diplomacy. You become trained in your chosen skill,
 or an expert if you’re already trained in it.
 
+**Golden League Xun Dedication** also appears in these results. You choose
+two skills from Athletics, Deception, Intimidation and Stealth. If you’re
+already an expert in the listed skills, you can choose two other skills
+you’re trained in instead.
+
 For a saving throw, try **Fortitude** and **Master**. Perfection’s Path
 lets you raise one save from Expert to Master when you take the feat.
 **Timing** describes when a benefit can start. **Duration** describes how

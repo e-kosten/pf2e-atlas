@@ -298,6 +298,15 @@ a digest. Advance the progression recipe when an edit changes the projected
 occurrences or membership. Confirm that changing the guard or removing a dependency withholds
 only the affected claim.
 
+Start the coverage check from source declarations, including providers
+with no current outcomes. For a skill selector, follow the flag to its
+consumer and check each path, option predicate and resulting rank.
+For a replacement, verify which picks it replaces, which subjects remain
+eligible and whether the condition refers to automatic or prior training.
+For conflicting evidence, test a corrected clause, a moved declaration
+and an independent award of the same skill. Compare discovery with
+qualification at the point of the award.
+
 Run `cargo test --locked -p atlas-record --lib progression:: -- --include-ignored`
 against the pin. Compare the resulting provider grants with the searchable
 occurrences and reverse rank pages. A new skill option can change the exact

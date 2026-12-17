@@ -201,7 +201,18 @@ uses the preceding rank as input. Untrained is a known input with value
 zero. An absent condition imposes no restriction. An unreadable required
 condition withholds its branch. Search and rank pages use positive outputs.
 
-Timing describes the trigger and earliest supported opportunity. Lifetime
+The interpreter binds a choice to its source prompt or written clause.
+A pair of sequential prompts needs a link or an explicit shared award to
+establish a joint choice. A configured skill selection keeps one effect
+per branch and the eligible members with their original option positions.
+Only a concrete lookup binds the selected skill into its rank conditions.
+
+Timing describes the trigger and earliest supported opportunity. For a
+feature choice, the interpreter verifies the feature and the selector.
+It combines the applicable selection levels with the provider and stage
+thresholds. An unresolved required level leaves the opportunity unknown.
+The table, Search and reverse paths use the same result.
+ Lifetime
 describes retention and expiry. A daily frequency alone says nothing about
 the trigger. A temporary benefit can have explicit prohibitions and a
 separate permission for one dependent choice. For example, Haunting

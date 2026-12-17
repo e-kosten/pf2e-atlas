@@ -19758,12 +19758,6 @@
           },
           "reverse_heading": {
             "type": "string"
-          },
-          "summary": {
-            "type": [
-              "string",
-              "null"
-            ]
           }
         },
         "required": [
@@ -19771,7 +19765,6 @@
           "reverse_heading",
           "group_id",
           "order",
-          "summary",
           "layout"
         ],
         "type": "object"

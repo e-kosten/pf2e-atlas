@@ -1,5 +1,6 @@
 import type {
   ProgressionFamilyView,
+  ProgressionGrantView,
   ProgressionGraphPageView,
   ProgressionFeatGroupPool,
   ProgressionPathAccessView,
@@ -8,6 +9,13 @@ import { routeLevel } from "./progressionAccessPresentation";
 
 export function presentation(route: ProgressionPathAccessView) {
   return "outcome" in route ? route.outcome?.presentation : undefined;
+}
+
+// The inspector owns concrete destinations and their individual conditions.
+export function grantHasOverview(grant: ProgressionGrantView) {
+  return Boolean(
+    grant.table || grant.browse_skills || grant.summary || !grant.destinations.length,
+  );
 }
 
 function outcomeSection(title: string): Section {

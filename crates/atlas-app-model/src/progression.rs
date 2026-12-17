@@ -738,8 +738,6 @@ pub struct ProgressionOutcomePresentation {
     pub reverse_heading: String,
     pub group_id: String,
     pub order: usize,
-    #[cfg_attr(feature = "openapi", schema(required))]
-    pub summary: Option<String>,
     pub layout: ProgressionOutcomeLayout,
 }
 

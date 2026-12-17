@@ -46,7 +46,6 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
         reverse_heading: reverse.into(),
         group_id: id.into(),
         order: path.ordinal,
-        summary: None,
         layout: Layout::Single,
     };
     match &path.outcome {
