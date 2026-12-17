@@ -333,6 +333,14 @@ test("Tome shows both picks in one schedule and offers the Skills directory", as
   await page.goto("/characters/progression?record=classfeatures%3AoADE2kM43wpF7MT5");
   const skills = page.getByRole("region", { name: "Proficiencies" });
   const table = skills.getByRole("table", { name: "Temporary skill ranks" });
+  await expect(table.getByRole("rowheader")).toHaveText([
+    "Daily preparations",
+    "Level 3",
+    "Level 5",
+    "Adept · Level 7 or later",
+    "Adept · Level 9",
+    "Paragon · Level 17 or later",
+  ]);
   await expect(table.getByRole("row").last().getByRole("cell")).toHaveText([
     "Legendary",
     "Legendary",
@@ -409,6 +417,10 @@ test("an open grant keeps only the selected skill route in Graph", async ({ page
   });
   await expect(details).toContainText("Expert in Deception");
   await expect(details).toContainText("Memory of Skill");
+  await expect(details).toContainText("The benefit lasts for 1 minute.");
+  await expect(details).toContainText(
+    "You can choose Deception if you’re trained in it.",
+  );
 });
 
 test("Timing fits a narrow drawer and keeps legacy level comparisons separate", async ({
@@ -438,8 +450,21 @@ test("Timing fits a narrow drawer and keeps legacy level comparisons separate", 
     });
   for (const legacy of [false, true]) {
     await page.goto("/search?filter=" + filter(legacy ? "level" : "earliest_level"));
+    if (!legacy) {
+      const results = page.getByRole("region", { name: "Search results" });
+      for (const name of [
+        "Old Soul",
+        "Gildedsoul",
+        "Elemental Lore",
+        "Lizardfolk Lore",
+      ]) {
+        await expect(
+          results.getByRole("link", { name: new RegExp("^" + name) }),
+        ).toBeVisible();
+      }
+    }
     await expect(
-      page.getByText(legacy ? "0 results" : "11 records", { exact: true }).first(),
+      page.getByText(legacy ? "0 results" : "15 records", { exact: true }).first(),
     ).toBeVisible();
     await page
       .getByRole("button", { name: /^Filters/ })

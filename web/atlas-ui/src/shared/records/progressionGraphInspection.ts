@@ -158,10 +158,19 @@ export function inspectorRowPresentation(
     const outcome = "outcome" in route ? route.outcome : undefined;
     if (outcome) {
       const grant = group?.grants?.find(({ id }) => id === outcome.grant_id);
+      // A focused reverse path is absent from the outgoing destinations for
+      // an open choice. Its rank is already shown in the grant's table.
+      // The connection inspector still renders the complete route evidence.
+      const openTable =
+        grant?.browse_skills &&
+        grant.table &&
+        outcome.effect.kind === "proficiency" &&
+        outcome.effect.value.selection === "open";
       const renderedInOverview =
         grant &&
         grantHasOverview(grant) &&
-        (grant.destinations.includes(route.id) ||
+        (openTable ||
+          grant.destinations.includes(route.id) ||
           grant.table?.rows.some(({ cells }) =>
             cells.some(({ route_id }) => route_id === route.id),
           ));
