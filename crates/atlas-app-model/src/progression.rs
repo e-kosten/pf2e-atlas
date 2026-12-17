@@ -418,15 +418,16 @@ pub enum ProgressionAccessRole {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionPathAccessKind {
-    ProficiencyGrant,
-    Effect,
-    RankIncrease,
-    Reference,
-    CompanionAccess,
-    HeritageChoice,
+    Effect {
+        outcome: Box<ProgressionOutcomeView>,
+    },
+    RankIncrease {},
+    Reference {},
+    CompanionAccess {},
+    HeritageChoice {},
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -701,10 +702,43 @@ pub enum ProgressionOutcomeLayout {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProgressionEffectView {
+    Proficiency {
+        value: Box<atlas_domain::ProficiencyOutcome>,
+    },
+    Advancement {
+        value: atlas_domain::Advancement,
+        selection: atlas_domain::OutcomeSelection,
+    },
+    Deferred {
+        value: atlas_domain::DeferredGrant,
+        selection: atlas_domain::OutcomeSelection,
+    },
+}
+
+impl From<atlas_domain::ProgressionOutcome> for ProgressionEffectView {
+    fn from(effect: atlas_domain::ProgressionOutcome) -> Self {
+        use atlas_domain::ProgressionOutcome::*;
+        match effect {
+            Proficiency(value) => Self::Proficiency { value },
+            Advancement(value) => Self::Advancement {
+                selection: value.selection(),
+                value,
+            },
+            Deferred(value) => Self::Deferred {
+                selection: value.selection(),
+                value,
+            },
+        }
+    }
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOutcomeView {
-    pub effect: atlas_domain::ProgressionOutcome,
+    pub effect: ProgressionEffectView,
     pub timing: atlas_domain::OutcomeTiming,
-    pub selection: atlas_domain::OutcomeSelection,
     pub presentation: ProgressionOutcomePresentation,
 }
 
@@ -715,6 +749,7 @@ pub struct ProgressionOutcomePresentation {
     pub reverse_heading: String,
     pub group_id: String,
     pub order: usize,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub summary: Option<String>,
     pub layout: ProgressionOutcomeLayout,
 }
@@ -722,19 +757,28 @@ pub struct ProgressionOutcomePresentation {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionRelatedSubjectView {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub outcome: Option<ProgressionOutcomeView>,
     pub id: String,
+    #[serde(flatten)]
     pub kind: ProgressionPathAccessKind,
     pub label: String,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub level: Option<u8>,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub evidence: Option<RecordNavigationView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub evidence_location: Option<ContentLocationView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+}
+
+impl ProgressionRelatedSubjectView {
+    pub fn outcome(&self) -> Option<&ProgressionOutcomeView> {
+        match &self.kind {
+            ProgressionPathAccessKind::Effect { outcome } => Some(outcome),
+            _ => None,
+        }
+    }
 }
 
 impl ProgressionAccessMechanismView {

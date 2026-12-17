@@ -1,5 +1,8 @@
 use super::grant_predicate::{Selection, interpret, selection};
-use super::{ProficiencyRank, ProficiencySubject, STANDARD_SKILLS};
+use super::{
+    OutcomeSelection, ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue,
+    ProficiencyOutcome, ProficiencyRank, ProficiencySubject, STANDARD_SKILLS,
+};
 use crate::source_content::SourceContentLocator;
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
 use atlas_domain::{GrantExpression, RecordKey, UnsupportedGrantReason};
@@ -108,6 +111,10 @@ fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
     let mut guarded = Vec::new();
     let written = award.prose.as_ref().map(|(grant, _)| &grant.subject);
     let mut written_skill_has_rule = false;
+    // An inconsistent declaration can retain some possible destinations,
+    // but shrinking its alternatives cannot establish an award guarantee.
+    let diagnostics =
+        std::cell::LazyCell::new(|| super::outcomes::proficiency_evidence(record).diagnostics);
     if let Some(rules) = item.rules().value() {
         for (index, rule) in rules.iter().enumerate() {
             let field = format!("/system/rules/{index}");
@@ -131,6 +138,15 @@ fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
             else {
                 continue;
             };
+            if super::outcomes::temporary::declaration(record, binding, skill.is_none()).is_some() {
+                continue;
+            }
+            if diagnostics
+                .iter()
+                .any(|d| d.reason == ProficiencyIssue::Conflict && d.field == field)
+            {
+                continue;
+            }
             // Fixed co-awards are simultaneous. A dynamic binding must already
             // exist when the rule that consumes it is reached.
             if let Some(subject) = skill {
@@ -166,7 +182,20 @@ fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
         training.fixed = guarded;
         return training;
     }
-    initial_training(item, grants);
+    grants.extend(
+        initial_training(record, item)
+            .outcomes
+            .into_iter()
+            .filter(|row| {
+                row.selection == OutcomeSelection::Fixed
+                    && row.lifetime.supports_permanent_training()
+            })
+            .map(|row| FixedSkillGrant {
+                field: row.field,
+                subject: row.subject,
+                rank: row.rank,
+            }),
+    );
     if let Some((written, passage)) = award.prose {
         // Do not use prose to bypass an inactive upgrade for this skill, or
         // to resolve disagreement about the selected branch. Independent
@@ -250,7 +279,14 @@ pub(super) fn supported_rank_change(rule: &ActiveEffectLikeRule, mode: Mode) -> 
         )
 }
 
-pub(super) fn initial_training(item: ItemSourceView<'_>, grants: &mut Vec<FixedSkillGrant>) {
+/// Initial training has two consumers. Discovery needs every possibility,
+/// while an award can only rely on the guaranteed part of the same declaration.
+pub(super) fn initial_training(
+    record: &SourceBackedRecord,
+    item: ItemSourceView<'_>,
+) -> ProficiencyEvidence {
+    let mut result = ProficiencyEvidence::default();
+    let mut lore = &[][..];
     let skills = match item {
         ItemSourceView::ClassSource(class) => class
             .system
@@ -262,32 +298,137 @@ pub(super) fn initial_training(item: ItemSourceView<'_>, grants: &mut Vec<FixedS
             .as_value()
             .and_then(|system| system.trained_skills.as_value())
             .and_then(|training| {
-                for (index, name) in training.lore.as_value().into_iter().flatten().enumerate() {
-                    if let Some(subject @ ProficiencySubject::Lore { .. }) =
-                        super::parse::proficiency_subject(name)
-                    {
-                        grants.push(FixedSkillGrant {
-                            field: format!("/system/trainedSkills/lore/{index}"),
-                            subject,
-                            rank: ProficiencyRank::Trained,
-                        });
-                    }
-                }
+                lore = training
+                    .lore
+                    .as_value()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
                 training.value.as_value()
             }),
         _ => None,
     };
+    let mut only_skill = None;
     for (index, skill) in skills.into_iter().flatten().enumerate() {
         if let Ok(Value::String(name)) = serde_json::to_value(skill)
             && let Some(subject) = named_skill(&name)
         {
-            grants.push(FixedSkillGrant {
-                field: format!("/system/trainedSkills/value/{index}"),
+            if skills.is_some_and(|skills| skills.len() == 1)
+                && let ProficiencySubject::Skill { name } = &subject
+            {
+                only_skill = Some(name.clone());
+            }
+            let mut row = ProficiencyOutcome::fixed(
+                format!("/system/trainedSkills/value/{index}"),
                 subject,
-                rank: ProficiencyRank::Trained,
-            });
+                ProficiencyRank::Trained,
+            );
+            if let Some(lifetime) = super::outcomes::temporary::declaration(record, &name, false) {
+                row.lifetime = lifetime;
+            }
+            result.outcomes.push(row);
         }
     }
+    if !lore.is_empty() {
+        let text = record
+            .authored_content_at(&SourceContentLocator {
+                record: record.key().clone(),
+                owners: vec![],
+                field: "/system/description/value".into(),
+            })
+            .value()
+            .unwrap_or_default();
+        let mut rows = Vec::new();
+        for (index, name) in lore.iter().enumerate() {
+            let field = format!("/system/trainedSkills/lore/{index}");
+            if let Some(row) =
+                background_lore(&field, name, lore.len(), only_skill.as_deref(), text)
+            {
+                rows.push(row);
+            } else {
+                result.diagnostics.push(ProficiencyDiagnostic {
+                    field,
+                    reason: ProficiencyIssue::Conflict,
+                });
+            }
+        }
+        rows.append(&mut result.outcomes);
+        result.outcomes = rows;
+    }
+    result
+}
+
+fn background_lore(
+    field: &str,
+    name: &str,
+    slots: usize,
+    skill: Option<&str>,
+    text: &str,
+) -> Option<ProficiencyOutcome> {
+    const SCHOOL: &str = "a Lore skill associated with your school";
+    const WASTES: &str = "another similar Lore skill associated with the wastes where you grew up";
+    let subject @ ProficiencySubject::Lore { .. } = super::parse::proficiency_subject(name)? else {
+        return None;
+    };
+    let mut row = ProficiencyOutcome::fixed(field.into(), subject, ProficiencyRank::Trained);
+    let mut clauses = text.split_inclusive('.').filter_map(|s| {
+        let clause = s.rsplit('>').next()?.trim();
+        (clause.contains("trained in") && clause.contains(" Lore")).then_some(clause)
+    });
+    let clause = clauses.next();
+    let unique = slots == 1 && clauses.next().is_none();
+    // This reviewed disagreement has one structured skill and one Lore
+    // position. An unrelated mention of either spelling cannot repair it.
+    if name == "Gladatorial Lore" {
+        let corrected = "Gladiatorial Lore";
+        if !unique
+            || clause?
+                != format!(
+                    "You're trained in the {} skill and the {corrected} skill.",
+                    skill?
+                )
+        {
+            return None;
+        }
+        row.subject = ProficiencySubject::Lore {
+            name: corrected.into(),
+        };
+        row.written = clause.map(str::to_owned);
+        return Some(row);
+    }
+    let Some(clause) = clause else {
+        return Some(row);
+    };
+    if slots == 1
+        && let Some((_, written)) = clause.split_once(" skill and the ")
+        && let Some(qualifier) = written.strip_suffix(" Lore skill.")
+        && name != format!("{qualifier} Lore")
+    {
+        return None;
+    }
+    if clause.contains(" Lore skill or ") || clause.contains(" Lore (or ") {
+        if !unique {
+            return None;
+        }
+        let restriction =
+            if clause == format!("You're also trained in the {name} skill or {SCHOOL}.") {
+                SCHOOL
+            } else if clause
+                == format!(
+                    "You're trained in the {} skill, and {name} (or {WASTES}).",
+                    skill?
+                )
+            {
+                WASTES
+            } else {
+                return None;
+            };
+        row.selection = OutcomeSelection::Named;
+        row.decision = Some(atlas_domain::ProficiencyDecision::LoreAlternative {
+            restriction: restriction.into(),
+        });
+        row.written = Some(clause.to_owned());
+    }
+    Some(row)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -409,13 +550,7 @@ pub fn declared_grant_condition(
 }
 
 pub(super) fn numeric_rank(rank: Option<u64>) -> Option<ProficiencyRank> {
-    match rank {
-        Some(1) => Some(ProficiencyRank::Trained),
-        Some(2) => Some(ProficiencyRank::Expert),
-        Some(3) => Some(ProficiencyRank::Master),
-        Some(4) => Some(ProficiencyRank::Legendary),
-        _ => None,
-    }
+    atlas_domain::ProficiencyState::from_value(rank?)?.earned()
 }
 
 pub(super) fn named_skill(value: &str) -> Option<ProficiencySubject> {

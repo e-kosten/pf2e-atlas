@@ -204,6 +204,7 @@ atlas search --where 'proficiency_grants.exists(g, g.subject == "deception" && g
 atlas search --kind ancestry_feat --where 'proficiency_grants.exists(g, g.subject == "deception" && g.earliest_level <= 9)'
 atlas search --where 'progression_effects.exists(e, e.target == "darkvision" && e.operation == "grant")'
 atlas record progression 'Expert Longevity' --direction outgoing-connections --json
+atlas record progression 'Haunting Memories' --direction outgoing-connections --json
 ```
 
 **Level / Rank** filters the record. **Timing** describes an opportunity
@@ -218,10 +219,19 @@ rule, shown as **Explicit stage level**.
 Use one `exists` clause to require a subject, rank and duration on the same
 outcome. Use `g.rank >= "expert"` for Expert or better. The usual Search
 result shape is unchanged. Open the provider’s Progression connections for
-conditions and timing. In JSON, read `route.outcome.effect` for the
-rule and its conditions, `route.outcome.selection` for how the result is
-determined and `route.outcome.timing` for the trigger and earliest supported
-level. An unknown earliest level is `null`. Grouping and headings live under
+conditions and timing.
+
+For JSON routes with `kind: "effect"`, read `route.outcome.effect`. A
+proficiency effect puts `selection`, `change`, prior-rank conditions and
+`lifetime` in its `value`. Other effects put `selection` beside `value`.
+An increase to Trained starts at Untrained. A rank floor can apply to
+several starting ranks.
+
+For a temporary proficiency, check `lifetime.expires`, `prohibited` and
+`permission` together. Haunting Memories bars use for permanent options
+while allowing the paired temporary skill feat. An empty prohibition list
+means Atlas found no explicit bar. It does not establish eligibility.
+Read `route.outcome.timing` for the trigger and earliest supported level. An unknown earliest level is `null`. Grouping and headings live under
 `route.outcome.presentation`. Other route types have no outcome.
 The route’s `notes` explain the conditions in words. A connection ID identifies a witness within that reference
 generation. Use the record key or subject link to return after a refresh.

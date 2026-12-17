@@ -101,6 +101,47 @@ impl SqliteIndexReader {
         Ok(cache.get_or_init(|| json))
     }
 
+    // Slugs live in the checked snapshots. Limit admission to class pool
+    // candidates before reading them, and to one target on reverse lookups.
+    fn ambition_members(&self, target: Option<&RecordKey>) -> Result<String, IndexError> {
+        let cache = &self.progression_grants.ambition_members;
+        if let Some(value) = cache.get() {
+            return Ok(value.clone());
+        }
+        let Some(context) = &self.context().reference_preparation else {
+            return Ok("[]".into());
+        };
+        let mut params = vec![Value::Text(serde_json::to_string(&context.pack_systems)?)];
+        let classes = class_feat_membership_sql("?1", &mut params)?;
+        let scope = target.map_or(String::new(), |key| {
+            format!(
+                "AND feat_key={}",
+                parameter(&mut params, key.to_string().into())
+            )
+        });
+        let sql = format!("SELECT DISTINCT feat_key FROM ({classes}) WHERE level=1 {scope}");
+        self.count_statement();
+        let keys = self
+            .native()?
+            .prepare_cached(&sql)?
+            .query_map(params_from_iter(params), |row| row.get::<_, String>(0))?
+            .map(|key| indexed_key(key?))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut matched = Vec::new();
+        for batch in keys.chunks(256) {
+            for source in self.read_source_records(batch)? {
+                if selectable::allowed_by_ambition_slug(&source) {
+                    matched.push(source.key().to_string());
+                }
+            }
+        }
+        let json = serde_json::to_string(&matched)?;
+        if target.is_none() {
+            cache.get_or_init(|| json.clone());
+        }
+        Ok(json)
+    }
+
     pub(crate) fn selection_sql(
         &self,
         packs: &str,
@@ -131,7 +172,10 @@ impl SqliteIndexReader {
                 pool: *pool,
             };
             let mechanism = parameter(parameters, serde_json::to_string(&fact)?.into());
-            let predicate = predicate(self, *pool, packs, parameters)?;
+            let target = endpoint.and_then(|(key, direction)| {
+                (direction == SourceRelationshipDirection::Incoming).then_some(key)
+            });
+            let predicate = predicate(self, *pool, packs, target, parameters)?;
             let admitted = admitted_pack("f", packs);
             let kind = if *pool == Pool::ElfAtavism {
                 "heritage"
@@ -236,6 +280,7 @@ fn predicate(
     reader: &SqliteIndexReader,
     pool: Pool,
     packs: &str,
+    target: Option<&RecordKey>,
     parameters: &mut Vec<Value>,
 ) -> Result<String, IndexError> {
     use Pool::*;
@@ -251,16 +296,10 @@ fn predicate(
             has("multiclass"),
             has("dedication")
         ),
-        NaturalAmbition => {
-            let classes = class_feat_membership_sql(packs, parameters)?;
-            let excluded = parameter(
-                parameters,
-                serde_json::to_string(selectable::EXCLUDED_CLASS_FEATS)?.into(),
-            );
-            format!(
-                "f.record_id IN (SELECT feat_id FROM ({classes})) AND replace(f.name_lookup_key,' ','-') NOT IN (SELECT value FROM json_each({excluded}))"
-            )
-        }
+        NaturalAmbition => format!(
+            "f.key IN (SELECT value FROM json_each({}))",
+            parameter(parameters, reader.ambition_members(target)?.into()),
+        ),
         AncestralParagon => format!(
             "f.key IN (SELECT value FROM json_each({})) AND f.traits_state='value' AND NOT {}",
             parameter(parameters, reader.paragon_members()?.to_owned().into()),

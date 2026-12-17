@@ -25,7 +25,7 @@ fn read_timing(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<Outco
         earliest_level: row.get(column + 1)?,
     })
 }
-use atlas_domain::{ActorSave, ClassProficiency, ProficiencyRank, ProficiencySubject};
+use atlas_domain::{ActorSave, ClassProficiency, ProficiencySubject};
 use atlas_domain::{
     Advancement, ChangeOperation, DeferredGrant, ProgressionOutcome as Effect, RecordKey,
     SpellAdvancementEffect as Spell,
@@ -88,6 +88,9 @@ fn searchable_subject(subject: &ProficiencySubject) -> Result<String, IndexError
         SkillGroup {
             group: atlas_domain::SkillGroup::AnyLore,
         } => "any lore".into(),
+        SkillGroup {
+            group: atlas_domain::SkillGroup::UndeadLore,
+        } => "lore about a specific type of undead".into(),
         SkillGroup { .. } | TraditionSkill { .. } => {
             return Err(IndexError::Invalid("unbound proficiency outcome".into()));
         }
@@ -103,7 +106,7 @@ fn selection_name(selection: OutcomeSelection) -> &'static str {
     }
 }
 fn proficiency_operation(p: &ProficiencyOutcome) -> &'static str {
-    if p.increase_from.is_some() {
+    if p.increase_from().is_some() {
         "proficiency_increase"
     } else {
         "proficiency_floor"
@@ -127,14 +130,9 @@ fn proficiency_rows(
                 subject: searchable_subject(&g.subject)?,
                 binding: None,
                 operation: proficiency_operation(g).into(),
-                rank: Some(match g.rank {
-                    ProficiencyRank::Trained => 1,
-                    ProficiencyRank::Expert => 2,
-                    ProficiencyRank::Master => 3,
-                    ProficiencyRank::Legendary => 4,
-                }),
+                rank: Some(g.rank.value()),
                 selection: selection_name(g.selection).into(),
-                duration: match g.duration {
+                duration: match g.lifetime.duration() {
                     OutcomeDuration::Permanent => "permanent",
                     OutcomeDuration::Temporary => "temporary",
                     OutcomeDuration::Unknown => "unknown",
@@ -300,7 +298,7 @@ impl Prepared<'_> {
             let target = effect.target();
             let selection = selection_name(effect.selection());
             let duration = match &effect {
-                Advancement::Capability(c) => c.duration,
+                Advancement::Capability(c) => c.lifetime.duration(),
                 Advancement::Spell(_) => OutcomeDuration::Permanent,
             };
             rows.push(Row {

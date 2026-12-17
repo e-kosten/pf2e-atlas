@@ -79,7 +79,9 @@ impl AtlasAppService {
             let key = request.key;
             let result = match request.read {
                 ProgressionSubjectRead::Overview {} => {
-                    let candidate = resolve_requirement(retrieval, &key)?;
+                    let visit =
+                        graph::subject_visit(retrieval, &key, None)?.ok_or_else(not_found)?;
+                    let candidate = resolve_requirement(retrieval, &visit)?;
                     let titles =
                         finder_summaries(retrieval, candidate.context_owner.iter().cloned())?;
                     let context = candidate.context(&titles);
@@ -87,19 +89,15 @@ impl AtlasAppService {
                         attribute: attribute_context(retrieval, &key)?,
                         node: Box::new(candidate.into_node(retrieval)),
                         context,
-                        incoming: graph::requirement_page(
-                            retrieval,
-                            &key,
+                        incoming: graph::subject_paths(
+                            &visit,
                             ProgressionPathDirection::Incoming,
                             0,
-                            None,
                         )?,
-                        outgoing: graph::requirement_page(
-                            retrieval,
-                            &key,
+                        outgoing: graph::subject_paths(
+                            &visit,
                             ProgressionPathDirection::Outgoing,
                             0,
-                            None,
                         )?,
                     }
                 }
@@ -462,11 +460,9 @@ fn attribute_context(
 
 fn resolve_requirement(
     retrieval: &AtlasRetrievalService,
-    key: &str,
+    visit: &graph::SubjectVisit<'_>,
 ) -> AppServiceResult<RequirementCandidate> {
-    if !graph::known_subject(retrieval, key)? {
-        return Err(not_found());
-    }
+    let key = visit.key;
     if let Some((attribute, minimum)) = atlas_record::progression::attribute_minimum(key) {
         let expression = atlas_record::progression::PrerequisiteExpression::AttributeMinimum {
             attribute,

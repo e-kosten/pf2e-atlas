@@ -193,11 +193,17 @@ paging was slower. The separate table keeps a compact `WITHOUT ROWID`
 owner sequence and pages distinct targets before loading the selected
 witnesses. These measurements describe the comparison corpus.
 
-On PF2e 8.7.0 the implemented table and its two indexes used 1,180 KiB for
-3,399 occurrences across 1,353 providers. SQLite used the primary key for
+With progression recipe v18 on PF2e 8.7.0 the table and its two indexes
+used 1,304 KiB for 3,734 occurrences across 1,379 providers. SQLite used the primary key for
 provider reads, the subject and rank index for exact filters, and the target
 index for reverse navigation. A fresh build and a schema 57 upgrade agreed
 on the occurrences and the 7,585 retained relationship witnesses.
+
+Schema 58 accepts destination ranks 1 through 4 for both floors and
+increases. The operation determines whether a prior state is implied.
+This lets a temporary increase start at Untrained without adding a
+zero-rank grant or a separate policy table. Detailed permitted uses are
+checked on replay. The draft checksum includes this constraint.
 
 Source preparation owns these facts. A choice in an individual build would
 need its own occurrence identity and the facts applicable at that point.

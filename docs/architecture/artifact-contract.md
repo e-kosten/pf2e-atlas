@@ -386,15 +386,20 @@ records.
 Workspace migration 58 rebuilds `progression_edges` under its original name
 and preserves prerequisite and feat-access IDs and witnesses. The released
 migration 56 stays unchanged. Fixed skill rows lack the source conditions
-needed for the new relation. The reference refresh at `record-progression/v17`
+needed for the new relation. The reference refresh at `record-progression/v18`
 derives them again alongside conditional grants. Schema admission alone
-cannot make an unprepared generation usable. Saved records, existing subject
-links, archive format and compatible numerical embeddings survive the refresh.
+cannot make an unprepared generation usable. Saved work, valid canonical subject links, archive format and compatible
+numerical embeddings survive the refresh. The corrected Gladiatorial Lore
+subject can change the results of literal searches and links using the
+misspelling. Setup does not rewrite those inputs or create aliases.
 
 The `progression_outcomes` primary key is the owner and the ordinal within
 one checked generation. It identifies a source occurrence for paging and
 replay. The target index serves reverse traversal. Proficiency floors and restricted
-proficiency increases carry a target rank. A spell’s rank belongs to the spell effect.
+proficiency increases carry a positive destination rank (1–4). An increase
+has the immediately preceding input state, including Untrained for a
+Trained destination. The interpreter replays conditions, expiration and
+permitted uses from the admitted sources. A spell’s rank belongs to the spell effect.
 Verification compares the complete ordered projection, including providers
 with outcomes alone. Removal of the last outcome also withdraws the owner’s
 previous projection. Changes to supporting records also require replay of
@@ -402,7 +407,7 @@ dependent outcomes, even if the provider itself is unchanged. For example,
 Loremaster Lore keeps its training if the linked Decipher Writing evidence
 is missing, but loses the disputed upgrade. See the [storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
 
-The draft migration 58 includes timing in its authenticated definition. A
+The draft migration 58 authenticates timing and the 1–4 increase constraint. A
 database prepared with an earlier draft checksum needs a separate preparation
 from compatible inputs. Export saved work before retiring that preview and
 compare the new export before switching. Never rewrite the migration ledger.

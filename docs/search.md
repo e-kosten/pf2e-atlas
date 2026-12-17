@@ -157,6 +157,10 @@ During daily preparations, Ancestral Longevity trains you in one skill.
 Expert Longevity lets you also become an expert in a skill you’re already
 trained in, such as Deception. Both benefits end at your next daily preparations.
 
+**Memory of Skill** can also raise Deception from Trained to Expert.
+It lasts one minute when you use the action. A temporary rank can appear
+in results even when it cannot qualify you for a permanent feat.
+
 Clear **Ancestry Feat** to include **Captivator Dedication**. It lets you
 choose Deception or Diplomacy. You become trained in your chosen skill,
 or an expert if you’re already trained in it.

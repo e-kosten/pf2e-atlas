@@ -346,6 +346,21 @@ fn overview(
                 limit,
             )?;
             (Some(incoming), Some(outgoing))
+        } else if include_first_pool
+            && !include_workspace_header
+            && record.source_type.as_value().is_some_and(|v| v == "feat")
+        {
+            // Diagnostic-only feats are deliberately absent from Has progression.
+            // The CLI overview can still explain the omitted effect.
+            let page = graph::record_paths(
+                retrieval,
+                &record.key,
+                ProgressionPathDirection::Outgoing,
+                0,
+                Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
+                limit,
+            )?;
+            (None, (!page.source_notes.is_empty()).then_some(page))
         } else {
             (None, None)
         };
@@ -1151,6 +1166,7 @@ fn proficiency_subject_label(subject: &ProficiencySubject) -> std::borrow::Cow<'
         ProficiencySubject::SkillGroup { group } => match group {
             SkillGroup::AnySkill => "at least one skill",
             SkillGroup::AnyLore => "a Lore skill",
+            SkillGroup::UndeadLore => "Lore about a specific type of undead",
             SkillGroup::TerrainLore => "Lore about a specific terrain",
             SkillGroup::RecallKnowledge => "a skill used to Recall Knowledge",
             SkillGroup::DecipherWriting => "a skill used for Decipher Writing",

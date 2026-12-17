@@ -59,9 +59,12 @@ fn comparison(options: &[&ProficiencyOutcome]) -> Option<()> {
         };
         if skill != name
             || row.level.is_some()
-            || row.duration != OutcomeDuration::Permanent
+            || row.lifetime.duration() != OutcomeDuration::Permanent
             || row.selection != OutcomeSelection::Named
-            || !matches!((row.rank, rank), (Trained, None) | (Expert, Some(Trained)))
+            || !matches!(
+                (row.rank, rank.earned()),
+                (Trained, None) | (Expert, Some(Trained))
+            )
         {
             return None;
         }
@@ -76,7 +79,7 @@ fn comparison(options: &[&ProficiencyOutcome]) -> Option<()> {
                     name: skill.clone(),
                 },
                 comparison: GrantComparison::AtMost,
-                rank: Some(Trained),
+                rank: atlas_domain::ProficiencyState::Ranked(Trained),
             }) {
                 return None;
             }
@@ -122,7 +125,7 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
             if let ProficiencySubject::Skill { name } = &p.subject {
                 skill(&mut view, path, p, name);
             } else if matches!(p.subject, ProficiencySubject::SkillGroup { .. })
-                && (p.increase_from.is_some() || p.eligibility.is_none())
+                && (p.increase_from().is_some() || p.eligibility.is_none())
             {
                 view.order = p.level.unwrap_or_default().into();
                 view.group_id = format!("{}:lore:{}", path.record, p.field);
@@ -146,7 +149,33 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
 }
 
 fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, name: &str) {
-    let Some(producer) = p.producer else { return };
+    let Some(producer) = p.producer else {
+        if let Some(summary) = super::lifetime_note(p) {
+            view.group_id = format!("{}:{}:{:?}", path.record, p.field, p.rank);
+            view.summary = Some(summary);
+            let from = match &p.eligibility {
+                Some(Condition::PriorRank {
+                    rank, comparison, ..
+                }) => format!(
+                    "{}{}",
+                    rank.earned()
+                        .map(proficiency_rank_label)
+                        .unwrap_or("Untrained"),
+                    if *comparison == GrantComparison::AtLeast {
+                        " or better"
+                    } else {
+                        ""
+                    }
+                ),
+                _ => return,
+            };
+            view.layout = Layout::Skills {
+                stage: format!("{from} → {}", proficiency_rank_label(p.rank)),
+            };
+            view.order = usize::from(p.rank.value());
+        }
+        return;
+    };
     let owner = &path.record;
     let rank = proficiency_rank_label(p.rank);
     let prompt = format!("{owner}:choice:{producer}");
@@ -169,7 +198,7 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
             Master => " with the adept benefit".into(),
             Legendary => " with the paragon benefit".into(),
         };
-        view.order = usize::from(pick) * 10 + p.rank as usize;
+        view.order = usize::from(pick) * 10 + usize::from(p.rank.value());
         view.layout = Layout::Skills {
             stage: format!("{position} · {rank}{requirement}"),
         };
@@ -237,20 +266,36 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
             subject: ProficiencySubject::Skill { name: skill },
             comparison: GrantComparison::Exact,
             rank,
-        }) if skill == name => Some(rank.map(proficiency_rank_label).unwrap_or("Untrained")),
+        }) if skill == name => Some(
+            rank.earned()
+                .map(proficiency_rank_label)
+                .unwrap_or("Untrained"),
+        ),
         None => None,
         _ => return,
     };
-    let stage = if let Some(parent) = &p.expires_with {
-        view.summary = Some(format!(
-            "During daily preparations, {parent} trains you in one skill. You can also become an expert in one skill you’re already trained in. Both benefits last until your next daily preparations."
-        ));
+    let stage = if let Some(parent) = p.lifetime.parent() {
+        view.summary = Some(
+            if matches!(
+                p.lifetime,
+                atlas_domain::GrantLifetime::Temporary {
+                    trigger: atlas_domain::OutcomeTrigger::DailyPreparations,
+                    ..
+                }
+            ) {
+                format!(
+                    "During daily preparations, {parent} trains you in one skill. You can also become an expert in one skill you’re already trained in. Both benefits last until your next daily preparations."
+                )
+            } else {
+                format!(
+                    "When you choose a skill with {parent}, you can also become an expert in one skill you’re already trained in. This benefit ends with {parent}."
+                )
+            },
+        );
         "Expert in one trained skill".into()
     } else if let Some(prior) = prior {
         let prior = prior.to_lowercase();
-        if p.duration == OutcomeDuration::Temporary {
-            view.summary=Some("Choose during daily preparations. The benefit lasts until your next daily preparations.".into());
-        }
+        view.summary = super::lifetime_note(p);
         let pick = if second.is_some() {
             "a different ".into()
         } else if position.is_empty() {
@@ -269,7 +314,7 @@ fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, na
     } else {
         format!("Choose one skill · {rank}")
     };
-    view.group_id = if p.increase_from.is_some() {
+    view.group_id = if p.increase_from().is_some() {
         format!("{prompt}:rank:{rank}")
     } else {
         prompt
@@ -305,7 +350,7 @@ pub(in crate::progression) fn tome_schedule(
             return Ok(None);
         };
         let (level, subjects) = stages
-            .entry((pick, row.rank as u8))
+            .entry((pick, row.rank.value()))
             .or_insert_with(|| (row.level, std::collections::BTreeSet::new()));
         let ProficiencySubject::Skill { name } = &row.subject else {
             return Ok(None);
@@ -350,7 +395,7 @@ pub(in crate::progression) fn tome_schedule(
     for rank in [Trained, Expert, Master, Legendary] {
         let mut changes = std::collections::BTreeMap::<Option<u8>, Vec<usize>>::new();
         for (slot, pick) in [1, 2].into_iter().enumerate() {
-            let Some((level, _)) = stages.get(&(pick, rank as u8)) else {
+            let Some((level, _)) = stages.get(&(pick, rank.value())) else {
                 return Ok(None);
             };
             changes.entry(*level).or_default().push(slot);

@@ -1,8 +1,8 @@
 //! The first supported opportunity, independent of actual character eligibility.
 use crate::source_record::SourceBackedRecord;
 use atlas_domain::{
-    Advancement, CapabilityGuard, GrantExpression, GrantOption, OutcomeCondition as Condition,
-    OutcomeDuration, OutcomeTiming, OutcomeTrigger as Trigger, ProficiencyOutcome,
+    Advancement, GrantExpression, GrantOption, OutcomeCondition as Condition, OutcomeDuration,
+    OutcomeTiming, OutcomeTrigger as Trigger, ProficiencyOutcome,
 };
 
 pub fn provider_level(record: &SourceBackedRecord) -> Option<u8> {
@@ -89,7 +89,7 @@ pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTim
         .activation
         .as_ref()
         .is_some_and(|c| !c.implied_by(row) && !local(c, &row.subject));
-    if row.requires_carried.is_some() && row.duration == OutcomeDuration::Temporary {
+    if row.requires_carried.is_some() && row.lifetime.duration() == OutcomeDuration::Temporary {
         // Adept and paragon depend on separate features. A level gate
         // on one pick does not establish when the feature is acquired.
         return OutcomeTiming {
@@ -101,18 +101,16 @@ pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTim
             },
         };
     }
-    if unresolved || row.duration == OutcomeDuration::Unknown {
+    if unresolved || row.lifetime.duration() == OutcomeDuration::Unknown {
         return unknown();
     }
-    if row.duration == OutcomeDuration::Temporary {
-        // Only the checked daily skill prompts carry written expiration evidence.
-        return if row.written.is_some() {
-            opportunity(provider, row.level, Trigger::DailyPreparations)
-        } else {
-            unknown()
+    if let atlas_domain::GrantLifetime::Temporary { trigger, .. } = &row.lifetime {
+        return match trigger {
+            Trigger::Unknown => unknown(),
+            _ => opportunity(provider, row.level, *trigger),
         };
     }
-    if row.increase_from.is_some()
+    if row.increase_from().is_some()
         && matches!(row.subject, atlas_domain::ProficiencySubject::Skill { .. })
     {
         let minimum = match row.rank {
@@ -138,20 +136,24 @@ pub fn advancement(provider: Option<u8>, effect: &Advancement) -> OutcomeTiming 
             trigger: Trigger::Unknown,
             earliest_level: s.level,
         },
-        Advancement::Capability(c) => match c.condition {
-            Some(CapabilityGuard::Raging | CapabilityGuard::RagingWithLowLightVision) => {
-                OutcomeTiming {
-                    trigger: Trigger::Event,
-                    earliest_level: None,
-                }
+        Advancement::Capability(c) => match &c.lifetime {
+            atlas_domain::GrantLifetime::Permanent => direct(provider, c.level),
+            atlas_domain::GrantLifetime::Temporary {
+                trigger: Trigger::Unknown,
+                ..
             }
-            Some(CapabilityGuard::CommonOrAccessibleLanguage)
-                if c.duration == OutcomeDuration::Temporary =>
-            {
-                opportunity(provider, c.level, Trigger::DailyPreparations)
+            | atlas_domain::GrantLifetime::Unknown => unknown(),
+            atlas_domain::GrantLifetime::Temporary {
+                trigger,
+                expires: atlas_domain::Expiration::WhileActive,
+                ..
+            } => OutcomeTiming {
+                trigger: *trigger,
+                earliest_level: None,
+            },
+            atlas_domain::GrantLifetime::Temporary { trigger, .. } => {
+                opportunity(provider, c.level, *trigger)
             }
-            _ if c.duration == OutcomeDuration::Permanent => direct(provider, c.level),
-            _ => unknown(),
         },
     }
 }
@@ -183,7 +185,7 @@ mod tests {
                 name: "Occultism".into(),
             },
             comparison: atlas_domain::GrantComparison::AtLeast,
-            rank: Some(atlas_domain::ProficiencyRank::Legendary),
+            rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Legendary),
         });
         assert_eq!(proficiency(Some(1), &row), unknown());
     }
@@ -221,13 +223,20 @@ mod tests {
                     .map(|skill| GrantExpression::SkillRank {
                         skill: skill.into(),
                         comparison: atlas_domain::GrantComparison::AtMost,
-                        rank: atlas_domain::ProficiencyRank::Trained,
+                        rank: atlas_domain::ProficiencyState::Ranked(
+                            atlas_domain::ProficiencyRank::Trained,
+                        ),
                     })
                     .into(),
             })),
         }));
         assert_eq!(proficiency(Some(2), &row), direct(Some(2), None));
-        row.duration = OutcomeDuration::Temporary;
+        row.lifetime = atlas_domain::GrantLifetime::Temporary {
+            trigger: Trigger::Unknown,
+            expires: atlas_domain::Expiration::Unknown,
+            prohibited: vec![],
+            permission: None,
+        };
         assert_eq!(proficiency(Some(2), &row), unknown());
         row.requires_carried = Some("tome".into());
         row.activation = Some(Condition::Grant(GrantExpression::Option {

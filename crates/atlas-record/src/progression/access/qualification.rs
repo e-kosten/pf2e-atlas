@@ -558,6 +558,19 @@ fn linked_training(
         let raw = paragraph.text().collect::<String>().replace('’', "'");
         let (before, after) = raw.split_once(&award)?;
         if after.contains(&award)
+            || [
+                "This proficiency",
+                "This training",
+                "However,",
+                "Unless ",
+                "Except ",
+                "You can't use",
+                "You lose ",
+                "only if ",
+                "until ",
+            ]
+            .iter()
+            .any(|s| after.contains(s))
             || ![" skill feat.", " general feat."]
                 .iter()
                 .any(|end| after.starts_with(end))

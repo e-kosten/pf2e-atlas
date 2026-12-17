@@ -9,13 +9,17 @@ pub struct SpellAdvancement {
     /// Authored field on the provider.
     pub field: String,
     /// A later level on a schedule. None means on acquisition or as specified by the effect.
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub level: Option<u8>,
     pub tradition: SpellTradition,
     /// Scope the contribution to the reviewed source of these slots or spells.
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub archetype: Option<RecordKey>,
     /// Innate casting has no prepared or repertoire mode.
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub mode: Option<CastingMode>,
     pub effect: SpellAdvancementEffect,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub journal: Option<SpellScheduleEvidence>,
     /// The source passage that supports this effect or describes an unresolved schedule.
     pub written: String,

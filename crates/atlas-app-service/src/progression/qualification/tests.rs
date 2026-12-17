@@ -214,6 +214,59 @@ fn missing_wording_preserves_the_group_and_its_independent_policy() {
 }
 
 #[test]
+fn zero_and_negated_rank_bounds_cannot_supply_training() {
+    let required = requirement(
+        "skill",
+        Fact::Proficiency {
+            subject: ProficiencySubject::Skill {
+                name: "Society".into(),
+            },
+            minimum: ProficiencyRank::Trained,
+            rank_label: "Trained".into(),
+        },
+    );
+    for (comparison, rank, positive, negative) in [
+        (
+            Comparison::Exact,
+            atlas_domain::ProficiencyState::Untrained,
+            false,
+            true,
+        ),
+        (
+            Comparison::AtLeast,
+            atlas_domain::ProficiencyState::Untrained,
+            true,
+            false,
+        ),
+        (
+            Comparison::AtLeast,
+            atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
+            true,
+            false,
+        ),
+    ] {
+        let test = Expression::SkillRank {
+            skill: "Society".into(),
+            comparison,
+            rank,
+        };
+        assert_eq!(
+            predicate::permits_entry(&test, std::slice::from_ref(&required)),
+            positive
+        );
+        assert_eq!(
+            predicate::permits_entry(
+                &Expression::Not {
+                    child: Box::new(test)
+                },
+                std::slice::from_ref(&required)
+            ),
+            negative
+        );
+    }
+}
+
+#[test]
 fn nested_provider_skill_minima_must_agree_with_the_trigger() {
     let expert = requirement(
         "skill",
@@ -227,7 +280,7 @@ fn nested_provider_skill_minima_must_agree_with_the_trigger() {
     );
     let exact = Expression::SkillRank {
         skill: "Society".into(),
-        rank: ProficiencyRank::Trained,
+        rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
         comparison: Comparison::Exact,
     };
     let children = vec![expert, attribute("wis", Attribute::Wisdom, 2)];
@@ -254,7 +307,7 @@ fn entry_deductions_require_one_compatible_provider_branch() {
     let trained = |skill: &str| Expression::SkillRank {
         skill: skill.into(),
         comparison: Comparison::Exact,
-        rank: ProficiencyRank::Trained,
+        rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
     };
     let society = trained("Society");
     let both = Expression::All {
@@ -1081,7 +1134,7 @@ fn skill_rank_proofs_use_the_same_threshold_and_group_at_all_three_origins() {
     let trigger = |skill: &str, comparison, rank| Expression::SkillRank {
         skill: skill.into(),
         comparison,
-        rank,
+        rank: atlas_domain::ProficiencyState::Ranked(rank),
     };
     let crafting = skill("Crafting");
     let provider = need(crafting.clone(), Expert);

@@ -94,7 +94,7 @@ impl Context<'_> {
                 allowed
             });
             row.activation = activation.clone();
-            row.duration = OutcomeDuration::Temporary;
+            row.lifetime = super::temporary::daily(TOME, None);
             row.decision = Some(ProficiencyDecision::Pick {
                 position: if second { 2 } else { 1 },
                 count: 2,

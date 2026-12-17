@@ -177,7 +177,9 @@ Explicit feat access and prerequisites share the edge table. The separate
 outcomes table indexes possible benefits and changes. Ordinary relationships
 retain literal grant evidence. The app service generates standard skill
 increases only for a skill or applicable Lore rank. The index checks the
-training source for restrictions when loading Lore subjects. The finder and
+training source for restrictions when loading Lore subjects. A single subject
+read looks up the Trained key for that Lore through the outcome target index,
+even at higher ranks. Only the whole finder needs the batched inventory. The finder and
 both graph directions honor the same restriction while retaining authored
 prerequisites and independently supported upgrades.
 
@@ -188,12 +190,30 @@ an Expert branch, keyed to the prior rank of the chosen skill. Discovery can
 match each branch. Award proof needs the selected branch or evidence that
 covers every valid choice at the relevant time. Temporary proficiency cannot
 supply permanent training. Award proof retains its acquisition and recheck
-rules independently of discovery.
+rules independently of discovery. A conflict in a choice cannot establish a
+guarantee by removing the disputed alternatives. Compatible destinations
+and unrelated grants remain discoverable.
+
+A proficiency minimum grants at least the named rank. A one-step increase
+uses the preceding rank as input. Untrained is a known input with value
+zero. An absent condition imposes no restriction. An unreadable required
+condition withholds its branch. Search and rank pages use positive outputs.
+
+Timing describes the trigger and earliest supported opportunity. Lifetime
+describes retention and expiry. A daily frequency alone says nothing about
+the trigger. A temporary benefit can have explicit prohibitions and a
+separate permission for one dependent choice. For example, Haunting
+Memories permits the paired temporary skill feat with the chosen skill,
+new rank and half-level limit. Silence supplies no permission. Neither
+temporary nor unknown training proves a permanent prerequisite. Atlas
+does not evaluate character choices or enumerate eligible paired feats.
 
 The publication spool collects earlier selection bindings, the checked
 archetype journal page and linked proficiency evidence as admitted records
 arrive. The record interpreter checks the linked action for Loremaster Lore
-and the implement features for Tome. A missing witness withholds the affected
+and the implement features for Tome. Expert Longevity and Endless Memories
+name their expiration source directly. Their daily timing also requires
+the linked parent’s verified choice and expiry. A missing witness withholds the affected
 stage. Display titles supply no mechanical evidence. Deep verification rebuilds
 them in its identity pass. Both passes interpret benefits in the context of
 that complete inventory. Retrieval pages distinct neighbors before resolving

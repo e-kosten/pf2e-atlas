@@ -148,6 +148,10 @@ impl AtlasRetrievalService {
         Ok(self.index.progression_subject_evidence(subject)?)
     }
 
+    pub fn lore_increases_restricted(&self, name: &str) -> Result<bool, SearchError> {
+        Ok(self.index.lore_increases_restricted(name)?)
+    }
+
     pub fn has_progression_subject(&self, subject: &str) -> Result<bool, SearchError> {
         Ok(self.index.has_progression_subject(subject)?)
     }

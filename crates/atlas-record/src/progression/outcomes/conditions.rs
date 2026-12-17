@@ -61,11 +61,7 @@ impl Context<'_> {
             Some(Condition::PriorRank {
                 subject: atlas_domain::ProficiencySubject::Skill { name },
                 comparison,
-                rank: if n == 0 {
-                    None
-                } else {
-                    Some(numeric_rank(Some(n))?)
-                },
+                rank: atlas_domain::ProficiencyState::from_value(n)?,
             })
         };
         let numeric = |input: Option<&(String, StringOrNumber)>, comparison| {

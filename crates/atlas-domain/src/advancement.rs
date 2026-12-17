@@ -1,5 +1,5 @@
 //! Reference capabilities with their own units and restrictions.
-use crate::{OutcomeDuration, SpellAdvancement, SpellTradition};
+use crate::{GrantLifetime, SpellAdvancement, SpellTradition};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -33,6 +33,7 @@ pub enum CapabilityGuard {
     /// complementary benefit when none of the alternatives applies.
     PriorVision {
         /// Applies to both branches before testing the alternatives.
+        #[cfg_attr(feature = "openapi", schema(required))]
         exclude_darkvision: Option<DarkvisionExclusion>,
         ancestry_low_light: bool,
         prior_low_light: bool,
@@ -43,6 +44,7 @@ pub enum CapabilityGuard {
     RagingWithLowLightVision,
     Heritage {
         name: String,
+        #[cfg_attr(feature = "openapi", schema(required))]
         or_repeat_for: Option<String>,
     },
     Feat {
@@ -73,10 +75,14 @@ pub struct CapabilityChange {
     pub field: String,
     pub target: Capability,
     pub operation: ChangeOperation,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub condition: Option<CapabilityGuard>,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub imprecise_range_feet: Option<u16>,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub level: Option<u8>,
-    pub duration: OutcomeDuration,
+    pub lifetime: GrantLifetime,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub written: Option<String>,
 }
 

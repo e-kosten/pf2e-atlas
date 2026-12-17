@@ -10,7 +10,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v17";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v18";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -1599,13 +1599,16 @@ mod tests {
                     declared_path: format!("packs/{pack}"),
                 });
             }
-            let mut source: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(pin.join(format!("{file}.json"))).unwrap())
-                    .unwrap();
+            let bytes = std::fs::read(pin.join(format!("{file}.json"))).unwrap();
+            let mut source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             if drift && pack == "actionspf2e" {
                 source["system"]["description"]["value"] = json!("<p>Changed action.</p>");
             }
             let mut prepared = record(pack, kind, source);
+            // Class pool verification binds the hash of the original source bytes.
+            if pack == "classes" {
+                prepared.content_hash = crate::codec::sha256(&bytes);
+            }
             prepared.preparation_context_hash.clone_from(&hash);
             input.records.push(prepared);
         }
@@ -1800,6 +1803,99 @@ mod tests {
                 found.routes
             );
         }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn pinned_ambition_uses_source_slugs_before_paging_and_search() {
+        use SourceRelationshipDirection::{Incoming, Outgoing};
+        use atlas_domain::{ResultSort, SortDirection, SortField};
+        let mut input = pinned_input(
+            &[
+                ("feats-srd", "feats/ancestry/human/level-1/natural-ambition"),
+                ("classes", "classes/bard"),
+            ],
+            false,
+        );
+        let provider: RecordKey = "feats-srd:PodajLVxqYSAqVox".parse().unwrap();
+        let hash = input.context.preparation_sha256().unwrap();
+        let mut expected = Vec::new();
+        let mut membership = Vec::new();
+        for (id, name, slug, allowed) in [
+            (
+                "AmbitionSample01",
+                "Another Title",
+                Some("bardic-lore"),
+                false,
+            ),
+            (
+                "AmbitionSample02",
+                "Bardic Lore",
+                Some("new-class-feat"),
+                true,
+            ),
+            ("AmbitionSample03", "Leshy Familiar", None, false),
+            ("AmbitionSample04", "Versatile Defense", None, true),
+        ] {
+            let mut feat = json!({
+                "_id":id, "type":"feat", "name":name,
+                "system":{"level":{"value":1}, "category":"class", "traits":{"value":["bard"]}}
+            });
+            if let Some(slug) = slug {
+                feat["system"]["slug"] = json!(slug);
+            }
+            let mut prepared = record("feats-srd", "Item", feat);
+            prepared.preparation_context_hash.clone_from(&hash);
+            if allowed {
+                expected.push(prepared.record.key().clone());
+            }
+            membership.push((prepared.record.key().clone(), allowed));
+            input.records.push(prepared);
+        }
+        resolve_fixture_grants(&mut input);
+        let (_dir, path) = build(&input);
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        // Exercise each focused read before materializing the complete pool.
+        for (key, allowed) in membership {
+            let reverse = reader
+                .read_progression_paths(&key, Incoming, 0, 10)
+                .unwrap();
+            assert_eq!(
+                reverse.entries.iter().any(|row| row.record_key == provider),
+                allowed
+            );
+        }
+        let outgoing = reader
+            .read_progression_paths(&provider, Outgoing, 0, 10)
+            .unwrap();
+        assert_eq!(
+            outgoing
+                .entries
+                .into_iter()
+                .map(|row| row.record_key)
+                .collect::<Vec<_>>(),
+            expected
+        );
+        for (offset, key) in expected.iter().enumerate() {
+            let page = reader.selection_pool_page(&provider, offset, 1).unwrap();
+            assert_eq!(&page.entries[0][0].fact.target, key);
+            assert_eq!(page.has_more, offset == 0);
+        }
+        let filter = crate::query::parse_where(&format!(
+            "progression_from('{provider}', ['offers'], 'direct')"
+        ))
+        .unwrap();
+        let results = reader
+            .eligible_keys(
+                &filter,
+                None,
+                ResultSort::attribute(SortField::Name, SortDirection::Asc),
+                0,
+                10,
+            )
+            .unwrap();
+        assert_eq!(results.keys, expected);
+        assert!(reader.record_has_progression(&provider).unwrap());
     }
 
     #[test]

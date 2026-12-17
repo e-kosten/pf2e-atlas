@@ -114,13 +114,13 @@ impl Context<'_> {
                 row.selection = OutcomeSelection::Open;
                 row.producer = Some(producer);
                 row.option = Some(option);
-                row.increase_from = Some(prior);
+                row.change = atlas_domain::ProficiencyChange::IncreaseOne;
                 row.availability = self.condition(&prompt.predicate, None)?;
                 row.activation = self.condition(&rule.predicate, None)?;
                 row.eligibility = Some(OutcomeCondition::PriorRank {
                     subject,
                     comparison: GrantComparison::Exact,
-                    rank: Some(prior),
+                    rank: atlas_domain::ProficiencyState::Ranked(prior),
                 });
                 rows.push(row);
             }

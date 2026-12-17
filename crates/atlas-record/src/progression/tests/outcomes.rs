@@ -19,7 +19,10 @@ fn eligible(
     OutcomeCondition::PriorRank {
         subject: atlas_domain::ProficiencySubject::Skill { name: name.into() },
         comparison,
-        rank,
+        rank: rank.map_or(
+            atlas_domain::ProficiencyState::Untrained,
+            atlas_domain::ProficiencyState::Ranked,
+        ),
     }
 }
 
@@ -139,7 +142,7 @@ fn longevity_requires_exact_expiration_and_bound_selection() {
         ("endlessMemories", "endless-memories", "Ancient Memories"),
     ] {
         let mut doc = json!({"_id":"LongevityExample","name":"Long memory","type":"feat","system":{
-            "description":{"value":format!("<p>@UUID[Compendium.pf2e.feats-srd.Item.{parent}]. This lasts until your {parent} expires.</p>")},
+            "description":{"value":format!("<p>When you choose a skill in which to become trained with @UUID[Compendium.pf2e.feats-srd.Item.{parent}], you can also choose a skill in which you are already trained and become an expert in that skill. This lasts until your {parent} expires.</p>")},
             "rules":[
                 {"key":"RollOption","option":slug,"alwaysActive":true,"toggleable":true,"phase":"beforeDerived",
                  "suboptions":{"config":"skills","predicate":["skill:{choice|value}:rank:1"]}},
@@ -158,8 +161,8 @@ fn longevity_requires_exact_expiration_and_bound_selection() {
                 row.eligibility,
                 Some(eligible(&name, GrantComparison::Exact, Some(Trained)))
             );
-            assert_eq!(row.duration, OutcomeDuration::Temporary);
-            assert_eq!(row.expires_with.as_deref(), Some(parent));
+            assert_eq!(row.lifetime.duration(), OutcomeDuration::Temporary);
+            assert_eq!(row.lifetime.parent(), Some(parent));
         }
         doc["system"]["description"]["value"] = json!("expired witness");
         assert!(proficiency_outcomes(&record("feats-srd", doc)).is_empty());
@@ -572,7 +575,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
                     Master | Legendary => None,
                 }
             );
-            assert_eq!(row.duration, OutcomeDuration::Temporary);
+            assert_eq!(row.lifetime.duration(), OutcomeDuration::Temporary);
             assert!(
                 row.written
                     .as_deref()
@@ -781,17 +784,17 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
     }
     let acute = changes("feats/class/barbarian/level-1/acute-vision");
     assert_eq!(acute[0].target, sight[1].target);
-    assert_eq!(acute[0].duration, OutcomeDuration::Temporary);
+    assert_eq!(acute[0].lifetime.duration(), OutcomeDuration::Temporary);
     assert_eq!(acute[0].condition, Some(Guard::Raging));
     let nocturnal = changes("feats/class/barbarian/level-6/nocturnal-senses");
     assert_eq!(
         nocturnal[0].condition,
         Some(Guard::RagingWithLowLightVision)
     );
-    assert_eq!(nocturnal[0].duration, OutcomeDuration::Temporary);
+    assert_eq!(nocturnal[0].lifetime.duration(), OutcomeDuration::Temporary);
     let language = changes("feats/ancestry/elf/level-1/ancestral-linguistics");
     assert_eq!(language[0].target, Target::LanguageChoice);
-    assert_eq!(language[0].duration, OutcomeDuration::Temporary);
+    assert_eq!(language[0].lifetime.duration(), OutcomeDuration::Temporary);
     assert!(
         language[0]
             .written
@@ -946,7 +949,7 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
             subject: ProficiencySubject::SkillGroup {
                 group: atlas_domain::SkillGroup::DecipherWriting
             },
-            rank: Some(Legendary),
+            rank: atlas_domain::ProficiencyState::Ranked(Legendary),
             ..
         })
     ));
@@ -978,7 +981,7 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
             Some(12)
         );
         assert!(
-            matches!(&row.eligibility,Some(OutcomeCondition::PriorRank{subject,rank:Some(Expert),comparison:GrantComparison::Exact}) if subject==&row.subject)
+            matches!(&row.eligibility,Some(OutcomeCondition::PriorRank{subject,rank:atlas_domain::ProficiencyState::Ranked(Expert),comparison:GrantComparison::Exact}) if subject==&row.subject)
         );
     }
     let provider = load(
@@ -989,7 +992,7 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     assert_eq!(rows.len(), 80);
     assert!(rows.iter().filter(|r|r.producer==Some(1)).all(|r|matches!(&r.eligibility,Some(OutcomeCondition::All(terms)) if matches!(terms[1],OutcomeCondition::Not(_)))));
     assert_eq!(
-        rows.iter().filter(|r| r.increase_from.is_some()).count(),
+        rows.iter().filter(|r| r.increase_from().is_some()).count(),
         48
     );
     let provider = load("classfeatures", "class-features/avenger");
@@ -1049,4 +1052,44 @@ fn darkvision_flags_are_disjunctive_and_incomplete_evidence_is_not_a_grant() {
             .iter()
             .all(|a| a.selection() == OutcomeSelection::Fixed)
     );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
+    use atlas_domain::{GrantLifetime, OutcomeTrigger, ProhibitedUse};
+    let load = |name: &str| {
+        record(
+            "feats-srd",
+            serde_json::from_slice(
+                &std::fs::read(pin().join(format!("feats/ancestry/{name}.json"))).unwrap(),
+            )
+            .unwrap(),
+        )
+    };
+    for (parent, child) in [
+        (
+            "elf/level-1/ancestral-longevity",
+            "elf/level-9/expert-longevity",
+        ),
+        (
+            "ghoran/level-1/ancient-memories",
+            "ghoran/level-9/endless-memories",
+        ),
+    ] {
+        let parent = load(parent);
+        let child = load(child);
+        let mut support = ProficiencySupport::default();
+        let grants = proficiency_outcomes(&parent);
+        assert_eq!(grants.len(), 16);
+        assert!(
+            matches!(&grants[0].lifetime,GrantLifetime::Temporary{prohibited,..} if prohibited==&[ProhibitedUse::SkillIncrease,ProhibitedUse::PermanentOption])
+        );
+        for expected in [OutcomeTrigger::Unknown, OutcomeTrigger::DailyPreparations] {
+            let rows = support.interpret(&child).outcomes;
+            assert_eq!(rows.len(), 16);
+            assert!(rows.iter().all(|r|r.lifetime.parent().is_some() && matches!(&r.lifetime,GrantLifetime::Temporary{trigger,prohibited,..} if *trigger==expected && prohibited.is_empty())));
+            support.observe(&parent);
+        }
+    }
 }

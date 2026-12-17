@@ -145,9 +145,8 @@ pub fn checked(source: &SourceBackedRecord) -> Option<(Pool, u8)> {
     verified.then_some((entry.pool, entry.level))
 }
 
-/// Excluded slugs in the Natural Ambition filter. A changed deny list must
-/// invalidate the checked declaration and the corresponding SQL predicate.
-pub const EXCLUDED_CLASS_FEATS: &[&str] = &[
+/// Shared by declaration verification and candidate membership.
+const EXCLUDED_CLASS_FEATS: &[&str] = &[
     "animal-companion",
     "animal-companion-druid",
     "bardic-lore",
@@ -161,6 +160,31 @@ pub const EXCLUDED_CLASS_FEATS: &[&str] = &[
     "versatile-performance",
     "untamed-form",
 ];
+
+/// Foundry tests the item slug, which may differ from its display name.
+pub fn allowed_by_ambition_slug(source: &SourceBackedRecord) -> bool {
+    let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
+        SourceNodeView::from(source.source())
+    else {
+        return false;
+    };
+    feat.system
+        .as_value()
+        .and_then(|system| item_slug(&system.slug, &feat.name))
+        .is_some_and(|slug| {
+            !slug.trim().is_empty() && !EXCLUDED_CLASS_FEATS.contains(&slug.as_str())
+        })
+}
+
+fn item_slug(slug: &SourcePresence<String>, name: &SourcePresence<String>) -> Option<String> {
+    match slug {
+        SourcePresence::Value(slug) => Some(slug.clone()),
+        SourcePresence::Missing | SourcePresence::Null => {
+            Some(crate::source_record::foundry_slug(name.as_value()?))
+        }
+        _ => None,
+    }
+}
 
 fn strings(terms: &[PredicateStatement], expected: &[&str]) -> bool {
     terms
@@ -331,13 +355,7 @@ pub fn heritage_trait(source: &SourceBackedRecord) -> Option<String> {
     else {
         return None;
     };
-    let slug = match &heritage.system.as_value()?.slug {
-        SourcePresence::Value(slug) => slug.clone(),
-        SourcePresence::Missing | SourcePresence::Null => {
-            crate::source_record::foundry_slug(heritage.name.as_value()?)
-        }
-        _ => return None,
-    };
+    let slug = item_slug(&heritage.system.as_value()?.slug, &heritage.name)?;
     atlas_foundry_model::generated::trait_definition(&slug)?
         .catalogs
         .contains(&"ancestryTraits")

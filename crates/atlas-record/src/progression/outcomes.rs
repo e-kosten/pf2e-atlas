@@ -2,12 +2,15 @@
 //! establish a fact under every admissible selection (see skill_grants_at_award).
 mod choices;
 mod conditions;
+mod defense;
 mod increases;
 mod lore;
 mod proficiencies;
 mod reviewed;
 mod support;
+pub(super) mod temporary;
 mod tome;
+mod written;
 pub use support::{ProficiencySupport, restricts_increases};
 
 use super::{
@@ -201,17 +204,22 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
     proficiencies::append_rules(&context, &mut evidence);
     let results = &mut evidence.outcomes;
     proficiencies::append(item, results);
-    let mut initial = vec![];
-    initial_training(item, &mut initial);
-    results.extend(
-        initial
-            .into_iter()
-            .map(|g| ProficiencyOutcome::fixed(g.field, g.subject, g.rank)),
-    );
+    let initial = initial_training(record, item);
+    results.extend(initial.outcomes);
+    evidence.diagnostics.extend(initial.diagnostics);
     context.written(&mut evidence);
     context.written_lore(&mut evidence);
+    context.temporary_benefits(&mut evidence);
+    context.written_branches(&mut evidence);
     support.reconcile(&context, &mut evidence);
     evidence.outcomes.retain_mut(|row| {
+        if row.field.starts_with("/system/rules/")
+            && row.lifetime.supports_permanent_training()
+            && let ProficiencySubject::Skill { name } = &row.subject
+            && let Some(lifetime) = temporary::declaration(record, name, row.producer.is_some())
+        {
+            row.lifetime = lifetime;
+        }
         if conditions::check_activation(row) {
             return true;
         }

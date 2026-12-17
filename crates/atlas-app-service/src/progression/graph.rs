@@ -40,44 +40,81 @@ pub(super) fn requirement_page(
     offset: usize,
     scope: Option<Scope>,
 ) -> AppServiceResult<ProgressionGraphPageView> {
-    if !known_subject(retrieval, key)? {
-        return Err(AppServiceError::invalid_request(
-            "Invalid progression subject.",
-        ));
-    }
-    subject_paths(retrieval, key, direction, offset, scope)
+    let visit = subject_visit(retrieval, key, scope)?
+        .ok_or_else(|| AppServiceError::invalid_request("Invalid progression subject."))?;
+    subject_paths(&visit, direction, offset)
 }
 
-pub(super) fn known_subject(
-    retrieval: &AtlasRetrievalService,
-    key: &str,
-) -> AppServiceResult<bool> {
+/// Admission and both sides of a subject overview share the same checked
+/// rank. An indexed subject can exist without supporting ordinary increases.
+pub(super) struct SubjectVisit<'a> {
+    retrieval: &'a AtlasRetrievalService,
+    pub(super) key: &'a str,
+    scope: Option<Scope>,
+    ordinary_rank: Option<(ProficiencySubject, ProficiencyRank)>,
+}
+
+pub(super) fn subject_visit<'a>(
+    retrieval: &'a AtlasRetrievalService,
+    key: &'a str,
+    scope: Option<Scope>,
+) -> AppServiceResult<Option<SubjectVisit<'a>>> {
     if key.len() > 4096 {
-        return Ok(false);
+        return Ok(None);
     }
-    if retrieval.has_progression_subject(key)? {
-        return Ok(true);
-    }
-    if companion_capability(key).is_some()
-        || atlas_record::progression::attribute_minimum(key).is_some()
-    {
-        return Ok(true);
-    }
-    let Some((subject, _)) = skill_rank(key) else {
-        return Ok(false);
+    let mut visit = SubjectVisit {
+        retrieval,
+        key,
+        scope,
+        ordinary_rank: None,
     };
-    if let ProficiencySubject::Skill { name } = &subject {
-        return Ok(STANDARD_SKILLS.contains(&name.as_str()));
+    let indexed = retrieval.has_progression_subject(key)?;
+    let allow_steps = scope.is_none_or(|scope| scope == Scope::RankChanges);
+    if indexed && !allow_steps {
+        return Ok(Some(visit));
     }
-    if !standard_increases(retrieval, key, &subject)? {
-        return Ok(false);
+    let Some((subject, rank)) = skill_rank(key) else {
+        return Ok((indexed
+            || companion_capability(key).is_some()
+            || atlas_record::progression::attribute_minimum(key).is_some())
+        .then_some(visit));
+    };
+    match &subject {
+        ProficiencySubject::Skill { name } => {
+            if !indexed && !STANDARD_SKILLS.contains(&name.as_str()) {
+                return Ok(None);
+            }
+        }
+        ProficiencySubject::Lore { name } => {
+            if retrieval.lore_increases_restricted(name)? {
+                return Ok(indexed.then_some(visit));
+            }
+            if !indexed && !has_other_rank(retrieval, &subject, rank)? {
+                return Ok(None);
+            }
+        }
+        _ => return Ok(indexed.then_some(visit)),
     }
+    if allow_steps {
+        visit.ordinary_rank = Some((subject, rank));
+    }
+    Ok(Some(visit))
+}
+
+fn has_other_rank(
+    retrieval: &AtlasRetrievalService,
+    subject: &ProficiencySubject,
+    current: ProficiencyRank,
+) -> AppServiceResult<bool> {
     for rank in [
         ProficiencyRank::Trained,
         ProficiencyRank::Expert,
         ProficiencyRank::Master,
         ProficiencyRank::Legendary,
     ] {
+        if rank == current {
+            continue;
+        }
         let candidate = skill_rank_subject_key(subject.clone(), rank).map_err(invalid_artifact)?;
         if retrieval.has_progression_subject(&candidate)? {
             return Ok(true);
@@ -138,7 +175,7 @@ pub(super) fn record_paths(
                 }
                 None => link(
                     neighbor,
-                    ProgressionPathAccessKind::HeritageChoice,
+                    ProgressionPathAccessKind::HeritageChoice {},
                     if direction == ProgressionPathDirection::Incoming {
                         "Heritage of"
                     } else {
@@ -338,38 +375,18 @@ pub(super) fn record_paths(
     Ok(response)
 }
 
-fn standard_increases(
-    retrieval: &AtlasRetrievalService,
-    key: &str,
-    subject: &ProficiencySubject,
-) -> AppServiceResult<bool> {
-    Ok(match subject {
-        ProficiencySubject::Lore { name } => !retrieval
-            .progression_subject_evidence(Some(key))?
-            .restricted_lore
-            .contains(name),
-        ProficiencySubject::Skill { .. } => true,
-        _ => false,
-    })
-}
-
-fn subject_paths(
-    retrieval: &AtlasRetrievalService,
-    key: &str,
+pub(super) fn subject_paths(
+    visit: &SubjectVisit<'_>,
     direction: ProgressionPathDirection,
     offset: usize,
-    scope: Option<Scope>,
 ) -> AppServiceResult<ProgressionGraphPageView> {
     let mut response = ProgressionGraphPageView::default();
-    let rank = match skill_rank(key) {
-        Some((subject, rank)) if standard_increases(retrieval, key, &subject)? => {
-            Some((subject, rank))
-        }
-        _ => None,
-    };
-    let rank_change = rank
+    let retrieval = visit.retrieval;
+    let key = visit.key;
+    let scope = visit.scope;
+    let rank_change = visit
+        .ordinary_rank
         .as_ref()
-        .filter(|_| scope.is_none_or(|scope| scope == Scope::RankChanges))
         .and_then(|(subject, rank)| rank_step(*rank, direction).map(|step| (subject, step)));
     // Reserve a place for the rank change in the first page's row budget.
     let rank_rows = usize::from(rank_change.is_some());
@@ -399,7 +416,7 @@ fn subject_paths(
             for record in summaries(retrieval, references.iter())?.into_values() {
                 response.links.push(link(
                     record_node(retrieval, &record),
-                    ProgressionPathAccessKind::Reference,
+                    ProgressionPathAccessKind::Reference {},
                     "Referenced record",
                     None,
                     Origin::Pair(key),
@@ -468,7 +485,7 @@ fn subject_paths(
             skill_rank_subject_key(subject.clone(), adjacent).map_err(invalid_artifact)?;
         response.links.push(link(
             rank_node(&adjacent_key, subject, adjacent),
-            ProgressionPathAccessKind::RankIncrease,
+            ProgressionPathAccessKind::RankIncrease {},
             "Standard skill increase",
             level,
             Origin::Pair(key),
@@ -540,9 +557,8 @@ fn outcome_link(
     records: &BTreeMap<RecordKey, SourceRecordSummary>,
     retrieval: &AtlasRetrievalService,
 ) -> ProgressionGraphLinkView {
-    let (kind, label, level, field, notes) = match &path.outcome {
+    let (label, level, field, notes) = match &path.outcome {
         Effect::Proficiency(p) => (
-            ProgressionPathAccessKind::ProficiencyGrant,
             "Grants proficiency",
             p.level,
             p.field.clone(),
@@ -550,18 +566,11 @@ fn outcome_link(
         ),
         Effect::Advancement(a) => {
             let (verb, notes) = super::outcomes::change_notes(a);
-            (
-                ProgressionPathAccessKind::Effect,
-                verb,
-                a.level(),
-                a.field().to_owned(),
-                notes,
-            )
+            (verb, a.level(), a.field().to_owned(), notes)
         }
         Effect::Deferred(g) => {
             let producer = records.get(&g.producer).map(record_title);
             (
-                ProgressionPathAccessKind::Effect,
                 "Grants",
                 g.level,
                 g.field.clone(),
@@ -569,27 +578,22 @@ fn outcome_link(
             )
         }
     };
-    let mut result = link(
+    let id = format!("outcome:{}:{}:{}", path.record, path.ordinal, path.subject);
+    let outcome = Box::new(atlas_app_model::ProgressionOutcomeView {
+        presentation: super::outcomes::presentation(&path, &id),
+        timing: path.timing,
+        effect: path.outcome.into(),
+    });
+    let kind = ProgressionPathAccessKind::Effect { outcome };
+    link(
         neighbor,
         kind,
         label,
         level,
-        Origin::Field(evidence(path.record.clone(), field)),
+        Origin::Outcome(id, evidence(path.record, field)),
         notes,
         retrieval,
-    );
-    if let ProgressionPathAccessView::Relation(route) = &mut result.route {
-        // Within one immutable publication, the ordinal indexes exactly one
-        // provider declaration, producer, option, stage and destination.
-        route.id = format!("outcome:{}:{}:{}", path.record, path.ordinal, path.subject);
-        route.outcome = Some(atlas_app_model::ProgressionOutcomeView {
-            presentation: super::outcomes::presentation(&path, &route.id),
-            timing: path.timing,
-            selection: path.outcome.selection(),
-            effect: path.outcome,
-        });
-    }
-    result
+    )
 }
 
 fn capabilities_for(key: &RecordKey) -> AppServiceResult<BTreeSet<CompanionCapability>> {
@@ -649,7 +653,7 @@ fn companion_link(
     }
     link(
         neighbor,
-        ProgressionPathAccessKind::CompanionAccess,
+        ProgressionPathAccessKind::CompanionAccess {},
         if provider.special {
             "Special companion access"
         } else {
@@ -709,6 +713,7 @@ fn evidence(record: RecordKey, field: String) -> SourceContentLocator {
 /// by their two subjects, in either traversal direction.
 enum Origin<'a> {
     Field(SourceContentLocator),
+    Outcome(String, SourceContentLocator),
     Pair(&'a str),
 }
 
@@ -722,6 +727,7 @@ fn link(
     retrieval: &AtlasRetrievalService,
 ) -> ProgressionGraphLinkView {
     let (id, evidence) = match origin {
+        Origin::Outcome(id, locator) => (id, Some(locator)),
         Origin::Field(source) => (
             format!("{kind:?}:{}:{}", source.record, source.field),
             Some(source),
@@ -742,7 +748,6 @@ fn link(
         neighbor,
         route: ProgressionPathAccessView::Relation(Box::new(ProgressionRelatedSubjectView {
             id,
-            outcome: None,
             kind,
             label: label.into(),
             level,
@@ -840,7 +845,7 @@ mod tests {
         let encoded = serde_json::to_value(route).unwrap();
         assert_eq!(encoded["outcome"]["effect"]["kind"], "advancement");
         assert_eq!(
-            encoded["outcome"]["effect"]["value"]["value"]["duration"],
+            encoded["outcome"]["effect"]["value"]["value"]["lifetime"]["kind"],
             "temporary"
         );
         let outgoing =
@@ -852,6 +857,103 @@ mod tests {
             key,
             r#"{"condition":{"kind":"character","requirement":{"kind":"sense","sense":"darkvision"}},"kind":"build_condition"}"#
         );
+    }
+
+    #[test]
+    fn focused_lore_reads_share_only_the_requested_training_evidence() {
+        use ProficiencyRank::{Expert, Master, Trained};
+        use ProgressionPathDirection::{Incoming, Outgoing};
+
+        let key = |name: &str, rank| {
+            skill_rank_subject_key(ProficiencySubject::Lore { name: name.into() }, rank).unwrap()
+        };
+        let mut data = input(
+            ["Acting", "Bardic", "Warfare", "Forest", "Cave", "Sea"].into_iter()
+                .enumerate()
+                .map(|(index, skill)| {
+                    if skill == "Acting" {
+                        return record("backgrounds", "Item", json!({
+                            "_id": "ActingTraining01", "type":"background", "name":"Unremarkable",
+                            "system":{"trainedSkills":{"lore":["Acting Lore"],"value":[]}}
+                        }));
+                    }
+                    let restricted = skill == "Bardic";
+                    let description = if restricted {
+                        "You gain training, and you can't increase your proficiency in Bardic Lore by any other means."
+                    } else { "You gain training." };
+                    let rank = if restricted {
+                        "match(when(gte(@actor.system.skills.occultism.rank, 4), 2),1)"
+                    } else {
+                        "match(when(gte(@actor.level, 15), 4), when(gte(@actor.level, 7), 3),when(gte(@actor.level, 3), 2),1)"
+                    };
+                    record("feats-srd", "Item", json!({
+                        "_id": format!("LoreSource{index:06}"), "type":"feat", "name":format!("{skill} Training"),
+                        "system":{
+                            "description":{"value":description},
+                            "rules":[{"key":"ActiveEffectLike","mode":"override",
+                               "path":format!("system.skills.{}-lore", skill.to_ascii_lowercase()),
+                               "value":{"rank":rank}}]
+                        }
+                    }))
+                }).collect(),false,
+        );
+        data.context.reference_preparation = Some(graph_preparation());
+        let hash = data.context.preparation_sha256().unwrap();
+        let mut index = ProgressionIndex::new().unwrap();
+        for entry in &data.records {
+            index.insert(&entry.record, &entry.source_path);
+        }
+        for entry in &mut data.records {
+            entry.preparation_context_hash.clone_from(&hash);
+            entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+        }
+        let (reader, _fixture) = open_input_fixture(data).unwrap();
+        let all = reader.progression_subject_evidence(None).unwrap();
+        assert_eq!(all.restricted_lore, BTreeSet::from(["Bardic Lore".into()]));
+        let acting = key("Acting Lore", Expert);
+        for (name, expected) in [("Bardic Lore", 0), ("Warfare Lore", 1)] {
+            reader.reset_read_metrics();
+            let subject = key(name, Expert);
+            let visit = subject_visit(&reader, &subject, Some(Scope::RankChanges))
+                .unwrap()
+                .unwrap();
+            for direction in [Incoming, Outgoing] {
+                assert_eq!(
+                    subject_paths(&visit, direction, 0).unwrap().links.len(),
+                    expected
+                );
+            }
+            assert_eq!(reader.read_metrics().source_body_decodes, 1);
+        }
+        assert!(
+            subject_visit(&reader, &key("Bardic Lore", Master), None)
+                .unwrap()
+                .is_none()
+        );
+        reader.reset_read_metrics();
+        assert!(
+            subject_visit(&reader, &key("Absent Lore", Trained), None)
+                .unwrap()
+                .is_none()
+        );
+        let warfare = key("Warfare Lore", Expert);
+        assert!(
+            subject_visit(&reader, &warfare, Some(Scope::Outcomes))
+                .unwrap()
+                .is_some()
+        );
+        assert!(!reader.has_progression_subject(&acting).unwrap());
+        let virtual_rank = subject_visit(&reader, &acting, None).unwrap().unwrap();
+        for direction in [Incoming, Outgoing] {
+            assert_eq!(
+                subject_paths(&virtual_rank, direction, 0)
+                    .unwrap()
+                    .links
+                    .len(),
+                1
+            );
+        }
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
     }
 
     #[test]
@@ -971,7 +1073,7 @@ mod tests {
         input.records[0].preparation_context_hash = input.context.preparation_sha256().unwrap();
         let (retrieval, _artifact) = open_input_fixture(input).unwrap();
         let familiar = companion_subject_key(CompanionCapability::Familiar).unwrap();
-        let providers = subject_paths(
+        let providers = requirement_page(
             &retrieval,
             &familiar,
             ProgressionPathDirection::Incoming,
@@ -1001,7 +1103,7 @@ mod tests {
             let ProgressionPathAccessView::Relation(route) = route else {
                 panic!("expected companion link")
             };
-            assert_eq!(route.kind, ProgressionPathAccessKind::CompanionAccess);
+            assert_eq!(route.kind, ProgressionPathAccessKind::CompanionAccess {});
             assert_eq!(route.label, "Special companion access");
             assert_eq!(route.notes, ["While in Calistria’s grace"]);
         }
@@ -1084,7 +1186,7 @@ mod tests {
         };
         let trained = skill_rank_subject_key(skill.clone(), ProficiencyRank::Trained).unwrap();
         let expert = skill_rank_subject_key(skill, ProficiencyRank::Expert).unwrap();
-        let forward = subject_paths(
+        let forward = requirement_page(
             &retrieval,
             &trained,
             ProgressionPathDirection::Outgoing,
@@ -1116,9 +1218,9 @@ mod tests {
         );
         assert!(forward.links.iter().any(|link| {
             link.neighbor.label == "Expert in Medicine"
-                && matches!(&link.route, ProgressionPathAccessView::Relation(route) if route.kind == ProgressionPathAccessKind::RankIncrease)
+                && matches!(&link.route, ProgressionPathAccessView::Relation(route) if route.kind == ProgressionPathAccessKind::RankIncrease {})
         }));
-        let backward = subject_paths(
+        let backward = requirement_page(
             &retrieval,
             &expert,
             ProgressionPathDirection::Incoming,
@@ -1128,11 +1230,11 @@ mod tests {
         .unwrap();
         assert!(backward.links.iter().any(|link| {
             link.neighbor.label == "Medic Dedication"
-                && matches!(&link.route, ProgressionPathAccessView::Relation(route) if route.kind == ProgressionPathAccessKind::ProficiencyGrant)
+                && matches!(&link.route, ProgressionPathAccessView::Relation(route) if matches!(route.outcome().map(|o|&o.effect), Some(atlas_app_model::ProgressionEffectView::Proficiency{..})))
         }));
         assert!(backward.links.iter().any(|link| {
             link.neighbor.label == "Trained in Medicine"
-                && matches!(&link.route, ProgressionPathAccessView::Relation(route) if route.kind == ProgressionPathAccessKind::RankIncrease)
+                && matches!(&link.route, ProgressionPathAccessView::Relation(route) if route.kind == ProgressionPathAccessKind::RankIncrease {})
         }));
         let medic = RecordKey::parse("feats:medicdedication1").unwrap();
         let granted = record_paths(
@@ -1169,6 +1271,7 @@ mod tests {
             .find(|link| link.neighbor.label == "Trained in Medicine")
             .unwrap();
         assert_eq!(from_trained.route.id(), to_expert.route.id());
+        let admitted = |key: &str| subject_visit(&retrieval, key, None).unwrap().is_some();
         let made_up = skill_rank_subject_key(
             ProficiencySubject::Skill {
                 name: "Imaginary".into(),
@@ -1176,14 +1279,14 @@ mod tests {
             ProficiencyRank::Trained,
         )
         .unwrap();
-        assert!(!known_subject(&retrieval, &made_up).unwrap());
-        assert!(!known_subject(&retrieval, "{").unwrap());
+        assert!(!admitted(&made_up));
+        assert!(!admitted("{"));
         let empty_attribute = r#"{"attribute":"charisma","kind":"attribute_minimum","minimum":6}"#;
-        assert!(known_subject(&retrieval, empty_attribute).unwrap());
-        assert!(!known_subject(&retrieval, &empty_attribute.replace(":6", ":-1")).unwrap());
-        assert!(!known_subject(&retrieval, &empty_attribute.replace("charisma", "speed")).unwrap());
-        assert!(!known_subject(&retrieval, &empty_attribute.replace(":6", ": 6")).unwrap());
-        assert!(known_subject(&retrieval, &expert).unwrap());
+        assert!(admitted(empty_attribute));
+        assert!(!admitted(&empty_attribute.replace(":6", ":-1")));
+        assert!(!admitted(&empty_attribute.replace("charisma", "speed")));
+        assert!(!admitted(&empty_attribute.replace(":6", ": 6")));
+        assert!(admitted(&expert));
         for (key, direction, neighbor) in [
             (
                 "feats-srd:studentofwater01",
@@ -1224,7 +1327,7 @@ mod tests {
                 panic!("missing grant declaration")
             };
             assert!(
-                matches!(rule.expression.as_deref(), Some(atlas_domain::GrantExpression::SkillRank {skill, rank:atlas_domain::ProficiencyRank::Master, comparison:atlas_domain::GrantComparison::AtLeast}) if skill=="Athletics")
+                matches!(rule.expression.as_deref(), Some(atlas_domain::GrantExpression::SkillRank {skill, rank:atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Master), comparison:atlas_domain::GrantComparison::AtLeast}) if skill=="Athletics")
             );
             assert!(grant.route.id().ends_with("/system/rules/0/uuid"));
         }

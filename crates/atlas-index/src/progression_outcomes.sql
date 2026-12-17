@@ -54,7 +54,7 @@ CREATE TABLE progression_outcomes (
     binding_json TEXT CHECK(binding_json IS NULL OR json_type(binding_json)='object'),
     CHECK((operation='deferred_grant') = (binding_json IS NOT NULL)),
     CHECK((operation='proficiency_floor' AND rank IS NOT NULL AND rank BETWEEN 1 AND 4)
-       OR (operation='proficiency_increase' AND rank IS NOT NULL AND rank BETWEEN 2 AND 4)
+       OR (operation='proficiency_increase' AND rank IS NOT NULL AND rank BETWEEN 1 AND 4)
        OR (rank IS NULL AND operation IN (
            'grant','choose','inherit_category','speed_floor','base_capacity',
            'additional_capacity','suppress','replace','spellbook_cantrips',

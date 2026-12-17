@@ -1,6 +1,7 @@
 mod build_conditions;
 mod build_facts;
 mod deferred;
+mod evidence;
 mod lore;
 mod mixed;
 mod outcomes;
@@ -2118,7 +2119,7 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
     assert!(matches!(
         check(3).condition,
         Some(Gate::SkillRank {
-            rank: ProficiencyRank::Legendary,
+            rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Legendary),
             comparison: GrantComparison::Exact,
             ..
         })
@@ -2503,6 +2504,99 @@ fn award_skills(provider: &SourceBackedRecord, index: usize) -> AwardSkills {
         &RecordKey::parse("feats-srd:exampletarget001").unwrap(),
         "Example",
     )
+}
+
+#[test]
+fn linked_limited_training_cannot_prove_a_permanent_co_award() {
+    for end in ["", " This proficiency lasts until you prepare again."] {
+        for automated in [false, true] {
+            let mut rules = vec![
+                json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.society.rank","value":1}),
+            ];
+            if automated {
+                rules.push(json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.arcana.rank","value":1}));
+            }
+            let index = rules.len();
+            rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}));
+            let provider = record(
+                "backgrounds",
+                json!({"_id":"LinkedTraining01","name":"Apprentice","type":"background","system":{
+                    "description":{"value":format!("<p>You are trained in Arcana and gain the @UUID[Compendium.pf2e.feats-srd.Item.Example] skill feat.{end}</p>")},
+                    "rules":rules
+                }}),
+            );
+            let grants = award_skills(&provider, index).fixed;
+            assert_eq!(grants.len(), 1 + usize::from(end.is_empty()));
+            assert!(grants.iter().any(|g| g.field == "/system/rules/0"));
+            if automated {
+                let rows = proficiency_outcomes(&provider);
+                assert_eq!(
+                    rows[1].lifetime.supports_permanent_training(),
+                    end.is_empty()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn conflicting_skill_choices_cannot_establish_an_award() {
+    for other in ["athletics", "religion"] {
+        let source = record(
+            "feats-srd",
+            json!({"_id":"ChoiceTraining01","name":"Practice","type":"feat","system":{"traits":{"value":["archetype","dedication"]},"level":{"value":2},"category":"class",
+                "actionType":{"value":"passive"},"description":{"value":"<p>You become trained in your choice of Medicine or Athletics; if you were already trained in that skill, you become an expert instead.</p>"},
+                "rules":[
+                {"key":"ChoiceSet","flag":"training","choices":[{"value":other},{"value":"medicine"}]},
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.training}.rank","value":1},
+                {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}
+            ]}}),
+        );
+        assert_eq!(
+            award_skills(&source, 2).choices.len(),
+            usize::from(other == "athletics")
+        );
+    }
+}
+
+#[test]
+fn timed_rule_training_cannot_prove_a_permanent_co_award() {
+    for selected in [false, true] {
+        let binding = if selected {
+            "{item|flags.system.rulesSelections.option}"
+        } else {
+            "arcana"
+        };
+        let skill = if selected {
+            "one skill of your choice"
+        } else {
+            "Arcana"
+        };
+        for temporary in [true, false] {
+            let end = if temporary {
+                " This proficiency lasts until you prepare again."
+            } else {
+                ""
+            };
+            let source = record(
+                "feats-srd",
+                json!({"_id":"TimedTraining001","type":"feat","name":"Practice","system":{
+                    "description":{"value":format!("<p>You become trained in {skill}.{end}</p>")},
+                    "rules":[
+                    {"key":"ChoiceSet","flag":"option","choices":[{"value":"stealth","label":"Stealth"},{"value":"society","label":"Society"}]},
+                    {"key":"ActiveEffectLike","mode":"upgrade","path":format!("system.skills.{binding}.rank"),"value":1},
+                    {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","value":1},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}
+                ]}}),
+            );
+            let grants = award_skills(&source, 3);
+            assert_eq!(grants.choices.len(), usize::from(selected && !temporary));
+            assert_eq!(grants.fixed.len(), 1 + usize::from(!selected && !temporary));
+            let rows = proficiency_outcomes(&source);
+            let row = rows.iter().find(|r| r.field == "/system/rules/1").unwrap();
+            assert_eq!(row.lifetime.supports_permanent_training(), !temporary);
+        }
+    }
 }
 
 #[test]

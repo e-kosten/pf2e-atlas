@@ -536,7 +536,7 @@ fn connection_rows(
     let mut links = page.links.iter().take(limit).collect::<Vec<_>>();
     let incoming = direction == ProgressionPathDirection::Incoming;
     links.sort_by_key(|link| match &link.route {
-        Route::Relation(r) => r.outcome.as_ref().map(|outcome| {
+        Route::Relation(r) => r.outcome().map(|outcome| {
             let view = &outcome.presentation;
             (
                 if incoming {
@@ -554,7 +554,11 @@ fn connection_rows(
         }),
         _ => None,
     });
+    let mut seen_notes = std::collections::BTreeSet::new();
     for note in &page.source_notes {
+        if !seen_notes.insert((&note.heading, &note.text)) {
+            continue;
+        }
         line(2, &note.heading);
         line(4, &note.text);
     }
@@ -575,7 +579,7 @@ fn connection_rows(
     };
     for link in links {
         if let Route::Relation(r) = &link.route
-            && let Some(view) = r.outcome.as_ref().map(|o| &o.presentation)
+            && let Some(view) = r.outcome().map(|o| &o.presentation)
         {
             let title = if incoming {
                 &view.reverse_heading
@@ -665,11 +669,11 @@ fn connection_rows(
                 print_routes(std::slice::from_ref(route.as_ref()), context, followup)
             }
             atlas_app_model::ProgressionPathAccessView::Relation(relation) => {
-                if let Some(view) = relation.outcome.as_ref().map(|o| &o.presentation)
+                if let Some(view) = relation.outcome().map(|o| &o.presentation)
                     && let Layout::Schedule { stage } = &view.layout
                 {
                     line(4, stage);
-                } else if relation.outcome.is_none() {
+                } else if relation.outcome().is_none() {
                     line(4, &title_at_level(&relation.label, relation.level));
                 } else if let Some(level) = relation.level {
                     line(4, &format!("Level {level}"));
@@ -1104,11 +1108,11 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 && overview
                     .incoming
                     .as_ref()
-                    .is_none_or(|page| page.links.is_empty())
+                    .is_none_or(|page| !has_connections(page))
                 && overview
                     .outgoing
                     .as_ref()
-                    .is_none_or(|page| page.links.is_empty())
+                    .is_none_or(|page| !has_connections(page))
             {
                 println!("No progression recorded.");
             }

@@ -154,7 +154,8 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
         throw new Error("Expected a subject overview");
       const incoming = view.result.incoming;
       const [first, second, third] = incoming.links.filter(
-        ({ route }) => route.kind === "proficiency_grant",
+        ({ route }) =>
+          route.kind === "effect" && route.outcome.effect.kind === "proficiency",
       );
       if (!first || !second || !third)
         throw new Error("Expected at least three Medicine grant routes");

@@ -148,19 +148,15 @@ export function accessSection(
       return section(incoming ? "referenced_record" : "referenced_by");
     case "rank_increase":
       return section(incoming ? "previous_rank" : "rank_increase");
-    case "proficiency_grant":
-    case "effect":
-      if (route.outcome) {
-        const title = incoming
-          ? route.outcome.presentation.reverse_heading
-          : route.outcome.presentation.heading;
-        if (title === sectionTitles.providers) return section("providers");
-        if (title === sectionTitles.conditional_grants)
-          return section("conditional_grants");
-        return outcomeSection(title);
-      }
-      if (!incoming) return section("outcomes");
-      return section("providers");
+    case "effect": {
+      const title = incoming
+        ? route.outcome.presentation.reverse_heading
+        : route.outcome.presentation.heading;
+      if (title === sectionTitles.providers) return section("providers");
+      if (title === sectionTitles.conditional_grants)
+        return section("conditional_grants");
+      return outcomeSection(title);
+    }
     case "companion_access":
       return section(incoming ? "providers" : "companion_access");
     case "declared_grant":

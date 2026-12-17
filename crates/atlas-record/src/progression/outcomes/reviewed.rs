@@ -19,7 +19,10 @@ fn test(
     OutcomeCondition::PriorRank {
         subject: atlas_domain::ProficiencySubject::Skill { name: skill.into() },
         comparison,
-        rank,
+        rank: rank.map_or(
+            atlas_domain::ProficiencyState::Untrained,
+            atlas_domain::ProficiencyState::Ranked,
+        ),
     }
 }
 

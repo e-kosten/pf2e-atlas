@@ -1,0 +1,528 @@
+//! Exact, passive proficiency clauses supplement missing automation. A
+//! declaration with conditions is never replaced by a less specific sentence.
+mod picks;
+#[cfg(test)]
+mod tests;
+
+use super::*;
+use crate::progression::{access, parse};
+use OutcomeSelection::{Automatic, Named, Open};
+use ProficiencyRank::{Expert, Trained};
+use ProficiencyState::Ranked;
+use ProficiencySubject as Subject;
+use atlas_domain::{ProficiencyState, SkillGroup};
+use atlas_foundry_model::generated::AbilitySystemSourceActionTypeSourceFromSchemaValue::Passive;
+
+fn prior(
+    subject: &Subject,
+    comparison: GrantComparison,
+    rank: ProficiencyState,
+) -> OutcomeCondition {
+    OutcomeCondition::PriorRank {
+        subject: subject.clone(),
+        comparison,
+        rank,
+    }
+}
+
+fn subject(name: &str) -> Option<Subject> {
+    match parse::proficiency_subject(name)? {
+        s @ (Subject::Skill { .. } | Subject::Lore { .. }) => Some(s),
+        _ => None,
+    }
+}
+
+fn grant(span: &str, subject: Subject, rank: ProficiencyRank) -> ProficiencyOutcome {
+    let mut row = ProficiencyOutcome::fixed(access::description().into(), subject, rank);
+    row.written = Some(span.into());
+    row
+}
+
+impl Context<'_> {
+    pub(super) fn written_branches(&self, evidence: &mut ProficiencyEvidence) {
+        if self.record.key().pack().as_str() != "feats-srd" {
+            return;
+        }
+        let ItemSourceView::FeatSource(feat) = self.item else {
+            return;
+        };
+        let Some(system) = feat.system.as_value() else {
+            return;
+        };
+        if system
+            .action_type
+            .as_value()
+            .and_then(|a| a.value.as_value())
+            != Some(&Passive)
+            || system.frequency.as_value().is_some()
+        {
+            return;
+        }
+        let Some(text) = self.description() else {
+            return;
+        };
+        if !text.contains("expert") {
+            return;
+        }
+        let dedication = access::feat_facts(self.record).is_some_and(|(_, _, d, _)| d);
+
+        // Only stand-alone sentences or whole adjacent sentence pairs in
+        // ordinary paragraphs. In particular do not consume a conditional
+        // prefix, a list of variants, a quoted fragment or a trailing proviso.
+        for p in text.split("<p>").skip(1) {
+            let Some((paragraph, _)) = p.split_once("</p>") else {
+                continue;
+            };
+            for start in std::iter::once(0).chain(paragraph.match_indices(". ").map(|(i, _)| i + 2))
+            {
+                let rest = &paragraph[start..];
+                if rest.starts_with(picks::PICK_LORE) {
+                    picks::schedule(rest, evidence);
+                } else if rest == picks::TRAINING {
+                    self.multiple_picks(rest, evidence);
+                } else if dedication && let Some(batch) = training(rest) {
+                    self.reconcile_training(batch, evidence)
+                }
+            }
+        }
+    }
+
+    // A joint award may have different source support for each part. Reconcile
+    // each automatic subject independently and each set of alternatives as a unit.
+    fn reconcile_training(
+        &self,
+        mut batch: Vec<ProficiencyOutcome>,
+        evidence: &mut ProficiencyEvidence,
+    ) {
+        while !batch.is_empty() {
+            let first = batch.remove(0);
+            let mut group = vec![first];
+            let (others, remaining) = batch.into_iter().partition::<Vec<_>, _>(|row| {
+                row.selection == group[0].selection
+                    && (row.selection != Automatic || row.subject == group[0].subject)
+            });
+            group.extend(others);
+            self.reconcile_group(group, evidence);
+            batch = remaining;
+        }
+    }
+
+    fn reconcile_group(
+        &self,
+        mut group: Vec<ProficiencyOutcome>,
+        evidence: &mut ProficiencyEvidence,
+    ) {
+        let selection = group[0].selection;
+        let member = |subject: &Subject| group.iter().any(|g| &g.subject == subject);
+        let overlaps = |row: &ProficiencyOutcome| {
+            member(&row.subject) && (selection != Open || row.selection == Open)
+        };
+        // An unsupported rule for this target must not be bypassed by prose.
+        // Diagnostics for unrelated effects should not suppress this grant.
+        if evidence.diagnostics.iter().any(|d| {
+            let Some(index) = d
+                .field
+                .strip_prefix("/system/rules/")
+                .and_then(|index| index.parse::<usize>().ok())
+            else {
+                return false;
+            };
+            let Some(Some(RuleSource::ActiveEffectLike(rule))) = self.rules.get(index) else {
+                return false;
+            };
+            let Some(path) = rule
+                .path
+                .as_value()
+                .and_then(|p| p.strip_prefix("system.skills."))
+            else {
+                return false;
+            };
+            let binding = path.strip_suffix(".rank").unwrap_or(path);
+            named_skill(binding).as_ref().is_some_and(member)
+                || (selection != Automatic && binding.contains("{item|"))
+        }) {
+            return;
+        }
+        // The field, not a coincidentally similar choice elsewhere on the
+        // record, binds the other alternatives to this declaration.
+        let fields = evidence
+            .outcomes
+            .iter()
+            .filter(|r| {
+                overlaps(r) && r.selection == Named && r.field.starts_with("/system/rules/")
+            })
+            .map(|r| r.field.clone())
+            .collect::<Vec<_>>();
+        let mut disputed = Vec::new();
+        let mut richer = false;
+        let mut bases = Vec::new();
+        for (index, row) in evidence.outcomes.iter().enumerate() {
+            let related = if selection == Named && !fields.is_empty() {
+                fields.contains(&row.field)
+            } else {
+                overlaps(row)
+            };
+            if !related {
+                continue;
+            }
+            if row.lifetime != atlas_domain::GrantLifetime::Permanent
+                || row.increase_from().is_some()
+                || !row.field.starts_with("/system/rules/")
+                || row.field.ends_with("/uuid")
+                || row.level.is_some()
+                || row.written.is_some()
+            {
+                richer = true;
+                continue;
+            }
+            let guarded = row.activation.is_some()
+                || row.eligibility.is_some()
+                || row.availability.is_some()
+                || row.decision.is_some();
+            let compatible = member(&row.subject)
+                && (selection == row.selection
+                    || (selection == Automatic && row.selection == OutcomeSelection::Fixed))
+                && (row.rank == Trained || (guarded && row.rank == Expert));
+            if compatible {
+                richer |= guarded || selection == Open;
+                bases.push(index);
+            } else {
+                disputed.push(index);
+            }
+        }
+        // Preserve the compatible intersection on disagreement. Do not
+        // complete the prompt from text or weaken a structured predicate.
+        if !disputed.is_empty() {
+            for index in disputed.into_iter().rev() {
+                let row = evidence.outcomes.remove(index);
+                conflict(&mut evidence.diagnostics, row.field);
+            }
+            return;
+        }
+        if richer {
+            return;
+        }
+        if bases.is_empty() {
+            evidence.outcomes.extend(group);
+            return;
+        }
+        if group.iter().any(|row| {
+            bases
+                .iter()
+                .filter(|&&i| evidence.outcomes[i].subject == row.subject)
+                .count()
+                != 1
+        }) {
+            for index in bases {
+                conflict(
+                    &mut evidence.diagnostics,
+                    evidence.outcomes[index].field.clone(),
+                );
+            }
+            return;
+        }
+        for index in bases {
+            let base = &evidence.outcomes[index];
+            for row in group.iter_mut().filter(|r| r.subject == base.subject) {
+                row.producer = base.producer;
+                row.option = base.option;
+            }
+            let Some(i) = group
+                .iter()
+                .position(|r| r.subject == base.subject && r.rank == Trained)
+            else {
+                return;
+            };
+            let mut row = group.remove(i);
+            row.field.clone_from(&base.field);
+            evidence.outcomes[index] = row;
+        }
+        evidence.outcomes.extend(group);
+    }
+}
+
+fn conflict(diagnostics: &mut Vec<ProficiencyDiagnostic>, field: String) {
+    let diagnostic = ProficiencyDiagnostic {
+        field,
+        reason: ProficiencyIssue::Conflict,
+    };
+    if !diagnostics.contains(&diagnostic) {
+        diagnostics.push(diagnostic);
+    }
+}
+
+/// Split once at a sentence boundary. Leave the remainder intact so
+/// two-sentence branches and the checked evidence use the same text.
+fn sentence(rest: &str) -> Option<(&str, &str)> {
+    if let Some((body, tail)) = rest.split_once(". ") {
+        return Some((body, tail));
+    }
+    rest.strip_suffix('.').map(|body| (body, ""))
+}
+
+fn span<'a>(rest: &'a str, tail: &str) -> Option<&'a str> {
+    // A second sentence may qualify the first. Do not read an unsupported
+    // duration, exception, or condition as a plain grant.
+    let continuation = tail.to_ascii_lowercase();
+    if [
+        "if ",
+        "unless ",
+        "except ",
+        "only ",
+        "while ",
+        "for ",
+        "until ",
+        "it ",
+        "they ",
+        "your proficiency ",
+        "the increase ",
+        "the rank ",
+        "however",
+        "instead",
+        "but ",
+        "this ",
+        "these ",
+        "the proficiency",
+        "the training",
+        "the benefit",
+        "you must ",
+        "you can only ",
+    ]
+    .iter()
+    .any(|p| continuation.starts_with(p))
+    {
+        return None;
+    }
+    rest.strip_suffix(tail).map(str::trim_end)
+}
+
+fn training(rest: &str) -> Option<Vec<ProficiencyOutcome>> {
+    let (first, tail) = sentence(rest)?;
+    if let Some(names) = first.strip_prefix("When you take this dedication, choose ") {
+        let (effect, after) = sentence(tail)?;
+        if effect
+            != "You become trained in that skill, or you become expert if you were already trained"
+        {
+            return None;
+        }
+        let (items, last) = names.rsplit_once(", or ")?;
+        let choices = items
+            .split(", ")
+            .chain([last])
+            .map(named_skill)
+            .collect::<Option<Vec<_>>>()?;
+        return alternatives(span(rest, after)?, &choices, Named, false);
+    }
+    let independent = [
+        "Regardless of your choice, you also either become trained in ",
+        "Regardless of whether you choose an arcane or primal cantrip, you also either become trained in ",
+    ]
+    .into_iter()
+    .find_map(|prefix| first.strip_prefix(prefix));
+    if let Some(names) = independent {
+        let (pair, guard) = names.split_once(", or an expert in one of ")?;
+        let both = match guard {
+            "these skills if you are already trained in both" => true,
+            "those skills in which you were already trained" => false,
+            _ => return None,
+        };
+        return with_pair(span(rest, tail)?, pair, vec![], both);
+    }
+    let text = first
+        .strip_prefix("You become trained in ")
+        .or_else(|| first.strip_prefix("You also become trained in "))?;
+    if text
+        == "one skill of your choice, or expert in a skill of your choice in which you were trained"
+    {
+        return alternatives(span(rest, tail)?, &standard(), Open, false);
+    }
+    if text
+        == "two Lore skills, each about a specific type of undead, or become an expert if you were already trained"
+    {
+        let mut rows = Vec::new();
+        for position in [1, 2] {
+            let lore = Subject::SkillGroup {
+                group: SkillGroup::UndeadLore,
+            };
+            let mut pair = branch(span(rest, tail)?, lore, Open, None, None);
+            for row in &mut pair {
+                row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
+            }
+            rows.extend(pair);
+        }
+        return Some(rows);
+    }
+    if let Some((names, test)) = text.split_once("; if you were already trained") {
+        let written = span(rest, tail)?;
+        return match test {
+            ", you become an expert instead" | ", you become an expert" => {
+                named(written, names, false)
+            }
+            " in either, you become an expert in that skill instead" if names.contains(" and ") => {
+                named(written, names, false)
+            }
+            " in that skill, you become an expert instead" => {
+                with_pair(written, names, vec![], false)
+            }
+            " in both these skills, you become an expert in one of them instead" => {
+                with_pair(written, names, vec![], true)
+            }
+            " in the skill, you become an expert instead" => {
+                let (choice, lore) = names.split_once(" and in ")?;
+                let s = subject(lore)?;
+                if !matches!(s, Subject::Lore { .. }) {
+                    return None;
+                }
+                with_pair(written, choice, vec![grant(written, s, Trained)], false)
+            }
+            _ => None,
+        };
+    }
+    if let Some(names) = [
+        " or become an expert in it if you were already trained",
+        " or become an expert if you were already trained in it",
+        ", or expert if you were already trained",
+        ", or an expert if you were already trained",
+    ]
+    .into_iter()
+    .find_map(|suffix| text.strip_suffix(suffix))
+    {
+        return named(span(rest, tail)?, names, false);
+    }
+
+    let (test, after) = sentence(tail)?;
+    match test {
+        "If you were already trained, you become an expert instead" => {
+            named(span(rest, after)?, text, false)
+        }
+        "If you are already trained in one or both of these skills, you become an expert in that skill" =>
+        {
+            let (extra, tail) = sentence(after)?;
+            if extra
+                != "If you are already an expert in both skills, you become trained in a skill of your choice"
+            {
+                return None;
+            }
+            named(span(rest, tail)?, text, true)
+        }
+        _ => None,
+    }
+}
+
+fn named(span: &str, names: &str, fallback: bool) -> Option<Vec<ProficiencyOutcome>> {
+    let mut rows = Vec::new();
+    let (main, other) = names.split_once(" and ").map_or((names, None), |(a, b)| {
+        (a, Some(b.strip_prefix("in ").unwrap_or(b)))
+    });
+    if main.contains(" or ") && !fallback {
+        if let Some(name) = other {
+            let s = subject(name)?;
+            if !matches!(s, Subject::Lore { .. }) {
+                return None;
+            }
+            rows.extend(branch(span, s, Automatic, None, None));
+        }
+        return with_pair(span, main, rows, false);
+    }
+    let a = subject(main)?;
+    rows.extend(branch(span, a.clone(), Automatic, None, None));
+    if let Some(name) = other {
+        let b = subject(name)?;
+        if a == b {
+            return None;
+        }
+        if fallback {
+            let guard = OutcomeCondition::All(
+                [&a, &b]
+                    .map(|s| prior(s, GrantComparison::AtLeast, Ranked(Expert)))
+                    .into(),
+            );
+            for (i, s) in standard()
+                .into_iter()
+                .enumerate()
+                .filter(|(_, s)| s != &a && s != &b)
+            {
+                let mut row = grant(span, s, Trained);
+                row.selection = Open;
+                row.option = Some(i);
+                row.availability = Some(guard.clone());
+                rows.push(row);
+            }
+        }
+        rows.extend(branch(span, b, Automatic, None, None));
+    } else if fallback {
+        return None;
+    }
+    Some(rows)
+}
+
+fn standard() -> Vec<Subject> {
+    STANDARD_SKILLS
+        .iter()
+        .map(|s| Subject::Skill { name: (*s).into() })
+        .collect()
+}
+
+fn with_pair(
+    span: &str,
+    main: &str,
+    mut rows: Vec<ProficiencyOutcome>,
+    both: bool,
+) -> Option<Vec<ProficiencyOutcome>> {
+    let pair = main
+        .strip_prefix("your choice of ")
+        .or_else(|| main.strip_prefix("either "))
+        .unwrap_or(main);
+    let (a, b) = pair.split_once(" or ")?;
+    rows.extend(alternatives(
+        span,
+        &[named_skill(a)?, named_skill(b)?],
+        Named,
+        both,
+    )?);
+    Some(rows)
+}
+
+fn alternatives(
+    span: &str,
+    choices: &[Subject],
+    selection: OutcomeSelection,
+    both: bool,
+) -> Option<Vec<ProficiencyOutcome>> {
+    if choices.len() < 2 || (both && choices.len() != 2) {
+        return None;
+    }
+    let mut rows = Vec::new();
+    for (i, s) in choices.iter().enumerate() {
+        if choices[..i].contains(s) {
+            return None;
+        }
+        let other = both.then(|| prior(&choices[1 - i], GrantComparison::AtLeast, Ranked(Trained)));
+        rows.extend(branch(span, s.clone(), selection, Some(i), other));
+    }
+    Some(rows)
+}
+
+fn branch(
+    span: &str,
+    subject: Subject,
+    selection: OutcomeSelection,
+    option: Option<usize>,
+    other: Option<OutcomeCondition>,
+) -> [ProficiencyOutcome; 2] {
+    [Trained, Expert].map(|rank| {
+        let mut row = grant(span, subject.clone(), rank);
+        row.selection = selection;
+        row.option = option;
+        let test = prior(&subject, GrantComparison::Exact, rank.preceding());
+        if selection == Automatic {
+            row.activation = Some(test);
+        } else {
+            row.eligibility = Some(match (&other, rank) {
+                (Some(other), Expert) => OutcomeCondition::All(vec![test, other.clone()]),
+                _ => test,
+            });
+        }
+        row
+    })
+}

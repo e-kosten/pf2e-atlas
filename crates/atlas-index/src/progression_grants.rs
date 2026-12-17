@@ -72,6 +72,7 @@ pub(crate) type SelectionPools = Vec<(
 )>;
 #[derive(Default)]
 pub(crate) struct ProgressionGrantCache {
+    pub(crate) ambition_members: std::cell::OnceCell<String>,
     pub(crate) paragon_members: std::cell::OnceCell<String>,
     pub(crate) selections: std::cell::OnceCell<SelectionPools>,
     batches: RefCell<BTreeMap<GrantScope, CheckedGrantBatch>>,

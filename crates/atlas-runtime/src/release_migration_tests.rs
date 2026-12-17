@@ -1492,6 +1492,19 @@ fn schema_58_keeps_record_edges_and_retires_only_the_old_grants() {
         .is_empty()
     );
     assert!(sql_rows(db, "PRAGMA foreign_key_check").is_empty());
+    drop(read);
+    let write = workspace.write(WORKSPACE_SCHEMA_VERSION).unwrap();
+    for rank in 0..=5 {
+        let inserted=write.connection().execute(
+            "INSERT INTO progression_outcomes(owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration,timing)
+             SELECT record_id,?1,'/system/description/value','skill','proficiency_increase','skill',?1,'open','temporary','event' FROM records LIMIT 1",
+            [rank]);
+        if (1..=4).contains(&rank) {
+            assert_eq!(inserted.unwrap(), 1);
+        } else {
+            assert!(inserted.is_err());
+        }
+    }
 }
 
 #[test]

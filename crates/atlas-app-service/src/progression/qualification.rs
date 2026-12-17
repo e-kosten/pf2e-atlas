@@ -991,16 +991,15 @@ fn proves(premise: &Requirement, needed: &Requirement) -> bool {
     }
 }
 
-fn rank_floor(rank: ProficiencyRank, comparison: Comparison) -> Option<ProficiencyRank> {
-    use ProficiencyRank::*;
+fn guaranteed_rank(
+    rank: atlas_domain::ProficiencyState,
+    comparison: Comparison,
+) -> Option<ProficiencyRank> {
     match comparison {
-        Comparison::Exact | Comparison::AtLeast => Some(rank),
-        Comparison::Above => match rank {
-            Trained => Some(Expert),
-            Expert => Some(Master),
-            Master => Some(Legendary),
-            Legendary => None,
-        },
+        Comparison::Exact | Comparison::AtLeast => rank.earned(),
+        Comparison::Above => {
+            atlas_domain::ProficiencyState::from_value(u64::from(rank.value()) + 1)?.earned()
+        }
         Comparison::Below | Comparison::AtMost => None,
     }
 }
@@ -1028,7 +1027,7 @@ fn stated_trigger(needed: &Requirement, expr: &Expression) -> bool {
             skill,
             rank,
             comparison,
-        } => rank_floor(*rank, *comparison).is_some_and(|floor| {
+        } => guaranteed_rank(*rank, *comparison).is_some_and(|floor| {
             covers(
                 needed,
                 &ProficiencySubject::Skill {

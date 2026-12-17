@@ -3,9 +3,7 @@ import { routeLevel } from "./progressionAccessPresentation";
 import type { GraphRelation } from "./progressionGraphModel";
 
 type ConnectionRole =
-  | Exclude<ProgressionPathAccessView["kind"], "proficiency_grant">
-  | "prerequisite"
-  | "alternative";
+  ProgressionPathAccessView["kind"] | "prerequisite" | "alternative";
 
 export type ConnectionTreatment = ConnectionRole | "multiple";
 
@@ -25,7 +23,9 @@ export const connectionStyles = {
 } satisfies Record<ConnectionTreatment, { label: string; dash: string | undefined }>;
 
 export function connectionRole(route: ProgressionPathAccessView) {
-  return route.kind === "proficiency_grant" ? "grant" : route.kind;
+  return route.kind === "effect" && route.outcome.effect.kind === "proficiency"
+    ? "grant"
+    : route.kind;
 }
 
 export function connectionRoles(edge: GraphRelation): ConnectionRole[] {

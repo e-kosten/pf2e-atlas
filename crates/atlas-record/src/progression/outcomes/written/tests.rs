@@ -1,0 +1,359 @@
+use super::*;
+use crate::progression::tests::record;
+use serde_json::json;
+
+fn source(text: &str, rules: serde_json::Value) -> serde_json::Value {
+    json!({"_id":"OtherFixture0001","name":"Other fixture","type":"feat","system":{
+        "description":{"value":format!("<p>{text}</p>")},"rules":rules,"actionType":{"value":"passive"},
+        "traits":{"value":["archetype","dedication"]},"level":{"value":2},"category":"class"
+    }})
+}
+
+fn read(v: serde_json::Value) -> ProficiencyEvidence {
+    proficiency_evidence(&record("feats-srd", v))
+}
+fn written(text: &str) -> Vec<ProficiencyOutcome> {
+    read(source(text, json!([]))).outcomes
+}
+
+#[test]
+fn whole_clauses_preserve_joint_training_both_guard_and_restricted_fallback() {
+    let paired = written(
+        "You become trained in Society and in Fishing Lore; if you were already trained in either, you become an expert in that skill instead.",
+    );
+    assert_eq!(paired.len(), 4);
+    for row in paired {
+        assert_eq!(row.selection, Automatic);
+        assert_eq!(
+            row.activation,
+            Some(prior(
+                &row.subject,
+                GrantComparison::Exact,
+                row.rank.preceding()
+            ))
+        );
+    }
+    let both = written(
+        "You become trained in either Thievery or Medicine; if you were already trained in both these skills, you become an expert in one of them instead.",
+    );
+    assert_eq!(both.len(), 4);
+    for row in both {
+        assert_eq!(row.selection, Named);
+        assert_eq!(
+            matches!(&row.eligibility,Some(OutcomeCondition::All(c)) if c.len()==2),
+            row.rank == Expert
+        );
+    }
+    let extra = written(
+        "You become trained in Medicine and Religion. If you are already trained in one or both of these skills, you become an expert in that skill. If you are already an expert in both skills, you become trained in a skill of your choice.",
+    );
+    assert_eq!(extra.len(), 18);
+    for row in extra.iter().filter(|r| r.selection == Open) {
+        assert!(matches!(&row.availability,Some(OutcomeCondition::All(c)) if c.len()==2));
+        assert_ne!(row.subject, named_skill("Medicine").unwrap());
+        assert_ne!(row.subject, named_skill("Religion").unwrap());
+    }
+}
+
+#[test]
+fn prose_supplements_only_the_checked_choice_and_retains_real_coordinates() {
+    let text = "You become trained in your choice of Medicine or Athletics; if you were already trained in that skill, you become an expert instead.";
+    let mut v = source(
+        text,
+        json!([
+            {"key":"ChoiceSet","flag":"training","choices":[{"value":"athletics"},{"value":"medicine"}]},
+            {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.training}.rank","value":1}
+        ]),
+    );
+    let e = read(v.clone());
+    assert_eq!(e.outcomes.len(), 4);
+    for row in e.outcomes {
+        assert_eq!(row.producer, Some(0));
+        assert_eq!(
+            row.option,
+            Some(usize::from(row.subject == named_skill("Medicine").unwrap()))
+        );
+        assert_eq!(
+            row.eligibility,
+            Some(prior(
+                &row.subject,
+                GrantComparison::Exact,
+                row.rank.preceding()
+            ))
+        );
+        assert_eq!(row.written.as_deref(), Some(text));
+    }
+    v["system"]["rules"][0]["choices"][0]["value"] = json!("religion");
+    v["system"]["rules"].as_array_mut().unwrap().push(json!({
+        "key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":1
+    }));
+    let mismatch = read(v.clone());
+    assert_eq!(
+        mismatch.diagnostics,
+        vec![ProficiencyDiagnostic {
+            field: "/system/rules/1".into(),
+            reason: ProficiencyIssue::Conflict,
+        }]
+    );
+    assert_eq!(mismatch.outcomes.len(), 2);
+    let matched = &mismatch.outcomes[0];
+    assert_eq!(matched.subject, named_skill("Medicine").unwrap());
+    assert_eq!(matched.selection, Named);
+    assert_eq!((matched.producer, matched.option), (Some(0), Some(1)));
+    assert_eq!(
+        mismatch.outcomes[1].subject,
+        named_skill("Survival").unwrap()
+    );
+    assert!(mismatch.outcomes.iter().all(|r| r.rank == Trained));
+    v["system"]["rules"][0]["choices"][0]["value"] = json!("athletics");
+    let valid = read(v.clone());
+    assert_eq!(valid.outcomes.len(), 5);
+    assert!(valid.diagnostics.is_empty());
+    v["system"]["rules"][0]["choices"][0]["predicate"] = json!(["skill:athletics:rank:0"]);
+    assert!(read(v).outcomes.iter().all(|r| r.rank == Trained));
+}
+
+#[test]
+fn conflicting_or_unsupported_skill_does_not_hide_independent_training() {
+    let text = "You become trained in Society and in Fishing Lore; if you were already trained in either, you become an expert in that skill instead.";
+    for mode in ["upgrade", "override"] {
+        let e = read(source(
+            text,
+            json!([{
+                "key":"ActiveEffectLike","mode":mode,"path":"system.skills.society.rank","value":3
+            }]),
+        ));
+        assert_eq!(e.outcomes.len(), 2);
+        assert!(
+            e.outcomes
+                .iter()
+                .all(|r| r.subject == subject("Fishing Lore").unwrap())
+        );
+        assert_eq!(e.diagnostics.len(), 1);
+        assert_eq!(e.diagnostics[0].field, "/system/rules/0");
+    }
+}
+
+#[test]
+fn transfer_to_other_subjects_preserves_choice_scope_and_co_grants() {
+    let open = written(
+        "You become trained in one skill of your choice, or expert in a skill of your choice in which you were trained.",
+    );
+    assert_eq!(open.len(), STANDARD_SKILLS.len() * 2);
+    assert!(
+        open.iter()
+            .all(|row| row.selection == Open && row.producer.is_none())
+    );
+    let lore = written(
+        "You become trained in two Lore skills, each about a specific type of undead, or become an expert if you were already trained.",
+    );
+    assert_eq!(lore.len(), 4);
+    for row in lore {
+        assert_eq!(
+            row.subject,
+            Subject::SkillGroup {
+                group: SkillGroup::UndeadLore
+            }
+        );
+        assert!(matches!(
+            row.decision,
+            Some(ProficiencyDecision::Pick {
+                position: 1 | 2,
+                count: 2
+            })
+        ));
+    }
+    let choices = written(
+        "When you take this dedication, choose Athletics, Nature, or Religion. You become trained in that skill, or you become expert if you were already trained.",
+    );
+    assert_eq!(choices.len(), 6);
+    assert!(
+        choices
+            .iter()
+            .all(|row| row.selection == Named && row.option.is_some() && row.producer.is_none())
+    );
+    let independent = written(
+        "Regardless of your choice, you also either become trained in Stealth or Medicine, or an expert in one of these skills if you are already trained in both.",
+    );
+    assert_eq!(independent.len(), 4);
+    assert!(
+        independent
+            .iter()
+            .filter(|row| row.rank == Expert)
+            .all(|row| matches!(&row.eligibility, Some(OutcomeCondition::All(c)) if c.len() == 2))
+    );
+    let mixed = written(
+        "You become trained in either Medicine or Survival and in Fishing Lore; if you were already trained in the skill, you become an expert instead.",
+    );
+    assert_eq!(mixed.len(), 5);
+    assert!(
+        mixed
+            .iter()
+            .all(|row| row.rank == Trained || matches!(row.subject, Subject::Skill { .. }))
+    );
+}
+
+#[test]
+fn no_prose_promotion_from_wrong_context_or_ambiguous_choice() {
+    let text = "You become trained in Medicine; if you were already trained, you become an expert instead.";
+    assert_eq!(written(text).len(), 2);
+    for near in [
+        format!("Only while you wear this: {text}"),
+        text.replace("You become", "Your ally becomes"),
+        text.replace("instead.", "instead, until tomorrow."),
+        text.replace("were already", "were never"),
+        format!("{text} This benefit lasts for one hour."),
+        format!("{text} It expires tomorrow."),
+        format!("{text} Your proficiency returns to normal in the morning."),
+        "You become trained in two Lore skills, or become an expert if you were already trained.".into(),
+        "When you take this dedication, choose Athletics, Nature, or Religion. You become trained in that skill, or you become expert if you have a blessing.".into(),
+        "You become trained in either Medicine or Survival; if you were already trained in neither, you become an expert in one of them instead.".into(),
+        text.replace("Medicine", "Medicine or Medicine"),
+        text.replace("Medicine", "Medicine and two other skills"),
+    ] {
+        assert!(written(&near).is_empty(), "{near}");
+    }
+    let mut action = source(text, json!([]));
+    action["system"]["actionType"]["value"] = json!("action");
+    assert!(read(action).outcomes.is_empty());
+}
+
+#[test]
+fn lore_picks_keep_their_selections_across_stages() {
+    let text = "Pick two of the following Lore skills: Nautical Lore, Warfare Lore, or Academia Lore. At 2nd level, you gain expert proficiency in these Lore skills; at 7th level, you gain master proficiency in these Lore skills; and at 15th level, you gain legendary proficiency in them.";
+    let rows = written(text);
+    assert_eq!(rows.len(), 18);
+    for option in 0..3 {
+        for pick in [1, 2] {
+            let stages = rows
+                .iter()
+                .filter(|row| row.option == Some(option) && row.pick() == Some(pick))
+                .map(|row| (row.level, row.rank))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                stages,
+                [
+                    (Some(2), Expert),
+                    (Some(7), ProficiencyRank::Master),
+                    (Some(15), ProficiencyRank::Legendary)
+                ]
+            );
+        }
+    }
+    assert!(written(&text.replace("Academia", "Warfare")).is_empty());
+    assert!(written(&text.replace("2nd", "6th")).is_empty());
+}
+
+fn pinned(path: &str) -> serde_json::Value {
+    let root = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+        .join("packs/pf2e/feats");
+    serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap()).unwrap()
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_paired_choices_retain_the_source_error_and_other_grants() {
+    let mut v = pinned("class/commander/level-8/officers-education");
+    let e = read(v.clone());
+    assert_eq!(e.outcomes.len(), 48);
+    assert!(e.diagnostics.iter().any(|d| d.field == "/system/rules/1"));
+    assert_eq!(
+        e.outcomes.iter().filter(|r| r.pick() == Some(1)).count(),
+        16
+    );
+    assert_eq!(
+        e.outcomes.iter().filter(|r| r.pick() == Some(2)).count(),
+        16
+    );
+    assert_eq!(e.outcomes.iter().filter(|r| r.rank == Expert).count(), 16);
+    v["system"]["rules"][0]["choices"]["predicate"] = json!(["skill:{choice|value}:rank:1"]);
+    assert_eq!(read(v).outcomes.len(), 32);
+    assert_eq!(
+        read(pinned("ancestry/dwarf/level-1/dongun-education"))
+            .outcomes
+            .len(),
+        18
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_dedication_clauses_yield_guarded_expertise() {
+    for (path, expected) in [
+        ("bright-lion/bright-lion", 3),
+        ("butterfly-blade/butterfly-blade", 2),
+        ("demolitionist/demolitionist", 1),
+        ("firework-technician/firework-technician", 1),
+        ("hellknight/level-2/hellknight", 1),
+        ("jalmeri-heavenseeker/jalmeri-heavenseeker", 2),
+        ("kitharodian-actor/kitharodian-actor", 2),
+        ("lastwall-sentry/lastwall-sentry", 2),
+        ("lion-blade/lion-blade", 2),
+        ("living-monolith/living-monolith", 1),
+        ("magaambyan-attendant/magaambyan-attendant", 2),
+        ("magic-warrior/magic-warrior", 2),
+        ("nantambu-chime-ringer/nantambu-chime-ringer", 2),
+        ("oozemorph/oozemorph", 2),
+        ("ostilli-host/ostilli-host", 1),
+        ("pathfinder-agent/pathfinder-agent", 17),
+        ("student-of-perfection/student-of-perfection", 3),
+        ("turpin-rowe-lumberjack/turpin-rowe-lumberjack", 2),
+        ("undead-slayer/undead-slayer", 2),
+        ("blackjacket/blackjacket", 1),
+        ("field-propagandist/level-2/field-propagandist", 1),
+        ("hedge-mage/level-2/hedge-mage", 4),
+        ("pure-legion-enforcer/level-6/pure-legion-enforcer", 2),
+    ] {
+        let e = read(pinned(&format!("archetype/{path}-dedication")));
+        let experts = e
+            .outcomes
+            .iter()
+            .filter(|r| r.rank == Expert && r.written.is_some())
+            .collect::<Vec<_>>();
+        assert_eq!(experts.len(), expected, "{path}: {:?}", e.diagnostics);
+        for row in experts {
+            assert!(
+                row.activation.is_some() || row.eligibility.is_some(),
+                "{path}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_richer_rules_keep_their_predicates_and_independent_co_grants() {
+    for (path, count) in [
+        ("aldori-duelist/level-2/aldori-duelist-dedication", 4),
+        ("red-mantis-assassin/red-mantis-assassin-dedication", 2),
+    ] {
+        let e = read(pinned(&format!("archetype/{path}")));
+        let structured = e
+            .outcomes
+            .iter()
+            .filter(|r| matches!(r.subject, Subject::Skill { .. }))
+            .collect::<Vec<_>>();
+        assert_eq!(structured.len(), count, "{path}");
+        for (i, row) in structured.into_iter().enumerate() {
+            assert_eq!((row.producer, row.option), (Some(0), Some(i)));
+            assert!(row.eligibility.is_some());
+            assert!(row.written.is_none());
+        }
+        assert!(
+            !e.diagnostics
+                .iter()
+                .any(|d| d.reason == ProficiencyIssue::Conflict)
+        );
+        if count == 2 {
+            assert_eq!(
+                e.outcomes
+                    .iter()
+                    .filter(
+                        |r| r.subject == subject("Assassin Lore").unwrap() && r.written.is_some()
+                    )
+                    .count(),
+                2
+            );
+        }
+    }
+}

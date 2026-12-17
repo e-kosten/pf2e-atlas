@@ -1263,7 +1263,10 @@ function RecordConnections({
                   scope !== "outcomes" &&
                   route.label !== title &&
                   route.kind !== "declared_grant" &&
-                  route.kind !== "proficiency_grant"
+                  !(
+                    route.kind === "effect" &&
+                    route.outcome.effect.kind === "proficiency"
+                  )
                     ? route.label
                     : undefined;
                 return (

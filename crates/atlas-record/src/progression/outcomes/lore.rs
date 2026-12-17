@@ -40,7 +40,7 @@ fn legendary_guard(formula: &str) -> Option<OutcomeCondition> {
         guards.push(OutcomeCondition::PriorRank {
             subject: atlas_domain::ProficiencySubject::Skill { name },
             comparison: GrantComparison::AtLeast,
-            rank: Some(Legendary),
+            rank: atlas_domain::ProficiencyState::Ranked(Legendary),
         });
         clauses = remaining;
     }
@@ -155,12 +155,9 @@ impl Context<'_> {
             // of the increases grants an additional, independently chosen Lore.
             let row = open_lore(&format!("{span} {REPEAT}"));
             evidence.outcomes.extend(lore_stages(row).map(|mut stage| {
-                stage.increase_from = match stage.rank {
-                    Trained => None,
-                    Expert => Some(Trained),
-                    Master => Some(Expert),
-                    Legendary => Some(Master),
-                };
+                if stage.rank != Trained {
+                    stage.change = atlas_domain::ProficiencyChange::IncreaseOne;
+                }
                 stage
             }));
             return;
@@ -196,7 +193,7 @@ impl Context<'_> {
                 other.eligibility = Some(OutcomeCondition::PriorRank {
                     subject,
                     comparison: GrantComparison::AtLeast,
-                    rank: Some(Trained),
+                    rank: atlas_domain::ProficiencyState::Ranked(Trained),
                 });
                 evidence.outcomes.push(other);
             }

@@ -2,7 +2,7 @@
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
 use atlas_domain::{
     Advancement, Capability as Target, CapabilityChange as Change, CapabilityGuard as Guard,
-    ChangeOperation as Operation, OutcomeDuration,
+    ChangeOperation as Operation, GrantLifetime,
 };
 use atlas_foundry_model::{
     RuleSource, SourcePresence,
@@ -15,7 +15,7 @@ fn change(field: String, target: Target, operation: Operation) -> Change {
         target,
         operation,
         level: None,
-        duration: OutcomeDuration::Permanent,
+        lifetime: GrantLifetime::Permanent,
         condition: None,
         imprecise_range_feet: None,
         written: None,
@@ -191,17 +191,14 @@ pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
             changes.push(row)
         }
     }
-    let span = "You know this language until you prepare again. Since this knowledge is temporary, you can't use it as a prerequisite for a permanent character option.";
-    if key == "feats-srd:eCWQU16hRLfN1KaX"
-        && text.contains("one common language or one other language you have access to")
-        && text.contains(span)
-    {
+    let span = "During your daily preparations, you can recede into old memories to become fluent in one common language or one other language you have access to. You know this language until you prepare again. Since this knowledge is temporary, you can't use it as a prerequisite for a permanent character option.";
+    if text.contains(span) {
         let mut row = change(
             "/system/description/value".into(),
             Target::LanguageChoice,
             Operation::Choose { count: 1 },
         );
-        row.duration = OutcomeDuration::Temporary;
+        row.lifetime = GrantLifetime::daily(vec![atlas_domain::ProhibitedUse::PermanentOption]);
         row.condition = Some(Guard::CommonOrAccessibleLanguage);
         row.written = Some(span.into());
         changes.push(row)
@@ -321,7 +318,7 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
                     } else {
                         row.condition = Some(Guard::Raging);
                     }
-                    row.duration = OutcomeDuration::Temporary;
+                    row.lifetime = GrantLifetime::event(atlas_domain::Expiration::WhileActive);
                 }
                 None if matches!(s.predicate, SourcePresence::Missing)
                     && matches!(

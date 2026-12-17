@@ -48,6 +48,7 @@ pub enum SkillGroup {
     AnySkill,
     AnyLore,
     TerrainLore,
+    UndeadLore,
     RecallKnowledge,
     DecipherWriting,
 }

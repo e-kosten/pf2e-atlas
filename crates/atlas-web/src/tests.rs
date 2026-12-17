@@ -3234,7 +3234,22 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     assert_eq!(status, StatusCode::OK, "{grant}");
     let route = &grant["result"]["page"]["links"][0]["route"];
     let outcome = &route["outcome"];
-    assert_eq!(outcome["selection"], "named", "{grant}");
+    assert!(outcome.get("selection").is_none());
+    assert_eq!(outcome["effect"]["value"]["selection"], "named", "{grant}");
+    assert_eq!(route["kind"], "effect");
+    type Relation = atlas_app_model::ProgressionRelatedSubjectView;
+    serde_json::from_value::<Relation>(route.clone()).unwrap();
+    let mut wrong = route.clone();
+    wrong["kind"] = json!("reference");
+    assert!(serde_json::from_value::<Relation>(wrong).is_err());
+    let mut null = route.clone();
+    null["outcome"] = serde_json::Value::Null;
+    assert!(serde_json::from_value::<Relation>(null).is_err());
+    let mut missing = route.clone();
+    missing.as_object_mut().unwrap().remove("outcome");
+    assert!(
+        serde_json::from_value::<atlas_app_model::ProgressionRelatedSubjectView>(missing).is_err()
+    );
     assert_eq!(outcome["effect"]["value"]["option"], 1);
     assert_eq!(
         outcome["timing"],

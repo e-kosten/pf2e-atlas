@@ -137,30 +137,36 @@ impl SqliteIndexReader {
             }
             evidence.subjects.insert(key);
         }
-        if subject.is_none()
-            || subject.is_some_and(|key| {
-                matches!(
-                    atlas_record::progression::skill_rank(key),
-                    Some((atlas_domain::ProficiencySubject::Lore { .. }, _))
-                )
-            })
-        {
-            evidence.restricted_lore = self.restricted_lore()?;
+        if subject.is_none() {
+            evidence.restricted_lore = self.restricted_lore(None)?;
         }
         Ok(evidence)
     }
 
-    // Read the declarations in a batch, including the training witness when
-    // an upgrade has been withheld. Do not infer a restriction from its rank.
-    fn restricted_lore(&self) -> Result<BTreeSet<String>, IndexError> {
+    pub fn lore_increases_restricted(&self, name: &str) -> Result<bool, IndexError> {
+        let trained = atlas_record::progression::skill_rank_subject_key(
+            atlas_domain::ProficiencySubject::Lore { name: name.into() },
+            atlas_domain::ProficiencyRank::Trained,
+        )?;
+        Ok(self.restricted_lore(Some(&trained))?.contains(name))
+    }
+
+    // The finder checks all training declarations in a batch. A focused read
+    // needs only the Trained witnesses, even when visiting a higher rank.
+    fn restricted_lore(&self, trained: Option<&str>) -> Result<BTreeSet<String>, IndexError> {
+        let scope = if trained.is_some() {
+            "AND o.target_subject=?1"
+        } else {
+            ""
+        };
         self.count_statement();
-        let mut stmt = self.native()?.prepare_cached(
+        let mut stmt = self.native()?.prepare_cached(&format!(
             "SELECT r.key, o.target_subject FROM progression_outcomes o
              JOIN records r ON r.record_id=o.owner_record_id
-             WHERE o.rank=1 AND o.subject LIKE '% lore' AND o.field_path LIKE '/system/rules/%'",
-        )?;
+             WHERE o.rank=1 AND o.subject LIKE '% lore' AND o.field_path LIKE '/system/rules/%' {scope}",
+        ))?;
         let mut sources = BTreeMap::<RecordKey, Vec<String>>::new();
-        let mut rows = stmt.query([])?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(trained))?;
         while let Some(row) = rows.next()? {
             let key: String = row.get(1)?;
             if let Some((atlas_domain::ProficiencySubject::Lore { name }, _)) =

@@ -38,7 +38,11 @@ fn additional_lore_stages_share_one_open_subcategory() {
     let source = additional(&format!("{ADDITIONAL} {REPEAT}"));
     let rows = proficiency_outcomes(&source);
     assert_eq!(
-        rows.iter().map(|r| r.increase_from).collect::<Vec<_>>(),
+        rows.iter()
+            .map(|r| r
+                .increase_from()
+                .and_then(atlas_domain::ProficiencyState::earned))
+            .collect::<Vec<_>>(),
         [None, Some(Trained), Some(Expert), Some(Master)]
     );
     assert_eq!(
@@ -86,7 +90,7 @@ fn assert_aldori(source: &SourceBackedRecord, grant: usize, weapon: usize) {
         Some(OutcomeCondition::PriorRank {
             subject: named,
             comparison: GrantComparison::AtLeast,
-            rank: Some(Trained)
+            rank: atlas_domain::ProficiencyState::Ranked(Trained)
         })
     );
     assert!(lore.iter().all(|r| r.rank == Trained && r.level.is_none()));

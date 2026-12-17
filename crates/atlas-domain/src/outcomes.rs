@@ -1,5 +1,8 @@
 //! Checked proficiency opportunities and the conditions on each source occurrence.
-use crate::{GrantComparison, GrantExpression, ProficiencyRank, ProficiencySubject};
+use crate::{
+    GrantComparison, GrantExpression, GrantLifetime, ProficiencyChange, ProficiencyRank,
+    ProficiencyState, ProficiencySubject,
+};
 use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,11 +28,11 @@ pub enum OutcomeDuration {
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum OutcomeCondition {
     RelatedToProphecy,
-    /// None on the input side is untrained. An absent condition makes no rank assertion.
+    /// An absent condition makes no rank assertion.
     PriorRank {
         subject: ProficiencySubject,
         comparison: GrantComparison,
-        rank: Option<ProficiencyRank>,
+        rank: ProficiencyState,
     },
     PriorSelection {
         providers: Vec<String>,
@@ -37,6 +40,8 @@ pub enum OutcomeCondition {
         value: String,
     },
     ClassFeatureRank {
+        #[cfg_attr(feature = "openapi", schema(required))]
+        class: Option<String>,
         subject: ProficiencySubject,
         rank: ProficiencyRank,
     },
@@ -56,9 +61,14 @@ pub enum ProficiencyDecision {
     /// The selected option determines the proficiency, rather than naming it.
     OptionLabel {
         token: String,
+        #[cfg_attr(feature = "openapi", schema(required))]
         tradition: Option<String>,
     },
     GameMaster,
+    LoreAlternative {
+        restriction: String,
+    },
+    /// Distinct picks. Repeated stages with the same position refer to the same pick.
     Pick {
         position: u8,
         count: u8,
@@ -71,28 +81,38 @@ pub struct ProficiencyOutcome {
     pub field: String,
     pub subject: ProficiencySubject,
     pub rank: ProficiencyRank,
-    /// For a restricted skill increase, this is the preceding rank on
-    /// the same selected skill. Other outcomes set a minimum directly.
-    pub increase_from: Option<ProficiencyRank>,
+    pub change: ProficiencyChange,
     /// Threshold of this stage. The provider's own level is independent.
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub level: Option<u8>,
     pub selection: OutcomeSelection,
-    pub duration: OutcomeDuration,
+    pub lifetime: GrantLifetime,
     /// Rule ordinal and option ordinal within this provider. Configured skills use
     /// STANDARD_SKILLS order, independent of the character's current eligibility.
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub producer: Option<usize>,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub option: Option<usize>,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub availability: Option<OutcomeCondition>,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub eligibility: Option<OutcomeCondition>,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub activation: Option<OutcomeCondition>,
-    pub expires_with: Option<String>,
+
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub decision: Option<ProficiencyDecision>,
     /// An additional retention condition on a temporary benefit.
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub requires_carried: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub written: Option<String>,
 }
 
 impl ProficiencyOutcome {
+    pub fn increase_from(&self) -> Option<ProficiencyState> {
+        (self.change == ProficiencyChange::IncreaseOne).then(|| self.rank.preceding())
+    }
     pub fn pick(&self) -> Option<u8> {
         match self.decision {
             Some(ProficiencyDecision::Pick { position, .. }) => Some(position),
@@ -105,16 +125,16 @@ impl ProficiencyOutcome {
             field,
             subject,
             rank,
-            increase_from: None,
+            change: ProficiencyChange::GrantMinimum,
             level: None,
             selection: OutcomeSelection::Fixed,
-            duration: OutcomeDuration::Permanent,
+            lifetime: GrantLifetime::Permanent,
             producer: None,
             option: None,
             availability: None,
             eligibility: None,
             activation: None,
-            expires_with: None,
+
             decision: None,
             requires_carried: None,
             written: None,
@@ -138,6 +158,7 @@ pub enum OutcomeTrigger {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OutcomeTiming {
     pub trigger: OutcomeTrigger,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub earliest_level: Option<u8>,
 }
 

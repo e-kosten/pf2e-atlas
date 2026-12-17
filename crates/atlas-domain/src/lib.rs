@@ -6,6 +6,10 @@ pub use advancement::{
     Advancement, Capability, CapabilityChange, CapabilityGuard, ChangeOperation,
     DarkvisionExclusion, ProgressionOutcome,
 };
+mod proficiency;
+pub use proficiency::{
+    Expiration, GrantLifetime, ProficiencyChange, ProficiencyState, ProhibitedUse, ScopedPermission,
+};
 mod outcomes;
 pub use outcomes::{
     OutcomeCondition, OutcomeDuration, OutcomeSelection, OutcomeTiming, OutcomeTrigger,

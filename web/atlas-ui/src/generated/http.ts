@@ -1075,7 +1075,7 @@ export type CapabilityGuard = {
      */
   prior_vision: {
   ancestry_low_light: boolean;
-  exclude_darkvision?: DarkvisionExclusion | null;
+  exclude_darkvision: DarkvisionExclusion | null;
   otherwise: boolean;
   prior_low_light: boolean;
   repeat: boolean;
@@ -1084,7 +1084,7 @@ export type CapabilityGuard = {
   heritage: {
   name: string;
   /** @nullable */
-  or_repeat_for?: string | null;
+  or_repeat_for: string | null;
 };
 } | {
   feat: {
@@ -1093,14 +1093,72 @@ export type CapabilityGuard = {
 };
 } | 'witch' | 'common_or_accessible_language';
 
-export type OutcomeDuration = typeof OutcomeDuration[keyof typeof OutcomeDuration];
+export type Expiration = {
+  kind: 'next_daily_preparations';
+} | {
+  kind: 'with_source';
+  source: string;
+} | {
+  kind: 'minutes';
+  /** @minimum 0 */
+  minutes: number;
+} | {
+  kind: 'while_active';
+} | {
+  kind: 'unknown';
+};
+
+export type ProficiencyRank = typeof ProficiencyRank[keyof typeof ProficiencyRank];
 
 
-export const OutcomeDuration = {
-  permanent: 'permanent',
-  temporary: 'temporary',
+export const ProficiencyRank = {
+  trained: 'trained',
+  expert: 'expert',
+  master: 'master',
+  legendary: 'legendary',
+} as const;
+
+export type ScopedPermission = {
+  kind: 'paired_skill_feat';
+  /** @minimum 0 */
+  level_divisor: number;
+  minimum_rank: ProficiencyRank;
+};
+
+export type ProhibitedUse = typeof ProhibitedUse[keyof typeof ProhibitedUse];
+
+
+export const ProhibitedUse = {
+  permanent_option: 'permanent_option',
+  skill_increase: 'skill_increase',
+} as const;
+
+/**
+ * Trigger and first supported level are independent of choice and duration.
+ */
+export type OutcomeTrigger = typeof OutcomeTrigger[keyof typeof OutcomeTrigger];
+
+
+export const OutcomeTrigger = {
+  acquisition: 'acquisition',
+  level: 'level',
+  daily_preparations: 'daily_preparations',
+  event: 'event',
   unknown: 'unknown',
 } as const;
+
+export type GrantLifetime = {
+  kind: 'permanent';
+} | {
+  expires: Expiration;
+  kind: 'temporary';
+  permission: ScopedPermission | null;
+  /** Only explicit source restrictions. Silence never proves eligibility. */
+  prohibited: ProhibitedUse[];
+  trigger: OutcomeTrigger;
+} | {
+  kind: 'unknown';
+};
 
 export type ClassProficiency = typeof ClassProficiency[keyof typeof ClassProficiency];
 
@@ -1181,23 +1239,23 @@ export type Capability = {
 };
 
 export interface CapabilityChange {
-  condition?: CapabilityGuard | null;
-  duration: OutcomeDuration;
+  condition: CapabilityGuard | null;
   field: string;
   /**
      * @minimum 0
      * @nullable
      */
-  imprecise_range_feet?: number | null;
+  imprecise_range_feet: number | null;
   /**
      * @minimum 0
      * @nullable
      */
-  level?: number | null;
+  level: number | null;
+  lifetime: GrantLifetime;
   operation: ChangeOperation;
   target: Capability;
   /** @nullable */
-  written?: string | null;
+  written: string | null;
 }
 
 export type SpellAdvancementEffect = {
@@ -1262,18 +1320,18 @@ export const CastingMode = {
 } as const;
 
 export interface SpellAdvancement {
-  archetype?: RecordKey | null;
+  archetype: RecordKey | null;
   effect: SpellAdvancementEffect;
   /** Authored field on the provider. */
   field: string;
-  journal?: SpellScheduleEvidence | null;
+  journal: SpellScheduleEvidence | null;
   /**
      * A later level on a schedule. None means on acquisition or as specified by the effect.
      * @minimum 0
      * @nullable
      */
-  level?: number | null;
-  mode?: CastingMode | null;
+  level: number | null;
+  mode: CastingMode | null;
   tradition: SpellTradition;
   /** The source passage that supports this effect or describes an unresolved schedule. */
   written: string;
@@ -1836,16 +1894,6 @@ export const ChampionReactionEffect = {
   any: 'any',
   ally_resistance_to_enemy_damage: 'ally_resistance_to_enemy_damage',
   extra_strike_damage: 'extra_strike_damage',
-} as const;
-
-export type ProficiencyRank = typeof ProficiencyRank[keyof typeof ProficiencyRank];
-
-
-export const ProficiencyRank = {
-  trained: 'trained',
-  expert: 'expert',
-  master: 'master',
-  legendary: 'legendary',
 } as const;
 
 /**
@@ -3334,14 +3382,14 @@ export interface DeferredGrant {
      * An option cannot be selected if this feature is already present.
      * @nullable
      */
-  excludes?: string | null;
+  excludes: string | null;
   /** GrantItem UUID on the provider. */
   field: string;
   /**
      * @minimum 0
      * @nullable
      */
-  level?: number | null;
+  level: number | null;
   /** Authored actor property or exact feature token consumed by this provider. */
   option: string;
   producer: RecordKey;
@@ -3353,7 +3401,7 @@ export interface DeferredGrant {
      * @minimum 0
      * @nullable
      */
-  selector?: number | null;
+  selector: number | null;
   target: RecordKey;
 }
 
@@ -5903,6 +5951,13 @@ export const GrantComparison = {
   at_most: 'at_most',
 } as const;
 
+export type ProficiencyState = {
+  kind: 'untrained';
+} | {
+  kind: 'ranked';
+  rank: ProficiencyRank;
+};
+
 export type GrantOption = typeof GrantOption[keyof typeof GrantOption];
 
 
@@ -5941,7 +5996,7 @@ export const UnsupportedGrantReason = {
 export type GrantExpression = {
   comparison: GrantComparison;
   kind: 'skill_rank';
-  rank: ProficiencyRank;
+  rank: ProficiencyState;
   skill: string;
 } | {
   comparison: GrantComparison;
@@ -6204,6 +6259,7 @@ export const SkillGroup = {
   any_skill: 'any_skill',
   any_lore: 'any_lore',
   terrain_lore: 'terrain_lore',
+  undead_lore: 'undead_lore',
   recall_knowledge: 'recall_knowledge',
   decipher_writing: 'decipher_writing',
 } as const;
@@ -6255,10 +6311,10 @@ export type OutcomeCondition = {
   kind: 'related_to_prophecy';
 } | {
   kind: 'prior_rank';
-  /** None on the input side is untrained. An absent condition makes no rank assertion. */
+  /** An absent condition makes no rank assertion. */
   value: {
   comparison: GrantComparison;
-  rank?: ProficiencyRank | null;
+  rank: ProficiencyState;
   subject: ProficiencySubject;
 };
 } | {
@@ -6271,6 +6327,8 @@ export type OutcomeCondition = {
 } | {
   kind: 'class_feature_rank';
   value: {
+  /** @nullable */
+  class: string | null;
   rank: ProficiencyRank;
   subject: ProficiencySubject;
 };
@@ -6298,26 +6356,12 @@ export const OutcomeSelection = {
   open: 'open',
 } as const;
 
-/**
- * Trigger and first supported level are independent of choice and duration.
- */
-export type OutcomeTrigger = typeof OutcomeTrigger[keyof typeof OutcomeTrigger];
-
-
-export const OutcomeTrigger = {
-  acquisition: 'acquisition',
-  level: 'level',
-  daily_preparations: 'daily_preparations',
-  event: 'event',
-  unknown: 'unknown',
-} as const;
-
 export interface OutcomeTiming {
   /**
      * @minimum 0
      * @nullable
      */
-  earliest_level?: number | null;
+  earliest_level: number | null;
   trigger: OutcomeTrigger;
 }
 
@@ -6583,13 +6627,24 @@ export interface PreviewImportDetailsRequest {
   json: string;
 }
 
+export type ProficiencyChange = typeof ProficiencyChange[keyof typeof ProficiencyChange];
+
+
+export const ProficiencyChange = {
+  grant_minimum: 'grant_minimum',
+  increase_one: 'increase_one',
+} as const;
+
 export type ProficiencyDecision = {
   kind: 'option_label';
   token: string;
   /** @nullable */
-  tradition?: string | null;
+  tradition: string | null;
 } | {
   kind: 'game_master';
+} | {
+  kind: 'lore_alternative';
+  restriction: string;
 } | {
   /** @minimum 0 */
   count: number;
@@ -6599,43 +6654,41 @@ export type ProficiencyDecision = {
 };
 
 export interface ProficiencyOutcome {
-  activation?: OutcomeCondition | null;
-  availability?: OutcomeCondition | null;
-  decision?: ProficiencyDecision | null;
-  duration: OutcomeDuration;
-  eligibility?: OutcomeCondition | null;
-  /** @nullable */
-  expires_with?: string | null;
+  activation: OutcomeCondition | null;
+  availability: OutcomeCondition | null;
+  change: ProficiencyChange;
+  decision: ProficiencyDecision | null;
+  eligibility: OutcomeCondition | null;
   field: string;
-  increase_from?: ProficiencyRank | null;
   /**
      * Threshold of this stage. The provider's own level is independent.
      * @minimum 0
      * @nullable
      */
-  level?: number | null;
+  level: number | null;
+  lifetime: GrantLifetime;
   /**
      * @minimum 0
      * @nullable
      */
-  option?: number | null;
+  option: number | null;
   /**
      * Rule ordinal and option ordinal within this provider. Configured skills use
      * STANDARD_SKILLS order, independent of the character's current eligibility.
      * @minimum 0
      * @nullable
      */
-  producer?: number | null;
+  producer: number | null;
   rank: ProficiencyRank;
   /**
      * An additional retention condition on a temporary benefit.
      * @nullable
      */
-  requires_carried?: string | null;
+  requires_carried: string | null;
   selection: OutcomeSelection;
   subject: ProficiencySubject;
   /** @nullable */
-  written?: string | null;
+  written: string | null;
 }
 
 export interface ProgressionAccessContextView {
@@ -7443,6 +7496,19 @@ export interface ProgressionDirectoryGroupView {
   label: string;
 }
 
+export type ProgressionEffectView = {
+  kind: 'proficiency';
+  value: ProficiencyOutcome;
+} | {
+  kind: 'advancement';
+  selection: OutcomeSelection;
+  value: Advancement;
+} | {
+  kind: 'deferred';
+  selection: OutcomeSelection;
+  value: DeferredGrant;
+};
+
 export interface ProgressionEntryView {
   condensable_match?: string;
   has_prerequisite_dependents?: boolean;
@@ -7568,32 +7634,6 @@ export interface ProgressionFinderView {
   next_offset?: number | null;
 }
 
-export type ProgressionPathAccessKind = typeof ProgressionPathAccessKind[keyof typeof ProgressionPathAccessKind];
-
-
-export const ProgressionPathAccessKind = {
-  proficiency_grant: 'proficiency_grant',
-  effect: 'effect',
-  rank_increase: 'rank_increase',
-  reference: 'reference',
-  companion_access: 'companion_access',
-  heritage_choice: 'heritage_choice',
-} as const;
-
-/**
- * One possible source-backed outcome, prior to any character selection.
- */
-export type ProgressionOutcome = {
-  kind: 'proficiency';
-  value: ProficiencyOutcome;
-} | {
-  kind: 'advancement';
-  value: Advancement;
-} | {
-  kind: 'deferred';
-  value: DeferredGrant;
-};
-
 export type ProgressionOutcomeLayout = {
   kind: 'single';
 } | {
@@ -7621,30 +7661,40 @@ export interface ProgressionOutcomePresentation {
   order: number;
   reverse_heading: string;
   /** @nullable */
-  summary?: string | null;
+  summary: string | null;
 }
 
 export interface ProgressionOutcomeView {
-  effect: ProgressionOutcome;
+  effect: ProgressionEffectView;
   presentation: ProgressionOutcomePresentation;
-  selection: OutcomeSelection;
   timing: OutcomeTiming;
 }
 
-export interface ProgressionRelatedSubjectView {
-  evidence?: RecordNavigationView | null;
+export type ProgressionPathAccessKind = {
+  kind: 'effect';
+  outcome: ProgressionOutcomeView;
+} | {
+  kind: 'rank_increase';
+} | {
+  kind: 'reference';
+} | {
+  kind: 'companion_access';
+} | {
+  kind: 'heritage_choice';
+};
+
+export type ProgressionRelatedSubjectView = ProgressionPathAccessKind & ({
+  evidence: RecordNavigationView | null;
   evidence_location?: ContentLocationView;
   id: string;
-  kind: ProgressionPathAccessKind;
   label: string;
   /**
      * @minimum 0
      * @nullable
      */
-  level?: number | null;
+  level: number | null;
   notes?: string[];
-  outcome?: ProgressionOutcomeView;
-}
+});
 
 export type ProgressionPathAccessView = ProgressionAccessOccurrenceView | ProgressionRelatedSubjectView;
 

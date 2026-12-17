@@ -21,6 +21,7 @@ pub struct DeferredGrant {
     /// GrantItem UUID on the provider.
     pub field: String,
     pub target: RecordKey,
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub level: Option<u8>,
     pub producer: RecordKey,
     pub producer_field: String,
@@ -28,7 +29,9 @@ pub struct DeferredGrant {
     /// Authored actor property or exact feature token consumed by this provider.
     pub option: String,
     /// Local ChoiceSet supplying this grant from a pool of earlier contributions.
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub selector: Option<usize>,
     /// An option cannot be selected if this feature is already present.
+    #[cfg_attr(feature = "openapi", schema(required))]
     pub excludes: Option<String>,
 }

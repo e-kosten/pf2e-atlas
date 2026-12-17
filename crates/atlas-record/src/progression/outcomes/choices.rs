@@ -12,7 +12,7 @@ impl Context<'_> {
                     r.producer == Some(index)
                         && r.selection == OutcomeSelection::Open
                         && r.rank == ProficiencyRank::Trained
-                        && r.duration == OutcomeDuration::Permanent
+                        && r.lifetime.duration() == OutcomeDuration::Permanent
                 }))
             .then_some(index)
         };
@@ -288,43 +288,63 @@ impl Context<'_> {
                             rows.push(row);
                         }
                     }
+                    if key.is_none() && self.open_skill_domain(prompt, &rows) {
+                        for row in &mut rows {
+                            row.selection = OutcomeSelection::Open;
+                        }
+                    }
                 }
                 _ => return None,
             }
         } else if key.is_none() {
-            let (option, expires) = match flag {
-                "expertLongevity" => ("expert-longevity", Some("Ancestral Longevity")),
-                "endlessMemories" => ("endless-memories", Some("Ancient Memories")),
-                "ancestralLongevity" => ("ancestral-longevity", None),
-                "ancientMemories" => ("ancient-memories", None),
-                "agelessSpirit" => ("ageless-spirit", None),
-                "flexibleStudies" => ("flexible-studies", None),
-                _ => return None,
-            };
             let text = self.description()?;
-            let statement = if let Some(parent) = expires {
-                if !text.contains(&format!("@UUID[Compendium.pf2e.feats-srd.Item.{parent}]")) {
-                    return None;
-                }
-                format!("This lasts until your {parent} expires.")
-            } else {
-                "This proficiency lasts until you prepare again.".into()
-            };
-            if !text.contains(&statement) {
-                return None;
-            }
-            let (producer, config) = self.temporary_prompt(index, option)?;
+            let option = crate::source_record::foundry_slug(flag);
+            let (producer, config) = self.temporary_prompt(index, &option)?;
             rows = self.configured(config, producer, field, value)?;
-            for row in &mut rows {
-                row.duration = OutcomeDuration::Temporary;
-                row.expires_with = expires.map(str::to_owned);
-                row.written = Some(statement.clone());
-            }
+            super::temporary::daily_choice(text, &mut rows)?;
         }
         for row in &mut rows {
             row.activation = activation.clone();
         }
         Some(rows)
+    }
+
+    /// An exhaustive literal selector can express the same open choice as
+    /// config:skills. Preserve source ordinals, even for a differently ordered list.
+    fn open_skill_domain(&self, prompt: &ChoiceSetRule, rows: &[ProficiencyOutcome]) -> bool {
+        if rows.len() != STANDARD_SKILLS.len()
+            || prompt.prompt.as_value().map(String::as_str)
+                != Some("PF2E.SpecificRule.Prompt.Skill")
+        {
+            return false;
+        }
+        let grants_choice = |text: &str| {
+            text.split(['>', '.']).any(|part| {
+                let part = part.trim();
+                part == "You gain the trained proficiency rank in one skill of your choice"
+                    || part == "You become trained in a skill of your choice"
+                    || part.starts_with(
+                        "You gain the trained proficiency rank in one skill of your choice and the @UUID[",
+                    )
+            })
+        };
+        self.description().is_some_and(grants_choice)
+            && STANDARD_SKILLS.iter().all(|&name| {
+                rows.iter().any(|row| {
+                    let Some(OutcomeCondition::PriorRank {
+                        subject,
+                        comparison: GrantComparison::Exact,
+                        rank: atlas_domain::ProficiencyState::Untrained,
+                    }) = &row.eligibility
+                    else {
+                        return false;
+                    };
+                    matches!(subject, ProficiencySubject::Skill { name: skill } if skill == name)
+                        && subject == &row.subject
+                        && row.rank == ProficiencyRank::Trained
+                        && row.availability.is_none()
+                })
+            })
     }
 
     pub(super) fn temporary_prompt(
@@ -422,7 +442,7 @@ fn complements(high: &ProficiencyOutcome, low: &ProficiencyOutcome) -> bool {
     let Some(PriorRank {
         subject: skill,
         comparison,
-        rank: Some(ProficiencyRank::Trained),
+        rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
     }) = &high.eligibility
     else {
         return false;
@@ -433,7 +453,7 @@ fn complements(high: &ProficiencyOutcome, low: &ProficiencyOutcome) -> bool {
             Some(PriorRank {
                 subject: other,
                 comparison: Exact | AtMost,
-                rank: None,
+                rank: atlas_domain::ProficiencyState::Untrained,
             }),
         ) => skill == other,
         (Exact, Some(Not(test))) => Some(test.as_ref()) == high.eligibility.as_ref(),

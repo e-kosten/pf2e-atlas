@@ -2,9 +2,45 @@
 use super::{proficiency_rank_label, proficiency_subject_label, qualification};
 use atlas_domain::ProficiencyDecision;
 use atlas_domain::{
-    GrantComparison, GrantExpression, OutcomeCondition as Condition, OutcomeDuration,
-    OutcomeSelection, ProficiencyOutcome,
+    GrantComparison, GrantExpression, OutcomeCondition as Condition, OutcomeSelection,
+    ProficiencyOutcome,
 };
+
+fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
+    use atlas_domain::{Expiration, GrantLifetime, OutcomeTrigger, ScopedPermission};
+    let GrantLifetime::Temporary {
+        trigger,
+        expires,
+        permission,
+        ..
+    } = &p.lifetime
+    else {
+        return None;
+    };
+    let start = match trigger {
+        OutcomeTrigger::DailyPreparations => "Choose during daily preparations. ",
+        _ => "",
+    };
+    let end = match expires {
+        Expiration::Minutes { minutes } => format!(
+            "The benefit lasts for {minutes} minute{}.",
+            if *minutes == 1 { "" } else { "s" }
+        ),
+        Expiration::NextDailyPreparations => {
+            "The benefit lasts until your next daily preparations.".into()
+        }
+        Expiration::WithSource { source } => format!("The benefit ends with {source}."),
+        Expiration::WhileActive | Expiration::Unknown => "The benefit is temporary.".into(),
+    };
+    let mut note = format!("{start}{end}");
+    if let Some(ScopedPermission::PairedSkillFeat {
+        level_divisor: 2, ..
+    }) = permission
+    {
+        note.push_str(" You also gain a temporary skill feat requiring this rank in the chosen skill. Use half your level for that feat’s level requirement. This rank can’t qualify you for permanent options.");
+    }
+    Some(note)
+}
 
 fn class_name(guard: &Condition) -> Option<String> {
     match guard {
@@ -22,8 +58,13 @@ fn condition(value: &Condition) -> Option<String> {
         Condition::RelatedToProphecy => {
             "the skill relates to the prophecy you worked out with your GM".into()
         }
-        Condition::ClassFeatureRank { subject, rank } => format!(
-            "a class feature grants you {} proficiency in {}",
+        Condition::ClassFeatureRank {
+            subject,
+            rank,
+            class,
+        } => format!(
+            "a {}class feature grants you {} proficiency in {}",
+            class.as_ref().map(|s| format!("{s} ")).unwrap_or_default(),
             proficiency_rank_label(*rank).to_lowercase(),
             proficiency_subject_label(subject)
         ),
@@ -37,6 +78,7 @@ fn condition(value: &Condition) -> Option<String> {
         } => {
             let skill = proficiency_subject_label(subject);
             let rank = rank
+                .earned()
                 .map(proficiency_rank_label)
                 .unwrap_or("Untrained")
                 .to_ascii_lowercase();
@@ -174,7 +216,9 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
     let mut notes = Vec::new();
     let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
-    if let Some(from) = outcome.increase_from
+    if let Some(from) = outcome
+        .increase_from()
+        .and_then(atlas_domain::ProficiencyState::earned)
         && matches!(
             outcome.subject,
             atlas_domain::ProficiencySubject::SkillGroup { .. }
@@ -201,6 +245,16 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
             None => "Choose a new Lore subcategory to become trained in.".into(),
         }];
     }
+    if matches!(
+        outcome.subject,
+        atlas_domain::ProficiencySubject::SkillGroup {
+            group: atlas_domain::SkillGroup::UndeadLore
+        }
+    ) {
+        return vec![format!(
+            "Choose {name}. Each pick must concern a different type of undead."
+        )];
+    }
     if outcome.requires_carried.as_deref() == Some("tome")
         && let Some(pick) = outcome.pick()
     {
@@ -222,9 +276,20 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
         notes.push("You keep this rank while carrying the tome, until your next daily preparations. It can’t qualify you for a skill increase or a permanent option.".into());
         return notes;
     }
-    if let Some(parent) = &outcome.expires_with {
+    if let Some(parent) = outcome.lifetime.parent() {
+        let when = if matches!(
+            outcome.lifetime,
+            atlas_domain::GrantLifetime::Temporary {
+                trigger: atlas_domain::OutcomeTrigger::DailyPreparations,
+                ..
+            }
+        ) {
+            " during daily preparations"
+        } else {
+            ""
+        };
         return vec![format!(
-            "When you use {parent} during daily preparations, you can also choose {name} if you’re already trained in it. You become an expert in {name} until your next daily preparations."
+            "When you use {parent}{when}, you can also choose {name} if you’re already trained in it. You become an expert in {name} until {parent} ends."
         )];
     }
     let selected = matches!(
@@ -233,6 +298,9 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
     );
     let second = second_pick_rank(outcome);
     match (choice, second.or(outcome.eligibility.as_ref()), selected) {
+        (Some(ProficiencyDecision::LoreAlternative { restriction }), _, _) => {
+            notes.push(format!("Choose {name} or {restriction}."))
+        }
         (Some(ProficiencyDecision::GameMaster), _, _) => {
             notes.push("The GM determines the clockwork entity’s skill.".into())
         }
@@ -262,7 +330,7 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
                 Some(ProficiencyDecision::Pick { position: 2, .. }) => " as your second skill",
                 _ => "",
             };
-            let prior = match rank {
+            let prior = match rank.earned() {
                 None => "untrained",
                 Some(atlas_domain::ProficiencyRank::Trained) => "trained",
                 Some(atlas_domain::ProficiencyRank::Expert) => "an expert",
@@ -284,7 +352,7 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
             Some(Condition::PriorRank {
                 subject,
                 comparison: GrantComparison::Exact,
-                rank: Some(atlas_domain::ProficiencyRank::Expert),
+                rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Expert),
             }),
             true,
         ) if matches!(
@@ -318,8 +386,8 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
     {
         notes.push(restriction(guard));
     }
-    if outcome.duration == OutcomeDuration::Temporary {
-        notes.push("Lasts until your next daily preparations.".into());
+    if let Some(summary) = lifetime_note(outcome) {
+        notes.push(summary);
     }
     notes
 }
