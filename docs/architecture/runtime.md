@@ -192,7 +192,9 @@ covers every valid choice at the relevant time. Temporary proficiency cannot
 supply permanent training. Award proof retains its acquisition and recheck
 rules independently of discovery. A conflict in a choice cannot establish a
 guarantee by removing the disputed alternatives. Compatible destinations
-and unrelated grants remain discoverable.
+and unrelated grants remain discoverable. A choice between a named Lore
+and a school-specific Lore guarantees training in Lore. It cannot prove
+training in the named subject alone.
 
 A proficiency minimum grants at least the named rank. A one-step increase
 uses the preceding rank as input. Untrained is a known input with value

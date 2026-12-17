@@ -37,6 +37,24 @@ fn attribute(path: &str, attribute: Attribute, minimum: i8) -> Requirement {
     requirement(path, Fact::AttributeMinimum { attribute, minimum })
 }
 
+fn fixed_grant() -> Occurrence {
+    Occurrence {
+        kind: ProgressionAccessRole::Grant,
+        label: String::new(),
+        notes: vec![],
+        id: "grant".into(),
+        provider: "feats-srd:exampleprovider1".into(),
+        target: "feats-srd:exampletarget001".into(),
+        printed_level: Some(2),
+        route_level: Some(Level::Granted { level: 2 }),
+        grant_choices: Vec::new(),
+        allow_duplicate: None,
+        mechanism: Mechanism::FixedGrant {},
+        evidence: vec![],
+        qualification: None,
+    }
+}
+
 #[test]
 fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
     use Attribute::{Constitution, Intelligence, Wisdom};
@@ -59,21 +77,7 @@ fn provider_premises_preserve_alternatives_and_stronger_thresholds() {
     let tree = all("root", vec![alt, d.clone()]);
     assert_eq!(remaining(&tree, &mut |node| proves(&a, node)), Some(d));
 
-    let mut occurrence = Occurrence {
-        kind: ProgressionAccessRole::Grant,
-        label: String::new(),
-        notes: vec![],
-        id: "grant".into(),
-        provider: "feats-srd:exampleprovider1".into(),
-        target: "feats-srd:exampletarget001".into(),
-        printed_level: Some(2),
-        route_level: Some(Level::Granted { level: 2 }),
-        grant_choices: Vec::new(),
-        allow_duplicate: None,
-        mechanism: Mechanism::FixedGrant {},
-        evidence: vec![],
-        qualification: None,
-    };
+    let mut occurrence = fixed_grant();
     let same = std::slice::from_ref(&a);
     let silent = qualify(&occurrence, same, same, None, None, &AwardSkills::default());
     assert_eq!(silent.normal_entry, Some(Residual::Covered));
@@ -1054,7 +1058,7 @@ fn alternatives_require_coverage_of_every_possible_skill() {
     assert!(!implies_subject(&group(SkillGroup::AnyLore), &lore));
     let mut training = atlas_record::progression::SkillChoiceGrant {
         field: "/system/rules/2".into(),
-        producer: 1,
+        producer: Some(1),
         rank: ProficiencyRank::Trained,
         options: vec![skill("Arcana"), skill("Nature")],
     };
@@ -1090,6 +1094,58 @@ fn alternatives_require_coverage_of_every_possible_skill() {
     ));
     training.options.clear();
     assert!(!choice_meets(&either, &training, None));
+
+    let written = atlas_record::progression::SkillChoiceGrant {
+        producer: None,
+        field: "/system/description/value".into(),
+        options: vec![lore.clone(), group(SkillGroup::AnyLore)],
+        rank: ProficiencyRank::Trained,
+    };
+    assert!(choice_meets(
+        &trained(group(SkillGroup::AnyLore)),
+        &written,
+        None
+    ));
+    assert!(choice_meets(
+        &trained(group(SkillGroup::RecallKnowledge)),
+        &written,
+        None
+    ));
+    assert!(!choice_meets(&trained(lore), &written, Some(&trigger(0))));
+    assert!(!choice_meets(&arcana, &written, None));
+
+    let mut skills = AwardSkills {
+        choices: vec![written],
+        ..Default::default()
+    };
+    let evidence = |skills: &AwardSkills, required| {
+        let result = qualify(
+            &fixed_grant(),
+            &[],
+            &[trained(group(required))],
+            None,
+            None,
+            skills,
+        );
+        assert_eq!(result.route_requirements, Residual::Covered);
+        assert_eq!(result.evidence.len(), 1);
+        result.evidence[0].location.field.clone()
+    };
+    assert_eq!(
+        evidence(&skills, SkillGroup::AnyLore),
+        "/system/description/value"
+    );
+    skills
+        .fixed
+        .push(atlas_record::progression::FixedSkillGrant {
+            field: "/system/trainedSkills/value/0".into(),
+            subject: skill("Arcana"),
+            rank: ProficiencyRank::Trained,
+        });
+    assert_eq!(
+        evidence(&skills, SkillGroup::AnySkill),
+        "/system/trainedSkills/value/0"
+    );
 }
 
 #[test]

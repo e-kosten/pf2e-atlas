@@ -25,7 +25,8 @@ pub struct FixedSkillGrant {
 /// A producer guarantees one of these skills, never all of them.
 #[derive(Debug, Clone)]
 pub struct SkillChoiceGrant {
-    pub producer: usize,
+    /// Absent for a written choice without a Foundry selection rule.
+    pub producer: Option<usize>,
     pub options: Vec<ProficiencySubject>,
     pub rank: ProficiencyRank,
     pub field: String,
@@ -170,7 +171,7 @@ fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
                 && !options.is_empty()
             {
                 training.choices.push(SkillChoiceGrant {
-                    producer,
+                    producer: Some(producer),
                     options,
                     rank,
                     field,
@@ -182,20 +183,36 @@ fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
         training.fixed = guarded;
         return training;
     }
-    grants.extend(
-        initial_training(record, item)
-            .outcomes
-            .into_iter()
-            .filter(|row| {
-                row.selection == OutcomeSelection::Fixed
-                    && row.lifetime.supports_permanent_training()
-            })
-            .map(|row| FixedSkillGrant {
+    for row in initial_training(record, item).outcomes {
+        if !row.lifetime.supports_permanent_training() {
+            continue;
+        }
+        if row.selection == OutcomeSelection::Fixed {
+            grants.push(FixedSkillGrant {
                 field: row.field,
                 subject: row.subject,
                 rank: row.rank,
-            }),
-    );
+            });
+        } else if matches!(
+            row.decision,
+            Some(atlas_domain::ProficiencyDecision::LoreAlternative { .. })
+        ) && matches!(row.subject, ProficiencySubject::Lore { .. })
+        {
+            // Either arm supplies Lore training. The constrained arm proves
+            // only the group, never a particular Lore or an open selection.
+            training.choices.push(SkillChoiceGrant {
+                producer: None,
+                field: super::access::description().into(),
+                rank: row.rank,
+                options: vec![
+                    row.subject,
+                    ProficiencySubject::SkillGroup {
+                        group: atlas_domain::SkillGroup::AnyLore,
+                    },
+                ],
+            });
+        }
+    }
     if let Some((written, passage)) = award.prose {
         // Do not use prose to bypass an inactive upgrade for this skill, or
         // to resolve disagreement about the selected branch. Independent

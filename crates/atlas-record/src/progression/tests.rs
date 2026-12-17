@@ -2378,7 +2378,7 @@ fn only_an_unconditional_upgrade_from_the_bound_choice_establishes_training() {
         let grants = award_skills(&source, 3);
         assert_eq!(grants.choices.len(), usize::from(expected));
         if let Some(grant) = grants.choices.first() {
-            assert_eq!(grant.producer, 0);
+            assert_eq!(grant.producer, Some(0));
             assert_eq!(grant.options.len(), 2);
             assert_eq!(grant.field, "/system/rules/2");
         }

@@ -13,7 +13,7 @@ fn background(description: &str, lore: &[&str]) -> SourceBackedRecord {
 }
 
 #[test]
-fn initial_lore_alternatives_are_possible_but_cannot_prove_permanent_training() {
+fn initial_lore_alternatives_prove_only_shared_training() {
     let clause = "You're also trained in the Politics Lore skill or a Lore skill associated with your school.";
     let provider = background(clause, &["Politics Lore"]);
     let results = proficiency_outcomes(&provider);
@@ -34,7 +34,19 @@ fn initial_lore_alternatives_are_possible_but_cannot_prove_permanent_training() 
             name: "Arcana".into()
         }
     );
-    assert!(awards.choices.is_empty());
+    assert_eq!(awards.choices.len(), 1);
+    let choice = &awards.choices[0];
+    assert_eq!(choice.producer, None);
+    assert_eq!(choice.field, "/system/description/value");
+    assert_eq!(
+        choice.options,
+        vec![
+            row.subject.clone(),
+            ProficiencySubject::SkillGroup {
+                group: atlas_domain::SkillGroup::AnyLore
+            }
+        ]
+    );
     let fixed = background(
         "You're trained in the Arcana skill and the Politics Lore skill.",
         &["Politics Lore"],

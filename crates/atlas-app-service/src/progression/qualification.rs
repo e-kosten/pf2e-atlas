@@ -545,7 +545,9 @@ fn implies_subject(given: &ProficiencySubject, required: &ProficiencySubject) ->
                             | "Society"
                     ))
         }
-        ProficiencySubject::Lore { .. } => matches!(group, AnyLore | AnySkill | RecallKnowledge),
+        ProficiencySubject::Lore { .. } | ProficiencySubject::SkillGroup { group: AnyLore } => {
+            matches!(group, AnyLore | AnySkill | RecallKnowledge)
+        }
         _ => false,
     }
 }
@@ -574,7 +576,7 @@ fn choice_meets(
         parent: None,
         ..
     }) = trigger
-        && *producer == training.producer
+        && Some(*producer) == training.producer
     {
         return training.options.get(*option).is_some_and(|skill| {
             matches!(skill,ProficiencySubject::Skill{name} if name.eq_ignore_ascii_case(value))
@@ -595,12 +597,13 @@ fn training_evidence<'a>(
     skills: &'a AwardSkills,
     trigger: Option<&Expression>,
 ) -> Option<(&'a str, Option<usize>)> {
-    if let Some(training) = skills
+    let choice = skills
         .choices
         .iter()
         .find(|choice| choice_meets(node, choice, trigger))
-    {
-        return Some((&training.field, Some(training.producer)));
+        .map(|training| (training.field.as_str(), training.producer));
+    if matches!(choice, Some((_, Some(_)))) {
+        return choice;
     }
     skills
         .fixed
@@ -608,6 +611,7 @@ fn training_evidence<'a>(
         .filter(|grant| covers(node, &grant.subject, grant.rank))
         .min_by_key(|grant| matches!(grant.subject, ProficiencySubject::Lore { .. }))
         .map(|grant| (grant.field.as_str(), None))
+        .or(choice)
 }
 
 fn listing(route: &Occurrence) -> Option<(SourceContentLocator, &str)> {
@@ -827,7 +831,9 @@ fn qualify(
         waived_requirements,
         evidence: fields
             .into_iter()
-            .filter(|field| field != "/system/description/value")
+            // A separate passage already cites written co-awards. A choice
+            // in the description can also be the only training evidence.
+            .filter(|field| skills.passage.is_none() || field != "/system/description/value")
             .filter_map(|field| {
                 let locator = SourceContentLocator {
                     record: RecordKey::parse(&route.provider).ok()?,
