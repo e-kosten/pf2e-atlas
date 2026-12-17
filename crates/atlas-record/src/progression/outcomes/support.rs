@@ -90,7 +90,7 @@ struct Links {
 
 static LINKS: LazyLock<Links> = LazyLock::new(|| {
     let mut links = Links::default();
-    for (owner, review) in CATALOG.iter() {
+    for (owner, review) in CATALOG.iter().flatten() {
         let mut link = |target: &'static RecordKey, witness: Witness<'static>| {
             links
                 .targets
@@ -166,7 +166,10 @@ impl ProficiencySupport {
     }
     pub(super) fn reconcile(&self, context: &Context<'_>, evidence: &mut ProficiencyEvidence) {
         use atlas_domain::{Expiration, GrantLifetime, OutcomeTrigger};
-        let lookup = CATALOG.get_key_value(context.record.key());
+        let lookup = CATALOG
+            .as_ref()
+            .ok()
+            .and_then(|c| c.get_key_value(context.record.key()));
         let review = lookup.map(|(_, review)| review);
         let supported = |target: &'static RecordKey| {
             lookup.is_some_and(|(owner, _)| self.verified.contains(&(owner, target)))

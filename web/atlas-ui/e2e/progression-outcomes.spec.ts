@@ -120,6 +120,15 @@ test("explains Captivator’s single choice once and preserves all four paths", 
   await expect(section).not.toContainText("You can choose Deception");
 });
 
+test("keeps the exception on a standalone skill grant", async ({ page }) => {
+  await page.goto("/characters/progression?record=classes%3AYix76sfxrIlltSTJ");
+  const section = page.getByRole("region", { name: "Proficiencies" });
+  await expect(section.getByRole("link", { name: "Trained in Nature" })).toBeVisible();
+  await expect(section).toContainText(
+    "Doesn’t apply if you have the Vindicator feature.",
+  );
+});
+
 test("lists a shared skill once with the choices and exception that grant it", async ({
   page,
 }) => {

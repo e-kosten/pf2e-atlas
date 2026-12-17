@@ -18,10 +18,13 @@ pub(super) fn identify(row: &mut ProficiencyOutcome, paired: &[[usize; 2]]) {
             OutcomeSelection::Named => format!("{field}:options"),
             OutcomeSelection::Open => format!("{field}:selection"),
             // The written rule can award multiple independent subjects.
-            _ => format!(
-                "{field}:{}",
-                serde_json::to_string(&row.subject).expect("typed subject")
-            ),
+            _ => {
+                // An absent identity is reported as MissingWitness by into_grants.
+                let Ok(subject) = serde_json::to_string(&row.subject) else {
+                    return;
+                };
+                format!("{field}:{subject}")
+            }
         }
     };
     row.grant_key = Some(key);

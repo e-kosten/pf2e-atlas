@@ -86,7 +86,7 @@ impl AtlasAppService {
                         finder_summaries(retrieval, candidate.context_owner.iter().cloned())?;
                     let context = candidate.context(&titles);
                     ProgressionSubjectResult::Overview {
-                        attribute: attribute_context(retrieval, &key)?,
+                        attribute: attribute_context(retrieval, &key)?.map(Box::new),
                         node: Box::new(candidate.into_node(retrieval)),
                         context,
                         incoming: graph::subject_paths(

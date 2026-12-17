@@ -558,13 +558,16 @@ pub(in crate::progression) fn grant_view(
                 && !browse_skills
                 && !shared_prior
                 && !c.implied_by(p)
-                && let Some(text) = condition(c)
             {
-                extra.push(format!(
-                    "{} in {} applies if {text}.",
-                    rank(p.rank),
-                    subject(&p.subject)
-                ));
+                if let Some(text) = condition(c) {
+                    extra.push(format!(
+                        "{} in {} applies if {text}.",
+                        rank(p.rank),
+                        subject(&p.subject)
+                    ));
+                } else if p.eligibility.is_none() {
+                    extra.push(restriction(c));
+                }
             }
             if restricted || p.level.is_some() {
                 let when = p

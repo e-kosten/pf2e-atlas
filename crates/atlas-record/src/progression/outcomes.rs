@@ -157,6 +157,15 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
     ) {
         return evidence;
     }
+    // An unreadable catalog may contain an exclusion on an otherwise valid rule.
+    // Never publish that rule as an unrestricted award.
+    if catalog::GRANTS.is_err() || reviewed::CATALOG.is_err() {
+        evidence.diagnostics.push(ProficiencyDiagnostic {
+            field: "/system".into(),
+            reason: ProficiencyIssue::MissingWitness,
+        });
+        return evidence;
+    }
     let rules = item
         .rules()
         .value()

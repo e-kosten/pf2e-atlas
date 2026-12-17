@@ -288,7 +288,7 @@ fn award(record: &SourceBackedRecord) -> Option<Award<'_>> {
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return None;
     };
-    if let Some(review) = reviewed::CATALOG.get(record.key())
+    if let Some(review) = reviewed::CATALOG.as_ref().ok()?.get(record.key())
         && let reviewed::evidence::Rule::NamedLore { name } = &review.rule
     {
         return Some(

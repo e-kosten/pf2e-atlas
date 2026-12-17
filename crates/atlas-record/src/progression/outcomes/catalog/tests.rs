@@ -39,7 +39,7 @@ fn grants_are_bounded_and_ambiguous_shapes_are_rejected() {
         *invalid.pointer_mut(path).unwrap() = replacement;
         assert!(!valid(invalid), "{path}");
     }
-    for review in GRANTS.values() {
+    for review in GRANTS.as_ref().unwrap().values() {
         assert!(review.valid());
     }
 }
@@ -88,7 +88,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
         let doc = pin(path);
         let source = record(pack, doc.clone());
         assert!(seen.insert(source.key().clone()));
-        let review = &GRANTS[source.key()];
+        let review = &GRANTS.as_ref().unwrap()[source.key()];
         let evidence = proficiency_evidence(&source);
         let qualified = matches!(review.effect, Effect::QualifyChoice { .. });
         let is_reviewed = |row: &&ProficiencyOutcome| {
@@ -173,7 +173,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             );
         }
     }
-    assert_eq!(seen.len(), GRANTS.len());
+    assert_eq!(seen.len(), GRANTS.as_ref().unwrap().len());
 }
 
 fn check_grant(name: &str, rows: &[&ProficiencyOutcome]) {

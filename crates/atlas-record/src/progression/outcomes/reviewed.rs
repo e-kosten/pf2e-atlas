@@ -11,12 +11,11 @@ use std::sync::LazyLock;
 pub(super) mod evidence;
 use evidence::{Catalog, GuardedSkill, Review, Rule};
 
-pub(super) static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
+pub(super) static CATALOG: LazyLock<serde_json::Result<Catalog>> = LazyLock::new(|| {
     serde_json::from_str(include_str!(concat!(
         env!("OUT_DIR"),
         "/grant_evidence.json"
     )))
-    .expect("build-checked proficiency evidence")
 });
 
 pub(super) fn sentence<'a>(text: &'a str, clause: &str) -> Option<&'a str> {
@@ -80,7 +79,7 @@ impl GuardedSkill {
 
 impl Context<'_> {
     pub(super) fn review(&self) -> Option<&'static Review> {
-        CATALOG.get(self.record.key())
+        CATALOG.as_ref().ok()?.get(self.record.key())
     }
 
     pub(super) fn reviewed(

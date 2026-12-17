@@ -151,7 +151,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         support.observe(&record);
         assert!(sources.insert(record.key().clone(), record).is_none());
     }
-    for (key, review) in CATALOG.iter() {
+    for (key, review) in CATALOG.as_ref().unwrap().iter() {
         let record = &sources[key];
         let evidence = support.interpret(record);
         assert!(
@@ -261,7 +261,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
 
 #[test]
 fn malformed_reviews_do_not_create_or_retarget_grants() {
-    for (key, review) in CATALOG.iter() {
+    for (key, review) in CATALOG.as_ref().unwrap().iter() {
         assert!(review.valid(key));
         let mut doc = serde_json::to_value(review).unwrap();
         match &review.rule {

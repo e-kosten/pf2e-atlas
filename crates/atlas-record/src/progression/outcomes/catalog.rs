@@ -14,15 +14,13 @@ mod types;
 mod validation;
 use types::*;
 
-static GRANTS: LazyLock<Catalog> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/grants.json")))
-        .expect("build-validated proficiency grants")
-});
+pub(super) static GRANTS: LazyLock<serde_json::Result<Catalog>> =
+    LazyLock::new(|| serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/grants.json"))));
 
 /// Potential providers with no navigable target. Callers must verify the
 /// source before including them in progression availability.
 pub fn symbolic_providers() -> impl Iterator<Item = &'static atlas_domain::RecordKey> {
-    GRANTS.iter().filter_map(|(key, r)| {
+    GRANTS.iter().flatten().filter_map(|(key, r)| {
         matches!(
             &r.effect,
             Effect::Temporary {
@@ -63,7 +61,7 @@ fn witness(item: ItemSourceView<'_>) -> Option<String> {
 
 impl Context<'_> {
     pub(super) fn reviewed_grants(&self, evidence: &mut ProficiencyEvidence) {
-        let Some(review) = GRANTS.get(self.record.key()) else {
+        let Some(review) = GRANTS.as_ref().ok().and_then(|c| c.get(self.record.key())) else {
             return;
         };
         let matches = self
@@ -116,7 +114,10 @@ impl Review {
                 paired_skill_feat_divisor,
                 ranks,
             } => {
-                for mut row in ranks.outcomes(target, &self.field, key) {
+                let Some(branches) = ranks.outcomes(target, &self.field, key) else {
+                    return false;
+                };
+                for mut row in branches {
                     row.written = Some(self.clause.clone());
                     row.restrictions
                         .splice(0..0, self.restrictions.iter().cloned());
@@ -141,7 +142,7 @@ impl Review {
 }
 
 impl Ranks {
-    fn outcomes(&self, target: &Target, field: &str, key: &str) -> Vec<ProficiencyOutcome> {
+    fn outcomes(&self, target: &Target, field: &str, key: &str) -> Option<Vec<ProficiencyOutcome>> {
         let mut rows = vec![];
         match self {
             Ranks::Floors { branches } => {
@@ -149,16 +150,16 @@ impl Ranks {
                     for mut row in target.outcomes(field, key, branch.rank) {
                         row.level = branch.level;
                         row.restrictions.extend(branch.restriction.iter().cloned());
-                        row.eligibility =
-                            branch.prior.as_ref().map(|p| OutcomeCondition::PriorRank {
+                        if let Some(p) = &branch.prior {
+                            row.eligibility = Some(OutcomeCondition::PriorRank {
                                 subject: p.lore.as_ref().map_or_else(
                                     || row.subject.clone(),
                                     |name| ProficiencySubject::Lore { name: name.clone() },
                                 ),
                                 comparison: p.comparison,
-                                rank: ProficiencyState::from_value(p.rank.into())
-                                    .expect("validated prior rank"),
+                                rank: ProficiencyState::from_value(p.rank.into())?,
                             });
+                        }
                         rows.push(row);
                     }
                 }
@@ -181,7 +182,7 @@ impl Ranks {
                 }
             }
         }
-        rows
+        Some(rows)
     }
 }
 

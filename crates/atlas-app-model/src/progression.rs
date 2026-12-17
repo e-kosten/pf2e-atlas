@@ -1069,7 +1069,7 @@ pub enum ProgressionSubjectResult {
     Overview {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "openapi", schema(nullable = false))]
-        attribute: Option<ProgressionAttributeView>,
+        attribute: Option<Box<ProgressionAttributeView>>,
         node: Box<ProgressionSubjectView>,
         context: Option<String>,
         incoming: ProgressionGraphPageView,
