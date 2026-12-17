@@ -103,7 +103,13 @@ pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTim
         return unknown();
     }
     if row.increase_from().is_some()
-        && matches!(row.subject, atlas_domain::ProficiencySubject::Skill { .. })
+        && matches!(
+            row.subject,
+            atlas_domain::ProficiencySubject::Skill { .. }
+                | atlas_domain::ProficiencySubject::SkillGroup {
+                    group: atlas_domain::SkillGroup::AnySkill
+                }
+        )
     {
         let minimum = match row.rank {
             atlas_domain::ProficiencyRank::Master => Some(7),

@@ -14,6 +14,59 @@ impl Review {
         let nonempty = |s: &str| !s.trim().is_empty() && s.trim() == s;
         let skill = |s: &String| STANDARD_SKILLS.contains(&s.as_str());
         let valid = match &self.rule {
+            Rule::SkillChoice {
+                skills,
+                picks,
+                rank,
+                effect,
+                conflict,
+                replacement,
+                additional,
+                shared,
+                prior,
+                required,
+            } => {
+                distinct(skills)
+                    && skills.iter().all(|s| skill(s) && self.clause.contains(s))
+                    && (1..=2).contains(picks)
+                    && usize::from(*picks) <= skills.len()
+                    && skills.len() + usize::from(*picks) <= STANDARD_SKILLS.len()
+                    && shared
+                        .as_ref()
+                        .is_none_or(|s| skill(s) && !skills.contains(s) && self.clause.contains(s))
+                    && prior.is_none_or(|r| r.value() < rank.value())
+                    && required
+                        .is_none_or(|r| r == Trained && self.clause.contains("trained in both"))
+                    && nonempty(replacement)
+                    && self.clause.contains(replacement)
+                    && matches!(rank, Trained | Expert)
+                    && !(effect.is_some() && conflict.is_some())
+                    && (conflict.is_none() || (*rank == Trained && *picks == 1))
+                    && (!additional || effect.is_some())
+            }
+            Rule::LoreSchedule {
+                names,
+                picks,
+                stages,
+            } => {
+                distinct(names)
+                    && names
+                        .iter()
+                        .all(|n| n.ends_with(" Lore") && self.clause.contains(n))
+                    && (1..=2).contains(picks)
+                    && usize::from(*picks) <= names.len()
+                    && !stages.is_empty()
+                    && stages
+                        .iter()
+                        .all(|s| s.level.is_none_or(|l| (1..=20).contains(&l)))
+                    && stages
+                        .windows(2)
+                        .all(|s| s[0].rank < s[1].rank && s[0].level < s[1].level)
+            }
+            Rule::ConditionalPicks { group, picks } => {
+                *picks == 2 && matches!(group, SkillGroup::UndeadLore | SkillGroup::AnyLore)
+            }
+            Rule::TrainingPicks { effects } => effects.windows(2).all(|p| p[0] < p[1]),
             Rule::LoreIncreases { title, repeat } => {
                 nonempty(title) && nonempty(repeat) && owner.pack().as_str() == "feats-srd"
             }

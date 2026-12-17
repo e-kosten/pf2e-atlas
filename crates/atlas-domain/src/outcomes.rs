@@ -271,49 +271,6 @@ impl ProficiencyOutcome {
         }
     }
 
-    /// Factor only predicates that follow the selected subject. Availability
-    /// describes the entire prompt and is never rebound to a single member.
-    pub fn abstract_skill(&mut self) -> Option<SkillBinding> {
-        if self.selection != OutcomeSelection::Open {
-            return None;
-        }
-        let ProficiencySubject::Skill { name } = &self.subject else {
-            return None;
-        };
-        let member = SkillBinding {
-            name: name.clone(),
-            option: self.option.take(),
-        };
-        self.subject = ProficiencySubject::SkillGroup {
-            group: crate::SkillGroup::AnySkill,
-        };
-        let selected = self.subject.clone();
-        self.visit_guards(|guard| {
-            if let OutcomeCondition::PriorRank { subject, .. } = guard
-                && let ProficiencySubject::Skill { name } = subject
-                && *name == member.name
-            {
-                *subject = selected.clone();
-            } else if let OutcomeCondition::Not(inner) = guard
-                && let OutcomeCondition::Grant(GrantExpression::Choice {
-                    producer,
-                    option,
-                    value,
-                    label: None,
-                    label_token: None,
-                    parent: None,
-                }) = inner.as_ref()
-                && Some(*option) == member.option
-                && *value == member.name.to_ascii_lowercase()
-            {
-                *guard = OutcomeCondition::DifferentPick {
-                    producer: *producer,
-                };
-            }
-        });
-        Some(member)
-    }
-
     fn bind_skill(&mut self, member: &SkillBinding) {
         self.subject = ProficiencySubject::Skill {
             name: member.name.clone(),

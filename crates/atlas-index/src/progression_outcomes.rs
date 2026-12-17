@@ -115,12 +115,19 @@ fn proficiency_operation(p: &ProficiencyOutcome) -> &'static str {
 }
 
 fn proficiency_rows(
-    provider: Option<u8>,
+    support: &progression::ProficiencySupport,
+    record: &SourceBackedRecord,
     grants: &[ProficiencyGrant],
 ) -> Result<Vec<Row>, IndexError> {
-    occurrences(grants)
+    grants
+        .iter()
+        .flat_map(|g| &g.effects)
+        .flat_map(|b| {
+            let timing = support.timing(record, &b.effect);
+            b.outcomes().map(move |p| (p, timing))
+        })
         .enumerate()
-        .map(|(ordinal, g)| {
+        .map(|(ordinal, (g, timing))| {
             Ok(Row {
                 ordinal,
                 field: g.field.clone(),
@@ -139,7 +146,7 @@ fn proficiency_rows(
                 }
                 .into(),
                 level: g.level,
-                timing: timing::proficiency(provider, &g),
+                timing,
             })
         })
         .collect()
@@ -293,7 +300,8 @@ effect_operations! {
 impl Prepared<'_> {
     pub(crate) fn project(&self, record: &SourceBackedRecord) -> Result<Vec<Row>, IndexError> {
         let provider = timing::provider_level(record);
-        let mut rows = proficiency_rows(provider, &self.support.interpret(record).into_grants().0)?;
+        let mut rows =
+            proficiency_rows(self.support, record, &self.support.interpret(record).grants)?;
         for effect in local_effects(record, self.spells) {
             let target = effect.target();
             let selection = selection_name(effect.selection());
@@ -430,10 +438,10 @@ impl crate::SqliteIndexReader {
             return Ok(page);
         };
         let provider = timing::provider_level(&source);
-        let (grants, diagnostics) = self
-            .proficiency_support([&source])?
-            .interpret(&source)
-            .into_grants();
+        let support = self.proficiency_support([&source])?;
+        let evidence = support.interpret(&source);
+        let grants = evidence.grants;
+        let diagnostics = evidence.diagnostics;
         if offset == 0 {
             page.diagnostics = diagnostics;
         }
@@ -449,10 +457,10 @@ impl crate::SqliteIndexReader {
             let visible = position >= offset && position - offset < limit;
             let mut times = Vec::new();
             for branch in &grant.effects {
-                let mut time = None;
+                let expected = support.timing(&source, &branch.effect);
                 for mut effect in branch.outcomes() {
                     let row = rows.next()?.ok_or_else(stale)?;
-                    let expected = timing::proficiency(provider, &effect);
+
                     let subject = skill_rank_subject_key(effect.subject.clone(), effect.rank)?;
                     if ordinal != row.get::<_, usize>(0)?
                         || proficiency_operation(&effect)
@@ -462,7 +470,7 @@ impl crate::SqliteIndexReader {
                     {
                         return Err(stale());
                     }
-                    time = Some(expected);
+
                     if visible && branch.members.is_empty() {
                         effect.grant_key = Some(grant.key.clone());
                         page.entries.push(crate::OutcomePath {
@@ -477,9 +485,7 @@ impl crate::SqliteIndexReader {
                     ordinal += 1;
                 }
                 if visible {
-                    times.push(
-                        time.unwrap_or_else(|| timing::proficiency(provider, &branch.effect)),
-                    );
+                    times.push(expected);
                 }
             }
             if visible {
@@ -530,8 +536,10 @@ impl crate::SqliteIndexReader {
                     let a = effects
                         .get(w.ordinal.checked_sub(ordinal).ok_or_else(stale)?)
                         .ok_or_else(stale)?;
-                    page.entries
-                        .push(w.checked(Effect::Advancement(a.clone()), provider)?);
+                    page.entries.push(w.checked(
+                        Effect::Advancement(a.clone()),
+                        timing::advancement(provider, a),
+                    )?);
                 }
             }
         }
@@ -564,18 +572,19 @@ impl crate::SqliteIndexReader {
                 let key = record.key();
                 let provider = timing::provider_level(&record);
                 let ordinals = &requested[key];
-                let (grants, _) = support.interpret(&record).into_grants();
+                let grants = support.interpret(&record).grants;
                 let mut ordinal = 0;
                 for grant in grants {
                     for branch in grant.effects {
                         let end = ordinal + branch.width();
+                        let time = support.timing(&record, &branch.effect);
                         for i in ordinals.range(ordinal..end) {
                             let mut effect =
                                 branch.outcomes().nth(*i - ordinal).ok_or_else(stale)?;
                             effect.grant_key = Some(grant.key.clone());
                             resolved.insert(
                                 (key.clone(), *i),
-                                (Effect::Proficiency(Box::new(effect)), provider),
+                                (Effect::Proficiency(Box::new(effect)), time),
                             );
                         }
                         ordinal = end;
@@ -586,7 +595,10 @@ impl crate::SqliteIndexReader {
                         if ordinals.contains(&(ordinal + n)) {
                             resolved.insert(
                                 (key.clone(), ordinal + n),
-                                (Effect::Advancement(a), provider),
+                                (
+                                    Effect::Advancement(a.clone()),
+                                    timing::advancement(provider, &a),
+                                ),
                             );
                         }
                     }
@@ -599,10 +611,10 @@ impl crate::SqliteIndexReader {
                 if w.binding.is_some() {
                     return w.deferred();
                 }
-                let (effect, provider) = resolved
+                let (effect, time) = resolved
                     .remove(&(w.owner.clone(), w.ordinal))
                     .ok_or_else(stale)?;
-                w.checked(effect, provider)
+                w.checked(effect, time)
             })
             .collect()
     }
@@ -623,13 +635,6 @@ fn needs_spells(witnesses: &[Witness]) -> bool {
     })
 }
 
-fn occurrences(grants: &[ProficiencyGrant]) -> impl Iterator<Item = ProficiencyOutcome> + '_ {
-    grants
-        .iter()
-        .flat_map(|g| &g.effects)
-        .flat_map(|b| b.outcomes())
-}
-
 impl Witness {
     fn deferred(self) -> Result<crate::OutcomePath, IndexError> {
         let grant: DeferredGrant =
@@ -646,16 +651,16 @@ impl Witness {
     fn checked(
         self,
         effect: Effect,
-        provider: Option<u8>,
+        expected: OutcomeTiming,
     ) -> Result<crate::OutcomePath, IndexError> {
         let valid = match &effect {
             Effect::Proficiency(p) => {
-                self.timing == timing::proficiency(provider, p)
+                self.timing == expected
                     && self.operation == proficiency_operation(p)
                     && skill_rank_subject_key(p.subject.clone(), p.rank)? == self.target
             }
             Effect::Advancement(a) => {
-                self.timing == timing::advancement(provider, a)
+                self.timing == expected
                     && Some(self.operation.as_str()) == operation(a)
                     && progression::capability_key(a.target())? == self.target
             }

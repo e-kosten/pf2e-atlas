@@ -16,6 +16,31 @@ pub struct Review {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Rule {
+    SkillChoice {
+        skills: Vec<String>,
+        picks: u8,
+        rank: ProficiencyRank,
+        effect: Option<usize>,
+        conflict: Option<usize>,
+        replacement: String,
+        prior: Option<ProficiencyRank>,
+        required: Option<ProficiencyRank>,
+        shared: Option<String>,
+        #[serde(default)]
+        additional: bool,
+    },
+    LoreSchedule {
+        names: Vec<String>,
+        picks: u8,
+        stages: Vec<Stage>,
+    },
+    ConditionalPicks {
+        group: atlas_domain::SkillGroup,
+        picks: u8,
+    },
+    TrainingPicks {
+        effects: [usize; 3],
+    },
     LoreIncreases {
         title: String,
         repeat: String,
@@ -98,4 +123,11 @@ pub struct Gate {
 pub struct Witness {
     pub record: RecordKey,
     pub clause: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stage {
+    pub level: Option<u8>,
+    pub rank: ProficiencyRank,
 }

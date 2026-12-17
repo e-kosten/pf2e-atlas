@@ -58,7 +58,7 @@ fn initial_lore_alternatives_prove_only_shared_training() {
         format!("{clause} {clause}"),
     ] {
         let evidence = proficiency_evidence(&background(&changed, &["Politics Lore"]));
-        assert_eq!(evidence.outcomes.len(), 1);
+        assert_eq!(evidence.bindings().len(), 1);
         assert_eq!(evidence.diagnostics.len(), 1);
     }
 }
@@ -90,7 +90,7 @@ fn conflicting_lore_spelling_requires_both_exact_witnesses_and_one_slot() {
         background(clause, &["Gladiatrial Lore"]),
     ] {
         let e = proficiency_evidence(&changed);
-        assert!(!e.outcomes.iter().any(|r| r.subject
+        assert!(!e.bindings().iter().any(|r| r.subject
             == ProficiencySubject::Lore {
                 name: "Gladiatorial Lore".into()
             }));

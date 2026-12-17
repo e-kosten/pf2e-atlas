@@ -108,7 +108,9 @@ impl Context<'_> {
             eligibility.predicate = SourcePresence::Value(vec![remaining.clone()]);
         }
         let mut rows = self.configured(&eligibility, producer, field, value)?;
-        if activation.is_none() && rows.len() != 2 * STANDARD_SKILLS.len() {
+        if activation.is_none()
+            && !matches!(rows.as_slice(),[base,next] if base.rank==ProficiencyRank::Trained && base.level.is_none() && next.rank==ProficiencyRank::Expert && next.level==Some(pick.expert))
+        {
             return None;
         }
         for row in &mut rows {
@@ -144,16 +146,10 @@ impl Context<'_> {
                 return None;
             }
             row.eligibility = Some(if second {
-                let option = row.option?;
-                let prior = OutcomeCondition::Grant(GrantExpression::Choice {
-                    producer: first.0,
-                    option,
-                    value: STANDARD_SKILLS[option].to_ascii_lowercase(),
-                    label: None,
-                    label_token: None,
-                    parent: None,
-                });
-                OutcomeCondition::All(vec![OutcomeCondition::Not(Box::new(prior)), allowed])
+                OutcomeCondition::All(vec![
+                    OutcomeCondition::DifferentPick { producer: first.0 },
+                    allowed,
+                ])
             } else {
                 allowed
             });

@@ -78,7 +78,7 @@ fn assert_aldori(
     grant: usize,
     weapon: usize,
 ) {
-    let rows = support.interpret(source).outcomes;
+    let rows = support.interpret(source).bindings();
     let named = ProficiencySubject::Lore {
         name: "Dueling Lore".into(),
     };
@@ -146,7 +146,7 @@ fn aldori_inherits_a_category_and_fallback_lore_is_conditional() {
         body["system"]["rules"][1][field] = change;
         let source = record("feats-srd", body);
         assert!(capabilities::from_record(&source).is_empty());
-        assert_eq!(support.interpret(&source).outcomes.len(), 2);
+        assert_eq!(support.interpret(&source).bindings().len(), 2);
     }
     let mut body = aldori();
     body["system"]["rules"][0]["predicate"] = json!(["class:fighter"]);
@@ -231,7 +231,7 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
             "Hell Lore",
         ),
     ] {
-        let rows = support.interpret(&feat(path)).outcomes;
+        let rows = support.interpret(&feat(path)).bindings();
         assert!(rows.iter().any(|r|r.subject==any_lore() && matches!(&r.eligibility,
             Some(OutcomeCondition::PriorRank{subject:ProficiencySubject::Lore{name},..}) if name==expected)));
     }
@@ -246,7 +246,7 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
                 .iter()
                 .any(|r| r.subject == any_lore())
         );
-        let rows = support.interpret(&owner).outcomes;
+        let rows = support.interpret(&owner).bindings();
         assert!(rows.iter().any(|r| r.subject == any_lore()
             && r.eligibility.is_none()
             && r.selection == OutcomeSelection::Open));
@@ -254,7 +254,7 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
     assert!(
         !support
             .interpret(&feat("archetype/pirate/level-2/pirate-dedication"))
-            .outcomes
+            .bindings()
             .iter()
             .any(|r| r.subject == any_lore())
     );
@@ -314,11 +314,11 @@ fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
     for connector in [". If", "; if"] {
         let text = format!("{fixed}{connector} {extra}");
         let evidence = check(&text, None);
-        assert_eq!(evidence.outcomes.len(), 2);
+        assert_eq!(evidence.bindings().len(), 2);
         let time_limited = check(&format!("{text} This training lasts only one day."), None);
-        assert_eq!(time_limited.outcomes.len(), 1);
-        assert_ne!(time_limited.outcomes[0].subject, any_lore());
-        let row = &evidence.outcomes[1];
+        assert_eq!(time_limited.bindings().len(), 1);
+        assert_ne!(time_limited.bindings()[0].subject, any_lore());
+        let row = &evidence.bindings()[1];
         assert_eq!(row.subject, any_lore());
         assert_eq!(
             row.eligibility,
@@ -330,26 +330,26 @@ fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
                 rank: atlas_domain::ProficiencyState::Ranked(Trained),
             })
         );
-        assert!(check(&text, Some("class:rogue")).outcomes.is_empty());
+        assert!(check(&text, Some("class:rogue")).bindings().is_empty());
         let changed = check(
             &text.replace("already trained in Theater", "already trained in Music"),
             None,
         );
-        assert_eq!(changed.outcomes.len(), 1);
-        assert_ne!(changed.outcomes[0].subject, any_lore());
+        assert_eq!(changed.bindings().len(), 1);
+        assert_ne!(changed.bindings()[0].subject, any_lore());
         assert_eq!(
             changed.diagnostics[0].reason,
             ProficiencyIssue::MissingWitness
         );
         assert_eq!(
             check(&text.replace("choice.", "choice for one day."), None)
-                .outcomes
+                .bindings()
                 .len(),
             1
         );
         assert_eq!(
             check(&text.replace("you become", "your ally becomes"), None)
-                .outcomes
+                .bindings()
                 .len(),
             1
         );
@@ -362,7 +362,7 @@ fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
         format!("{fixed}; unless you already have it."),
         format!("{fixed}. This training lasts only one day."),
     ] {
-        assert!(check(&bad, None).outcomes.is_empty(), "{bad}");
+        assert!(check(&bad, None).bindings().is_empty(), "{bad}");
     }
 }
 
@@ -374,9 +374,9 @@ fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
     let mut support = ProficiencySupport::default();
     let only_extra = |s: &ProficiencySupport| {
         let evidence = s.interpret(&owner);
-        assert_eq!(evidence.outcomes.len(), 1);
-        assert_eq!(evidence.outcomes[0].subject, any_lore());
-        assert!(evidence.outcomes[0].eligibility.is_some());
+        assert_eq!(evidence.bindings().len(), 1);
+        assert_eq!(evidence.bindings()[0].subject, any_lore());
+        assert!(evidence.bindings()[0].eligibility.is_some());
         assert!(
             evidence
                 .diagnostics
@@ -399,7 +399,7 @@ fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
         )),
     ] {
         support.observe(&original);
-        assert_eq!(support.interpret(&owner).outcomes.len(), 2);
+        assert_eq!(support.interpret(&owner).bindings().len(), 2);
         support.observe(&changed);
         only_extra(&support);
     }
@@ -425,7 +425,7 @@ fn a_separate_whole_skill_rule_does_not_hide_an_open_grants_dependency() {
     let independent = proficiency_outcomes(&owner);
     assert_eq!(independent.len(), 4);
     assert!(independent.iter().all(|r| r.subject != any_lore()));
-    let all = with_additional(&target).interpret(&owner).outcomes;
+    let all = with_additional(&target).interpret(&owner).bindings();
     assert_eq!(all.len(), 5);
     assert_eq!(all[4].subject, any_lore());
 }

@@ -228,12 +228,12 @@ pub(super) fn append(item: ItemSourceView<'_>, results: &mut Vec<ProficiencyOutc
 
 use super::{
     Choices, Context, GrantComparison, JSONValue, OutcomeCondition as Condition, OutcomeSelection,
-    PredicateInput, ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue, ProficiencyRank,
-    RuleSource, SourcePresence, Statement, Value, supported_upgrade,
+    PredicateInput, ProficiencyDiagnostic, ProficiencyIssue, ProficiencyRank, RuleSource,
+    SourceDecisions, SourcePresence, Statement, Value, supported_upgrade,
 };
 use ClassProficiency::{Heavy, Light, Medium};
 
-pub(super) fn append_rules(context: &Context<'_>, evidence: &mut ProficiencyEvidence) {
+pub(super) fn append_rules(context: &Context<'_>, evidence: &mut SourceDecisions) {
     for (index, rule) in context.rules.iter().enumerate() {
         let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
             continue;
@@ -316,7 +316,7 @@ pub(super) fn append_rules(context: &Context<'_>, evidence: &mut ProficiencyEvid
             Some(vec![outcome])
         })();
         if let Some(rows) = rows {
-            evidence.outcomes.extend(rows)
+            evidence.effects.extend(rows)
         } else {
             evidence.diagnostics.push(ProficiencyDiagnostic {
                 field,

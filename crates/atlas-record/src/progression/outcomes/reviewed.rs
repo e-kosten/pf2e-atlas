@@ -78,6 +78,50 @@ impl GuardedSkill {
 }
 
 impl Context<'_> {
+    /// A reviewed conflict applies to one declaration and its opposing text.
+    /// Use the original coordinate to distinguish independent occurrences.
+    /// After a move the conflict still prevents affirmative fixed proof.
+    pub(super) fn disputed_training(&self, index: usize, rule: &ActiveEffectLikeRule) -> bool {
+        let Some(review) = self.review() else {
+            return false;
+        };
+        let Rule::SkillChoice {
+            conflict: Some(ordinal),
+            skills,
+            ..
+        } = &review.rule
+        else {
+            return false;
+        };
+        let Some(text) = self.description() else {
+            return false;
+        };
+        let Some((choice, _)) = review.clause.split_once(". ") else {
+            return false;
+        };
+        if sentence(text, &format!("{choice}.")).is_none() {
+            return false;
+        }
+        let path = format!("system.skills.{}.rank", skills[0].to_ascii_lowercase());
+        let matches = |r: &ActiveEffectLikeRule| {
+            supported_upgrade(r)
+                && r.path.as_value() == Some(&path)
+                && matches!(r.value.as_value(),Some(JSONValue::Number(n)) if n.as_u64()==Some(1))
+                && matches!(r.predicate, SourcePresence::Missing)
+                && matches!(r.test_domains, SourcePresence::Missing)
+                && r.additional_fields.fields().is_empty()
+        };
+        if !matches(rule) {
+            return false;
+        }
+        let witness = |r: &Option<RuleSource>| matches!(r,Some(RuleSource::ActiveEffectLike(e)) if matches(e));
+        if self.rules.get(*ordinal).is_some_and(witness) {
+            return *ordinal == index;
+        }
+        // Ambiguous moved witnesses cannot establish a guarantee.
+        true
+    }
+
     pub(super) fn review(&self) -> Option<&'static Review> {
         CATALOG.as_ref().ok()?.get(self.record.key())
     }
@@ -149,14 +193,14 @@ impl Context<'_> {
         }
     }
 
-    pub(super) fn written(&self, evidence: &mut ProficiencyEvidence) {
+    pub(super) fn written(&self, evidence: &mut SourceDecisions) {
         let Some(review) = self.review() else { return };
         let field = super::super::access::description();
         let valid = sentence(self.description().unwrap_or_default(), &review.clause).is_some();
         match &review.rule {
             Rule::UntrainedChoice { effect } => {
                 let effect_field = format!("/system/rules/{effect}");
-                evidence.outcomes.retain_mut(|row| {
+                evidence.effects.retain_mut(|row| {
                     if row.field != effect_field {
                         return true;
                     }
@@ -183,7 +227,7 @@ impl Context<'_> {
             Rule::OtherSkill { effect, skills } => {
                 let effect_field = format!("/system/rules/{effect}");
                 let candidates = evidence
-                    .outcomes
+                    .effects
                     .iter_mut()
                     .filter(|r| r.field == effect_field)
                     .collect::<Vec<_>>();
@@ -204,23 +248,19 @@ impl Context<'_> {
                     for row in candidates {
                         row.grant_key = Some(key.clone());
                     }
-                    for (i, skill) in STANDARD_SKILLS.iter().enumerate() {
-                        if skills.iter().any(|s| s.as_str() == *skill) {
-                            continue;
-                        }
-                        let subject = ProficiencySubject::Skill {
-                            name: (*skill).into(),
-                        };
-                        let mut row = ProficiencyOutcome::fixed(field.into(), subject, Trained);
-                        row.written = Some(review.clause.clone());
-                        row.grant_key = Some(key.clone());
-                        row.availability = Some(OutcomeCondition::All(
-                            skills.iter().map(|s| trained(s)).collect(),
-                        ));
-                        row.option = Some(i);
-                        row.selection = OutcomeSelection::Open;
-                        evidence.outcomes.push(row);
-                    }
+                    evidence.domains.insert(
+                        key.clone(),
+                        members().filter(|m| !skills.contains(&m.name)).collect(),
+                    );
+                    let mut row =
+                        ProficiencyOutcome::fixed(field.into(), selected_skill(), Trained);
+                    row.written = Some(review.clause.clone());
+                    row.grant_key = Some(key);
+                    row.availability = Some(OutcomeCondition::All(
+                        skills.iter().map(|s| trained(s)).collect(),
+                    ));
+                    row.selection = OutcomeSelection::Open;
+                    evidence.effects.push(row);
                     return;
                 }
             }
@@ -235,7 +275,7 @@ impl Context<'_> {
                     let mut base = ProficiencyOutcome::fixed(field.into(), subject, Trained);
                     base.written = Some(review.clause.clone());
                     base.grant_key = Some("training".into());
-                    evidence.outcomes.push(base);
+                    evidence.effects.push(base);
                     for (i, option) in alternatives.iter().enumerate() {
                         let Some(subject) = named_skill(option) else {
                             continue;
@@ -246,38 +286,57 @@ impl Context<'_> {
                         row.option = Some(i);
                         row.selection = OutcomeSelection::Named;
                         row.eligibility = Some(trained(skill));
-                        evidence.outcomes.push(row);
+                        evidence.effects.push(row);
                     }
                     return;
                 }
             }
             Rule::ExactIncreases { effects } => {
-                let mut matched = [false; 2];
-                evidence.outcomes.retain_mut(|row| {
-                    let Some(position) = effects
-                        .iter()
-                        .position(|e| row.field == format!("/system/rules/{e}"))
-                    else {
-                        return true;
-                    };
-                    let ProficiencySubject::Skill { name } = &row.subject else {
-                        return false;
-                    };
-                    let rank = [Expert, Master][position];
-                    if !valid
-                        || row.rank != rank
-                        || row.producer.is_none()
-                        || row.eligibility
-                            != Some(test(name, GrantComparison::AtLeast, rank.preceding()))
-                    {
-                        return false;
+                let fields = effects.map(|e| format!("/system/rules/{e}"));
+                let mut pair = [Vec::new(), Vec::new()];
+                evidence.effects.retain(|row| {
+                    if let Some(i) = fields.iter().position(|field| field == &row.field) {
+                        pair[i].push(row.clone());
+                        false
+                    } else {
+                        true
                     }
-                    matched[position] = true;
-                    row.eligibility = Some(test(name, GrantComparison::Exact, rank.preceding()));
-                    row.written = Some(review.clause.clone());
-                    true
                 });
-                if matched == [true, true] {
+                if valid
+                    && pair.iter().enumerate().all(|(i, rows)| {
+                        let rank = [Expert, Master][i];
+                        !rows.is_empty()
+                            && rows.iter().all(|row| {
+                                row.rank == rank
+                                    && row.producer.is_some()
+                                    && row.selection == OutcomeSelection::Open
+                                    && row.eligibility
+                                        == Some(OutcomeCondition::PriorRank {
+                                            subject: row.subject.clone(),
+                                            comparison: GrantComparison::AtLeast,
+                                            rank: rank.preceding(),
+                                        })
+                            })
+                    })
+                    && pair[0][0].producer != pair[1][0].producer
+                {
+                    for (index, rows) in pair.into_iter().enumerate().rev() {
+                        for mut row in rows {
+                            row.change = atlas_domain::ProficiencyChange::IncreaseOne;
+                            row.eligibility = Some(OutcomeCondition::PriorRank {
+                                subject: row.subject.clone(),
+                                comparison: GrantComparison::Exact,
+                                rank: row.rank.preceding(),
+                            });
+                            row.decision = Some(ProficiencyDecision::Pick {
+                                position: 2 - index as u8,
+                                count: 2,
+                            });
+                            row.grant_key = Some(format!("{}:increases", fields[0]));
+                            row.written = Some(review.clause.clone());
+                            evidence.effects.push(row);
+                        }
+                    }
                     return;
                 }
             }

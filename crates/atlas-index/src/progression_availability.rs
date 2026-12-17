@@ -172,8 +172,7 @@ impl SqliteIndexReader {
             .cloned()
             .collect::<Vec<_>>();
         for source in self.read_source_records(&candidates)? {
-            let (grants, _) =
-                atlas_record::progression::proficiency_evidence(&source).into_grants();
+            let grants = atlas_record::progression::proficiency_evidence(&source).grants;
             if grants
                 .iter()
                 .flat_map(|g| &g.effects)

@@ -9,7 +9,7 @@ impl Context<'_> {
     pub(super) fn condition(
         &self,
         input: &SourcePresence<Vec<Statement>>,
-        choice: Option<&str>,
+        choice: Option<&ProficiencySubject>,
     ) -> Option<Option<Condition>> {
         match input {
             SourcePresence::Missing => Some(None),
@@ -29,7 +29,11 @@ impl Context<'_> {
         }
     }
 
-    fn group(&self, group: &[Statement], choice: Option<&str>) -> Option<Option<Condition>> {
+    fn group(
+        &self,
+        group: &[Statement],
+        choice: Option<&ProficiencySubject>,
+    ) -> Option<Option<Condition>> {
         match group {
             [] => Some(None),
             [atom] => self.atom(atom, choice, 0).map(Some),
@@ -42,7 +46,12 @@ impl Context<'_> {
         }
     }
 
-    fn atom(&self, atom: &Statement, choice: Option<&str>, depth: usize) -> Option<Condition> {
+    fn atom(
+        &self,
+        atom: &Statement,
+        choice: Option<&ProficiencySubject>,
+        depth: usize,
+    ) -> Option<Condition> {
         use GrantComparison::*;
         if depth >= 24 {
             return None;
@@ -50,16 +59,13 @@ impl Context<'_> {
         let nested = |a| self.atom(a, choice, depth + 1);
         let rank = |key: &str, n: u64, comparison| {
             let value = key.strip_prefix("skill:")?.strip_suffix(":rank")?;
-            let slug = if value == "{choice|value}" {
-                choice?
+            let subject = if value == "{choice|value}" {
+                choice?.clone()
             } else {
-                value
-            };
-            let ProficiencySubject::Skill { name } = named_skill(slug)? else {
-                return None;
+                named_skill(value)?
             };
             Some(Condition::PriorRank {
-                subject: atlas_domain::ProficiencySubject::Skill { name },
+                subject,
                 comparison,
                 rank: atlas_domain::ProficiencyState::from_value(n)?,
             })

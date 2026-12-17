@@ -2,7 +2,7 @@
 use super::*;
 use atlas_domain::{OutcomeCondition as Guard, ProficiencyBranch, ProficiencyGrant};
 
-pub(super) fn identify(row: &mut ProficiencyOutcome, paired: &[[usize; 2]]) {
+pub(super) fn source_identity(row: &mut ProficiencyOutcome, paired: &[[usize; 2]]) {
     if row.grant_key.is_some() {
         return;
     }
@@ -15,11 +15,10 @@ pub(super) fn identify(row: &mut ProficiencyOutcome, paired: &[[usize; 2]]) {
     } else {
         let field = &row.field;
         match row.selection {
-            OutcomeSelection::Named => format!("{field}:options"),
-            OutcomeSelection::Open => format!("{field}:selection"),
+            OutcomeSelection::Named | OutcomeSelection::Open => return,
             // The written rule can award multiple independent subjects.
             _ => {
-                // An absent identity is reported as MissingWitness by into_grants.
+                // An absent identity is reported as MissingWitness during validation.
                 let Ok(subject) = serde_json::to_string(&row.subject) else {
                     return;
                 };
@@ -34,6 +33,19 @@ fn valid(grant: &ProficiencyGrant) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     for branch in &grant.effects {
         let effect = &branch.effect;
+        if effect.subject == selected_skill() {
+            let mut names = std::collections::BTreeSet::new();
+            let mut options = std::collections::BTreeSet::new();
+            if branch.members.is_empty()
+                || branch.members.iter().any(|m| {
+                    !STANDARD_SKILLS.contains(&m.name.as_str())
+                        || !names.insert(&m.name)
+                        || m.option.is_some_and(|i| !options.insert(i))
+                })
+            {
+                return false;
+            }
+        }
         if let Some(ProficiencyDecision::Pick { position, count }) = effect.decision {
             if count != grant.picks || position == 0 || position > count {
                 return false;
@@ -70,10 +82,60 @@ fn valid(grant: &ProficiencyGrant) -> bool {
     !grant.key.is_empty() && (grant.picks <= 1 || seen.len() == usize::from(grant.picks))
 }
 
-impl ProficiencyEvidence {
-    pub fn into_grants(mut self) -> (Vec<ProficiencyGrant>, Vec<ProficiencyDiagnostic>) {
+impl SourceDecisions {
+    /// Literal ChoiceSet entries may be authored in any order. Keep their
+    /// actual option ordinals, including holes left by disputed options.
+    pub(super) fn collect_literal_choices(&mut self) {
+        let mut literals = std::collections::BTreeMap::<usize, ProficiencyOutcome>::new();
+        self.effects.retain_mut(|p| {
+            let (
+                OutcomeSelection::Open,
+                ProficiencySubject::Skill { name },
+                Some(producer),
+                Some(option),
+            ) = (p.selection, &p.subject, p.producer, p.option)
+            else {
+                return true;
+            };
+            let Some(Guard::PriorRank {
+                subject,
+                comparison: atlas_domain::GrantComparison::Exact,
+                rank: atlas_domain::ProficiencyState::Untrained,
+            }) = &mut p.eligibility
+            else {
+                return true;
+            };
+            if *subject != p.subject || p.rank != ProficiencyRank::Trained {
+                return true;
+            }
+            let key = format!("/system/rules/{producer}:choice");
+            self.domains
+                .entry(key.clone())
+                .or_default()
+                .push(atlas_domain::SkillBinding {
+                    name: name.clone(),
+                    option: Some(option),
+                });
+            p.subject = selected_skill();
+            *subject = selected_skill();
+            p.option = None;
+            p.grant_key = Some(key);
+            let first = literals.entry(producer).or_insert_with(|| p.clone());
+            if *first != *p {
+                self.diagnostics.push(ProficiencyDiagnostic {
+                    field: p.field.clone(),
+                    reason: ProficiencyIssue::Conflict,
+                });
+                self.domains
+                    .insert(format!("/system/rules/{producer}:choice"), vec![]);
+            }
+            false
+        });
+        self.effects.extend(literals.into_values());
+    }
+    pub(super) fn finish(mut self) -> ProficiencyEvidence {
         let mut grants = Vec::<ProficiencyGrant>::new();
-        for mut row in self.outcomes {
+        for mut row in self.effects {
             let Some(key) = row.grant_key.take() else {
                 self.diagnostics.push(ProficiencyDiagnostic {
                     field: row.field,
@@ -98,17 +160,18 @@ impl ProficiencyEvidence {
                 grants.len() - 1
             });
             let g = &mut grants[i];
-            let member = row.abstract_skill();
-            if let Some(branch) = g.effects.iter_mut().find(|b| b.effect == row) {
-                if let Some(member) = member
-                    && !branch.members.contains(&member)
-                {
-                    branch.members.push(member);
-                }
+            let domain = if row.subject == selected_skill() {
+                self.domains
+                    .get(&g.key)
+                    .cloned()
+                    .unwrap_or_else(|| members().collect())
             } else {
+                vec![]
+            };
+            if !g.effects.iter().any(|b| b.effect == row) {
                 g.effects.push(ProficiencyBranch {
                     effect: row,
-                    members: member.into_iter().collect(),
+                    members: domain,
                 });
             }
         }
@@ -123,7 +186,10 @@ impl ProficiencyEvidence {
                 false
             }
         });
-        (grants, self.diagnostics)
+        ProficiencyEvidence {
+            grants,
+            diagnostics: self.diagnostics,
+        }
     }
 }
 
@@ -154,11 +220,14 @@ mod tests {
             vec![sample(1, Some(2)), sample(2, Some(1))],
             vec![sample(0, None), sample(2, None)],
         ] {
-            let (grants, diagnostics) = ProficiencyEvidence {
-                outcomes: rows,
-                diagnostics: vec![],
+            let ProficiencyEvidence {
+                grants,
+                diagnostics,
+            } = SourceDecisions {
+                effects: rows,
+                ..Default::default()
             }
-            .into_grants();
+            .finish();
             assert!(grants.is_empty());
             assert_eq!(diagnostics[0].reason, ProficiencyIssue::Conflict);
         }

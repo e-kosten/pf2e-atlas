@@ -42,28 +42,28 @@ fn pinned_named_lore_and_conditional_choices() {
         let partial = proficiency_evidence(&owner);
         assert!(
             !partial
-                .outcomes
+                .bindings()
                 .iter()
                 .any(|r| matches!(&r.subject,ProficiencySubject::Lore{name} if name==lore))
         );
         assert!(
             partial
-                .outcomes
+                .bindings()
                 .iter()
                 .any(|r| is_lore(r) && r.lifetime.supports_permanent_training())
         );
         let subject = ProficiencySubject::Lore { name: lore.into() };
         assert_eq!(
             evidence
-                .outcomes
+                .bindings()
                 .iter()
                 .filter(|r| r.subject == subject && r.rank == Trained)
                 .count(),
             1,
             "{name}"
         );
-        let choices = evidence
-            .outcomes
+        let bound = evidence.bindings();
+        let choices = bound
             .iter()
             .filter(|r| is_lore(r) && r.lifetime.supports_permanent_training())
             .collect::<Vec<_>>();
@@ -76,7 +76,9 @@ fn pinned_named_lore_and_conditional_choices() {
                 rank: ProficiencyState::Ranked(Trained)
             })
         );
-        let (grants, _) = evidence.into_grants();
+
+        let grants = evidence.grants;
+        let _ = evidence.diagnostics;
         assert!(grants.iter().any(|g| {
             g.picks == 1
                 && g.effects
@@ -120,6 +122,15 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
     let mut sources = BTreeMap::new();
     let mut support = ProficiencySupport::default();
     for path in [
+        "feats/archetype/golden-league-xun/golden-league-xun-dedication",
+        "feats/ancestry/versatile-heritages/talos/gildedsoul",
+        "feats/ancestry/lizardfolk/level-1/lizardfolk-lore",
+        "feats/archetype/rogue/rogue-dedication",
+        "feats/ancestry/shared-ancestry-feats/level-1/elemental-lore",
+        "feats/ancestry/dwarf/level-1/dongun-education",
+        "feats/archetype/trick-driver/trick-driver-dedication",
+        "feats/archetype/undead-slayer/undead-slayer-dedication",
+        "feats/class/commander/level-8/officers-education",
         "actions/skill/decipher-writing",
         "class-features/paragon-benefit-tome",
         "class-features/implement-adept",
@@ -174,8 +185,8 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
             Rule::GuardedSkill { effects, .. } => {
                 for e in effects {
                     let field = format!("/system/rules/{}", e.effect);
-                    let rows = evidence
-                        .outcomes
+                    let bound = evidence.bindings();
+                    let rows = bound
                         .iter()
                         .filter(|r| r.field == field)
                         .collect::<Vec<_>>();
@@ -201,7 +212,9 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
             }
             Rule::DailyPicks { .. } => {
                 assert_eq!(dependencies.len(), 4);
-                let (grants, diagnostics) = evidence.into_grants();
+
+                let grants = evidence.grants;
+                let diagnostics = evidence.diagnostics;
                 assert_eq!(grants.len(), 1, "{diagnostics:?}");
                 assert_eq!(grants[0].picks, 2);
                 assert_eq!(grants[0].effects.len(), 8);
@@ -213,9 +226,9 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 }
             }
             Rule::DailyParent { .. } => {
-                assert_eq!(evidence.outcomes.len(), 16);
+                assert_eq!(evidence.bindings().len(), 16);
                 assert_eq!(dependencies.len(), 1);
-                assert!(evidence.outcomes.iter().all(|r| matches!(
+                assert!(evidence.bindings().iter().all(|r| matches!(
                     r.lifetime,
                     atlas_domain::GrantLifetime::Temporary {
                         trigger: atlas_domain::OutcomeTrigger::DailyPreparations,
@@ -223,11 +236,46 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     }
                 )));
             }
-            Rule::ActionSkills { .. } => assert_eq!(evidence.outcomes.len(), 2),
-            Rule::ExactIncreases { .. } => assert_eq!(evidence.outcomes.len(), 32),
+            Rule::ActionSkills { .. } => assert_eq!(evidence.bindings().len(), 2),
+            Rule::SkillChoice {
+                skills,
+                picks,
+                rank,
+                ..
+            } => {
+                let g = evidence
+                    .grants
+                    .iter()
+                    .find(|g| {
+                        g.effects
+                            .iter()
+                            .any(|b| b.effect.written.as_ref() == Some(&review.clause))
+                    })
+                    .unwrap();
+                assert_eq!(g.picks, *picks);
+                assert_eq!(
+                    g.effects
+                        .iter()
+                        .filter(|b| b.effect.rank == *rank && b.members.is_empty())
+                        .count(),
+                    skills.len() * usize::from(*picks)
+                );
+                assert!(
+                    g.effects
+                        .iter()
+                        .filter(|b| !b.members.is_empty())
+                        .all(|b| b.members.iter().all(|m| !skills.contains(&m.name)))
+                );
+            }
+            Rule::LoreSchedule { .. }
+            | Rule::TrainingPicks { .. }
+            | Rule::ConditionalPicks { .. } => assert!(!evidence.grants.is_empty()),
+            Rule::ExactIncreases { .. } => assert_eq!(evidence.bindings().len(), 32),
             Rule::OtherSkill { .. } => {
-                assert_eq!(evidence.outcomes.len(), 16);
-                let (grants, diagnostics) = evidence.into_grants();
+                assert_eq!(evidence.bindings().len(), 16);
+
+                let grants = evidence.grants;
+                let diagnostics = evidence.diagnostics;
                 assert_eq!(grants.len(), 1, "{diagnostics:?}");
                 let grant = &grants[0];
                 assert_eq!(grant.picks, 1);
@@ -251,10 +299,10 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     ]))
                 );
             }
-            Rule::UntrainedChoice { .. } => assert_eq!(evidence.outcomes.len(), 15),
-            Rule::TrainedOrExpert { .. } => assert_eq!(evidence.outcomes.len(), 3),
-            Rule::NamedLore { .. } => assert_eq!(evidence.outcomes.len(), 2),
-            Rule::LoreIncreases { .. } => assert_eq!(evidence.outcomes.len(), 4),
+            Rule::UntrainedChoice { .. } => assert_eq!(evidence.bindings().len(), 15),
+            Rule::TrainedOrExpert { .. } => assert_eq!(evidence.bindings().len(), 3),
+            Rule::NamedLore { .. } => assert_eq!(evidence.bindings().len(), 2),
+            Rule::LoreIncreases { .. } => assert_eq!(evidence.bindings().len(), 4),
         }
     }
 }

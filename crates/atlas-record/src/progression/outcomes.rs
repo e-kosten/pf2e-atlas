@@ -10,6 +10,7 @@ mod increases;
 mod lore;
 mod proficiencies;
 mod reviewed;
+
 mod scheduled_picks;
 mod support;
 pub(super) mod temporary;
@@ -130,22 +131,60 @@ use atlas_domain::ProficiencyDecision;
 
 #[derive(Default, Debug)]
 pub struct ProficiencyEvidence {
-    pub outcomes: Vec<ProficiencyOutcome>,
+    pub grants: Vec<atlas_domain::ProficiencyGrant>,
     pub diagnostics: Vec<ProficiencyDiagnostic>,
 }
 
-pub fn proficiency_outcomes(record: &SourceBackedRecord) -> Vec<ProficiencyOutcome> {
-    proficiency_evidence(record).outcomes
+impl ProficiencyEvidence {
+    /// Per-subject facts, including symbolic Lore with no indexed target.
+    pub fn bindings(&self) -> Vec<ProficiencyOutcome> {
+        self.grants
+            .iter()
+            .flat_map(|g| {
+                g.effects.iter().flat_map(move |b| {
+                    b.outcomes()
+                        .chain((b.width() == 0).then(|| b.effect.clone()))
+                        .map(move |mut outcome| {
+                            outcome.grant_key = Some(g.key.clone());
+                            outcome
+                        })
+                })
+            })
+            .collect()
+    }
 }
 
+/// Source branches are reconciled before any member is bound.
+#[derive(Default)]
+pub(super) struct SourceDecisions {
+    pub(super) effects: Vec<ProficiencyOutcome>,
+    pub(super) diagnostics: Vec<ProficiencyDiagnostic>,
+    domains: std::collections::BTreeMap<String, Vec<atlas_domain::SkillBinding>>,
+}
+fn selected_skill() -> ProficiencySubject {
+    ProficiencySubject::SkillGroup {
+        group: atlas_domain::SkillGroup::AnySkill,
+    }
+}
+fn members() -> impl Iterator<Item = atlas_domain::SkillBinding> {
+    STANDARD_SKILLS
+        .iter()
+        .enumerate()
+        .map(|(i, name)| atlas_domain::SkillBinding {
+            name: (*name).into(),
+            option: Some(i),
+        })
+}
+pub fn proficiency_outcomes(record: &SourceBackedRecord) -> Vec<ProficiencyOutcome> {
+    proficiency_evidence(record).bindings()
+}
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
     ProficiencySupport::default().interpret(record)
 }
-
 fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> ProficiencyEvidence {
-    let mut evidence = ProficiencyEvidence::default();
+    let mut evidence = SourceDecisions::default();
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
-        return evidence;
+        return evidence.finish();
     };
     if !matches!(
         item,
@@ -155,7 +194,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             | ItemSourceView::BackgroundSource(_)
             | ItemSourceView::ClassSource(_)
     ) {
-        return evidence;
+        return evidence.finish();
     }
     // An unreadable catalog may contain an exclusion on an otherwise valid rule.
     // Never publish that rule as an unrestricted award.
@@ -164,7 +203,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             field: "/system".into(),
             reason: ProficiencyIssue::MissingWitness,
         });
-        return evidence;
+        return evidence.finish();
     }
     let rules = item
         .rules()
@@ -203,7 +242,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             continue;
         }
         match context.rows(index, effect, path) {
-            Ok(rows) => evidence.outcomes.extend(rows),
+            Ok(rows) => evidence.effects.extend(rows),
             Err(reason) if path.starts_with("system.skills.") => {
                 evidence.diagnostics.push(ProficiencyDiagnostic {
                     field: format!("/system/rules/{index}"),
@@ -214,20 +253,25 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
         }
     }
     proficiencies::append_rules(&context, &mut evidence);
-    let results = &mut evidence.outcomes;
+    let results = &mut evidence.effects;
     proficiencies::append(item, results);
     let initial = initial_training(record, item);
-    results.extend(initial.outcomes);
+    results.extend(initial.effects);
     evidence.diagnostics.extend(initial.diagnostics);
     context.written(&mut evidence);
     context.written_lore(support, &mut evidence);
     context.reviewed_grants(&mut evidence);
     context.written_branches(&mut evidence);
+    evidence.collect_literal_choices();
     support.reconcile(&context, &mut evidence);
-    evidence.outcomes.retain_mut(|row| {
+    evidence.effects.retain_mut(|row| {
         if row.field.starts_with("/system/rules/")
             && row.lifetime.supports_permanent_training()
-            && let ProficiencySubject::Skill { name } = &row.subject
+            && let Some(name) = match &row.subject {
+                ProficiencySubject::Skill { name } => Some(name.as_str()),
+                s if *s == selected_skill() => Some(""),
+                _ => None,
+            }
             && let Some(lifetime) = temporary::declaration(record, name, row.producer.is_some())
         {
             row.lifetime = lifetime;
@@ -243,17 +287,17 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
         }
         false
     });
-    let paired = context.paired_picks(&evidence.outcomes);
-    for row in &mut evidence.outcomes {
+    let paired = context.linked_prompts(&evidence.effects);
+    for row in &mut evidence.effects {
         if row.decision.is_none() {
             row.decision = context.choice(row, &paired);
         }
-        grants::identify(row, &paired);
+        grants::source_identity(row, &paired);
         if let Some(condition) = &row.activation {
             row.level = row.level.max(required_level(condition));
         }
     }
-    evidence
+    evidence.finish()
 }
 
 /// Project only thresholds required by every route through a conjunction.
@@ -289,7 +333,7 @@ impl Context<'_> {
         {
             return Err(UnsupportedCondition);
         }
-        if super::subjects::disputed_training(self.record, path) {
+        if self.disputed_training(index, rule) {
             return Err(Conflict);
         }
         if path.starts_with("system.skills.") && !path.ends_with(".rank") {

@@ -279,12 +279,19 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
             json!(rank),
         )
     };
-    let natural = outcomes(json!([
+    let prompts = json!([
         prompt("skillOne", json!("skill:{choice|value}:rank:0")),
         raise("skillOne", 1),
         prompt("skillTwo", json!("skill:{choice|value}:rank:0")),
         raise("skillTwo", 1)
-    ]));
+    ]);
+    let independent = outcomes(prompts.clone());
+    assert_eq!(independent.len(), 32);
+    assert!(independent.iter().all(|r| r.pick().is_none()));
+    let natural = proficiency_outcomes(&record(
+        "feats-srd",
+        json!({"_id":"Proficiencies001","name":"Training","type":"feat","system":{"rules":prompts,"description":{"value":"You gain the trained proficiency rank in two skills of your choice."}}}),
+    ));
     let single = outcomes(json!([
         prompt("skillOne", json!("skill:{choice|value}:rank:0")),
         raise("skillOne", 1)
@@ -328,7 +335,7 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
             }),
         ))
     };
-    let rows=read("Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert.").outcomes;
+    let rows=read("Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert.").bindings();
     assert_eq!(rows.len(), 32);
     for row in rows {
         let ProficiencySubject::Skill { name } = row.subject else {
@@ -340,6 +347,7 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
             (Trained, 1)
         };
         assert_eq!(row.producer, Some(pick));
+        assert_eq!(row.change, atlas_domain::ProficiencyChange::IncreaseOne);
         assert_eq!(
             row.eligibility,
             Some(eligible(&name, GrantComparison::Exact, Some(prior)))
@@ -347,7 +355,7 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
         assert!(row.written.is_some());
     }
     let changed = read("Choose a skill.");
-    assert!(changed.outcomes.is_empty());
+    assert!(changed.bindings().is_empty());
     assert_eq!(
         changed.diagnostics[0].reason,
         ProficiencyIssue::MissingWitness
@@ -373,8 +381,8 @@ fn withdraw_disputed_nature_and_preserve_survival_in_discovery_and_award_proof()
             reason: ProficiencyIssue::Conflict
         }]
     );
-    assert_eq!(evidence.outcomes.len(), 1);
-    assert_eq!(evidence.outcomes[0].subject, skill("Survival"));
+    assert_eq!(evidence.bindings().len(), 1);
+    assert_eq!(evidence.bindings()[0].subject, skill("Survival"));
     let award = award_skills(&source, 2);
     assert_eq!(award.fixed.len(), 1);
     assert_eq!(award.fixed[0].subject, skill("Survival"));
@@ -544,7 +552,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
         ));
     }
     assert_eq!(proficiency_outcomes(&provider).len(), 64);
-    let rows = support.interpret(&provider).outcomes;
+    let rows = support.interpret(&provider).bindings();
     assert_eq!(rows.len(), 128);
     for (pick, expert, master) in [(1, 3, None), (2, 5, Some(9))] {
         let chosen = rows
@@ -562,7 +570,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
             ]
         );
         for row in chosen {
-            let when = timing::proficiency(Some(1), row);
+            let when = support.timing(&provider, row);
             assert_eq!(
                 when.trigger,
                 atlas_domain::OutcomeTrigger::DailyPreparations
@@ -572,7 +580,8 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
                 match row.rank {
                     Trained => Some(1),
                     Expert => Some(expert),
-                    Master | Legendary => None,
+                    Master => Some(if pick == 1 { 7 } else { 9 }),
+                    Legendary => Some(17),
                 }
             );
             assert_eq!(row.lifetime.duration(), OutcomeDuration::Temporary);
@@ -595,9 +604,23 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
             }
         }
     }
+    let mut selector: Value = serde_json::from_slice(
+        &std::fs::read(pin().join("class-features/implement-adept.json")).unwrap(),
+    )
+    .unwrap();
+    for (level, earliest) in [(json!(11), Some(11)), (json!(0), None), (json!(7), Some(9))] {
+        selector["system"]["level"]["value"] = level;
+        support.observe(&record("classfeatures", selector.clone()));
+        let second = rows
+            .iter()
+            .find(|r| r.pick() == Some(2) && r.rank == Master)
+            .unwrap();
+        assert_eq!(second.level, Some(9));
+        assert_eq!(support.timing(&provider, second).earliest_level, earliest);
+    }
     let proof = award_skills(&provider, award_index);
     assert!(proof.fixed.is_empty() && proof.choices.is_empty());
-    let changed = |doc: Value| support.interpret(&record("classfeatures", doc)).outcomes;
+    let changed = |doc: Value| support.interpret(&record("classfeatures", doc)).bindings();
     let mut no_prior = input.clone();
     no_prior["system"]["rules"][2]["suboptions"]["predicate"]
         .as_array_mut()
@@ -937,7 +960,7 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
     let mut context = ProficiencySupport::default();
     assert!(restricts_increases(&provider, "Loremaster Lore"));
     assert!(!restricts_increases(&provider, "Warfare Lore"));
-    assert_eq!(context.interpret(&provider).outcomes.len(), 1);
+    assert_eq!(context.interpret(&provider).bindings().len(), 1);
     context.observe(&record("actionspf2e", action.clone()));
     let evidence = context.interpret(&provider);
     assert!(
@@ -947,7 +970,7 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
             .any(|d| d.reason == ProficiencyIssue::Conflict)
     );
     assert!(matches!(
-        &evidence.outcomes[1].activation,
+        &evidence.bindings()[1].activation,
         Some(OutcomeCondition::PriorRank {
             subject: ProficiencySubject::SkillGroup {
                 group: atlas_domain::SkillGroup::DecipherWriting
@@ -958,7 +981,7 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
     ));
     action["system"]["description"]["value"] = json!("changed");
     context.observe(&record("actionspf2e", action));
-    assert_eq!(context.interpret(&provider).outcomes.len(), 1);
+    assert_eq!(context.interpret(&provider).bindings().len(), 1);
 }
 
 #[test]
@@ -1005,11 +1028,12 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     .unwrap()
     .replace("untrainedSkillOne", "firstTraining")
     .replace("untrainedSkillTwo", "secondTraining");
-    let (grants, diagnostics) = proficiency_evidence(&record(
+    let evidence = proficiency_evidence(&record(
         "boons-and-curses",
         serde_json::from_str(&renamed).unwrap(),
-    ))
-    .into_grants();
+    ));
+    let grants = evidence.grants;
+    let diagnostics = evidence.diagnostics;
     assert!(diagnostics.is_empty());
     assert_eq!(grants.len(), 2);
     assert_eq!(
@@ -1115,10 +1139,66 @@ fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
             matches!(&grants[0].lifetime,GrantLifetime::Temporary{prohibited,..} if prohibited==&[ProhibitedUse::SkillIncrease,ProhibitedUse::PermanentOption])
         );
         for expected in [OutcomeTrigger::Unknown, OutcomeTrigger::DailyPreparations] {
-            let rows = support.interpret(&child).outcomes;
+            let rows = support.interpret(&child).bindings();
             assert_eq!(rows.len(), 16);
             assert!(rows.iter().all(|r|r.lifetime.parent().is_some() && matches!(&r.lifetime,GrantLifetime::Temporary{trigger,prohibited,..} if *trigger==expected && prohibited.is_empty())));
             support.observe(&parent);
+        }
+    }
+}
+
+#[test]
+fn corrected_or_moved_skill_conflict_is_scoped_to_its_evidence() {
+    let check = |clause: &str, mut rules: Value, expected: usize| {
+        let rules = rules.as_array_mut().unwrap();
+        let index = rules.len();
+        rules.push(
+            json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Additional Lore"}),
+        );
+        let provider = record(
+            "feats-srd",
+            json!({"_id":"FhCsnHjdIUyKteCM","type":"feat","name":"Lore","system":{"rules":rules,"description":{"value":clause}}}),
+        );
+        assert_eq!(
+            proficiency_outcomes(&provider)
+                .iter()
+                .filter(|row| row.subject == skill("Nature"))
+                .count(),
+            expected
+        );
+        assert_eq!(
+            award_skills(&provider, index)
+                .fixed
+                .iter()
+                .filter(|g| g.subject == skill("Nature"))
+                .count(),
+            expected
+        );
+    };
+    let choice =
+        "You gain the trained proficiency rank in Survival and either Nature or Occultism.";
+    let nature = upgrade("nature", json!(1));
+    check(choice, json!([upgrade("survival", json!(1)), nature]), 0);
+    check("You become trained in Nature.", json!([nature]), 1);
+    check(choice, json!([nature, upgrade("nature", json!(2))]), 1);
+}
+#[test]
+fn broad_increases_have_the_same_timing_as_each_binding() {
+    for (rank, level) in [(Master, 7), (Legendary, 15)] {
+        let mut effect = ProficiencyOutcome::fixed(
+            "source".into(),
+            ProficiencySubject::SkillGroup {
+                group: atlas_domain::SkillGroup::AnySkill,
+            },
+            rank,
+        );
+        effect.change = atlas_domain::ProficiencyChange::IncreaseOne;
+        effect.selection = OutcomeSelection::Open;
+        let when = timing::proficiency(None, &effect);
+        assert_eq!(when.earliest_level, Some(level));
+        for name in STANDARD_SKILLS {
+            effect.subject = skill(name);
+            assert_eq!(when, timing::proficiency(None, &effect));
         }
     }
 }

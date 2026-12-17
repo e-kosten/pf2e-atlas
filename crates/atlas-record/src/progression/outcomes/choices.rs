@@ -1,10 +1,9 @@
 use super::*;
 
 impl Context<'_> {
-    pub(super) fn paired_picks(&self, rows: &[ProficiencyOutcome]) -> Vec<[usize; 2]> {
+    pub(super) fn linked_prompts(&self, rows: &[ProficiencyOutcome]) -> Vec<[usize; 2]> {
         // A second training prompt may exclude the first pick explicitly.
-        // Otherwise two unguarded upgrades from Untrained are sequential:
-        // after the first upgrade that same skill no longer qualifies.
+        // Sequential prompts alone do not establish a joint decision.
         let mut producers = std::collections::BTreeSet::new();
         let mut pairs = std::collections::BTreeSet::new();
         for row in rows {
@@ -40,12 +39,9 @@ impl Context<'_> {
                     producers.insert(index);
                 }
                 Some(OutcomeCondition::All(terms))
-                    if let [rank, OutcomeCondition::Not(other)] = terms.as_slice()
+                    if let [rank, OutcomeCondition::DifferentPick { producer }] =
+                        terms.as_slice()
                         && untrained(rank)
-                        && let OutcomeCondition::Grant(GrantExpression::Choice {
-                            producer,
-                            ..
-                        }) = other.as_ref()
                         && *producer < index =>
                 {
                     pairs.insert([*producer, index]);
@@ -61,6 +57,13 @@ impl Context<'_> {
         }
         let candidates = producers.into_iter().collect::<Vec<_>>();
         if let [a, b] = candidates.as_slice()
+            && self.description().is_some_and(|s| {
+                reviewed::sentence(
+                    s,
+                    "You gain the trained proficiency rank in two skills of your choice.",
+                )
+                .is_some()
+            })
             && rows.iter().any(|r| {
                 r.producer == Some(*a)
                     && r.field
@@ -236,6 +239,13 @@ impl Context<'_> {
                 return None;
             };
             let subject = match path.as_str() {
+                path if path.starts_with("system.skills.") => {
+                    let slug = path.strip_prefix("system.skills.")?.strip_suffix(".rank")?;
+                    if slug != slug.to_ascii_lowercase() {
+                        return None;
+                    }
+                    named_skill(slug)?
+                }
                 "system.perception.rank" => ProficiencySubject::Perception,
                 "system.saves.fortitude.rank" => ProficiencySubject::SavingThrow {
                     save: ActorSave::Fortitude,
@@ -349,7 +359,11 @@ impl Context<'_> {
     /// An exhaustive literal selector can express the same open choice as
     /// config:skills. Preserve source ordinals, even for a differently ordered list.
     fn open_skill_domain(&self, prompt: &ChoiceSetRule, rows: &[ProficiencyOutcome]) -> bool {
-        if rows.len() != STANDARD_SKILLS.len()
+        if rows.iter().any(|r| r.option.is_none() || r.level.is_some())
+            || rows
+                .iter()
+                .enumerate()
+                .any(|(i, r)| rows[..i].iter().any(|other| other.subject == r.subject))
             || prompt.prompt.as_value().map(String::as_str)
                 != Some("PF2E.SpecificRule.Prompt.Skill")
         {
@@ -447,16 +461,13 @@ impl Context<'_> {
             return None;
         }
         let mut rows = Vec::new();
-        for (i, name) in STANDARD_SKILLS.iter().enumerate() {
-            for (level, rank) in stages(value)? {
-                let mut row = ProficiencyOutcome::fixed(field.into(), named_skill(name)?, rank);
-                row.producer = Some(producer);
-                row.option = Some(i);
-                row.level = level;
-                row.selection = OutcomeSelection::Open;
-                row.eligibility = self.condition(&config.predicate, Some(name))?;
-                rows.push(row);
-            }
+        for (level, rank) in stages(value)? {
+            let mut row = ProficiencyOutcome::fixed(field.into(), selected_skill(), rank);
+            row.producer = Some(producer);
+            row.level = level;
+            row.selection = OutcomeSelection::Open;
+            row.eligibility = self.condition(&config.predicate, Some(&selected_skill()))?;
+            rows.push(row);
         }
         Some(rows)
     }

@@ -46,20 +46,9 @@ impl Context<'_> {
         local.predicate = SourcePresence::Value(vec![rank.clone()]);
         let mut rows = self.configured(&local, producer, field, value)?;
         for row in &mut rows {
-            let ProficiencySubject::Skill { name } = &row.subject else {
-                return None;
-            };
-            let earlier = OutcomeCondition::Grant(GrantExpression::Choice {
-                producer: first,
-                option: row.option?,
-                value: name.to_ascii_lowercase(),
-                label: None,
-                label_token: None,
-                parent: None,
-            });
             row.eligibility = Some(OutcomeCondition::All(vec![
                 row.eligibility.take()?,
-                OutcomeCondition::Not(Box::new(earlier)),
+                OutcomeCondition::DifferentPick { producer: first },
             ]));
         }
         Some(rows)
@@ -103,27 +92,23 @@ impl Context<'_> {
             return None;
         }
         let mut rows = Vec::new();
-        for (option, name) in STANDARD_SKILLS.iter().enumerate() {
-            for (prior, rank) in [(Trained, Expert), (Expert, Master), (Master, Legendary)] {
-                let subject = named_skill(name)?;
-                let mut row = ProficiencyOutcome::fixed(
-                    format!("/system/rules/{index}"),
-                    subject.clone(),
-                    rank,
-                );
-                row.selection = OutcomeSelection::Open;
-                row.producer = Some(producer);
-                row.option = Some(option);
-                row.change = atlas_domain::ProficiencyChange::IncreaseOne;
-                row.availability = self.condition(&prompt.predicate, None)?;
-                row.activation = self.condition(&rule.predicate, None)?;
-                row.eligibility = Some(OutcomeCondition::PriorRank {
-                    subject,
-                    comparison: GrantComparison::Exact,
-                    rank: atlas_domain::ProficiencyState::Ranked(prior),
-                });
-                rows.push(row);
-            }
+
+        for (prior, rank) in [(Trained, Expert), (Expert, Master), (Master, Legendary)] {
+            let subject = selected_skill();
+            let mut row =
+                ProficiencyOutcome::fixed(format!("/system/rules/{index}"), subject.clone(), rank);
+            row.selection = OutcomeSelection::Open;
+            row.producer = Some(producer);
+
+            row.change = atlas_domain::ProficiencyChange::IncreaseOne;
+            row.availability = self.condition(&prompt.predicate, None)?;
+            row.activation = self.condition(&rule.predicate, None)?;
+            row.eligibility = Some(OutcomeCondition::PriorRank {
+                subject,
+                comparison: GrantComparison::Exact,
+                rank: atlas_domain::ProficiencyState::Ranked(prior),
+            });
+            rows.push(row);
         }
         Some(rows)
     }

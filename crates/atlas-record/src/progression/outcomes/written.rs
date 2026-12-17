@@ -10,7 +10,9 @@ use OutcomeSelection::{Automatic, Named, Open};
 use ProficiencyRank::{Expert, Trained};
 use ProficiencyState::Ranked;
 use ProficiencySubject as Subject;
-use atlas_domain::{ProficiencyState, SkillGroup};
+use atlas_domain::ProficiencyState;
+#[cfg(test)]
+use atlas_domain::SkillGroup;
 use atlas_foundry_model::generated::AbilitySystemSourceActionTypeSourceFromSchemaValue::Passive;
 
 fn prior(
@@ -39,7 +41,7 @@ fn grant(span: &str, subject: Subject, rank: ProficiencyRank) -> ProficiencyOutc
 }
 
 impl Context<'_> {
-    pub(super) fn written_branches(&self, evidence: &mut ProficiencyEvidence) {
+    pub(super) fn written_branches(&self, evidence: &mut SourceDecisions) {
         if self.record.key().pack().as_str() != "feats-srd" {
             return;
         }
@@ -61,8 +63,8 @@ impl Context<'_> {
         let Some(text) = self.description() else {
             return;
         };
-        if !text.contains("expert") {
-            return;
+        if let Some(review) = self.review() {
+            self.reviewed_choices(review, evidence);
         }
         let dedication = access::feat_facts(self.record).is_some_and(|(_, _, d, _)| d);
 
@@ -76,11 +78,9 @@ impl Context<'_> {
             for start in std::iter::once(0).chain(paragraph.match_indices(". ").map(|(i, _)| i + 2))
             {
                 let rest = &paragraph[start..];
-                if rest.starts_with(picks::PICK_LORE) {
-                    picks::schedule(rest, evidence);
-                } else if rest == picks::TRAINING {
-                    self.multiple_picks(rest, evidence);
-                } else if dedication && let Some(batch) = training(rest) {
+                if let Some(batch) =
+                    simple_training(rest).or_else(|| dedication.then(|| training(rest)).flatten())
+                {
                     self.reconcile_training(batch, evidence, paragraph_index, start)
                 }
             }
@@ -92,7 +92,7 @@ impl Context<'_> {
     fn reconcile_training(
         &self,
         mut batch: Vec<ProficiencyOutcome>,
-        evidence: &mut ProficiencyEvidence,
+        evidence: &mut SourceDecisions,
         paragraph: usize,
         start: usize,
     ) {
@@ -109,17 +109,18 @@ impl Context<'_> {
             for row in &mut group {
                 row.grant_key = Some(key.clone());
             }
+            if group[0].subject == selected_skill()
+                && let Some(OutcomeCondition::All(guards)) = &group[0].availability
+            {
+                evidence.domains.insert(key.clone(),members().filter(|m| !guards.iter().any(|c| matches!(c,OutcomeCondition::PriorRank{subject:Subject::Skill{name},..} if *name==m.name))).collect());
+            }
             part += 1;
             self.reconcile_group(group, evidence);
             batch = remaining;
         }
     }
 
-    fn reconcile_group(
-        &self,
-        mut group: Vec<ProficiencyOutcome>,
-        evidence: &mut ProficiencyEvidence,
-    ) {
+    fn reconcile_group(&self, mut group: Vec<ProficiencyOutcome>, evidence: &mut SourceDecisions) {
         let selection = group[0].selection;
         let member = |subject: &Subject| group.iter().any(|g| &g.subject == subject);
         let overlaps = |row: &ProficiencyOutcome| {
@@ -154,7 +155,7 @@ impl Context<'_> {
         // The field, not a coincidentally similar choice elsewhere on the
         // record, binds the other alternatives to this declaration.
         let fields = evidence
-            .outcomes
+            .effects
             .iter()
             .filter(|r| {
                 overlaps(r) && r.selection == Named && r.field.starts_with("/system/rules/")
@@ -164,7 +165,7 @@ impl Context<'_> {
         let mut disputed = Vec::new();
         let mut richer = false;
         let mut bases = Vec::new();
-        for (index, row) in evidence.outcomes.iter().enumerate() {
+        for (index, row) in evidence.effects.iter().enumerate() {
             let related = if selection == Named && !fields.is_empty() {
                 fields.contains(&row.field)
             } else {
@@ -202,7 +203,7 @@ impl Context<'_> {
         // complete the prompt from text or weaken a structured predicate.
         if !disputed.is_empty() {
             for index in disputed.into_iter().rev() {
-                let row = evidence.outcomes.remove(index);
+                let row = evidence.effects.remove(index);
                 conflict(&mut evidence.diagnostics, row.field);
             }
             return;
@@ -211,26 +212,26 @@ impl Context<'_> {
             return;
         }
         if bases.is_empty() {
-            evidence.outcomes.extend(group);
+            evidence.effects.extend(group);
             return;
         }
         if group.iter().any(|row| {
             bases
                 .iter()
-                .filter(|&&i| evidence.outcomes[i].subject == row.subject)
+                .filter(|&&i| evidence.effects[i].subject == row.subject)
                 .count()
                 != 1
         }) {
             for index in bases {
                 conflict(
                     &mut evidence.diagnostics,
-                    evidence.outcomes[index].field.clone(),
+                    evidence.effects[index].field.clone(),
                 );
             }
             return;
         }
         for index in bases {
-            let base = &evidence.outcomes[index];
+            let base = &evidence.effects[index];
             for row in group.iter_mut().filter(|r| r.subject == base.subject) {
                 row.producer = base.producer;
                 row.option = base.option;
@@ -243,9 +244,9 @@ impl Context<'_> {
             };
             let mut row = group.remove(i);
             row.field.clone_from(&base.field);
-            evidence.outcomes[index] = row;
+            evidence.effects[index] = row;
         }
-        evidence.outcomes.extend(group);
+        evidence.effects.extend(group);
     }
 }
 
@@ -304,6 +305,25 @@ fn span<'a>(rest: &'a str, tail: &str) -> Option<&'a str> {
     rest.strip_suffix(tail).map(str::trim_end)
 }
 
+fn simple_training(rest: &str) -> Option<Vec<ProficiencyOutcome>> {
+    let (first, tail) = sentence(rest)?;
+    let skill = first.strip_prefix("You become trained in ")?;
+    let clause = span(rest, tail)?;
+    if skill == "two skills of your choice" {
+        return Some(
+            (1..=2)
+                .map(|position| {
+                    let mut p = grant(clause, selected_skill(), Trained);
+                    p.selection = Open;
+                    p.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
+                    p
+                })
+                .collect(),
+        );
+    }
+    let name = skill.strip_suffix(", or become an expert if you were already trained")?;
+    Some(branch(clause, named_skill(name)?, Automatic, None, None).into())
+}
 fn training(rest: &str) -> Option<Vec<ProficiencyOutcome>> {
     let (first, tail) = sentence(rest)?;
     if let Some(names) = first.strip_prefix("When you take this dedication, choose ") {
@@ -342,23 +362,7 @@ fn training(rest: &str) -> Option<Vec<ProficiencyOutcome>> {
     if text
         == "one skill of your choice, or expert in a skill of your choice in which you were trained"
     {
-        return alternatives(span(rest, tail)?, &standard(), Open, false);
-    }
-    if text
-        == "two Lore skills, each about a specific type of undead, or become an expert if you were already trained"
-    {
-        let mut rows = Vec::new();
-        for position in [1, 2] {
-            let lore = Subject::SkillGroup {
-                group: SkillGroup::UndeadLore,
-            };
-            let mut pair = branch(span(rest, tail)?, lore, Open, None, None);
-            for row in &mut pair {
-                row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
-            }
-            rows.extend(pair);
-        }
-        return Some(rows);
+        return Some(branch(span(rest, tail)?, selected_skill(), Open, None, None).into());
     }
     if let Some((names, test)) = text.split_once("; if you were already trained") {
         let written = span(rest, tail)?;
@@ -445,30 +449,16 @@ fn named(span: &str, names: &str, fallback: bool) -> Option<Vec<ProficiencyOutco
                     .map(|s| prior(s, GrantComparison::AtLeast, Ranked(Expert)))
                     .into(),
             );
-            for (i, s) in standard()
-                .into_iter()
-                .enumerate()
-                .filter(|(_, s)| s != &a && s != &b)
-            {
-                let mut row = grant(span, s, Trained);
-                row.selection = Open;
-                row.option = Some(i);
-                row.availability = Some(guard.clone());
-                rows.push(row);
-            }
+            let mut row = grant(span, selected_skill(), Trained);
+            row.selection = Open;
+            row.availability = Some(guard);
+            rows.push(row);
         }
         rows.extend(branch(span, b, Automatic, None, None));
     } else if fallback {
         return None;
     }
     Some(rows)
-}
-
-fn standard() -> Vec<Subject> {
-    STANDARD_SKILLS
-        .iter()
-        .map(|s| Subject::Skill { name: (*s).into() })
-        .collect()
 }
 
 fn with_pair(

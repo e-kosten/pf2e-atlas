@@ -98,7 +98,8 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
                 row.grant_key.is_some() && row.lifetime.duration() == OutcomeDuration::Temporary
             }
         };
-        let rows: Vec<_> = evidence.outcomes.iter().filter(is_reviewed).collect();
+        let bound = evidence.bindings();
+        let rows: Vec<_> = bound.iter().filter(is_reviewed).collect();
         assert_eq!(rows.len(), expected, "{path} {:?}", evidence.diagnostics);
         for row in &rows {
             assert_eq!(row.written.as_ref(), Some(&review.clause));
@@ -107,7 +108,9 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             }
         }
         check_grant(doc["name"].as_str().unwrap(), &rows);
-        let (grants, diagnostics) = evidence.into_grants();
+
+        let grants = evidence.grants;
+        let diagnostics = evidence.diagnostics;
         assert!(
             diagnostics
                 .iter()
@@ -161,7 +164,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             }
             let result = proficiency_evidence(&record(pack, changed));
             assert_eq!(
-                result.outcomes.iter().filter(is_reviewed).count(),
+                result.bindings().iter().filter(is_reviewed).count(),
                 0,
                 "{path}"
             );

@@ -1,7 +1,7 @@
 use super::grant_predicate::{Selection, interpret, selection};
 use super::{
-    OutcomeSelection, ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue,
-    ProficiencyOutcome, ProficiencyRank, ProficiencySubject, STANDARD_SKILLS,
+    OutcomeSelection, ProficiencyDiagnostic, ProficiencyIssue, ProficiencyOutcome, ProficiencyRank,
+    ProficiencySubject, STANDARD_SKILLS,
 };
 use crate::source_content::SourceContentLocator;
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
@@ -183,7 +183,7 @@ fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
         training.fixed = guarded;
         return training;
     }
-    for row in initial_training(record, item).outcomes {
+    for row in initial_training(record, item).effects {
         if !row.lifetime.supports_permanent_training() {
             continue;
         }
@@ -242,7 +242,7 @@ fn active_upgrade(
     index: usize,
     award: &Award<'_>,
 ) -> Option<(ProficiencyRank, bool)> {
-    if !supported_upgrade(rule) || disputed_training(record, rule.path.as_value()?) {
+    if !supported_upgrade(rule) {
         return None;
     }
     let JSONValue::Number(rank) = rule.value.as_value()? else {
@@ -273,14 +273,6 @@ pub(super) fn supported_upgrade(rule: &ActiveEffectLikeRule) -> bool {
     supported_rank_change(rule, Mode::Upgrade)
 }
 
-/// Lizardfolk Lore's unconditional Nature effect disagrees with the
-/// written choice of Nature or Occultism. Keep Survival independent.
-pub(super) fn disputed_training(record: &SourceBackedRecord, path: &str) -> bool {
-    record.key().pack().as_str() == "feats-srd"
-        && record.key().id().as_str() == "FhCsnHjdIUyKteCM"
-        && path == "system.skills.nature.rank"
-}
-
 pub(super) fn supported_rank_change(rule: &ActiveEffectLikeRule, mode: Mode) -> bool {
     rule.mode.as_value() == Some(&mode)
         && rule.spinoff.as_value().is_none_or(String::is_empty)
@@ -301,8 +293,8 @@ pub(super) fn supported_rank_change(rule: &ActiveEffectLikeRule, mode: Mode) -> 
 pub(super) fn initial_training(
     record: &SourceBackedRecord,
     item: ItemSourceView<'_>,
-) -> ProficiencyEvidence {
-    let mut result = ProficiencyEvidence::default();
+) -> super::outcomes::SourceDecisions {
+    let mut result = super::outcomes::SourceDecisions::default();
     let mut lore = &[][..];
     let skills = match item {
         ItemSourceView::ClassSource(class) => class
@@ -342,7 +334,7 @@ pub(super) fn initial_training(
             if let Some(lifetime) = super::outcomes::temporary::declaration(record, &name, false) {
                 row.lifetime = lifetime;
             }
-            result.outcomes.push(row);
+            result.effects.push(row);
         }
     }
     if !lore.is_empty() {
@@ -368,8 +360,8 @@ pub(super) fn initial_training(
                 });
             }
         }
-        rows.append(&mut result.outcomes);
-        result.outcomes = rows;
+        rows.append(&mut result.effects);
+        result.effects = rows;
     }
     result
 }
@@ -440,6 +432,7 @@ fn background_lore(
                 return None;
             };
         row.selection = OutcomeSelection::Named;
+        row.grant_key = Some(format!("{field}:lore"));
         row.decision = Some(atlas_domain::ProficiencyDecision::LoreAlternative {
             restriction: restriction.into(),
         });

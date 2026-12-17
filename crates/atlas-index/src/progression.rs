@@ -10,7 +10,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v19";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v20";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,

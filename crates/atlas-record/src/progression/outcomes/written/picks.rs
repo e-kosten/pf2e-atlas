@@ -1,59 +1,210 @@
 //! Distinct picks with a shared schedule or a separate Expert choice.
 use super::*;
 
-pub(super) const PICK_LORE: &str = "Pick two of the following Lore skills: ";
-const SCHEDULE: &str = "At 2nd level, you gain expert proficiency in these Lore skills; at 7th level, you gain master proficiency in these Lore skills; and at 15th level, you gain legendary proficiency in them.";
-pub(super) const TRAINING: &str = "You become trained in two skills you are not already trained in, become an expert in one skill you are currently trained in, learn one common language you do not already know, and gain any one general feat that you meet the prerequisites for.";
+use super::super::reviewed::evidence::{Review, Rule};
 
-pub(super) fn schedule(rest: &str, evidence: &mut ProficiencyEvidence) {
-    let Some(names) = rest
-        .strip_prefix(PICK_LORE)
-        .and_then(|s| s.strip_suffix(SCHEDULE))
-        .and_then(|s| s.strip_suffix(". "))
-    else {
-        return;
-    };
-    let Some((names, last)) = names.rsplit_once(", or ") else {
-        return;
-    };
-    let Some(subjects) = names
-        .split(", ")
-        .chain([last])
-        .map(subject)
-        .collect::<Option<Vec<_>>>()
-    else {
-        return;
-    };
-    if subjects.len() < 3
-        || subjects
-            .iter()
-            .enumerate()
-            .any(|(i, s)| !matches!(s, Subject::Lore { .. }) || subjects[..i].contains(s))
-        || evidence
-            .outcomes
-            .iter()
-            .any(|row| subjects.contains(&row.subject))
-        || !evidence.diagnostics.is_empty()
-    {
-        return;
-    }
-    // The source specifies a choice and its later ranks, but no initial grant.
-    for (option, skill) in subjects.iter().enumerate() {
-        for position in [1, 2] {
-            for (level, rank) in [
-                (2, Expert),
-                (7, ProficiencyRank::Master),
-                (15, ProficiencyRank::Legendary),
-            ] {
-                let mut row = grant(rest, skill.clone(), rank);
-                row.selection = Named;
-                row.option = Some(option);
-                row.level = Some(level);
-                row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
-                evidence.outcomes.push(row);
+impl Context<'_> {
+    pub(super) fn reviewed_choices(&self, review: &Review, evidence: &mut SourceDecisions) {
+        let field = access::description();
+        let clause = &review.clause;
+        let valid = self.description().is_some_and(|s| {
+            reviewed::sentence(s, clause).is_some() && s.matches(clause).count() == 1
+        });
+        let missing = || ProficiencyDiagnostic {
+            field: field.into(),
+            reason: ProficiencyIssue::MissingWitness,
+        };
+        let key = format!("{field}:selection");
+        match &review.rule {
+            Rule::TrainingPicks { effects } => {
+                if valid {
+                    self.multiple_picks(clause, effects, evidence)
+                } else {
+                    evidence.diagnostics.push(missing())
+                }
             }
+            Rule::LoreSchedule {
+                names,
+                picks,
+                stages,
+            } => {
+                if !valid
+                    || !evidence.diagnostics.is_empty()
+                    || evidence
+                        .effects
+                        .iter()
+                        .any(|r| matches!(&r.subject,Subject::Lore{name} if names.contains(name)))
+                {
+                    evidence.diagnostics.push(missing());
+                    return;
+                }
+                for (i, name) in names.iter().enumerate() {
+                    for position in 1..=*picks {
+                        for stage in stages {
+                            let mut p =
+                                grant(clause, Subject::Lore { name: name.clone() }, stage.rank);
+                            p.level = stage.level;
+                            p.grant_key = Some(key.clone());
+                            if names.len() > 1 {
+                                p.selection = Named;
+                                p.option = Some(i)
+                            }
+                            p.decision = pick(position, *picks);
+                            evidence.effects.push(p);
+                        }
+                    }
+                }
+            }
+            Rule::ConditionalPicks { group, picks } => {
+                if !valid || !evidence.effects.is_empty() || !evidence.diagnostics.is_empty() {
+                    evidence.diagnostics.push(missing());
+                    return;
+                }
+                for position in 1..=*picks {
+                    for mut p in branch(
+                        clause,
+                        Subject::SkillGroup { group: *group },
+                        Open,
+                        None,
+                        None,
+                    ) {
+                        p.decision = pick(position, *picks);
+                        p.grant_key = Some(key.clone());
+                        evidence.effects.push(p);
+                    }
+                }
+            }
+            Rule::SkillChoice {
+                skills,
+                picks,
+                rank,
+                effect,
+                conflict,
+                replacement,
+                additional,
+                shared,
+                prior: input,
+                required,
+            } => {
+                if !valid {
+                    evidence.diagnostics.push(missing());
+                    return;
+                }
+                if let Some(index) = effect {
+                    let path = format!("/system/rules/{index}");
+                    let existing = evidence
+                        .effects
+                        .iter_mut()
+                        .filter(|p| p.field == path)
+                        .collect::<Vec<_>>();
+                    if existing.len() != skills.len()
+                        || !skills.iter().all(|skill| {
+                            existing.iter().any(|p| {
+                                p.subject
+                                    == Subject::Skill {
+                                        name: skill.clone(),
+                                    }
+                                    && p.rank == *rank
+                                    && p.level.is_none()
+                                    && p.eligibility.is_none()
+                                    && p.activation.is_none()
+                                    && p.availability.is_none()
+                                    && (skills.len() == 1
+                                        || p.producer.is_some() && p.option.is_some())
+                            })
+                        })
+                    {
+                        evidence.effects.retain(|p| p.field != path);
+                        evidence.diagnostics.push(ProficiencyDiagnostic {
+                            field: path,
+                            reason: ProficiencyIssue::Conflict,
+                        });
+                        return;
+                    }
+                    for p in existing {
+                        p.grant_key = Some(key.clone());
+                        p.written = Some(clause.clone());
+                        p.selection = Named;
+                    }
+                } else {
+                    if let Some(i) = conflict {
+                        if !evidence.diagnostics.iter().any(|d| {
+                            d.field == format!("/system/rules/{i}")
+                                && d.reason == ProficiencyIssue::Conflict
+                        }) {
+                            evidence.diagnostics.push(missing());
+                            return;
+                        }
+                    } else if !evidence.effects.is_empty() || !evidence.diagnostics.is_empty() {
+                        evidence.diagnostics.push(missing());
+                        return;
+                    }
+                    for position in 1..=*picks {
+                        for (i, name) in skills.iter().enumerate() {
+                            let mut p = grant(clause, Subject::Skill { name: name.clone() }, *rank);
+                            p.selection = Named;
+                            p.option = Some(i);
+                            p.grant_key = Some(key.clone());
+                            p.decision = pick(position, *picks);
+                            evidence.effects.push(p);
+                        }
+                    }
+                }
+                evidence.domains.insert(
+                    key.clone(),
+                    members().filter(|m| !skills.contains(&m.name)).collect(),
+                );
+                for position in 1..=*picks {
+                    let mut p = grant(clause, selected_skill(), *rank);
+                    p.selection = Open;
+                    p.grant_key = Some(key.clone());
+                    p.decision = pick(position, *picks);
+                    if required.is_none() {
+                        p.restrictions.push(replacement.clone());
+                    }
+                    if let Some(before) = input {
+                        p.eligibility =
+                            Some(prior(&p.subject, GrantComparison::Exact, Ranked(*before)))
+                    }
+                    if let Some(minimum) = required {
+                        p.availability = Some(OutcomeCondition::All(
+                            skills
+                                .iter()
+                                .map(|s| {
+                                    prior(
+                                        &Subject::Skill { name: s.clone() },
+                                        GrantComparison::AtLeast,
+                                        Ranked(*minimum),
+                                    )
+                                })
+                                .collect(),
+                        ))
+                    }
+                    evidence.effects.push(p);
+                }
+                if let Some(name) = shared
+                    && let Some(award) = evidence.effects.iter_mut().find(|p| {
+                        p.subject == (Subject::Skill { name: name.clone() })
+                            && p.rank == *rank
+                            && p.selection == OutcomeSelection::Fixed
+                    })
+                {
+                    award.restrictions.push(replacement.clone());
+                }
+                if *additional {
+                    let mut p = grant(clause, selected_skill(), Trained);
+                    p.grant_key = Some(format!("{key}:additional"));
+                    p.selection = Open;
+                    evidence.effects.push(p);
+                }
+            }
+            _ => {}
         }
     }
+}
+
+fn pick(position: u8, count: u8) -> Option<ProficiencyDecision> {
+    (count > 1).then_some(ProficiencyDecision::Pick { position, count })
 }
 
 impl Context<'_> {
@@ -94,7 +245,7 @@ impl Context<'_> {
             access::description(),
             rule.value.as_value()?,
         )?;
-        (rows.len() == STANDARD_SKILLS.len()
+        (matches!(rows.as_slice(),[r] if r.subject==selected_skill())
             && rows.iter().all(|r| {
                 r.rank == rank
                     && r.level.is_none()
@@ -104,7 +255,7 @@ impl Context<'_> {
         .then_some(rows)
     }
 
-    pub(super) fn multiple_picks(&self, rest: &str, evidence: &mut ProficiencyEvidence) {
+    fn multiple_picks(&self, rest: &str, effects: &[usize; 3], evidence: &mut SourceDecisions) {
         let effect_indices = self
             .rules
             .iter()
@@ -118,6 +269,9 @@ impl Context<'_> {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        if effect_indices.as_slice() != effects {
+            return;
+        }
         let &[first, second, third] = effect_indices.as_slice() else {
             return;
         };
@@ -135,11 +289,7 @@ impl Context<'_> {
         // Keep its evidence coordinates. Retain any missing-path diagnostic.
         for (index, rows) in [(first, &mut a), (second, &mut b)] {
             let field = format!("/system/rules/{index}");
-            let count = evidence
-                .outcomes
-                .iter()
-                .filter(|r| r.field == field)
-                .count();
+            let count = evidence.effects.iter().filter(|r| r.field == field).count();
             if count == rows.len() {
                 for row in rows {
                     row.field.clone_from(&field);
@@ -155,7 +305,7 @@ impl Context<'_> {
         }
         if !c.iter().all(|r| {
             evidence
-                .outcomes
+                .effects
                 .iter()
                 .any(|o| o.producer == r.producer && o.subject == r.subject && o.rank == Expert)
         }) {
@@ -167,29 +317,21 @@ impl Context<'_> {
                 row.grant_key = Some(format!("/system/rules/{first_prompt}:training"));
                 row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
                 if position == 2 {
-                    let (Some(guard), Some(option), Subject::Skill { name }) =
-                        (row.eligibility.take(), row.option, &row.subject)
-                    else {
+                    let Some(guard) = row.eligibility.take() else {
                         return;
                     };
-                    let excluded = OutcomeCondition::Grant(GrantExpression::Choice {
-                        producer: first_prompt,
-                        option,
-                        value: name.to_ascii_lowercase(),
-                        label: None,
-                        label_token: None,
-                        parent: None,
-                    });
                     row.eligibility = Some(OutcomeCondition::All(vec![
                         guard,
-                        OutcomeCondition::Not(Box::new(excluded)),
+                        OutcomeCondition::DifferentPick {
+                            producer: first_prompt,
+                        },
                     ]));
                 }
             }
         }
         let fields = [first, second].map(|i| format!("/system/rules/{i}"));
-        evidence.outcomes.retain(|r| !fields.contains(&r.field));
-        evidence.outcomes.extend(a);
-        evidence.outcomes.extend(b);
+        evidence.effects.retain(|r| !fields.contains(&r.field));
+        evidence.effects.extend(a);
+        evidence.effects.extend(b);
     }
 }

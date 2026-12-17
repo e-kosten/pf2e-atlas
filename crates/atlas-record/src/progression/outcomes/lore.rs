@@ -140,6 +140,7 @@ fn open_lore(written: &str) -> ProficiencyOutcome {
         Trained,
     );
     row.selection = OutcomeSelection::Open;
+    row.grant_key = Some("additional-lore:selection".into());
     row.written = Some(written.into());
     row
 }
@@ -148,7 +149,7 @@ impl Context<'_> {
     pub(super) fn written_lore(
         &self,
         support: &ProficiencySupport,
-        evidence: &mut ProficiencyEvidence,
+        evidence: &mut SourceDecisions,
     ) {
         use reviewed::evidence::Rule;
         if let Some(review) = self.review()
@@ -166,7 +167,7 @@ impl Context<'_> {
             }
             let mut row = open_lore(&format!("{} {repeat}", review.clause));
             row.restrictions.push(repeat.clone());
-            evidence.outcomes.extend(lore_stages(row).map(|mut stage| {
+            evidence.effects.extend(lore_stages(row).map(|mut stage| {
                 if stage.rank != Trained {
                     stage.change = atlas_domain::ProficiencyChange::IncreaseOne;
                 }
@@ -179,7 +180,7 @@ impl Context<'_> {
             Some(Award::Missing) => missing(evidence),
             Some(Award::Open(span)) => {
                 if support.verifies_grant(ADDITIONAL_LORE) {
-                    evidence.outcomes.push(open_lore(&span));
+                    evidence.effects.push(open_lore(&span));
                 } else {
                     missing(evidence);
                 }
@@ -202,7 +203,7 @@ impl Context<'_> {
                 // Never duplicate a whole-skill declaration or invent a second
                 // name from disagreeing prose.
                 if names.iter().all(|n| {
-                    evidence.outcomes.iter().any(|row| {
+                    evidence.effects.iter().any(|row| {
                         row.rank == Trained
                             && row.selection == OutcomeSelection::Fixed
                             && matches!(&row.subject,ProficiencySubject::Lore{name} if name==*n)
@@ -351,21 +352,21 @@ fn award(record: &SourceBackedRecord) -> Option<Award<'_>> {
     }
 }
 
-fn missing(evidence: &mut ProficiencyEvidence) {
+fn missing(evidence: &mut SourceDecisions) {
     evidence.diagnostics.push(ProficiencyDiagnostic {
         field: super::super::access::description().into(),
         reason: ProficiencyIssue::MissingWitness,
     });
 }
 
-fn fixed(evidence: &mut ProficiencyEvidence, field: String, name: &str, span: &str) {
+fn fixed(evidence: &mut SourceDecisions, field: String, name: &str, span: &str) {
     let mut row = ProficiencyOutcome::fixed(
         field,
         ProficiencySubject::Lore { name: name.into() },
         Trained,
     );
     row.written = Some(span.into());
-    evidence.outcomes.push(row);
+    evidence.effects.push(row);
 }
 
 /// Accept a complete named award, never a qualified pool or an example.
@@ -415,7 +416,7 @@ fn named_award(text: &str) -> Option<(&str, &str, Vec<&str>)> {
         .then_some((span, tail, names))
 }
 
-fn extra_choice(evidence: &mut ProficiencyEvidence, span: &str, tail: &str, names: &[&str]) {
+fn extra_choice(evidence: &mut SourceDecisions, span: &str, tail: &str, names: &[&str]) {
     let prior = match names {
         [name] => *name,
         [_, _] => "one or both of those Lore skills",
@@ -455,7 +456,7 @@ fn extra_choice(evidence: &mut ProficiencyEvidence, span: &str, tail: &str, name
         Some(OutcomeCondition::Any(guards))
     };
     other.grant_key = Some("additional-lore:extra".into());
-    evidence.outcomes.push(other);
+    evidence.effects.push(other);
 }
 
 fn lore_stages(base: ProficiencyOutcome) -> impl Iterator<Item = ProficiencyOutcome> {

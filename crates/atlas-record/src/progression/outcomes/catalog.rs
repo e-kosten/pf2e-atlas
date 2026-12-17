@@ -60,7 +60,7 @@ fn witness(item: ItemSourceView<'_>) -> Option<String> {
 }
 
 impl Context<'_> {
-    pub(super) fn reviewed_grants(&self, evidence: &mut ProficiencyEvidence) {
+    pub(super) fn reviewed_grants(&self, evidence: &mut SourceDecisions) {
         let Some(review) = GRANTS.as_ref().ok().and_then(|c| c.get(self.record.key())) else {
             return;
         };
@@ -68,13 +68,27 @@ impl Context<'_> {
             .description()
             .is_some_and(|text| text.matches(&review.clause).count() == 1)
             && witness(self.item).as_ref() == Some(&review.digest);
-        if matches && review.apply(&mut evidence.outcomes) {
+        if matches && review.apply(&mut evidence.effects) {
+            if let Effect::Temporary {
+                key,
+                target:
+                    Target::OneSkill {
+                        eligible: Some(skills),
+                    },
+                ..
+            } = &review.effect
+            {
+                evidence.domains.insert(
+                    format!("{}:{key}", review.field),
+                    members().filter(|m| skills.contains(&m.name)).collect(),
+                );
+            }
             return;
         }
         // An unverified qualification must not leave an unrestricted choice.
         // Other awards (including awards in the same description) are separate.
         if matches!(review.effect, Effect::QualifyChoice { .. }) {
-            evidence.outcomes.retain(|row| row.field != review.field);
+            evidence.effects.retain(|row| row.field != review.field);
         }
         evidence.diagnostics.push(ProficiencyDiagnostic {
             field: review.field.clone(),
@@ -90,8 +104,9 @@ impl Review {
                 let mut matched = false;
                 for row in rows.iter_mut().filter(|row| row.field == self.field) {
                     if row.producer != Some(*producer)
-                        || row.option.is_none()
-                        || !matches!(row.subject, ProficiencySubject::Skill { .. })
+                        || (row.subject != selected_skill()
+                            && (row.option.is_none()
+                                || !matches!(row.subject, ProficiencySubject::Skill { .. })))
                         || row.decision.is_some()
                     {
                         return false;
@@ -199,22 +214,7 @@ impl Target {
             rows.push(row);
         };
         match self {
-            Self::OneSkill { eligible } => {
-                for (i, &name) in STANDARD_SKILLS.iter().enumerate() {
-                    if eligible
-                        .as_ref()
-                        .is_none_or(|skills| skills.iter().any(|s| s == name))
-                    {
-                        add(
-                            ProficiencySubject::Skill { name: name.into() },
-                            Open,
-                            Some(i),
-                            None,
-                            key,
-                        );
-                    }
-                }
-            }
+            Self::OneSkill { .. } => add(selected_skill(), Open, None, None, key),
             Self::AllNamedSkills { grants } => {
                 for (id, name) in grants {
                     add(
