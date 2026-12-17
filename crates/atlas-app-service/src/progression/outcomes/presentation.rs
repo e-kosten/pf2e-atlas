@@ -151,7 +151,9 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
 fn skill(view: &mut Presentation, path: &OutcomePath, p: &ProficiencyOutcome, name: &str) {
     let Some(producer) = p.producer else {
         if let Some(summary) = super::lifetime_note(p) {
-            view.group_id = format!("{}:{}:{:?}", path.record, p.field, p.rank);
+            // The written choice is shared. Its rank branches are ordered
+            // stages in the same disclosure group.
+            view.group_id = format!("{}:{}:skills", path.record, p.field);
             view.summary = Some(summary);
             let from = match &p.eligibility {
                 Some(Condition::PriorRank {

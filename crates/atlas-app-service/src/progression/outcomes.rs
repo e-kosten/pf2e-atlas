@@ -12,7 +12,7 @@ fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
         trigger,
         expires,
         permission,
-        ..
+        prohibited,
     } = &p.lifetime
     else {
         return None;
@@ -37,7 +37,10 @@ fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
         level_divisor: 2, ..
     }) = permission
     {
-        note.push_str(" You also gain a temporary skill feat requiring this rank in the chosen skill. Use half your level for that feat’s level requirement. This rank can’t qualify you for permanent options.");
+        note.push_str(" You also gain a temporary skill feat requiring the new rank in the chosen skill. Use half your level for that feat’s level requirement.");
+    }
+    if permission.is_some() && prohibited.contains(&atlas_domain::ProhibitedUse::PermanentOption) {
+        note.push_str(" This rank can’t qualify you for permanent options.");
     }
     Some(note)
 }

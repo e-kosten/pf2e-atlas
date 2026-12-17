@@ -30,13 +30,14 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
     .getByRole("option", { name: /^Expert/ })
     .first()
     .click();
-  await expect(page.getByText("2 records", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 records", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await page.reload();
   const results = page.getByRole("region", { name: "Search results" });
   const expert = results.getByRole("link", { name: /^Expert Longevity/ });
   await expect(results.getByRole("link", { name: /^Endless Memories/ })).toBeVisible();
   await expect(expert).toBeVisible();
+  await expect(results.getByRole("link", { name: /^Memory of Skill/ })).toBeVisible();
   await expect(results).not.toContainText("daily preparations");
   await expert.press("Enter");
   const open = page
@@ -324,7 +325,7 @@ test("Timing fits a narrow drawer and keeps legacy level comparisons separate", 
   for (const legacy of [false, true]) {
     await page.goto("/search?filter=" + filter(legacy ? "level" : "earliest_level"));
     await expect(
-      page.getByText(legacy ? "0 results" : "8 records", { exact: true }).first(),
+      page.getByText(legacy ? "0 results" : "10 records", { exact: true }).first(),
     ).toBeVisible();
     await page
       .getByRole("button", { name: /^Filters/ })
@@ -357,5 +358,29 @@ test("Timing fits a narrow drawer and keeps legacy level comparisons separate", 
     await option.click();
     await expect(input).toHaveCount(0);
     await expect(drawer.getByTitle("When acquired", { exact: true })).toBeVisible();
+  }
+});
+
+test("temporary skill choices share one explanation across all starting ranks", async ({
+  page,
+}) => {
+  for (const [key, summary, stages] of [
+    [
+      "feats-srd:7UDWeLq8OAL04gHR",
+      "The benefit lasts for 1 minute.",
+      ["Untrained → Trained", "Trained → Expert", "Expert → Master"],
+    ],
+    [
+      "feats-srd:aprpqUlRpRVXwAJv",
+      "You also gain a temporary skill feat",
+      ["Untrained → Expert", "Trained or better → Master"],
+    ],
+  ] as const) {
+    await page.goto("/characters/progression?record=" + encodeURIComponent(key));
+    const skills = page.getByRole("region", { name: "Proficiencies", exact: true });
+    await expect(skills.getByText(summary, { exact: false })).toHaveCount(1);
+    await expect(skills.locator("summary")).toHaveText([...stages]);
+    await skills.locator("summary").first().press("Enter");
+    await expect(skills.getByRole("link", { name: /in Deception/ })).toHaveCount(1);
   }
 });
