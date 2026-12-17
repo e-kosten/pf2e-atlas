@@ -506,6 +506,7 @@ impl Followup<'_> {
 
 fn has_connections(page: &ProgressionGraphPageView) -> bool {
     !page.source_notes.is_empty()
+        || !page.grants.is_empty()
         || !page.links.is_empty()
         || !page.record_routes.is_empty()
         || !page.dependents.is_empty()
@@ -533,27 +534,51 @@ fn connection_rows(
     followup: &Followup<'_>,
 ) {
     use atlas_app_model::{ProgressionOutcomeLayout as Layout, ProgressionPathAccessView as Route};
-    let mut links = page.links.iter().take(limit).collect::<Vec<_>>();
     let incoming = direction == ProgressionPathDirection::Incoming;
-    links.sort_by_key(|link| match &link.route {
-        Route::Relation(r) => r.outcome().map(|outcome| {
-            let view = &outcome.presentation;
-            (
-                if incoming {
-                    &view.reverse_heading
-                } else {
-                    &view.heading
-                },
-                matches!(
-                    view.layout,
-                    Layout::Skills { .. } | Layout::Comparison { .. }
-                ),
-                &view.group_id,
-                view.order,
-            )
-        }),
-        _ => None,
-    });
+    let mut grant_heading = None;
+    for grant in &page.grants {
+        if grant_heading != Some(&grant.heading) {
+            line(2, &grant.heading);
+            grant_heading = Some(&grant.heading);
+        }
+        if let Some(summary) = &grant.summary {
+            line(4, summary);
+        }
+        if let Some(table) = &grant.table {
+            line(4, &table.columns.join(" · "));
+            for row in &table.rows {
+                line(
+                    4,
+                    &row.cells
+                        .iter()
+                        .map(|cell| cell.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                );
+            }
+        }
+        for id in &grant.destinations {
+            if let Some(link) = page.links.iter().find(|l| l.route.id() == id) {
+                line(4, &link.neighbor.label);
+            }
+        }
+        for note in &grant.notes {
+            line(4, note);
+        }
+    }
+    let links = page
+        .links
+        .iter()
+        .filter(|link| {
+            if let Route::Relation(r) = &link.route
+                && let Some(outcome) = r.outcome()
+            {
+                incoming || outcome.grant_id.is_none()
+            } else {
+                true
+            }
+        })
+        .collect::<Vec<_>>();
     let mut seen_notes = std::collections::BTreeSet::new();
     for note in &page.source_notes {
         if !seen_notes.insert((&note.heading, &note.text)) {
@@ -563,8 +588,6 @@ fn connection_rows(
         line(4, &note.text);
     }
     let mut heading = None;
-    let mut group = None;
-    let mut last_stage = None;
     let records = page
         .record_routes
         .iter()
@@ -590,77 +613,8 @@ fn connection_rows(
                 line(2, title);
                 heading = Some(title);
             }
-            let first = group != Some(&view.group_id);
-            if first {
-                group = Some(&view.group_id);
-                last_stage = None;
-                if incoming
-                    && matches!(
-                        view.layout,
-                        Layout::Skills { .. } | Layout::Alternatives { .. }
-                    )
-                {
-                    line(4, &link.neighbor.label);
-                }
-                if let Some(summary) = &view.summary
-                    && (!incoming || matches!(view.layout, Layout::Skills { .. }))
-                {
-                    line(4, summary);
-                }
-                if !incoming
-                    && let Some(schedule) = &page.skill_schedule
-                    && schedule.group_id == view.group_id
-                {
-                    for step in &schedule.steps {
-                        line(
-                            4,
-                            &format!("{} · {} / {}", step.when, step.first, step.second),
-                        );
-                    }
-                    line(4, &schedule.upgrades);
-                }
-            }
-            if let Layout::Alternatives {
-                option,
-                restrictions,
-            } = &view.layout
-            {
-                if first {
-                    if !incoming {
-                        line(4, &link.neighbor.label);
-                    }
-                    for restriction in restrictions {
-                        line(6, restriction);
-                    }
-                }
-                line(6, option);
-                continue;
-            }
-            if incoming && let Layout::Skills { stage } = &view.layout {
-                line(6, stage);
-                continue;
-            }
-            if !incoming {
-                match &view.layout {
-                    Layout::Comparison {
-                        skill,
-                        rank,
-                        if_trained,
-                    } => {
-                        let prior = if *if_trained { "trained" } else { "untrained" };
-                        line(6, &format!("{skill} ({prior}) → {rank}"));
-                        continue;
-                    }
-                    Layout::Skills { stage } => {
-                        if last_stage != Some(stage) {
-                            line(4, stage);
-                            last_stage = Some(stage);
-                        }
-                        line(6, &link.neighbor.label);
-                        continue;
-                    }
-                    Layout::Alternatives { .. } | Layout::Single | Layout::Schedule { .. } => (),
-                }
+            if let Some(summary) = &view.summary {
+                line(4, summary);
             }
         }
         line(2, &link.neighbor.label);

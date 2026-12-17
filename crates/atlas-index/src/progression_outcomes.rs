@@ -25,6 +25,7 @@ fn read_timing(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<Outco
         earliest_level: row.get(column + 1)?,
     })
 }
+use atlas_domain::ProficiencyGrant;
 use atlas_domain::{ActorSave, ClassProficiency, ProficiencySubject};
 use atlas_domain::{
     Advancement, ChangeOperation, DeferredGrant, ProgressionOutcome as Effect, RecordKey,
@@ -41,7 +42,6 @@ use atlas_record::{
 };
 use rusqlite::{Connection, params};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Row {
@@ -63,6 +63,7 @@ pub(super) struct Row {
 fn searchable_subject(subject: &ProficiencySubject) -> Result<String, IndexError> {
     use ProficiencySubject::*;
     Ok(match subject {
+        RestrictedLore { .. } => return Err(stale()),
         Skill { name } | Lore { name } => name.to_lowercase(),
         Perception => "perception".into(),
         SavingThrow { save } => match save {
@@ -115,10 +116,9 @@ fn proficiency_operation(p: &ProficiencyOutcome) -> &'static str {
 
 fn proficiency_rows(
     provider: Option<u8>,
-    grants: &[ProficiencyOutcome],
+    grants: &[ProficiencyGrant],
 ) -> Result<Vec<Row>, IndexError> {
-    grants
-        .iter()
+    occurrences(grants)
         .enumerate()
         .map(|(ordinal, g)| {
             Ok(Row {
@@ -129,7 +129,7 @@ fn proficiency_rows(
                 target: skill_rank_subject_key(g.subject.clone(), g.rank)?,
                 subject: searchable_subject(&g.subject)?,
                 binding: None,
-                operation: proficiency_operation(g).into(),
+                operation: proficiency_operation(&g).into(),
                 rank: Some(g.rank.value()),
                 selection: selection_name(g.selection).into(),
                 duration: match g.lifetime.duration() {
@@ -139,7 +139,7 @@ fn proficiency_rows(
                 }
                 .into(),
                 level: g.level,
-                timing: timing::proficiency(provider, g),
+                timing: timing::proficiency(provider, &g),
             })
         })
         .collect()
@@ -293,7 +293,7 @@ effect_operations! {
 impl Prepared<'_> {
     pub(crate) fn project(&self, record: &SourceBackedRecord) -> Result<Vec<Row>, IndexError> {
         let provider = timing::provider_level(record);
-        let mut rows = proficiency_rows(provider, &self.support.interpret(record).outcomes)?;
+        let mut rows = proficiency_rows(provider, &self.support.interpret(record).into_grants().0)?;
         for effect in local_effects(record, self.spells) {
             let target = effect.target();
             let selection = selection_name(effect.selection());
@@ -351,6 +351,7 @@ impl Prepared<'_> {
 // the selected page only. A deferred binding spans two records and retains
 // both source addresses, established during publication and replay.
 pub(crate) struct Witness {
+    broad_only: bool,
     timing: OutcomeTiming,
     pub owner: RecordKey,
     pub ordinal: usize,
@@ -359,14 +360,14 @@ pub(crate) struct Witness {
     pub binding: Option<String>,
 }
 impl Witness {
-    fn into_path(self, outcome: Effect, provider_effects: Arc<[Effect]>) -> crate::OutcomePath {
+    fn into_path(self, outcome: Effect) -> crate::OutcomePath {
         crate::OutcomePath {
             record: self.owner,
             timing: self.timing,
             subject: self.target,
             ordinal: self.ordinal,
             outcome,
-            provider_effects,
+            broad_only: self.broad_only,
         }
     }
     pub(crate) fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
@@ -374,6 +375,7 @@ impl Witness {
         let owner = RecordKey::parse(&key).map_err(|_| rusqlite::Error::InvalidQuery)?;
         Ok(Self {
             owner,
+            broad_only: row.get(5)?,
             ordinal: row.get(1)?,
             target: row.get(2)?,
             operation: row.get(3)?,
@@ -394,129 +396,271 @@ impl crate::SqliteIndexReader {
         Ok(SpellAdvancementPreparation::default())
     }
 
-    pub(crate) fn resolve_outcomes(
+    fn proficiency_support<'a>(
         &self,
-        witnesses: Vec<Witness>,
-        owner: Option<&RecordKey>,
-        page: &mut crate::OutcomePage,
-    ) -> Result<Vec<crate::OutcomePath>, IndexError> {
-        let mut keys = std::collections::BTreeSet::new();
-        // A source with no positive witnesses may still have diagnostics.
-        if let Some(owner) = owner
-            && self.progression_pack_applies(owner)
-        {
-            keys.insert(owner.clone());
-        }
-        let mut needs_spells = false;
-        for w in &witnesses {
-            if w.binding.is_none() {
-                keys.insert(w.owner.clone());
-                needs_spells |= w.operation != "proficiency_floor"
-                    && matches!(
-                        progression::capability(&w.target),
-                        Some(atlas_domain::Capability::Spellcasting { .. })
-                    );
-            }
-        }
-        let spells = if needs_spells {
-            self.admitted_spells()?
-        } else {
-            SpellAdvancementPreparation::default()
-        };
+        sources: impl IntoIterator<Item = &'a SourceBackedRecord>,
+    ) -> Result<progression::ProficiencySupport, IndexError> {
         let mut support = progression::ProficiencySupport::default();
-        let dependencies = keys
-            .iter()
-            .flat_map(|key| {
-                progression::ProficiencySupport::dependencies(key)
-                    .iter()
-                    .copied()
-            })
+        let dependencies = sources
+            .into_iter()
+            .flat_map(progression::ProficiencySupport::dependencies)
             .collect::<std::collections::BTreeSet<_>>();
         if !dependencies.is_empty() {
-            let requested = dependencies
-                .into_iter()
-                .map(|key| crate::progression::indexed_key(key.into()))
-                .collect::<Result<Vec<_>, _>>()?;
+            let requested = dependencies.into_iter().cloned().collect::<Vec<_>>();
             for source in self.read_source_records(&requested)? {
                 if self.progression_pack_applies(source.key()) {
                     support.observe(&source);
                 }
             }
         }
-        let mut local = BTreeMap::new();
-        for chunk in keys.into_iter().collect::<Vec<_>>().chunks(256) {
-            for record in self.read_source_records(chunk)? {
-                let proficiency = support.interpret(&record);
-                if Some(record.key()) == owner {
-                    page.diagnostics = proficiency.diagnostics;
-                    let mut schedules = spells.for_record(&record);
-                    if !needs_spells
-                        && schedules
-                            .iter()
-                            .any(|s| matches!(s.effect, Spell::UnresolvedSchedule))
+        Ok(support)
+    }
+
+    pub(crate) fn provider_outcomes(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+    ) -> Result<crate::OutcomePage, IndexError> {
+        let mut page = crate::OutcomePage::default();
+        if !self.progression_pack_applies(key) {
+            return Ok(page);
+        }
+        let Some(source) = self.read_source_record(key)? else {
+            return Ok(page);
+        };
+        let provider = timing::provider_level(&source);
+        let (grants, diagnostics) = self
+            .proficiency_support([&source])?
+            .interpret(&source)
+            .into_grants();
+        if offset == 0 {
+            page.diagnostics = diagnostics;
+        }
+        let grant_count = grants.len();
+        self.count_statement();
+        let mut statement=self.native()?.prepare_cached(
+            "SELECT ordinal,operation,target_subject,timing,earliest_level FROM progression_outcomes
+             WHERE owner_record_id=(SELECT record_id FROM records WHERE key=?1)
+             AND operation IN ('proficiency_floor','proficiency_increase') ORDER BY ordinal")?;
+        let mut rows = statement.query([key.to_string()])?;
+        let mut ordinal = 0;
+        for (position, grant) in grants.into_iter().enumerate() {
+            let visible = position >= offset && position - offset < limit;
+            let mut times = Vec::new();
+            for branch in &grant.effects {
+                let mut time = None;
+                for mut effect in branch.outcomes() {
+                    let row = rows.next()?.ok_or_else(stale)?;
+                    let expected = timing::proficiency(provider, &effect);
+                    let subject = skill_rank_subject_key(effect.subject.clone(), effect.rank)?;
+                    if ordinal != row.get::<_, usize>(0)?
+                        || proficiency_operation(&effect)
+                            != row.get_ref(1)?.as_str().map_err(|_| stale())?
+                        || subject != row.get_ref(2)?.as_str().map_err(|_| stale())?
+                        || expected != read_timing(row, 3)?
                     {
-                        // A page of other outcomes might precede the spell schedule.
-                        schedules = self.admitted_spells()?.for_record(&record);
+                        return Err(stale());
                     }
-                    page.unresolved = schedules
-                        .into_iter()
-                        .filter(|s| matches!(s.effect, Spell::UnresolvedSchedule))
-                        .collect();
+                    time = Some(expected);
+                    if visible && branch.members.is_empty() {
+                        effect.grant_key = Some(grant.key.clone());
+                        page.entries.push(crate::OutcomePath {
+                            broad_only: false,
+                            record: key.clone(),
+                            ordinal,
+                            subject,
+                            timing: expected,
+                            outcome: Effect::Proficiency(Box::new(effect)),
+                        });
+                    }
+                    ordinal += 1;
                 }
-                let mut effects = proficiency
-                    .outcomes
-                    .into_iter()
-                    .map(Box::new)
-                    .map(Effect::Proficiency)
-                    .collect::<Vec<_>>();
-                effects.extend(
-                    local_effects(&record, &spells)
-                        .into_iter()
-                        .map(Effect::Advancement),
-                );
-                local.insert(
-                    record.key().clone(),
-                    (
-                        Arc::<[Effect]>::from(effects),
-                        timing::provider_level(&record),
-                    ),
-                );
+                if visible {
+                    times.push(
+                        time.unwrap_or_else(|| timing::proficiency(provider, &branch.effect)),
+                    );
+                }
+            }
+            if visible {
+                page.grants.push((grant, times));
+            }
+        }
+        if rows.next()?.is_some() {
+            return Err(stale());
+        }
+        drop(rows);
+        let remaining = limit - page.grants.len();
+        if grant_count > offset.saturating_add(limit) {
+            page.has_more = true;
+            return Ok(page);
+        }
+        let (witnesses, more) = self.outcome_witnesses(
+            &key.to_string(),
+            true,
+            offset.saturating_sub(grant_count),
+            remaining,
+        )?;
+        page.has_more = more;
+        if remaining == 0 {
+            return Ok(page);
+        }
+        let mut spells = SpellAdvancementPreparation::default();
+        if needs_spells(&witnesses)
+            || spells
+                .for_record(&source)
+                .iter()
+                .any(|s| matches!(s.effect, Spell::UnresolvedSchedule))
+        {
+            spells = self.admitted_spells()?;
+        }
+        if offset <= grant_count {
+            page.unresolved = spells
+                .for_record(&source)
+                .into_iter()
+                .filter(|s| matches!(s.effect, Spell::UnresolvedSchedule))
+                .collect();
+        }
+        if !witnesses.is_empty() {
+            let effects = local_effects(&source, &spells);
+            for w in witnesses {
+                if w.binding.is_some() {
+                    page.entries.push(w.deferred()?);
+                } else {
+                    let a = effects
+                        .get(w.ordinal.checked_sub(ordinal).ok_or_else(stale)?)
+                        .ok_or_else(stale)?;
+                    page.entries
+                        .push(w.checked(Effect::Advancement(a.clone()), provider)?);
+                }
+            }
+        }
+        Ok(page)
+    }
+
+    pub(crate) fn resolve_outcomes(
+        &self,
+        witnesses: Vec<Witness>,
+    ) -> Result<Vec<crate::OutcomePath>, IndexError> {
+        let spells = if needs_spells(&witnesses) {
+            self.admitted_spells()?
+        } else {
+            SpellAdvancementPreparation::default()
+        };
+        let mut requested = BTreeMap::<_, std::collections::BTreeSet<usize>>::new();
+        for w in &witnesses {
+            if w.binding.is_none() {
+                requested
+                    .entry(w.owner.clone())
+                    .or_default()
+                    .insert(w.ordinal);
+            }
+        }
+        let mut resolved = BTreeMap::new();
+        for chunk in requested.keys().cloned().collect::<Vec<_>>().chunks(256) {
+            let records = self.read_source_records(chunk)?;
+            let support = self.proficiency_support(&records)?;
+            for record in records {
+                let key = record.key();
+                let provider = timing::provider_level(&record);
+                let ordinals = &requested[key];
+                let (grants, _) = support.interpret(&record).into_grants();
+                let mut ordinal = 0;
+                for grant in grants {
+                    for branch in grant.effects {
+                        let end = ordinal + branch.width();
+                        for i in ordinals.range(ordinal..end) {
+                            let mut effect =
+                                branch.outcomes().nth(*i - ordinal).ok_or_else(stale)?;
+                            effect.grant_key = Some(grant.key.clone());
+                            resolved.insert(
+                                (key.clone(), *i),
+                                (Effect::Proficiency(Box::new(effect)), provider),
+                            );
+                        }
+                        ordinal = end;
+                    }
+                }
+                if ordinals.range(ordinal..).next().is_some() {
+                    for (n, a) in local_effects(&record, &spells).into_iter().enumerate() {
+                        if ordinals.contains(&(ordinal + n)) {
+                            resolved.insert(
+                                (key.clone(), ordinal + n),
+                                (Effect::Advancement(a), provider),
+                            );
+                        }
+                    }
+                }
             }
         }
         witnesses
             .into_iter()
             .map(|w| {
-                let stale = || IndexError::Invalid("progression witness no longer resolves".into());
-                if let Some(binding) = &w.binding {
-                    let grant: DeferredGrant = serde_json::from_str(binding)?;
-                    if w.timing != timing::deferred(grant.level)
-                        || grant.provider != w.owner
-                        || grant.target.to_string() != w.target
-                        || w.operation != DEFERRED_GRANT
-                    {
-                        return Err(stale());
-                    }
-                    return Ok(w.into_path(Effect::Deferred(grant), Arc::default()));
+                if w.binding.is_some() {
+                    return w.deferred();
                 }
-                let (effects, provider) = local.get(&w.owner).ok_or_else(stale)?;
-                let effect = effects.get(w.ordinal).ok_or_else(stale)?;
-                let valid = match effect {
-                    Effect::Proficiency(p) => {
-                        w.timing == timing::proficiency(*provider, p)
-                            && w.operation == proficiency_operation(p)
-                            && skill_rank_subject_key(p.subject.clone(), p.rank)? == w.target
-                    }
-                    Effect::Advancement(a) => {
-                        w.timing == timing::advancement(*provider, a)
-                            && Some(w.operation.as_str()) == operation(a)
-                            && progression::capability_key(a.target())? == w.target
-                    }
-                    Effect::Deferred(_) => false,
-                };
-                valid
-                    .then(|| w.into_path(effect.clone(), Arc::clone(effects)))
-                    .ok_or_else(stale)
+                let (effect, provider) = resolved
+                    .remove(&(w.owner.clone(), w.ordinal))
+                    .ok_or_else(stale)?;
+                w.checked(effect, provider)
             })
             .collect()
+    }
+}
+
+fn stale() -> IndexError {
+    IndexError::Invalid("progression witness no longer resolves".into())
+}
+
+fn needs_spells(witnesses: &[Witness]) -> bool {
+    witnesses.iter().any(|w| {
+        w.binding.is_none()
+            && !w.operation.starts_with("proficiency_")
+            && matches!(
+                progression::capability(&w.target),
+                Some(atlas_domain::Capability::Spellcasting { .. })
+            )
+    })
+}
+
+fn occurrences(grants: &[ProficiencyGrant]) -> impl Iterator<Item = ProficiencyOutcome> + '_ {
+    grants
+        .iter()
+        .flat_map(|g| &g.effects)
+        .flat_map(|b| b.outcomes())
+}
+
+impl Witness {
+    fn deferred(self) -> Result<crate::OutcomePath, IndexError> {
+        let grant: DeferredGrant =
+            serde_json::from_str(self.binding.as_deref().ok_or_else(stale)?)?;
+        if self.timing != timing::deferred(grant.level)
+            || grant.provider != self.owner
+            || grant.target.to_string() != self.target
+            || self.operation != DEFERRED_GRANT
+        {
+            return Err(stale());
+        }
+        Ok(self.into_path(Effect::Deferred(grant)))
+    }
+    fn checked(
+        self,
+        effect: Effect,
+        provider: Option<u8>,
+    ) -> Result<crate::OutcomePath, IndexError> {
+        let valid = match &effect {
+            Effect::Proficiency(p) => {
+                self.timing == timing::proficiency(provider, p)
+                    && self.operation == proficiency_operation(p)
+                    && skill_rank_subject_key(p.subject.clone(), p.rank)? == self.target
+            }
+            Effect::Advancement(a) => {
+                self.timing == timing::advancement(provider, a)
+                    && Some(self.operation.as_str()) == operation(a)
+                    && progression::capability_key(a.target())? == self.target
+            }
+            Effect::Deferred(_) => false,
+        };
+        valid.then(|| self.into_path(effect)).ok_or_else(stale)
     }
 }

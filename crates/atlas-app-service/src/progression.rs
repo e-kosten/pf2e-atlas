@@ -360,7 +360,10 @@ fn overview(
                 Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
                 limit,
             )?;
-            (None, (!page.source_notes.is_empty()).then_some(page))
+            (
+                None,
+                (!page.source_notes.is_empty() || !page.grants.is_empty()).then_some(page),
+            )
         } else {
             (None, None)
         };
@@ -1162,6 +1165,7 @@ struct RequirementLabel {
 
 fn proficiency_subject_label(subject: &ProficiencySubject) -> std::borrow::Cow<'_, str> {
     let label: &str = match subject {
+        ProficiencySubject::RestrictedLore { restriction } => restriction,
         ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
         ProficiencySubject::SkillGroup { group } => match group {
             SkillGroup::AnySkill => "at least one skill",

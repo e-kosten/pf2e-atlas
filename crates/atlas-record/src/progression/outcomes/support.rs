@@ -1,31 +1,13 @@
 //! Only admitted linked records may supply evidence for a claim.
 //! Publication, deep validation and page replay use the same interpreter.
 use super::*;
-use atlas_domain::{RecordKey, SkillGroup};
+use atlas_domain::RecordKey;
+use reviewed::{CATALOG, evidence::Rule, sentence};
 use sha2::{Digest, Sha256};
-// The source links use display names. Resolve those links only against
-// these admitted, independently checked parent records.
-const DAILY_PARENTS: [(&str, &str, &str); 2] = [
-    (
-        "feats-srd:vfuHVSuExvtyajkW",
-        "feats-srd:WoLh16gyDp8y9WOZ",
-        "Ancestral Longevity",
-    ),
-    (
-        "feats-srd:aSgLhr8mM53DWbFc",
-        "feats-srd:ptEOt3lqjxUnAW62",
-        "Ancient Memories",
-    ),
-];
-
-const DECIPHER: &str = "actionspf2e:d9gbpiQjChYDYA2L";
-const LOREMASTER: &str = "feats-srd:lyD6eXl4wc7Pq61q";
-const REQUIREMENT: &str = "If you have legendary proficiency in a skill used to @UUID[Compendium.pf2e.actionspf2e.Item.Decipher Writing], you gain expert proficiency in Loremaster Lore";
-const TOME: &str = "classfeatures:oADE2kM43wpF7MT5";
-const ADEPT: &str = "classfeatures:gR8ODlO6au0laXo4";
-const PARAGON: &str = "classfeatures:IGv5wS17AAi0U87W";
-const CHOOSE_ADEPT: &str = "classfeatures:Obm4ItMIIr0whYeO";
-const CHOOSE_PARAGON: &str = "classfeatures:QEtgbY8N2V4wTbsI";
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::LazyLock,
+};
 
 pub(super) fn description(record: &SourceBackedRecord) -> Option<&str> {
     record
@@ -49,36 +31,34 @@ pub fn restricts_increases(record: &SourceBackedRecord, name: &str) -> bool {
     })
 }
 
-#[derive(Default)]
-pub struct ProficiencySupport {
-    daily_parents: [bool; DAILY_PARENTS.len()],
-    decipher: bool,
-    adept: bool,
-    paragon: bool,
-    choose_adept: bool,
-    choose_paragon: bool,
+enum Witness<'a> {
+    Daily(&'a str),
+    OpenLore,
+    Digest(&'a str),
+    Clause(&'a str),
 }
-impl ProficiencySupport {
-    pub fn dependencies(owner: &RecordKey) -> &'static [&'static str] {
-        for (child, parent, _) in &DAILY_PARENTS {
-            if owner.to_string() == *child {
-                return std::slice::from_ref(parent);
-            }
-        }
-        match owner.to_string().as_str() {
-            LOREMASTER => &[DECIPHER],
-            TOME => &[ADEPT, PARAGON, CHOOSE_ADEPT, CHOOSE_PARAGON],
-            _ => &[],
-        }
-    }
-    pub fn observe(&mut self, record: &SourceBackedRecord) {
-        for (index, (_, parent, expected_name)) in DAILY_PARENTS.iter().enumerate() {
-            if record.key().to_string() == *parent {
+
+impl Witness<'_> {
+    fn verified(&self, record: &SourceBackedRecord) -> bool {
+        match self {
+            Self::OpenLore => proficiency_outcomes(record).iter().any(|r| {
+                r.rank == ProficiencyRank::Trained
+                    && r.level.is_none()
+                    && r.selection == OutcomeSelection::Open
+                    && matches!(
+                        r.subject,
+                        ProficiencySubject::SkillGroup {
+                            group: atlas_domain::SkillGroup::AnyLore
+                        }
+                    )
+                    && r.lifetime.supports_permanent_training()
+            }),
+            Self::Daily(expected) => {
                 let rows = proficiency_outcomes(record);
-                self.daily_parents[index] = SourceNodeView::from(record.source())
+                SourceNodeView::from(record.source())
                     .name()
                     .value()
-                    .is_some_and(|n| n == expected_name)
+                    .is_some_and(|n| n == *expected)
                     && rows.len() == STANDARD_SKILLS.len()
                     && rows.iter().all(|r| {
                         r.rank == ProficiencyRank::Trained
@@ -90,111 +70,192 @@ impl ProficiencySupport {
                                     ..
                                 }
                             )
-                    });
-                return;
+                    })
+            }
+            Self::Digest(expected) => description(record)
+                .is_some_and(|text| format!("{:x}", Sha256::digest(text.as_bytes())) == *expected),
+            Self::Clause(clause) => description(record)
+                .and_then(|s| sentence(s, clause))
+                .is_some(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Links {
+    targets: BTreeMap<&'static RecordKey, Vec<(&'static RecordKey, Witness<'static>)>>,
+    dependencies: BTreeMap<&'static RecordKey, Vec<&'static RecordKey>>,
+    grants: BTreeMap<String, &'static RecordKey>,
+}
+
+static LINKS: LazyLock<Links> = LazyLock::new(|| {
+    let mut links = Links::default();
+    for (owner, review) in CATALOG.iter() {
+        let mut link = |target: &'static RecordKey, witness: Witness<'static>| {
+            links
+                .targets
+                .entry(target)
+                .or_default()
+                .push((owner, witness));
+            links.dependencies.entry(owner).or_default().push(target);
+        };
+        match &review.rule {
+            Rule::LoreIncreases { title, .. } => {
+                let reference = format!("Compendium.pf2e.{}.Item.{title}", owner.pack().as_str());
+                links.grants.insert(reference, owner);
+                links
+                    .targets
+                    .entry(owner)
+                    .or_default()
+                    .push((owner, Witness::OpenLore));
+            }
+            Rule::DailyParent { parent, name } => link(parent, Witness::Daily(name)),
+            Rule::ActionSkills { action, digest, .. } => link(action, Witness::Digest(digest)),
+            Rule::DailyPicks { gates, .. } => {
+                for gate in gates {
+                    for w in [&gate.feature, &gate.selector] {
+                        link(&w.record, Witness::Clause(&w.clause));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    links
+});
+
+#[derive(Default)]
+pub struct ProficiencySupport {
+    verified: BTreeSet<(&'static RecordKey, &'static RecordKey)>,
+}
+
+impl ProficiencySupport {
+    pub fn dependencies(record: &SourceBackedRecord) -> Vec<&'static RecordKey> {
+        let mut deps = LINKS
+            .dependencies
+            .get(record.key())
+            .cloned()
+            .unwrap_or_default();
+        if let Some(reference) = lore::linked_grant(record)
+            && let Some(target) = LINKS.grants.get(reference)
+        {
+            deps.push(*target);
+        }
+        deps
+    }
+
+    pub(super) fn verifies_grant(&self, reference: &str) -> bool {
+        LINKS
+            .grants
+            .get(reference)
+            .is_some_and(|key| self.verified.contains(&(key, key)))
+    }
+    pub fn observe(&mut self, record: &SourceBackedRecord) {
+        if let Some((key, witnesses)) = LINKS.targets.get_key_value(record.key()) {
+            for (owner, witness) in witnesses {
+                if witness.verified(record) {
+                    self.verified.insert((owner, key));
+                } else {
+                    self.verified.remove(&(owner, key));
+                }
             }
         }
-        let (slot, clause) = match record.key().to_string().as_str() {
-            DECIPHER => {
-                // The reviewed action lists Society. The feat formula substitutes Nature.
-                self.decipher = description(record).is_some_and(|text| {
-                    let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
-                    hash == "43a18f7f39c4202635b1206b5b7c2315383e81fdb4980974c44a32741daa1957"
-                });
-                return;
-            }
-            ADEPT => (
-                &mut self.adept,
-                "one is at expert proficiency and the other at master proficiency. At 9th level, you have master proficiency in both.",
-            ),
-            PARAGON => (
-                &mut self.paragon,
-                "when you gain temporary skill proficiencies, both are legendary.",
-            ),
-            CHOOSE_ADEPT => (
-                &mut self.choose_adept,
-                "Choose one of your implements and gain the adept benefit for that implement.",
-            ),
-            CHOOSE_PARAGON => (
-                &mut self.choose_paragon,
-                "Choose one of your implements that already gained the adept benefit",
-            ),
-            _ => return,
-        };
-        *slot = description(record).is_some_and(|s| s.contains(clause));
     }
     pub fn interpret(&self, record: &SourceBackedRecord) -> ProficiencyEvidence {
         super::interpret(record, self)
     }
     pub(super) fn reconcile(&self, context: &Context<'_>, evidence: &mut ProficiencyEvidence) {
-        let owner = context.record.key().to_string();
+        use atlas_domain::{Expiration, GrantLifetime, OutcomeTrigger};
+        let lookup = CATALOG.get_key_value(context.record.key());
+        let review = lookup.map(|(_, review)| review);
+        let supported = |target: &'static RecordKey| {
+            lookup.is_some_and(|(owner, _)| self.verified.contains(&(owner, target)))
+        };
+        let written = |clause: &str| {
+            context
+                .description()
+                .and_then(|s| sentence(s, clause))
+                .is_some()
+        };
+        let mut diagnostic = |field: &str, reason| {
+            if !evidence.diagnostics.iter().any(|d| d.field == field) {
+                evidence.diagnostics.push(ProficiencyDiagnostic {
+                    field: field.into(),
+                    reason,
+                });
+            }
+        };
+
+        // A reference to another benefit can establish expiry without proving
+        // the parent's selection time. This also applies to unreviewed links.
         for row in &mut evidence.outcomes {
-            if let atlas_domain::GrantLifetime::Temporary {
+            let GrantLifetime::Temporary {
                 trigger,
-                expires: atlas_domain::Expiration::WithSource { source },
+                expires: Expiration::WithSource { source },
                 ..
             } = &mut row.lifetime
-                && !DAILY_PARENTS
-                    .iter()
-                    .enumerate()
-                    .any(|(i, (child, _, name))| {
-                        *child == owner && *name == source && self.daily_parents[i]
-                    })
-            {
-                *trigger = atlas_domain::OutcomeTrigger::Unknown;
-                if !evidence.diagnostics.iter().any(|d| d.field == row.field) {
-                    evidence.diagnostics.push(ProficiencyDiagnostic {
-                        field: row.field.clone(),
-                        reason: ProficiencyIssue::MissingWitness,
-                    });
-                }
+            else {
+                continue;
+            };
+            let valid = review.is_some_and(|r| {
+                matches!(&r.rule, Rule::DailyParent { parent, name }
+                    if source == name && written(&r.clause) && supported(parent))
+            });
+            if !valid {
+                *trigger = OutcomeTrigger::Unknown;
+                diagnostic(&row.field, ProficiencyIssue::MissingWitness);
             }
         }
-        if owner == LOREMASTER {
-            let supported = self.decipher
-                && context
-                    .description()
-                    .is_some_and(|text| text.contains(REQUIREMENT));
-            evidence.outcomes.retain_mut(|row| {
-                if row.rank != ProficiencyRank::Expert
-                    || !matches!(&row.subject, ProficiencySubject::Lore { name } if name == "Loremaster Lore")
-                {
-                    return true;
-                }
-                evidence.diagnostics.push(ProficiencyDiagnostic {
-                    field: row.field.clone(),
-                    reason: ProficiencyIssue::Conflict,
-                });
-                if !supported {
-                    return false;
-                }
-                row.activation = Some(OutcomeCondition::PriorRank {
-                    subject: ProficiencySubject::SkillGroup { group: SkillGroup::DecipherWriting },
-                    comparison: GrantComparison::AtLeast,
-                    rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Legendary),
-                });
-                row.written = Some(REQUIREMENT.into());
-                true
-            });
-        } else if owner == TOME {
-            evidence.outcomes.retain(|row| {
-                if row.requires_carried.as_deref() != Some("tome") {
-                    return true;
-                }
-                let adept = self.adept && self.choose_adept;
-                let valid = match row.rank {
-                    ProficiencyRank::Master => adept,
-                    ProficiencyRank::Legendary => adept && self.paragon && self.choose_paragon,
-                    _ => true,
-                };
-                if !valid && !evidence.diagnostics.iter().any(|d| d.field == row.field) {
-                    evidence.diagnostics.push(ProficiencyDiagnostic {
-                        field: row.field.clone(),
-                        reason: ProficiencyIssue::MissingWitness,
+
+        let Some(review) = review else { return };
+        match &review.rule {
+            Rule::ActionSkills {
+                effect,
+                action,
+                group,
+                lore,
+                ..
+            } => {
+                let field = format!("/system/rules/{effect}");
+                let subject = ProficiencySubject::Lore { name: lore.clone() };
+                let valid = written(&review.clause) && supported(action);
+                evidence.outcomes.retain_mut(|row| {
+                    if row.subject != subject || row.field != field {
+                        return true;
+                    }
+                    diagnostic(&row.field, ProficiencyIssue::Conflict);
+                    if row.rank != ProficiencyRank::Expert {
+                        return true;
+                    }
+                    if !valid {
+                        return false;
+                    }
+                    row.activation = Some(OutcomeCondition::PriorRank {
+                        subject: ProficiencySubject::SkillGroup { group: *group },
+                        comparison: GrantComparison::AtLeast,
+                        rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Legendary),
                     });
-                }
-                valid
-            });
+                    row.written = Some(review.clause.clone());
+                    true
+                });
+            }
+            Rule::DailyPicks { gates, .. } => {
+                // Later gates depend on all earlier gates as well.
+                let Some(gate) = gates
+                    .iter()
+                    .find(|g| !supported(&g.feature.record) || !supported(&g.selector.record))
+                else {
+                    return;
+                };
+                evidence.outcomes.retain(|row| {
+                    if row.stage.is_none() || row.rank < gate.rank {
+                        return true;
+                    }
+                    diagnostic(&row.field, ProficiencyIssue::MissingWitness);
+                    false
+                });
+            }
+            _ => {}
         }
     }
 }

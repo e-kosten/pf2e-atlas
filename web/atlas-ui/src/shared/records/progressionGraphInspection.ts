@@ -2,13 +2,17 @@ import {
   accessSection,
   presentation,
   groupedSections,
-  orderSections,
+  withOutcomes,
+  type OutcomeSection,
   section,
   featLevel,
   featLevelLabel,
   type Section,
 } from "./progressionSections";
-import type { ProgressionFamilyView } from "../../generated/atlas";
+import type {
+  ProgressionFamilyView,
+  ProgressionGraphPageView,
+} from "../../generated/atlas";
 import { qualifiedRecord, requirementChildren } from "./progressionRequirements";
 import type {
   ProgressionPathAccessView,
@@ -134,8 +138,9 @@ export function inspectorRowPresentation(
   row: InspectorRow,
   subject: GraphItem,
   direction: GraphDirection,
-  groupKind?: Section["kind"],
+  group?: InspectorSection,
 ) {
+  const groupKind = group?.kind;
   const choice = "choice" in row ? row.choice : undefined;
   const item = "choice" in row ? row.choice.item : row.item;
   const context = choice && describeChoice(subject, direction, choice);
@@ -150,16 +155,19 @@ export function inspectorRowPresentation(
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
     const outcome = "outcome" in route ? route.outcome : undefined;
-    if (outcome)
+    if (outcome) {
+      const grant = group?.grants?.find(({ id }) => id === outcome.grant_id);
+      const notes = route.notes?.filter((note) => !grant?.notes.includes(note));
       return [
-        ...(outcome.timing.trigger === "acquisition" && route.notes?.length
+        ...(outcome.timing.trigger === "acquisition" && notes?.length
           ? ["When acquired"]
           : []),
         ...("level" in route && route.level != null && route.level !== item.level
           ? ["Level " + route.level]
           : []),
-        ...(route.notes ?? []),
+        ...(notes ?? []),
       ];
+    }
     const labelInHeading =
       groupKind === "heritage_choice" ||
       groupKind === "parent" ||
@@ -432,6 +440,7 @@ export function inspectorGroups(
   painted: readonly GraphRelation[],
   inspected: readonly InspectedChoice[],
   family?: ProgressionFamilyView,
+  outcomePages: readonly ProgressionGraphPageView[] = [],
 ) {
   const relationships: InspectorRow[] = [];
   const access: InspectedChoice[] = [];
@@ -565,10 +574,13 @@ export function inspectorGroups(
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
   ];
-  return orderSections(groups.filter(({ rows }) => rows.length));
+  return withOutcomes(
+    groups.filter(({ rows }) => rows.length),
+    outcomePages,
+  );
 }
 
-export type InspectorSection = Section & { rows: InspectorRow[] };
+export type InspectorSection = Section & OutcomeSection & { rows: InspectorRow[] };
 
 export function levelSections(group: InspectorSection): InspectorSection[] {
   if (
@@ -634,7 +646,11 @@ function optionKey(choice: Offer, direction: GraphDirection) {
     accessSection(route, direction === "up", undefined, choice.fromLink).key,
     mechanism?.kind,
     mechanism?.kind === "ancestry_feat" ? mechanism.trait_key : undefined,
-    featLevel(route) === undefined ? routeLevel(route) : featLevel(route),
+    route.kind === "effect" && route.outcome.grant_id
+      ? undefined
+      : featLevel(route) === undefined
+        ? routeLevel(route)
+        : featLevel(route),
   ]);
 }
 

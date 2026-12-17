@@ -357,3 +357,13 @@ fn pinned_richer_rules_keep_their_predicates_and_independent_co_grants() {
         }
     }
 }
+
+#[test]
+fn two_choices_in_one_field_remain_independent() {
+    let text = "You become trained in either Thievery or Medicine; if you were already trained in both these skills, you become an expert in one of them instead. You become trained in either Arcana or Nature; if you were already trained in both these skills, you become an expert in one of them instead.";
+    let (grants, diagnostics) = read(source(text, json!([]))).into_grants();
+    assert_eq!(diagnostics, vec![]);
+    assert_eq!(grants.len(), 2);
+    assert_ne!(grants[0].key, grants[1].key);
+    assert!(grants.iter().all(|g| g.picks == 1 && g.effects.len() == 4));
+}

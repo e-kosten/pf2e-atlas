@@ -18,6 +18,10 @@ pub struct ProgressionSubjectEvidence {
 
 #[derive(Default)]
 pub struct OutcomePage {
+    pub grants: Vec<(
+        atlas_domain::ProficiencyGrant,
+        Vec<atlas_domain::OutcomeTiming>,
+    )>,
     pub entries: Vec<OutcomePath>,
     pub has_more: bool,
     pub diagnostics: Vec<atlas_record::progression::ProficiencyDiagnostic>,
@@ -25,8 +29,8 @@ pub struct OutcomePage {
 }
 
 pub struct OutcomePath {
-    /// Complete provider context from the same replay, even on a partial page.
-    pub provider_effects: std::sync::Arc<[atlas_domain::ProgressionOutcome]>,
+    /// Computed over every matching witness of a reverse provider before paging.
+    pub broad_only: bool,
     pub timing: atlas_domain::OutcomeTiming,
     pub record: RecordKey,
     pub subject: String,
@@ -274,53 +278,78 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
     ) -> Result<OutcomePage, IndexError> {
-        let requested = query_limit(limit)?;
-        self.count_statement();
-        let (neighbor, filter, anchor) = match (record, subject) {
-            (Some(key), None) => ("e.target_subject", "r.key", key.to_string()),
-            (None, Some(key)) => ("r.key", "e.target_subject", key.to_owned()),
-            _ => {
-                return Err(IndexError::Invalid(
-                    "outcome path requires one anchor".into(),
-                ));
+        query_limit(limit)?;
+        match (record, subject) {
+            (Some(key), None) => self.provider_outcomes(key, offset, limit),
+            (None, Some(key)) => {
+                let (witnesses, has_more) = self.outcome_witnesses(key, false, offset, limit)?;
+                Ok(OutcomePage {
+                    entries: self.resolve_outcomes(witnesses)?,
+                    has_more,
+                    ..Default::default()
+                })
             }
+            _ => Err(IndexError::Invalid(
+                "outcome path requires one anchor".into(),
+            )),
+        }
+    }
+
+    pub(crate) fn outcome_witnesses(
+        &self,
+        anchor: &str,
+        forward: bool,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<crate::progression_outcomes::Witness>, bool), IndexError> {
+        let (neighbor, filter, priority) = if forward {
+            (
+                "e.target_subject",
+                "r.key=?1 AND e.operation NOT IN ('proficiency_floor','proficiency_increase')",
+                "0",
+            )
+        } else {
+            (
+                "r.key",
+                "e.target_subject=?1",
+                "e.selection='open' AND e.rank IS NOT NULL",
+            )
         };
-        // Page distinct destinations before attaching all the witnesses. A
-        // repeated award can cross the page boundary in either direction.
-        let sql = format!(
-            "WITH edges AS MATERIALIZED (
-                 SELECT {neighbor} AS neighbor,r.key AS owner,e.target_subject,
-                        e.ordinal,e.operation,e.binding_json,e.timing,e.earliest_level,r.level,r.name_lookup_key
-                 FROM progression_outcomes e JOIN records r ON r.record_id=e.owner_record_id
-                 WHERE {filter}=?1
-             ), neighbors AS (
-                 SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
-                 ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
-             )
-             SELECT e.owner,e.ordinal,e.target_subject,e.operation,e.binding_json,e.neighbor,e.timing,e.earliest_level
-             FROM neighbors p JOIN edges e USING(neighbor)
-             ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
-        );
+        self.count_statement();
+        let sql=format!("WITH edges AS MATERIALIZED (
+            SELECT {neighbor} AS neighbor,r.key AS owner,e.target_subject,
+                   e.ordinal,e.operation,e.binding_json,e.timing,e.earliest_level,r.level,r.name_lookup_key,{priority} AS broad
+            FROM progression_outcomes e JOIN records r ON r.record_id=e.owner_record_id
+            WHERE {filter}
+        ), neighbors AS (
+            SELECT neighbor,level,name_lookup_key,min(broad) AS broad_only FROM edges
+            GROUP BY neighbor,level,name_lookup_key
+            ORDER BY broad_only,level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
+        )
+        SELECT e.owner,e.ordinal,e.target_subject,e.operation,e.binding_json,p.broad_only,e.timing,e.earliest_level
+        FROM neighbors p JOIN edges e USING(neighbor)
+        ORDER BY p.broad_only,p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal");
         let mut statement = self.native()?.prepare_cached(&sql)?;
-        let entries = statement
-            .query_map(params![anchor, requested, offset], |row| {
-                Ok((
-                    row.get::<_, String>(5)?,
-                    crate::progression_outcomes::Witness::read(row)?,
-                ))
-            })?
+        let mut entries = statement
+            .query_map(
+                params![anchor, limit + 1, offset],
+                crate::progression_outcomes::Witness::read,
+            )?
             .collect::<Result<Vec<_>, _>>()?;
-        let grouped = entries.chunk_by(|a, b| a.0 == b.0);
-        let has_more = grouped.clone().count() > limit;
-        let n = grouped.take(limit).map(<[_]>::len).sum();
-        let page: Vec<_> = entries.into_iter().take(n).map(|(_, w)| w).collect();
-        let mut result = OutcomePage {
-            has_more,
-            ..Default::default()
-        };
-        let owner = record.filter(|_| offset == 0);
-        result.entries = self.resolve_outcomes(page, owner, &mut result)?;
-        Ok(result)
+        let n = entries
+            .chunk_by(|a, b| {
+                if forward {
+                    a.target == b.target
+                } else {
+                    a.owner == b.owner
+                }
+            })
+            .take(limit)
+            .map(<[_]>::len)
+            .sum();
+        let more = entries.len() > n;
+        entries.truncate(n);
+        Ok((entries, more))
     }
 
     pub fn read_declared_grant_paths(

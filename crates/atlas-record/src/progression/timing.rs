@@ -68,8 +68,8 @@ fn local(condition: &Condition, subject: &atlas_domain::ProficiencySubject) -> b
             ..
         } => false,
         Condition::PriorRank { .. }
-        | Condition::PriorSelection { .. }
-        | Condition::RelatedToProphecy => true,
+        | Condition::DifferentPick { .. }
+        | Condition::PriorSelection { .. } => true,
         _ => false,
     }
 }
@@ -89,26 +89,18 @@ pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTim
         .activation
         .as_ref()
         .is_some_and(|c| !c.implied_by(row) && !local(c, &row.subject));
-    if row.requires_carried.is_some() && row.lifetime.duration() == OutcomeDuration::Temporary {
-        // Adept and paragon depend on separate features. A level gate
-        // on one pick does not establish when the feature is acquired.
-        return OutcomeTiming {
-            trigger: Trigger::DailyPreparations,
-            earliest_level: if unresolved {
-                None
-            } else {
-                provider.max(row.level)
+    if let atlas_domain::GrantLifetime::Temporary { trigger, .. } = &row.lifetime {
+        return match trigger {
+            Trigger::Unknown => unknown(),
+            _ if unresolved => OutcomeTiming {
+                trigger: *trigger,
+                earliest_level: None,
             },
+            _ => opportunity(provider, row.level, *trigger),
         };
     }
     if unresolved || row.lifetime.duration() == OutcomeDuration::Unknown {
         return unknown();
-    }
-    if let atlas_domain::GrantLifetime::Temporary { trigger, .. } = &row.lifetime {
-        return match trigger {
-            Trigger::Unknown => unknown(),
-            _ => opportunity(provider, row.level, *trigger),
-        };
     }
     if row.increase_from().is_some()
         && matches!(row.subject, atlas_domain::ProficiencySubject::Skill { .. })
@@ -238,7 +230,7 @@ mod tests {
             permission: None,
         };
         assert_eq!(proficiency(Some(2), &row), unknown());
-        row.requires_carried = Some("tome".into());
+        row.lifetime = atlas_domain::GrantLifetime::event(atlas_domain::Expiration::Unknown);
         row.activation = Some(Condition::Grant(GrantExpression::Option {
             family: GrantOption::Feature,
             value: "adept".into(),
@@ -248,7 +240,7 @@ mod tests {
         assert_eq!(
             proficiency(Some(2), &row),
             OutcomeTiming {
-                trigger: Trigger::DailyPreparations,
+                trigger: Trigger::Event,
                 earliest_level: None
             }
         );

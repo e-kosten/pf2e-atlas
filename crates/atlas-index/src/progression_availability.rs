@@ -159,12 +159,29 @@ impl SqliteIndexReader {
             .keys()
             .copied()
             .collect();
-        let keys = self
+        let mut keys = self
             .companion_providers(&capabilities)?
             .into_values()
             .flatten()
             .map(|provider| provider.key.to_string())
             .collect::<std::collections::BTreeSet<_>>();
+        // A verified restricted domain can be explained even when there is
+        // no exact rank to index. Reuse the generation's provider cache.
+        let candidates = atlas_record::progression::symbolic_providers()
+            .filter(|k| self.progression_pack_applies(k))
+            .cloned()
+            .collect::<Vec<_>>();
+        for source in self.read_source_records(&candidates)? {
+            let (grants, _) =
+                atlas_record::progression::proficiency_evidence(&source).into_grants();
+            if grants
+                .iter()
+                .flat_map(|g| &g.effects)
+                .any(|b| b.width() == 0)
+            {
+                keys.insert(source.key().to_string());
+            }
+        }
         let keys = serde_json::to_string(&keys)?;
         Ok(self.progression_provider_keys.get_or_init(|| keys))
     }

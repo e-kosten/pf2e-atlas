@@ -164,6 +164,7 @@ impl Context<'_> {
         for (position, rows) in [(1, &mut a), (2, &mut b)] {
             for row in rows {
                 row.written = Some(rest.into());
+                row.grant_key = Some(format!("/system/rules/{first_prompt}:training"));
                 row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
                 if position == 2 {
                     let (Some(guard), Some(option), Subject::Skill { name }) =

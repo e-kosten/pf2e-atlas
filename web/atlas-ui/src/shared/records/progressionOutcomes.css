@@ -1,18 +1,55 @@
+.progression-grants {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.progression-grant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  gap: var(--space-control);
+  padding-block: var(--space-control);
+  overflow-wrap: anywhere;
+}
+.progression-grant + .progression-grant {
+  border-block-start: 1px solid var(--line);
+}
+.progression-grant p {
+  margin: 0;
+}
+.progression-grant__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-control) var(--space-group);
+}
+.progression-grant > a {
+  justify-self: start;
+}
+.progression-grant__table {
+  container-type: inline-size;
+  overflow-x: auto;
+}
+.progression-comparison,
+.progression-comparison a {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+@container (width < 30rem) {
+  .progression-comparison {
+    font-size: 0.875rem;
+  }
+}
 .progression-comparison {
   inline-size: 100%;
   border-collapse: collapse;
-  margin-block-start: var(--space-group);
-  overflow-wrap: anywhere;
-}
-.progression-comparison caption {
-  caption-side: top;
-  text-align: start;
-  font-weight: 600;
-  color: var(--heading-color);
 }
 .progression-comparison :is(th, td) {
   text-align: start;
+  vertical-align: top;
   padding: var(--space-control) var(--space-control) var(--space-control) 0;
+}
+.progression-comparison :is(th, td):last-child {
+  padding-inline-end: 0;
 }
 .progression-comparison tbody th {
   font-weight: 400;
@@ -20,65 +57,6 @@
 .progression-comparison tbody tr {
   border-block-start: 1px solid var(--line);
 }
-.progression-skill-choices summary {
-  cursor: pointer;
-  padding-block: var(--space-control);
-}
-.progression-skill-choices ul:not(.progression-skill-index) {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: var(--space-control);
-  list-style: none;
-  padding-inline-start: var(--space-group);
-}
-.progression-skill-choices details + details {
-  border-block-start: 1px solid var(--line);
-}
-
-.progression-schedule {
-  margin-block: var(--space-control);
-}
-.progression-skill-index {
-  container-type: inline-size;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-inline-size: 40rem;
-}
-.progression-skill-index li {
-  padding-block: var(--space-control);
-}
-.progression-skill-index li + li {
-  border-block-start: 1px solid var(--line);
-}
-.progression-skill-index li > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  column-gap: var(--space-control);
-}
-.progression-skill-index a {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 2.5rem;
-}
-@container (width < 32rem) {
-  .progression-skill-index li > span {
-    font-weight: 600;
-  }
-}
-@container (min-width: 32rem) {
-  .progression-skill-index li {
-    display: grid;
-    grid-template-columns: 28% 1fr;
-    align-items: center;
-    padding-block: 0;
-  }
-}
-@container (max-width: 18rem) {
-  .progression-skill-index li > div {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
+.progression-comparison .inline-context-tail {
+  display: inline-block;
 }

@@ -9,10 +9,9 @@ import {
   ProgressionListSection,
 } from "./ProgressionListLayout";
 import {
-  listConnections,
   presentation,
   accessSection,
-  outcomeSection,
+  withOutcomes,
   groupedSections,
   featLevelLabel,
   sectionTitles,
@@ -1168,7 +1167,7 @@ function RecordConnections({
   const pages = isArtifactGenerationChanged(query.error)
     ? undefined
     : query.data?.pages;
-  const links = listConnections(
+  const links =
     pages?.flatMap((page) => {
       const supplemental: ProgressionGraphLinkView[] = [];
       for (const record of page.record_routes ?? []) {
@@ -1189,31 +1188,24 @@ function RecordConnections({
         ...link,
         companionAcquisition: page.companionAcquisition,
       }));
-    }) ?? [],
-  );
+    }) ?? [];
   if (query.isPending) return null;
-  const pageNotes = pages?.flatMap((page) => page.source_notes ?? []) ?? [];
-  if (!links.length && !pageNotes.length && !query.hasNextPage && !query.error)
-    return null;
-  const groups =
+  const groups = withOutcomes(
     scope === "outcomes"
       ? groupedSections(links, ({ route }) =>
           accessSection(route, direction === "incoming"),
         )
-      : [{ key: sectionKey, title: heading, kind: sectionKey, rows: links }];
-  for (const note of pageNotes) {
-    const section = outcomeSection(note.heading);
-    if (!groups.some((group) => group.key === section.key))
-      groups.push({ ...section, rows: [] });
-  }
+      : links.length
+        ? [{ key: sectionKey, title: heading, kind: sectionKey, rows: links }]
+        : [],
+    pages ?? [],
+  );
+  if (!groups.length && !query.hasNextPage && !query.error) return null;
   if (!groups.length)
     groups.push({ key: sectionKey, title: heading, kind: sectionKey, rows: [] });
   return (
     <>
-      {groups.map(({ key, title, rows }, index) => {
-        const notes = new Set(
-          pageNotes.filter((note) => note.heading === title).map((note) => note.text),
-        );
+      {groups.map(({ key, title, rows, notes, grants }, index) => {
         return (
           <ProgressionListSection
             key={key}
@@ -1222,12 +1214,11 @@ function RecordConnections({
             pages={JSON.stringify(options.queryKey)}
             className="record-progression__compact-rows"
           >
-            {Array.from(notes, (text) => (
+            {notes?.map((text) => (
               <p key={text}>{text}</p>
             ))}
             <ProgressionOutcomes
-              expansion={context}
-              schedule={pages?.find((page) => page.skill_schedule)?.skill_schedule}
+              grants={grants ?? []}
               links={rows}
               renderRow={({ neighbor, route, companionAcquisition }) => {
                 const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;

@@ -10,7 +10,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v18";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v19";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -1021,7 +1021,7 @@ mod tests {
         let (_dir, path) = build(&input);
         let c = Connection::open(&path).unwrap();
         let mut old = input.context.clone();
-        old.progression_recipe = "record-progression/v12".into();
+        old.progression_recipe = "record-progression/v18".into();
         let old_json = serde_json::to_string(&old).unwrap();
         c.execute(
             "UPDATE artifact_context SET context_hash=?1, context_json=?2",
@@ -1625,6 +1625,74 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn grants_page_atomically_and_reverse_prioritizes_named_sources() {
+        let input = pinned_input(
+            &[
+                (
+                    "feats-srd",
+                    "feats/archetype/captivator/level-2/captivator-dedication",
+                ),
+                (
+                    "feats-srd",
+                    "feats/ancestry/samsaran/level-9/memory-of-skill",
+                ),
+                ("feats-srd", "feats/archetype/loremaster/quick-study"),
+                (
+                    "feats-srd",
+                    "feats/archetype/pathfinder-agent/pathfinder-agent-dedication",
+                ),
+            ],
+            false,
+        );
+        let (_dir, path) = build(&input);
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        let named: RecordKey = "feats-srd:IrxtH1BFlUOS0DnQ".parse().unwrap();
+        let broad: RecordKey = "feats-srd:7UDWeLq8OAL04gHR".parse().unwrap();
+        let agent: RecordKey = "feats-srd:QnB5ArlO4wlRXQ2E".parse().unwrap();
+        let lore: RecordKey = "feats-srd:aLJsBBZzlUK3G8MW".parse().unwrap();
+        let read =
+            |k: &RecordKey, offset| reader.read_outcome_paths(Some(k), None, offset, 1).unwrap();
+        let page = read(&named, 0);
+        assert_eq!(page.grants.len(), 1);
+        assert_eq!(page.entries.len(), 4);
+        assert!(page.has_more);
+        let next = read(&named, 1);
+        assert_eq!(next.entries.len(), 1);
+        assert!(!next.has_more);
+        let page = read(&broad, 0);
+        assert_eq!(page.grants[0].0.effects.len(), 3);
+        assert!(page.entries.is_empty() && !page.has_more);
+        assert!(reader.record_has_progression(&lore).unwrap());
+        let page = read(&lore, 0);
+        assert_eq!(page.grants.len(), 1);
+        assert!(page.entries.is_empty() && !page.has_more);
+        let page = read(&agent, 0);
+        assert!(page.has_more);
+        let next = read(&agent, 1);
+        assert!(!next.has_more);
+        assert_ne!(page.grants[0].0.key, next.grants[0].0.key);
+        let target = atlas_record::progression::skill_rank_subject_key(
+            atlas_domain::ProficiencySubject::Skill {
+                name: "Deception".into(),
+            },
+            atlas_domain::ProficiencyRank::Expert,
+        )
+        .unwrap();
+        let reverse = |offset| {
+            reader
+                .read_outcome_paths(None, Some(&target), offset, 1)
+                .unwrap()
+        };
+        assert_eq!(reverse(0).entries[0].record, named);
+        assert!(!reverse(0).entries[0].broad_only);
+        assert!(reverse(1).entries[0].broad_only);
+        assert!(reverse(1).has_more);
+        assert_eq!(reverse(2).entries[0].record, broad);
+        assert!(!reverse(2).has_more);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
     fn pinned_schedule_replay_checks_journal_admission() {
         let files = [
             (
@@ -1896,6 +1964,71 @@ mod tests {
             .unwrap();
         assert_eq!(results.keys, expected);
         assert!(reader.record_has_progression(&provider).unwrap());
+    }
+
+    #[test]
+    fn mixed_providers_keep_all_witnesses_before_the_open_only_page() {
+        let (mut input, hash) = progression_fixture(BTreeMap::new());
+        for (id, name) in [
+            ("trainingowner001", "A broad source"),
+            ("trainingowner002", "Z mixed source"),
+        ] {
+            let mut rules = vec![
+                json!({"key":"ChoiceSet","flag":"skill","choices":{"config":"skills","predicate":["skill:{choice|value}:rank:0"]}}),
+                json!({"key":"ActiveEffectLike","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","mode":"upgrade","value":1}),
+            ];
+            if id == "trainingowner002" {
+                rules.push(json!({"key":"ActiveEffectLike","path":"system.skills.deception.rank","mode":"upgrade","value":1}));
+            }
+            let mut prepared = record(
+                "feats-srd",
+                "Item",
+                json!({"_id":id,"name":name,"type":"feat","system":{"category":"skill","level":{"value":1},"rules":rules,"traits":{"value":[]},"prerequisites":{"value":[]}}}),
+            );
+            prepared.preparation_context_hash.clone_from(&hash);
+            input.records.push(prepared);
+        }
+        resolve_fixture_grants(&mut input);
+        let (_dir, path) = build(&input);
+        let owner = RecordKey::parse("feats-srd:trainingowner002").unwrap();
+        let target = atlas_record::progression::skill_rank_subject_key(
+            atlas_domain::ProficiencySubject::Skill {
+                name: "Deception".into(),
+            },
+            atlas_domain::ProficiencyRank::Trained,
+        )
+        .unwrap();
+        {
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let first = reader
+                .read_outcome_paths(None, Some(&target), 0, 1)
+                .unwrap();
+            assert!(first.has_more);
+            assert_eq!(first.entries.len(), 2);
+            assert!(
+                first
+                    .entries
+                    .iter()
+                    .all(|e| e.record == owner && !e.broad_only)
+            );
+            let second = reader
+                .read_outcome_paths(None, Some(&target), 1, 1)
+                .unwrap();
+            assert!(!second.has_more);
+            assert_eq!(second.entries.len(), 1);
+            assert!(second.entries[0].broad_only);
+            let forward = reader.read_outcome_paths(Some(&owner), None, 0, 1).unwrap();
+            assert!(forward.has_more && forward.entries.is_empty());
+            assert_eq!(forward.grants.len(), 1);
+        }
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(db.execute("DELETE FROM progression_outcomes WHERE ordinal=0 AND owner_record_id=(SELECT record_id FROM records WHERE key=?1)",[owner.to_string()]).unwrap(),1);
+        drop(db);
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        assert!(matches!(
+            reader.read_outcome_paths(Some(&owner), None, 1, 1),
+            Err(IndexError::Invalid(_))
+        ));
     }
 
     #[test]

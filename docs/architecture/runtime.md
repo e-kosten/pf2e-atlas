@@ -241,12 +241,22 @@ to typed skill ranks in either direction. The requirements scope pages outgoing
 dependents for either subject type. A record's incoming authored prerequisites
 use the focused prerequisite read, which preserves the full grouping tree.
 
-The app service projects content headings and grouping identities from
-replayed provider evidence, including choices outside the current page.
-List and CLI can group compatible alternatives while Graph and JSON retain
-the original route IDs. Timing and selection belong to the outcome itself.
-The two daily choices for Tome share destinations. Its schedule summarizes
-the validated stages only when both choices cover the complete skill set.
+The record interpreter checks each proficiency award or choice with its
+source conditions. It keeps the pick count, stage, lifetime and restrictions
+on the grant and its effects. A dependent selection can use the chosen rank
+for a specific purpose. Other uses require separate evidence. Only checked
+co-awards can establish prerequisites. An eligible choice alone proves no
+specific skill.
+
+An outgoing outcomes page counts whole proficiency grants first, followed by
+distinct remaining destinations. A grant can have several links or none.
+The reader verifies the owner's ordered occurrences against the same replay
+that supplies the grants. Incoming pages count providers, with named and
+direct matches first. A provider matching both ways keeps every route in
+one group. The app service supplies the common table and labels. A skill
+directory link allows exploration of an open choice. The selected incoming
+route remains available when the provider expands in Graph.
+
 A removal or replacement has a separate incoming
 heading. For attribute minima the subject overview returns the exact
 selected modifier and canonical sibling keys from indexed prerequisites

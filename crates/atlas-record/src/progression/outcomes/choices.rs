@@ -2,30 +2,77 @@ use super::*;
 
 impl Context<'_> {
     pub(super) fn paired_picks(&self, rows: &[ProficiencyOutcome]) -> Vec<[usize; 2]> {
-        let pick = |flag| {
-            let (index, prompt) = self.prompt(self.rules.len(), flag)?;
-            let Choices::ChoiceSetConfig(config) = prompt.choices.as_value()? else {
-                return None;
+        // A second training prompt may exclude the first pick explicitly.
+        // Otherwise two unguarded upgrades from Untrained are sequential:
+        // after the first upgrade that same skill no longer qualifies.
+        let mut producers = std::collections::BTreeSet::new();
+        let mut pairs = std::collections::BTreeSet::new();
+        for row in rows {
+            let Some(index) = row.producer else { continue };
+            if row.selection != OutcomeSelection::Open
+                || row.rank != ProficiencyRank::Trained
+                || row.lifetime.duration() != OutcomeDuration::Permanent
+                || row.level.is_some()
+                || row.availability.is_some()
+                || row.activation.is_some()
+                || row.decision.is_some()
+            {
+                continue;
+            }
+            let Some(Some(RuleSource::ChoiceSet(prompt))) = self.rules.get(index) else {
+                continue;
             };
-            (config.config.as_value()?.as_str() == "skills"
-                && rows.iter().any(|r| {
-                    r.producer == Some(index)
-                        && r.selection == OutcomeSelection::Open
-                        && r.rank == ProficiencyRank::Trained
-                        && r.lifetime.duration() == OutcomeDuration::Permanent
-                }))
-            .then_some(index)
-        };
-        [
-            ("skillOne", "skillTwo"),
-            ("untrainedSkillOne", "untrainedSkillTwo"),
-        ]
-        .into_iter()
-        .filter_map(|(a, b)| {
-            let pair = [pick(a)?, pick(b)?];
-            (pair[0] < pair[1]).then_some(pair)
-        })
-        .collect()
+            let Some(Choices::ChoiceSetConfig(config)) = prompt.choices.as_value() else {
+                continue;
+            };
+            if config.config.as_value().is_none_or(|s| s != "skills") {
+                continue;
+            }
+            let untrained = |guard: &OutcomeCondition| {
+                matches!(guard, OutcomeCondition::PriorRank {
+                    subject,
+                    rank:atlas_domain::ProficiencyState::Untrained,
+                    comparison:GrantComparison::Exact,
+                } if *subject==row.subject)
+            };
+            match &row.eligibility {
+                Some(c) if untrained(c) => {
+                    producers.insert(index);
+                }
+                Some(OutcomeCondition::All(terms))
+                    if let [rank, OutcomeCondition::Not(other)] = terms.as_slice()
+                        && untrained(rank)
+                        && let OutcomeCondition::Grant(GrantExpression::Choice {
+                            producer,
+                            ..
+                        }) = other.as_ref()
+                        && *producer < index =>
+                {
+                    pairs.insert([*producer, index]);
+                }
+                _ => {}
+            }
+        }
+        if !pairs.is_empty() {
+            return pairs
+                .into_iter()
+                .filter(|p| producers.contains(&p[0]))
+                .collect();
+        }
+        let candidates = producers.into_iter().collect::<Vec<_>>();
+        if let [a, b] = candidates.as_slice()
+            && rows.iter().any(|r| {
+                r.producer == Some(*a)
+                    && r.field
+                        .strip_prefix("/system/rules/")
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .is_some_and(|i| i < *b)
+            })
+        {
+            vec![[*a, *b]]
+        } else {
+            vec![]
+        }
     }
 
     pub(super) fn choice(
@@ -39,9 +86,6 @@ impl Context<'_> {
         match prompt.choices.as_value()? {
             Choices::Array(entries) if row.selection == OutcomeSelection::Named => {
                 let entry = entries.get(row.option?)?;
-                if self.record.key().to_string() == "backgrounds:wGB222d5UIBGYWsK" {
-                    return Some(ProficiencyDecision::GameMaster);
-                }
                 if matches!(
                     prompt.prompt.as_value().map(String::as_str),
                     Some(
@@ -129,13 +173,6 @@ impl Context<'_> {
         prompt: &ChoiceSetRule,
         entry: &Entry,
     ) -> Option<()> {
-        if self.record.key().to_string() == "backgrounds:wGB222d5UIBGYWsK" {
-            let span = "an additional skill in which the clockwork entity is well-versed, determined by the GM.";
-            if !self.description()?.contains(span) {
-                return None;
-            }
-            row.written = Some(span.into());
-        }
         row.producer = Some(producer);
         row.option = Some(option);
         row.selection = OutcomeSelection::Named;
@@ -238,11 +275,11 @@ impl Context<'_> {
             .split_once('.')
             .map_or((binding, None), |(flag, key)| (flag, Some(key)));
         let mut rows = Vec::new();
-        if matches!(flag, "firstTomeSkill" | "secondTomeSkill") {
+        if self.has_schedule(flag) {
             if key.is_some() {
                 return None;
             }
-            return self.tome(index, flag, value, field, activation);
+            return self.scheduled_skill(index, flag, value, field, activation);
         }
         if let Some((producer, prompt)) = self.prompt(index, flag) {
             match prompt.choices.as_value()? {
@@ -418,17 +455,6 @@ impl Context<'_> {
                 row.level = level;
                 row.selection = OutcomeSelection::Open;
                 row.eligibility = self.condition(&config.predicate, Some(name))?;
-                if self.record.key().to_string() == "backgrounds:w2GSRC5uMcSUfPGJ" {
-                    let span = "Decide with your GM the basics of the prophecy in which you're meant to play a major part. You're trained in one skill related to the prophecy";
-                    if !self.description()?.contains(span) {
-                        return None;
-                    }
-                    row.written = Some(span.into());
-                    row.eligibility = Some(OutcomeCondition::All(vec![
-                        row.eligibility?,
-                        OutcomeCondition::RelatedToProphecy,
-                    ]));
-                }
                 rows.push(row);
             }
         }

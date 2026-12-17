@@ -1118,11 +1118,19 @@ export const ProficiencyRank = {
   legendary: 'legendary',
 } as const;
 
+export type SelectionPool = typeof SelectionPool[keyof typeof SelectionPool];
+
+
+export const SelectionPool = {
+  skill_feat: 'skill_feat',
+} as const;
+
 export type ScopedPermission = {
-  kind: 'paired_skill_feat';
+  kind: 'dependent_selection';
   /** @minimum 0 */
   level_divisor: number;
   minimum_rank: ProficiencyRank;
+  pool: SelectionPool;
 };
 
 export type ProhibitedUse = typeof ProhibitedUse[keyof typeof ProhibitedUse];
@@ -6285,6 +6293,9 @@ export type ProficiencySubject = {
   kind: 'lore';
   name: string;
 } | {
+  kind: 'restricted_lore';
+  restriction: string;
+} | {
   group: SkillGroup;
   kind: 'skill_group';
 } | {
@@ -6308,14 +6319,19 @@ export type ProficiencySubject = {
 };
 
 export type OutcomeCondition = {
-  kind: 'related_to_prophecy';
-} | {
   kind: 'prior_rank';
   /** An absent condition makes no rank assertion. */
   value: {
   comparison: GrantComparison;
   rank: ProficiencyState;
   subject: ProficiencySubject;
+};
+} | {
+  kind: 'different_pick';
+  /** The current pick must differ from an earlier choice in this grant. */
+  value: {
+  /** @minimum 0 */
+  producer: number;
 };
 } | {
   kind: 'prior_selection';
@@ -6653,6 +6669,14 @@ export type ProficiencyDecision = {
   position: number;
 };
 
+export interface ProficiencyStage {
+  /** @nullable */
+  feature: string | null;
+  label: string;
+  /** @nullable */
+  selector: string | null;
+}
+
 export interface ProficiencyOutcome {
   activation: OutcomeCondition | null;
   availability: OutcomeCondition | null;
@@ -6660,6 +6684,7 @@ export interface ProficiencyOutcome {
   decision: ProficiencyDecision | null;
   eligibility: OutcomeCondition | null;
   field: string;
+  grant_key?: string;
   /**
      * Threshold of this stage. The provider's own level is independent.
      * @minimum 0
@@ -6680,15 +6705,43 @@ export interface ProficiencyOutcome {
      */
   producer: number | null;
   rank: ProficiencyRank;
-  /**
-     * An additional retention condition on a temporary benefit.
-     * @nullable
-     */
-  requires_carried: string | null;
+  /** Qualifications from the cited source that the player or GM evaluates. */
+  restrictions?: string[];
   selection: OutcomeSelection;
+  stage?: ProficiencyStage;
   subject: ProficiencySubject;
   /** @nullable */
   written: string | null;
+}
+
+export interface SkillBinding {
+  name: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  option: number | null;
+}
+
+/**
+ * The selected skill in an open branch is represented by AnySkill, including
+ * in its prior-rank predicates. Only the verified members can bind that slot.
+ */
+export interface ProficiencyBranch {
+  effect: ProficiencyOutcome;
+  members?: SkillBinding[];
+}
+
+/**
+ * A single source decision or award. Picks are numbered within this grant.
+ * A count of zero means the award requires no selection.
+ */
+export interface ProficiencyGrant {
+  distinct: boolean;
+  effects: ProficiencyBranch[];
+  key: string;
+  /** @minimum 0 */
+  picks: number;
 }
 
 export interface ProgressionAccessContextView {
@@ -7634,20 +7687,38 @@ export interface ProgressionFinderView {
   next_offset?: number | null;
 }
 
+export interface ProgressionGrantCellView {
+  accessible_label?: string;
+  feature?: RecordNavigationView;
+  route_id?: string;
+  text: string;
+}
+
+export interface ProgressionGrantRowView {
+  cells: ProgressionGrantCellView[];
+}
+
+export interface ProgressionGrantTableView {
+  columns: string[];
+  label: string;
+  rows: ProgressionGrantRowView[];
+}
+
+export interface ProgressionGrantView {
+  browse_skills: boolean;
+  destinations: string[];
+  grant: ProficiencyGrant;
+  heading: string;
+  id: string;
+  notes: string[];
+  summary?: string;
+  table?: ProgressionGrantTableView;
+  /** One opportunity per effect, in the same order as the grant. */
+  timing: OutcomeTiming[];
+}
+
 export type ProgressionOutcomeLayout = {
   kind: 'single';
-} | {
-  if_trained: boolean;
-  kind: 'comparison';
-  rank: string;
-  skill: string;
-} | {
-  kind: 'skills';
-  stage: string;
-} | {
-  kind: 'alternatives';
-  option: string;
-  restrictions: string[];
 } | {
   kind: 'schedule';
   stage: string;
@@ -7666,6 +7737,7 @@ export interface ProgressionOutcomePresentation {
 
 export interface ProgressionOutcomeView {
   effect: ProgressionEffectView;
+  grant_id?: string;
   presentation: ProgressionOutcomePresentation;
   timing: OutcomeTiming;
 }
@@ -7703,19 +7775,6 @@ export interface ProgressionGraphLinkView {
   route: ProgressionPathAccessView;
 }
 
-export interface ProgressionSkillStepView {
-  feature?: RecordNavigationView | null;
-  first: string;
-  second: string;
-  when: string;
-}
-
-export interface ProgressionSkillScheduleView {
-  group_id: string;
-  steps: ProgressionSkillStepView[];
-  upgrades: string;
-}
-
 export interface ProgressionSourceNoteView {
   heading: string;
   location: ContentLocationView;
@@ -7724,6 +7783,7 @@ export interface ProgressionSourceNoteView {
 
 export interface ProgressionGraphPageView {
   dependents: ProgressionEntryView[];
+  grants?: ProgressionGrantView[];
   links: ProgressionGraphLinkView[];
   /**
      * @minimum 0
@@ -7731,7 +7791,6 @@ export interface ProgressionGraphPageView {
      */
   next_offset?: number | null;
   record_routes?: ProgressionEntryView[];
-  skill_schedule?: ProgressionSkillScheduleView;
   source_notes?: ProgressionSourceNoteView[];
 }
 

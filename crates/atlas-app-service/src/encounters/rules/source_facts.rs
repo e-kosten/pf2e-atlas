@@ -742,6 +742,31 @@ fn spell_usage(
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn consult_the_stars_agrees_with_standard_skill_abilities() {
+        use crate::encounters::stat_block::Ability::{Charisma, Intelligence, Wisdom};
+        use atlas_domain::ProficiencySubject;
+        use atlas_record::progression::{STANDARD_SKILLS, proficiency_outcomes};
+        let path = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+            .join("packs/pf2e/feats/ancestry/lizardfolk/level-1/consult-the-stars.json");
+        let item = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let source = atlas_search::test_support::record("feats-srd", "Item", item).record;
+        let rows = proficiency_outcomes(&source);
+        assert_eq!(rows.len(), 12);
+        for &skill in STANDARD_SKILLS {
+            let ability = skill_ability(&skill.to_ascii_lowercase()).unwrap();
+            let offered = rows
+                .iter()
+                .any(|r| matches!(&r.subject, ProficiencySubject::Skill { name } if name == skill));
+            assert_eq!(
+                offered,
+                matches!(ability, Charisma | Intelligence | Wisdom),
+                "{skill}"
+            );
+        }
+    }
+
+    #[test]
     fn infrared_is_visual_but_echolocation_and_motion_sense_are_not() {
         assert!(is_visual(SenseType::InfraredVision));
         assert!(!is_visual(SenseType::Echolocation));

@@ -1,0 +1,125 @@
+# Each owner contributes one reviewed interpretation of /system/description/value.
+# Rule indices refer to /system/rules. Links require the cited admitted witness.
+
+["feats-srd:BocFD2KV0qgUC76x"]
+reason = "A single open Lore pick owns all three increases and cannot be repeated."
+clause = "Choose a Lore skill subcategory. You become trained in it. At 3rd, 7th, and 15th levels, you gain an additional skill increase you can apply only to the chosen Lore subcategory."
+rule.kind = "lore_increases"
+rule.title = "Additional Lore"
+rule.repeat = "Each time you must select a new subcategory of Lore and you gain the additional skill increases to that subcategory for the listed levels."
+
+["feats-srd:Dm0YMEvSY0qg0jA0"]
+reason = "The fixed Lore is written without a GrantItem or a UUID."
+clause = "You gain the Additional Lore general feat for Gladiatorial Lore."
+rule.kind = "named_lore"
+rule.name = "Gladiatorial Lore"
+
+["feats-srd:Z30nSkai5UmZCyKu"]
+reason = "The add effect only establishes training for options guarded by their own untrained state."
+clause = "You become trained in a skill of your choice and gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for a Lore subcategory tied to your life."
+rule.kind = "untrained_choice"
+rule.effect = 2
+
+["feats-srd:OqGNcUTqaZTp2YND"]
+reason = "The structured choice omits the fallback when both skills are already trained."
+clause = "If you're trained in both skills, you become trained in a different skill of your choice instead and can choose from either skill feat."
+rule.kind = "other_skill"
+rule.effect = 1
+rule.skills = ["Deception", "Diplomacy"]
+
+["feats-srd:LlV0KHIebzdczgyD"]
+reason = "The same prior rank unlocks either Expert choice. Neither is automated."
+clause = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth."
+rule.kind = "trained_or_expert"
+rule.skill = "Deception"
+rule.alternatives = ["Deception", "Stealth"]
+
+["feats-srd:c9rhGmKft1BVT4JO"]
+reason = "The text requires the preceding rank exactly. The prompts only set lower bounds."
+clause = "Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert."
+rule.kind = "exact_increases"
+rule.effects = [2, 3]
+
+["feats-srd:CF43oiymCFVVEkVS"]
+reason = "The four enhancement tokens encode two choices, each with two prior-rank branches."
+clause = "Increase your proficiency rank in your choice of either Arcana or Crafting to expert. If you were already an expert in the chosen skill, increase your rank to master instead."
+rule.kind = "guarded_skill"
+rule.enhancement = "automaton-lore"
+rule.effects = [
+    { effect = 4, skill = "Arcana", rank = "expert", guard = "enhancement:automaton-lore:arc-expert" },
+    { effect = 5, skill = "Crafting", rank = "expert", guard = "enhancement:automaton-lore:cra-expert" },
+    { effect = 6, skill = "Arcana", rank = "master", guard = "enhancement:automaton-lore:arc-master" },
+    { effect = 7, skill = "Crafting", rank = "master", guard = "enhancement:automaton-lore:cra-master" },
+]
+
+["feats-srd:CowQy8gXP9POjuxq"]
+reason = "The automation counts duplicate action grants. The rule requires prior possession."
+clause = "If you already have Hunt Prey, you become an expert in Survival."
+rule.kind = "guarded_skill"
+rule.effects = [{ effect = 4, skill = "Survival", rank = "expert", guard = "grants-hunt-prey", above = 1 }]
+
+["feats-srd:tKaesXO5nlZ2sspx"]
+reason = "The same predicate here grants a feat. The Survival upgrade conflicts with the description."
+clause = "If you already have Hunt Prey, you gain the Monster Hunter feat in addition to the other benefits of this feat."
+rule.kind = "guarded_skill"
+rule.effects = [{ effect = 4, skill = "Survival", rank = "expert", guard = "grants-hunt-prey", above = 1, conflict = true }]
+
+["feats-srd:IzNyByUBNH94MDOr"]
+reason = "The selected branch automates only initial training, omitting the conditional Expert outcome."
+clause = "<strong>Unicorn</strong> You become trained in Medicine, or an expert if you were already trained."
+rule.kind = "guarded_skill"
+rule.effects = [{ effect = 2, skill = "Medicine", rank = "trained", guard = "fey-influence:unicorn", expert_if_trained = true }]
+
+["feats-srd:vfuHVSuExvtyajkW"]
+reason = "The linked training grant establishes the time of selection."
+clause = "When you choose a skill in which to become trained with @UUID[Compendium.pf2e.feats-srd.Item.Ancestral Longevity], you can also choose a skill in which you are already trained and become an expert in that skill. This lasts until your Ancestral Longevity expires."
+rule.kind = "daily_parent"
+rule.parent = "feats-srd:WoLh16gyDp8y9WOZ"
+rule.name = "Ancestral Longevity"
+
+["feats-srd:aSgLhr8mM53DWbFc"]
+reason = "The linked training grant establishes the time of selection."
+clause = "When you choose a skill in which to become trained with @UUID[Compendium.pf2e.feats-srd.Item.Ancient Memories], you can also choose a skill in which you're already trained and become an expert in that skill. This lasts until your Ancient Memories expires."
+rule.kind = "daily_parent"
+rule.parent = "feats-srd:ptEOt3lqjxUnAW62"
+rule.name = "Ancient Memories"
+
+["feats-srd:lyD6eXl4wc7Pq61q"]
+reason = "Use the action's skill group. The automation substitutes Nature for Society."
+clause = "If you have legendary proficiency in a skill used to @UUID[Compendium.pf2e.actionspf2e.Item.Decipher Writing], you gain expert proficiency in Loremaster Lore, but you can't increase your proficiency rank in Loremaster Lore by any other means."
+rule.kind = "action_skills"
+rule.effect = 1
+rule.group = "decipher_writing"
+rule.action = "actionspf2e:d9gbpiQjChYDYA2L"
+rule.digest = "43a18f7f39c4202635b1206b5b7c2315383e81fdb4980974c44a32741daa1957"
+rule.lore = "Loremaster Lore"
+rule.formula = "match(when(gte(@actor.system.skills.arcana.rank, 4), 2),when(gte(@actor.system.skills.occultism.rank, 4), 2),when(gte(@actor.system.skills.nature.rank, 4), 2),when(gte(@actor.system.skills.religion.rank, 4), 2),1)"
+
+["classfeatures:oADE2kM43wpF7MT5"]
+reason = "Two distinct daily choices share retention and proficiency gates. Each later benefit needs both the feature and a selection."
+clause = "During your daily preparations, you can gain the trained proficiency rank in two skills of your choice until you prepare again. You retain the benefit as long as the tome is on your person, even if you aren't holding it. At 3rd level, you're an expert in one of the skills and trained in the other, and at 5th level, you're an expert in both skills. Since these proficiencies are temporary, you can't use them as a prerequisite for a skill increase or a permanent character option like a feat."
+rule.kind = "daily_picks"
+rule.restriction = "You retain the benefit as long as the tome is on your person, even if you aren't holding it."
+rule.picks = [
+    { flag = "firstTomeSkill", option = "first-tome-skill", expert = 3 },
+    { flag = "secondTomeSkill", option = "second-tome-skill", expert = 5 },
+]
+
+[["classfeatures:oADE2kM43wpF7MT5".rule.gates]]
+rank = "master"
+option = "adept-benefit-tome"
+benefit = "Adept"
+second_level = 9
+feature.record = "classfeatures:gR8ODlO6au0laXo4"
+feature.clause = "When you gain temporary skill proficiencies during your daily preparations, one is at expert proficiency and the other at master proficiency. At 9th level, you have master proficiency in both."
+selector.record = "classfeatures:Obm4ItMIIr0whYeO"
+selector.clause = "Choose one of your implements and gain the adept benefit for that implement."
+
+[["classfeatures:oADE2kM43wpF7MT5".rule.gates]]
+rank = "legendary"
+option = "paragon-benefit-tome"
+benefit = "Paragon"
+feature.record = "classfeatures:IGv5wS17AAi0U87W"
+feature.clause = "Lastly, when you gain temporary skill proficiencies, both are legendary."
+selector.record = "classfeatures:QEtgbY8N2V4wTbsI"
+selector.clause = "Choose one of your implements that already gained the adept benefit; you gain the paragon benefit for that implement."

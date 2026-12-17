@@ -31,6 +31,7 @@ pub enum ClassProficiency {
 pub enum ProficiencySubject {
     Skill { name: String },
     Lore { name: String },
+    RestrictedLore { restriction: String },
     SkillGroup { group: SkillGroup },
     TraditionSkill { source: TraditionSkillSource },
     Perception,

@@ -13,7 +13,6 @@ import {
 } from "@tanstack/react-query";
 import { useState, lazy, Suspense, useCallback, useLayoutEffect, useRef } from "react";
 import {
-  listConnections,
   presentation,
   accessSection,
   groupedSections,
@@ -24,6 +23,7 @@ import type { ProgressionMode } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
 import type {
   ProgressionGraphPageView,
+  ProgressionGraphLinkView,
   ProgressionPathDirection,
   ProgressionPathAccessView,
   ProgressionSubjectView,
@@ -177,6 +177,30 @@ export function RequirementProgression({
                 </ul>
               </ProgressionListSection>
             )}
+            {(["incoming", "outgoing"] as const).map((direction) => {
+              // Rank steps always lead the first page of each direction.
+              const steps = overview[direction].links.filter(
+                ({ route }) => route.kind === "rank_increase",
+              );
+              if (!steps.length) return null;
+              const { key, title } = accessSection(
+                steps[0].route,
+                direction === "incoming",
+              );
+              return (
+                <ProgressionListSection key={key} title={title} sectionKey={key}>
+                  <ul className="record-progression__relations">
+                    {steps.map(({ neighbor, route }) => (
+                      <ConnectionRecord
+                        key={route.id}
+                        node={neighbor}
+                        routes={[route]}
+                      />
+                    ))}
+                  </ul>
+                </ProgressionListSection>
+              );
+            })}
             {(["incoming", "outgoing"] as const).map((direction) => (
               <Connections
                 key={direction}
@@ -261,18 +285,21 @@ function Connections({
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
   const pages = isArtifactGenerationChanged(query.error) ? [] : query.data.pages;
-  const links = listConnections(
-    pages.flatMap((page) =>
-      page.links.filter(({ route }) => route.kind !== "reference"),
+  const links = pages.flatMap((page, index) =>
+    page.links.filter(
+      ({ route }) =>
+        route.kind !== "reference" && (index > 0 || route.kind !== "rank_increase"),
     ),
-    direction === "incoming",
   );
   const dependents = pages.flatMap((page) => page.dependents);
   const groups = groupedSections(links, ({ route }) =>
     accessSection(route, direction === "incoming"),
   );
   const settledEmpty =
-    !links.length && !dependents.length && !query.hasNextPage && !query.error;
+    !pages.some((page) => page.links.length) &&
+    !dependents.length &&
+    !query.hasNextPage &&
+    !query.error;
   if (
     settledEmpty &&
     direction === "incoming" &&
@@ -314,11 +341,11 @@ function Connections({
           pages={pagesKey}
         >
           <ul className="record-progression__relations">
-            {group.rows.map(({ neighbor, route }) => (
+            {providerRows(group.rows).map(({ neighbor, routes }) => (
               <ConnectionRecord
-                key={JSON.stringify([neighbor.subject, route.id])}
+                key={JSON.stringify([neighbor.subject, routes[0].id])}
                 node={neighbor}
-                route={route}
+                routes={routes}
               />
             ))}
           </ul>
@@ -352,7 +379,10 @@ function Connections({
             ? {
                 label:
                   direction === "incoming"
-                    ? groups.every((group) => group.kind === "providers")
+                    ? groups.every(
+                        (group) =>
+                          group.kind === "providers" || group.kind === "skill_choices",
+                      )
                       ? "Show more ways to get it"
                       : "Show more incoming connections"
                     : "Show more connections",
@@ -366,13 +396,50 @@ function Connections({
   );
 }
 
+function providerRows(links: readonly ProgressionGraphLinkView[]) {
+  type Row = { neighbor: ProgressionSubjectView; routes: ProgressionPathAccessView[] };
+  const rows: Row[] = [];
+  const providers = new Map<string, Row>();
+  for (const { neighbor, route } of links) {
+    const key =
+      route.kind === "effect" &&
+      route.outcome.grant_id &&
+      neighbor.subject.kind === "record"
+        ? neighbor.subject.record_key
+        : undefined;
+    const existing = key && providers.get(key);
+    if (existing) existing.routes.push(route);
+    else {
+      const row = { neighbor, routes: [route] };
+      rows.push(row);
+      if (key) providers.set(key, row);
+    }
+  }
+  return rows;
+}
+
 function ConnectionRecord({
   node,
-  route,
+  routes = [],
 }: {
   node: ProgressionSubjectView;
-  route?: ProgressionPathAccessView;
+  routes?: ProgressionPathAccessView[];
 }) {
+  // Keep a step's level next to its own conditions when one provider
+  // reaches the same rank through different picks or at different times.
+  const shared = new Set(
+    routes[0]?.notes?.filter((note) =>
+      routes.every((route) => route.notes?.includes(note)),
+    ),
+  );
+  const facts = routes.flatMap((route) => {
+    if (!presentation(route))
+      return [accessLabel(route), ...progressionLevelFacts(route)];
+    const step = route.notes?.filter((note) => !shared.has(note)) ?? [];
+    if ("level" in route && route.level != null && route.level !== node.level)
+      step.unshift("Level " + route.level);
+    return step.length ? [step.join(" · ")] : [];
+  });
   return (
     <li className="record-progression__relation">
       <ProgressionRelationshipIdentity
@@ -387,15 +454,8 @@ function ConnectionRecord({
           )
         }
         level={node.level}
-        facts={
-          route &&
-          (presentation(route)
-            ? "level" in route && route.level != null && route.level !== node.level
-              ? ["Level " + route.level]
-              : []
-            : [accessLabel(route), ...progressionLevelFacts(route)])
-        }
-        metadata={route?.notes?.join(" · ")}
+        facts={[...new Set(facts)]}
+        metadata={[...shared].join(" · ")}
       />
     </li>
   );

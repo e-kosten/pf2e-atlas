@@ -662,6 +662,50 @@ export function ProgressionWorkspace({
     },
     onGraphPrepared: openingGraph ? onGraphPrepared : undefined,
   };
+  function captureOpener(trigger: HTMLElement): ProgressionOpener | undefined {
+    const sectionKey = trigger.closest<HTMLElement>("[data-progression-pages]")?.dataset
+      .progressionPages;
+    const key = sectionKey ? (JSON.parse(sectionKey) as QueryKey) : undefined;
+    const section = key ? client.getQueryData<InfiniteData<unknown>>(key) : undefined;
+    const sectionDataset = trigger.closest<HTMLElement>(
+      "[data-progression-feat-level]",
+    )?.dataset;
+    const level = sectionDataset?.progressionFeatLevel;
+    const featSelection: ProgressionOpener["featSelection"] =
+      level === undefined
+        ? undefined
+        : {
+            level:
+              level === "unlisted" ? null : level === "any" ? "any" : Number(level),
+            heritageTrait: sectionDataset?.progressionHeritageTrait,
+            pageKey: sectionDataset?.progressionPages,
+          };
+    return trigger instanceof HTMLAnchorElement ||
+      trigger.closest(".progression-modifier")
+      ? {
+          entry,
+          ...(trigger instanceof HTMLAnchorElement
+            ? {
+                href: trigger.href,
+                occurrence: matchingOpenerLinks(
+                  content.current,
+                  trigger.href,
+                  featSelection,
+                ).indexOf(trigger),
+              }
+            : { modifier: true as const }),
+          scroll: progressionScroller(
+            content.current?.firstElementChild ?? content.current,
+          )?.scrollTop,
+          featSelection,
+          section:
+            key && section && (section.pages.length > 1 || level !== undefined)
+              ? { key, data: section }
+              : undefined,
+        }
+      : undefined;
+  }
+
   async function prepare(intent: SubjectActivation) {
     if (!generation || rejected || tab?.active === false) return;
     const request = beginIntent();
@@ -678,50 +722,8 @@ export function ProgressionWorkspace({
         intent.fromResults ? (finderRegion?.current ?? null) : intent.trigger,
       ) &&
       (router.state.location.state.__TSR_key ?? router.state.location.href) === entry;
-    const sectionKey = intent.trigger.closest<HTMLElement>("[data-progression-pages]")
-      ?.dataset.progressionPages;
-    const key = sectionKey ? (JSON.parse(sectionKey) as QueryKey) : undefined;
-    const section = key ? client.getQueryData<InfiniteData<unknown>>(key) : undefined;
-    const sectionDataset = intent.trigger.closest<HTMLElement>(
-      "[data-progression-feat-level]",
-    )?.dataset;
-    const level = sectionDataset?.progressionFeatLevel;
-    const featSelection: ProgressionOpener["featSelection"] =
-      level === undefined
-        ? undefined
-        : {
-            level:
-              level === "unlisted" ? null : level === "any" ? "any" : Number(level),
-            heritageTrait: sectionDataset?.progressionHeritageTrait,
-            pageKey: sectionDataset?.progressionPages,
-          };
-    const trigger = intent.trigger;
-    const opener: ProgressionOpener | undefined =
-      !intent.fromResults &&
-      active &&
-      (trigger instanceof HTMLAnchorElement || trigger.closest(".progression-modifier"))
-        ? {
-            entry,
-            ...(trigger instanceof HTMLAnchorElement
-              ? {
-                  href: trigger.href,
-                  occurrence: matchingOpenerLinks(
-                    content.current,
-                    trigger.href,
-                    featSelection,
-                  ).indexOf(trigger),
-                }
-              : { modifier: true as const }),
-            scroll: progressionScroller(
-              content.current?.firstElementChild ?? content.current,
-            )?.scrollTop,
-            featSelection,
-            section:
-              key && section && (section.pages.length > 1 || level !== undefined)
-                ? { key, data: section }
-                : undefined,
-          }
-        : undefined;
+    const opener =
+      !intent.fromResults && active ? captureOpener(intent.trigger) : undefined;
     try {
       const { mode, destination } = intent;
       const [next] = await Promise.all([
@@ -914,6 +916,20 @@ export function ProgressionWorkspace({
         readerSelection: embedded?.readerSelection,
         pending: livePending,
         activate: (intent) => void prepare(intent),
+        browse: (trigger) => {
+          cancelActivation();
+          if (!active) return;
+          progressionOpener(
+            router,
+            client,
+            visit,
+            active.generation,
+            active.kind === "record"
+              ? active.detail.selected
+              : active.overview.node.subject,
+            captureOpener(trigger),
+          );
+        },
         cancel: cancelActivation,
         revision: intentRevision,
         isCurrent: isCurrentIntent,

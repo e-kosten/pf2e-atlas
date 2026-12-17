@@ -18,7 +18,9 @@ fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
         return None;
     };
     let start = match trigger {
-        OutcomeTrigger::DailyPreparations => "Choose during daily preparations. ",
+        OutcomeTrigger::DailyPreparations if p.selection != OutcomeSelection::Automatic => {
+            "Choose during daily preparations. "
+        }
         _ => "",
     };
     let end = match expires {
@@ -29,20 +31,34 @@ fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
         Expiration::NextDailyPreparations => {
             "The benefit lasts until your next daily preparations.".into()
         }
+        Expiration::WithSource { .. } if *trigger == OutcomeTrigger::DailyPreparations => {
+            "Both benefits last until your next daily preparations.".into()
+        }
         Expiration::WithSource { source } => format!("The benefit ends with {source}."),
+        Expiration::WhileActive | Expiration::Unknown if !p.restrictions.is_empty() => {
+            String::new()
+        }
         Expiration::WhileActive | Expiration::Unknown => "The benefit is temporary.".into(),
     };
     let mut note = format!("{start}{end}");
-    if let Some(ScopedPermission::PairedSkillFeat {
+    if let Some(ScopedPermission::DependentSelection {
         level_divisor: 2, ..
     }) = permission
     {
         note.push_str(" You also gain a temporary skill feat requiring the new rank in the chosen skill. Use half your level for that feat’s level requirement.");
     }
-    if permission.is_some() && prohibited.contains(&atlas_domain::ProhibitedUse::PermanentOption) {
-        note.push_str(" This rank can’t qualify you for permanent options.");
+    use atlas_domain::ProhibitedUse::*;
+    match (
+        prohibited.contains(&PermanentOption),
+        prohibited.contains(&SkillIncrease),
+    ) {
+        (true, true) => note
+            .push_str(" This rank can’t qualify you for a skill increase or a permanent option."),
+        (true, false) => note.push_str(" This rank can’t qualify you for permanent options."),
+        (false, true) => note.push_str(" This rank can’t qualify you for a skill increase."),
+        _ => {}
     }
-    Some(note)
+    (!note.trim().is_empty()).then(|| note.trim().to_owned())
 }
 
 fn class_name(guard: &Condition) -> Option<String> {
@@ -58,9 +74,7 @@ fn class_name(guard: &Condition) -> Option<String> {
 
 fn condition(value: &Condition) -> Option<String> {
     Some(match value {
-        Condition::RelatedToProphecy => {
-            "the skill relates to the prophecy you worked out with your GM".into()
-        }
+        Condition::DifferentPick { .. } => "you chose a different skill first".into(),
         Condition::ClassFeatureRank {
             subject,
             rank,
@@ -219,81 +233,33 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
     let mut notes = Vec::new();
     let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
-    if let Some(from) = outcome
-        .increase_from()
-        .and_then(atlas_domain::ProficiencyState::earned)
-        && matches!(
-            outcome.subject,
-            atlas_domain::ProficiencySubject::SkillGroup { .. }
-        )
-    {
-        return vec![format!(
-            "You can use this skill increase only on the Lore subcategory you chose. It can raise that skill from {} to {}.",
-            proficiency_rank_label(from),
-            proficiency_rank_label(outcome.rank)
-        )];
-    }
-    if matches!(
-        outcome.subject,
-        atlas_domain::ProficiencySubject::SkillGroup {
-            group: atlas_domain::SkillGroup::AnyLore
+    notes.extend(outcome.restrictions.iter().cloned());
+    if let Some(stage) = &outcome.stage {
+        let pick = match outcome.pick() {
+            Some(1) => "first",
+            Some(2) => "second",
+            _ => "chosen",
+        };
+        notes.push(format!("Choose {name} as the {pick} skill."));
+        if !stage.label.is_empty() {
+            notes.push(format!("Requires {}.", stage.label));
         }
-    ) {
-        return vec![match &outcome.eligibility {
-            Some(guard) => condition(guard)
-                .map(|text| {
-                    format!("If {text}, choose a different Lore skill to become trained in.")
-                })
-                .unwrap_or_else(|| CHECK_CONDITION.into()),
-            None => "Choose a new Lore subcategory to become trained in.".into(),
-        }];
-    }
-    if matches!(
-        outcome.subject,
-        atlas_domain::ProficiencySubject::SkillGroup {
-            group: atlas_domain::SkillGroup::UndeadLore
-        }
-    ) {
-        return vec![format!(
-            "Choose {name}. Each pick must concern a different type of undead."
-        )];
-    }
-    if outcome.requires_carried.as_deref() == Some("tome")
-        && let Some(pick) = outcome.pick()
-    {
-        let position = if pick == 1 { "first" } else { "second" };
-        let mut notes = vec![format!(
-            "During daily preparations, choose {name} as the {position} of two different skills."
-        )];
-        if outcome.activation.is_some() {
-            match outcome.rank {
-                atlas_domain::ProficiencyRank::Master => {
-                    notes.push("Requires the tome’s adept benefit.".into())
-                }
-                atlas_domain::ProficiencyRank::Legendary => {
-                    notes.push("Requires the tome’s paragon benefit.".into())
-                }
-                _ => {}
-            }
-        }
-        notes.push("You keep this rank while carrying the tome, until your next daily preparations. It can’t qualify you for a skill increase or a permanent option.".into());
+        notes.extend(lifetime_note(outcome));
         return notes;
     }
     if let Some(parent) = outcome.lifetime.parent() {
-        let when = if matches!(
-            outcome.lifetime,
-            atlas_domain::GrantLifetime::Temporary {
-                trigger: atlas_domain::OutcomeTrigger::DailyPreparations,
-                ..
-            }
-        ) {
-            " during daily preparations"
-        } else {
-            ""
-        };
-        return vec![format!(
-            "When you use {parent}{when}, you can also choose {name} if you’re already trained in it. You become an expert in {name} until {parent} ends."
-        )];
+        notes.push(format!(
+            "When you use {parent}, you can choose {name} if you’re already trained in it."
+        ));
+        notes.extend(lifetime_note(outcome));
+        return notes;
+    }
+    if matches!(
+        outcome.subject,
+        atlas_domain::ProficiencySubject::SkillGroup { .. }
+    ) && outcome.increase_from().is_some()
+    {
+        notes.push("Use this increase on the Lore skill you chose.".into());
     }
     let selected = matches!(
         outcome.selection,
@@ -305,7 +271,12 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
             notes.push(format!("Choose {name} or {restriction}."))
         }
         (Some(ProficiencyDecision::GameMaster), _, _) => {
-            notes.push("The GM determines the clockwork entity’s skill.".into())
+            if outcome.restrictions.is_empty() {
+                notes.push("The GM chooses the skill.".into());
+            }
+            if let Some(guard) = &outcome.eligibility {
+                notes.push(restriction(guard));
+            }
         }
         (Some(ProficiencyDecision::OptionLabel { token, tradition }), guard, _) => {
             if let Some(label) = option_label(token, tradition.as_deref()) {
@@ -547,12 +518,29 @@ pub(super) fn diagnostic(reason: atlas_record::progression::ProficiencyIssue) ->
 }
 
 mod presentation;
-pub(super) use presentation::{presentation, tome_schedule};
+pub(super) use presentation::presentation;
+mod grants;
+pub(super) use grants::grant_view;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use atlas_domain::{GrantOption, ProficiencyRank, ProficiencySubject};
+
+    #[test]
+    fn gm_choice_does_not_offer_the_player_a_second_choice() {
+        let mut p = ProficiencyOutcome::fixed(
+            "/system/rules/1".into(),
+            ProficiencySubject::Skill {
+                name: "Nature".into(),
+            },
+            ProficiencyRank::Trained,
+        );
+        p.selection = OutcomeSelection::Open;
+        p.decision = Some(ProficiencyDecision::GameMaster);
+        p.restrictions = vec!["The GM chooses a skill.".into()];
+        assert_eq!(notes(&p), p.restrictions);
+    }
 
     #[test]
     fn names_the_bloodline_exception_and_preserves_unknown_negations() {

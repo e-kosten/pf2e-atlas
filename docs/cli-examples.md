@@ -251,6 +251,8 @@ atlas record progression 'Inventor Dedication' --direction pool --pool fixed-gra
 atlas record progression 'Raging Intimidation' --direction outgoing-connections
 atlas record progression 'Willowshore Urchin' --direction outgoing-connections --json
 atlas record progression Clown --direction outgoing-connections --json
+atlas record progression 'Captivator Dedication' --direction outgoing-connections
+atlas record progression 'Memory of Skill' --direction outgoing-connections --json
 ```
 
 The overview shows prerequisites, direct dependents, routes to the selected record,
@@ -264,6 +266,15 @@ extra requirements for the stated route. For example, Inventor Dedication grants
 Inventor with its usual prerequisite waived, and Raging Intimidation shows when
 it grants Intimidating Glare. Open the destination's prerequisite read for its full
 normal requirement tree.
+
+For Captivator, compare the results for Deception and Diplomacy at your
+current rank. Memory of Skill instead lets you increase one skill temporarily.
+In nightly connection JSON, `page.grants` describes those decisions. Read
+`grant.picks` for the number of choices and `grant.effects` for the possible
+results. Each effect has a corresponding entry in `timing`. The grant's
+`destinations` and table cells reference route IDs in `page.links`. An open
+choice can have no direct links. Count it once when paging forward. Use the
+returned `next_args` instead of computing offsets from the number of links.
 
 For JSON access rows, the default `requirements.kind` is `omitted`. Add
 `--include-entry-requirements` to overview, pool or available-through reads

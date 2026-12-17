@@ -69,7 +69,7 @@ impl Context<'_> {
         // Only stand-alone sentences or whole adjacent sentence pairs in
         // ordinary paragraphs. In particular do not consume a conditional
         // prefix, a list of variants, a quoted fragment or a trailing proviso.
-        for p in text.split("<p>").skip(1) {
+        for (paragraph_index, p) in text.split("<p>").skip(1).enumerate() {
             let Some((paragraph, _)) = p.split_once("</p>") else {
                 continue;
             };
@@ -81,7 +81,7 @@ impl Context<'_> {
                 } else if rest == picks::TRAINING {
                     self.multiple_picks(rest, evidence);
                 } else if dedication && let Some(batch) = training(rest) {
-                    self.reconcile_training(batch, evidence)
+                    self.reconcile_training(batch, evidence, paragraph_index, start)
                 }
             }
         }
@@ -93,7 +93,10 @@ impl Context<'_> {
         &self,
         mut batch: Vec<ProficiencyOutcome>,
         evidence: &mut ProficiencyEvidence,
+        paragraph: usize,
+        start: usize,
     ) {
+        let mut part = 0;
         while !batch.is_empty() {
             let first = batch.remove(0);
             let mut group = vec![first];
@@ -102,6 +105,11 @@ impl Context<'_> {
                     && (row.selection != Automatic || row.subject == group[0].subject)
             });
             group.extend(others);
+            let key = format!("{}:{paragraph}:{start}:{part}", access::description());
+            for row in &mut group {
+                row.grant_key = Some(key.clone());
+            }
+            part += 1;
             self.reconcile_group(group, evidence);
             batch = remaining;
         }

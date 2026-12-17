@@ -25,7 +25,7 @@ pub mod timing;
 pub use outcomes::{
     OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyDiagnostic,
     ProficiencyEvidence, ProficiencyIssue, ProficiencyOutcome, ProficiencySupport,
-    proficiency_evidence, proficiency_outcomes, restricts_increases,
+    proficiency_evidence, proficiency_outcomes, restricts_increases, symbolic_providers,
 };
 mod spell_advancement;
 pub use spell_advancement::SpellAdvancementPreparation;
@@ -198,25 +198,8 @@ impl PrerequisiteExpression {
     }
 }
 
-/// PF2e standard named skills used in prerequisite clauses.
-pub const STANDARD_SKILLS: &[&str] = &[
-    "Acrobatics",
-    "Arcana",
-    "Athletics",
-    "Crafting",
-    "Deception",
-    "Diplomacy",
-    "Intimidation",
-    "Medicine",
-    "Nature",
-    "Occultism",
-    "Performance",
-    "Religion",
-    "Society",
-    "Stealth",
-    "Survival",
-    "Thievery",
-];
+mod skills;
+pub use skills::STANDARD_SKILLS;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AncestryFeatAccess {

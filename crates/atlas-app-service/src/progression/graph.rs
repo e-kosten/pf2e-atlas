@@ -317,13 +317,14 @@ pub(super) fn record_paths(
                 _ => vec![],
             }),
         )?;
-        if !incoming
-            && let Some(path) = page.entries.iter().find(
-                |p| matches!(&p.outcome,Effect::Proficiency(g) if g.requires_carried.as_deref()==Some("tome")),
-            )
-        {
-            response.skill_schedule =
-                super::outcomes::tome_schedule(path, retrieval)?.map(Box::new);
+        for (grant, timing) in page.grants {
+            response.grants.push(super::outcomes::grant_view(
+                key,
+                grant,
+                timing,
+                &page.entries,
+                retrieval,
+            )?);
         }
         for path in page.entries {
             let neighbor = match &path.outcome {
@@ -551,6 +552,10 @@ fn source_note(
     }
 }
 
+pub(super) fn outcome_id(path: &atlas_search::OutcomePath) -> String {
+    format!("outcome:{}:{}:{}", path.record, path.ordinal, path.subject)
+}
+
 fn outcome_link(
     neighbor: ProgressionSubjectView,
     path: atlas_search::OutcomePath,
@@ -578,8 +583,15 @@ fn outcome_link(
             )
         }
     };
-    let id = format!("outcome:{}:{}:{}", path.record, path.ordinal, path.subject);
+    let id = outcome_id(&path);
     let outcome = Box::new(atlas_app_model::ProgressionOutcomeView {
+        grant_id: match &path.outcome {
+            Effect::Proficiency(p) => p
+                .grant_key
+                .as_ref()
+                .map(|key| format!("{}:{key}", path.record)),
+            _ => None,
+        },
         presentation: super::outcomes::presentation(&path, &id),
         timing: path.timing,
         effect: path.outcome.into(),

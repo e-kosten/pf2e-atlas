@@ -735,7 +735,9 @@ test("shows the shared Medic connection as a prerequisite with offer details", a
   await expect(
     prerequisites.getByRole("link", { name: "Medic Dedication", exact: true }),
   ).toHaveCount(1);
-  await expect(entry.getByRole("region", { name: "Available through" })).toHaveCount(0);
+  await expect(
+    entry.getByRole("region", { name: "Available through", exact: true }),
+  ).toHaveCount(0);
   await graphConnection(
     page,
     /Medic Dedication is required by Doctor.s Visitation/,
@@ -992,7 +994,9 @@ test("closes an unrelated line without losing the card's reading position", asyn
     .press("Enter");
   const entry = graphEntry(page);
   const grants = entry.getByRole("region", { name: "Available through", exact: true });
-  await expect(grants.getByRole("listitem")).toHaveCount(58);
+  await expect(
+    grants.getByRole("link", { name: "Field Medic", exact: true }),
+  ).toBeVisible();
   const scroller = entry.locator(
     ".progression-graph__entry-layer .progression-graph__sections",
   );
@@ -1920,11 +1924,20 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
     name: "Available through",
     exact: true,
   });
-  // These 62 occurrences are grouped into 58 distinct providers.
-  await expect(providers.getByRole("listitem")).toHaveCount(58);
-  await expect(
-    providers.getByRole("heading", { name: "Available through (58)" }),
-  ).toBeVisible();
+  const broad = entry.getByRole("region", {
+    name: "Available through a skill choice",
+    exact: true,
+  });
+  await expect(broad).toContainText("Natural Skill");
+  for (const section of [providers, broad]) {
+    const names = await section
+      .getByRole("listitem")
+      .evaluateAll((rows) => rows.map((row) => row.querySelector("a")?.href));
+    expect(new Set(names).size).toBe(names.length);
+    await expect(
+      section.getByRole("heading", { name: new RegExp("\\(" + names.length + "\\)") }),
+    ).toBeVisible();
+  }
   await expect(edges).toHaveCount(edgeCount);
   expect(await height()).toBe(before);
 
@@ -2080,7 +2093,10 @@ test("keeps the first grant page visible and retries a failed continuation", asy
   await expect(bulk).toHaveCount(0);
   fail = false;
   await retry.press("Enter");
-  await expect(providers.getByRole("listitem")).toHaveCount(58);
+  await expect(
+    graphEntry(page).getByRole("region", { name: "Available through a skill choice" }),
+  ).toContainText("Natural Skill");
+  await expect(providers.getByRole("listitem").nth(firstPageSize)).toBeVisible();
   await expect(bulk).toBeVisible();
   await expect(edges).toHaveCount(3);
 });
@@ -2120,7 +2136,7 @@ test("shares a skill-rank card and follows its rank and grant paths", async ({
   await expect(trained).toHaveCount(1);
   await trainedDownstream.press("Enter");
   await showGraphRoute(
-    graphEntry(page).getByRole("region", { name: "Rank increases" }),
+    graphEntry(page).getByRole("region", { name: "Next rank" }),
     "Expert in Medicine",
   );
   const expert = canvas.getByRole("button", {
@@ -2130,7 +2146,7 @@ test("shares a skill-rank card and follows its rank and grant paths", async ({
   await expect(expert).toBeVisible();
   await expert.press("Enter");
   await showGraphRoute(
-    graphEntry(page).getByRole("region", { name: "Available through" }),
+    graphEntry(page).getByRole("region", { name: "Available through", exact: true }),
     "Medic Dedication",
   );
   await expect(

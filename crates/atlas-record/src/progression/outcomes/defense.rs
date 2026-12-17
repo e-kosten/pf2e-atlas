@@ -10,7 +10,15 @@ use atlas_domain::{
 };
 use atlas_foundry_model::generated::StringOrNumber;
 
-const FOLLOW_MEDIUM: &str = "You are trained in heavy armor. Whenever you gain a class feature that grants you expert or greater proficiency in medium armor, you also gain that proficiency in heavy armor.";
+// The automation either copies the rank or schedules its upper bound.
+// Only the written clause identifies the class-feature trigger.
+fn follow_medium(class: Option<&str>) -> String {
+    let qualifier = class.map_or_else(String::new, |name| format!("{name} "));
+    format!(
+        "You are trained in heavy armor. Whenever you gain a {qualifier}class feature that grants you expert or greater proficiency in medium armor, you also gain that proficiency in heavy armor."
+    )
+}
+
 const FOLLOW_LIGHT: &str = "When you gain light armor expertise, you also gain expert proficiency in medium armor, and when you gain light armor mastery, you also gain master proficiency in medium armor.";
 const FOLLOW_ARMOR: &str = "You become trained in medium and heavy armor. Whenever you gain a class feature that grants you expert or greater proficiency in any armor (but not unarmored defense), you also gain that proficiency rank in the armor types granted to you by this feat.";
 const EXISTING_EXPERT: &str = "If you have expert proficiency in any armor or unarmored defense, you also gain expert proficiency in medium and heavy armor.";
@@ -44,13 +52,6 @@ fn expertise_predicate(group: &[Statement]) -> bool {
         && expert_in("defense:unarmored:rank")
 }
 
-fn has_sentence(text: &str, clause: &str) -> bool {
-    text.match_indices(clause).any(|(pos, _)| {
-        let before = text[..pos].trim_end();
-        before.is_empty() || before.ends_with(['>', '.'])
-    })
-}
-
 pub(super) fn inherited(
     context: &Context<'_>,
     field: &str,
@@ -77,14 +78,14 @@ pub(super) fn inherited(
                 (
                     &[Medium],
                     &[Trained, Expert, Master, Legendary],
-                    FOLLOW_MEDIUM.into(),
+                    follow_medium(None),
                 )
             }
             (JSONValue::String(v), SourcePresence::Missing)
                 if v == "@actor.system.proficiencies.defenses.light.rank" =>
             {
                 if target == Medium
-                    && has_sentence(text, FOLLOW_LIGHT)
+                    && reviewed::sentence(text, FOLLOW_LIGHT).is_some()
                     && text.contains("You're trained in your deity's divine skill and medium armor")
                 {
                     (&[Light], &[Trained, Expert, Master], FOLLOW_LIGHT.into())
@@ -111,11 +112,7 @@ pub(super) fn inherited(
                     return None;
                 }
                 trigger = Trigger::Feature(Some(owner));
-                (
-                    &[Medium],
-                    &[Expert, Master],
-                    FOLLOW_MEDIUM.replace("a class feature", &format!("a {owner} class feature")),
-                )
+                (&[Medium], &[Expert, Master], follow_medium(Some(owner)))
             }
             (JSONValue::Number(n), SourcePresence::Value(terms))
                 if n.as_u64() == Some(2) && expertise_predicate(terms) =>
@@ -129,9 +126,7 @@ pub(super) fn inherited(
             }
             _ => return None,
         };
-    if !has_sentence(text, &clause) {
-        return None;
-    }
+    reviewed::sentence(text, &clause)?;
     let mut results = Vec::new();
     for &rank in ranks {
         let mut row = ProficiencyOutcome::fixed(field.into(), subject(target), rank);

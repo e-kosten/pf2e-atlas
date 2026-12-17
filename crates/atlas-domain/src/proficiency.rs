@@ -87,10 +87,18 @@ pub enum ProhibitedUse {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectionPool {
+    SkillFeat,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ScopedPermission {
     /// Only the feat awarded together with this skill, for the same lifetime.
-    PairedSkillFeat {
+    DependentSelection {
+        pool: SelectionPool,
         minimum_rank: ProficiencyRank,
         level_divisor: u8,
     },

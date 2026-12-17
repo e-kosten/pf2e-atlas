@@ -8,12 +8,14 @@ pub use advancement::{
 };
 mod proficiency;
 pub use proficiency::{
-    Expiration, GrantLifetime, ProficiencyChange, ProficiencyState, ProhibitedUse, ScopedPermission,
+    Expiration, GrantLifetime, ProficiencyChange, ProficiencyState, ProhibitedUse,
+    ScopedPermission, SelectionPool,
 };
 mod outcomes;
 pub use outcomes::{
     OutcomeCondition, OutcomeDuration, OutcomeSelection, OutcomeTiming, OutcomeTrigger,
-    ProficiencyDecision, ProficiencyOutcome,
+    ProficiencyBranch, ProficiencyDecision, ProficiencyGrant, ProficiencyOutcome, ProficiencyStage,
+    SkillBinding,
 };
 mod progression;
 pub use progression::{

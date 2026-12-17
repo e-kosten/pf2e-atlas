@@ -1,0 +1,281 @@
+//! Scoped source facts that cannot be recovered from recurring declarations.
+//! Catalog membership alone never proves a grant.
+use super::*;
+use atlas_domain::{
+    GrantLifetime, ProficiencyChange, ProficiencyState, ScopedPermission, SelectionPool, SkillGroup,
+};
+use sha2::{Digest, Sha256};
+use std::sync::LazyLock;
+
+#[cfg(test)]
+mod tests;
+mod types;
+#[cfg(test)]
+mod validation;
+use types::*;
+
+static GRANTS: LazyLock<Catalog> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/grants.json")))
+        .expect("build-validated proficiency grants")
+});
+
+/// Potential providers with no navigable target. Callers must verify the
+/// source before including them in progression availability.
+pub fn symbolic_providers() -> impl Iterator<Item = &'static atlas_domain::RecordKey> {
+    GRANTS.iter().filter_map(|(key, r)| {
+        matches!(
+            &r.effect,
+            Effect::Temporary {
+                target: Target::LoreGroup { .. } | Target::RestrictedLore { .. },
+                ..
+            }
+        )
+        .then_some(key)
+    })
+}
+
+// Hash the admitted evidence as a unit. In particular, an unchanged sentence
+// with a changed predicate, rank rule, action, level or trailing exception is
+// not the grant that was reviewed. No dependency on a title or source path.
+fn witness(item: ItemSourceView<'_>) -> Option<String> {
+    let bytes = match item {
+        ItemSourceView::FeatSource(feat) => {
+            let s = feat.system.as_value()?;
+            serde_json::to_vec(&(
+                &s.description,
+                &s.rules,
+                &s.subfeatures,
+                &s.action_type,
+                &s.actions,
+                &s.frequency,
+                &s.level,
+            ))
+        }
+        ItemSourceView::BackgroundSource(background) => {
+            let s = background.system.as_value()?;
+            serde_json::to_vec(&(&s.description, &s.rules, &s.trained_skills))
+        }
+        _ => return None,
+    }
+    .ok()?;
+    Some(format!("{:x}", Sha256::digest(bytes)))
+}
+
+impl Context<'_> {
+    pub(super) fn reviewed_grants(&self, evidence: &mut ProficiencyEvidence) {
+        let Some(review) = GRANTS.get(self.record.key()) else {
+            return;
+        };
+        let matches = self
+            .description()
+            .is_some_and(|text| text.matches(&review.clause).count() == 1)
+            && witness(self.item).as_ref() == Some(&review.digest);
+        if matches && review.apply(&mut evidence.outcomes) {
+            return;
+        }
+        // An unverified qualification must not leave an unrestricted choice.
+        // Other awards (including awards in the same description) are separate.
+        if matches!(review.effect, Effect::QualifyChoice { .. }) {
+            evidence.outcomes.retain(|row| row.field != review.field);
+        }
+        evidence.diagnostics.push(ProficiencyDiagnostic {
+            field: review.field.clone(),
+            reason: ProficiencyIssue::MissingWitness,
+        });
+    }
+}
+
+impl Review {
+    fn apply(&self, rows: &mut Vec<ProficiencyOutcome>) -> bool {
+        match &self.effect {
+            Effect::QualifyChoice { producer, gm } => {
+                let mut matched = false;
+                for row in rows.iter_mut().filter(|row| row.field == self.field) {
+                    if row.producer != Some(*producer)
+                        || row.option.is_none()
+                        || !matches!(row.subject, ProficiencySubject::Skill { .. })
+                        || row.decision.is_some()
+                    {
+                        return false;
+                    }
+                    row.written = Some(self.clause.clone());
+                    row.restrictions.clone_from(&self.restrictions);
+                    if *gm {
+                        row.decision = Some(ProficiencyDecision::GameMaster);
+                    }
+                    matched = true;
+                }
+                matched
+            }
+            Effect::Temporary {
+                key,
+                target,
+                trigger,
+                expires,
+                prohibited,
+                paired_skill_feat_divisor,
+                ranks,
+            } => {
+                for mut row in ranks.outcomes(target, &self.field, key) {
+                    row.written = Some(self.clause.clone());
+                    row.restrictions
+                        .splice(0..0, self.restrictions.iter().cloned());
+                    row.lifetime = GrantLifetime::Temporary {
+                        trigger: *trigger,
+                        expires: expires.clone(),
+                        prohibited: prohibited.clone(),
+                        permission: paired_skill_feat_divisor.map(|level_divisor| {
+                            ScopedPermission::DependentSelection {
+                                pool: SelectionPool::SkillFeat,
+                                minimum_rank: row.rank,
+                                level_divisor,
+                            }
+                        }),
+                    };
+                    rows.push(row);
+                }
+                true
+            }
+        }
+    }
+}
+
+impl Ranks {
+    fn outcomes(&self, target: &Target, field: &str, key: &str) -> Vec<ProficiencyOutcome> {
+        let mut rows = vec![];
+        match self {
+            Ranks::Floors { branches } => {
+                for branch in branches {
+                    for mut row in target.outcomes(field, key, branch.rank) {
+                        row.level = branch.level;
+                        row.restrictions.extend(branch.restriction.iter().cloned());
+                        row.eligibility =
+                            branch.prior.as_ref().map(|p| OutcomeCondition::PriorRank {
+                                subject: p.lore.as_ref().map_or_else(
+                                    || row.subject.clone(),
+                                    |name| ProficiencySubject::Lore { name: name.clone() },
+                                ),
+                                comparison: p.comparison,
+                                rank: ProficiencyState::from_value(p.rank.into())
+                                    .expect("validated prior rank"),
+                            });
+                        rows.push(row);
+                    }
+                }
+            }
+            Ranks::Increase { cap } => {
+                use ProficiencyRank::*;
+                for rank in [Trained, Expert, Master, Legendary] {
+                    for mut row in target.outcomes(field, key, rank) {
+                        row.change = ProficiencyChange::IncreaseOne;
+                        row.eligibility = Some(OutcomeCondition::PriorRank {
+                            subject: row.subject.clone(),
+                            comparison: GrantComparison::Exact,
+                            rank: rank.preceding(),
+                        });
+                        rows.push(row);
+                    }
+                    if rank == *cap {
+                        break;
+                    }
+                }
+            }
+        }
+        rows
+    }
+}
+
+impl Target {
+    fn outcomes(&self, field: &str, key: &str, rank: ProficiencyRank) -> Vec<ProficiencyOutcome> {
+        use OutcomeSelection::*;
+        let mut rows = Vec::new();
+        let mut add = |subject, selection, option, decision, key: &str| {
+            let mut row = ProficiencyOutcome::fixed(field.to_owned(), subject, rank);
+            row.grant_key = Some(format!("{field}:{key}"));
+            row.selection = selection;
+            row.option = option;
+            row.decision = decision;
+            rows.push(row);
+        };
+        match self {
+            Self::OneSkill { eligible } => {
+                for (i, &name) in STANDARD_SKILLS.iter().enumerate() {
+                    if eligible
+                        .as_ref()
+                        .is_none_or(|skills| skills.iter().any(|s| s == name))
+                    {
+                        add(
+                            ProficiencySubject::Skill { name: name.into() },
+                            Open,
+                            Some(i),
+                            None,
+                            key,
+                        );
+                    }
+                }
+            }
+            Self::AllNamedSkills { grants } => {
+                for (id, name) in grants {
+                    add(
+                        ProficiencySubject::Skill { name: name.clone() },
+                        Automatic,
+                        None,
+                        None,
+                        &format!("{key}-{id}"),
+                    );
+                }
+            }
+            Self::OneLore { gm } => {
+                add(
+                    ProficiencySubject::SkillGroup {
+                        group: SkillGroup::AnyLore,
+                    },
+                    Open,
+                    None,
+                    gm.then_some(ProficiencyDecision::GameMaster),
+                    key,
+                );
+            }
+            Self::NamedLore { alternatives } => {
+                for (i, name) in alternatives.iter().enumerate() {
+                    add(
+                        ProficiencySubject::Lore { name: name.clone() },
+                        Named,
+                        Some(i),
+                        None,
+                        key,
+                    );
+                }
+            }
+            Self::LoreGroup { restriction } => {
+                add(
+                    ProficiencySubject::RestrictedLore {
+                        restriction: restriction.clone(),
+                    },
+                    Automatic,
+                    None,
+                    None,
+                    key,
+                );
+            }
+            Self::RestrictedLore { picks } => {
+                for (i, restriction) in picks.iter().enumerate() {
+                    let pick = (picks.len() > 1).then_some(ProficiencyDecision::Pick {
+                        position: i as u8 + 1,
+                        count: picks.len() as u8,
+                    });
+                    add(
+                        ProficiencySubject::RestrictedLore {
+                            restriction: restriction.clone(),
+                        },
+                        Open,
+                        None,
+                        pick,
+                        key,
+                    );
+                }
+            }
+        }
+        rows
+    }
+}

@@ -1,29 +1,49 @@
-//! Narrow written rules which cannot be inferred from generic rank automation.
-//! The owner, effect, and exact supporting span must agree.
+//! Typed exceptions qualify a specific source effect or supply a missing
+//! written branch. No rule is inferred from the provider's display name.
 use super::*;
 use ProficiencyIssue::*;
 use ProficiencyRank::*;
-use atlas_domain::GrantOption;
+use atlas_domain::{GrantOption, ProficiencyState};
 use atlas_foundry_model::generated::{SourceFromSchemaAELikeSchemaMode as Mode, StringOrNumber};
+use std::sync::LazyLock;
 
-const SKILL_MASTERY: &str = "Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert.";
-const ROSE_WARDEN: &str = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth.";
-const ENHANCEMENT: &str = "Increase your proficiency rank in your choice of either Arcana or Crafting to expert. If you were already an expert in the chosen skill, increase your rank to master instead.";
-const HUNT: &str = "If you already have Hunt Prey, you become an expert in Survival.";
+#[path = "evidence/types.rs"]
+pub(super) mod evidence;
+use evidence::{Catalog, GuardedSkill, Review, Rule};
 
-fn test(
-    skill: &str,
-    comparison: GrantComparison,
-    rank: Option<ProficiencyRank>,
-) -> OutcomeCondition {
+pub(super) static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(
+        env!("OUT_DIR"),
+        "/grant_evidence.json"
+    )))
+    .expect("build-checked proficiency evidence")
+});
+
+pub(super) fn sentence<'a>(text: &'a str, clause: &str) -> Option<&'a str> {
+    text.match_indices(clause).find_map(|(pos, _)| {
+        let before = text[..pos].trim_end();
+        (before.is_empty() || before.ends_with(['>', '.'])).then_some(&text[pos + clause.len()..])
+    })
+}
+
+fn test(skill: &str, comparison: GrantComparison, rank: ProficiencyState) -> OutcomeCondition {
     OutcomeCondition::PriorRank {
-        subject: atlas_domain::ProficiencySubject::Skill { name: skill.into() },
+        subject: ProficiencySubject::Skill { name: skill.into() },
         comparison,
-        rank: rank.map_or(
-            atlas_domain::ProficiencyState::Untrained,
-            atlas_domain::ProficiencyState::Ranked,
-        ),
+        rank,
     }
+}
+
+fn untrained(skill: &str) -> OutcomeCondition {
+    test(skill, GrantComparison::Exact, ProficiencyState::Untrained)
+}
+
+fn trained(skill: &str) -> OutcomeCondition {
+    test(
+        skill,
+        GrantComparison::AtLeast,
+        ProficiencyState::Ranked(Trained),
+    )
 }
 
 pub(super) fn token(family: GrantOption, value: &str) -> OutcomeCondition {
@@ -35,208 +55,245 @@ pub(super) fn token(family: GrantOption, value: &str) -> OutcomeCondition {
     })
 }
 
+impl GuardedSkill {
+    fn matches(&self, rule: &ActiveEffectLikeRule, path: &str) -> bool {
+        let Some(JSONValue::Number(n)) = rule.value.as_value() else {
+            return false;
+        };
+        if !supported_upgrade(rule)
+            || numeric_rank(n.as_u64()) != Some(self.rank)
+            || path != format!("system.skills.{}.rank", self.skill.to_ascii_lowercase())
+        {
+            return false;
+        }
+        match (self.above, rule.predicate.as_value().map(Vec::as_slice)) {
+            (None, Some([Statement::String(s)])) => *s == self.guard,
+            (Some(above), Some([Statement::GreaterThan(gt)])) => {
+                gt.additional_fields.fields().is_empty()
+                    && matches!(gt.gt.as_value(),
+                    Some((key,StringOrNumber::Number(n))) if key == &self.guard && n.as_u64()==Some(above))
+            }
+            _ => false,
+        }
+    }
+}
+
 impl Context<'_> {
+    pub(super) fn review(&self) -> Option<&'static Review> {
+        CATALOG.get(self.record.key())
+    }
+
     pub(super) fn reviewed(
         &self,
         index: usize,
         rule: &ActiveEffectLikeRule,
         path: &str,
     ) -> Option<Result<Vec<ProficiencyOutcome>, ProficiencyIssue>> {
-        if self.record.key().pack().as_str() != "feats-srd" {
-            return None;
-        }
+        let review = self.review()?;
         let field = format!("/system/rules/{index}");
-        let id = self.record.key().id().as_str();
-        if id == "Z30nSkai5UmZCyKu"
-            && super::super::subjects::supported_rank_change(rule, Mode::Add)
-        {
-            // Retain an increment only if its own guard proves the exact
-            // input. The Medicine option in the pinned data checks Arcana.
-            let text = "You become trained in a skill of your choice";
-            let binding = path.strip_prefix("system.skills.")?.strip_suffix(".rank")?;
-            let mut rows =
-                self.selected_skill(index, binding, rule.value.as_value()?, &field, None)?;
-            if !matches!(rule.predicate, SourcePresence::Missing)
-                || !self.description()?.contains(text)
-                || rows.is_empty()
-            {
-                return Some(Err(MissingWitness));
-            }
-            rows.retain_mut(|row|{
-                row.written=Some(text.into());
-                row.selection=OutcomeSelection::Open;
-                matches!(&row.subject, ProficiencySubject::Skill{name} if row.rank==Trained && row.eligibility==Some(test(name,GrantComparison::Exact,None)))
-            });
-            return Some(Ok(rows));
-        }
-        if !supported_upgrade(rule) {
-            return None;
-        }
-        let [guard] = rule.predicate.as_value()?.as_slice() else {
-            return None;
-        };
-        let JSONValue::Number(n) = rule.value.as_value()? else {
-            return None;
-        };
-        let rank = numeric_rank(n.as_u64())?;
-        let name = path.strip_prefix("system.skills.")?.strip_suffix(".rank")?;
-        let mut row = ProficiencyOutcome::fixed(field, named_skill(name)?, rank);
-        row.selection = OutcomeSelection::Automatic;
-        let span = match (id, guard) {
-            ("CF43oiymCFVVEkVS", Statement::String(s)) => {
-                let (option, prior) = match (name, rank, s.as_str()) {
-                    ("arcana", Expert, "enhancement:automaton-lore:arc-expert") => (0, Trained),
-                    ("crafting", Expert, "enhancement:automaton-lore:cra-expert") => (1, Trained),
-                    ("arcana", Master, "enhancement:automaton-lore:arc-master") => (2, Expert),
-                    ("crafting", Master, "enhancement:automaton-lore:cra-master") => (3, Expert),
-                    _ => return None,
-                };
-                row.option = Some(option);
-                row.selection = OutcomeSelection::Named;
-                row.activation = Some(token(GrantOption::Enhancement, "automaton-lore"));
-                row.eligibility = Some(test(name, GrantComparison::Exact, Some(prior)));
-                ENHANCEMENT
-            }
-            ("CowQy8gXP9POjuxq" | "tKaesXO5nlZ2sspx", Statement::GreaterThan(gt))
-                if matches!(gt.gt.as_value(),Some((key,StringOrNumber::Number(n))) if key=="grants-hunt-prey"&&n.as_u64()==Some(1))
-                    && name == "survival"
-                    && rank == Expert =>
-            {
-                if id == "tKaesXO5nlZ2sspx" {
-                    return Some(Err(Conflict));
-                }
-                row.activation = Some(token(GrantOption::Runtime, "grants-hunt-prey"));
-                HUNT
-            }
-            ("IzNyByUBNH94MDOr", Statement::String(branch))
-                if branch == "fey-influence:unicorn" && name == "medicine" && rank == Trained =>
-            {
-                let text =
-                    "You become trained in Medicine, or an expert if you were already trained.";
-                if !self
-                    .description()?
-                    .contains(&format!("<strong>Unicorn</strong> {text}"))
+        match &review.rule {
+            Rule::UntrainedChoice { effect } if *effect == index => {
+                if !super::super::subjects::supported_rank_change(rule, Mode::Add)
+                    || !matches!(rule.predicate, SourcePresence::Missing)
+                    || sentence(self.description().unwrap_or_default(), &review.clause).is_none()
                 {
                     return Some(Err(MissingWitness));
                 }
-                row.activation = Some(token(GrantOption::Runtime, branch));
-                row.written = Some(text.into());
-                let mut expert = row.clone();
-                row.eligibility = Some(test("Medicine", GrantComparison::Exact, None));
-                expert.rank = Expert;
-                expert.eligibility =
-                    Some(test("Medicine", GrantComparison::AtLeast, Some(Trained)));
-                return Some(Ok(vec![row, expert]));
+                let binding = path.strip_prefix("system.skills.")?.strip_suffix(".rank")?;
+                let Some(rows) =
+                    self.selected_skill(index, binding, rule.value.as_value()?, &field, None)
+                else {
+                    return Some(Err(MissingSelection));
+                };
+                Some(Ok(rows))
             }
-            _ => return None,
-        };
-        if !self.description()?.contains(span) {
-            return Some(Err(MissingWitness));
+            Rule::GuardedSkill {
+                effects,
+                enhancement,
+            } => {
+                let effect = effects.iter().find(|e| e.effect == index)?;
+                if !effect.matches(rule, path)
+                    || sentence(self.description().unwrap_or_default(), &review.clause).is_none()
+                {
+                    return Some(Err(MissingWitness));
+                }
+                if effect.conflict {
+                    return Some(Err(Conflict));
+                }
+                let mut row =
+                    ProficiencyOutcome::fixed(field, named_skill(&effect.skill)?, effect.rank);
+                row.written = Some(review.clause.clone());
+                row.selection = OutcomeSelection::Automatic;
+                if let Some(name) = enhancement {
+                    row.option = effects.iter().position(|e| e.effect == index);
+                    row.selection = OutcomeSelection::Named;
+                    row.activation = Some(token(GrantOption::Enhancement, name));
+                    row.eligibility = Some(test(
+                        &effect.skill,
+                        GrantComparison::Exact,
+                        effect.rank.preceding(),
+                    ));
+                    row.grant_key = Some(format!("enhancement/{name}"));
+                } else {
+                    row.activation = Some(token(GrantOption::Runtime, &effect.guard));
+                }
+                if effect.expert_if_trained {
+                    let mut expert = row.clone();
+                    row.eligibility = Some(untrained(&effect.skill));
+                    expert.rank = Expert;
+                    expert.eligibility = Some(trained(&effect.skill));
+                    return Some(Ok(vec![row, expert]));
+                }
+                Some(Ok(vec![row]))
+            }
+            _ => None,
         }
-        row.written = Some(span.into());
-        Some(Ok(vec![row]))
     }
 
     pub(super) fn written(&self, evidence: &mut ProficiencyEvidence) {
-        if self.record.key().pack().as_str() != "feats-srd" {
-            return;
-        }
-        let id = self.record.key().id().as_str();
-        let field = "/system/description/value";
-        if id == "Z30nSkai5UmZCyKu" {
-            for (i, rule) in self.rules.iter().enumerate() {
-                let Some(RuleSource::ChoiceSet(prompt)) = rule else {
-                    continue;
-                };
-                let Some(Choices::Array(entries)) = prompt.choices.as_value() else {
-                    continue;
-                };
-                for (j, entry) in entries.iter().enumerate() {
-                    if matches!(entry.value.as_value(),Some(Value::String(skill)) if skill=="medicine")
-                        && self.eligibility(entry)
-                            != Some(Some(test("Medicine", GrantComparison::Exact, None)))
-                    {
-                        evidence.diagnostics.push(ProficiencyDiagnostic {
-                            field: format!("/system/rules/{i}/choices/{j}/predicate"),
-                            reason: Conflict,
-                        });
+        let Some(review) = self.review() else { return };
+        let field = super::super::access::description();
+        let valid = sentence(self.description().unwrap_or_default(), &review.clause).is_some();
+        match &review.rule {
+            Rule::UntrainedChoice { effect } => {
+                let effect_field = format!("/system/rules/{effect}");
+                evidence.outcomes.retain_mut(|row| {
+                    if row.field != effect_field {
+                        return true;
                     }
-                }
-            }
-        }
-        if id == "OqGNcUTqaZTp2YND" {
-            const TEXT: &str = "If you're trained in both skills, you become trained in a different skill of your choice instead and can choose from either skill feat.";
-            if self.description().is_some_and(|s|s.contains(TEXT)) && evidence.outcomes.iter().filter(|r|r.rank==Trained && matches!(&r.subject,ProficiencySubject::Skill{name} if name=="Deception"||name=="Diplomacy")).count()==2 {
-                for (i,skill) in STANDARD_SKILLS.iter().enumerate() {
-                    if matches!(*skill,"Deception"|"Diplomacy") {continue;}
-                    let subject = ProficiencySubject::Skill { name: (*skill).into() };
-                    let mut row = ProficiencyOutcome::fixed(field.into(), subject, Trained);
-                    row.written=Some(TEXT.into());
-                    row.availability=Some(OutcomeCondition::All(["Deception","Diplomacy"].map(|s|test(s,GrantComparison::AtLeast,Some(Trained))).to_vec()));
-                    row.option=Some(i);
-                    row.selection=OutcomeSelection::Open;
-                    evidence.outcomes.push(row);
-                }
-            }
-        }
-        if id == "LlV0KHIebzdczgyD" {
-            if !self.description().is_some_and(|s| s.contains(ROSE_WARDEN))
-                || !self.rules.is_empty()
-            {
-                evidence.diagnostics.push(ProficiencyDiagnostic {
-                    field: field.into(),
-                    reason: MissingWitness,
+                    if let ProficiencySubject::Skill { name } = &row.subject
+                        && row.rank == Trained
+                        && row.eligibility == Some(untrained(name))
+                    {
+                        row.written = Some(review.clause.clone());
+                        row.selection = OutcomeSelection::Open;
+                        return true;
+                    }
+                    let field = match (row.producer, row.option) {
+                        (Some(i), Some(j)) => format!("/system/rules/{i}/choices/{j}/predicate"),
+                        _ => effect_field.clone(),
+                    };
+                    evidence.diagnostics.push(ProficiencyDiagnostic {
+                        field,
+                        reason: Conflict,
+                    });
+                    false
                 });
                 return;
             }
-            for (skill, rank, option) in [
-                ("Deception", Trained, None),
-                ("Deception", Expert, Some(0)),
-                ("Stealth", Expert, Some(1)),
-            ] {
-                let mut row = ProficiencyOutcome::fixed(
-                    field.into(),
-                    ProficiencySubject::Skill { name: skill.into() },
-                    rank,
-                );
-                row.written = Some(ROSE_WARDEN.into());
-                row.option = option;
-                if rank == Expert {
-                    row.selection = OutcomeSelection::Named;
-                    row.eligibility =
-                        Some(test("Deception", GrantComparison::AtLeast, Some(Trained)));
-                }
-                evidence.outcomes.push(row);
-            }
-        }
-        if id == "c9rhGmKft1BVT4JO" {
-            let valid = self
-                .description()
-                .is_some_and(|s| s.contains(SKILL_MASTERY));
-            evidence.outcomes.retain_mut(|row| {
-                let ProficiencySubject::Skill { name } = &row.subject else {
-                    return true;
-                };
-                let prior = match row.rank {
-                    Expert => Trained,
-                    Master => Expert,
-                    _ => return true,
-                };
-                if !valid
-                    || row.eligibility != Some(test(name, GrantComparison::AtLeast, Some(prior)))
+            Rule::OtherSkill { effect, skills } => {
+                let effect_field = format!("/system/rules/{effect}");
+                let candidates = evidence
+                    .outcomes
+                    .iter_mut()
+                    .filter(|r| r.field == effect_field)
+                    .collect::<Vec<_>>();
+                if valid
+                    && candidates.len() == skills.len()
+                    && skills.iter().all(|s| {
+                        candidates.iter().any(|r| {
+                        r.rank == Trained
+                            && r.producer.is_some()
+                            && matches!(&r.subject, ProficiencySubject::Skill {name} if name == s)
+                            && r.eligibility == Some(untrained(s))
+                    })
+                    })
                 {
-                    return false;
+                    // The fallback replaces the original choice. It is never
+                    // an independent grant or an extra pick.
+                    let key = format!("{effect_field}:training");
+                    for row in candidates {
+                        row.grant_key = Some(key.clone());
+                    }
+                    for (i, skill) in STANDARD_SKILLS.iter().enumerate() {
+                        if skills.iter().any(|s| s.as_str() == *skill) {
+                            continue;
+                        }
+                        let subject = ProficiencySubject::Skill {
+                            name: (*skill).into(),
+                        };
+                        let mut row = ProficiencyOutcome::fixed(field.into(), subject, Trained);
+                        row.written = Some(review.clause.clone());
+                        row.grant_key = Some(key.clone());
+                        row.availability = Some(OutcomeCondition::All(
+                            skills.iter().map(|s| trained(s)).collect(),
+                        ));
+                        row.option = Some(i);
+                        row.selection = OutcomeSelection::Open;
+                        evidence.outcomes.push(row);
+                    }
+                    return;
                 }
-                row.eligibility = Some(test(name, GrantComparison::Exact, Some(prior)));
-                row.written = Some(SKILL_MASTERY.into());
-                true
-            });
-            if !valid {
-                evidence.diagnostics.push(ProficiencyDiagnostic {
-                    field: field.into(),
-                    reason: MissingWitness,
-                });
             }
+            Rule::TrainedOrExpert {
+                skill,
+                alternatives,
+            } => {
+                if valid
+                    && self.rules.is_empty()
+                    && let Some(subject) = named_skill(skill)
+                {
+                    let mut base = ProficiencyOutcome::fixed(field.into(), subject, Trained);
+                    base.written = Some(review.clause.clone());
+                    base.grant_key = Some("training".into());
+                    evidence.outcomes.push(base);
+                    for (i, option) in alternatives.iter().enumerate() {
+                        let Some(subject) = named_skill(option) else {
+                            continue;
+                        };
+                        let mut row = ProficiencyOutcome::fixed(field.into(), subject, Expert);
+                        row.written = Some(review.clause.clone());
+                        row.grant_key = Some("expert-choice".into());
+                        row.option = Some(i);
+                        row.selection = OutcomeSelection::Named;
+                        row.eligibility = Some(trained(skill));
+                        evidence.outcomes.push(row);
+                    }
+                    return;
+                }
+            }
+            Rule::ExactIncreases { effects } => {
+                let mut matched = [false; 2];
+                evidence.outcomes.retain_mut(|row| {
+                    let Some(position) = effects
+                        .iter()
+                        .position(|e| row.field == format!("/system/rules/{e}"))
+                    else {
+                        return true;
+                    };
+                    let ProficiencySubject::Skill { name } = &row.subject else {
+                        return false;
+                    };
+                    let rank = [Expert, Master][position];
+                    if !valid
+                        || row.rank != rank
+                        || row.producer.is_none()
+                        || row.eligibility
+                            != Some(test(name, GrantComparison::AtLeast, rank.preceding()))
+                    {
+                        return false;
+                    }
+                    matched[position] = true;
+                    row.eligibility = Some(test(name, GrantComparison::Exact, rank.preceding()));
+                    row.written = Some(review.clause.clone());
+                    true
+                });
+                if matched == [true, true] {
+                    return;
+                }
+            }
+            _ => return,
         }
+        evidence.diagnostics.push(ProficiencyDiagnostic {
+            field: field.into(),
+            reason: MissingWitness,
+        });
     }
 }
+
+#[cfg(test)]
+#[path = "evidence/tests.rs"]
+mod tests;
+#[cfg(test)]
+#[path = "evidence/validation.rs"]
+mod validation;

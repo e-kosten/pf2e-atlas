@@ -660,7 +660,10 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
         };
         let name = doc["name"].as_str().unwrap();
         if name == "Chosen One" {
-            assert_eq!(rows.iter().filter(|r|matches!(&r.eligibility,Some(OutcomeCondition::All(terms)) if terms.contains(&OutcomeCondition::RelatedToProphecy))).count(),16);
+            assert_eq!(
+                rows.iter().filter(|r| !r.restrictions.is_empty()).count(),
+                16
+            );
         }
         let named = names(Some(OutcomeSelection::Named));
         if class {
@@ -994,6 +997,32 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     assert_eq!(
         rows.iter().filter(|r| r.increase_from().is_some()).count(),
         48
+    );
+    let pin = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap());
+    let renamed = std::fs::read_to_string(
+        pin.join("packs/pf2e/boons-and-curses/gruhastha-moderate-boon.json"),
+    )
+    .unwrap()
+    .replace("untrainedSkillOne", "firstTraining")
+    .replace("untrainedSkillTwo", "secondTraining");
+    let (grants, diagnostics) = proficiency_evidence(&record(
+        "boons-and-curses",
+        serde_json::from_str(&renamed).unwrap(),
+    ))
+    .into_grants();
+    assert!(diagnostics.is_empty());
+    assert_eq!(grants.len(), 2);
+    assert_eq!(
+        grants.iter().find(|g| g.picks == 2).unwrap().effects.len(),
+        2
+    );
+    assert_eq!(
+        grants
+            .iter()
+            .flat_map(|g| &g.effects)
+            .map(|b| b.width())
+            .sum::<usize>(),
+        80
     );
     let provider = load("classfeatures", "class-features/avenger");
     let rows = proficiency_outcomes(&provider);

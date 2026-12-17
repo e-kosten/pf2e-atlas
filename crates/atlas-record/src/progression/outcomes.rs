@@ -1,15 +1,18 @@
 //! Possible proficiency floors for discovery. Qualification at grant time must still
 //! establish a fact under every admissible selection (see skill_grants_at_award).
+mod catalog;
+pub use catalog::symbolic_providers;
 mod choices;
 mod conditions;
 mod defense;
+mod grants;
 mod increases;
 mod lore;
 mod proficiencies;
 mod reviewed;
+mod scheduled_picks;
 mod support;
 pub(super) mod temporary;
-mod tome;
 mod written;
 pub use support::{ProficiencySupport, restricts_increases};
 
@@ -208,8 +211,8 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
     results.extend(initial.outcomes);
     evidence.diagnostics.extend(initial.diagnostics);
     context.written(&mut evidence);
-    context.written_lore(&mut evidence);
-    context.temporary_benefits(&mut evidence);
+    context.written_lore(support, &mut evidence);
+    context.reviewed_grants(&mut evidence);
     context.written_branches(&mut evidence);
     support.reconcile(&context, &mut evidence);
     evidence.outcomes.retain_mut(|row| {
@@ -236,6 +239,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
         if row.decision.is_none() {
             row.decision = context.choice(row, &paired);
         }
+        grants::identify(row, &paired);
         if let Some(condition) = &row.activation {
             row.level = row.level.max(required_level(condition));
         }

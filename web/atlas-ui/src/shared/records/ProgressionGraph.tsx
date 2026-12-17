@@ -67,6 +67,7 @@ import {
   type Operation,
   type ProgressionGraphRoot,
 } from "./progressionGraphSession";
+import { ProgressionGrants } from "./ProgressionOutcomes";
 import {
   inspectorGroups,
   levelSections,
@@ -990,6 +991,7 @@ function GraphWorkspace({
       layout.edges,
       downstream?.rows ?? [],
       family.data?.result,
+      downstream?.outcomePages,
     ),
   };
   const highlight =
@@ -1042,6 +1044,31 @@ function GraphWorkspace({
     onReference: showReference,
     operationFor: graph.choiceOperation,
   };
+
+  const rankStep = (section: InspectorSection) =>
+    section.kind === "previous_rank" || section.kind === "rank_increase";
+  const renderSection = (
+    section: InspectorSection,
+    direction: GraphDirection,
+    complete: boolean,
+    single: boolean,
+    useGroups: boolean,
+  ) => (
+    <GraphSection
+      key={section.key}
+      section={section}
+      direction={direction}
+      graph={graph}
+      complete={complete}
+      single={single}
+      grouped={useGroups}
+      onHighlight={setHighlightKey}
+      operate={operate}
+      rowHandlers={rowHandlers}
+      onReload={onReload}
+      reloadLabel={reloadLabel}
+    />
+  );
 
   const canvas = (
     <ProgressionGraphCanvas
@@ -1284,14 +1311,47 @@ function GraphWorkspace({
                 </section>
               )}
             {(["up", "down"] as const).map((direction) => {
+              const rank = groups[direction].find(rankStep);
+              if (!rank) return null;
+              const branch = graph.inspection.get(direction);
+              return (
+                <div
+                  key={rank.key}
+                  className="progression-graph__requirements"
+                  data-inspector-direction={direction}
+                  tabIndex={-1}
+                >
+                  {renderSection(
+                    rank,
+                    direction,
+                    !!branch && !branch.pending && !branch.error,
+                    false,
+                    true,
+                  )}
+                </div>
+              );
+            })}
+            {(["up", "down"] as const).map((direction) => {
               const inspection = inspectionError
                 ? undefined
                 : direction === "up"
                   ? upstream
                   : downstream;
-              const sections = groups[direction];
+              const sections = groups[direction].filter(
+                (section) => !rankStep(section),
+              );
+              if (
+                !sections.length &&
+                groups[direction].length &&
+                !inspection?.pending &&
+                !inspection?.error
+              )
+                return null;
               const single = sections.length === 1;
-              const providersOnly = single && sections[0].kind === "providers";
+              const providersOnly =
+                single &&
+                (sections[0].kind === "providers" ||
+                  sections[0].kind === "skill_choices");
               const action = direction === "up" ? "collapse-up" : "collapse-down";
               const complete = !!inspection && !inspection.pending && !inspection.error;
               const bulk =
@@ -1304,7 +1364,7 @@ function GraphWorkspace({
               };
               const expanding = graph.operation(direction, all);
               const useGroups =
-                sections.length > 1 ||
+                groups[direction].length > 1 ||
                 (single &&
                   (direction === "down" || providersOnly) &&
                   sections[0].rows.length > 1);
@@ -1351,22 +1411,9 @@ function GraphWorkspace({
                   reloadLabel={reloadLabel}
                 >
                   {/* Keep the keyed row mounted when more relationships arrive. */}
-                  {sections.map((section) => (
-                    <GraphSection
-                      key={section.key}
-                      section={section}
-                      direction={direction}
-                      graph={graph}
-                      complete={complete}
-                      single={single}
-                      grouped={useGroups}
-                      onHighlight={setHighlightKey}
-                      operate={operate}
-                      rowHandlers={rowHandlers}
-                      onReload={onReload}
-                      reloadLabel={reloadLabel}
-                    />
-                  ))}
+                  {sections.map((section) =>
+                    renderSection(section, direction, complete, single, useGroups),
+                  )}
                 </DirectionSection>
               );
             })}
@@ -1618,13 +1665,18 @@ function GraphSection({
             reloadLabel={reloadLabel}
           />
         )}
+        {(!grouped || open) && group.notes?.map((note) => <p key={note}>{note}</p>)}
+        {(!grouped || open) && group.grants && (
+          <ProgressionGrants grants={group.grants} />
+        )}
         {(!grouped || open) &&
+          group.rows.length > 0 &&
           (levels.length ? (
             levels.map((child) => renderGroup(child, true))
           ) : (
             <InspectionRows
               rows={grouped ? display : group.rows}
-              groupKind={grouped ? group.kind : undefined}
+              group={grouped || group.grants ? group : undefined}
               direction={direction}
               {...rowHandlers}
             />
@@ -1679,7 +1731,7 @@ function focusInspectorSection(
 
 function InspectionRows({
   rows,
-  groupKind,
+  group,
   direction,
   subject,
   onShow,
@@ -1690,7 +1742,7 @@ function InspectionRows({
   operationFor,
 }: {
   rows: InspectorRow[];
-  groupKind?: InspectorSection["kind"];
+  group?: InspectorSection;
   direction: GraphDirection;
   subject: GraphItem;
   onShow: (
@@ -1715,7 +1767,7 @@ function InspectionRows({
         const known = "choice" in row ? undefined : row;
         const choice = "choice" in row ? row.choice : undefined;
         const { id, label, level, facts, description, navigation, hasDetails } =
-          inspectorRowPresentation(row, subject, direction, groupKind);
+          inspectorRowPresentation(row, subject, direction, group);
         const connection = row.connector;
         const node = connection ? inspectableNode(row, direction) : undefined;
         const operation = choice && operationFor(choice);

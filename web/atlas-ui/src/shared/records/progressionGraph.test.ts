@@ -2,6 +2,8 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProgressionEntryView,
+  ProgressionGraphPageView,
+  ProgressionPathAccessView,
   ProgressionAccessOccurrenceView,
   ProgressionRequirementView,
   RecordNavigationView,
@@ -35,6 +37,9 @@ import {
   hideOtherBranches,
   shownDependents,
   startGraph,
+  startGraphForItem,
+  retainFocusedGrants,
+  type GraphChoice,
   type GraphContents,
   type GraphBranchPage,
   type GraphDirection,
@@ -443,6 +448,127 @@ describe("Progression graph relationships", () => {
         cut.choices,
       ),
     ).toBeUndefined();
+  });
+
+  it("keeps a reverse skill witness on its provider without inventing other skill paths", () => {
+    const item = {
+      kind: "proficiency" as const,
+      label: "Expert in Deception",
+      subjectKey: "deception",
+    };
+    const root = startGraphForItem(item);
+    const route: ProgressionPathAccessView = {
+      kind: "effect",
+      id: "expert",
+      label: "Grants",
+      evidence: null,
+      level: null,
+      notes: ["If already trained."],
+      outcome: {
+        grant_id: "choice",
+        effect: {
+          kind: "proficiency",
+          value: {
+            field: "skill",
+            subject: { kind: "skill", name: "Deception" },
+            rank: "expert",
+            change: "increase_one",
+            level: null,
+            lifetime: { kind: "permanent" },
+            selection: "open",
+            producer: null,
+            option: null,
+            availability: null,
+            eligibility: null,
+            activation: null,
+            decision: null,
+            written: null,
+          },
+        },
+        timing: { trigger: "acquisition", earliest_level: null },
+        presentation: {
+          group_id: "choice",
+          heading: "Proficiencies",
+          reverse_heading: "Available through a skill choice",
+          order: 0,
+          layout: { kind: "single" },
+          summary: null,
+        },
+      },
+    };
+    const provider = { kind: "record", record_key: "provider" } as const;
+    const contents = graphContents(
+      expandGraphBranch(root, item, [
+        {
+          kind: "graph",
+          subject: { kind: "requirement", key: "deception" },
+          direction: "incoming",
+          offset: 0,
+          page: {
+            dependents: [],
+            links: [
+              {
+                route,
+                neighbor: {
+                  subject: provider,
+                  label: "Skill choice",
+                  navigation: navigation("provider"),
+                  level: null,
+                },
+              },
+            ],
+          },
+        },
+      ])!,
+    );
+    const id = "record:provider";
+    const page: ProgressionGraphPageView = {
+      dependents: [],
+      links: [],
+      grants: [
+        {
+          id: "choice",
+          grant: { key: "choice", picks: 1, distinct: false, effects: [] },
+          timing: [],
+          summary: "Choose a skill.",
+          heading: "Proficiencies",
+          destinations: [],
+          browse_skills: true,
+          notes: [],
+        },
+      ],
+    };
+    const choices = new Map<string, GraphChoice>();
+    const outgoing = {
+      kind: "graph",
+      subject: provider,
+      direction: "outgoing",
+      offset: 0,
+      page,
+    } as const;
+    expect([...branchChoices(contents.items.get(id)!, outgoing)]).toEqual([]);
+    const edges = [...contents.relations.values()];
+    const [empty] = inspectorGroups(id, "down", contents, edges, [], undefined, [page]);
+    expect(empty.rows).toEqual([]);
+    expect(empty.grants).toEqual(page.grants);
+    retainFocusedGrants(contents, id, choices);
+    retainFocusedGrants(contents, id, choices);
+    expect(choices.size).toBe(1);
+    const [choice] = choices.values();
+    const connector = choiceConnector(choiceConnectors(contents), choice);
+    expect(connector).toBe(edges[0].id);
+    expect(choice).toMatchObject({ item, route, source: id, target: root.anchor });
+    const [focused] = inspectorGroups(
+      id,
+      "down",
+      contents,
+      edges,
+      [{ choice, connector }],
+      undefined,
+      [page],
+    );
+    expect(focused.grants).toEqual(page.grants);
+    expect(focused.rows).toHaveLength(1);
   });
 
   it("counts incoming providers separately and retains all routes for a repeated provider", () => {

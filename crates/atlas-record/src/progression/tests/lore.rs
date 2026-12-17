@@ -59,14 +59,26 @@ fn additional_lore_stages_share_one_open_subcategory() {
         assert_eq!(row.selection, OutcomeSelection::Open);
         assert_eq!(row.field, "/system/description/value");
         assert!(row.written.unwrap().contains(REPEAT));
+        assert_eq!(row.restrictions, [REPEAT]);
     }
     for drift in [ADDITIONAL.replace("7th", "8th"), ADDITIONAL.into()] {
         assert!(proficiency_outcomes(&additional(&drift)).is_empty())
     }
 }
 
-fn assert_aldori(source: &SourceBackedRecord, grant: usize, weapon: usize) {
-    let rows = proficiency_outcomes(source);
+fn with_additional(target: &SourceBackedRecord) -> ProficiencySupport {
+    let mut support = ProficiencySupport::default();
+    support.observe(target);
+    support
+}
+
+fn assert_aldori(
+    support: &ProficiencySupport,
+    source: &SourceBackedRecord,
+    grant: usize,
+    weapon: usize,
+) {
+    let rows = support.interpret(source).outcomes;
     let named = ProficiencySubject::Lore {
         name: "Dueling Lore".into(),
     };
@@ -121,7 +133,8 @@ fn assert_aldori(source: &SourceBackedRecord, grant: usize, weapon: usize) {
 
 #[test]
 fn aldori_inherits_a_category_and_fallback_lore_is_conditional() {
-    assert_aldori(&record("feats-srd", aldori()), 0, 1);
+    let support = with_additional(&additional(&format!("{ADDITIONAL} {REPEAT}")));
+    assert_aldori(&support, &record("feats-srd", aldori()), 0, 1);
     for (field, change) in [
         ("sameAs", json!("simple")),
         ("maxRank", json!("trained")),
@@ -133,7 +146,7 @@ fn aldori_inherits_a_category_and_fallback_lore_is_conditional() {
         body["system"]["rules"][1][field] = change;
         let source = record("feats-srd", body);
         assert!(capabilities::from_record(&source).is_empty());
-        assert_eq!(proficiency_outcomes(&source).len(), 2);
+        assert_eq!(support.interpret(&source).outcomes.len(), 2);
     }
     let mut body = aldori();
     body["system"]["rules"][0]["predicate"] = json!(["class:fighter"]);
@@ -205,7 +218,8 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
     assert!(grants.iter().any(|r|r.kind==SourceRelationshipKind::DeclaredGrant
         && r.locator.field=="/system/rules/2/uuid"
         && matches!(&r.resolution,ContentReferenceResolution::Resolved(ContentReferenceTarget::Record{key}) if key==additional.key())));
-    assert_aldori(&aldori, 2, 3);
+    let support = with_additional(&additional);
+    assert_aldori(&support, &aldori, 2, 3);
     assert_eq!(proficiency_outcomes(&additional).len(), 4);
     for (path, expected) in [
         (
@@ -217,7 +231,7 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
             "Hell Lore",
         ),
     ] {
-        let rows = proficiency_outcomes(&feat(path));
+        let rows = support.interpret(&feat(path)).outcomes;
         assert!(rows.iter().any(|r|r.subject==any_lore() && matches!(&r.eligibility,
             Some(OutcomeCondition::PriorRank{subject:ProficiencySubject::Lore{name},..}) if name==expected)));
     }
@@ -225,13 +239,22 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
         "heritages/jotunborn/sage-jotunborn",
         "heritages/automaton/newly-minted-automaton",
     ] {
-        let rows = proficiency_outcomes(&load("heritages", path));
+        let owner = load("heritages", path);
+        assert_eq!(ProficiencySupport::dependencies(&owner), [additional.key()]);
+        assert!(
+            !proficiency_outcomes(&owner)
+                .iter()
+                .any(|r| r.subject == any_lore())
+        );
+        let rows = support.interpret(&owner).outcomes;
         assert!(rows.iter().any(|r| r.subject == any_lore()
             && r.eligibility.is_none()
             && r.selection == OutcomeSelection::Open));
     }
     assert!(
-        !proficiency_outcomes(&feat("archetype/pirate/level-2/pirate-dedication"))
+        !support
+            .interpret(&feat("archetype/pirate/level-2/pirate-dedication"))
+            .outcomes
             .iter()
             .any(|r| r.subject == any_lore())
     );
@@ -267,4 +290,142 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
             && r.level == Some(13)
             && matches!(&r.activation,Some(OutcomeCondition::All(terms)) if terms.len()==2)));
     }
+}
+
+#[test]
+fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
+    let support = with_additional(&additional(&format!("{ADDITIONAL} {REPEAT}")));
+    let check = |text: &str, predicate: Option<&str>| {
+        let mut grant =
+            json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Additional Lore"});
+        if let Some(p) = predicate {
+            grant["predicate"] = json!([p]);
+        }
+        support.interpret(&record(
+            "feats-srd",
+            json!({
+                "_id":"FreshLoreAward01","type":"feat","name":"Independent source",
+                "system":{"description":{"value":text},"rules":[grant]}
+            }),
+        ))
+    };
+    let fixed = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Theater Lore";
+    let extra = "you were already trained in Theater Lore, you become trained in a Lore skill of your choice.";
+    for connector in [". If", "; if"] {
+        let text = format!("{fixed}{connector} {extra}");
+        let evidence = check(&text, None);
+        assert_eq!(evidence.outcomes.len(), 2);
+        let time_limited = check(&format!("{text} This training lasts only one day."), None);
+        assert_eq!(time_limited.outcomes.len(), 1);
+        assert_ne!(time_limited.outcomes[0].subject, any_lore());
+        let row = &evidence.outcomes[1];
+        assert_eq!(row.subject, any_lore());
+        assert_eq!(
+            row.eligibility,
+            Some(OutcomeCondition::PriorRank {
+                subject: ProficiencySubject::Lore {
+                    name: "Theater Lore".into()
+                },
+                comparison: GrantComparison::AtLeast,
+                rank: atlas_domain::ProficiencyState::Ranked(Trained),
+            })
+        );
+        assert!(check(&text, Some("class:rogue")).outcomes.is_empty());
+        let changed = check(
+            &text.replace("already trained in Theater", "already trained in Music"),
+            None,
+        );
+        assert_eq!(changed.outcomes.len(), 1);
+        assert_ne!(changed.outcomes[0].subject, any_lore());
+        assert_eq!(
+            changed.diagnostics[0].reason,
+            ProficiencyIssue::MissingWitness
+        );
+        assert_eq!(
+            check(&text.replace("choice.", "choice for one day."), None)
+                .outcomes
+                .len(),
+            1
+        );
+        assert_eq!(
+            check(&text.replace("you become", "your ally becomes"), None)
+                .outcomes
+                .len(),
+            1
+        );
+    }
+    for bad in [
+        format!("If you are trained, {fixed}."),
+        format!("{fixed} or any Lore."),
+        format!("{fixed} for one day."),
+        format!("{fixed}, unless you already have it."),
+        format!("{fixed}; unless you already have it."),
+        format!("{fixed}. This training lasts only one day."),
+    ] {
+        assert!(check(&bad, None).outcomes.is_empty(), "{bad}");
+    }
+}
+
+#[test]
+fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
+    let owner = record("feats-srd", aldori());
+    let original = additional(&format!("{ADDITIONAL} {REPEAT}"));
+    assert_eq!(ProficiencySupport::dependencies(&owner), [original.key()]);
+    let mut support = ProficiencySupport::default();
+    let only_extra = |s: &ProficiencySupport| {
+        let evidence = s.interpret(&owner);
+        assert_eq!(evidence.outcomes.len(), 1);
+        assert_eq!(evidence.outcomes[0].subject, any_lore());
+        assert!(evidence.outcomes[0].eligibility.is_some());
+        assert!(
+            evidence
+                .diagnostics
+                .iter()
+                .any(|d| d.reason == ProficiencyIssue::MissingWitness)
+        );
+    };
+    only_extra(&support);
+    let title_change = record(
+        "feats-srd",
+        json!({"_id":"BocFD2KV0qgUC76x","type":"feat","name":"Changed","system":{
+            "description":{"value":format!("{ADDITIONAL} {REPEAT}")},"rules":[]
+        }}),
+    );
+    for changed in [
+        title_change,
+        additional(&format!(
+            "{} {REPEAT}",
+            ADDITIONAL.replace("trained", "untrained")
+        )),
+    ] {
+        support.observe(&original);
+        assert_eq!(support.interpret(&owner).outcomes.len(), 2);
+        support.observe(&changed);
+        only_extra(&support);
+    }
+}
+
+#[test]
+fn a_separate_whole_skill_rule_does_not_hide_an_open_grants_dependency() {
+    let owner = record(
+        "feats-srd",
+        json!({
+            "_id":"MixedLoreAward01", "type":"feat","name":"Mixed Lore",
+            "system":{
+                "description":{"value":"You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for a lore skill of your choice."},
+                "rules":[
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Additional Lore"},
+                    {"key":"ActiveEffectLike","mode":"override","path":"system.skills.theater-lore","value":{"attribute":"int","label":"Theater Lore","rank":"match(when(gte(@actor.level, 15), 4), when(gte(@actor.level, 7), 3),when(gte(@actor.level, 3), 2),1)"}}
+                ]
+            }
+        }),
+    );
+    let target = additional(&format!("{ADDITIONAL} {REPEAT}"));
+    assert_eq!(ProficiencySupport::dependencies(&owner), [target.key()]);
+    let independent = proficiency_outcomes(&owner);
+    assert_eq!(independent.len(), 4);
+    assert!(independent.iter().all(|r| r.subject != any_lore()));
+    let all = with_additional(&target).interpret(&owner).outcomes;
+    assert_eq!(all.len(), 5);
+    assert_eq!(all[4].subject, any_lore());
 }

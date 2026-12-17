@@ -1,6 +1,6 @@
 import type {
   ProgressionFamilyView,
-  ProgressionGraphLinkView,
+  ProgressionGraphPageView,
   ProgressionFeatGroupPool,
   ProgressionPathAccessView,
 } from "../../generated/atlas";
@@ -10,73 +10,37 @@ export function presentation(route: ProgressionPathAccessView) {
   return "outcome" in route ? route.outcome?.presentation : undefined;
 }
 
-// Merge only explicitly equivalent option paths, retaining every Graph edge.
-export function listConnections<T extends ProgressionGraphLinkView>(
-  links: T[],
-  incoming = false,
-): T[] {
-  const groups = new Map<
-    string,
-    { index: number; options: string[]; restrictions: string[] }
-  >();
-  const stages = new Map<
-    string,
-    { index: number; summary?: string | null; steps: string[] }
-  >();
-  const rows: T[] = [];
-  for (const link of links) {
-    const view = presentation(link.route);
-    if (incoming && view?.layout.kind === "skills" && view.summary) {
-      const stage = stages.get(view.group_id);
-      if (stage) stage.steps.push(view.layout.stage);
-      else {
-        stages.set(view.group_id, {
-          index: rows.length,
-          summary: view.summary,
-          steps: [view.layout.stage],
-        });
-        rows.push(link);
-      }
-      continue;
-    }
-    if (view?.layout.kind !== "alternatives") {
-      rows.push(link);
-      continue;
-    }
-    const { option, restrictions } = view.layout;
-    const group = groups.get(view.group_id);
-    if (group) group.options.push(option);
-    else {
-      groups.set(view.group_id, {
-        index: rows.length,
-        options: [option],
-        restrictions,
-      });
-      rows.push(link);
-    }
-  }
-  for (const { index, options, restrictions } of groups.values()) {
-    const row = rows[index];
-    const last = options.pop()!;
-    const caption = options.length ? options.join(", ") + " or " + last : last;
-    rows[index] = {
-      ...row,
-      route: { ...row.route, notes: [caption, ...restrictions] },
-    };
-  }
-  for (const { index, steps, summary } of stages.values()) {
-    if (steps.length < 2) continue;
-    const row = rows[index];
-    rows[index] = {
-      ...row,
-      route: { ...row.route, level: null, notes: [...steps, summary!] },
-    };
-  }
-  return rows;
+function outcomeSection(title: string): Section {
+  return { kind: "outcomes", key: "outcomes/" + title, title };
 }
 
-export function outcomeSection(title: string): Section {
-  return { kind: "outcomes", key: "outcomes/" + title, title };
+type OutcomePage = Pick<ProgressionGraphPageView, "grants" | "source_notes">;
+export type OutcomeSection = Pick<OutcomePage, "grants"> & { notes?: string[] };
+
+// A grant can have zero concrete destinations. Start with those grants in
+// page order, then keep all remaining sections and any source-only notes.
+export function withOutcomes<T>(
+  groups: (Section & { rows: T[] })[],
+  pages: readonly OutcomePage[],
+): (Section & OutcomeSection & { rows: T[] })[] {
+  const grants = pages.flatMap((page) => page.grants ?? []);
+  const notes = pages.flatMap((page) => page.source_notes ?? []);
+  type Result = Section & OutcomeSection & { rows: T[] };
+  const map = new Map<string, Result>();
+  for (const grant of grants) {
+    const descriptor = outcomeSection(grant.heading);
+    const group: Result = map.get(descriptor.key) ?? { ...descriptor, rows: [] };
+    (group.grants ??= []).push(grant);
+    map.set(group.key, group);
+  }
+  for (const group of groups) map.set(group.key, { ...map.get(group.key), ...group });
+  for (const note of notes) {
+    const descriptor = outcomeSection(note.heading);
+    const group: Result = map.get(descriptor.key) ?? { ...descriptor, rows: [] };
+    if (!group.notes?.includes(note.text)) (group.notes ??= []).push(note.text);
+    map.set(group.key, group);
+  }
+  return orderSections([...map.values()]);
 }
 
 export function featLevelLabel(level: number | null) {
@@ -87,15 +51,16 @@ export const sectionTitles = {
   heritage_choice: "Heritage choices",
   parent: "Heritage of",
   prerequisites: "Prerequisites",
+  previous_rank: "Previous rank",
+  rank_increase: "Next rank",
   providers: "Available through",
+  skill_choices: "Available through a skill choice",
   native_ancestry: "Ancestry access",
   granted_by: "Granted by",
   class_features: "Class features",
   class_choices: "Class choices",
   class_archetype_entries: "Class archetypes",
   class_archetype_dedication: "Required dedication",
-  previous_rank: "Previous rank",
-  rank_increase: "Rank increases",
   required_by: "Required by",
   fixed_grants: "Granted feats and features",
   multiclass_feats: "Multiclass feat options",
@@ -153,6 +118,7 @@ export function accessSection(
         ? route.outcome.presentation.reverse_heading
         : route.outcome.presentation.heading;
       if (title === sectionTitles.providers) return section("providers");
+      if (title === sectionTitles.skill_choices) return section("skill_choices");
       if (title === sectionTitles.conditional_grants)
         return section("conditional_grants");
       return outcomeSection(title);

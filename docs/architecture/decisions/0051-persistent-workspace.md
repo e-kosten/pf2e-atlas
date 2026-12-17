@@ -190,14 +190,20 @@ constraints keep those checks local to each relationship. In a private
 comparison of 1,933 outcomes on the same source, the dedicated table used
 220 KiB less than the tuned combined table. Exact search tied and forward
 paging was slower. The separate table keeps a compact `WITHOUT ROWID`
-owner sequence and pages distinct targets before loading the selected
-witnesses. These measurements describe the comparison corpus.
+owner sequence. These measurements describe the comparison corpus.
 
 With progression recipe v18 on PF2e 8.7.0 the table and its two indexes
 used 1,304 KiB for 3,734 occurrences across 1,379 providers. SQLite used the primary key for
 provider reads, the subject and rank index for exact filters, and the target
 index for reverse navigation. A fresh build and a schema 57 upgrade agreed
 on the occurrences and the 7,585 retained relationship witnesses.
+
+Recipe v19 keeps those finite lookup rows. Direct index probes serve exact
+filters, facet counts and reverse reads without decoding sets or combining
+overlapping membership predicates. The source grant owns the decision.
+Forward paging replays one provider, checks its ordered witnesses and
+returns each complete proficiency grant once. A larger or unbounded choice
+domain needs its own membership and read-cost analysis.
 
 Schema 58 accepts destination ranks 1 through 4 for both floors and
 increases. The operation determines whether a prior state is implied.

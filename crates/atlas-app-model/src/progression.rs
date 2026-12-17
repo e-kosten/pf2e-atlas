@@ -683,21 +683,7 @@ pub enum ProgressionPathAccessView {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionOutcomeLayout {
     Single,
-    Comparison {
-        skill: String,
-        rank: String,
-        if_trained: bool,
-    },
-    Skills {
-        stage: String,
-    },
-    Alternatives {
-        option: String,
-        restrictions: Vec<String>,
-    },
-    Schedule {
-        stage: String,
-    },
+    Schedule { stage: String },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -737,6 +723,9 @@ impl From<atlas_domain::ProgressionOutcome> for ProgressionEffectView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOutcomeView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub grant_id: Option<String>,
     pub effect: ProgressionEffectView,
     pub timing: atlas_domain::OutcomeTiming,
     pub presentation: ProgressionOutcomePresentation,
@@ -857,26 +846,57 @@ pub struct ProgressionGraphLinkView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ProgressionSkillScheduleView {
-    pub group_id: String,
-    pub steps: Vec<ProgressionSkillStepView>,
-    pub upgrades: String,
+pub struct ProgressionGrantView {
+    pub id: String,
+    pub grant: atlas_domain::ProficiencyGrant,
+    /// One opportunity per effect, in the same order as the grant.
+    pub timing: Vec<atlas_domain::OutcomeTiming>,
+    pub heading: String,
+    pub browse_skills: bool,
+    pub notes: Vec<String>,
+    pub destinations: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub table: Option<ProgressionGrantTableView>,
 }
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ProgressionSkillStepView {
-    pub when: String,
-    pub first: String,
-    pub second: String,
+pub struct ProgressionGrantTableView {
+    pub label: String,
+    pub columns: Vec<String>,
+    pub rows: Vec<ProgressionGrantRowView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionGrantRowView {
+    pub cells: Vec<ProgressionGrantCellView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionGrantCellView {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub feature: Option<RecordNavigationView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub route_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub accessible_label: Option<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionGraphPageView {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub skill_schedule: Option<Box<ProgressionSkillScheduleView>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<ProgressionGrantView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub source_notes: Vec<ProgressionSourceNoteView>,

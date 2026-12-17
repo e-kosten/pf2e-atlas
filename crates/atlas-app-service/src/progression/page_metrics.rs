@@ -20,6 +20,33 @@ fn audit_selected_page_reads() {
         None,
     )
     .unwrap();
+    for (id, expected_grants, max_decodes) in [
+        ("classfeatures:oADE2kM43wpF7MT5", 1, 5),
+        ("feats-srd:7UDWeLq8OAL04gHR", 1, 1),
+        ("feats-srd:QnB5ArlO4wlRXQ2E", 2, 1),
+    ] {
+        reader.reset_read_metrics();
+        let page = graph::record_paths(
+            &reader,
+            &RecordKey::parse(id).unwrap(),
+            ProgressionPathDirection::Outgoing,
+            0,
+            Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
+            LIST_PAGE_SIZE,
+        )
+        .unwrap();
+        let metrics = reader.read_metrics();
+        eprintln!(
+            "{id} grant bytes={} reads={metrics:?}",
+            serde_json::to_vec(&page).unwrap().len()
+        );
+        assert_eq!(page.grants.len(), expected_grants);
+        assert!(page.next_offset.is_none());
+        assert!(metrics.source_body_decodes <= max_decodes);
+        if expected_grants == 1 {
+            assert!(page.links.is_empty());
+        }
+    }
     const WRESTLER: &str = "feats-srd:5npovgLMUlvtot2J";
     for (id, pool) in [
         (WRESTLER, ProgressionFeatGroupPool::Archetype {}),

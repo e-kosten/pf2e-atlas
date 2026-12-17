@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { ProgressionRequest, ProgressionView } from "../src/generated/atlas";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 test("finds a possible Expert grant and keeps its explanation in Progression", async ({
@@ -47,7 +48,9 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
   await expect(open).toBeVisible();
   const explanation = page.getByText(
     "Both benefits last until your next daily preparations.",
-    { exact: false },
+    {
+      exact: false,
+    },
   );
   await expect(explanation).toHaveCount(0);
   await open.click();
@@ -55,29 +58,14 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
     name: "Proficiencies",
     exact: true,
   });
-  await section
-    .locator("summary")
-    .filter({ hasText: "Expert in one trained skill" })
-    .press("Enter");
-  const deception = section.getByRole("link", {
-    name: "Expert in Deception",
-    exact: true,
-  });
-  await expect(deception).toBeVisible();
   await expect(explanation).toBeVisible();
-  await expect(
-    section.getByRole("link", { name: "Expert in Thievery", exact: true }),
-  ).toBeVisible();
   await expect(explanation).toHaveCount(1);
-  await expect(section).not.toContainText("you can also choose Thievery");
-  await deception.press("Enter");
-  const embedded = page.locator('.progression-page__detail[data-embedded="true"]');
   await expect(
-    embedded.getByRole("heading", { name: "Expert in Deception", exact: true }),
-  ).toBeFocused();
-  await expect(
-    embedded.getByRole("region", { name: "Available through", exact: true }),
-  ).toContainText("Captivator Dedication");
+    section.getByRole("link", { name: /in Deception|in Thievery/ }),
+  ).toHaveCount(0);
+  const browse = section.getByRole("link", { name: "Browse skills" });
+  await expect(browse).toHaveCount(1);
+  await expect(browse).toHaveAttribute("href", "/characters/progression");
   await expect(expert).toBeVisible();
 });
 
@@ -93,7 +81,7 @@ test("navigates from a conditional sense to both permanent and temporary provide
   await expect(
     page.getByRole("heading", { level: 1, name: /^darkvision$/i }),
   ).toBeFocused();
-  const ways = page.getByRole("region", { name: "Available through" });
+  const ways = page.getByRole("region", { name: "Available through", exact: true });
   await expect(ways).toContainText("Acute Vision");
   await expect(ways).toContainText("Only while raging.");
   await expect(ways).toContainText("Draconic Sight");
@@ -118,7 +106,10 @@ test("explains Captivator’s single choice once and preserves all four paths", 
     "If trained",
   ]);
   await expect(table.getByRole("rowheader")).toHaveText(["Deception", "Diplomacy"]);
-  await expect(section.getByRole("link").first()).toHaveText("Trained in spellcasting");
+  await expect(
+    section.getByRole("link", { name: "Trained in spellcasting" }),
+  ).toBeVisible();
+  await expect(section.getByRole("link", { name: "Browse skills" })).toHaveCount(0);
   for (const skill of ["Deception", "Diplomacy"]) {
     for (const rank of ["Expert", "Trained"]) {
       await expect(
@@ -136,24 +127,25 @@ test("lists a shared skill once with the choices and exception that grant it", a
   const section = page.getByRole("region", { name: "Proficiencies" });
   const arcana = section.getByRole("link", { name: "Trained in Arcana", exact: true });
   await expect(arcana).toBeVisible();
-  const row = section.getByRole("listitem").filter({
+  const row = section.getByRole("row").filter({
     has: page.getByRole("link", { name: "Trained in Arcana", exact: true }),
   });
   await expect(row).toContainText("Arcane Dragon, Barrage Dragon");
   await expect(row).toContainText("Sky Dragon (arcane)");
   await expect(row).not.toContainText("Sky Dragon (divine)");
   await expect(
-    section.getByRole("listitem").filter({ hasText: "Trained in Religion" }),
+    section.getByRole("row").filter({ hasText: "Trained in Religion" }),
   ).toContainText("Sky Dragon (divine)");
-  await expect(row).toContainText(
+  await expect(section).toContainText(
     "Doesn’t apply if you gained this bloodline through Crossblooded Evolution.",
   );
   await arcana.press("Enter");
-  const ways = page.getByRole("region", { name: "Available through" });
+  const ways = page.getByRole("region", { name: "Available through", exact: true });
   await expect(
     ways
       .getByRole("listitem")
-      .filter({ hasText: "Arcane Dragon, Barrage Dragon" })
+      .filter({ hasText: "Arcane Dragon" })
+      .filter({ hasText: "Barrage Dragon" })
       .first(),
   ).toBeVisible();
 });
@@ -229,18 +221,21 @@ test("attribute modifiers keep the exact prerequisite and restore the previous v
   await expect(page.getByRole("region", { name: "18 records" })).toBeVisible();
 });
 
-test("keeps both Natural Skill prompts navigable", async ({ page }) => {
+test("an open skill choice links once to Skills and restores the opener on Back", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/characters/progression?record=feats-srd%3ARfyhlyql1GSoDkI2");
   const skills = page.getByRole("region", { name: "Proficiencies" });
-  await expect(skills.locator("summary")).toHaveCount(2);
-  await expect(skills.locator("details a")).toHaveCount(32);
-  await skills.locator("summary").last().press("Enter");
-  const destination = skills.locator("details").last().getByRole("link").first();
+  const destination = skills.getByRole("link", { name: "Browse skills", exact: true });
+  await expect(destination).toHaveCount(1);
+  await expect(destination).not.toHaveAttribute("aria-current", "page");
+  await expect(skills.getByRole("link", { name: /Trained in/ })).toHaveCount(0);
   await destination.press("Enter");
   await expect(
-    page.getByRole("heading", { level: 1, name: /in Acrobatics/ }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Skills", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: "Expert in Deception" })).toBeVisible();
   await page.goBack();
   await expect(destination).toBeFocused();
   expect(
@@ -248,7 +243,81 @@ test("keeps both Natural Skill prompts navigable", async ({ page }) => {
   ).toBeTruthy();
 });
 
-test("Tome shows both picks together and links each distinct skill rank once", async ({
+test("a grant-only page stays visible while loading its named Lore continuation", async ({
+  page,
+}) => {
+  const key = "feats-srd:QnB5ArlO4wlRXQ2E";
+  const release = Promise.withResolvers<void>();
+  let next: ProgressionView | undefined;
+  await page.route("**/api/records/progression", async (route) => {
+    const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+    if (
+      record_key !== key ||
+      read.kind !== "graph" ||
+      read.direction !== "outgoing" ||
+      read.scope !== "outcomes"
+    )
+      return route.continue();
+    if (read.offset === 0) {
+      const response = await route.fetch();
+      const view: ProgressionView = await response.json();
+      if (view.result.kind !== "graph") throw new Error("Expected a page of grants");
+      const { page } = view.result;
+      const first = page.grants?.find((grant) => grant.browse_skills);
+      if (!first) throw new Error("Expected an open skill choice");
+      next = {
+        ...view,
+        result: {
+          ...view.result,
+          offset: 1,
+          page: { ...page, grants: page.grants?.filter((grant) => grant !== first) },
+        },
+      };
+      return route.fulfill({
+        response,
+        json: {
+          ...view,
+          result: {
+            ...view.result,
+            page: { grants: [first], links: [], dependents: [], next_offset: 1 },
+          },
+        },
+      });
+    }
+    if (read.offset !== 1 || !next) return route.continue();
+    await release.promise;
+    return route.fulfill({
+      json: next,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+    });
+  });
+  try {
+    await page.goto("/characters/progression?record=" + encodeURIComponent(key));
+    const section = page.getByRole("region", { name: "Proficiencies", exact: true });
+    const browse = section.getByRole("link", { name: "Browse skills" });
+    const lore = section.getByRole("link", { name: /Pathfinder Society Lore/ });
+    await expect(browse).toHaveCount(1);
+    const pending = page.waitForRequest((request) => {
+      if (!request.url().endsWith("/api/records/progression")) return false;
+      const { read }: ProgressionRequest = request.postDataJSON();
+      return read.kind === "graph" && read.scope === "outcomes" && read.offset === 1;
+    });
+    await section.getByRole("button", { name: "Show more connections" }).press("Enter");
+    await pending;
+    await expect(browse).toBeVisible();
+    await expect(lore).toHaveCount(0);
+    release.resolve();
+    await expect(lore).toHaveCount(2);
+    await expect(browse).toHaveCount(1);
+    await expect(section.getByRole("table")).toHaveCount(2);
+  } finally {
+    release.resolve();
+  }
+});
+
+test("Tome shows both picks in one schedule and offers the Skills directory", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 800 });
@@ -259,42 +328,78 @@ test("Tome shows both picks together and links each distinct skill rank once", a
     "Legendary",
     "Legendary",
   ]);
-  await expect(skills).toContainText("if it already has the adept benefit");
-  const disclosure = skills.locator("details");
-  await expect(disclosure).toHaveCount(1);
-  const destination = disclosure.getByRole("link", {
-    name: "Expert in Deception",
-    exact: true,
-  });
-  await expect(destination).toBeHidden();
-  await skills.getByText("Skill progression", { exact: true }).press("Enter");
-  const rows = disclosure.getByRole("listitem");
-  await expect(rows).toHaveCount(16);
-  await expect(rows.first()).toContainText("Acrobatics");
-  await expect(rows.last()).toContainText("Thievery");
-  await expect(rows.filter({ hasText: "Deception" }).getByRole("link")).toHaveText([
-    "Trained",
-    "Expert",
-    "Master",
-    "Legendary",
-  ]);
-  const links = disclosure.getByRole("link");
-  await expect(links).toHaveCount(64);
-  expect(
-    await links.evaluateAll(
-      (nodes) => new Set(nodes.map((node) => node.getAttribute("href"))).size,
-    ),
-  ).toBe(64);
+  await expect(table.getByRole("link", { name: /Read .*Adept/i })).toBeVisible();
+  await expect(table.getByRole("link", { name: /Read .*Paragon/i })).toBeVisible();
+  await expect(skills).toContainText(/on your person/i);
+  await expect(skills).toContainText(/daily preparations/i);
+  await expect(skills.getByRole("link", { name: "Browse skills" })).toHaveCount(1);
+  await expect(skills.getByRole("link", { name: /in Deception/ })).toHaveCount(0);
   expect(
     await skills.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
   ).toBeTruthy();
-  await destination.press("Enter");
+});
+
+test("Dongun Education uses named Lore links and a shared schedule", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/characters/progression?record=feats-srd%3AqvxHGcOUYVG7Tqt4");
+  const skills = page.getByRole("region", { name: "Proficiencies" });
+  await expect(skills.getByRole("table")).toHaveCount(1);
+  for (const level of [2, 7, 15])
+    await expect(skills.getByRole("table")).toContainText("Level " + level);
+  await expect(skills).not.toContainText(/Level 1\b/);
+  await expect(skills.getByRole("link", { name: "Browse skills" })).toHaveCount(0);
+  for (const name of ["Engineering", "Explosive", "Firearm"])
+    await expect(
+      skills.getByRole("link", { name: "Expert in " + name + " Lore", exact: true }),
+    ).toHaveCount(1);
+  expect(
+    await skills.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+  ).toBeTruthy();
+});
+
+test("an open grant keeps only the selected skill route in Graph", async ({ page }) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("link", { name: "Expert in Deception", exact: true }).click();
+  const direct = page.getByRole("region", { name: "Available through", exact: true });
+  const broad = page.getByRole("region", {
+    name: "Available through a skill choice",
+    exact: true,
+  });
+  await expect(direct).toContainText("Captivator Dedication");
+  await expect(direct).not.toContainText("Memory of Skill");
   await expect(
-    page.getByRole("heading", { level: 1, name: "Expert in Deception" }),
+    broad.getByRole("link", { name: "Memory of Skill", exact: true }),
+  ).toHaveCount(1);
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  const entry = page.getByRole("complementary", { name: "Selected graph entry" });
+  await entry
+    .getByRole("button", { name: "Show Memory of Skill in graph", exact: true })
+    .click();
+  await entry
+    .getByRole("button", { name: "Follow Memory of Skill in graph", exact: true })
+    .click();
+  const skills = entry.getByRole("region", { name: "Proficiencies", exact: true });
+  await expect(skills.getByRole("link", { name: "Browse skills" })).toHaveCount(1);
+  await expect(skills.getByText("The benefit lasts for 1 minute.")).toHaveCount(1);
+  await expect(
+    skills.getByRole("button", { name: /Show .* in Acrobatics/ }),
+  ).toHaveCount(0);
+  await expect(
+    skills.getByRole("button", {
+      name: "Follow Expert in Deception in graph",
+      exact: true,
+    }),
   ).toBeVisible();
-  await page.goBack();
-  await expect(destination).toBeVisible();
-  await expect(destination).toBeFocused();
+  await skills
+    .getByRole("button", { name: "Details for Expert in Deception", exact: true })
+    .click();
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  await expect(details).toContainText("Expert in Deception");
+  await expect(details).toContainText("Memory of Skill");
 });
 
 test("Timing fits a narrow drawer and keeps legacy level comparisons separate", async ({
@@ -325,7 +430,7 @@ test("Timing fits a narrow drawer and keeps legacy level comparisons separate", 
   for (const legacy of [false, true]) {
     await page.goto("/search?filter=" + filter(legacy ? "level" : "earliest_level"));
     await expect(
-      page.getByText(legacy ? "0 results" : "10 records", { exact: true }).first(),
+      page.getByText(legacy ? "0 results" : "11 records", { exact: true }).first(),
     ).toBeVisible();
     await page
       .getByRole("button", { name: /^Filters/ })
@@ -364,23 +469,17 @@ test("Timing fits a narrow drawer and keeps legacy level comparisons separate", 
 test("temporary skill choices share one explanation across all starting ranks", async ({
   page,
 }) => {
-  for (const [key, summary, stages] of [
-    [
-      "feats-srd:7UDWeLq8OAL04gHR",
-      "The benefit lasts for 1 minute.",
-      ["Untrained → Trained", "Trained → Expert", "Expert → Master"],
-    ],
-    [
-      "feats-srd:aprpqUlRpRVXwAJv",
-      "You also gain a temporary skill feat",
-      ["Untrained → Expert", "Trained or better → Master"],
-    ],
+  for (const [key, summary] of [
+    ["feats-srd:7UDWeLq8OAL04gHR", "The benefit lasts for 1 minute."],
+    ["feats-srd:aprpqUlRpRVXwAJv", "You also gain a temporary skill feat"],
   ] as const) {
     await page.goto("/characters/progression?record=" + encodeURIComponent(key));
     const skills = page.getByRole("region", { name: "Proficiencies", exact: true });
     await expect(skills.getByText(summary, { exact: false })).toHaveCount(1);
-    await expect(skills.locator("summary")).toHaveText([...stages]);
-    await skills.locator("summary").first().press("Enter");
-    await expect(skills.getByRole("link", { name: /in Deception/ })).toHaveCount(1);
+    await expect(skills).toContainText(/untrained/i);
+    await expect(skills).toContainText(/expert/i);
+    await expect(skills).toContainText(/master/i);
+    await expect(skills.getByRole("link", { name: "Browse skills" })).toHaveCount(1);
+    await expect(skills.getByRole("link", { name: /in Deception/ })).toHaveCount(0);
   }
 });

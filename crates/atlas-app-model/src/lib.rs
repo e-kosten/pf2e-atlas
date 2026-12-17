@@ -110,9 +110,10 @@ pub use progression::{
     ProgressionFeatCategory, ProgressionFeatGroupPageView, ProgressionFeatGroupPool,
     ProgressionFeatGroupSelection, ProgressionFeatGroupView, ProgressionFeatPoolView,
     ProgressionFinderInput, ProgressionFinderRequest, ProgressionFinderView,
-    ProgressionGrantDeclarationView, ProgressionGrantTriggerTiming, ProgressionGraphLinkView,
-    ProgressionGraphPageView, ProgressionInlineLinkView, ProgressionMatchView,
-    ProgressionModifierView, ProgressionMovement, ProgressionOutcomeLayout,
+    ProgressionGrantCellView, ProgressionGrantDeclarationView, ProgressionGrantRowView,
+    ProgressionGrantTableView, ProgressionGrantTriggerTiming, ProgressionGrantView,
+    ProgressionGraphLinkView, ProgressionGraphPageView, ProgressionInlineLinkView,
+    ProgressionMatchView, ProgressionModifierView, ProgressionMovement, ProgressionOutcomeLayout,
     ProgressionOutcomePresentation, ProgressionOutcomeView, ProgressionOverviewView,
     ProgressionPageView, ProgressionPathAccessKind, ProgressionPathAccessView,
     ProgressionPathDirection, ProgressionPoolId, ProgressionPoolLevelKind, ProgressionPoolPageView,
@@ -124,10 +125,10 @@ pub use progression::{
     ProgressionRouteEvidenceKind, ProgressionRouteEvidenceView, ProgressionRouteLevelView,
     ProgressionRoutePrerequisitePolicy, ProgressionRouteQualificationView, ProgressionRulesView,
     ProgressionSanctification, ProgressionSelectionView, ProgressionSelectorView, ProgressionSize,
-    ProgressionSkillScheduleView, ProgressionSkillStepView, ProgressionSourceNoteView,
-    ProgressionSubject, ProgressionSubjectRead, ProgressionSubjectRequest,
-    ProgressionSubjectResponse, ProgressionSubjectResult, ProgressionSubjectView, ProgressionView,
-    ProgressionWitnessView, ProgressionWorkspaceHeaderView, RecordProgressionHintView,
+    ProgressionSourceNoteView, ProgressionSubject, ProgressionSubjectRead,
+    ProgressionSubjectRequest, ProgressionSubjectResponse, ProgressionSubjectResult,
+    ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
+    ProgressionWorkspaceHeaderView, RecordProgressionHintView,
 };
 mod definitions;
 mod traits;

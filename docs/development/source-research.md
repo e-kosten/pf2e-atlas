@@ -286,6 +286,25 @@ origins and whether a spell is in a repertoire are facts about the character's
 grant or casting entry. Compare both the full expression and its exact target,
 since the same destination can occur with different requirements.
 
+### Proficiency grants
+
+Review the structured rule, description, recipient, and any referenced
+choice or feature together. Prefer a shared interpreter for recurring
+patterns. For exceptions, review the [temporary grants and restrictions](../../crates/atlas-record/src/progression/outcomes/grants.toml)
+and [linked evidence](../../crates/atlas-record/src/progression/outcomes/evidence.toml).
+Each entry identifies its source and explains why ordinary evidence is
+insufficient. Verify the actual clause and structured inputs before updating
+a digest. Advance the progression recipe when an edit changes the projected
+occurrences or membership. Confirm that changing the guard or removing a dependency withholds
+only the affected claim.
+
+Run `cargo test --locked -p atlas-record --lib progression:: -- --include-ignored`
+against the pin. Compare the resulting provider grants with the searchable
+occurrences and reverse rank pages. A new skill option can change the exact
+matches without changing how many choices a character gets. For an unknown
+Lore family, keep the written restriction on the provider. Do not add an
+unrestricted Lore match to make that source discoverable.
+
 ### Companion acquisition routes
 
 Review [the companion catalog](../../crates/atlas-record/src/progression/companions.toml)
