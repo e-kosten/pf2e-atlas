@@ -1,0 +1,8 @@
+# Demolitionist Dedication
+owner = "feats-srd:M0D2CQgASNfdZBrl"
+digest = "fa014e9275fcc61e6fcb5f8156ff73b8a265119c514b179eb26440ca1a3e0e03"
+
+[[award]]
+key = "0:103:0"
+clause = "You become trained in Engineering Lore or become an expert in it if you were already trained."
+grant = [{ subjects = ["Engineering Lore"], selection = "automatic", upgrade_if_trained = true }]

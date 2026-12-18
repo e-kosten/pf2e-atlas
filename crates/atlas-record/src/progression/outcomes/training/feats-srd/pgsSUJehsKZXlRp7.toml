@@ -1,0 +1,15 @@
+# Vishkanya Lore
+owner = "feats-srd:pgsSUJehsKZXlRp7"
+digest = "23721d0b210c6cbe6f190a9c38283fa97e543724cb354425d7b4631071873eea"
+
+[[award]]
+key = "0:134"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.performance.rank", "system.skills.stealth.rank"]
+fallback = { condition = "you would automatically become trained in Performance or Stealth", affected = true }
+
+[[award]]
+key = "0:299:training:0"
+clause = "You also become trained in Vishkanya Lore."
+grant = [{ subjects = ["Vishkanya Lore"] }]

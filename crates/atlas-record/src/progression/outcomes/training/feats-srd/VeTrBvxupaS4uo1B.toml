@@ -1,0 +1,12 @@
+# Gildedsoul
+owner = "feats-srd:VeTrBvxupaS4uo1B"
+digest = "8ee54bd1ebf7f4987a6e8b47ef067c4077744d7ff5ec772f3aecebdf22ec2ed8"
+
+[[award]]
+key = "0:267"
+clause = "If you would automatically become trained in both these skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [1]
+paths = ["{item|flags.system.rulesSelections.gildedsoul}"]
+prompts = [{ rule = 0, flag = "gildedsoul" }]
+picks = 1
+fallback = { condition = "you would automatically become trained in both Diplomacy and Society" }

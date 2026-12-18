@@ -2,6 +2,7 @@
 //! establish a fact under every admissible selection (see skill_grants_at_award).
 #[cfg(test)]
 mod audit;
+pub(super) mod background;
 mod catalog;
 pub use catalog::symbolic_providers;
 mod choices;
@@ -14,10 +15,12 @@ pub(super) mod lore;
 mod proficiencies;
 mod reviewed;
 
+pub(super) mod clauses;
 mod scheduled_picks;
 mod support;
 pub(super) mod temporary;
-pub(super) mod written;
+#[cfg(test)]
+mod training_tests;
 pub use support::{ProficiencySupport, restricts_increases};
 
 use super::{
@@ -84,7 +87,7 @@ impl Context<'_> {
             for (level, rank) in stages(value)? {
                 if level.is_none()
                     && rank == ProficiencyRank::Expert
-                    && written::disputed_expertise(self.record, &subject)
+                    && clauses::disputed_expertise(self.record, &subject)
                 {
                     continue;
                 }
@@ -283,7 +286,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
     context.written(&mut evidence);
     context.written_lore(support, &mut evidence);
     context.reviewed_grants(&mut evidence);
-    context.written_branches(&mut evidence);
+    context.training(&mut evidence);
     support.reconcile(&context, &mut evidence);
     evidence.grants.retain_mut(|row| {
         if row.field.starts_with("/system/rules/")

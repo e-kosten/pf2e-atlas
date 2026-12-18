@@ -236,7 +236,10 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         support.observe(&record);
         assert!(sources.insert(record.key().clone(), record).is_none());
     }
-    for (key, review) in CATALOG.as_ref().unwrap().iter() {
+    for (key, entry) in CATALOG.as_ref().unwrap().iter() {
+        let Some(review) = &entry.review else {
+            continue;
+        };
         let record = &sources[key];
         let evidence = support.interpret(record);
         assert!(
@@ -311,22 +314,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 )));
             }
             Rule::ActionSkills { .. } => assert_eq!(evidence.bindings().len(), 2),
-            Rule::AlternateSkills {
-                skills,
-                picks,
-                rank,
-                ..
-            } => {
-                let g = &evidence.grants[0];
-                assert_eq!(g.alternatives.len(), 2);
-                assert!(g.alternatives.iter().all(|a| a.picks == *picks));
-                assert_eq!(
-                    g.alternatives[0].effects.len(),
-                    skills.len() * usize::from(*picks)
-                );
-                assert!(g.branches().all(|(_, b)| b.effect.rank == *rank
-                    && b.effect.members.iter().all(|m| !skills.contains(&m.name))));
-            }
             Rule::MiskeyedOption { flag, field, .. } => {
                 let grants = &evidence.grants;
                 let choice = grants
@@ -369,44 +356,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     .unwrap();
                 assert_eq!(g.alternatives[0].effects.len(), skills.len() + 1);
             }
-            Rule::ScheduledTraining { .. } => {
-                assert_eq!(evidence.grants.len(), 2);
-                assert_ne!(evidence.grants[0].key, evidence.grants[1].key);
-                for g in &evidence.grants {
-                    let [choice] = g.alternatives.as_slice() else {
-                        panic!("expected one selection")
-                    };
-                    assert_eq!(choice.picks, 1);
-                    let [first, later] = choice.effects.as_slice() else {
-                        panic!("expected two stages")
-                    };
-                    assert_eq!(first.effect.subject, later.effect.subject);
-                    assert_eq!(first.effect.members, later.effect.members);
-                    assert_eq!((first.effect.rank, first.effect.level), (Trained, None));
-                    assert_eq!((later.effect.rank, later.effect.level), (Expert, Some(5)));
-                    for p in [&first.effect, &later.effect] {
-                        assert_eq!(p.lifetime, atlas_domain::GrantLifetime::Permanent);
-                        assert!(
-                            p.activation.is_none()
-                                && p.eligibility.is_none()
-                                && p.availability.is_none()
-                        );
-                        if is_lore(p) {
-                            assert!(p.members.is_empty());
-                        } else {
-                            assert_eq!(p.members.len(), 8);
-                            assert!(p.restrictions[0].contains("Intelligence- or Wisdom-based"));
-                        }
-                    }
-                }
-                assert_eq!(evidence.bindings().iter().filter(|r| is_lore(r)).count(), 2);
-            }
-            Rule::LoreSchedule { .. } | Rule::TrainingPicks | Rule::ConditionalPicks { .. } => {
-                assert!(!evidence.grants.is_empty())
-            }
-            Rule::SkillLoreTable { .. } => {
-                assert_eq!(evidence.grants[0].alternatives[0].effects.len(), 36)
-            }
             Rule::PriorSelection {
                 providers,
                 exclude,
@@ -448,29 +397,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 }
             }
             Rule::ExactIncreases { .. } => assert_eq!(evidence.bindings().len(), 32),
-            Rule::OtherSkill { skills, .. } => {
-                let g = evidence
-                    .grants
-                    .iter()
-                    .find(|g| g.alternatives.len() == 2)
-                    .unwrap();
-                let open = &g.alternatives[1].effects[0].effect;
-                assert_eq!(g.alternatives[0].picks, 1);
-                assert_eq!(g.alternatives[0].effects.len(), 2);
-                assert_eq!(open.members.len(), 14);
-                assert!(open.members.iter().all(|m| !skills.contains(&m.name)));
-                assert_eq!(
-                    open.availability,
-                    Some(OutcomeCondition::All(
-                        skills.iter().map(|s| trained(s)).collect()
-                    ))
-                );
-                assert_eq!(
-                    evidence.grants.iter().any(|g| g.alternatives.len() == 1
-                        && g.branches().any(|(_, b)| b.effect.members.len() == 16)),
-                    review.clause.contains("plus one skill")
-                );
-            }
             Rule::UntrainedChoice { .. } => {
                 assert_eq!(evidence.bindings().len(), 15);
                 assert!(
@@ -508,12 +434,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 );
                 assert!(!rows.iter().any(|r| matches!(&r.subject, ProficiencySubject::Lore { name } if name == replaces)), "{key}");
             }
-            Rule::IndependentClause { .. } => assert!(
-                evidence
-                    .bindings()
-                    .iter()
-                    .any(|p| p.written.as_ref() == Some(&review.clause) && p.rank == Expert)
-            ),
             Rule::NamedLore { name, .. } => assert_eq!(
                 evidence
                     .bindings()
@@ -529,7 +449,13 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
 
 #[test]
 fn malformed_reviews_do_not_create_or_retarget_grants() {
-    for (key, review) in CATALOG.as_ref().unwrap().iter() {
+    for (key, entry) in CATALOG.as_ref().unwrap().iter() {
+        if let Some(training) = &entry.training {
+            assert!(training.valid());
+        }
+        let Some(review) = &entry.review else {
+            continue;
+        };
         assert!(review.valid(key));
         let mut doc = serde_json::to_value(review).unwrap();
         match &review.rule {
@@ -541,13 +467,11 @@ fn malformed_reviews_do_not_create_or_retarget_grants() {
                     .unwrap()
                     .push(duplicate);
             }
-            Rule::ScheduledTraining { .. } => doc["rule"]["eligible"][0] = json!("Society"),
             Rule::DailyPicks { .. } => {
                 doc["rule"]["gates"][0]["feature"]["record"] = json!(key);
             }
             Rule::DailyParent { .. } => doc["rule"]["parent"] = json!(key),
             Rule::ActionSkills { .. } => doc["rule"]["group"] = json!("any_skill"),
-            Rule::OtherSkill { .. } => doc["rule"]["skills"][0] = json!("Unknown"),
             Rule::TrainedOrExpert { .. } => doc["rule"]["alternatives"][0] = json!("Stealth"),
             Rule::ExactIncreases { .. } => doc["rule"]["flags"] = json!(["same", "same"]),
             _ => doc["clause"] = json!(""),

@@ -1,0 +1,10 @@
+# Occult Dragonblood
+owner = "feats-srd:4xP7rC0gmEb66bAY"
+digest = "276e94a7aab387bafc2967e2b8f456e59c0451abe00b146d9142343b762a1a46"
+
+[[award]]
+key = "0:284"
+clause = "If you would automatically become trained in Occultism (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.occultism.rank"]
+fallback = { condition = "you would automatically become trained in Occultism" }

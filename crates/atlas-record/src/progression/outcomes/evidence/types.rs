@@ -3,7 +3,7 @@
 use atlas_domain::{ProficiencyRank, RecordKey};
 use serde::{Deserialize, Serialize};
 
-pub type Catalog = std::collections::BTreeMap<RecordKey, Review>;
+pub type Catalog = std::collections::BTreeMap<RecordKey, Entry>;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -16,19 +16,8 @@ pub struct Review {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Rule {
-    /// A complete sentence with an unrelated second award. Only the
-    /// witnessed prefix goes through the ordinary direct award parser.
-    IndependentClause {
-        award: String,
-    },
-    AlternateSkills {
-        skills: Vec<String>,
-        picks: u8,
-        rank: ProficiencyRank,
-        prior: ProficiencyRank,
-    },
-    /// One literal option stores its slug under another field.
     MiskeyedOption {
+        options: Vec<String>,
         skill: String,
         flag: String,
         field: String,
@@ -36,22 +25,6 @@ pub enum Rule {
     CorrectedChoice {
         conflict: usize,
         skills: [String; 2],
-    },
-    LoreSchedule {
-        names: Vec<String>,
-        picks: u8,
-        stages: Vec<Stage>,
-    },
-    ConditionalPicks {
-        group: atlas_domain::SkillGroup,
-        picks: u8,
-    },
-    TrainingPicks,
-    /// Simultaneous, independent choices with the same later Expert threshold.
-    ScheduledTraining {
-        eligible: Vec<String>,
-        restriction: String,
-        expert: u8,
     },
     LoreIncreases {
         title: String,
@@ -68,21 +41,11 @@ pub enum Rule {
     UntrainedChoice {
         flag: String,
     },
-    SkillLoreTable {
-        flag: String,
-        restriction: String,
-        #[serde(default)]
-        corrections: Vec<SkillCorrection>,
-    },
     PriorSelection {
         flag: String,
         token: String,
         exclude: bool,
         providers: Vec<RecordKey>,
-    },
-    OtherSkill {
-        additional: bool,
-        skills: [String; 2],
     },
     TrainedOrExpert {
         skill: String,
@@ -150,17 +113,128 @@ pub struct Witness {
     pub clause: String,
 }
 
+/// A reviewed correction and an award can share a provider. Only the award
+/// owns the consumed decisions. Corrections run at their normal binding site.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Stage {
-    pub level: Option<u8>,
-    pub rank: ProficiencyRank,
+pub struct Entry {
+    pub review: Option<Review>,
+    pub training: Option<Training>,
 }
 
-#[derive(Deserialize, Serialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct SkillCorrection {
-    pub option: String,
-    pub original: String,
-    pub printed: String,
+pub struct Training {
+    pub digest: String,
+    pub award: Vec<Award>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Prompt {
+    pub rule: usize,
+    pub flag: String,
+}
+
+impl Prompt {
+    pub fn referenced_by(&self, path: &str) -> bool {
+        path.split_once("{item|flags.system.rulesSelections.")
+            .and_then(|(_, tail)| tail.split_once('}'))
+            .is_some_and(|(value, _)| value.split('.').next() == Some(self.flag.as_str()))
+    }
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Award {
+    pub key: String,
+    pub clause: String,
+    #[serde(default)]
+    pub claim: Vec<usize>,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub prompts: Vec<Prompt>,
+    #[serde(default)]
+    pub picks: u8,
+    pub when: Option<Threshold>,
+    #[serde(default)]
+    pub test: Vec<String>,
+    /// Omission retains the verified structured award.
+    #[serde(default)]
+    pub grant: Vec<Lesson>,
+    pub fallback: Option<Fallback>,
+    #[serde(default)]
+    pub options: Vec<Bundle>,
+    pub restriction: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Fallback {
+    pub condition: String,
+    #[serde(default)]
+    pub affected: bool,
+    #[serde(default)]
+    pub selected: bool,
+    pub subjects: Option<Vec<String>>,
+    pub when: Option<Threshold>,
+    pub picks: Option<u8>,
+    /// The usual replacement is training in a different standard skill.
+    #[serde(default)]
+    pub grant: Vec<Lesson>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Threshold {
+    Untrained,
+    Trained,
+    Expert,
+    Master,
+    Legendary,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Lesson {
+    pub subjects: Vec<String>,
+    pub rank: Option<ProficiencyRank>,
+    pub selection: Option<atlas_domain::OutcomeSelection>,
+    pub level: Option<u8>,
+    #[serde(default)]
+    pub increase: bool,
+    pub position: Option<u8>,
+    pub rule: Option<usize>,
+    pub prompt: Option<usize>,
+    pub option: Option<usize>,
+    #[serde(default)]
+    pub upgrade_if_trained: bool,
+    #[serde(default)]
+    pub then: Vec<Stage>,
+    pub requires: Option<Threshold>,
+    pub also_trained: Option<String>,
+    pub different: Option<usize>,
+    pub active: Option<Threshold>,
+    pub comparison: Option<atlas_domain::GrantComparison>,
+    pub except: Option<Vec<String>>,
+    #[serde(default)]
+    pub restrictions: Vec<String>,
+    #[serde(default)]
+    pub structured: bool,
+    pub clause: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Stage {
+    pub rank: ProficiencyRank,
+    pub level: u8,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Bundle {
+    pub label: String,
+    pub subjects: Vec<String>,
 }

@@ -1,0 +1,12 @@
+# Magaambyan Attendant Dedication
+owner = "feats-srd:ZhToff996PnTESwb"
+digest = "e26d34b2dfd7bb0855f64b33a5a7848afcceedc4d85c4170f1af77073dda68a0"
+
+[[award]]
+key = "1:0:0"
+clause = "Regardless of whether you choose an arcane or primal cantrip, you also either become trained in Arcana or Nature, or an expert in one of those skills in which you were already trained."
+picks = 1
+grant = [
+    { subjects = ["Arcana"], selection = "named", option = 0, upgrade_if_trained = true },
+    { subjects = ["Nature"], selection = "named", option = 1, upgrade_if_trained = true },
+]

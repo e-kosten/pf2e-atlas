@@ -1,0 +1,10 @@
+# Ranger Dedication
+owner = "feats-srd:R00qiDE5pBctgtyU"
+digest = "746b5791e862fd2f0c339f55c90eb77f0ae39ff7aafe20fe5bebef060cfe8f57"
+
+[[award]]
+key = "0:0"
+clause = "You become trained in Survival; if you were already trained in Survival, you instead become trained in another skill of your choice."
+claim = [2]
+paths = ["system.skills.survival.rank"]
+fallback = { condition = "you’re already trained in Survival", when = "trained" }

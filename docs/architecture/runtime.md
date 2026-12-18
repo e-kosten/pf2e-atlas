@@ -279,9 +279,18 @@ keeps the position it advances. A substitute identifies the whole choice
 or the affected subjects. Finalization validates these decisions and
 computes timing before the index expands them into searchable occurrences.
 
-Background slots and passive grants use the same written training clauses
-for named awards, finite alternatives and open Lore. Verify each prompt
-and its consumer before binding a choice. A prior-rank replacement checks
+Backgrounds interpret their own training slots. For passive training
+that depends on the wording of a grant, `atlas-record` compiles
+[per-owner declarations](../development/source-research.md#proficiency-grants)
+into the reviewed evidence catalog. Preparation and replay verify the
+cited passage, prompt and rule inputs against the admitted source.
+An award replaces complete decisions at their first claimed position.
+Unclaimed decisions keep their order. Awards supported by prose alone
+follow in declaration order. If verification fails, withhold affected
+decisions, including dependent choices, and retain independent awards.
+Do not fall back to interpreting the passage.
+
+A prior-rank replacement checks
 the original subject. Two simultaneous awards can have separate tests.
 A selectable award also requires the matching option to have been chosen.
 An eligible substitute does not establish permanent training in that skill.

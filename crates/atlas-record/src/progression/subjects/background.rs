@@ -6,11 +6,9 @@ use super::*;
 use crate::progression::{
     access::description,
     outcomes::{
-        SourceDecisions, lore,
-        written::{
-            self,
-            ordinary::{parse, parts, subject, training_body},
-        },
+        SourceDecisions,
+        background::{parse, parts, subject, training_body},
+        clauses, lore,
     },
     parse::proficiency_subject,
 };
@@ -20,10 +18,10 @@ use ProficiencySubject::{Lore, Skill};
 /// continuation alone does not negate it, but a continuation qualifying
 /// that training must keep the corresponding slot out of permanent proof.
 fn qualifies_training(after: &str) -> bool {
-    let first = written::sentence(after)
+    let first = clauses::sentence(after)
         .map_or(after, |(text, _)| text)
         .to_ascii_lowercase();
-    written::qualifies_previous(&first)
+    clauses::qualifies_previous(&first)
         || ["proficiency", "that training", "that skill", "these skills"]
             .iter()
             .any(|term| first.contains(term))
@@ -42,7 +40,7 @@ fn statements(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
             remaining = tail;
         }
         std::iter::from_fn(move || {
-            let (sentence, after) = written::sentence(remaining)?;
+            let (sentence, after) = clauses::sentence(remaining)?;
             let body = training_body(sentence)?;
             let clause = &remaining[..=sentence.len()];
             remaining = after;
@@ -56,7 +54,7 @@ pub(in crate::progression) fn confirms_skill_choice(
     choices: &[ProficiencySubject],
 ) -> bool {
     statements(text)
-        .filter(|(_, _, after)| written::independent_tail(after))
+        .filter(|(_, _, after)| clauses::independent_tail(after))
         .flat_map(|(clause, body, _)| parts(body).filter_map(move |s| parse(clause, s)))
         .filter(|award| {
             award.is_choice()
@@ -105,7 +103,7 @@ pub(super) fn reconcile(
     let (mut parsed, mut limited) = (Vec::new(), Vec::new());
     for &(clause, body, after) in &statements {
         if let Some(claim) = parse(clause, body) {
-            if written::independent_tail(after) {
+            if clauses::independent_tail(after) {
                 parsed.push(claim);
             } else if claim.is_choice() || qualifies_training(after) {
                 limited.extend(claim.subjects);
@@ -125,7 +123,7 @@ pub(super) fn reconcile(
         let mut row = ProficiencyOutcome::fixed(field, subject, ProficiencyRank::Trained);
         let mut relevant = statements
             .iter()
-            .filter(|(_, s, after)| written::independent_tail(after) && s.contains(" Lore"))
+            .filter(|(_, s, after)| clauses::independent_tail(after) && s.contains(" Lore"))
             .copied();
         if let Some((clause, _, _)) = relevant.next()
             && relevant.next().is_none()
@@ -223,7 +221,7 @@ pub(super) fn reconcile(
         if let Lore { name } = &row.subject {
             let unverified = statements.iter().any(|(_, s, after)| {
                 (s.contains(name)
-                    && ((!written::independent_tail(after) && s.contains("either "))
+                    && ((!clauses::independent_tail(after) && s.contains("either "))
                         || s.contains(" or ")
                         || s.contains(" (or ")))
                     || (lore_slots.len() == 1

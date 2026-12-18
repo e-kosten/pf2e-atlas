@@ -1,0 +1,10 @@
+# Folk Healer
+owner = "feats-srd:ua0O6tQ3D5099mmH"
+digest = "611efd37fb362cf8ca017462eb1ce50c8ab7fb7735fb609c412f1616260dcd62"
+
+[[award]]
+key = "0:182"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [1, 2]
+paths = ["system.skills.medicine.rank", "system.skills.occultism.rank"]
+fallback = { condition = "you would automatically become trained in Medicine or Occultism", affected = true }

@@ -1,0 +1,10 @@
+# Beastbrood
+owner = "feats-srd:yHHXrITmD70VteIn"
+digest = "569248e6f061d90b8c64cccbf4d4b143b8e9c64a93737cc45116142114815c74"
+
+[[award]]
+key = "0:232"
+clause = "You're trained in Society. If you're already trained in Society (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.society.rank"]
+fallback = { condition = "you’re already trained in Society", when = "trained" }

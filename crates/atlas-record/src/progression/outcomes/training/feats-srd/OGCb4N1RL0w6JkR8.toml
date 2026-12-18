@@ -1,0 +1,8 @@
+# Prophet of Kalistrade Dedication
+owner = "feats-srd:OGCb4N1RL0w6JkR8"
+digest = "ca50e060bb5e8990f22ce470ab31071c7c043fed3365f9b2994a97121e5f7f60"
+
+[[award]]
+key = "1:323"
+clause = "You become an expert in Society and can use [[/act make-an-impression skill=society]]{Society} instead of Diplomacy to @UUID[Compendium.pf2e.actionspf2e.Item.Make an Impression] on merchants and traders."
+grant = [{ subjects = ["Society"], rank = "expert" }]

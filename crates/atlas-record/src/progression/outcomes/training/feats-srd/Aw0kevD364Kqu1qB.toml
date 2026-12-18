@@ -1,0 +1,10 @@
+# Minotaur Lore
+owner = "feats-srd:Aw0kevD364Kqu1qB"
+digest = "3c47aaacacaaaae6c58c0a4a592e3cdb350f3d1c1337f0dafe81863b2a8be2f5"
+
+[[award]]
+key = "0:152"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.society.rank", "system.skills.stealth.rank"]
+fallback = { condition = "you would automatically become trained in Society or Stealth", affected = true }

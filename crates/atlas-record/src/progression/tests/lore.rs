@@ -454,7 +454,7 @@ fn a_separate_whole_skill_rule_does_not_hide_an_open_grants_dependency() {
 }
 
 #[test]
-fn standalone_lore_training_requires_a_complete_unqualified_award() {
+fn unreviewed_passive_lore_prose_cannot_publish_awards() {
     let read = |text: &str| {
         proficiency_evidence(&record(
             "feats-srd",
@@ -466,30 +466,7 @@ fn standalone_lore_training_requires_a_complete_unqualified_award() {
         .bindings()
     };
     let clause = "You also become trained in High Seas Lore.";
-    let rows = read(clause);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(
-        rows[0].subject,
-        ProficiencySubject::Lore {
-            name: "High Seas Lore".into()
-        }
-    );
-    assert_eq!(rows[0].rank, Trained);
-    assert_eq!(rows[0].written.as_deref(), Some(clause));
-    let ranks = read(
-        "In addition, your proficiency rank in Sea Lore increases to master. You also become expert in Storm Lore or become master in Storm Lore if you were already expert.",
-    );
-    assert_eq!(
-        ranks.iter().map(|p| p.rank).collect::<Vec<_>>(),
-        [Master, Expert, Master]
-    );
-    assert!(ranks[0].activation.is_none() && ranks[1].activation != ranks[2].activation);
-    let pair = read(
-        "You become trained in two Lore skills of your choice, and you gain a +1 circumstance bonus to checks using those skills.",
-    );
-    assert_eq!(pair.len(), 2);
-    assert!(pair.iter().all(|p| p.subject == any_lore()));
-    assert_eq!([pair[0].pick(), pair[1].pick()], [Some(1), Some(2)]);
+    assert!(read(clause).is_empty());
     for text in [
         "If you are a sailor, you also become trained in Sailing Lore.",
         "You also become trained in your choice of Sailing Lore or Fishing Lore for one day.",
@@ -507,42 +484,6 @@ fn standalone_lore_training_requires_a_complete_unqualified_award() {
         "For example, You also become trained in Sailing Lore.",
     ] {
         assert!(read(text).is_empty(), "{text}");
-    }
-}
-
-#[test]
-fn ordinary_training_distinguishes_a_finite_choice_from_a_shared_upgrade() {
-    let read = |text: &str| {
-        proficiency_evidence(&record(
-            "feats-srd",
-            json!({
-                "_id":"AnotherLoreAward","name":"Navigator","type":"feat",
-                "system":{"actionType":{"value":"passive"},"description":{"value":format!("<p>{text}</p>")},"rules":[]}
-            }),
-        ))
-    };
-    let facts = read("You also become trained in your choice of Sailing Lore or Fishing Lore.");
-    assert_eq!(facts.grants.len(), 1);
-    let choice = &facts.grants[0].alternatives[0];
-    assert_eq!(choice.picks, 1);
-    assert_eq!(choice.effects.len(), 2);
-    for (i, b) in choice.effects.iter().enumerate() {
-        assert_eq!(b.effect.selection, OutcomeSelection::Named);
-        assert_eq!(b.effect.option, Some(i));
-        assert_eq!(b.effect.rank, Trained);
-    }
-    let facts = read(
-        "You become an expert in Society and you also become trained in Town Lore, or an expert in Town Lore if you were already trained in it.",
-    );
-    let rows = facts.bindings();
-    assert_eq!(rows.len(), 3);
-    assert!(rows.iter().any(
-        |r| matches!(&r.subject,ProficiencySubject::Skill{name} if name=="Society")
-            && r.rank == Expert
-    ));
-    for rank in [Trained, Expert] {
-        assert!(rows.iter().any(|r| matches!(&r.subject,ProficiencySubject::Lore{name} if name=="Town Lore")
-            && r.rank == rank && matches!(&r.activation,Some(OutcomeCondition::PriorRank{subject,comparison:GrantComparison::Exact,rank:prior}) if subject==&r.subject && *prior==rank.preceding())));
     }
 }
 

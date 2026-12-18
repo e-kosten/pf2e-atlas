@@ -180,7 +180,11 @@ fn comparisons_are_scoped_to_each_subject_before_precedence() {
         "feats-srd",
         serde_json::json!({"_id":"4mLlHpD41101H0Iy","name":"Training","type":"feat","system":{}}),
     );
-    let clause = &reviewed::CATALOG.as_ref().unwrap()[owner.key()].clause;
+    let clause = &reviewed::CATALOG.as_ref().unwrap()[owner.key()]
+        .review
+        .as_ref()
+        .unwrap()
+        .clause;
     let check = |names: &[&str]| {
         comparable(
             &owner,
@@ -220,6 +224,7 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
         .as_ref()
         .unwrap()
         .iter()
+        .filter_map(|(k, e)| Some((k, e.review.as_ref()?)))
         .filter(|(_, entry)| {
             matches!(
                 entry.rule,

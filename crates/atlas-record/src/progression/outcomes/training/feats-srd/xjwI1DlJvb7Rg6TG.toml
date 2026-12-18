@@ -1,0 +1,15 @@
+# Azarketi Lore
+owner = "feats-srd:xjwI1DlJvb7Rg6TG"
+digest = "c3ce020fe35a34c08ed741021e996066d6fc2f0de9ff1b1586e8fcfea9625b63"
+
+[[award]]
+key = "1:44"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.athletics.rank", "system.skills.nature.rank"]
+fallback = { condition = "you would automatically become trained in Athletics or Nature", affected = true }
+
+[[award]]
+key = "1:209:training:0"
+clause = "You also become trained in Azarketi Lore."
+grant = [{ subjects = ["Azarketi Lore"] }]

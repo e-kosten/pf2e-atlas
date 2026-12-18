@@ -1,0 +1,10 @@
+# Impersonator Android
+owner = "heritages:Mmezbef0c1fbJaVV"
+digest = "c43faf6371fed45d086d64b237ea7b2c8a09ecf14a4403bdf26c03b535e93337"
+
+[[award]]
+key = "1:0"
+clause = "You become trained in Deception (or another skill if you're already trained in Deception)."
+claim = [1]
+paths = ["system.skills.deception.rank"]
+fallback = { condition = "you’re already trained in Deception", when = "trained" }

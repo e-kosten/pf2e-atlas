@@ -1,0 +1,10 @@
+# Wizard Dedication
+owner = "feats-srd:oQ6EZRFXbHWCx08C"
+digest = "7dd1299d25d1a565bbe2a01f807dc5da7f46c458b7e544f3a551437ba62eda3a"
+
+[[award]]
+key = "0:416"
+clause = "You become trained in Arcana; if you were already trained in Arcana, you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.arcana.rank"]
+fallback = { condition = "you’re already trained in Arcana", when = "trained" }

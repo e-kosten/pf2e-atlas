@@ -1,0 +1,14 @@
+# Hedge Mage Dedication
+owner = "feats-srd:R8yrfP6GDYT7gb0z"
+digest = "38bd957ca6a8855cdc449a07ffe38ab2a091b93966dc8784027695e63289218b"
+
+[[award]]
+key = "0:194:0"
+clause = "When you take this dedication, choose Arcana, Nature, Occultism, or Religion. You become trained in that skill, or you become expert if you were already trained."
+picks = 1
+grant = [
+    { subjects = ["Arcana"], selection = "named", option = 0, upgrade_if_trained = true },
+    { subjects = ["Nature"], selection = "named", option = 1, upgrade_if_trained = true },
+    { subjects = ["Occultism"], selection = "named", option = 2, upgrade_if_trained = true },
+    { subjects = ["Religion"], selection = "named", option = 3, upgrade_if_trained = true },
+]

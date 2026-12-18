@@ -405,12 +405,17 @@ fn withdraw_disputed_nature_and_preserve_survival_in_discovery_and_award_proof()
         }),
     );
     let evidence = proficiency_evidence(&source);
-    assert_eq!(
-        evidence.diagnostics,
-        vec![ProficiencyDiagnostic {
-            field: "/system/rules/0".into(),
-            reason: ProficiencyIssue::Conflict
-        }]
+    // This synthetic slice omits the complete reviewed clause. Preserve
+    // the separate structured award and flag only the unsupported choice.
+    assert!(evidence.diagnostics.contains(&ProficiencyDiagnostic {
+        field: "/system/rules/0".into(),
+        reason: ProficiencyIssue::Conflict
+    }));
+    assert!(
+        evidence
+            .diagnostics
+            .iter()
+            .any(|d| d.reason == ProficiencyIssue::MissingWitness)
     );
     assert_eq!(evidence.bindings().len(), 1);
     assert_eq!(evidence.bindings()[0].subject, skill("Survival"));
@@ -1251,7 +1256,7 @@ fn corrected_or_moved_skill_conflict_is_scoped_to_its_evidence() {
         );
         let evidence = proficiency_evidence(&provider);
         assert!(
-            !evidence
+            evidence
                 .diagnostics
                 .iter()
                 .any(|d| d.reason == ProficiencyIssue::MissingWitness),

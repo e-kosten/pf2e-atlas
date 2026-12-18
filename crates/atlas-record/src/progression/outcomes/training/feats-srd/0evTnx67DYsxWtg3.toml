@@ -1,0 +1,8 @@
+# Ice Crafter
+owner = "feats-srd:0evTnx67DYsxWtg3"
+digest = "1e683721797c4ab4a9a6c9012591e976006e99b38c62c57fc7a1cf3c3d567b70"
+
+[[award]]
+key = "0:73:0"
+clause = "You become trained in Crafting, or become an expert if you were already trained."
+grant = [{ subjects = ["Crafting"], selection = "automatic", upgrade_if_trained = true }]

@@ -1,0 +1,10 @@
+# Elemental Embellish
+owner = "feats-srd:VZDJgGm5LGb1Pdck"
+digest = "67035cb2ae8907d6e5ba410dfbee30b63865e0e02cc4ddfcce1c3a8cdba1f653"
+
+[[award]]
+key = "0:96"
+clause = "If you would automatically become trained in Intimidation (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.intimidation.rank"]
+fallback = { condition = "you would automatically become trained in Intimidation" }

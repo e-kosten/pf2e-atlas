@@ -1,0 +1,10 @@
+# Creative Prodigy
+owner = "feats-srd:3J0NxeHcA1h9eToK"
+digest = "54baae1fd35ff03cd652077f093ec1c30e49af132e24630bb1996a0cad3034cd"
+
+[[award]]
+key = "0:79"
+clause = "You are trained in Performance. If you were already trained in Performance (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.performance.rank"]
+fallback = { condition = "you’re already trained in Performance", when = "trained" }

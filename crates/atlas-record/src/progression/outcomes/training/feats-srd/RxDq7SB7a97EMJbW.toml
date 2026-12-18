@@ -1,0 +1,8 @@
+# Ostilli Host Dedication
+owner = "feats-srd:RxDq7SB7a97EMJbW"
+digest = "2bae652f589184f5744876a6c272665e96119e8da2abaf55ffa355dd0fd5c241"
+
+[[award]]
+key = "1:187:0"
+clause = "You become trained in Ostilli Lore; if you were already trained, you become an expert."
+grant = [{ subjects = ["Ostilli Lore"], selection = "automatic", upgrade_if_trained = true }]

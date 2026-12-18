@@ -1,0 +1,12 @@
+# Oatia Skysage Dedication
+owner = "feats-srd:mrxAX7h5ya9Z7QV9"
+digest = "bd1017ab7e0c5ca1203597ae491194226b2539012541e0724866ded17ed181fb"
+
+[[award]]
+key = "0:65"
+clause = "You either become trained in Astronomy Lore or an expert in Occultism."
+picks = 1
+grant = [
+    { subjects = ["Astronomy Lore"], selection = "named", option = 0 },
+    { subjects = ["Occultism"], rank = "expert", selection = "named", option = 1 },
+]

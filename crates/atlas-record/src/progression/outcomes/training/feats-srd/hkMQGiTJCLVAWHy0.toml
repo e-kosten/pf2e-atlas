@@ -1,0 +1,10 @@
+# Surface Culture
+owner = "feats-srd:hkMQGiTJCLVAWHy0"
+digest = "2795c3b74f15b731dbc2060d2a3bd6420769e9c8e84e2869c5ccc0802f671bfe"
+
+[[award]]
+key = "1:163"
+clause = "You gain the trained proficiency rank in the Society skill (or another skill of your choice if you were already trained in Society), and you gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] skill feat for the Lore corresponding to your culture (for instance, Ouat Lore or Pahmet Lore)."
+claim = [1]
+paths = ["system.skills.society.rank"]
+fallback = { condition = "you’re already trained in Society", when = "trained" }

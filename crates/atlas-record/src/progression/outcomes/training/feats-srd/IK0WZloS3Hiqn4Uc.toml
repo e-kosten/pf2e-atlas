@@ -1,0 +1,10 @@
+# Athamaru Lore
+owner = "feats-srd:IK0WZloS3Hiqn4Uc"
+digest = "dc0eea4ba05ec2171af0a92e007778fdf0710265f2827676855168d7f224e658"
+
+[[award]]
+key = "0:177"
+clause = "If you automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.athletics.rank", "system.skills.nature.rank"]
+fallback = { condition = "you would automatically become trained in Athletics or Nature", affected = true }

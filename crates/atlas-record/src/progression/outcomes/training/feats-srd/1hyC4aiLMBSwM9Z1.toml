@@ -1,0 +1,10 @@
+# Trick Driver Dedication
+owner = "feats-srd:1hyC4aiLMBSwM9Z1"
+digest = "5264faec81c098584c3f5b1d8baa547fb2315ca9b82b2dc179c4b1cf9014ee67"
+
+[[award]]
+key = "selection"
+clause = "You become an expert in Driving Lore. At 7th level, you become a master in Driving Lore, and at 15th level, you become legendary in Driving Lore."
+grant = [
+    { subjects = ["Driving Lore"], rank = "expert", then = [{ level = 7, rank = "master" }, { level = 15, rank = "legendary" }] },
+]

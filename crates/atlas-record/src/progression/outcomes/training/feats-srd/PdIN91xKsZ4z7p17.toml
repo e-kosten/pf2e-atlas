@@ -1,0 +1,10 @@
+# Transposable Compliance
+owner = "feats-srd:PdIN91xKsZ4z7p17"
+digest = "371b96b27d2636b25000f2f85fba3d83824239d5423ac11d7d25e7b1651b0a60"
+
+[[award]]
+key = "0:243"
+clause = "You become trained in Medicine. If you were already trained in Medicine, you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.medicine.rank"]
+fallback = { condition = "you’re already trained in Medicine", when = "trained" }

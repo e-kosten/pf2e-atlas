@@ -1,0 +1,8 @@
+# Respite of a Thousand Roofs
+owner = "heritages:q7b4yu3Nty0jZLOi"
+digest = "8acd5b8b95fdd2d95a33ef83dee11f678ebd0350ef7c128c62bd37cf44c1a4bd"
+
+[[award]]
+key = "0:46:training:1"
+clause = "Your vow grants you adroitness with carpentry, cook pot, and cloth; you become trained in Crafting and Cooking Lore, and you gain the @UUID[Compendium.pf2e.feats-srd.Item.Improvise Tool] skill feat."
+grant = [{ subjects = ["Cooking Lore"] }]

@@ -1,0 +1,8 @@
+# Vehicle Mechanic Dedication
+owner = "feats-srd:fL5lO5Odp7iJPkan"
+digest = "e82dcc9041d53e742549b35bf0463ee68caca657fbc67149b13c314ca91e1fa4"
+
+[[award]]
+key = "0:138"
+clause = "You become an expert in Crafting, and you choose one vehicle you own—or your party owns collectively—to be your signature vehicle: the vehicle you spend time customizing to grant it various advantages."
+grant = [{ subjects = ["Crafting"], rank = "expert" }]

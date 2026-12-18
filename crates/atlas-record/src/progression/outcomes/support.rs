@@ -82,7 +82,10 @@ struct Links {
 
 static LINKS: LazyLock<Links> = LazyLock::new(|| {
     let mut links = Links::default();
-    for (owner, review) in CATALOG.iter().flatten() {
+    for (owner, entry) in CATALOG.iter().flatten() {
+        let Some(review) = entry.review.as_ref() else {
+            continue;
+        };
         let mut link = |target: &'static RecordKey, witness: Witness<'static>| {
             links
                 .targets
@@ -165,7 +168,7 @@ impl ProficiencySupport {
             .as_ref()
             .ok()
             .and_then(|c| c.get_key_value(context.record.key()));
-        let review = lookup.map(|(_, review)| review);
+        let review = lookup.and_then(|(_, entry)| entry.review.as_ref());
         let supported = |target: &'static RecordKey| {
             lookup.is_some_and(|(owner, _)| self.verified.contains_key(&(owner, target)))
         };

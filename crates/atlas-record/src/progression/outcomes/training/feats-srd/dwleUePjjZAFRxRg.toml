@@ -1,0 +1,10 @@
+# Seasong
+owner = "feats-srd:dwleUePjjZAFRxRg"
+digest = "dda1ee7236b2040c72827fbc62dfcf4d7580e96d6f4b2a5bdc589af5eac894a8"
+
+[[award]]
+key = "0:120"
+clause = "If you would automatically become trained in Performance (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.performance.rank"]
+fallback = { condition = "you would automatically become trained in Performance" }

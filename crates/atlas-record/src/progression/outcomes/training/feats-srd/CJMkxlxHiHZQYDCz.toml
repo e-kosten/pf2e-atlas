@@ -1,0 +1,10 @@
+# Alchemist Dedication
+owner = "feats-srd:CJMkxlxHiHZQYDCz"
+digest = "e12fc02d5ff7107079fa80d3cb1e3827637bea1f0db1e9a27677da0fee0d99a4"
+
+[[award]]
+key = "0:48"
+clause = "You become trained in alchemical bombs, the alchemist class DC, and Crafting; if you were already trained in Crafting, you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.crafting.rank"]
+fallback = { condition = "you’re already trained in Crafting", when = "trained" }

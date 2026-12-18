@@ -1,0 +1,12 @@
+# Nantambu Chime-Ringer Dedication
+owner = "feats-srd:57K9il2Jxs8PmsYL"
+digest = "1989de6eb572932e2be73ce3e4b264dc72d2261f7f1a3eeafda3f688c1e2230e"
+
+[[award]]
+key = "0:451:0"
+clause = "Regardless of your choice, you also either become trained in Arcana or Occultism, or an expert in one of these skills if you are already trained in both."
+picks = 1
+grant = [
+    { subjects = ["Arcana"], selection = "named", option = 0, upgrade_if_trained = true, also_trained = "Occultism" },
+    { subjects = ["Occultism"], selection = "named", option = 1, upgrade_if_trained = true, also_trained = "Arcana" },
+]

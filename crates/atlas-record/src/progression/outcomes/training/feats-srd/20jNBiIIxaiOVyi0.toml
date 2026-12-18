@@ -1,0 +1,15 @@
+# Oozemorph Dedication
+owner = "feats-srd:20jNBiIIxaiOVyi0"
+digest = "cfcd0cf107e229f335870d5998d2c7ccbd697a765803e98f3f9daa6754f06e7a"
+
+[[award]]
+key = "0:125:0"
+clause = "You become trained in Occultism and Ooze Lore; if you were already trained, you become an expert instead."
+claim = [1]
+paths = ["system.skills.occultism.rank"]
+grant = [{ subjects = ["Occultism"], selection = "automatic", rule = 1, upgrade_if_trained = true }]
+
+[[award]]
+key = "0:125:1"
+clause = "You become trained in Occultism and Ooze Lore; if you were already trained, you become an expert instead."
+grant = [{ subjects = ["Ooze Lore"], selection = "automatic", upgrade_if_trained = true }]

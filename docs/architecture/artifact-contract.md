@@ -393,6 +393,15 @@ numerical embeddings survive the refresh. The corrected Gladiatorial Lore
 subject can change the results of literal searches and links using the
 misspelling. Setup does not rewrite those inputs or create aliases.
 
+The switch to declared training awards requires a reference refresh
+at `record-progression/v25` on the same workspace schema. Setup includes
+the normalized, compiled grant evidence in the reference input identity.
+This detects declaration edits even when the source checkout is unchanged.
+Direct reads use the progression recipe to guard replay. Advance
+`PROGRESSION_RECIPE` whenever a change can alter replay semantics,
+including a TOML-only change. Readers from either side of a recipe
+change reject generations prepared by the other.
+
 The `progression_outcomes` primary key is the owner and the ordinal within
 one checked generation. It locates an occurrence during replay. A provider’s
 grant key, alternative index and pick position identify the original choice across its branches

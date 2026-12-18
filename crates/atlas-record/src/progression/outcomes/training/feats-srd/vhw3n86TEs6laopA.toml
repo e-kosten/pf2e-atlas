@@ -1,0 +1,10 @@
+# Druid Dedication
+owner = "feats-srd:vhw3n86TEs6laopA"
+digest = "7bc0298ad4c82b79e879a9a9aef35e43e0de3d7fc5c6b90b2f235da0946c83a4"
+
+[[award]]
+key = "0:582:award:0"
+clause = "You become trained in Nature and your order's associated skill; for each of these skills in which you were already trained, you become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.nature.rank"]
+fallback = { condition = "you’re already trained in Nature", when = "trained" }

@@ -1,0 +1,12 @@
+# Half Moon Sarangay
+owner = "heritages:ImdAt4Ma9GfaNuZW"
+digest = "78e128b30f132dd8fb054dc82494fbf7e515f20cd3e732b436a9fd5b5a0e4951"
+
+[[award]]
+key = "0:531:training:0"
+clause = "You become trained in two Lore skills of your choice, and you gain a +1 circumstance bonus to Recall Knowledge checks using those skills."
+picks = 2
+grant = [
+    { subjects = ["any_lore"], selection = "open", position = 1 },
+    { subjects = ["any_lore"], selection = "open", position = 2 },
+]

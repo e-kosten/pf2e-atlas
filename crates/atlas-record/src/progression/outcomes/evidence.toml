@@ -20,13 +20,6 @@ clause = "You become trained in a skill of your choice and gain the @UUID[Compen
 rule.kind = "untrained_choice"
 rule.flag = "skill"
 
-["feats-srd:OqGNcUTqaZTp2YND"]
-reason = "The structured choice omits the fallback when both skills are already trained."
-clause = "If you're trained in both skills, you become trained in a different skill of your choice instead and can choose from either skill feat."
-rule.kind = "other_skill"
-rule.additional = false
-rule.skills = ["Deception", "Diplomacy"]
-
 ["feats-srd:LlV0KHIebzdczgyD"]
 reason = "The same prior rank unlocks either Expert choice. Neither is automated."
 clause = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth."
@@ -39,18 +32,6 @@ reason = "The text requires the preceding rank exactly. The prompts only set low
 clause = "Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert."
 rule.kind = "exact_increases"
 rule.flags = ["skillExpert", "skillMaster"]
-
-["feats-srd:CF43oiymCFVVEkVS"]
-reason = "The four enhancement tokens encode two choices, each with two prior-rank branches."
-clause = "Increase your proficiency rank in your choice of either Arcana or Crafting to expert. If you were already an expert in the chosen skill, increase your rank to master instead."
-rule.kind = "guarded_skill"
-rule.enhancement = "automaton-lore"
-rule.effects = [
-    { effect = 4, skill = "Arcana", rank = "expert", guard = "enhancement:automaton-lore:arc-expert" },
-    { effect = 5, skill = "Crafting", rank = "expert", guard = "enhancement:automaton-lore:cra-expert" },
-    { effect = 6, skill = "Arcana", rank = "master", guard = "enhancement:automaton-lore:arc-master" },
-    { effect = 7, skill = "Crafting", rank = "master", guard = "enhancement:automaton-lore:cra-master" },
-]
 
 ["feats-srd:CowQy8gXP9POjuxq"]
 reason = "The automation counts duplicate action grants. The rule requires prior possession."
@@ -123,72 +104,6 @@ feature.clause = "Lastly, when you gain temporary skill proficiencies, both are 
 selector.record = "classfeatures:QEtgbY8N2V4wTbsI"
 selector.clause = "Choose one of your implements that already gained the adept benefit; you gain the paragon benefit for that implement."
 
-["feats-srd:jTOxxy19o2VRJTbH"]
-reason = "The alternate pair replaces both named choices and requires training in the other skills."
-clause = "You gain expert proficiency in two of the following skills (or in two other skills of your choice in which you're trained, if you were already an expert in the listed skills): Athletics, Deception, Intimidation, or Stealth."
-rule.kind = "alternate_skills"
-rule.picks = 2
-rule.skills = ["Athletics","Deception","Intimidation","Stealth"]
-rule.rank = "expert"
-rule.prior = "trained"
-
-["feats-srd:FhCsnHjdIUyKteCM"]
-reason = "Only the fixed Nature rule conflicts with the written alternatives. Survival is independent."
-clause = "You gain the trained proficiency rank in Survival and either Nature or Occultism. If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-rule.kind = "corrected_choice"
-rule.conflict = 0
-rule.skills = ["Nature","Occultism"]
-
-["feats-srd:bCWieNDC1CD35tin"]
-reason = "One free choice accompanies the named choice. Prior training can replace the named choice."
-clause = "In addition, you become trained in Stealth or Thievery plus one skill of your choice; if you are already trained in both Stealth and Thievery, you become trained in an additional skill of your choice."
-rule.kind = "other_skill"
-rule.additional = true
-rule.skills = ["Stealth","Thievery"]
-
-["feats-srd:bw2atPkRJL83Av9G"]
-reason = "One skill option stores the slug in skill instead of value. Both its label and the written choice identify the same skill."
-clause = "You become trained in your choice of Diplomacy or Intimidation; if you are already trained in both of these skills, you become trained in a skill of your choice."
-rule.kind = "miskeyed_option"
-rule.flag = "skill"
-rule.field = "skill"
-rule.skill = "Diplomacy"
-
-["feats-srd:qvxHGcOUYVG7Tqt4"]
-reason = "The same two selected subjects advance at three thresholds. No initial training is stated."
-clause = "Pick two of the following Lore skills: Engineering Lore, Explosive Lore, or Firearm Lore. At 2nd level, you gain expert proficiency in these Lore skills; at 7th level, you gain master proficiency in these Lore skills; and at 15th level, you gain legendary proficiency in them."
-rule.kind = "lore_schedule"
-rule.names = ["Engineering Lore","Explosive Lore","Firearm Lore"]
-rule.picks = 2
-rule.stages = [{level=2,rank="expert"},{level=7,rank="master"},{level=15,rank="legendary"}]
-
-["feats-srd:1hyC4aiLMBSwM9Z1"]
-reason = "Only Driving Lore advances. The other skills are check substitutions."
-clause = "You become an expert in Driving Lore. At 7th level, you become a master in Driving Lore, and at 15th level, you become legendary in Driving Lore."
-rule.kind = "lore_schedule"
-rule.names = ["Driving Lore"]
-rule.picks = 1
-rule.stages = [{rank="expert"},{level=7,rank="master"},{level=15,rank="legendary"}]
-
-["feats-srd:pPA2YF6Dal0PClWA"]
-reason = "Each restricted choice independently tests its previous rank."
-clause = "You become trained in two Lore skills, each about a specific type of undead, or become an expert if you were already trained."
-rule.kind = "conditional_picks"
-rule.group = "undead_lore"
-rule.picks = 2
-
-["feats-srd:ciI4pld6HFRUjFB6"]
-reason = "The first effect targets a skill object. Verify both training prompts and the separate Expert choice."
-clause = "You become trained in two skills you are not already trained in, become an expert in one skill you are currently trained in,"
-rule.kind = "training_picks"
-
-["feats-srd:4mLlHpD41101H0Iy"]
-reason = "The whole-skill schedule uses the feat's name. The granted Additional Lore subject is Hag Lore."
-clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Hag Lore."
-rule.kind = "named_lore"
-rule.name = "Hag Lore"
-rule.replaces = "Changeling Lore"
-
 ["backgrounds:88WyCqU5x1eJ0MK2"]
 reason = "The single training slot misspells the written Lore subject."
 clause = "You're trained in the Performance skill and the Gladiatorial Lore skill."
@@ -203,37 +118,11 @@ rule.kind = "named_lore"
 rule.name = "Gladiatorial Lore"
 rule.replaces = "Gladatorial Lore"
 
-["feats-srd:OGCb4N1RL0w6JkR8"]
-reason = "The second clause grants a separate benefit without limiting the proficiency."
-clause = "You become an expert in Society and can use [[/act make-an-impression skill=society]]{Society} instead of Diplomacy to @UUID[Compendium.pf2e.actionspf2e.Item.Make an Impression] on merchants and traders."
-rule.kind = "independent_clause"
-rule.award = "You become an expert in Society"
-
-["feats-srd:fL5lO5Odp7iJPkan"]
-reason = "The second clause grants a separate benefit without limiting the proficiency."
-clause = "You become an expert in Crafting, and you choose one vehicle you own—or your party owns collectively—to be your signature vehicle: the vehicle you spend time customizing to grant it various advantages."
-rule.kind = "independent_clause"
-rule.award = "You become an expert in Crafting"
-
-["feats-srd:ncXK0Cc8dZ9TilSC"]
-reason = "The second clause grants a separate benefit without limiting the proficiency."
-clause = "You also become an expert in Legal Lore and gain a +1 circumstance bonus to any check you make to read or negotiate a treatise, contract, or similar text."
-rule.kind = "independent_clause"
-rule.award = "You also become an expert in Legal Lore"
-
 ["feats-srd:3urmaBBJ1obyU90b"]
 reason = "The named Lore award is the final part of a combined language, sense and feat grant."
 clause = "You speak and understand Fey, gain darkvision, and gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Hunting Lore."
 rule.kind = "named_lore"
 rule.name = "Hunting Lore"
-
-["feats-srd:AJHMnoK9Xp1DTj4g"]
-reason = "The printed options supply a third co-award and correct one skill in the structured pair."
-clause = "You also become trained in the listed Lore for your clan."
-rule.kind = "skill_lore_table"
-rule.flag = "clan"
-rule.restriction = "If you come from a clan not listed here, you become trained in an appropriate selection of skills as determined by your GM."
-rule.corrections = [{option = "gelderon", original = "Survival", printed = "Nature"}]
 
 ["classfeatures:y6qnbUc8y0815QNE"]
 reason = "The excluded save comes from a selection in an earlier feature."
@@ -252,11 +141,3 @@ rule.flag = "pathToPerfection"
 rule.token = "self:path-to-perfection"
 rule.exclude = false
 rule.providers = ["classfeatures:1K6m6AVmn3r8XZ9d", "classfeatures:y6qnbUc8y0815QNE"]
-
-["heritages:Fgysc0A1pFQE8PMA"]
-reason = "The two choices share a later threshold. The second choice is restricted by the skill's key attribute and has no structured prompt."
-clause = "You become trained in one Lore skill and one other Intelligence- or Wisdom-based skill of your choice. At 5th level, you become expert in the chosen skills."
-rule.kind = "scheduled_training"
-rule.eligible = ["Arcana", "Crafting", "Medicine", "Nature", "Occultism", "Religion", "Society", "Survival"]
-rule.restriction = "one other Intelligence- or Wisdom-based skill of your choice"
-rule.expert = 5

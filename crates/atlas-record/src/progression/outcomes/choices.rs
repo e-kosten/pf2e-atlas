@@ -570,3 +570,73 @@ fn complements(high: &ProficiencyOutcome, low: &ProficiencyOutcome) -> bool {
         _ => false,
     }
 }
+
+// The correction is restricted to an otherwise ordinary, verified prompt.
+// A repaired option takes the normal path and fails the stale-evidence audit.
+impl Context<'_> {
+    pub(in crate::progression::outcomes) fn corrected_options(
+        &self,
+        field: &str,
+        producer: usize,
+        prompt: &ChoiceSetRule,
+        entries: &[Entry],
+    ) -> Option<Vec<ProficiencyOutcome>> {
+        let review = self.review()?;
+        let reviewed::evidence::Rule::MiskeyedOption {
+            flag,
+            field: misplaced,
+            options,
+            skill,
+        } = &review.rule
+        else {
+            return None;
+        };
+        let text = self.description()?;
+        if prompt.flag.as_value() != Some(flag)
+            || !class_choices::pending_choice(prompt)
+            || text.matches(&review.clause).count() != 1
+            || reviewed::sentence(text, &review.clause).is_none()
+        {
+            return None;
+        }
+        let expected = options;
+
+        if entries.len() != expected.len() {
+            return None;
+        }
+        entries
+            .iter()
+            .zip(
+                expected
+                    .iter()
+                    .map(|s| ProficiencySubject::Skill { name: s.clone() }),
+            )
+            .enumerate()
+            .map(|(i, (entry, subject))| {
+                let ProficiencySubject::Skill { name } = &subject else {
+                    return None;
+                };
+                let slug = match (&entry.value, entry.additional_fields.fields()) {
+                    (SourcePresence::Missing, [(key, SourceValue::String(slug))])
+                        if skill == name && key == misplaced =>
+                    {
+                        slug
+                    }
+                    (SourcePresence::Value(Value::String(slug)), []) => slug,
+                    _ => return None,
+                };
+                if *slug != name.to_ascii_lowercase()
+                    || entry.label.as_value()? != &format!("PF2E.Skill.{name}")
+                    || !matches!(entry.predicate, SourcePresence::Missing)
+                {
+                    return None;
+                }
+                let mut row =
+                    ProficiencyOutcome::fixed(field.into(), subject, ProficiencyRank::Trained);
+                self.bind(&mut row, producer, i, prompt, entry)?;
+                row.written = Some(review.clause.clone());
+                Some(row)
+            })
+            .collect()
+    }
+}

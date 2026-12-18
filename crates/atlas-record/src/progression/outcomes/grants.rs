@@ -22,6 +22,7 @@ impl Picks {
 #[derive(Default)]
 pub(in crate::progression) struct Decisions(Vec<Pending>);
 
+#[derive(Clone)]
 struct Pending {
     inherited_from: Option<atlas_domain::RecordKey>,
     key: String,
@@ -44,6 +45,7 @@ impl std::ops::Index<Location> for Decisions {
         &self.0[i.0].base[i.1]
     }
 }
+mod binding;
 impl Decisions {
     pub(in crate::progression) fn declare(
         &mut self,
@@ -93,17 +95,6 @@ impl Decisions {
             self.declare(key, picks, [row]);
         }
     }
-    pub(super) fn substitute(
-        &mut self,
-        key: &str,
-        picks: Picks,
-        change: atlas_domain::ProficiencyReplacement,
-        rows: Vec<ProficiencyOutcome>,
-    ) {
-        if let Some(base) = self.0.iter_mut().find(|g| g.key == key) {
-            base.substitute = Some((change, picks, rows));
-        }
-    }
     pub(in crate::progression) fn append(&mut self, other: Self) {
         self.0.extend(other.0)
     }
@@ -140,51 +131,6 @@ impl Decisions {
             }
             !g.base.is_empty()
         });
-    }
-    pub(super) fn independent(&self, i: Location) -> bool {
-        let g = &self.0[i.0];
-        g.base.len() == 1 && g.substitute.is_none() && g.picks == Picks::Fixed
-    }
-    /// A written clause may join whole awards, but cannot appropriate
-    /// one branch of another choice or silently discard its replacement.
-    pub(super) fn join(
-        &mut self,
-        key: &str,
-        targets: &[Location],
-        picks: Picks,
-        reconcile: impl FnOnce(Vec<ProficiencyOutcome>) -> Vec<ProficiencyOutcome>,
-    ) -> bool {
-        let selected = |i| targets.iter().any(|l| l.0 == i);
-        if self.0.iter().enumerate().any(|(i, g)| {
-            selected(i)
-                && (g.inherited_from.is_some()
-                    || g.substitute.is_some()
-                    || (0..g.base.len()).any(|j| !targets.contains(&Location(i, j))))
-        }) {
-            return false;
-        }
-        let insert = targets.iter().map(|l| l.0).min().unwrap_or(self.0.len());
-        let mut base = vec![];
-        for i in (0..self.0.len()).rev().filter(|&i| selected(i)) {
-            let mut part = self.0.remove(i).base;
-            part.append(&mut base);
-            base = part;
-        }
-        let base = reconcile(base);
-        if base.is_empty() {
-            return false;
-        }
-        self.0.insert(
-            insert,
-            Pending {
-                key: key.to_owned(),
-                picks,
-                base,
-                inherited_from: None,
-                substitute: None,
-            },
-        );
-        true
     }
     pub(super) fn withdraw(&mut self, mut indices: Vec<Location>) {
         indices.sort_by_key(|l| (l.0, l.1));

@@ -1,0 +1,10 @@
+# Fetchling Lore
+owner = "feats-srd:izuErgHfh90KctAL"
+digest = "e22b0dcd9dd1e33f4eb7faf2284fa26f309953e1095b47576550ecd16551de79"
+
+[[award]]
+key = "0:102"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.occultism.rank", "system.skills.stealth.rank"]
+fallback = { condition = "you would automatically become trained in Occultism or Stealth", affected = true }

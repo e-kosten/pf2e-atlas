@@ -1,0 +1,11 @@
+# Operatic Adventurer
+owner = "feats-srd:d86XC1EmGQ7erkul"
+digest = "8edd5c7d99f6b496980136490866ee291e8d8c6cbff8e93dafd381346eb93b67"
+
+[[award]]
+key = "0:171"
+clause = "You also become expert in Theater Lore or become master in Theater Lore if you were already expert."
+grant = [
+    { subjects = ["Theater Lore"], rank = "expert", selection = "automatic", active = "expert", comparison = "below" },
+    { subjects = ["Theater Lore"], rank = "master", selection = "automatic", active = "expert", comparison = "at_least" },
+]

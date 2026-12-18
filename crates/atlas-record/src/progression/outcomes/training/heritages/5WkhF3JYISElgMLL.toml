@@ -1,0 +1,10 @@
+# Kanchil
+owner = "heritages:5WkhF3JYISElgMLL"
+digest = "5de615195553b0eb68e3651e6167f31656275f9ba80511317aa7366b45a2fc24"
+
+[[award]]
+key = "0:193"
+clause = "You become trained in Deception (or another skill if you were already trained in Deception)."
+claim = [1]
+paths = ["system.skills.deception.rank"]
+fallback = { condition = "you’re already trained in Deception", when = "trained" }

@@ -1,0 +1,16 @@
+# Investigator Dedication
+owner = "feats-srd:CZXhJS55rG5H6PpB"
+digest = "ab72b59a2bd8e742daeb2be60fb5736a814e9ebbe33bab85da9cfc6046e8751a"
+
+[[award]]
+key = "0:233"
+clause = "You become trained in Society and another skill of your choice. If you were already trained in Society, you instead become trained in an additional skill of your choice."
+claim = [0]
+paths = ["system.skills.society.rank"]
+fallback = { condition = "you’re already trained in Society", when = "trained" }
+
+[[award]]
+key = "0:233:additional"
+clause = "You become trained in Society and another skill of your choice. If you were already trained in Society, you instead become trained in an additional skill of your choice."
+picks = 1
+grant = [{ subjects = ["any_skill"], selection = "open", except = ["Society"] }]

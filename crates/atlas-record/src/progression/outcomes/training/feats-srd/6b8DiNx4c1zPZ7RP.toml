@@ -1,0 +1,10 @@
+# Edgewatch Detective Dedication
+owner = "feats-srd:6b8DiNx4c1zPZ7RP"
+digest = "34e13820a45ee3678bd3573f8067b77f621c34333bfe3f11ed88f92972eb47b9"
+
+[[award]]
+key = "0:0"
+clause = "You become trained in Society or Thievery; if you are already trained in both of these skills, you instead become trained in a skill of your choice."
+picks = 1
+grant = [{ subjects = ["Society", "Thievery"], selection = "named", option = 0 }]
+fallback = { condition = "you’re already trained in both Society and Thievery", when = "trained" }

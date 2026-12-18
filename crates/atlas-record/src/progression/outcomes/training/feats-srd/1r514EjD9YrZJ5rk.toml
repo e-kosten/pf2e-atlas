@@ -1,0 +1,15 @@
+# Android Lore
+owner = "feats-srd:1r514EjD9YrZJ5rk"
+digest = "a6e2b219816cd541d41248d31bb6490ac87fc3ef47b3c4b4caa61cb0e7422b9a"
+
+[[award]]
+key = "1:64"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.crafting.rank", "system.skills.thievery.rank"]
+fallback = { condition = "you would automatically become trained in Crafting or Thievery", affected = true }
+
+[[award]]
+key = "2:0:training:0"
+clause = "You also become trained in Android Lore."
+grant = [{ subjects = ["Android Lore"] }]

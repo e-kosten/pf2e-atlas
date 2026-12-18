@@ -1,0 +1,10 @@
+# Startling Appearance (Fleshwarp)
+owner = "feats-srd:Iqa96LHn3Bs2xEJA"
+digest = "f07e7e8b8a33e788b102da33dde52e2712ba89cc66844163c2032d94a58bc151"
+
+[[award]]
+key = "0:0"
+clause = "You are trained in Intimidation (or another skill of your choice, if you were already trained in Intimidation) and gain the @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] skill feat as a bonus feat."
+claim = [0]
+paths = ["system.skills.intimidation.rank"]
+fallback = { condition = "you’re already trained in Intimidation", when = "trained" }

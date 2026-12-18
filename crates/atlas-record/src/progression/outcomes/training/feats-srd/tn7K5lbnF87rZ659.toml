@@ -1,0 +1,10 @@
+# Sociable
+owner = "feats-srd:tn7K5lbnF87rZ659"
+digest = "8540a67cc261b58214d412432ebb8c0b5a9fa59ec315c91e331b9d403a859580"
+
+[[award]]
+key = "0:96"
+clause = "You are trained in Diplomacy (or another skill of your choice if you were already trained in Diplomacy), and you gain the @UUID[Compendium.pf2e.feats-srd.Item.Hobnobber] skill feat."
+claim = [1]
+paths = ["system.skills.diplomacy.rank"]
+fallback = { condition = "you’re already trained in Diplomacy", when = "trained" }

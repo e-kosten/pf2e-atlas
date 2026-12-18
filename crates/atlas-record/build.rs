@@ -64,7 +64,12 @@ fn bundle_grants() -> Result<(), Box<dyn Error>> {
             return Err(format!("invalid reviewed grant for {owner}").into());
         }
     }
-    let evidence = evidence::parse(&fs::read_to_string(EVIDENCE)?)?;
+    let training = "src/progression/outcomes/training";
+    println!("cargo:rerun-if-changed={training}");
+    let evidence = evidence::parse(
+        &fs::read_to_string(EVIDENCE)?,
+        std::path::Path::new(training),
+    )?;
     if let Some(owner) = grants.keys().find(|owner| evidence.contains_key(*owner)) {
         return Err(format!("overlapping reviewed grants for {owner}").into());
     }

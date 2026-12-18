@@ -1,0 +1,10 @@
+# Childlike Plant
+owner = "feats-srd:rypk6QBqwz9biJuF"
+digest = "fc6f6b5de3d0e4bd6a29ed07985218efb7eeb49d64ad06b1481f9a0face79c5a"
+
+[[award]]
+key = "0:67"
+clause = "You become trained in Deception (or another skill if you're already trained in Deception)."
+claim = [0]
+paths = ["system.skills.deception.rank"]
+fallback = { condition = "you’re already trained in Deception", when = "trained" }

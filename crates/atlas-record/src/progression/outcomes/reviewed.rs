@@ -11,12 +11,8 @@ use std::sync::LazyLock;
 pub(super) mod evidence;
 use evidence::{Catalog, GuardedSkill, Review, Rule};
 
-pub(super) static CATALOG: LazyLock<serde_json::Result<Catalog>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(concat!(
-        env!("OUT_DIR"),
-        "/grant_evidence.json"
-    )))
-});
+pub(super) static CATALOG: LazyLock<serde_json::Result<Catalog>> =
+    LazyLock::new(|| serde_json::from_str(crate::progression::grant_evidence_input()));
 
 pub(super) fn sentence<'a>(text: &'a str, clause: &str) -> Option<&'a str> {
     text.match_indices(clause).find_map(|(pos, _)| {
@@ -127,7 +123,7 @@ impl Context<'_> {
     }
 
     pub(super) fn review(&self) -> Option<&'static Review> {
-        CATALOG.as_ref().ok()?.get(self.record.key())
+        review_for(self.record)
     }
 
     pub(super) fn reviewed(
@@ -327,5 +323,48 @@ impl Context<'_> {
 #[path = "evidence/tests.rs"]
 mod tests;
 #[cfg(test)]
+use evidence as types;
+#[cfg(test)]
 #[path = "evidence/validation.rs"]
 mod validation;
+
+impl Context<'_> {
+    /// An unsupported rule matters only when it can address the same
+    /// subject. A dynamic target remains ambiguous for a written choice.
+    pub(super) fn disputed_target(
+        &self,
+        evidence: &SourceDecisions,
+        dynamic: bool,
+        matches: impl Fn(&ProficiencySubject) -> bool,
+    ) -> bool {
+        evidence.diagnostics.iter().any(|d| {
+            let Some(index) = d
+                .field
+                .strip_prefix("/system/rules/")
+                .and_then(|index| index.parse::<usize>().ok())
+            else {
+                return false;
+            };
+            let Some(Some(RuleSource::ActiveEffectLike(rule))) = self.rules.get(index) else {
+                return false;
+            };
+            let Some(path) = rule
+                .path
+                .as_value()
+                .and_then(|p| p.strip_prefix("system.skills."))
+            else {
+                return false;
+            };
+            let binding = path.strip_suffix(".rank").unwrap_or(path);
+            named_skill(binding)
+                .or_else(|| lore::lore(binding))
+                .as_ref()
+                .is_some_and(&matches)
+                || dynamic && binding.contains("{item|")
+        })
+    }
+}
+
+pub(super) fn review_for(record: &SourceBackedRecord) -> Option<&'static Review> {
+    CATALOG.as_ref().ok()?.get(record.key())?.review.as_ref()
+}

@@ -1,0 +1,10 @@
+# Suli-jann
+owner = "feats-srd:GPsYtPdkAkk710F3"
+digest = "c9f198defff88a4343274abd186c3726aab3bab724f3a346f9a0980f5d49bc49"
+
+[[award]]
+key = "0:306"
+clause = "If you would automatically become trained in Survival (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [1]
+paths = ["system.skills.survival.rank"]
+fallback = { condition = "you would automatically become trained in Survival" }

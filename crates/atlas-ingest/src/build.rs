@@ -202,6 +202,7 @@ impl CapturedBuildInputs {
                 reference_notices.identity.as_str(),
                 atlas_record::progression::companions::catalog_input(),
                 atlas_record::progression::prerequisite_mapping_input(),
+                atlas_record::progression::grant_evidence_input(),
                 options.locale.as_str(),
                 package,
                 pack_systems.as_str(),

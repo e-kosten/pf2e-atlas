@@ -1,0 +1,10 @@
+# Jotunborn Grappler
+owner = "feats-srd:uPatc0BGdbn5M0Hl"
+digest = "1495492a275f585b0e499c68d5fa3cf03e9009c9715cfa7da95d3549a9ff82f0"
+
+[[award]]
+key = "0:108"
+clause = "If you would automatically become trained in Athletics (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.athletics.rank"]
+fallback = { condition = "you would automatically become trained in Athletics" }

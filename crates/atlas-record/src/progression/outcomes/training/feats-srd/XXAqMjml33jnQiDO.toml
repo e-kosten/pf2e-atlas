@@ -1,0 +1,12 @@
+# Old Soul
+owner = "feats-srd:XXAqMjml33jnQiDO"
+digest = "3df7b2b40bcebd7715ef5d5dd19f9bc166f4c8b9473ffbc9a3303d8d93130e90"
+
+[[award]]
+key = "0:120:0"
+clause = "You become trained in two skills of your choice."
+picks = 2
+grant = [
+    { subjects = ["any_skill"], selection = "open", position = 1 },
+    { subjects = ["any_skill"], selection = "open", position = 2 },
+]

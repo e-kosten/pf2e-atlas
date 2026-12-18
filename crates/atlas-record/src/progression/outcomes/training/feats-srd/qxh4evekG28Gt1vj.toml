@@ -1,0 +1,9 @@
+# Arcane Evolution
+owner = "feats-srd:qxh4evekG28Gt1vj"
+digest = "ad3e2602d7ad7824b8b25015ffd0ad8b482f605dd2009fdd9eb058d21f314ff3"
+
+[[award]]
+key = "0:72:0"
+clause = "You become trained in one skill of your choice."
+picks = 1
+grant = [{ subjects = ["any_skill"], selection = "open" }]

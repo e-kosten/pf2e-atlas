@@ -288,15 +288,36 @@ since the same destination can occur with different requirements.
 
 ### Proficiency grants
 
-Review the structured rule, description, recipient, and any referenced
-choice or feature together. Prefer a shared interpreter for recurring
-patterns. For exceptions, review the [temporary grants and restrictions](../../crates/atlas-record/src/progression/outcomes/grants.toml)
-and [linked evidence](../../crates/atlas-record/src/progression/outcomes/evidence.toml).
-Each entry identifies its source and explains why ordinary evidence is
-insufficient. Verify the actual clause and structured inputs before updating
-a digest. Advance the progression recipe when an edit changes the projected
-occurrences or membership. Confirm that changing the guard or removing a dependency withholds
-only the affected claim.
+Read the description, recipient, structured rules and referenced choices
+together. Keep a complete structured award automatic. When passive training
+depends on prose, use one [training declaration](../../crates/atlas-record/src/progression/outcomes/training)
+per provider under `<pack>/<record-id>.toml`.
+For example, [Champion Dedication](../../crates/atlas-record/src/progression/outcomes/training/feats-srd/0YjetnLVIUz9zQt5.toml)
+claims only the Religion rule and adds a fallback. Its other proficiencies
+remain independent.
+
+1. Set `owner` to the canonical record key. Keep any separate reviewed
+   correction for that provider in the same file under `review`. Check
+   [linked evidence](../../crates/atlas-record/src/progression/outcomes/evidence.toml)
+   and [temporary grants and restrictions](../../crates/atlas-record/src/progression/outcomes/grants.toml)
+   for overlapping ownership.
+2. Give each `[[award]]` a distinct, stable source key and a unique
+   verbatim `clause`. Pair each consumed rule index in `claim` with its
+   exact `paths` entry. Identify each prompt by index and flag. Claim
+   complete decisions once. A shared prompt can support several awards.
+3. Omit `grant` to retain the claimed base. Otherwise describe the
+   subjects and any selection, prior rank or later stages using the
+   [award fields](../../crates/atlas-record/src/progression/outcomes/evidence/types.rs).
+   Use `fallback` for a substitute and specify whether it replaces
+   the entire award or only affected subjects. Keep independent checks
+   in separate awards.
+4. For a new declaration, start with a digest of 64 zeros. Run the source
+   audit below. It reports the computed digest on the left of a mismatch.
+   Before accepting it, review the full passage, adjacent conditions, action,
+   level, rule values, predicates and option order. Verify that an altered
+   witness withholds the claim and leaves independent awards intact.
+   Follow the [reference refresh policy](../architecture/artifact-contract.md)
+   for any change to replay semantics, including data-only edits.
 
 Start the coverage check from source declarations, including providers
 with no current outcomes. For a skill selector, follow the flag to its
@@ -307,7 +328,7 @@ For conflicting evidence, test a corrected clause, a moved declaration
 and an independent award of the same skill. Compare discovery with
 qualification at the point of the award.
 
-Before changing the source pin or training interpreter, capture a local
+Before changing the source pin, declarations or training interpreter, capture a local
 report with `ATLAS_PF2E_SOURCE` set to the pinned checkout. Keep the old
 report and use a new output path for the second run.
 

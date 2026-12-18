@@ -14,51 +14,16 @@ impl Review {
         let nonempty = |s: &str| !s.trim().is_empty() && s.trim() == s;
         let skill = |s: &String| STANDARD_SKILLS.contains(&s.as_str());
         let valid = match &self.rule {
-            Rule::IndependentClause { award } => {
-                nonempty(award)
-                    && self
-                        .clause
-                        .strip_prefix(award)
-                        .is_some_and(|s| s.starts_with(" and ") || s.starts_with(", and "))
-                    && self.clause.ends_with('.')
-            }
-            Rule::AlternateSkills {
-                skills,
-                picks,
-                rank,
-                prior,
-            } => {
-                let count = match picks {
-                    1 => "one",
-                    2 => "two",
-                    _ => return false,
-                };
-                let Some((last, names)) = skills.split_last() else {
-                    return false;
-                };
-                let choice = format!("expert proficiency in {count} of ");
-                let other =
-                    format!("in {count} other skills of your choice in which you're trained");
-                let named = format!(": {}, or {last}.", names.join(", "));
-                distinct(skills)
-                    && skills.iter().all(skill)
-                    && usize::from(*picks) <= skills.len()
-                    && skills.len() + usize::from(*picks) <= STANDARD_SKILLS.len()
-                    && *rank == Expert
-                    && *prior == Trained
-                    && self.clause.contains(&choice)
-                    && self.clause.contains(&other)
-                    && self
-                        .clause
-                        .contains("already an expert in the listed skills")
-                    && self.clause.ends_with(&named)
-            }
             Rule::MiskeyedOption {
+                options,
                 flag,
                 field,
                 skill: named,
             } => {
-                skill(named)
+                distinct(options)
+                    && options.iter().all(skill)
+                    && options.contains(named)
+                    && skill(named)
                     && self.clause.contains(named)
                     && nonempty(flag)
                     && nonempty(field)
@@ -75,49 +40,6 @@ impl Review {
                         .clause
                         .contains("automatically become trained in one of those skills")
             }
-            Rule::LoreSchedule {
-                names,
-                picks,
-                stages,
-            } => {
-                distinct(names)
-                    && names
-                        .iter()
-                        .all(|n| n.ends_with(" Lore") && self.clause.contains(n))
-                    && (1..=2).contains(picks)
-                    && usize::from(*picks) <= names.len()
-                    && !stages.is_empty()
-                    && stages
-                        .iter()
-                        .all(|s| s.level.is_none_or(|l| (1..=20).contains(&l)))
-                    && stages
-                        .windows(2)
-                        .all(|s| s[0].rank < s[1].rank && s[0].level < s[1].level)
-            }
-            Rule::ConditionalPicks { group, picks } => {
-                *picks == 2 && matches!(group, SkillGroup::UndeadLore | SkillGroup::AnyLore)
-            }
-            Rule::TrainingPicks => true,
-            Rule::ScheduledTraining {
-                eligible,
-                restriction,
-                expert,
-            } => {
-                let suffix = match expert {
-                    1 => "st",
-                    2 => "nd",
-                    3 => "rd",
-                    _ => "th",
-                };
-                distinct(eligible)
-                    && eligible.iter().all(skill)
-                    && nonempty(restriction)
-                    && (1..=20).contains(expert)
-                    && self.clause
-                        == format!(
-                            "You become trained in one Lore skill and {restriction}. At {expert}{suffix} level, you become expert in the chosen skills."
-                        )
-            }
             Rule::LoreIncreases { title, repeat } => {
                 nonempty(title) && nonempty(repeat) && owner.pack().as_str() == "feats-srd"
             }
@@ -131,23 +53,6 @@ impl Review {
             }
             Rule::ExactIncreases { flags } => distinct(flags) && flags.iter().all(|s| nonempty(s)),
             Rule::UntrainedChoice { flag } => nonempty(flag),
-            Rule::SkillLoreTable {
-                flag,
-                restriction,
-                corrections,
-            } => {
-                nonempty(flag)
-                    && nonempty(restriction)
-                    && corrections.iter().enumerate().all(|(i, c)| {
-                        nonempty(&c.option)
-                            && skill(&c.original)
-                            && skill(&c.printed)
-                            && c.original != c.printed
-                            && !corrections[..i]
-                                .iter()
-                                .any(|other| other.option == c.option)
-                    })
-            }
             Rule::PriorSelection {
                 flag,
                 token,
@@ -160,21 +65,6 @@ impl Review {
                     && providers
                         .iter()
                         .all(|key| key != owner && key.pack().as_str() == "classfeatures")
-            }
-            Rule::OtherSkill {
-                skills, additional, ..
-            } => {
-                let [first, second] = skills;
-                let bonus = format!("{first} or {second} plus one skill of your choice");
-                let both = format!("already trained in both {first} and {second}");
-                distinct(skills)
-                    && skills.iter().all(skill)
-                    && if *additional {
-                        self.clause.contains(&bonus) && self.clause.contains(&both)
-                    } else {
-                        self.clause.contains("trained in both skills")
-                            && !self.clause.contains(&bonus)
-                    }
             }
             Rule::TrainedOrExpert {
                 skill: base,
@@ -272,9 +162,129 @@ impl Review {
             && nonempty(&self.reason)
             && nonempty(&self.clause)
             && (matches!(owner.pack().as_str(), "feats-srd" | "classfeatures")
-                || (owner.pack().as_str() == "heritages"
-                    && matches!(self.rule, Rule::ScheduledTraining { .. }))
                 || (owner.pack().as_str() == "backgrounds"
                     && matches!(self.rule, Rule::NamedLore { .. })))
+    }
+}
+
+impl super::types::Training {
+    pub(crate) fn valid(&self) -> bool {
+        let mut keys = std::collections::BTreeSet::new();
+        let mut claims = std::collections::BTreeSet::new();
+        let subject = |s: &String| {
+            STANDARD_SKILLS.contains(&s.as_str())
+                || (s.trim() == s && s.ends_with(" Lore") && s.len() > 5)
+                || matches!(s.as_str(), "any_skill" | "any_lore" | "undead_lore")
+        };
+        let lessons = |rows: &[super::types::Lesson], picks: u8, rules: &[usize]| {
+            rows.iter().all(|row| {
+                distinct(&row.subjects)
+                    && (!row.upgrade_if_trained
+                        || (row.rank.is_none()
+                            && row.active.is_none()
+                            && row.requires.is_none()
+                            && row.then.is_empty()
+                            && !row.increase
+                            && !row.structured))
+                    && row.then.iter().all(|stage| (1..=20).contains(&stage.level))
+                    && row.then.windows(2).all(|pair| {
+                        pair[0].level < pair[1].level && pair[0].rank.value() < pair[1].rank.value()
+                    })
+                    && row.then.first().is_none_or(|stage| {
+                        stage.level > row.level.unwrap_or(0)
+                            && stage.rank.value() > row.rank.unwrap_or(Trained).value()
+                    })
+                    && row.subjects.iter().all(subject)
+                    && row.level.is_none_or(|n| (1..=20).contains(&n))
+                    && row
+                        .position
+                        .is_none_or(|n| picks == 2 && (1..=2).contains(&n))
+                    && row.rule.is_none_or(|i| rules.contains(&i))
+                    && row.different.is_none_or(|i| {
+                        row.requires.is_some()
+                            && row.also_trained.is_none()
+                            && row.prompt.is_some_and(|p| p != i)
+                    })
+                    && row.clause.as_ref().is_none_or(|s| !s.trim().is_empty())
+                    && row.restrictions.iter().all(|s| !s.trim().is_empty())
+                    && row.active.is_some() == row.comparison.is_some()
+                    && (!row.structured || row.rule.is_some() && row.clause.is_none())
+                    && row.also_trained.as_ref().is_none_or(|s| {
+                        subject(s) && (row.requires.is_some() || row.upgrade_if_trained)
+                    })
+                    && row.except.as_ref().is_none_or(|v| {
+                        row.subjects == ["any_skill"]
+                            && (v.is_empty() || distinct(v))
+                            && v.iter().all(|s| STANDARD_SKILLS.contains(&s.as_str()))
+                    })
+            })
+        };
+        self.digest.len() == 64
+            && self.digest.bytes().all(|c| c.is_ascii_hexdigit())
+            && !self.award.is_empty()
+            && self.award.iter().all(|a| {
+                !a.key.trim().is_empty()
+                    && (!a.key.starts_with('/')
+                        || a.prompts
+                            .iter()
+                            .any(|p| a.key == format!("/system/rules/{}:training", p.rule)))
+                    && a.restriction
+                        .as_ref()
+                        .is_none_or(|r| !a.options.is_empty() && !r.trim().is_empty())
+                    && keys.insert(&a.key)
+                    && !a.clause.trim().is_empty()
+                    && a.claim.len() == a.paths.len()
+                    && a.prompts.iter().all(|p| {
+                        !p.flag.is_empty()
+                            && (a.paths.iter().any(|s| p.referenced_by(s))
+                                || a.grant.iter().any(|row| row.prompt == Some(p.rule)))
+                            && a.prompts
+                                .iter()
+                                .filter(|x| x.rule == p.rule || x.flag == p.flag)
+                                .count()
+                                == 1
+                    })
+                    && a.grant
+                        .iter()
+                        .chain(a.fallback.iter().flat_map(|f| &f.grant))
+                        .all(|t| {
+                            [t.prompt, t.different]
+                                .into_iter()
+                                .flatten()
+                                .all(|i| a.prompts.iter().any(|p| p.rule == i))
+                        })
+                    && (a.options.is_empty()
+                        || (a.picks == 1
+                            && !a.claim.is_empty()
+                            && a.grant.is_empty()
+                            && a.options.iter().all(|b| {
+                                !b.label.is_empty()
+                                    && b.subjects.len() >= a.claim.len()
+                                    && distinct(&b.subjects)
+                                    && b.subjects.iter().all(subject)
+                            })))
+                    && a.claim.iter().all(|i| claims.insert(i))
+                    && a.paths.iter().all(|s| {
+                        if s.contains('{') {
+                            a.prompts.iter().any(|p| p.referenced_by(s))
+                        } else {
+                            s.starts_with("system.skills.") && s.ends_with(".rank")
+                        }
+                    })
+                    && (!a.grant.is_empty() || !a.claim.is_empty())
+                    && a.picks <= 2
+                    && lessons(&a.grant, a.picks, &a.claim)
+                    && a.when.is_some() != a.test.is_empty()
+                    && a.test.iter().all(subject)
+                    && a.fallback.as_ref().is_none_or(|f| {
+                        !f.condition.trim().is_empty()
+                            && f.subjects
+                                .as_ref()
+                                .is_none_or(|v| distinct(v) && v.iter().all(subject))
+                            && (!f.selected || f.when.is_none() && !a.claim.is_empty())
+                            && matches!(f.picks, None | Some(1 | 2))
+                            && lessons(&f.grant, f.picks.unwrap_or(1), &a.claim)
+                    })
+            })
     }
 }

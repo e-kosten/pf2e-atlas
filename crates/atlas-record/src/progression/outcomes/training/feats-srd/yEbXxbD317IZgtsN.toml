@@ -1,0 +1,10 @@
+# Dustsoul
+owner = "feats-srd:yEbXxbD317IZgtsN"
+digest = "7ea1576751102604c4ca2cdb51d2c460578fa3c9c74a91ee2a3c049d1cf400b7"
+
+[[award]]
+key = "0:178"
+clause = "If you would automatically become trained in Survival (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.survival.rank"]
+fallback = { condition = "you would automatically become trained in Survival" }

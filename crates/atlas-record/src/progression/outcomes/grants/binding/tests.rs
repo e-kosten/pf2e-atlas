@@ -1,0 +1,156 @@
+use super::*;
+use serde_json::{Value, json};
+
+fn declaration(awards: Value) -> Training {
+    serde_json::from_value(json!({"digest":"0".repeat(64),"award":awards})).unwrap()
+}
+fn resolve(awards: Value) -> ProficiencyEvidence {
+    let mut defs = declaration(awards);
+    assert!(defs.valid());
+    let text = defs
+        .award
+        .iter()
+        .map(|a| a.clause.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let record = crate::progression::tests::record(
+        "feats-srd",
+        json!({
+            "_id":"SyntheticGrant01","type":"feat","name":"Unseen",
+            "system":{"description":{"value":format!("<p>{text}</p>")},"actionType":{"value":"passive"},"level":{"value":1},"rules":[]}
+        }),
+    );
+    assert!(proficiency_evidence(&record).grants.is_empty());
+    let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
+        unreachable!()
+    };
+    let context = Context {
+        record: &record,
+        item,
+        rules: &[],
+    };
+    defs.digest = defs.digest(&context).unwrap();
+    let mut decisions = SourceDecisions::default();
+    defs.apply(&context, &mut decisions);
+    decisions.finish(None)
+}
+
+#[test]
+fn new_subjects_compose_without_a_parser() {
+    let result = resolve(json!([
+        {"key":"fixed","clause":"You gain expert training in Society.",
+        "grant":[{"subjects":["Society"],"rank":"expert"}]},
+        {"key":"choice","clause":"Choose Sailing Lore or Fishing Lore.","picks":1,
+         "grant":[{"selection":"named","subjects":["Sailing Lore","Fishing Lore"],"option":0}]},
+        {"key":"upgrade","clause":"You also gain Town Lore.",
+        "grant":[{"subjects":["Town Lore"],"selection":"automatic","upgrade_if_trained":true}]},
+        {"key":"schedule","clause":"Choose two Lore skills.","picks":2,
+         "grant":[{"subjects":["any_lore"],"selection":"open","position":1,"then":[{"level":5,"rank":"expert"}]},
+                  {"subjects":["any_lore"],"selection":"open","position":2,"then":[{"level":7,"rank":"expert"}]}]}
+    ]));
+    assert!(result.diagnostics.is_empty());
+    let [fixed, choice, upgraded, schedule] = result.grants.as_slice() else {
+        panic!("expected four awards")
+    };
+    assert_eq!(fixed.alternatives[0].effects[0].effect.rank, Rank::Expert);
+    assert_eq!(choice.alternatives[0].picks, 1);
+    for (i, b) in choice.alternatives[0].effects.iter().enumerate() {
+        assert_eq!(b.effect.option, Some(i));
+        assert_eq!(b.effect.selection, OutcomeSelection::Named);
+    }
+    for (b, rank) in upgraded.alternatives[0]
+        .effects
+        .iter()
+        .zip([Rank::Trained, Rank::Expert])
+    {
+        let r = &b.effect;
+        assert_eq!(r.rank, rank);
+        assert!(
+            matches!(&r.activation,Some(OutcomeCondition::PriorRank{subject,comparison:GrantComparison::Exact,rank:previous}) if subject==&r.subject && *previous==rank.preceding())
+        );
+    }
+    assert_eq!(
+        schedule.alternatives[0]
+            .effects
+            .iter()
+            .map(|b| (b.effect.pick(), b.effect.level))
+            .collect::<Vec<_>>(),
+        [
+            (Some(1), None),
+            (Some(1), Some(5)),
+            (Some(2), None),
+            (Some(2), Some(7))
+        ]
+    );
+}
+
+#[test]
+fn mixed_decisions_cannot_be_partly_replaced() {
+    let mut defs = declaration(
+        json!([{"key":"fixed","clause":"Learn Arcana.","claim":[0],"paths":["system.skills.arcana.rank"]}]),
+    );
+    let owner = crate::progression::tests::record(
+        "feats-srd",
+        json!({
+            "_id":"UnrelatedClaim01","name":"Unseen","type":"feat","system":{
+              "description":{"value":"Learn Arcana."},"actionType":{"value":"passive"},
+              "rules":[{"key":"ActiveEffectLike","path":"system.skills.arcana.rank","value":1,"mode":"upgrade"},
+                       {"key":"ActiveEffectLike","path":"system.skills.society.rank","value":1,"mode":"upgrade"}]
+            }
+        }),
+    );
+    let SourceNodeView::Item(item) = SourceNodeView::from(owner.source()) else {
+        unreachable!()
+    };
+    let rules = evidence_rules(&owner, item);
+    let context = Context {
+        record: &owner,
+        item,
+        rules: &rules,
+    };
+    defs.digest = defs.digest(&context).unwrap();
+    let mut decisions = SourceDecisions::default();
+    decisions.grants.declare(
+        "pair".into(),
+        Picks::One,
+        ["Arcana", "Society"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| {
+                ProficiencyOutcome::fixed(
+                    format!("/system/rules/{i}"),
+                    subject(name).unwrap(),
+                    Rank::Trained,
+                )
+            }),
+    );
+    assert!(defs.compose(&context, &decisions.grants).is_none());
+    defs.apply(&context, &mut decisions);
+    assert!(decisions.grants.0.is_empty());
+    assert!(
+        decisions
+            .diagnostics
+            .iter()
+            .any(|d| d.reason == ProficiencyIssue::MissingWitness)
+    );
+}
+
+#[test]
+fn repeated_and_unbound_claims_are_invalid() {
+    assert!(!declaration(json!([{"key":"choice","clause":"Choose a skill.","picks":1,
+            "claim":[1],"paths":["system.skills.{item|flags.system.rulesSelections.unknown}.rank"]}])).valid());
+    let first = json!({"clause":"Training.","key":"first","claim":[0],"paths":["system.skills.arcana.rank"]});
+    let mut other = first.clone();
+    other["key"] = json!("other");
+    assert!(!declaration(json!([first, other])).valid());
+    assert!(!declaration(json!([{"clause":"Training.","key":"first","claim":[0],"paths":["system.skills.arcana.rank"],"restriction":"unsupported"}])).valid());
+    for bad in [
+        json!({"subjects":["Arcana"],"different":0}),
+        json!({"subjects":["unknown"]}),
+        json!({"subjects":["Arcana"],"prompt":2}),
+        json!({"subjects":["Society"],"rule":0}),
+        json!({"subjects":["Arcana"],"then":[{"rank":"trained","level":1}]}),
+    ] {
+        assert!(!declaration(json!([{"key":"test","clause":"Learn.","grant":[bad]}])).valid());
+    }
+}

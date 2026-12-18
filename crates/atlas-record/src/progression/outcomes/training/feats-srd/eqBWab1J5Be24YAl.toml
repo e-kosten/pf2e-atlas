@@ -1,0 +1,10 @@
+# Catfolk Lore
+owner = "feats-srd:eqBWab1J5Be24YAl"
+digest = "41c5b15ac131ea68394ea192df4e291eb5bcd73ccfbb8ed80454381a31848e91"
+
+[[award]]
+key = "0:186"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.acrobatics.rank", "system.skills.survival.rank"]
+fallback = { condition = "you would automatically become trained in Acrobatics or Survival", affected = true }

@@ -1,0 +1,10 @@
+# Psychic Dedication
+owner = "feats-srd:OW3W2vMARiojda7e"
+digest = "f55cdd6e0b577149e7d3ab7a9cdef09f697dba5cdca96ffb3afa4c34c3ac97a8"
+
+[[award]]
+key = "0:44"
+clause = "You become trained in Occultism; if you were already trained in Occultism, you become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.occultism.rank"]
+fallback = { condition = "you’re already trained in Occultism", when = "trained" }

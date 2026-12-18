@@ -1,0 +1,10 @@
+# Ratfolk Lore
+owner = "feats-srd:mQYO501xyMgtIQ3W"
+digest = "49953ba56acf728d76d31164a5655dd8a482e017d82adfebef0f223ba5b98eb4"
+
+[[award]]
+key = "0:191"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.acrobatics.rank", "system.skills.stealth.rank"]
+fallback = { condition = "you would automatically become trained in Acrobatics or Stealth", affected = true }

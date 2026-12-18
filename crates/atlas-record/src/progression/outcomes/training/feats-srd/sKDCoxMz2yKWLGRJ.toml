@@ -1,0 +1,12 @@
+# Nephilim Lore
+owner = "feats-srd:sKDCoxMz2yKWLGRJ"
+digest = "fbcfaaf6a1657f7425a84d8b1328bfc982fb9f787d807e8f28d2f756fdcd91cd"
+
+[[award]]
+key = "0:129"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 2]
+paths = ["system.skills.religion.rank", "system.skills.{item|flags.system.rulesSelections.skill}.rank"]
+prompts = [{ rule = 1, flag = "skill" }]
+picks = 1
+fallback = { condition = "you would automatically become trained in Religion or the skill you chose (Diplomacy or Intimidation)", affected = true, grant = [{ subjects = ["any_skill"], selection = "open", except = ["Religion"] }] }

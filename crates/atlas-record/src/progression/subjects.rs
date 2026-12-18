@@ -143,7 +143,7 @@ fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
             if rank == ProficiencyRank::Expert
                 && skill
                     .as_ref()
-                    .is_some_and(|s| super::outcomes::written::disputed_expertise(record, s))
+                    .is_some_and(|s| super::outcomes::clauses::disputed_expertise(record, s))
             {
                 continue;
             }

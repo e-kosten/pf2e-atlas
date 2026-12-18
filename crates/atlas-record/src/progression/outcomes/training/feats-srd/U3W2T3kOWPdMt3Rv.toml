@@ -1,0 +1,9 @@
+# Rivethun Invoker Dedication
+owner = "feats-srd:U3W2T3kOWPdMt3Rv"
+digest = "752b2f6c0102dade3452413c12314d7a473ac7a5b519d273fce339d8edb0953c"
+
+[[award]]
+key = "1:127"
+clause = "You become an expert in Athletics and Religion."
+claim = [2, 3]
+paths = ["system.skills.athletics.rank", "system.skills.religion.rank"]

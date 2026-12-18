@@ -1,0 +1,9 @@
+# Know the Beat
+owner = "feats-srd:9lyFxaoZjF1ZjVN9"
+digest = "db484397c017d333aa9d6857f8416359e5fd424f5a59c12f8e7cd879dfd1ebc0"
+
+[[award]]
+key = "0:0:training:0"
+clause = "You become trained in your choice of Guild Lore, Legal Lore, Mercantile Lore, or Underworld Lore."
+picks = 1
+grant = [{ subjects = ["Guild Lore", "Legal Lore", "Mercantile Lore", "Underworld Lore"], selection = "named", option = 0 }]

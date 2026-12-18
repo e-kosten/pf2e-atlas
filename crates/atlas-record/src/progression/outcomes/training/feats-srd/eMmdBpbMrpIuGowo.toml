@@ -1,0 +1,10 @@
+# Snare Setter
+owner = "feats-srd:eMmdBpbMrpIuGowo"
+digest = "dbe49f2155735f5cd7713a48931e4222efe8b315b28dd35c878de9442945fb60"
+
+[[award]]
+key = "0:62"
+clause = "You gain the trained proficiency in Crafting. If you were already trained in Crafting, you instead become trained in a skill of your choice."
+claim = [1]
+paths = ["system.skills.crafting.rank"]
+fallback = { condition = "you’re already trained in Crafting", when = "trained" }

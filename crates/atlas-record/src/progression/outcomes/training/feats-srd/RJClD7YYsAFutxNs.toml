@@ -1,0 +1,10 @@
+# Elemental Lore
+owner = "feats-srd:RJClD7YYsAFutxNs"
+digest = "edb7d61f3ed7f1ac769bb1574321d34ca73075c5caeb55926774ba894da407fe"
+
+[[award]]
+key = "0:161"
+clause = "If you would automatically become trained in Survival (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.survival.rank"]
+fallback = { condition = "you would automatically become trained in Survival" }

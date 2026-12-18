@@ -1,0 +1,8 @@
+# Devil's Eye
+owner = "feats-srd:ncXK0Cc8dZ9TilSC"
+digest = "c11f40e391547f9641b8ad75fa5f1300c463b84fca53ad4a48bc44651a750e77"
+
+[[award]]
+key = "0:499"
+clause = "You also become an expert in Legal Lore and gain a +1 circumstance bonus to any check you make to read or negotiate a treatise, contract, or similar text."
+grant = [{ subjects = ["Legal Lore"], rank = "expert" }]

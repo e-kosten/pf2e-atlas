@@ -2542,21 +2542,23 @@ fn linked_limited_training_cannot_prove_a_permanent_co_award() {
 }
 
 #[test]
+#[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn conflicting_skill_choices_cannot_establish_an_award() {
-    for other in ["athletics", "religion"] {
-        let source = record(
-            "feats-srd",
-            json!({"_id":"ChoiceTraining01","name":"Practice","type":"feat","system":{"traits":{"value":["archetype","dedication"]},"level":{"value":2},"category":"class",
-                "actionType":{"value":"passive"},"description":{"value":"<p>You become trained in your choice of Medicine or Athletics; if you were already trained in that skill, you become an expert instead.</p>"},
-                "rules":[
-                {"key":"ChoiceSet","flag":"training","choices":[{"value":other},{"value":"medicine"}]},
-                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.training}.rank","value":1},
-                {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}
-            ]}}),
-        );
+    let path = std::path::Path::new(&std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+        .join("packs/pf2e/feats/archetype/magic-warrior/magic-warrior-dedication.json");
+    let original: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    for changed in [false, true] {
+        let mut doc = original.clone();
+        let rules = doc["system"]["rules"].as_array_mut().unwrap();
+        if changed {
+            rules[1]["choices"][1]["value"] = json!("religion");
+        }
+        let index = rules.len();
+        rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}));
+        let source = record("feats-srd", doc);
         assert_eq!(
-            award_skills(&source, 2).choices.len(),
-            usize::from(other == "athletics")
+            award_skills(&source, index).choices.len(),
+            usize::from(!changed)
         );
     }
 }

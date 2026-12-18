@@ -1,0 +1,10 @@
+# Anvil Dwarf
+owner = "heritages:kRDsVbhdBVeSlpBa"
+digest = "6901a3f4d73329e781a4d5552e035a259f4ffb28b5d2a5f41611e09a75720215"
+
+[[award]]
+key = "0:204"
+clause = "You become trained in Crafting (or another skill if you were already trained in Crafting) and gain the @UUID[Compendium.pf2e.feats-srd.Item.Specialty Crafting] skill feat, but you can pick two different specialties instead of one."
+claim = [0]
+paths = ["system.skills.crafting.rank"]
+fallback = { condition = "you’re already trained in Crafting", when = "trained" }

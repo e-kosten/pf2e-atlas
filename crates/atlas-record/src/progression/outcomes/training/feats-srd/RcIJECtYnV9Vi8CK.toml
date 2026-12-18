@@ -1,0 +1,10 @@
+# Bugbear Lore
+owner = "feats-srd:RcIJECtYnV9Vi8CK"
+digest = "edd8697189f6b5f1086344670b12702c74f1b604ba08914a5d94d1f8a3e39200"
+
+[[award]]
+key = "0:162"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.intimidation.rank", "system.skills.stealth.rank"]
+fallback = { condition = "you would automatically become trained in Intimidation or Stealth", affected = true }

@@ -159,7 +159,7 @@ pub(in crate::progression) fn correction(
     original: &str,
     clause: &str,
 ) -> Option<&'static str> {
-    let review = reviewed::CATALOG.as_ref().ok()?.get(record.key())?;
+    let review = reviewed::review_for(record)?;
     let reviewed::evidence::Rule::NamedLore {
         name,
         replaces: Some(expected),
@@ -414,7 +414,7 @@ enum Award<'a> {
     },
 }
 
-use super::written::independent_tail;
+use super::clauses::independent_tail;
 
 fn complete_award(span: &str, tail: &str) -> bool {
     if span.ends_with(';') {
@@ -514,7 +514,7 @@ fn award<'a>(
                 || record.key().pack().as_str() == "backgrounds"))
             .then_some(Award::Open(span));
     }
-    let named = if let Some(review) = reviewed::CATALOG.as_ref().ok()?.get(record.key())
+    let named = if let Some(review) = reviewed::review_for(record)
         && let reviewed::evidence::Rule::NamedLore {
             name,
             replaces: None,
@@ -638,7 +638,7 @@ fn disputed_schedule<'a>(
         }
         let mirrors = clauses.iter().any(|clause| if let Some(ProficiencySubject::Lore { name }) = lore(path) {
             clause.contains(&name)
-                || matches!(reviewed::CATALOG.as_ref().ok().and_then(|c|c.get(record.key())).map(|r|&r.rule),
+                || matches!(reviewed::review_for(record).map(|r|&r.rule),
                 Some(reviewed::evidence::Rule::NamedLore{replaces:Some(raw),name:target}) if raw==&name && clause.contains(target))
         } else {
             path.ends_with(".lore}") && clause.contains("either ")

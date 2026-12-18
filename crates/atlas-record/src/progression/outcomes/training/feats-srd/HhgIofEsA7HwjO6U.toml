@@ -1,0 +1,10 @@
+# Sarangay Lore
+owner = "feats-srd:HhgIofEsA7HwjO6U"
+digest = "5383976feb2ea5f6b9591b395dfe64dbda8c0ff74350c93c652f2391db6aaf5f"
+
+[[award]]
+key = "0:132"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.nature.rank", "system.skills.survival.rank"]
+fallback = { condition = "you would automatically become trained in Nature or Survival", affected = true }

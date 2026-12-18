@@ -1,0 +1,12 @@
+# Magical Knowledge
+owner = "feats-srd:yOybxBkebeeuHWuy"
+digest = "11ff534473a93d9a63b811050b655a6ed9c16add3c491b442030ea11fd5e4ee0"
+
+[[award]]
+key = "0:0"
+clause = "Increase your proficiency rank in one of Arcana, Nature, Occultism, or Religion from expert to master and in another from trained to expert."
+picks = 2
+grant = [
+    { subjects = ["Arcana", "Nature", "Occultism", "Religion"], rank = "master", selection = "named", increase = true, option = 0, position = 1, requires = "expert" },
+    { subjects = ["Arcana", "Nature", "Occultism", "Religion"], rank = "expert", selection = "named", increase = true, option = 0, position = 2, requires = "trained" },
+]

@@ -282,7 +282,28 @@ fn matching_primary_does_not_clear_a_missing_sibling() {
         "feats-srd",
         json!({"_id":"MissingSibling01","type":"feat","name":"Harbor","system":{"description":{"value":clause},"actionType":{"value":"passive"},"rules":[]}}),
     );
-    let mut facts = ProficiencySupport::default().interpret(&source);
+    // New free text alone has no authority. Build the positive control
+    // independently so the audit does not depend on a shipped declaration.
+    let empty = ProficiencySupport::default().interpret(&source);
+    assert!(empty.grants.is_empty());
+    let mut input = SourceDecisions::default();
+    let lore = ProficiencySubject::Lore {
+        name: "Harbor Lore".into(),
+    };
+    let expert = ProficiencyRank::Expert;
+    let grant = |s, rank| ProficiencyOutcome::fixed("/system/description/value".into(), s, rank);
+    input
+        .grants
+        .fixed(grant(named_skill("arcana").unwrap(), expert));
+    input.grants.declare(
+        "harbor".into(),
+        Picks::Fixed,
+        [
+            grant(lore.clone(), ProficiencyRank::Trained),
+            grant(lore, expert),
+        ],
+    );
+    let mut facts = input.finish(None);
     assert_eq!(facts.grants.len(), 2);
     assert!(sibling_gaps(clause, &facts).is_empty());
     facts.grants.retain(|g| {
@@ -334,6 +355,13 @@ fn audit_proficiency_sources() {
         support.observe(&record("actionspf2e", doc));
     });
     let mut candidates = vec![];
+    let mut declared: std::collections::BTreeSet<_> = reviewed::CATALOG
+        .as_ref()
+        .unwrap()
+        .iter()
+        .filter(|(_, entry)| entry.training.is_some())
+        .map(|(k, _)| k.clone())
+        .collect();
     for (pack, dir) in [
         ("feats-srd", "feats"),
         ("backgrounds", "backgrounds"),
@@ -349,16 +377,44 @@ fn audit_proficiency_sources() {
             let leads = inventory(&doc["system"]);
             let owner = record(pack, doc);
             support.observe(&owner);
-            if !leads.is_empty() {
+            if declared.remove(owner.key()) || !leads.is_empty() {
                 candidates.push((pack, owner, leads))
             }
         });
     }
+    assert!(
+        declared.is_empty(),
+        "orphaned training providers: {declared:?}"
+    );
     let mut report = Report::new();
     let mut errors = vec![];
     for (pack, owner, leads) in candidates {
         let facts = support.interpret(&owner);
         let key = owner.key().to_string();
+        if let Some(input) = reviewed::CATALOG
+            .as_ref()
+            .unwrap()
+            .get(owner.key())
+            .and_then(|entry| entry.training.as_ref())
+        {
+            for expected in input.check_source(&owner) {
+                assert_eq!(
+                    facts.grants.iter().filter(|g| g.key == expected).count(),
+                    1,
+                    "{key} {expected}"
+                );
+            }
+            assert!(
+                !facts
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.reason == ProficiencyIssue::MissingWitness),
+                "stale training witness on {key}"
+            );
+        }
+        if leads.is_empty() {
+            continue;
+        }
         for (path, value) in &leads {
             if let Some(clause) = value["fragment"].as_str() {
                 for issue in inline_gaps(clause, &facts)

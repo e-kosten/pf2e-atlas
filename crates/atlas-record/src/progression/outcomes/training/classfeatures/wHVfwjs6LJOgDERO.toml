@@ -1,0 +1,8 @@
+# Master Tactician
+owner = "classfeatures:wHVfwjs6LJOgDERO"
+digest = "a28068bf33a03f92013281bf26bea208795f24313424c4d0539bf3101ae6570a"
+
+[[award]]
+key = "0:425"
+clause = "In addition, you gain legendary proficiency in Warfare Lore."
+grant = [{ subjects = ["Warfare Lore"], rank = "legendary" }]

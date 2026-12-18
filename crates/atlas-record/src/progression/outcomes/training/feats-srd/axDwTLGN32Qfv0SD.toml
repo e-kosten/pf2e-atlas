@@ -1,0 +1,10 @@
+# Divine Dragonblood
+owner = "feats-srd:axDwTLGN32Qfv0SD"
+digest = "f014a5775ed1dcb43584d5c6f225735faf4d76f8c666127952b815202081dd5a"
+
+[[award]]
+key = "0:218"
+clause = "If you would automatically become trained in Religion (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.religion.rank"]
+fallback = { condition = "you would automatically become trained in Religion" }

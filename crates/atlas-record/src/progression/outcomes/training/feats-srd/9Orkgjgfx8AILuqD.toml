@@ -1,0 +1,10 @@
+# Warren Navigator
+owner = "feats-srd:9Orkgjgfx8AILuqD"
+digest = "c40dc093eb6f2e2e6dfa61d561c1ceea71dd5ec2ee83bda04eb5a892d209d125"
+
+[[award]]
+key = "0:51"
+clause = "If you would automatically become trained in Survival (from your background or class, for example), you become trained in another skill of your choice."
+claim = [0]
+paths = ["system.skills.survival.rank"]
+fallback = { condition = "you would automatically become trained in Survival" }

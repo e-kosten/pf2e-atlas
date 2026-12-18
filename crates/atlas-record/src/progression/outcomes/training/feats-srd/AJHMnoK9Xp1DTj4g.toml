@@ -1,0 +1,27 @@
+# Clan Lore
+owner = "feats-srd:AJHMnoK9Xp1DTj4g"
+digest = "33994ef4dd313ea200ca30626372e5dfa1d49eea629121f2b31dcbf8feac9dd9"
+
+[[award]]
+key = "0:171"
+clause = "You also become trained in the listed Lore for your clan."
+claim = [1, 2]
+paths = ["system.skills.{item|flags.system.rulesSelections.clan.skillOne}.rank", "system.skills.{item|flags.system.rulesSelections.clan.skillTwo}.rank"]
+prompts = [{ rule = 0, flag = "clan" }]
+picks = 1
+fallback = { condition = "you would automatically become trained in one of the two skills of your clan", affected = true, subjects = ["Diplomacy", "Society", "Crafting", "Survival", "Nature", "Athletics", "Medicine", "Thievery", "Religion", "Arcana", "Occultism", "Intimidation"], grant = [{ subjects = ["any_skill"], selection = "open", clause = "If you would automatically become trained in one of these skills (from your background or class, for example), you instead become trained in a skill of your choice.", except = [] }] }
+restriction = "If you come from a clan not listed here, you become trained in an appropriate selection of skills as determined by your GM."
+options = [
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Aringeld", subjects = ["Diplomacy", "Society", "Mercantile Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Breakiron", subjects = ["Crafting", "Survival", "Alchemy Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Firecask", subjects = ["Crafting", "Nature", "Alcohol Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Gelderon", subjects = ["Athletics", "Nature", "Farming Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Grimmark", subjects = ["Crafting", "Society", "Architecture Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Ironfist", subjects = ["Crafting", "Medicine", "Smelting Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Molgrade", subjects = ["Crafting", "Thievery", "Smithing Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Oriddus", subjects = ["Religion", "Society", "Dwarven Pantheon Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Runebinder", subjects = ["Arcana", "Occultism", "Academia Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Stonefist", subjects = ["Athletics", "Intimidation", "Warfare Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Tolorr", subjects = ["Diplomacy", "Society", "Library Lore"] },
+    { label = "PF2E.SpecificRule.Dwarf.DwarvenClan.Vanderholl", subjects = ["Athletics", "Crafting", "Labor Lore"] },
+]

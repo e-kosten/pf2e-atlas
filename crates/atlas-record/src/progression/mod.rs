@@ -70,6 +70,10 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use title::normalize_title;
 
+/// Deterministic checked evidence is part of reference freshness.
+pub fn grant_evidence_input() -> &'static str {
+    include_str!(concat!(env!("OUT_DIR"), "/grant_evidence.json"))
+}
 const MAPPING_INPUT: &str = include_str!(concat!(env!("OUT_DIR"), "/prerequisite_mappings.json"));
 static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
     std::sync::LazyLock::new(|| {

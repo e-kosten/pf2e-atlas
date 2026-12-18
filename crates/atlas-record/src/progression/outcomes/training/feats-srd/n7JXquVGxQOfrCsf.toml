@@ -1,0 +1,13 @@
+# Ancestral Insight
+owner = "feats-srd:n7JXquVGxQOfrCsf"
+digest = "ead2025ec7a2ceaab4c9b91280132999643ad351f675cb2383d40831ed4795ae"
+
+[[award]]
+key = "0:65:training:0"
+clause = "You gain the trained proficiency rank in Alghollthu Lore and Azlanti Lore."
+grant = [{ subjects = ["Alghollthu Lore"] }]
+
+[[award]]
+key = "0:65:training:1"
+clause = "You gain the trained proficiency rank in Alghollthu Lore and Azlanti Lore."
+grant = [{ subjects = ["Azlanti Lore"] }]
