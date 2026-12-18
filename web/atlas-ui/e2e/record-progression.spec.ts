@@ -2039,7 +2039,8 @@ test("keeps the first grant page visible and retries a failed continuation", asy
         result: {
           ...view.result,
           offset: firstPageSize,
-          page: { links: links.slice(split), dependents: [] },
+          // Preserve the real cursor. Open skill choices can extend past this page.
+          page: { ...view.result.page, links: links.slice(split) },
         },
       };
       return route.fulfill({

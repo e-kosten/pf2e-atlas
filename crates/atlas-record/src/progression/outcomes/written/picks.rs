@@ -16,9 +16,9 @@ impl Context<'_> {
         };
         let key = format!("{field}:selection");
         match &review.rule {
-            Rule::TrainingPicks { effects } => {
+            Rule::TrainingPicks => {
                 if valid {
-                    self.multiple_picks(clause, effects, evidence)
+                    self.multiple_picks(clause, evidence)
                 } else {
                     evidence.diagnostics.push(missing())
                 }
@@ -29,7 +29,7 @@ impl Context<'_> {
                 stages,
             } => {
                 if !valid
-                    || !evidence.diagnostics.is_empty()
+                    || self.disputed_target(evidence, true, |s| matches!(s,Subject::Lore {name} if names.iter().any(|n| n.eq_ignore_ascii_case(name))))
                     || evidence
                         .grants
                         .iter()
@@ -63,7 +63,7 @@ impl Context<'_> {
                 }
             }
             Rule::ConditionalPicks { group, picks } => {
-                if !valid || !evidence.grants.is_empty() || !evidence.diagnostics.is_empty() {
+                if !valid || self.overlaps_choice(evidence, &[]) {
                     evidence.diagnostics.push(missing());
                     return;
                 }
@@ -83,18 +83,27 @@ impl Context<'_> {
                     }
                 }
             }
-            Rule::CorrectedChoice { conflict, skills } => {
+            Rule::CorrectedChoice { skills, .. } => {
                 // Supply only the missing choice. The ordinary replacement
                 // binder verifies the other awards and their common scope.
-                let disputed = evidence.diagnostics.iter().any(|d| {
-                    d.field == format!("/system/rules/{conflict}")
-                        && d.reason == ProficiencyIssue::Conflict
-                });
-                let witnessed = matches!(
-                    self.rules.get(*conflict), Some(Some(RuleSource::ActiveEffectLike(rule)))
-                        if self.disputed_training(*conflict, rule)
-                );
-                if !valid || !disputed || !witnessed {
+                let disputed = evidence
+                    .diagnostics
+                    .iter()
+                    .filter(|d| {
+                        let Some(i) = d
+                            .field
+                            .strip_prefix("/system/rules/")
+                            .and_then(|s| s.parse::<usize>().ok())
+                        else {
+                            return false;
+                        };
+                        d.reason == ProficiencyIssue::Conflict
+                            && matches!(
+                    self.rules.get(i), Some(Some(RuleSource::ActiveEffectLike(rule)))
+                        if self.disputed_training(i, rule))
+                    })
+                    .count();
+                if !valid || disputed != 1 {
                     // A stale correction is a catalog maintenance issue.
                     // Leave independent source diagnostics intact.
                     return;
@@ -113,14 +122,14 @@ impl Context<'_> {
                 rank,
                 prior: input,
             } => {
-                if !valid || !evidence.grants.is_empty() || !evidence.diagnostics.is_empty() {
-                    evidence.diagnostics.push(missing());
-                    return;
-                }
                 let subjects = skills
                     .iter()
                     .map(|name| Subject::Skill { name: name.clone() })
                     .collect::<Vec<_>>();
+                if !valid || self.overlaps_choice(evidence, &subjects) {
+                    evidence.diagnostics.push(missing());
+                    return;
+                }
                 let Some((last, rest)) = skills.split_last() else {
                     evidence.diagnostics.push(missing());
                     return;
@@ -171,64 +180,52 @@ impl Context<'_> {
                 evidence.grants.substitute(&key, selection, change, others);
             }
             Rule::OtherSkill {
-                effect,
                 skills,
-                additional,
+                additional: bonus,
             } => {
-                let path = format!("/system/rules/{effect}");
-                let locations = evidence
-                    .grants
-                    .located()
-                    .filter_map(|(i, r)| (r.field == path).then_some(i))
-                    .collect::<Vec<_>>();
+                // One prompt must witness the entire named choice. An
+                // unrelated effect may move its field without changing it.
                 let candidates = evidence
                     .grants
-                    .iter_mut()
-                    .filter(|p| p.field == path)
-                    .collect::<Vec<_>>();
-                let bonus = *additional;
-                if !valid
-                    || candidates.len() != skills.len()
-                    || !skills.iter().all(|name| {
-                        candidates.iter().any(|p| {
-                            matches!(&p.subject, Subject::Skill { name: actual } if actual == name)
-                                && training_option(p, skills, bonus)
-                        })
+                    .located()
+                    .filter(|(_, p)| {
+                        training_option(p, skills, *bonus)
+                            && matches!(&p.subject, Subject::Skill{name} if skills.contains(name))
                     })
+                    .collect::<Vec<_>>();
+                let [(i, a), (j, b)] = candidates.as_slice() else {
+                    evidence.diagnostics.push(missing());
+                    return;
+                };
+                if !valid
+                    || a.subject == b.subject
+                    || a.field != b.field
+                    || a.producer != b.producer
+                    || a.option == b.option
                 {
                     evidence.diagnostics.push(missing());
                     return;
                 }
-                let subjects = candidates
-                    .iter()
-                    .map(|p| p.subject.clone())
-                    .collect::<Vec<_>>();
-                for p in candidates {
-                    p.written = Some(clause.clone());
-                }
+                let subjects = vec![a.subject.clone(), b.subject.clone()];
                 if !evidence
                     .grants
-                    .join(&key, &locations, Picks::One, std::convert::identity)
+                    .join(&key, &[*i, *j], Picks::One, |mut rows| {
+                        for row in &mut rows {
+                            row.written = Some(clause.clone());
+                        }
+                        rows
+                    })
                 {
                     return;
                 }
-                let (change, mut p) = replacement(
+                replacements::substitute_prior(
+                    evidence,
+                    &key,
                     clause,
-                    Trained,
-                    subjects.clone(),
-                    ReplacementScope::Whole,
-                    format!("you’re already trained in both {}", skills.join(" and ")),
+                    subjects,
+                    &format!("both {}", skills.join(" and ")),
                 );
-                p.availability = Some(OutcomeCondition::All(
-                    subjects
-                        .iter()
-                        .map(|s| prior(s, GrantComparison::AtLeast, Ranked(Trained)))
-                        .collect(),
-                ));
-                evidence
-                    .grants
-                    .substitute(&key, Picks::One, change, vec![p]);
-                if bonus {
+                if *bonus {
                     let mut p = grant(clause, selected_skill(), Trained);
 
                     p.selection = Open;
@@ -246,6 +243,9 @@ impl Context<'_> {
 // an independent award. In either case keep the actual source predicates.
 fn training_option(p: &ProficiencyOutcome, skills: &[String; 2], bonus: bool) -> bool {
     if p.rank != Trained
+        || p.level.is_some()
+        || p.lifetime != atlas_domain::GrantLifetime::Permanent
+        || p.increase_from().is_some()
         || p.producer.is_none()
         || p.option.is_none()
         || p.selection != Named
@@ -268,14 +268,10 @@ fn training_option(p: &ProficiencyOutcome, skills: &[String; 2], bonus: bool) ->
 }
 
 impl Context<'_> {
-    /// Bind only an exact set of three adjacent prompts and effects matching
+    /// Bind exactly three distinct prompts and matching effects for
     /// the written award. One training effect may target the skill object,
     /// not its rank. In that case the sentence supplies the missing grant.
-    fn training_pick(
-        &self,
-        index: usize,
-        rank: ProficiencyRank,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    fn training_pick(&self, index: usize, rank: ProficiencyRank) -> Option<ProficiencyOutcome> {
         let RuleSource::ActiveEffectLike(rule) = self.rules.get(index)?.as_ref()? else {
             return None;
         };
@@ -293,7 +289,7 @@ impl Context<'_> {
             _ => return None,
         };
         let (producer, prompt) = self.prompt(index, awards::binding_flag(binding)?)?;
-        if producer + 1 != index || !matches!(prompt.predicate, SourcePresence::Missing) {
+        if !matches!(prompt.predicate, SourcePresence::Missing) {
             return None;
         }
         let Choices::ChoiceSetConfig(config) = prompt.choices.as_value()? else {
@@ -305,56 +301,63 @@ impl Context<'_> {
             access::description(),
             rule.value.as_value()?,
         )?;
-        (matches!(rows.as_slice(),[r] if r.subject==selected_skill())
-            && rows.iter().all(|r| {
-                r.rank == rank
-                    && r.level.is_none()
-                    && r.eligibility
-                        == Some(prior(&r.subject, GrantComparison::Exact, rank.preceding()))
-            }))
-        .then_some(rows)
+        let [row]: [ProficiencyOutcome; 1] = rows.try_into().ok()?;
+        (row.subject == selected_skill()
+            && row.rank == rank
+            && row.level.is_none()
+            && row.eligibility
+                == Some(prior(
+                    &row.subject,
+                    GrantComparison::Exact,
+                    rank.preceding(),
+                )))
+        .then_some(row)
     }
 
-    fn multiple_picks(&self, rest: &str, effects: &[usize; 3], evidence: &mut SourceDecisions) {
-        let effect_indices = self
-            .rules
-            .iter()
-            .enumerate()
-            .filter_map(|(index, rule)| match rule {
-                Some(RuleSource::ActiveEffectLike(r))
-                    if r.path.as_value()?.starts_with("system.skills.") =>
-                {
-                    Some(index)
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        if effect_indices.as_slice() != effects {
+    fn multiple_picks(&self, rest: &str, evidence: &mut SourceDecisions) {
+        let candidates = |rank| {
+            let mut picks = (0..self.rules.len())
+                .filter_map(|i| Some((i, self.training_pick(i, rank)?)))
+                .collect::<Vec<_>>();
+            picks.sort_by_key(|(_, row)| row.producer);
+            picks
+        };
+        let Ok([(first, mut a), (second, mut b)]): Result<[_; 2], _> =
+            candidates(Trained).try_into()
+        else {
+            return;
+        };
+        let Ok([(third, mut c)]): Result<[_; 1], _> = candidates(Expert).try_into() else {
+            return;
+        };
+        let (Some(first_prompt), Some(second_prompt), Some(expert_prompt)) =
+            (a.producer, b.producer, c.producer)
+        else {
+            return;
+        };
+        if first_prompt == second_prompt || [first_prompt, second_prompt].contains(&expert_prompt) {
             return;
         }
-        let &[first, second, third] = effect_indices.as_slice() else {
-            return;
-        };
-        let (Some(mut a), Some(mut b), Some(c)) = (
-            self.training_pick(first, Trained),
-            self.training_pick(second, Trained),
-            self.training_pick(third, Expert),
-        ) else {
-            return;
-        };
-        let Some(first_prompt) = a[0].producer else {
-            return;
-        };
-        // Every well-formed declaration must agree with the ordinary reader.
-        // Keep its evidence coordinates. Retain any missing-path diagnostic.
-        for (index, rows) in [(first, &mut a), (second, &mut b)] {
+        // Verify every well-formed declaration against the ordinary reader.
+        // Only training may have the documented missing rank suffix.
+        let mut positions = Vec::new();
+        for (index, row) in [(first, &mut a), (second, &mut b), (third, &mut c)] {
             let field = format!("/system/rules/{index}");
-            let count = evidence.grants.iter().filter(|r| r.field == field).count();
-            if count == rows.len() {
-                for row in rows {
-                    row.field.clone_from(&field);
+            let mut found = evidence.grants.located().filter(|(_, r)| r.field == field);
+            if let Some((i, existing)) = found.next() {
+                if found.next().is_some()
+                    || existing.producer != row.producer
+                    || existing.subject != row.subject
+                    || existing.rank != row.rank
+                    || existing.eligibility != row.eligibility
+                {
+                    return;
                 }
-            } else if count != 0
+                if row.rank == Trained {
+                    positions.push(i);
+                    row.field = field;
+                }
+            } else if row.rank != Trained
                 || !evidence
                     .diagnostics
                     .iter()
@@ -363,38 +366,24 @@ impl Context<'_> {
                 return;
             }
         }
-        if !c.iter().all(|r| {
-            evidence
-                .grants
-                .iter()
-                .any(|o| o.producer == r.producer && o.subject == r.subject && o.rank == Expert)
-        }) {
+        for (position, row) in [(1, &mut a), (2, &mut b)] {
+            row.written = Some(rest.into());
+            row.decision = Picks::DistinctPair.locator(position);
+        }
+        let Some(guard) = b.eligibility.take() else {
             return;
-        }
-        for (position, rows) in [(1, &mut a), (2, &mut b)] {
-            for row in rows {
-                row.written = Some(rest.into());
-
-                row.decision = Picks::DistinctPair.locator(position);
-                if position == 2 {
-                    let Some(guard) = row.eligibility.take() else {
-                        return;
-                    };
-                    row.eligibility = Some(OutcomeCondition::All(vec![
-                        guard,
-                        OutcomeCondition::DifferentPick {
-                            producer: first_prompt,
-                        },
-                    ]));
-                }
-            }
-        }
-        let fields = [first, second].map(|i| format!("/system/rules/{i}"));
-        evidence.grants.retain(|r| !fields.contains(&r.field));
-        evidence.grants.declare(
-            format!("/system/rules/{first_prompt}:training"),
+        };
+        b.eligibility = Some(OutcomeCondition::All(vec![
+            guard,
+            OutcomeCondition::DifferentPick {
+                producer: first_prompt,
+            },
+        ]));
+        evidence.grants.join(
+            &format!("/system/rules/{first_prompt}:training"),
+            &positions,
             Picks::DistinctPair,
-            a.into_iter().chain(b),
+            |_| vec![a, b],
         );
     }
 }

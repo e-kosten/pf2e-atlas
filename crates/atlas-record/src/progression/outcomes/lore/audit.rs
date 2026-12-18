@@ -115,6 +115,80 @@ fn comparable_slots(owner: &SourceBackedRecord) -> Result<Vec<(usize, String)>, 
     Ok(fields)
 }
 
+// Start from overlapping *raw* claims, even if either reader declines
+// them. A source change that defeats recognition must not silence the audit.
+fn raw_overlap(system: &Value) -> Result<(), String> {
+    let Some(text) = system["description"]["value"].as_str() else {
+        return Ok(());
+    };
+    if !text.contains("Additional Lore") {
+        return Ok(());
+    }
+    let mut structured = false;
+    for rule in system["rules"].as_array().into_iter().flatten() {
+        if let Some(path) = rule["path"]
+            .as_str()
+            .and_then(|s| s.strip_prefix("system.skills."))
+            && (path.ends_with("-lore") || path.ends_with(".lore}"))
+        {
+            structured = true;
+            if let Some(label) = rule["value"]["label"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("PF2E.SpecificLore."))
+                && !label.eq_ignore_ascii_case(path.trim_end_matches("-lore"))
+            {
+                return Err(format!("label {label} disagrees with {path}"));
+            }
+        }
+        for option in rule["choices"].as_array().into_iter().flatten() {
+            let Some(slug) = option["value"]["lore"].as_str() else {
+                continue;
+            };
+            structured = true;
+            let Some(label) = option["label"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("PF2E.SpecificLore."))
+            else {
+                return Err(format!("missing label for {slug}"));
+            };
+            if option["label"] != option["value"]["label"]
+                || !format!("{label}-lore").eq_ignore_ascii_case(slug)
+            {
+                return Err(format!("option {label} disagrees with {slug}"));
+            }
+        }
+    }
+    if structured
+        && (text
+            .match_indices("Additional Lore")
+            .filter(|(i, _)| {
+                text[*i..]
+                    .split_once(" feat for ")
+                    .is_some_and(|(before, _)| !before.contains(['.', '<']))
+            })
+            .count()
+            != 1
+            || named_award(text).is_none())
+    {
+        return Err("review overlapping Lore declarations and the complete written award".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_failed_reader_cannot_hide_a_disputed_raw_witness() {
+    let mut system = serde_json::json!({"description":{"value":"You gain the Additional Lore feat for Sun Lore."},
+        "rules":[{"path":"system.skills.sun-lore","value":{"label":"PF2E.SpecificLore.Sun"}}]});
+    assert_eq!(raw_overlap(&system), Ok(()));
+    system["description"]["value"] =
+        Value::from("You gain the Additional Lore feat for Sun Lore while outdoors.");
+    assert!(raw_overlap(&system).is_err());
+    system["description"]["value"] = Value::from(
+        "You gain the Additional Lore feat for Sun Lore. You gain the Additional Lore feat for Rain Lore.",
+    );
+    assert!(raw_overlap(&system).is_err());
+}
+
 #[test]
 fn comparisons_are_scoped_to_each_subject_before_precedence() {
     let owner = record(
@@ -182,6 +256,9 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
             let system = &doc["system"];
             let text = system["description"]["value"].as_str().unwrap();
             let owner = record(pack, doc.clone());
+            if let Err(reason) = raw_overlap(system) {
+                problems.push(format!("{} {reason}", owner.key()));
+            }
             let mut check = |clause: &str, original: &str, written: &str, field: &str| {
                 if original != written {
                     if correction(&owner, original, clause) == Some(written) {
@@ -293,6 +370,7 @@ fn changing_a_lore_option_does_not_publish_the_wrong_schedule() {
     let mut support = ProficiencySupport::default();
     support.observe(&target);
     doc["system"]["rules"][3]["choices"][0]["value"]["lore"] = serde_json::json!("sailing-lore");
+    assert!(raw_overlap(&doc["system"]).is_err());
     let owner = record("feats-srd", doc.clone());
     let (span, _, names) = named_award(support::description(&owner).unwrap()).unwrap();
     let fields = comparable_slots(&owner).unwrap();

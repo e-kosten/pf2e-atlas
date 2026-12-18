@@ -17484,6 +17484,10 @@
             },
             "type": "array"
           },
+          "inherited_from": {
+            "$ref": "#/components/schemas/RecordKey",
+            "description": "The verified source of this decision’s inherited rank schedule."
+          },
           "key": {
             "type": "string"
           }
@@ -19608,6 +19612,9 @@
           "id": {
             "type": "string"
           },
+          "inheritance": {
+            "$ref": "#/components/schemas/ProgressionInheritanceView"
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -19689,6 +19696,29 @@
         "required": [
           "dependents",
           "links"
+        ],
+        "type": "object"
+      },
+      "ProgressionInheritanceView": {
+        "properties": {
+          "folded_routes": {
+            "description": "Earlier steps covered by an effective rank remain available as graph routes.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProgressionSubjectView"
+          },
+          "subject": {
+            "description": "A single subject moves out of the table header into its caption.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "folded_routes"
         ],
         "type": "object"
       },

@@ -18,14 +18,13 @@ rule.name = "Gladiatorial Lore"
 reason = "The add effect only establishes training for options guarded by their own untrained state."
 clause = "You become trained in a skill of your choice and gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for a Lore subcategory tied to your life."
 rule.kind = "untrained_choice"
-rule.effect = 2
+rule.flag = "skill"
 
 ["feats-srd:OqGNcUTqaZTp2YND"]
 reason = "The structured choice omits the fallback when both skills are already trained."
 clause = "If you're trained in both skills, you become trained in a different skill of your choice instead and can choose from either skill feat."
 rule.kind = "other_skill"
 rule.additional = false
-rule.effect = 1
 rule.skills = ["Deception", "Diplomacy"]
 
 ["feats-srd:LlV0KHIebzdczgyD"]
@@ -39,7 +38,7 @@ rule.alternatives = ["Deception", "Stealth"]
 reason = "The text requires the preceding rank exactly. The prompts only set lower bounds."
 clause = "Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert."
 rule.kind = "exact_increases"
-rule.effects = [2, 3]
+rule.flags = ["skillExpert", "skillMaster"]
 
 ["feats-srd:CF43oiymCFVVEkVS"]
 reason = "The four enhancement tokens encode two choices, each with two prior-rank branches."
@@ -89,7 +88,6 @@ rule.name = "Ancient Memories"
 reason = "Use the action's skill group. The automation substitutes Nature for Society."
 clause = "If you have legendary proficiency in a skill used to @UUID[Compendium.pf2e.actionspf2e.Item.Decipher Writing], you gain expert proficiency in Loremaster Lore, but you can't increase your proficiency rank in Loremaster Lore by any other means."
 rule.kind = "action_skills"
-rule.effect = 1
 rule.group = "decipher_writing"
 rule.action = "actionspf2e:d9gbpiQjChYDYA2L"
 rule.digest = "43a18f7f39c4202635b1206b5b7c2315383e81fdb4980974c44a32741daa1957"
@@ -146,7 +144,6 @@ reason = "One free choice accompanies the named choice. Prior training can repla
 clause = "In addition, you become trained in Stealth or Thievery plus one skill of your choice; if you are already trained in both Stealth and Thievery, you become trained in an additional skill of your choice."
 rule.kind = "other_skill"
 rule.additional = true
-rule.effect = 1
 rule.skills = ["Stealth","Thievery"]
 
 ["feats-srd:qvxHGcOUYVG7Tqt4"]
@@ -176,7 +173,6 @@ rule.picks = 2
 reason = "The first effect targets a skill object. Verify both training prompts and the separate Expert choice."
 clause = "You become trained in two skills you are not already trained in, become an expert in one skill you are currently trained in,"
 rule.kind = "training_picks"
-rule.effects = [1,3,5]
 
 ["feats-srd:4mLlHpD41101H0Iy"]
 reason = "The whole-skill schedule uses the feat's name. The granted Additional Lore subject is Hag Lore."
@@ -222,3 +218,29 @@ reason = "The named Lore award is the final part of a combined language, sense a
 clause = "You speak and understand Fey, gain darkvision, and gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Hunting Lore."
 rule.kind = "named_lore"
 rule.name = "Hunting Lore"
+
+["feats-srd:AJHMnoK9Xp1DTj4g"]
+reason = "The printed options supply a third co-award and correct one skill in the structured pair."
+clause = "You also become trained in the listed Lore for your clan."
+rule.kind = "skill_lore_table"
+rule.flag = "clan"
+rule.restriction = "If you come from a clan not listed here, you become trained in an appropriate selection of skills as determined by your GM."
+rule.corrections = [{option = "gelderon", original = "Survival", printed = "Nature"}]
+
+["classfeatures:y6qnbUc8y0815QNE"]
+reason = "The excluded save comes from a selection in an earlier feature."
+clause = "Choose a different saving throw than the one you chose for your path to perfection."
+rule.kind = "prior_selection"
+rule.flag = "pathToPerfection"
+rule.token = "self:path-to-perfection"
+rule.exclude = true
+rule.providers = ["classfeatures:1K6m6AVmn3r8XZ9d"]
+
+["classfeatures:haoTkr2U5k7kaAKN"]
+reason = "Either earlier feature can supply the selected save."
+clause = "Choose one of the saving throws you selected for path to perfection or second path to perfection."
+rule.kind = "prior_selection"
+rule.flag = "pathToPerfection"
+rule.token = "self:path-to-perfection"
+rule.exclude = false
+rule.providers = ["classfeatures:1K6m6AVmn3r8XZ9d", "classfeatures:y6qnbUc8y0815QNE"]

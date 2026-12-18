@@ -10,7 +10,7 @@ reason = "The skill predicate checks rank but cannot identify the campaign proph
 field = "/system/rules/1"
 clause = "You're trained in one skill related to the prophecy"
 restrictions = ["Choose a skill related to the prophecy you and the GM decide on."]
-effect = { kind = "qualify_choice", producer = 0 }
+effect = { kind = "qualify_choice", flag = "skill", producer = 0 }
 
 # Mechanical Symbiosis
 ["backgrounds:wGB222d5UIBGYWsK"]
@@ -19,7 +19,7 @@ reason = "The choice list omits who makes the choice."
 field = "/system/rules/1"
 clause = "an additional skill in which the clockwork entity is well-versed, determined by the GM."
 restrictions = ["The GM chooses a skill the clockwork entity knows well."]
-effect = { kind = "qualify_choice", producer = 0, gm = true }
+effect = { kind = "qualify_choice", flag = "entitySkill", eligible = ["Acrobatics", "Athletics", "Crafting", "Deception", "Diplomacy", "Intimidation", "Medicine", "Nature", "Occultism", "Performance", "Religion", "Society", "Stealth", "Survival", "Thievery"], producer = 0, gm = true }
 
 # Memory of Skill
 ["feats-srd:7UDWeLq8OAL04gHR"]
@@ -236,3 +236,21 @@ target = { kind = "named_lore", alternatives = ["Genealogy Lore", "Heraldry Lore
 trigger = "event"
 expires = { kind = "unknown" }
 ranks = { kind = "increase", cap = "master" }
+
+# Mystic Tutor
+["backgrounds:Tujic4RHrQJmEYX4"]
+digest = "03140f0eeef14b5635d8e2125e7ff1bf23ea829cd79a04c514fed3f16c3e471a"
+reason = "The skill prompt omits the dependence on the innate magical trait."
+field = "/system/rules/1"
+clause = "You're trained in either Arcana or Occultism, depending on your innate magical trait, and the Academia Lore skill."
+restrictions = ["Your innate magical trait determines the skill. Arcane gives Arcana and occult gives Occultism."]
+effect = { kind = "qualify_choice", flag = "skill", eligible = ["Arcana", "Occultism"], producer = 0 }
+
+# Ley Seeker
+["backgrounds:9B8AWB92wlBHEqky"]
+digest = "d8f6c6a5fe5060e29354088db5fb0952c357b4d3a736e0f53a7e4009978df014"
+reason = "The skill follows the tradition of the ley line rather than a free selection."
+field = "/system/rules/1"
+clause = "You're trained in the skill associated with the tradition of the ley line you encountered (Arcana for arcane, Nature for primal, Occultism for occult, and Religion for divine)."
+restrictions = ["The ley line you encountered determines the skill. Arcane gives Arcana, primal gives Nature, occult gives Occultism, and divine gives Religion."]
+effect = { kind = "qualify_choice", flag = "skill", eligible = ["Arcana", "Nature", "Occultism", "Religion"], producer = 0 }

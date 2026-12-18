@@ -531,6 +531,12 @@ fn audited_missing_grants_and_conflicting_witnesses() {
 fn automatic_training_substitutes_one_affected_award_only() {
     let text = "You become trained in Athletics and Thievery. If you would automatically become trained in one of those skills, you instead become trained in a skill of your choice.";
     let e = read(source(text, json!([])));
+    let unrelated = read(source(
+        text,
+        json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":99}]),
+    ));
+    assert!(!unrelated.diagnostics.is_empty());
+    assert_eq!(e.grants, unrelated.grants);
     let [grant] = e.grants.as_slice() else {
         panic!()
     };
@@ -623,6 +629,9 @@ fn direct_expertise_and_replacement_keep_both_rank_conditions() {
         "You become an expert in Nature. You lose this proficiency at the end of your turn.",
         "You become an expert in Nature and can use it for 1 minute.",
         "You become an expert in Nature. This lasts for one day.",
+        "You become an expert in Nature. You gain this proficiency only until your next daily preparations.",
+        "You become an expert in Nature. You gain this proficiency only while raging.",
+        "You become an expert in Nature. You can use this proficiency only to Recall Knowledge.",
         "You become an expert in Nature, or in another trained skill if you were already expert in Medicine.",
         "You become an expert in Nature and can use it while in your favored terrain.",
         "You attempt a check as if you were an expert in Nature.",
@@ -751,4 +760,406 @@ fn restrictions_do_not_leak_across_independent_awards() {
     assert!(read(action).grants.is_empty());
     let text = "You become trained in Athletics and Thievery. If you would automatically become trained in one of those skills, you instead become trained in a skill of your choice. Only during combat. If you're trained in Thievery, you also gain the @UUID[Compendium.pf2e.feats-srd.Item.Survey] skill feat.";
     assert!(!written(text).iter().any(|p| p.selection == Open));
+}
+
+#[test]
+fn prior_training_substitutes_the_named_skill_only() {
+    for (prefix, condition) in [
+        (
+            "You become trained in Nature; if you were",
+            "instead become trained in a skill of your choice",
+        ),
+        (
+            "You are trained in Nature. If you are",
+            "become trained in another skill of your choice",
+        ),
+        (
+            "You're trained in Nature. If you're",
+            "become trained in a skill of your choice instead",
+        ),
+    ] {
+        let text = format!("{prefix} already trained in Nature, you {condition}.");
+        let e = read(source(
+            &text,
+            json!([
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","value":1}
+            ]),
+        ));
+        let g = e
+            .grants
+            .iter()
+            .find(|g| g.alternatives.len() == 2)
+            .unwrap_or_else(|| panic!("{text}"));
+        let substitute = &g.alternatives[1];
+        assert_eq!(
+            substitute.replacement.as_ref().unwrap().scope,
+            ReplacementScope::Whole
+        );
+        let original = named_skill("Nature").unwrap();
+        assert_eq!(g.alternatives[0].effects[0].effect.subject, original);
+        assert_eq!(e.grants.len(), 2);
+        assert_eq!(substitute.effects[0].effect.members.len(), 15);
+        for row in substitute.effects[0].outcomes() {
+            assert_ne!(row.subject, original);
+            assert_eq!(
+                row.availability,
+                Some(prior(&original, GrantComparison::AtLeast, Ranked(Trained)))
+            );
+        }
+    }
+    let text = "You become trained in Nature. If you're already trained in Nature, you instead become trained in a skill of your choice.";
+    for bad in [
+        text.replace("You become", "Your companion becomes"),
+        text.replace("trained in Nature,", "trained in Deception,"),
+        text.replace("you instead", "you also"),
+        text.replace("of your choice.", "of your choice for a day."),
+        text.replace(
+            "of your choice.",
+            "of your choice. You gain this proficiency only during combat.",
+        ),
+    ] {
+        let e = read(source(
+            &bad,
+            json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.nature.rank","value":1}]),
+        ));
+        assert!(!e.bindings().iter().any(|s| s.selection == Open), "{bad}");
+    }
+    let e = read(source(
+        text,
+        json!([
+          {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.nature.rank","value":1},
+          {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.nature.rank","value":1}
+        ]),
+    ));
+    assert!(!e.bindings().iter().any(|s| s.selection == Open));
+}
+
+#[test]
+fn distinct_increases_ignore_unrelated_rules_only() {
+    let text = "Increase your proficiency rank in one of Arcana, Nature, Occultism, or Religion from expert to master and in another from trained to expert. You gain a skill feat associated with each of the skills you chose.";
+    for rank in [1, 8] {
+        let e = read(source(
+            text,
+            json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":rank}]),
+        ));
+        let pair = e
+            .grants
+            .iter()
+            .find(|g| g.alternatives[0].picks == 2)
+            .unwrap();
+        assert_eq!(pair.alternatives[0].effects.len(), 8);
+        assert_eq!(e.grants.len(), if rank == 1 { 2 } else { 1 });
+    }
+    let e = read(source(
+        text,
+        json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.nature.rank","value":8}]),
+    ));
+    assert!(e.grants.is_empty());
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_prior_training_checks_the_original_subject() {
+    for (path, name) in [
+        (
+            "ancestry/fleshwarp/level-5/transposable-compliance",
+            "Medicine",
+        ),
+        ("ancestry/kobold/level-1/snare-setter", "Crafting"),
+        ("ancestry/ratfolk/level-1/skull-creeper", "Intimidation"),
+        (
+            "ancestry/versatile-heritages/duskwalker/nosois-mask",
+            "Intimidation",
+        ),
+        (
+            "ancestry/versatile-heritages/duskwalker/shokis-argument",
+            "Diplomacy",
+        ),
+        (
+            "ancestry/versatile-heritages/nephilim/battleblooded",
+            "Intimidation",
+        ),
+        (
+            "ancestry/versatile-heritages/nephilim/beastbrood",
+            "Society",
+        ),
+        (
+            "ancestry/versatile-heritages/nephilim/creative-prodigy",
+            "Performance",
+        ),
+        (
+            "ancestry/versatile-heritages/nephilim/hellspawn",
+            "Deception",
+        ),
+        ("ancestry/versatile-heritages/nephilim/pitborn", "Athletics"),
+        (
+            "ancestry/versatile-heritages/nephilim/riftmarked",
+            "Occultism",
+        ),
+        ("ancestry/versatile-heritages/oread/silent-stone", "Stealth"),
+        (
+            "archetype/alchemist/level-2/alchemist-dedication",
+            "Crafting",
+        ),
+        (
+            "archetype/barbarian/level-2/barbarian-dedication",
+            "Athletics",
+        ),
+        ("archetype/juggler/juggler-dedication", "Performance"),
+        ("archetype/kineticist/kineticist-dedication", "Nature"),
+        ("archetype/magus/magus-dedication", "Arcana"),
+        ("archetype/psychic/psychic-dedication", "Occultism"),
+        ("archetype/ranger/ranger-dedication", "Survival"),
+        ("archetype/spellshot/spellshot-dedication", "Arcana"),
+        (
+            "archetype/wandering-chef/wandering-chef-dedication",
+            "Crafting",
+        ),
+        ("archetype/wizard/level-2/wizard-dedication", "Arcana"),
+        ("ancestry/automaton/level-1/expressive-face", "Diplomacy"),
+        (
+            "archetype/avenging-runelord/level-12/avenging-runelord-dedication",
+            "Arcana",
+        ),
+        (
+            "archetype/guardian/level-2/guardian-dedication",
+            "Athletics",
+        ),
+        (
+            "archetype/necromancer/level-2/necromancer-dedication",
+            "Occultism",
+        ),
+    ] {
+        let original = named_skill(name).unwrap();
+        let e = read(pinned(path));
+        let grant = e
+            .grants
+            .iter()
+            .find(|g| {
+                g.alternatives.len() == 2
+                    && g.alternatives[0]
+                        .effects
+                        .iter()
+                        .any(|b| b.effect.subject == original && b.effect.rank == Trained)
+            })
+            .unwrap_or_else(|| panic!("{path}"));
+        let substitute = &grant.alternatives[1];
+        let change = substitute.replacement.as_ref().unwrap();
+        assert_eq!(change.scope, ReplacementScope::Whole, "{path}");
+        assert_eq!(change.subjects, std::slice::from_ref(&original), "{path}");
+        assert_eq!(substitute.effects.len(), 1);
+        let choices = substitute.effects[0].outcomes().collect::<Vec<_>>();
+        assert_eq!(choices.len(), 15, "{path}");
+        let test = prior(&original, GrantComparison::AtLeast, Ranked(Trained));
+        assert!(
+            choices.iter().all(|p| p.subject != original
+                && p.availability.as_ref() == Some(&test)
+                && p.rank == Trained
+                && p.selection == Open),
+            "{path}"
+        );
+        if path.contains("avenging-runelord") {
+            let rows = e.bindings();
+            assert!(
+                rows.iter()
+                    .any(|r| r.subject == original && r.level == Some(14) && r.rank == Expert)
+            );
+            assert!(!rows.iter().any(|r| r.level == Some(16)));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_tables_compare_raw_choices_before_applying_printed_awards() {
+    use reviewed::evidence::{Rule, SkillCorrection};
+    let source = pinned("ancestry/dwarf/level-1/clan-lore");
+    let record = record("feats-srd", source.clone());
+    let catalog = reviewed::CATALOG.as_ref().unwrap();
+    let Rule::SkillLoreTable {
+        flag,
+        restriction,
+        corrections,
+    } = &catalog[record.key()].rule
+    else {
+        panic!()
+    };
+    let cells = table::printed(
+        source["system"]["description"]["value"].as_str().unwrap(),
+        flag,
+    )
+    .unwrap();
+    let audit = |doc: &serde_json::Value| {
+        let mut expected = cells.clone();
+        let mut observed = vec![];
+        for choice in doc["system"]["rules"][0]["choices"].as_array()? {
+            let id = choice["value"][flag.as_str()].as_str()?;
+            if !choice["label"]
+                .as_str()?
+                .rsplit('.')
+                .next()?
+                .eq_ignore_ascii_case(id)
+            {
+                return None;
+            }
+            let [a, b, _] = expected.remove(id)??;
+            for (slot, name) in [("skillOne", a), ("skillTwo", b)] {
+                let Subject::Skill { name: original } =
+                    named_skill(choice["value"][slot].as_str()?)?
+                else {
+                    return None;
+                };
+                let Subject::Skill { name: printed } = name else {
+                    return None;
+                };
+                if original != printed {
+                    observed.push(SkillCorrection {
+                        option: id.into(),
+                        original,
+                        printed,
+                    });
+                }
+            }
+        }
+        observed.sort();
+        expected.is_empty().then_some(observed)
+    };
+    assert_eq!(cells.len(), 12);
+    assert_eq!(audit(&source).as_ref(), Some(corrections));
+    let check = |doc: &serde_json::Value, count: usize| {
+        let e = read(doc.clone());
+        let [grant] = e.grants.as_slice() else {
+            panic!("expected a single coupled choice")
+        };
+        let [base, fallback] = grant.alternatives.as_slice() else {
+            panic!("missing replacement")
+        };
+        assert_eq!(base.picks, 1);
+        assert_eq!(base.effects.len(), count * 3);
+        let change = fallback.replacement.as_ref().unwrap();
+        assert_eq!(change.scope, ReplacementScope::Affected);
+        assert!(
+            change
+                .subjects
+                .iter()
+                .all(|s| matches!(s, Subject::Skill { .. }))
+        );
+        assert_eq!(fallback.effects[0].outcomes().count(), 16);
+        assert!(fallback.effects[0].effect.availability.is_none());
+        for branch in base.effects.as_chunks::<3>().0 {
+            let first = &branch[0].effect;
+            let option = first.option.unwrap();
+            let choice = &doc["system"]["rules"][0]["choices"][option];
+            let id = choice["value"]["clan"].as_str().unwrap();
+            for (b, expected) in branch.iter().zip(cells[id].as_ref().unwrap()) {
+                let p = &b.effect;
+                assert_eq!(p.subject, *expected, "{id}");
+                assert_eq!(p.option, Some(option));
+                assert!(p.restrictions.contains(restriction));
+                assert!(
+                    matches!(&p.decision,Some(ProficiencyDecision::OptionLabel{token,..}) if token==choice["label"].as_str().unwrap())
+                );
+            }
+        }
+    };
+    check(&source, 12);
+    let mut moved = source.clone();
+    moved["system"]["rules"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .swap(3, 9);
+    assert_eq!(audit(&moved).as_ref(), Some(corrections));
+    check(&moved, 12);
+    let mut changed = source.clone();
+    changed["system"]["rules"][0]["choices"][3]["value"]["skillTwo"] = json!("nature");
+    assert_eq!(audit(&changed), Some(vec![]));
+    check(&changed, 12);
+    changed["system"]["rules"][0]["choices"][3]["value"]["skillTwo"] = json!("medicine");
+    assert_ne!(audit(&changed).as_ref(), Some(corrections));
+    check(&changed, 12);
+    let mut missing = source;
+    let entries = missing["system"]["rules"][0]["choices"]
+        .as_array_mut()
+        .unwrap();
+    let extra = entries.remove(3);
+    assert_eq!(audit(&missing), None);
+    check(&missing, 11);
+    let entries = missing["system"]["rules"][0]["choices"]
+        .as_array_mut()
+        .unwrap();
+    entries.extend([extra.clone(), extra]);
+    assert_eq!(audit(&missing), None);
+    check(&missing, 11);
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn inserted_training_does_not_retarget_reviewed_choices() {
+    for path in [
+        "ancestry/versatile-heritages/naari/molten-wit",
+        "archetype/rogue/rogue-dedication",
+        "class/commander/level-8/officers-education",
+    ] {
+        let mut source = pinned(path);
+        let old = read(source.clone());
+        source["system"]["rules"].as_array_mut().unwrap().insert(1,json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.medicine.rank","value":1}));
+        let moved = read(source);
+        assert!(
+            moved
+                .bindings()
+                .iter()
+                .any(|r| r.subject == named_skill("Medicine").unwrap()
+                    && r.field == "/system/rules/1"
+                    && r.rank == Trained),
+            "{path}"
+        );
+        let signatures = |e: &ProficiencyEvidence| {
+            e.grants
+                .iter()
+                .filter(|g| g.alternatives.len() > 1 || g.alternatives[0].picks == 2)
+                .map(|g| {
+                    g.alternatives
+                        .iter()
+                        .map(|a| {
+                            (
+                                a.picks,
+                                a.replacement.clone(),
+                                a.effects
+                                    .iter()
+                                    .map(|b| b.effect.subject.clone())
+                                    .collect::<Vec<_>>(),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(!signatures(&old).is_empty(), "{path}");
+        assert_eq!(signatures(&old), signatures(&moved), "{path}");
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn stale_table_witness_only_withholds_the_bound_slots() {
+    let mut source = pinned("ancestry/dwarf/level-1/clan-lore");
+    source["system"]["rules"].as_array_mut().unwrap().insert(1,json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":1}));
+    let original = source["system"]["description"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for stale in [
+        "as determined by your GM",
+        ">Skills<",
+        "You also become trained in the listed Lore for your clan.",
+    ] {
+        let changed = original.replace(stale, "changed");
+        assert_ne!(changed, original);
+        source["system"]["description"]["value"] = json!(changed);
+        let rows = read(source.clone()).bindings();
+        assert_eq!(rows.len(), 1, "{stale}");
+        assert_eq!(rows[0].subject, named_skill("Survival").unwrap());
+        assert_eq!(rows[0].field, "/system/rules/1");
+        assert!(rows[0].producer.is_none());
+    }
 }

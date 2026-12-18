@@ -100,10 +100,14 @@ test("stacks skill directions with outline jumps and one link per read destinati
   await expect(draconic).toHaveCount(1);
   await expect(draconic).toContainText("Primal Dragon");
   await expect(draconic).toContainText("Adamantine Dragon");
-  await page
-    .getByRole("button", { name: "Show more ways to get it", exact: true })
-    .click();
-  await expect(natureRows.nth(100)).toBeVisible();
+  const more = page.getByRole("button", {
+    name: "Show more ways to get it",
+    exact: true,
+  });
+  await more.click();
+  await expect(natureRows).toHaveCount(200);
+  await more.click();
+  await expect(natureRows.nth(200)).toBeVisible();
   await expect(draconic).toHaveCount(1);
   const providerLinks = await natureRows.evaluateAll((rows) =>
     rows.map((row) => row.querySelector("a")?.href),

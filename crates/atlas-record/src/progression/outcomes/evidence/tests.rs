@@ -196,6 +196,9 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         "feats/archetype/undead-slayer/undead-slayer-dedication",
         "feats/class/commander/level-8/officers-education",
         "actions/skill/decipher-writing",
+        "feats/ancestry/dwarf/level-1/clan-lore",
+        "class-features/second-path-to-perfection",
+        "class-features/third-path-to-perfection",
         "class-features/paragon-benefit-tome",
         "class-features/implement-adept",
         "class-features/implement-paragon",
@@ -337,9 +340,52 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     .unwrap();
                 assert_eq!(g.alternatives[0].effects.len(), skills.len() + 1);
             }
-            Rule::LoreSchedule { .. }
-            | Rule::TrainingPicks { .. }
-            | Rule::ConditionalPicks { .. } => assert!(!evidence.grants.is_empty()),
+            Rule::LoreSchedule { .. } | Rule::TrainingPicks | Rule::ConditionalPicks { .. } => {
+                assert!(!evidence.grants.is_empty())
+            }
+            Rule::SkillLoreTable { .. } => {
+                assert_eq!(evidence.grants[0].alternatives[0].effects.len(), 36)
+            }
+            Rule::PriorSelection {
+                providers,
+                exclude,
+                flag,
+                token,
+            } => {
+                let expected = format!("{token}:{{item|flags.system.rulesSelections.{flag}}}");
+                let witnesses = ["path-to-perfection", "second-path-to-perfection"]
+                    .map(|name| source(&format!("class-features/{name}")));
+                assert_eq!(providers.len(), if *exclude { 1 } else { 2 });
+                for (provider, doc) in providers.iter().zip(witnesses) {
+                    assert_eq!(
+                        provider.to_string(),
+                        format!("classfeatures:{}", doc["_id"].as_str().unwrap())
+                    );
+                    let rules = doc["system"]["rules"].as_array().unwrap();
+                    assert!(
+                        rules
+                            .iter()
+                            .any(|r| r["key"] == "ChoiceSet" && r["flag"] == flag.as_str())
+                    );
+                    assert!(
+                        rules
+                            .iter()
+                            .any(|r| r["key"] == "RollOption" && r["option"] == expected)
+                    );
+                }
+                let bindings = evidence.bindings();
+                assert_eq!(bindings.len(), 3);
+                for b in bindings {
+                    let mut guard = b.eligibility.as_ref().unwrap();
+                    assert_eq!(matches!(guard, OutcomeCondition::Not(_)), *exclude);
+                    if let OutcomeCondition::Not(child) = guard {
+                        guard = child;
+                    }
+                    assert!(
+                        matches!(guard,OutcomeCondition::PriorSelection {providers:keys,..} if *keys==providers.iter().map(ToString::to_string).collect::<Vec<_>>())
+                    );
+                }
+            }
             Rule::ExactIncreases { .. } => assert_eq!(evidence.bindings().len(), 32),
             Rule::OtherSkill { skills, .. } => {
                 let g = evidence
@@ -441,10 +487,42 @@ fn malformed_reviews_do_not_create_or_retarget_grants() {
             Rule::ActionSkills { .. } => doc["rule"]["group"] = json!("any_skill"),
             Rule::OtherSkill { .. } => doc["rule"]["skills"][0] = json!("Unknown"),
             Rule::TrainedOrExpert { .. } => doc["rule"]["alternatives"][0] = json!("Stealth"),
-            Rule::ExactIncreases { .. } => doc["rule"]["effects"] = json!([1, 1]),
+            Rule::ExactIncreases { .. } => doc["rule"]["flags"] = json!(["same", "same"]),
             _ => doc["clause"] = json!(""),
         }
         let changed: Review = serde_json::from_value(doc).unwrap();
         assert!(!changed.valid(key), "{key}");
     }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn an_omitted_prior_selection_test_cannot_make_an_option_unrestricted() {
+    for path in ["second-path-to-perfection", "third-path-to-perfection"] {
+        let mut doc = source(&format!("class-features/{path}"));
+        doc["system"]["rules"][0]["choices"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("predicate")
+            .unwrap();
+        let evidence = proficiency_evidence(&record("classfeatures", doc));
+        assert!(evidence.bindings().is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn independent_training_preserves_the_written_prior_rank_choice() {
+    let mut doc = source("feats/archetype/rose-warden/level-2/rose-warden-dedication");
+    doc["system"]["rules"] = json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":1}]);
+    let evidence = proficiency_evidence(&record("feats-srd", doc));
+    assert_eq!(evidence.bindings().len(), 4);
+    assert_eq!(
+        evidence
+            .bindings()
+            .iter()
+            .filter(|r| r.rank == Expert && r.eligibility.is_some())
+            .count(),
+        2
+    );
 }

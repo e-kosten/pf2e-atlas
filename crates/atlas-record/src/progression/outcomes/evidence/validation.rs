@@ -85,7 +85,7 @@ impl Review {
             Rule::ConditionalPicks { group, picks } => {
                 *picks == 2 && matches!(group, SkillGroup::UndeadLore | SkillGroup::AnyLore)
             }
-            Rule::TrainingPicks { effects } => effects.windows(2).all(|p| p[0] < p[1]),
+            Rule::TrainingPicks => true,
             Rule::LoreIncreases { title, repeat } => {
                 nonempty(title) && nonempty(repeat) && owner.pack().as_str() == "feats-srd"
             }
@@ -97,8 +97,38 @@ impl Review {
                     })
                     && (owner.pack().as_str() != "backgrounds" || replaces.is_some())
             }
-            Rule::ExactIncreases { effects } => distinct(effects),
-            Rule::UntrainedChoice { .. } => true,
+            Rule::ExactIncreases { flags } => distinct(flags) && flags.iter().all(|s| nonempty(s)),
+            Rule::UntrainedChoice { flag } => nonempty(flag),
+            Rule::SkillLoreTable {
+                flag,
+                restriction,
+                corrections,
+            } => {
+                nonempty(flag)
+                    && nonempty(restriction)
+                    && corrections.iter().enumerate().all(|(i, c)| {
+                        nonempty(&c.option)
+                            && skill(&c.original)
+                            && skill(&c.printed)
+                            && c.original != c.printed
+                            && !corrections[..i]
+                                .iter()
+                                .any(|other| other.option == c.option)
+                    })
+            }
+            Rule::PriorSelection {
+                flag,
+                token,
+                providers,
+                ..
+            } => {
+                nonempty(flag)
+                    && nonempty(token)
+                    && distinct(providers)
+                    && providers
+                        .iter()
+                        .all(|key| key != owner && key.pack().as_str() == "classfeatures")
+            }
             Rule::OtherSkill {
                 skills, additional, ..
             } => {

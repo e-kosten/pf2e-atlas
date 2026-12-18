@@ -40,9 +40,7 @@ pub enum Rule {
         group: atlas_domain::SkillGroup,
         picks: u8,
     },
-    TrainingPicks {
-        effects: [usize; 3],
-    },
+    TrainingPicks,
     LoreIncreases {
         title: String,
         repeat: String,
@@ -53,14 +51,25 @@ pub enum Rule {
         replaces: Option<String>,
     },
     ExactIncreases {
-        effects: [usize; 2],
+        flags: [String; 2],
     },
     UntrainedChoice {
-        effect: usize,
+        flag: String,
+    },
+    SkillLoreTable {
+        flag: String,
+        restriction: String,
+        #[serde(default)]
+        corrections: Vec<SkillCorrection>,
+    },
+    PriorSelection {
+        flag: String,
+        token: String,
+        exclude: bool,
+        providers: Vec<RecordKey>,
     },
     OtherSkill {
         additional: bool,
-        effect: usize,
         skills: [String; 2],
     },
     TrainedOrExpert {
@@ -76,7 +85,6 @@ pub enum Rule {
         name: String,
     },
     ActionSkills {
-        effect: usize,
         action: RecordKey,
         group: atlas_domain::SkillGroup,
         digest: String,
@@ -135,4 +143,12 @@ pub struct Witness {
 pub struct Stage {
     pub level: Option<u8>,
     pub rank: ProficiencyRank,
+}
+
+#[derive(Deserialize, Serialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
+pub struct SkillCorrection {
+    pub option: String,
+    pub original: String,
+    pub printed: String,
 }

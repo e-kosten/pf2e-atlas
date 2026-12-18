@@ -132,8 +132,9 @@ impl ProficiencySupport {
         deps
     }
 
-    pub(super) fn schedule(&self, reference: &str) -> Option<&lore::Schedule> {
-        self.schedules.get(LINKS.grants.get(reference)?)
+    pub(super) fn schedule(&self, reference: &str) -> Option<(&RecordKey, &lore::Schedule)> {
+        let key = *LINKS.grants.get(reference)?;
+        Some((key, self.schedules.get(key)?))
     }
     pub fn observe(&mut self, record: &SourceBackedRecord) {
         if let Some(&key) = LINKS.grants.values().find(|k| **k == record.key()) {
@@ -207,23 +208,27 @@ impl ProficiencySupport {
         let Some(review) = review else { return };
         match &review.rule {
             Rule::ActionSkills {
-                effect,
                 action,
                 group,
                 lore,
                 ..
             } => {
-                let field = format!("/system/rules/{effect}");
                 let subject = ProficiencySubject::Lore { name: lore.clone() };
-                let valid = written(&review.clause) && supported(action);
+                // Only a single matching, verified formula can witness this correction.
+                let affected = |row: &ProficiencyOutcome| {
+                    row.subject == subject
+                        && row.producer.is_none()
+                        && row.rank == ProficiencyRank::Expert
+                        && matches!(row.activation, Some(OutcomeCondition::Any(_)))
+                };
+                let valid = written(&review.clause)
+                    && supported(action)
+                    && evidence.grants.iter().filter(|r| affected(r)).count() == 1;
                 evidence.grants.retain_mut(|row| {
-                    if row.subject != subject || row.field != field {
+                    if !affected(row) {
                         return true;
                     }
                     diagnostic(&row.field, ProficiencyIssue::Conflict);
-                    if row.rank != ProficiencyRank::Expert {
-                        return true;
-                    }
                     if !valid {
                         return false;
                     }

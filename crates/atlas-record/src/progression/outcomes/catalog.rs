@@ -59,6 +59,22 @@ fn witness(item: ItemSourceView<'_>) -> Option<String> {
     Some(format!("{:x}", Sha256::digest(bytes)))
 }
 
+fn matches_options(prompt: &ChoiceSetRule, eligible: Option<&[String]>) -> bool {
+    match (prompt.choices.as_value(), eligible) {
+        (Some(Choices::ChoiceSetConfig(config)), None) => {
+            config.config.as_value().is_some_and(|c| c == "skills")
+        }
+        (Some(Choices::Array(entries)), Some(names)) => {
+            entries.len() == names.len()
+                && names.iter().all(|name| {
+                    entries.iter().any(|e|
+            matches!(e.value.as_value(),Some(Value::String(s)) if s.eq_ignore_ascii_case(name)))
+                })
+        }
+        _ => false,
+    }
+}
+
 impl Context<'_> {
     pub(super) fn reviewed_grants(&self, evidence: &mut SourceDecisions) {
         let Some(review) = GRANTS.as_ref().ok().and_then(|c| c.get(self.record.key())) else {
@@ -68,13 +84,39 @@ impl Context<'_> {
             .description()
             .is_some_and(|text| text.matches(&review.clause).count() == 1)
             && witness(self.item).as_ref() == Some(&review.digest);
-        if matches && review.apply(&mut evidence.grants) {
+        // A stale ordinal can now identify a different award. Locate the
+        // qualified prompt by its binding before touching any rows.
+        if let Effect::QualifyChoice { flag, eligible, .. } = &review.effect {
+            let belongs = |row: &ProficiencyOutcome| {
+                let Some(RuleSource::ChoiceSet(prompt)) = row
+                    .producer
+                    .and_then(|i| self.rules.get(i))
+                    .and_then(Option::as_ref)
+                else {
+                    return false;
+                };
+                let same_flag = prompt.flag.as_value() == Some(flag);
+                let same_options = matches_options(prompt, eligible.as_deref());
+                // A changed binding can identify the disputed choice for
+                // withdrawal, but never for applying a reviewed restriction.
+                if matches {
+                    same_flag && same_options
+                } else {
+                    same_flag || same_options
+                }
+            };
+            if matches
+                && evidence
+                    .grants
+                    .iter()
+                    .any(|r| r.field == review.field && belongs(r))
+                && review.apply(&mut evidence.grants)
+            {
+                return;
+            }
+            evidence.grants.retain(|row| !belongs(row));
+        } else if matches && review.apply(&mut evidence.grants) {
             return;
-        }
-        // An unverified qualification must not leave an unrestricted choice.
-        // Other awards (including awards in the same description) are separate.
-        if matches!(review.effect, Effect::QualifyChoice { .. }) {
-            evidence.grants.retain(|row| row.field != review.field);
         }
         evidence.diagnostics.push(ProficiencyDiagnostic {
             field: review.field.clone(),
@@ -86,7 +128,7 @@ impl Context<'_> {
 impl Review {
     fn apply(&self, rows: &mut Decisions) -> bool {
         match &self.effect {
-            Effect::QualifyChoice { producer, gm } => {
+            Effect::QualifyChoice { producer, gm, .. } => {
                 let mut matched = false;
                 for row in rows.iter_mut().filter(|row| row.field == self.field) {
                     if row.producer != Some(*producer)

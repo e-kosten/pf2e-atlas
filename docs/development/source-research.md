@@ -309,7 +309,13 @@ qualification at the point of the award.
 
 The pinned Lore check compares written and structured subjects for the
 same award before applying reviewed corrections. Check literal targets,
-dynamic option values and background slots. Change one option at a time
+dynamic option labels and values, and background slots. Read the raw
+rules even for providers with no interpreted results. For a printed table,
+match the original option identifier and compare every column before
+applying a correction. Keep unusual source mappings in the checked TOML
+catalog. Verify that repairing the automation makes its correction stale.
+A rule number locates the evidence. Check the prompt binding and the
+actual operation, rank and predicates before replacing it. Change one option at a time
 and keep an unrelated award in the fixture. Remove and restore the linked
 feat to check that duplicate automation cannot restore independent floors.
 A compound sentence with a separate benefit can use an `independent_clause`

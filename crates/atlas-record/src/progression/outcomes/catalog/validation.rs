@@ -108,8 +108,19 @@ impl Review {
             && distinct(&self.restrictions)
             && self.restrictions.iter().all(|s| text(s))
             && match &self.effect {
-                Effect::QualifyChoice { producer, .. } => {
-                    !self.restrictions.is_empty()
+                Effect::QualifyChoice {
+                    producer,
+                    flag,
+                    eligible,
+                    ..
+                } => {
+                    text(flag)
+                        && eligible.as_ref().is_none_or(|names| {
+                            !names.is_empty()
+                                && distinct(names)
+                                && names.iter().all(|n| STANDARD_SKILLS.contains(&n.as_str()))
+                        })
+                        && !self.restrictions.is_empty()
                         && self
                             .field
                             .strip_prefix("/system/rules/")

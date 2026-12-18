@@ -99,16 +99,36 @@ pub(super) fn daily_choice(text: &str, rows: &mut [ProficiencyOutcome]) -> Optio
         let statement = "This proficiency lasts until you prepare again.";
         let (_, tail) = text.split_once("During your daily preparations, you can ")?;
         let (grant, _) = tail.split_once(&format!(" in one skill of your choice. {statement}"))?;
+        // The lead-in describes the activity, not a different rank.
+        // Admit a single purpose clause ending in a complete training verb.
+        let (activity, action) = grant.split_once(" to ").unwrap_or(("", grant));
+        if activity.split_whitespace().any(|word| {
+            matches!(
+                word,
+                "ally"
+                    | "allies"
+                    | "someone"
+                    | "another"
+                    | "target"
+                    | "creature"
+                    | "companion"
+                    | "they"
+                    | "them"
+            )
+        }) {
+            return None;
+        }
         if !matches!(
-            grant,
-            "reflect upon your life experiences to gain the trained proficiency rank"
-                | "meditate upon fragmentary memories of your past lives to gain the trained proficiency rank"
-                | "explore your memories of your past lives to become trained"
-                | "cram on a certain subject to become temporarily trained"
-                | "gain the trained proficiency rank"
-                | "become trained"
-                | "become temporarily trained"
-        ) {
+            action,
+            "gain the trained proficiency rank" | "become trained" | "become temporarily trained"
+        ) || grant.contains(['.', ';', ',', '<', '>'])
+            || grant.split_whitespace().any(|word| {
+                matches!(
+                    word,
+                    "if" | "unless" | "only" | "without" | "not" | "otherwise"
+                )
+            })
+        {
             return None;
         }
         (None, statement.to_owned(), ProficiencyRank::Trained)
@@ -123,4 +143,18 @@ pub(super) fn daily_choice(text: &str, rows: &mut [ProficiencyOutcome]) -> Optio
         row.written = Some(statement.clone());
     }
     Some(())
+}
+
+#[test]
+fn daily_choice_checks_the_purpose_and_expiry_independently_of_the_activity() {
+    let admitted = |action: &str| {
+        let text = format!(
+            "During your daily preparations, you can {action} in one skill of your choice. This proficiency lasts until you prepare again."
+        );
+        daily_choice(&text, &mut []).is_some()
+    };
+    assert!(admitted("review last night's notes to become trained"));
+    assert!(!admitted("instruct an ally to become trained"));
+    assert!(!admitted("practice only if rested to become trained"));
+    assert!(!admitted("become an expert"));
 }

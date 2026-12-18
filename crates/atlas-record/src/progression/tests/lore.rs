@@ -547,6 +547,42 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
     );
     assert_eq!(ranks(&support, &other, "Harbor Lore"), stages);
     assert!(ranks(&support, &other, "Coast Lore").is_empty());
+    let drift = |text: &str| {
+        record(
+            "feats-srd",
+            json!({"_id":"AnotherLoreAward","name":"Study","type":"feat","system":{
+                "description":{"value":format!("<p> You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for {text}</p>")},
+                "rules":[schedule("system.skills.harbor-lore"),schedule("system.skills.sailing-lore")]
+            }}),
+        )
+    };
+    let mixed = make(
+        "HarborLoreAward1",
+        "Harbor",
+        vec![
+            json!({"key":"ActiveEffectLike","mode":false}),
+            schedule("system.skills.harbor-lore"),
+            schedule("system.skills.sailing-lore"),
+        ],
+    );
+    assert_eq!(ProficiencySupport::dependencies(&mixed), [linked.key()]);
+    assert!(ranks(&ProficiencySupport::default(), &mixed, "Harbor Lore").is_empty());
+    assert_eq!(ranks(&support, &mixed, "Harbor Lore"), stages);
+    assert_eq!(ranks(&support, &mixed, "Sailing Lore").len(), 4);
+    let whitespace = drift("Harbor Lore.");
+    assert_eq!(
+        ranks(&support, &drift("<em>Harbor Lore</em>."), "Harbor Lore"),
+        stages
+    );
+    assert_eq!(ranks(&support, &whitespace, "Harbor Lore"), stages);
+    for limit in [
+        " for a day.",
+        ". You gain this proficiency only until your next daily preparations.",
+    ] {
+        let changed = drift(&format!("<em>Harbor Lore</em>{limit}"));
+        assert!(ranks(&support, &changed, "Harbor Lore").is_empty());
+        assert_eq!(ranks(&support, &changed, "Sailing Lore").len(), 4);
+    }
     let duplicate = make(
         "AnotherLoreAward",
         "Harbor",

@@ -15,7 +15,7 @@ mod reviewed;
 mod scheduled_picks;
 mod support;
 pub(super) mod temporary;
-mod written;
+pub(super) mod written;
 pub use support::{ProficiencySupport, restricts_increases};
 
 use super::{
@@ -80,6 +80,12 @@ impl Context<'_> {
             }
             let mut outcomes = Vec::new();
             for (level, rank) in stages(value)? {
+                if level.is_none()
+                    && rank == ProficiencyRank::Expert
+                    && written::disputed_expertise(self.record, &subject)
+                {
+                    continue;
+                }
                 let mut row = ProficiencyOutcome::fixed(field.clone(), subject.clone(), rank);
                 row.level = level;
                 row.activation = activation.clone();
@@ -175,6 +181,32 @@ fn members() -> impl Iterator<Item = atlas_domain::SkillBinding> {
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
     ProficiencySupport::default().interpret(record)
 }
+fn evidence_rules(
+    record: &SourceBackedRecord,
+    item: ItemSourceView<'_>,
+) -> Vec<Option<RuleSource>> {
+    item.rules()
+        .value()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, rule)| {
+            if !matches!(
+                rule.key.as_value().map(String::as_str),
+                Some("ActiveEffectLike" | "ChoiceSet" | "RollOption" | "GrantItem")
+            ) {
+                return None;
+            }
+            rule.interpret(SourceContext::new(
+                record.key().to_string(),
+                "proficiency evidence",
+                format!("$.system.rules[{index}]"),
+            ))
+            .ok()
+        })
+        .collect()
+}
+
 fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> ProficiencyEvidence {
     let mut evidence = SourceDecisions::default();
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
@@ -199,27 +231,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
         });
         return evidence.finish(super::timing::provider_level(record));
     }
-    let rules = item
-        .rules()
-        .value()
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(index, rule)| {
-            if !matches!(
-                rule.key.as_value().map(String::as_str),
-                Some("ActiveEffectLike" | "ChoiceSet" | "RollOption")
-            ) {
-                return None;
-            }
-            rule.interpret(SourceContext::new(
-                record.key().to_string(),
-                "proficiency evidence",
-                format!("$.system.rules[{index}]"),
-            ))
-            .ok()
-        })
-        .collect::<Vec<_>>();
+    let rules = evidence_rules(record, item);
     let context = Context {
         record,
         item,

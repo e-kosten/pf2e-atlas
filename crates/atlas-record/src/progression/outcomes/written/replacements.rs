@@ -6,10 +6,10 @@ use grants::Location;
 
 fn referent(rest: &str) -> Option<&str> {
     let conditional = rest.strip_prefix("If you ")?;
+    let conditional = conditional.strip_prefix("would ").unwrap_or(conditional);
     let (reference, result) = conditional
-        .strip_prefix("would ")
-        .unwrap_or(conditional)
-        .strip_prefix("automatically become trained in ")?
+        .strip_prefix("automatically become trained in ")
+        .or_else(|| conditional.strip_prefix("automatically be trained in "))?
         .rsplit_once(", you ")?;
     let award = result.strip_prefix("instead ").unwrap_or(result);
     let target = award
@@ -38,7 +38,7 @@ fn training(sentence: &str) -> Option<&str> {
     .find_map(|p| sentence.strip_prefix(p))
 }
 
-fn ordinary(p: &ProficiencyOutcome) -> bool {
+pub(super) fn ordinary(p: &ProficiencyOutcome) -> bool {
     p.rank == Trained
         && p.level.is_none()
         && p.activation.is_none()
@@ -97,7 +97,13 @@ struct Awards {
     target: String,
 }
 
-fn pair(evidence: &mut SourceDecisions, names: &str, clause: &str) -> Option<Awards> {
+fn pair(
+    context: &Context<'_>,
+    evidence: &mut SourceDecisions,
+    names: &str,
+    clause: &str,
+    table: Option<&table::Binding>,
+) -> Option<Awards> {
     if let Some((base, options)) = names.split_once(" and either ").or_else(|| {
         names
             .strip_prefix("either ")?
@@ -112,33 +118,14 @@ fn pair(evidence: &mut SourceDecisions, names: &str, clause: &str) -> Option<Awa
             target: format!("{base} or the skill you chose ({options})"),
         });
     }
-    if names.starts_with("the two skills of your ") {
-        // One pick (e.g. a clan) determines two skills. A replacement
-        // concerns one of the two results for the very same option.
-        let mut pairs = std::collections::BTreeMap::<_, Vec<_>>::new();
-        let mut producer = None;
-        for (i, p) in evidence.grants.located().filter(|(_, p)| {
-            matches!(p.subject, Subject::Skill { .. }) && p.selection == Named && ordinary(p)
-        }) {
-            if producer
-                .replace(p.producer?)
-                .is_some_and(|previous| Some(previous) != p.producer)
-            {
-                return None;
-            }
-            pairs.entry(p.option?).or_default().push(i);
-        }
-        let two_awards = |v: &Vec<Location>| {
-            let [a, b] = v.as_slice() else { return false };
-            let first = &evidence.grants[*a];
-            let second = &evidence.grants[*b];
-            first.subject != second.subject && first.field != second.field
-        };
-        if pairs.is_empty() || !pairs.values().all(two_awards) {
-            return None;
-        }
+    if let Some(binding) = table.filter(|t| t.target == names) {
+        // Keep the entire option together, even when only one skill is affected.
         return Some(Awards {
-            indices: pairs.into_values().flatten().collect(),
+            indices: evidence
+                .grants
+                .located()
+                .filter_map(|(i, p)| (p.producer == Some(binding.producer)).then_some(i))
+                .collect(),
             scope: Affected,
             target: format!("one of {names}"),
         });
@@ -157,10 +144,7 @@ fn pair(evidence: &mut SourceDecisions, names: &str, clause: &str) -> Option<Awa
                 .grants
                 .iter()
                 .any(|p| subjects.contains(&p.subject))
-                && !evidence
-                    .diagnostics
-                    .iter()
-                    .any(|d| d.field.starts_with("/system/rules/")) =>
+                && !context.disputed_target(evidence, false, |s| subjects.contains(s)) =>
         {
             for s in &subjects {
                 evidence.grants.fixed(grant(clause, s.clone(), Trained));
@@ -198,7 +182,14 @@ pub(super) fn has_fixed_anchor(prefix: &str, rest: &str, evidence: &SourceDecisi
             .is_some()
 }
 
-pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut SourceDecisions) {
+pub(super) fn automatic(
+    context: &Context<'_>,
+    prefix: &str,
+    rest: &str,
+    key: &str,
+    evidence: &mut SourceDecisions,
+    table: Option<&table::Binding>,
+) {
     let Some((first, tail)) = sentence(rest) else {
         return;
     };
@@ -216,34 +207,12 @@ pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut Sour
     let Some(clause) = rest.strip_suffix(tail).map(str::trim_end) else {
         return;
     };
-    let separate_feat = tail
-        .strip_prefix("If you're trained in ")
-        .and_then(|s| s.split_once(", you also gain the @UUID["))
-        .is_some_and(|(skill, link)| {
-            named_skill(skill).is_some()
-                && link.starts_with("Compendium.pf2e.feats-srd.Item.")
-                && link.ends_with("] skill feat.")
-        });
-    // The fallback can be followed by another benefit in the paragraph.
-    // Require an independent action, check, language or further training.
-    let separate_benefit = [
-        "You also get ",
-        "You're also trained in ",
-        "You know ",
-        "You can sustain ",
-        "You can ignore ",
-        "When you ",
-        "The first time ",
-    ]
-    .iter()
-    .any(|prefix| tail.starts_with(prefix))
-        || tail.starts_with("As ") && tail.contains(", you also ");
-    if span(rest, tail).is_none() && !separate_feat && !separate_benefit {
+    if !independent_tail(tail) {
         return;
     }
     let resolved = match target {
         "one of these skills" | "one of those skills" => {
-            before.and_then(|names| pair(evidence, names, previous))
+            before.and_then(|names| pair(context, evidence, names, previous, table))
         }
         "both these skills" => {
             let Some((_, options)) = previous.split_once("become trained in your choice of ")
@@ -279,7 +248,7 @@ pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut Sour
             }
         }
         name => {
-            let Some(name) = (if name == "this skill" {
+            let Some(name) = (if matches!(name, "this skill" | "it") {
                 before
             } else {
                 Some(name)
@@ -306,7 +275,7 @@ pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut Sour
     let mut subjects = Vec::new();
     for i in &indices {
         let p = &evidence.grants[*i];
-        if !subjects.contains(&p.subject) {
+        if matches!(p.subject, Subject::Skill { .. }) && !subjects.contains(&p.subject) {
             subjects.push(p.subject.clone());
         }
     }
@@ -347,4 +316,169 @@ pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut Sour
             .grants
             .substitute(key, Picks::One, change, vec![substitute]);
     }
+}
+
+/// The trigger tests the rank in the original subject, never the
+/// substitute the player chooses. A semicolon and adjacent sentences can
+/// express exactly the same prior-training condition.
+pub(super) fn prior_training(
+    context: &Context<'_>,
+    rest: &str,
+    key: &str,
+    evidence: &mut SourceDecisions,
+) -> Option<()> {
+    let (first, next) = sentence(rest)?;
+    let (previous, condition, tail) = if let Some((award, condition)) = first
+        .split_once("; if ")
+        .or_else(|| first.split_once(", if "))
+    {
+        (award, condition, next)
+    } else {
+        let (conditional, tail) = sentence(next)?;
+        (first, conditional.strip_prefix("If ")?, tail)
+    };
+    let names = training(previous)?;
+    let trigger = condition
+        .strip_prefix("you were already trained in ")
+        .or_else(|| condition.strip_prefix("you are already trained in "))
+        .or_else(|| condition.strip_prefix("you're already trained in "))?;
+    let (target, result) = trigger.split_once(", you ")?;
+    let target = target
+        .strip_suffix(" (from your background or class, for example)")
+        .or_else(|| target.strip_suffix(" from another source"))
+        .unwrap_or(target);
+    let result = result.strip_prefix("instead ").unwrap_or(result);
+    let result = result.strip_suffix(" instead").unwrap_or(result);
+    if !matches!(
+        result,
+        "become trained in a skill of your choice"
+            | "become trained in another skill of your choice"
+            | "become trained in the skill of your choice"
+    ) {
+        return None;
+    }
+    let clause = span(rest, tail)?;
+    let mut indices = Vec::new();
+    let mut additions = Vec::new();
+    let (subjects, picks, reference) =
+        if matches!(target, "both of these skills" | "both skills" | "these") {
+            let list = names.strip_prefix("your choice of ").unwrap_or(names);
+            let subjects = super::direct::named_list(list)?;
+            if subjects.len() != 2 && target != "these" {
+                return None;
+            }
+            if context.disputed_target(evidence, true, |s| subjects.contains(s)) {
+                return None;
+            }
+            let present = evidence
+                .grants
+                .located()
+                .filter(|(_, p)| subjects.contains(&p.subject))
+                .collect::<Vec<_>>();
+            if present.is_empty() {
+                for (i, s) in subjects.iter().enumerate() {
+                    let mut p = grant(clause, s.clone(), Trained);
+                    p.selection = Named;
+                    p.option = Some(i);
+                    additions.push(p);
+                }
+            } else {
+                let producer = present[0].1.producer?;
+                if !subjects
+                    .iter()
+                    .all(|s| present.iter().filter(|(_, p)| p.subject == *s).count() == 1)
+                    || present.iter().any(|(_, p)| {
+                        p.producer != Some(producer)
+                            || p.selection != Named
+                            || !ordinary(p)
+                            || p.eligibility.is_some()
+                            || p.decision.is_some()
+                    })
+                {
+                    return None;
+                }
+                indices.extend(present.into_iter().map(|(i, _)| i));
+            }
+            (
+                subjects,
+                Picks::One,
+                list.replace(", or ", ", and ").replace(" or ", " and "),
+            )
+        } else {
+            let target = if matches!(target, "it" | "this skill") {
+                names
+            } else {
+                target
+            };
+            let s = subject(target)?;
+            // A joint sentence can grant a skill alongside a feat, Lore or
+            // proficiencies in equipment. The condition must name this award.
+            let sibling_lore = names
+                .strip_prefix(target)
+                .and_then(|tail| tail.strip_prefix(" and "))
+                .and_then(subject)
+                .filter(|s| matches!(s, Subject::Lore { .. }));
+            let simultaneous = names.strip_prefix(target).is_some_and(|tail| {
+                tail.strip_prefix(" and gain the ")
+                    .or_else(|| tail.strip_prefix(", and you gain the "))
+                    .is_some_and(|award| award.ends_with(" skill feat"))
+                    || tail.starts_with(" and learn the ") && tail.ends_with(" language")
+            }) || names.rsplit_once(", and ").is_some_and(|(other, last)| {
+                last == target && other.ends_with("class DC") && !other.contains(" or ")
+            });
+            if names != target && !simultaneous && sibling_lore.is_none() {
+                return None;
+            }
+            if context.disputed_target(evidence, false, |x| *x == s) {
+                return None;
+            }
+            if let Some(i) = fixed(evidence, &s) {
+                indices.push(i);
+            } else if evidence.grants.iter().any(|r| r.subject == s) {
+                return None;
+            } else {
+                additions.push(grant(clause, s.clone(), Trained));
+            }
+            if let Some(lore) = sibling_lore
+                && !evidence.grants.iter().any(|p| p.subject == lore)
+                && !context.disputed_target(evidence, false, |x| *x == lore)
+            {
+                evidence.grants.fixed(grant(clause, lore, Trained));
+            }
+            (vec![s], Picks::Fixed, target.to_owned())
+        };
+    if evidence.grants.join(key, &indices, picks, |mut rows| {
+        rows.extend(additions);
+        rows
+    }) {
+        substitute_prior(evidence, key, clause, subjects, &reference);
+    }
+    Some(())
+}
+pub(super) fn substitute_prior(
+    evidence: &mut SourceDecisions,
+    key: &str,
+    clause: &str,
+    subjects: Vec<Subject>,
+    reference: &str,
+) {
+    let mut guards = subjects
+        .iter()
+        .map(|s| prior(s, GrantComparison::AtLeast, Ranked(Trained)))
+        .collect::<Vec<_>>();
+    let (change, mut other) = replacement(
+        clause,
+        Trained,
+        subjects,
+        Whole,
+        format!("you’re already trained in {reference}"),
+    );
+    other.availability = if guards.len() == 1 {
+        guards.pop()
+    } else {
+        Some(OutcomeCondition::All(guards))
+    };
+    evidence
+        .grants
+        .substitute(key, Picks::One, change, vec![other]);
 }

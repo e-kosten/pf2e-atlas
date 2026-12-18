@@ -295,8 +295,27 @@ impl Context<'_> {
                     return Some(vec![row]);
                 }
                 Choices::Array(entries) => {
+                    // A bare flag sometimes selects an object. Only the
+                    // complete printed list can confirm a missing slug path.
+                    let mut missing_slug_path = false;
                     for (i, entry) in entries.iter().enumerate() {
                         let (subject, schedule) = match (entry.value.as_value()?, key) {
+                            (Value::Object(SourceValue::Object(object)), None)
+                                if matches!(self.item, ItemSourceView::BackgroundSource(_)) =>
+                            {
+                                let SourceValue::String(slug) = member(object, "slug")? else {
+                                    return None;
+                                };
+                                let subject = named_skill(slug)?;
+                                let ProficiencySubject::Skill { name } = &subject else {
+                                    return None;
+                                };
+                                if entry.label.as_value()? != &format!("PF2E.Skill.{name}") {
+                                    return None;
+                                }
+                                missing_slug_path = true;
+                                (subject, stages(value)?)
+                            }
                             (option, None | Some("skill")) => {
                                 let skill =
                                     class_choices::literal_skill_option(option, key.is_some())?;
@@ -328,6 +347,20 @@ impl Context<'_> {
                             self.bind(&mut row, producer, i, prompt, entry)?;
                             row.level = level;
                             rows.push(row);
+                        }
+                    }
+                    if missing_slug_path {
+                        let subjects = rows.iter().map(|p| p.subject.clone()).collect::<Vec<_>>();
+                        if !entries
+                            .iter()
+                            .all(|e| matches!(e.value.as_value(), Some(Value::Object(_))))
+                            || stages(value)? != [(None, ProficiencyRank::Trained)]
+                            || !super::super::subjects::background::confirms_skill_choice(
+                                self.description()?,
+                                &subjects,
+                            )
+                        {
+                            return None;
                         }
                     }
                 }

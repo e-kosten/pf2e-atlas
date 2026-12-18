@@ -72,7 +72,36 @@ fn class_name(guard: &Condition) -> Option<String> {
     }
 }
 
-fn condition(value: &Condition) -> Option<String> {
+type Records =
+    std::collections::BTreeMap<atlas_domain::RecordKey, atlas_domain::SourceRecordSummary>;
+
+fn earlier_selection(
+    providers: &[String],
+    value: &str,
+    selected: bool,
+    records: &Records,
+) -> Option<String> {
+    let names = providers
+        .iter()
+        .map(|key| {
+            let key = atlas_domain::RecordKey::parse(key).ok()?;
+            records.get(&key).map(super::record_title)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let (last, rest) = names.split_last()?;
+    let source = if rest.is_empty() {
+        last.clone()
+    } else {
+        format!("{} or {last}", rest.join(", "))
+    };
+    let action = if selected { "chose" } else { "didn’t choose" };
+    Some(format!(
+        "you {action} {} for {source}",
+        qualification::option_label(value)
+    ))
+}
+
+fn condition(value: &Condition, records: &Records) -> Option<String> {
     Some(match value {
         Condition::DifferentPick { .. } => "you chose a different skill first".into(),
         Condition::ClassFeatureRank {
@@ -85,9 +114,9 @@ fn condition(value: &Condition) -> Option<String> {
             proficiency_rank_label(*rank).to_lowercase(),
             proficiency_subject_label(subject)
         ),
-        Condition::PriorSelection { .. } => {
-            "you chose this save for either of your earlier Paths to Perfection".into()
-        }
+        Condition::PriorSelection {
+            providers, value, ..
+        } => earlier_selection(providers, value, true, records)?,
         Condition::PriorRank {
             subject,
             comparison,
@@ -127,7 +156,7 @@ fn condition(value: &Condition) -> Option<String> {
             let parts = children
                 .iter()
                 .map(|child| {
-                    let label = condition(child)?;
+                    let label = condition(child, records)?;
                     Some(if matches!(child, Condition::All(_) | Condition::Any(_)) {
                         format!("({label})")
                     } else {
@@ -140,10 +169,15 @@ fn condition(value: &Condition) -> Option<String> {
             }
             parts.join(sep)
         }
-        Condition::Not(child) if matches!(child.as_ref(), Condition::PriorSelection { .. }) => {
-            "you chose a different save for Path to Perfection".into()
+        Condition::Not(child) => {
+            let Condition::PriorSelection {
+                providers, value, ..
+            } = child.as_ref()
+            else {
+                return None;
+            };
+            earlier_selection(providers, value, false, records)?
         }
-        Condition::Not(_) => return None,
         Condition::Grant(GrantExpression::Option {
             family: atlas_domain::GrantOption::Runtime,
             value,
@@ -177,12 +211,12 @@ fn condition(value: &Condition) -> Option<String> {
 
 const CHECK_CONDITION: &str = "Check the original description for when this proficiency applies.";
 
-fn restriction(guard: &Condition) -> String {
+fn restriction(guard: &Condition, records: &Records) -> String {
     match guard {
         Condition::Not(child) if !matches!(child.as_ref(), Condition::PriorSelection { .. }) => {
-            condition(child).map(|text| format!("Doesn’t apply if {text}."))
+            condition(child, records).map(|text| format!("Doesn’t apply if {text}."))
         }
-        _ => condition(guard).map(|text| format!("Applies if {text}.")),
+        _ => condition(guard, records).map(|text| format!("Applies if {text}.")),
     }
     .unwrap_or_else(|| CHECK_CONDITION.to_owned())
 }
@@ -289,7 +323,7 @@ fn replacement_note(
     format!("If {when}, become {rank} in {skill}{qualifier} instead.")
 }
 
-pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
+pub(super) fn notes(outcome: &ProficiencyOutcome, records: &Records) -> Vec<String> {
     let mut notes = outcome.restrictions.clone();
     let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
@@ -348,7 +382,7 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
                 notes.push("The GM chooses the skill.".into());
             }
             if let Some(guard) = guard {
-                notes.push(restriction(guard));
+                notes.push(restriction(guard, records));
             }
         }
         (Some(ProficiencyDecision::OptionLabel { token, tradition }), guard, _) => {
@@ -360,7 +394,7 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
                 );
             }
             if let Some(guard) = guard {
-                notes.push(restriction(guard));
+                notes.push(restriction(guard, records));
             }
         }
         (
@@ -412,11 +446,14 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
             ));
         }
         (_, Some(guard), true) => notes.push(
-            condition(guard)
+            condition(guard, records)
                 .map(|text| format!("You can choose {name} if {text}."))
                 .unwrap_or_else(|| CHECK_CONDITION.into()),
         ),
-        (_, Some(guard), false) => notes.push(restriction(guard)),
+        (_, Some(guard), false) => notes.push(restriction(guard, records)),
+        (_, None, true)
+            if outcome.selection == OutcomeSelection::Named && !outcome.restrictions.is_empty() => {
+        }
         (_, None, true) if outcome.level.is_some() => {
             notes.push(format!("Applies if you chose {name}."))
         }
@@ -430,7 +467,7 @@ pub(super) fn notes(outcome: &ProficiencyOutcome) -> Vec<String> {
         if Some(guard) != outcome.eligibility.as_ref()
             && let Some(other) = remaining_condition(guard, outcome)
         {
-            notes.push(restriction(&other));
+            notes.push(restriction(&other, records));
         }
     }
     if let Some(summary) = lifetime_note(outcome) {
@@ -612,7 +649,7 @@ mod tests {
         p.selection = OutcomeSelection::Open;
         p.decision = Some(ProficiencyDecision::GameMaster);
         p.restrictions = vec!["The GM chooses a skill.".into()];
-        assert_eq!(notes(&p), p.restrictions);
+        assert_eq!(notes(&p, &Records::new()), p.restrictions);
     }
 
     #[test]
@@ -626,10 +663,16 @@ mod tests {
             })))
         };
         assert_eq!(
-            restriction(&exception("parent:granter:slug:crossblooded-evolution")),
+            restriction(
+                &exception("parent:granter:slug:crossblooded-evolution"),
+                &Records::new()
+            ),
             "Doesn’t apply if you gained this bloodline through Crossblooded Evolution."
         );
-        assert_eq!(restriction(&exception("unknown")), CHECK_CONDITION);
+        assert_eq!(
+            restriction(&exception("unknown"), &Records::new()),
+            CHECK_CONDITION
+        );
     }
 
     #[test]

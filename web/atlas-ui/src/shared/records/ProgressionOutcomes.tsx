@@ -42,71 +42,92 @@ export function ProgressionGrants({
     <>
       {descriptions.length > 0 && (
         <ul className="progression-grants">
-          {descriptions.map(({ id, table, summary, destinations, notes }) => (
-            <li className="progression-grant" key={id}>
-              {summary && <p>{summary}</p>}
-              {table && (
-                <div className="progression-grant__table">
-                  <table className="progression-comparison" aria-label={table.label}>
-                    <thead>
-                      <tr>
-                        {table.columns.map((title, index) => (
-                          <th key={index} scope="col">
-                            {title}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {table.rows.map(({ cells }, index) => (
-                        <tr key={index}>
-                          {cells.map(
-                            ({ text, feature, route_id, accessible_label }, column) => {
-                              const Cell = column === 0 ? "th" : "td";
-                              const link = route_id && routes.get(route_id);
-                              return (
-                                <Cell
-                                  key={column}
-                                  scope={column === 0 ? "row" : undefined}
-                                >
-                                  <InlineContext
-                                    actions={
-                                      feature && (
-                                        <ReadRecord
-                                          navigation={feature}
-                                          label={"Read " + (accessible_label ?? text)}
-                                        />
-                                      )
-                                    }
-                                  >
-                                    {link
-                                      ? destination(link, text, accessible_label)
-                                      : text}
-                                  </InlineContext>
-                                </Cell>
-                              );
-                            },
-                          )}
+          {descriptions.map(
+            ({ id, table, inheritance, summary, destinations, notes }) => (
+              <li className="progression-grant" key={id}>
+                {summary && <p>{summary}</p>}
+                {inheritance && (
+                  <p>
+                    {inheritance.subject && (
+                      <>
+                        <strong>{inheritance.subject}</strong> ·{" "}
+                      </>
+                    )}
+                    Through{" "}
+                    <ProgressionSubjectLink
+                      subject={inheritance.source.subject}
+                      label={inheritance.source.label}
+                    >
+                      {inheritance.source.label}
+                    </ProgressionSubjectLink>
+                  </p>
+                )}
+                {table && (
+                  <div className="progression-grant__table">
+                    <table className="progression-comparison" aria-label={table.label}>
+                      <thead>
+                        <tr>
+                          {table.columns.map((title, index) => (
+                            <th key={index} scope="col">
+                              {title}
+                            </th>
+                          ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {links && destinations.length > 0 && (
-                <div className="progression-grant__links">
-                  {destinations.map((route) => {
-                    const link = routes.get(route);
-                    return link && destination(link);
-                  })}
-                </div>
-              )}
-              {notes.map((note) => (
-                <p key={note}>{note}</p>
-              ))}
-              {directory?.id === id && <BrowseSkillsLink />}
-            </li>
-          ))}
+                      </thead>
+                      <tbody>
+                        {table.rows.map(({ cells }, index) => (
+                          <tr key={index}>
+                            {cells.map(
+                              (
+                                { text, feature, route_id, accessible_label },
+                                column,
+                              ) => {
+                                const Cell = column === 0 ? "th" : "td";
+                                const link = route_id && routes.get(route_id);
+                                return (
+                                  <Cell
+                                    key={column}
+                                    scope={column === 0 ? "row" : undefined}
+                                  >
+                                    <InlineContext
+                                      actions={
+                                        feature && (
+                                          <ReadRecord
+                                            navigation={feature}
+                                            label={"Read " + (accessible_label ?? text)}
+                                          />
+                                        )
+                                      }
+                                    >
+                                      {link
+                                        ? destination(link, text, accessible_label)
+                                        : text}
+                                    </InlineContext>
+                                  </Cell>
+                                );
+                              },
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {links && destinations.length > 0 && (
+                  <div className="progression-grant__links">
+                    {destinations.map((route) => {
+                      const link = routes.get(route);
+                      return link && destination(link);
+                    })}
+                  </div>
+                )}
+                {notes.map((note) => (
+                  <p key={note}>{note}</p>
+                ))}
+                {directory?.id === id && <BrowseSkillsLink />}
+              </li>
+            ),
+          )}
         </ul>
       )}
     </>

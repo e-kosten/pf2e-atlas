@@ -650,6 +650,44 @@ describe("Progression graph relationships", () => {
     expect(
       inspectorRowPresentation(focused.rows[0], owner, "down", scoped).facts,
     ).toContain("If already trained.");
+
+    // An inherited table can fold the earlier rank out of the unconnected
+    // overview. The exact path remains inspectable from the reverse page.
+    const inherited: ProgressionGraphPageView = {
+      ...page,
+      grants: [
+        {
+          ...page.grants![0],
+          browse_skills: false,
+          inheritance: {
+            source: {
+              subject: provider,
+              label: "Source",
+              navigation: navigation("provider"),
+              level: null,
+            },
+            folded_routes: [route.id],
+          },
+        },
+      ],
+    };
+    const inspect = (connection?: string) =>
+      inspectorGroups(
+        id,
+        "down",
+        contents,
+        edges,
+        [{ choice, connector: connection }],
+        undefined,
+        [inherited],
+      )[0];
+    expect(inspect().rows).toEqual([]);
+    const connected = inspect(connector);
+    expect(connected.rows).toHaveLength(1);
+    expect(connected.rows[0]).toMatchObject({ connector, choice: { route } });
+    expect(
+      inspectorRowPresentation(connected.rows[0], owner, "down", connected).facts,
+    ).toEqual([]);
   });
 
   it("counts incoming providers separately and retains all routes for a repeated provider", () => {

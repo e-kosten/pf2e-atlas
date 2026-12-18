@@ -120,6 +120,73 @@ test("explains Captivator’s single choice once and preserves all four paths", 
   await expect(section).not.toContainText("You can choose Deception");
 });
 
+test("shows effective inherited ranks and opens the full source schedule", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 814 });
+  await page.goto("/characters/progression?record=feats-srd%3A3urmaBBJ1obyU90b");
+  const section = page.getByRole("region", { name: "Proficiencies", exact: true });
+  const table = section.getByRole("table", { name: "Hunting Lore ranks" });
+  await expect(table.getByRole("columnheader")).toHaveText(["Character level", "Rank"]);
+  await expect(table.getByRole("rowheader")).toHaveText(["8–14", "15+"]);
+  await expect(table.getByRole("cell")).toHaveText(["Master", "Legendary"]);
+  for (const rank of ["Master", "Legendary"]) {
+    await expect(
+      table.getByRole("link", { name: rank + " in Hunting Lore" }),
+    ).toBeVisible();
+  }
+  await expect(section).not.toContainText(
+    /When acquired|level [37] benefit|(?:Trained|Expert) in Hunting Lore/i,
+  );
+  const source = section.getByRole("link", { name: "Additional Lore", exact: true });
+  await expect(source).toHaveAttribute(
+    "href",
+    /progression\?record=feats-srd(?:%3A|:)BocFD2KV0qgUC76x/,
+  );
+  await source.press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Additional Lore", exact: true }),
+  ).toBeFocused();
+  await expect(section.getByRole("rowheader")).toHaveText([
+    "When acquired",
+    "Level 3",
+    "Level 7",
+    "Level 15",
+  ]);
+  await page.goBack();
+  await expect(table).toBeVisible();
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(
+    inspector.getByRole("table", { name: "Hunting Lore ranks" }),
+  ).toBeVisible();
+  await expect(inspector).not.toContainText(
+    /level [37] benefit|(?:Trained|Expert) in Hunting Lore/i,
+  );
+});
+
+test("keeps each clan’s joint awards together with links to all three proficiencies", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3AAJHMnoK9Xp1DTj4g");
+  const section = page.getByRole("region", { name: "Proficiencies", exact: true });
+  const table = section.getByRole("table", { name: "Proficiencies by choice" });
+  await expect(table.getByRole("rowheader")).toHaveCount(12);
+  await expect(table.getByRole("link")).toHaveCount(36);
+  const row = table.getByRole("row").filter({ hasText: "Clan Gelderon" });
+  await expect(row.getByRole("link")).toHaveText([
+    "Athletics",
+    "Nature",
+    "Farming Lore",
+  ]);
+  await expect(section).toContainText("as determined by your GM");
+  await expect(section).not.toContainText("Choose one skill.");
+  await row.getByRole("link", { name: "Trained in Nature" }).press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Trained in Nature" }),
+  ).toBeFocused();
+});
+
 test("keeps the exception on a standalone skill grant", async ({ page }) => {
   await page.goto("/characters/progression?record=classes%3AYix76sfxrIlltSTJ");
   const section = page.getByRole("region", { name: "Proficiencies" });

@@ -1,8 +1,10 @@
 //! Exact, passive proficiency clauses supplement missing automation. A
 //! declaration with conditions is never replaced by a less specific sentence.
 mod direct;
+pub(in crate::progression) use direct::disputed_expertise;
 mod picks;
 mod replacements;
+mod table;
 #[cfg(test)]
 mod tests;
 
@@ -91,14 +93,16 @@ impl Context<'_> {
             ItemSourceView::HeritageSource(_) if pack == "heritages" => false,
             _ => return,
         };
+        let review = self.review();
+        let table = review.and_then(|review| table::bind(self, review, evidence, limited));
         let Some(text) = self.description() else {
             return;
         };
         if !limited {
             self.append_named_training(evidence);
-        }
-        if !limited && let Some(review) = self.review() {
-            self.reviewed_choices(review, evidence);
+            if let Some(review) = review {
+                self.reviewed_choices(review, evidence);
+            }
         }
         let dedication = access::feat_facts(self.record).is_some_and(|(_, _, d, _)| d);
 
@@ -121,12 +125,20 @@ impl Context<'_> {
                         || paragraph_index == 0
                             && replacements::has_fixed_anchor(&paragraph[..start], rest, evidence))
                 {
-                    replacements::automatic(&paragraph[..start], rest, &key, evidence);
+                    replacements::automatic(
+                        self,
+                        &paragraph[..start],
+                        rest,
+                        &key,
+                        evidence,
+                        table.as_ref(),
+                    );
                 }
                 if limited || pack == "heritages" {
                     continue;
                 }
                 self.direct_award(rest, &key, evidence);
+                replacements::prior_training(self, rest, &key, evidence);
                 if pack != "feats-srd" {
                     continue;
                 }
@@ -172,21 +184,15 @@ impl Context<'_> {
         }
     }
 
-    fn reconcile_group(
+    /// An unsupported rule matters only when it can address the same
+    /// subject. A dynamic target remains ambiguous for a written choice.
+    pub(super) fn disputed_target(
         &self,
-        key: String,
-        picks: Picks,
-        mut group: Vec<ProficiencyOutcome>,
-        evidence: &mut SourceDecisions,
-    ) {
-        let selection = group[0].selection;
-        let member = |subject: &Subject| group.iter().any(|g| &g.subject == subject);
-        let overlaps = |row: &ProficiencyOutcome| {
-            member(&row.subject) && (selection != Open || row.selection == Open)
-        };
-        // An unsupported rule for this target must not be bypassed by prose.
-        // Diagnostics for unrelated effects should not suppress this grant.
-        if evidence.diagnostics.iter().any(|d| {
+        evidence: &SourceDecisions,
+        dynamic: bool,
+        matches: impl Fn(&Subject) -> bool,
+    ) -> bool {
+        evidence.diagnostics.iter().any(|d| {
             let Some(index) = d
                 .field
                 .strip_prefix("/system/rules/")
@@ -205,9 +211,33 @@ impl Context<'_> {
                 return false;
             };
             let binding = path.strip_suffix(".rank").unwrap_or(path);
-            named_skill(binding).as_ref().is_some_and(member)
-                || (selection != Automatic && binding.contains("{item|"))
-        }) {
+            named_skill(binding)
+                .or_else(|| lore::lore(binding))
+                .as_ref()
+                .is_some_and(&matches)
+                || dynamic && binding.contains("{item|")
+        })
+    }
+
+    fn overlaps_choice(&self, evidence: &SourceDecisions, subjects: &[Subject]) -> bool {
+        let overlaps = |s: &Subject| subjects.contains(s) || *s == selected_skill();
+        evidence.grants.iter().any(|p| overlaps(&p.subject))
+            || self.disputed_target(evidence, true, overlaps)
+    }
+
+    fn reconcile_group(
+        &self,
+        key: String,
+        picks: Picks,
+        mut group: Vec<ProficiencyOutcome>,
+        evidence: &mut SourceDecisions,
+    ) {
+        let selection = group[0].selection;
+        let member = |subject: &Subject| group.iter().any(|g| &g.subject == subject);
+        let overlaps = |row: &ProficiencyOutcome| {
+            member(&row.subject) && (selection != Open || row.selection == Open)
+        };
+        if self.disputed_target(evidence, selection != Automatic, member) {
             return;
         }
         // The field, not a coincidentally similar choice elsewhere on the
@@ -321,54 +351,131 @@ fn conflict(diagnostics: &mut Vec<ProficiencyDiagnostic>, field: String) {
 
 /// Split once at a sentence boundary. Leave the remainder intact so
 /// two-sentence branches and the checked evidence use the same text.
-fn sentence(rest: &str) -> Option<(&str, &str)> {
+pub(in crate::progression) fn sentence(rest: &str) -> Option<(&str, &str)> {
     if let Some((body, tail)) = rest.split_once(". ") {
         return Some((body, tail));
     }
     rest.strip_suffix('.').map(|body| (body, ""))
 }
 
-fn span<'a>(rest: &'a str, tail: &str) -> Option<&'a str> {
-    // A second sentence may qualify the first. Do not read an unsupported
-    // duration, exception, or condition as a plain grant.
-    let next_level = tail
-        .strip_prefix("At ")
-        .and_then(|s| s.split_once(" level"))
-        .is_some_and(|(n, clause)| {
-            n.trim_end_matches(char::is_alphabetic)
-                .parse::<u8>()
-                .is_ok()
-                && (clause.starts_with(" you become ") || clause.starts_with(", if you gain "))
-        });
-    if !tail.is_empty()
-        && !next_level
-        && ![
-            "You gain ",
-            "You also gain ",
-            "You become trained in ",
-            "You also become trained in ",
-            "You can use ",
-            "You can always ",
-            "You can spend ",
-            "You have familiarity ",
-            "Whenever your proficiency ",
-            "Whenever you roll ",
-            "You cast ",
-            "When you get ",
-            "In addition, ",
-            "Additionally, ",
-            "Finally, you gain ",
-            "You incorporate ",
-            "Many feats ",
-            "When using a skill ",
-            "While wearing ",
-        ]
-        .iter()
-        .any(|p| tail.starts_with(p))
-    {
-        return None;
+/// A second sentence can limit the preceding grant. Admit only a fresh
+/// award, action or check with its own object, scoped to this paragraph.
+pub(in crate::progression) fn independent_tail(tail: &str) -> bool {
+    let tail = tail.split("</p>").next().unwrap_or_default().trim();
+    if tail.is_empty() {
+        return true;
     }
-    rest.strip_suffix(tail).map(str::trim_end)
+    let Some((body, _)) = sentence(tail) else {
+        return false;
+    };
+    let text = body.to_ascii_lowercase();
+    let text = text
+        .strip_prefix("in addition, ")
+        .or_else(|| text.strip_prefix("additionally, "))
+        .or_else(|| text.strip_prefix("finally, "))
+        .unwrap_or(&text);
+
+    if let Some((threshold, change)) = text
+        .strip_prefix("at ")
+        .and_then(|s| s.split_once(" level"))
+    {
+        return threshold
+            .trim_end_matches(char::is_alphabetic)
+            .parse::<u8>()
+            .is_ok()
+            && (change.starts_with(" you become ")
+                || change.starts_with(", if you gain ")
+                || change.starts_with(", you gain expert proficiency in "));
+    }
+
+    // Distinguish a new training subject from an extension of the first.
+    let words = text
+        .strip_prefix("you also ")
+        .or_else(|| text.strip_prefix("you "));
+    if let Some(subject) = words
+        .and_then(|s| s.strip_prefix("become trained in "))
+        .or_else(|| text.strip_prefix("you're also trained in "))
+    {
+        let name = subject.split(';').next().unwrap_or(subject);
+        return name
+            .strip_prefix("either ")
+            .and_then(direct::named_list)
+            .is_some()
+            || name.contains(" lore")
+            || name.ends_with("class dc")
+            || named_skill(subject).is_some();
+    }
+
+    if qualifies_previous(text) {
+        return false;
+    }
+    let award = |object: &str| {
+        object.starts_with("the @uuid[")
+            || object.starts_with("access to ")
+            || object.contains(" feat")
+            || object.ends_with(" action")
+            || object.contains(" bonus")
+            || object.contains(" language")
+            || object.contains(" that helps ")
+    };
+    if let Some(object) =
+        words.and_then(|s| s.strip_prefix("gain ").or_else(|| s.strip_prefix("get ")))
+    {
+        return award(object);
+    }
+    if text.starts_with("whenever your proficiency ") {
+        return text.contains(" in any weapon increases ");
+    }
+    if text.starts_with("when using a skill untrained, ") {
+        return text.contains("proficiency bonus");
+    }
+    if text.contains("proficiency") || text.contains("this skill") {
+        return false;
+    }
+    if let Some(action) = words.and_then(|s| s.strip_prefix("can ")) {
+        if let Some(usage) = action.strip_prefix("use ") {
+            return usage.split_once(" to ").is_some_and(|(object, _)| {
+                named_skill(object).is_some()
+                    || object.ends_with(" lore")
+                    || object.contains(" instead of ")
+            });
+        }
+        return action.starts_with("always @uuid[")
+            || action.starts_with("also cast @uuid[")
+            || action.starts_with("ignore difficult terrain")
+            || action.starts_with("sustain yourself ")
+            || action.starts_with("spend ")
+            || action.contains(" without ");
+    }
+    if let Some(action) = words {
+        return action.starts_with("start out with a @uuid[")
+            || action.starts_with("take a ") && action.contains(" penalty")
+            || action.starts_with("know ") && action.contains(" language")
+            || action.starts_with("cast ") && action.contains("spell")
+            || action.starts_with("have familiarity ")
+            || action.starts_with("incorporate ") && action.contains(" worship ")
+            || action.starts_with("are endowed ");
+    }
+    if let Some((_, effect)) = text.split_once(", you ") {
+        return effect
+            .strip_prefix("also ")
+            .unwrap_or(effect)
+            .strip_prefix("gain ")
+            .is_some_and(award)
+            || effect.starts_with("get a ")
+            || effect.starts_with("can choose to ")
+            || effect.starts_with("learn a ")
+            || effect.contains(" success");
+    }
+    text.starts_with("select a ")
+        || text.starts_with("this feat counts as @uuid[")
+        || text.starts_with("many feats ")
+        || text.contains(" gains the ") && text.contains(" trait")
+        || text.contains(" grants you a ") && text.contains(" bonus")
+}
+
+fn span<'a>(rest: &'a str, tail: &str) -> Option<&'a str> {
+    independent_tail(tail).then(|| rest.strip_suffix(tail).map(str::trim_end))?
 }
 
 fn simple_training(rest: &str) -> Option<(Picks, Vec<ProficiencyOutcome>)> {
@@ -598,4 +705,24 @@ fn branch(
         }
         row
     })
+}
+
+/// With a separate rank witness, require evidence that the next sentence
+/// actually refers back to the award before rejecting that witness.
+pub(in crate::progression) fn qualifies_previous(text: &str) -> bool {
+    [
+        "this proficiency",
+        "this training",
+        "this benefit",
+        "this skill",
+        "this expertise",
+        "this rank",
+        "this lasts",
+        "this applies",
+        "this increase",
+    ]
+    .iter()
+    .any(|s| text.contains(s))
+        || text.starts_with("you can use it only ")
+        || text.starts_with("it lasts ")
 }

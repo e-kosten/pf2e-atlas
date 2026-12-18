@@ -4,7 +4,7 @@ use super::*;
 use ProficiencyRank::*;
 use atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaMode as Mode;
 
-fn lore(slug: &str) -> Option<ProficiencySubject> {
+pub(super) fn lore(slug: &str) -> Option<ProficiencySubject> {
     let qualifier = slug.strip_suffix("-lore")?;
     let words = qualifier
         .split('-')
@@ -107,13 +107,9 @@ impl Context<'_> {
         let base = self.slots(index, rule)?;
         let mut rows = Vec::new();
         for row in base {
-            if let Some(reviewed::evidence::Rule::ActionSkills {
-                effect,
-                lore,
-                formula,
-                ..
-            }) = self.review().map(|review| &review.rule)
-                && *effect == index
+            if let Some(reviewed::evidence::Rule::ActionSkills { lore, formula, .. }) =
+                self.review().map(|review| &review.rule)
+                && row.producer.is_none()
                 && matches!(&row.subject, ProficiencySubject::Lore { name } if name == lore)
                 && rank != formula.as_str()
             {
@@ -193,7 +189,7 @@ fn named_training(record: &SourceBackedRecord) -> Option<ProficiencyOutcome> {
     };
     let clause = format!("{PREFIX}{name}.");
     let tail = reviewed::sentence(text, &clause)?;
-    if !ends_before_new_rule(tail) {
+    if !independent_tail(tail) {
         return None;
     }
     let mut effect =
@@ -255,17 +251,22 @@ impl Context<'_> {
             );
             return;
         }
-        let Some(award) = award(self.record) else {
+        let Some(award) = award(self.record, self.item, self.rules) else {
             return;
         };
         let schedule = support.schedule(ADDITIONAL_LORE);
         match award {
+            Award::Unverified(fields) => {
+                evidence.grants.retain(|row| !fields.contains(&row.field));
+                missing(evidence);
+            }
             Award::Open(span) => {
-                if let Some(schedule) = schedule {
-                    evidence.grants.declare(
+                if let Some((source, schedule)) = schedule {
+                    evidence.grants.inherited(
                         "additional-lore:selection".into(),
                         Picks::One,
-                        schedule.apply(open_lore(&span)),
+                        source,
+                        schedule.apply(open_lore(&span)).collect(),
                     );
                 } else {
                     missing(evidence)
@@ -344,24 +345,26 @@ impl Context<'_> {
                     missing(evidence);
                     return;
                 }
-                if let Some(schedule) = schedule {
+                if let Some((source, schedule)) = schedule {
                     if choice {
                         bound.sort_by_key(|r| r.option);
                         let key = format!(
                             "/system/rules/{}:choice",
                             bound[0].producer.unwrap_or_default()
                         );
-                        evidence.grants.declare(
+                        evidence.grants.inherited(
                             key,
                             Picks::One,
-                            bound.into_iter().flat_map(|r| schedule.apply(r)),
+                            source,
+                            bound.into_iter().flat_map(|r| schedule.apply(r)).collect(),
                         );
                     } else {
                         for row in bound {
-                            evidence.grants.declare(
+                            evidence.grants.inherited(
                                 grants::fixed_key(&row),
                                 Picks::Fixed,
-                                schedule.apply(row),
+                                source,
+                                schedule.apply(row).collect(),
                             );
                         }
                     }
@@ -443,6 +446,7 @@ pub(super) fn verified_schedule(record: &SourceBackedRecord) -> Option<Schedule>
 }
 
 enum Award<'a> {
+    Unverified(Vec<String>),
     Open(String),
     Named {
         names: Vec<&'a str>,
@@ -455,29 +459,14 @@ enum Award<'a> {
     },
 }
 
-// Stay within the current paragraph. A second sentence may qualify
-// the grant just as much as a trailing clause on the first sentence.
-fn ends_before_new_rule(tail: &str) -> bool {
-    let tail = tail.trim_start();
-    tail.is_empty()
-        || tail.starts_with("</p>")
-        || [
-            "You gain ",
-            "You can use ",
-            "You know ",
-            "While wearing ",
-            "When you choose ",
-        ]
-        .iter()
-        .any(|prefix| tail.starts_with(prefix))
-}
+use super::written::independent_tail;
 
 fn complete_award(span: &str, tail: &str) -> bool {
     if span.ends_with(';') {
         tail.trim_start()
             .starts_with("if you were already trained in ")
     } else {
-        ends_before_new_rule(tail)
+        independent_tail(tail)
             || tail
                 .trim_start()
                 .starts_with("If you were already trained in ")
@@ -494,17 +483,26 @@ fn open_award(text: &str) -> Option<String> {
         format!("You gain the trained proficiency rank in one skill of your choice and the @UUID[{ADDITIONAL_LORE}] skill feat as a bonus feat."),
     ]
     .into_iter()
-    .find(|span| reviewed::sentence(text,span).is_some_and(ends_before_new_rule))
+    .find(|span| reviewed::sentence(text,span).is_some_and(independent_tail))
 }
 
 /// Discover dependencies from exactly the same local claim as replay,
 /// even when its target is currently missing.
 pub(super) fn linked_grant(record: &SourceBackedRecord) -> Option<&'static str> {
-    award(record).map(|_| ADDITIONAL_LORE)
+    if !support::description(record)?.contains("Additional Lore") {
+        return None;
+    }
+    let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
+        return None;
+    };
+    award(record, item, &evidence_rules(record, item)).map(|_| ADDITIONAL_LORE)
 }
 
-fn award(record: &SourceBackedRecord) -> Option<Award<'_>> {
-    use crate::source_record::SourceFieldView;
+fn award<'a>(
+    record: &'a SourceBackedRecord,
+    item: ItemSourceView<'_>,
+    rules: &[Option<RuleSource>],
+) -> Option<Award<'a>> {
     if !matches!(
         record.key().pack().as_str(),
         "feats-srd" | "heritages" | "backgrounds"
@@ -515,21 +513,21 @@ fn award(record: &SourceBackedRecord) -> Option<Award<'_>> {
     if !text.contains("Additional Lore") {
         return None;
     }
-    let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
-        return None;
-    };
-    let rules = match item.rules() {
-        SourceFieldView::Missing => vec![],
-        SourceFieldView::Value(_) => class_choices::rules(item)?,
-        _ => return None,
-    };
     let mut grants = Vec::new();
     // An unusable link still identifies the award whose redundant
     // automation must be withdrawn. Do not turn it into independent floors.
-    let mut valid = true;
+    let mut valid = item
+        .rules()
+        .value()
+        .into_iter()
+        .flatten()
+        .zip(rules)
+        .all(|(raw, decoded)| {
+            raw.key.as_value().is_none_or(|k| k != "GrantItem") || decoded.is_some()
+        });
     let mut guarded = false;
     for (i, r) in rules.iter().enumerate() {
-        let RuleSource::GrantItem(g) = r else {
+        let Some(RuleSource::GrantItem(g)) = r else {
             continue;
         };
         if g.uuid.as_value().is_none_or(|uuid| uuid != ADDITIONAL_LORE) {
@@ -561,29 +559,28 @@ fn award(record: &SourceBackedRecord) -> Option<Award<'_>> {
                 || record.key().pack().as_str() == "backgrounds"))
             .then_some(Award::Open(span));
     }
-    let (span, tail, names) = if let Some(review) =
-        reviewed::CATALOG.as_ref().ok()?.get(record.key())
+    let named = if let Some(review) = reviewed::CATALOG.as_ref().ok()?.get(record.key())
         && let reviewed::evidence::Rule::NamedLore {
             name,
             replaces: None,
         } = &review.rule
     {
-        let tail = reviewed::sentence(text, &review.clause)?;
-        if !complete_award(&review.clause, tail) || !rules.is_empty() {
-            return None;
-        }
-        (review.clause.as_str(), tail, vec![name.as_str()])
+        reviewed::sentence(text, &review.clause)
+            .filter(|tail| complete_award(&review.clause, tail))
+            .map(|tail| (review.clause.as_str(), tail, vec![name.as_str()]))
     } else {
-        named_award(text)?
+        named_award(text)
+    };
+    let Some((span, tail, names)) = named else {
+        return disputed_schedule(text, rules, record);
     };
     let choice = span.contains(" for either ");
     let required = if choice { 1 } else { names.len() };
     valid &= grants.is_empty() || grants.len() == required;
-    let rules = rules.into_iter().map(Some).collect::<Vec<_>>();
     let context = Context {
         record,
         item,
-        rules: &rules,
+        rules,
     };
     let mut fields = Vec::new();
     let mut possible = Vec::new();
@@ -643,6 +640,61 @@ fn award(record: &SourceBackedRecord) -> Option<Award<'_>> {
     })
 }
 
+/// A qualification or changed clause can prevent a positive reading. A
+/// schedule on that same subject is still a dependent witness, never a
+/// separate grant of four independent minimum ranks.
+fn disputed_schedule<'a>(
+    text: &str,
+    rules: &[Option<RuleSource>],
+    record: &SourceBackedRecord,
+) -> Option<Award<'a>> {
+    // Inline emphasis cannot make a disputed award independent. Inspect
+    // each mention, stopping at a sentence or paragraph boundary.
+    let clauses = text
+        .split("Additional Lore")
+        .skip(1)
+        .map(|tail| {
+            let clause = tail.split("</p>").next().unwrap_or_default();
+            let fragment = scraper::Html::parse_fragment(clause);
+            let plain = fragment.root_element().text().collect::<String>();
+            plain
+                .split(['.', ';'])
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>();
+    let mut fields = Vec::new();
+    for (i, r) in rules.iter().enumerate() {
+        let Some(RuleSource::ActiveEffectLike(rule)) = r else {
+            continue;
+        };
+        let Some(path) = rule
+            .path
+            .as_value()
+            .and_then(|p| p.strip_prefix("system.skills."))
+        else {
+            continue;
+        };
+        if !matches!(whole_skill(rule), Some((SCHEDULE, _))) {
+            continue;
+        }
+        let mirrors = clauses.iter().any(|clause| if let Some(ProficiencySubject::Lore { name }) = lore(path) {
+            clause.contains(&name)
+                || matches!(reviewed::CATALOG.as_ref().ok().and_then(|c|c.get(record.key())).map(|r|&r.rule),
+                Some(reviewed::evidence::Rule::NamedLore{replaces:Some(raw),name:target}) if raw==&name && clause.contains(target))
+        } else {
+            path.ends_with(".lore}") && clause.contains("either ")
+        });
+        if mirrors {
+            fields.push(format!("/system/rules/{i}"))
+        }
+    }
+    (!fields.is_empty()).then_some(Award::Unverified(fields))
+}
+
 fn missing(evidence: &mut SourceDecisions) {
     evidence.diagnostics.push(ProficiencyDiagnostic {
         field: super::super::access::description().into(),
@@ -656,7 +708,8 @@ fn clause_start(before: &str) -> Option<usize> {
         .rfind(". ")
         .map_or(0, |p| p + 2)
         .max(before.rfind('>').map_or(0, |p| p + 1));
-    let clause = &before[start..];
+    let clause = before[start..].trim_start();
+    let start = before.len() - clause.len();
     let ordinary = matches!(
         clause,
         "You gain the " | "You also gain the " | "In addition, you gain the "
@@ -723,7 +776,15 @@ fn named_award(text: &str) -> Option<(&str, &str, Vec<&str>)> {
     if !complete_award(span, tail) {
         return None;
     }
-    let subject = &rest[..end];
+    let subject = rest[..end].trim();
+    let subject = ["em", "strong", "b", "i"]
+        .into_iter()
+        .find_map(|tag| {
+            subject
+                .strip_prefix(&format!("<{tag}>"))?
+                .strip_suffix(&format!("</{tag}>"))
+        })
+        .unwrap_or(subject);
     let names = if let Some(pair) = subject.strip_prefix("both ") {
         let (a, b) = pair.split_once(" and ")?;
         if a == b {
@@ -775,7 +836,7 @@ fn extra_choice(evidence: &mut SourceDecisions, span: &str, tail: &str, names: &
         missing(evidence);
         return;
     };
-    if !ends_before_new_rule(after) {
+    if !independent_tail(after) {
         missing(evidence);
         return;
     }

@@ -264,6 +264,8 @@ atlas record progression Clown --direction outgoing-connections --json
 atlas record progression 'Captivator Dedication' --direction outgoing-connections
 atlas record progression 'Memory of Skill' --direction outgoing-connections --json
 atlas record progression 'Catfolk Lore' --direction outgoing-connections --json
+atlas record progression 'Wild Hunter Dedication' --direction outgoing-connections
+atlas record progression 'Wizard Dedication' --direction outgoing-connections --json
 ```
 
 The overview shows prerequisites, direct dependents, routes to the selected record,
@@ -293,6 +295,19 @@ applies only to the skill you would automatically learn. Keep the other award.
 
 For Catfolk Lore, look for the Catfolk Lore subject. Its initial training is a
 minimum. The increases at levels 3, 7 and 15 apply to that same Lore skill.
+
+Wild Hunter Dedication grants Hunting Lore through Additional Lore.
+Taking the dedication at level 8 gives you Master immediately and Legendary
+at level 15. In JSON, `grant.inherited_from` identifies the source record.
+The `inheritance` object supplies the source link and the earlier routes
+covered by the displayed rank. A scheduled route shows the earliest level
+this provider can supply the rank. Its effect retains the original threshold.
+Use `grant.alternatives` for the full schedule.
+
+Wizard Dedication trains you in Arcana. If you already have that training,
+you can choose a different skill. The substitute still depends on Arcana,
+even if you found the dedication through Deception.
+
 For Skill Mastery, one trained skill becomes expert and a different expert
 skill becomes master. Both picks belong to the same alternative.
 

@@ -708,7 +708,15 @@ pub(super) fn proficiency_subject(value: &str) -> Option<ProficiencySubject> {
     let subject = value.strip_suffix(" Lore")?;
     if !subject.is_empty()
         && subject.split_whitespace().count() <= 4
-        && subject.split_whitespace().all(|word| {
+        && subject.split_whitespace().enumerate().all(|(i, word)| {
+            // Named subjects can contain a connecting “of” (e.g. Plane of Air).
+            if word == "of" {
+                return i > 0
+                    && subject
+                        .split_whitespace()
+                        .nth(i + 1)
+                        .is_some_and(|next| next.starts_with(char::is_uppercase));
+            }
             word.chars().next().is_some_and(char::is_uppercase)
                 && word
                     .chars()

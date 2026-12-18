@@ -544,6 +544,15 @@ fn connection_rows(
         if let Some(summary) = &grant.summary {
             line(4, summary);
         }
+        if let Some(inheritance) = &grant.inheritance {
+            let subject = inheritance
+                .subject
+                .as_ref()
+                .map(|s| format!("{s} · "))
+                .unwrap_or_default();
+            let title = &inheritance.source.label;
+            line(4, &format!("{subject}Through {title}"));
+        }
         if let Some(table) = &grant.table {
             line(4, &table.columns.join(" · "));
             for row in &table.rows {
@@ -564,6 +573,18 @@ fn connection_rows(
         }
         for note in &grant.notes {
             line(4, note);
+        }
+        if let Some(key) = &grant.grant.inherited_from
+            && let Some(args) = (Followup {
+                key: &key.to_string(),
+                ..*followup
+            })
+            .command(
+                PageRead::Connections(ProgressionPathDirection::Outgoing),
+                None,
+            )
+        {
+            line(6, &shell_command(&args));
         }
     }
     let links = page

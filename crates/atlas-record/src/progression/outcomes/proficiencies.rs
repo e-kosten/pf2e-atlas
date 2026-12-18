@@ -408,41 +408,21 @@ fn selected_save(
         row.selection = OutcomeSelection::Named;
         row.availability = context.condition(&prompt.predicate, None)?;
         row.activation = activation.clone();
-        if !matches!(entry.predicate, SourcePresence::Missing) {
-            if flag != "pathToPerfection" {
-                return None;
-            }
+        let requires_prior = matches!(context.review().map(|r|&r.rule),Some(super::reviewed::evidence::Rule::PriorSelection{flag:expected,..}) if flag==expected);
+        if requires_prior || !matches!(entry.predicate, SourcePresence::Missing) {
             let PredicateInput::Array(atoms) = entry.predicate.as_value()? else {
                 return None;
             };
             let [atom] = atoms.as_slice() else {
                 return None;
             };
-            let token = format!("self:path-to-perfection:{value}");
-            let mut providers = vec!["classfeatures:1K6m6AVmn3r8XZ9d".into()];
-            let exclude = match atom {
-                Statement::Negation(n)
-                    if n.additional_fields.fields().is_empty()
-                        && matches!(n.not.as_value(),Some(Statement::String(t)) if t==&token) =>
-                {
-                    true
-                }
-                Statement::String(t) if t == &token => {
-                    providers.push("classfeatures:y6qnbUc8y0815QNE".into());
-                    false
-                }
-                _ => return None,
-            };
-            let prior = Condition::PriorSelection {
-                providers,
-                flag: flag.into(),
-                value: value.clone(),
-            };
-            row.eligibility = Some(if exclude {
-                Condition::Not(Box::new(prior))
-            } else {
-                prior
-            });
+            row.eligibility = Some(prior_selection(
+                context.review()?,
+                context.description()?,
+                flag,
+                value,
+                atom,
+            )?);
         }
         rows.push(row)
     }
@@ -596,4 +576,67 @@ mod tests {
             );
         }
     }
+}
+
+fn prior_selection(
+    review: &super::reviewed::evidence::Review,
+    text: &str,
+    flag: &str,
+    value: &str,
+    atom: &Statement,
+) -> Option<Condition> {
+    let super::reviewed::evidence::Rule::PriorSelection {
+        flag: expected,
+        token,
+        exclude,
+        providers,
+    } = &review.rule
+    else {
+        return None;
+    };
+    if flag != expected || super::reviewed::sentence(text, &review.clause).is_none() {
+        return None;
+    }
+    let expected = format!("{token}:{value}");
+    match (exclude, atom) {
+        (true, Statement::Negation(n))
+            if n.additional_fields.fields().is_empty()
+                && matches!(n.not.as_value(),Some(Statement::String(t)) if t==&expected) => {}
+        (false, Statement::String(t)) if t == &expected => {}
+        _ => return None,
+    }
+    let prior = Condition::PriorSelection {
+        providers: providers.iter().map(ToString::to_string).collect(),
+        flag: flag.into(),
+        value: value.into(),
+    };
+    Some(if *exclude {
+        Condition::Not(Box::new(prior))
+    } else {
+        prior
+    })
+}
+
+#[test]
+fn prior_selection_binds_the_configured_prompt_value_and_clause() {
+    use super::reviewed::evidence::{Review, Rule};
+    let text = "Repeat your earlier defense.";
+    let review = Review {
+        reason: "Earlier choice".into(),
+        clause: text.into(),
+        rule: Rule::PriorSelection {
+            flag: "defense".into(),
+            token: "self:ward".into(),
+            exclude: false,
+            providers: vec!["feats-srd:0123456789ABCDEF".parse().unwrap()],
+        },
+    };
+    let atom = Statement::String("self:ward:will".into());
+    let resolve = |text, flag, value| prior_selection(&review, text, flag, value, &atom);
+    assert!(
+        matches!(resolve(text,"defense","will"),Some(Condition::PriorSelection{flag,..}) if flag=="defense")
+    );
+    assert_eq!(resolve(text, "ward", "will"), None);
+    assert_eq!(resolve(text, "defense", "reflex"), None);
+    assert_eq!(resolve("Choose another defense.", "defense", "will"), None);
 }

@@ -23,6 +23,7 @@ impl Picks {
 pub(in crate::progression) struct Decisions(Vec<Pending>);
 
 struct Pending {
+    inherited_from: Option<atlas_domain::RecordKey>,
     key: String,
     picks: Picks,
     base: Vec<ProficiencyOutcome>,
@@ -56,8 +57,26 @@ impl Decisions {
                 key,
                 picks,
                 base,
+                inherited_from: None,
                 substitute: None,
             })
+        }
+    }
+    pub(super) fn inherited(
+        &mut self,
+        key: String,
+        picks: Picks,
+        source: &atlas_domain::RecordKey,
+        rows: Vec<ProficiencyOutcome>,
+    ) {
+        if !rows.is_empty() {
+            self.0.push(Pending {
+                key,
+                picks,
+                base: rows,
+                inherited_from: Some(source.clone()),
+                substitute: None,
+            });
         }
     }
     pub(in crate::progression) fn fixed(&mut self, row: ProficiencyOutcome) {
@@ -87,9 +106,6 @@ impl Decisions {
     }
     pub(in crate::progression) fn append(&mut self, other: Self) {
         self.0.extend(other.0)
-    }
-    pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
     pub(super) fn located(&self) -> impl Iterator<Item = (Location, &ProficiencyOutcome)> {
         self.0.iter().enumerate().flat_map(|(i, g)| {
@@ -141,7 +157,8 @@ impl Decisions {
         let selected = |i| targets.iter().any(|l| l.0 == i);
         if self.0.iter().enumerate().any(|(i, g)| {
             selected(i)
-                && (g.substitute.is_some()
+                && (g.inherited_from.is_some()
+                    || g.substitute.is_some()
                     || (0..g.base.len()).any(|j| !targets.contains(&Location(i, j))))
         }) {
             return false;
@@ -163,6 +180,7 @@ impl Decisions {
                 key: key.to_owned(),
                 picks,
                 base,
+                inherited_from: None,
                 substitute: None,
             },
         );
@@ -335,7 +353,7 @@ fn valid_grant(grant: &mut ProficiencyGrant) -> bool {
 }
 
 impl SourceDecisions {
-    pub(super) fn finish(self, provider: Option<u8>) -> ProficiencyEvidence {
+    pub(in crate::progression) fn finish(self, provider: Option<u8>) -> ProficiencyEvidence {
         let mut diagnostics = self.diagnostics;
         let mut keys = std::collections::BTreeSet::new();
         let mut duplicated = std::collections::BTreeSet::new();
@@ -371,6 +389,7 @@ impl SourceDecisions {
             .filter_map(|pending| {
                 let field = pending.base.first()?.field.clone();
                 let mut grant = ProficiencyGrant {
+                    inherited_from: pending.inherited_from,
                     key: pending.key,
                     alternatives: vec![resolve(pending.picks, None, pending.base)],
                 };

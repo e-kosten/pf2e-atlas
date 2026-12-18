@@ -38,6 +38,7 @@ impl Routes<'_> {
                     && p.subject == effect.subject
                     && p.level == effect.level
                     && p.option == effect.option
+                    && p.producer == effect.producer
             })
             .map(|(_, id)| id.clone());
         result.accessible_label = Some(format!("{} in {}", result.text, subject(&effect.subject)));
@@ -128,7 +129,81 @@ fn comparison(grant: &Alternative, routes: &Routes) -> Option<Table> {
     })
 }
 
+// When each option awards several proficiencies together, put its
+// destinations on one row. A single award shared by many options is clearer
+// the other way around, with all the matching choices next to one link.
+fn bundled_options(grant: &Alternative, routes: &Routes) -> Option<Table> {
+    let first = &grant.effects.first()?.effect;
+    first.producer?;
+    let mut options = BTreeMap::<_, Vec<&Effect>>::new();
+    for branch in &grant.effects {
+        let p = &branch.effect;
+        if p.producer != first.producer
+            || p.level.is_some()
+            || p.stage.is_some()
+            || p.lifetime != first.lifetime
+            || p.eligibility.is_some()
+            || p.activation.is_some()
+            || p.availability.is_some()
+            || p.increase_from().is_some()
+            || !matches!(p.decision, Some(Decision::OptionLabel { .. }))
+        {
+            return None;
+        }
+        options.entry(p.option?).or_default().push(p);
+    }
+    let mut rows = Vec::new();
+    let mut columns = Vec::new();
+    for effects in options.values() {
+        let Some(Decision::OptionLabel { token, tradition }) = &effects[0].decision else {
+            return None;
+        };
+        if effects.len() < 2 || effects.iter().any(|p| p.decision != effects[0].decision) {
+            return None;
+        }
+        let mut cells = vec![cell(option_label(token, tradition.as_deref())?)];
+        let mut headers = vec!["Choice".into()];
+        for p in effects {
+            let kind = match p.subject {
+                Subject::Skill { .. } => "skill",
+                Subject::Lore { .. } => "Lore",
+                _ => return None,
+            };
+            headers.push(format!("{} {kind}", rank(p.rank)));
+            let mut dest = routes.destination(p);
+            dest.text = subject(&p.subject).into_owned();
+            cells.push(dest);
+        }
+        if columns.is_empty() {
+            columns = headers;
+        } else if columns != headers {
+            return None;
+        }
+        rows.push(Row { cells });
+    }
+    let headers = columns
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            let prior = columns[..index].iter().filter(|h| *h == label).count();
+            if prior == 0 && !columns[index + 1..].contains(label) {
+                label.clone()
+            } else {
+                format!("{label} {}", prior + 1)
+            }
+        })
+        .collect();
+    Some(Table {
+        label: "Proficiencies by choice".into(),
+        columns: headers,
+        rows,
+    })
+}
+
 fn options(grant: &Alternative, routes: &Routes) -> Option<Table> {
+    if let Some(table) = bundled_options(grant, routes) {
+        return Some(table);
+    }
     let mut groups = BTreeMap::new();
     for b in &grant.effects {
         let p = &b.effect;
@@ -210,14 +285,133 @@ fn transitions(grant: &Alternative) -> Option<Table> {
     })
 }
 
+// A verified source can supply several ranks before this provider is
+// available. A range describes the rank reached, never a new indexed grant.
+struct Ranges {
+    table: Table,
+    subject: Option<String>,
+    folded_routes: Vec<String>,
+}
+
+fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<Ranges> {
+    use atlas_domain::{OutcomeTrigger, ProficiencyChange};
+    let mut tracks = BTreeMap::<String, Vec<&atlas_domain::ProficiencyBranch>>::new();
+    for branch in &choice.effects {
+        let p = &branch.effect;
+        if !matches!(
+            branch.timing.trigger,
+            OutcomeTrigger::Acquisition | OutcomeTrigger::Level
+        ) || p.lifetime.duration() != OutcomeDuration::Permanent
+            || p.stage.is_some()
+            || p.decision.is_some()
+            || !p.members.is_empty()
+            || p.eligibility.is_some()
+            || p.activation.is_some()
+            || p.availability.is_some()
+        {
+            return None;
+        }
+        let track = tracks.entry(subject(&p.subject).into_owned()).or_default();
+        if let Some(previous) = track.last() {
+            let prior = &previous.effect;
+            if prior.subject != p.subject
+                || prior.option != p.option
+                || prior.selection != p.selection
+                || prior.producer != p.producer
+                || prior.restrictions != p.restrictions
+                || prior.level >= p.level
+                || !(p.increase_from() == Some(ProficiencyState::Ranked(prior.rank))
+                    || (p.change == ProficiencyChange::GrantMinimum && prior.rank == p.rank))
+                || previous.timing.earliest_level? > branch.timing.earliest_level?
+            {
+                return None;
+            }
+        } else if branch.timing.trigger != OutcomeTrigger::Acquisition
+            || p.change != ProficiencyChange::GrantMinimum
+        {
+            return None;
+        }
+        track.push(branch);
+    }
+
+    // Keep options in separate columns only if their full stage boundaries agree.
+    let (label, first) = tracks.first_key_value()?;
+    if first.len() < 2
+        || tracks.values().any(|track| {
+            track.len() != first.len()
+                || track
+                    .iter()
+                    .zip(first)
+                    .any(|(a, b)| a.timing != b.timing || a.effect.level != b.effect.level)
+        })
+    {
+        return None;
+    }
+    let single = (tracks.len() == 1).then(|| match first[0].effect.subject {
+        Subject::SkillGroup {
+            group: atlas_domain::SkillGroup::AnyLore,
+        } => "Chosen Lore skill".into(),
+        _ => label.clone(),
+    });
+    let mut columns = vec!["Character level".into()];
+    if single.is_some() {
+        columns.push("Rank".into());
+    } else {
+        columns.extend(tracks.keys().cloned());
+    }
+    let mut rows = Vec::new();
+    let mut folded_routes = Vec::new();
+    // Keep the last stage at each attainable level, then drop redundant
+    // confirmations of the same ranks without breaking the previous interval.
+    let mut changes = Vec::<(usize, u8)>::new();
+    for (i, stage) in first.iter().enumerate() {
+        let start = stage.timing.earliest_level?;
+        if first.get(i + 1).and_then(|b| b.timing.earliest_level) == Some(start)
+            || changes.last().is_some_and(|&(last, _)| {
+                tracks
+                    .values()
+                    .all(|t| t[last].effect.rank == t[i].effect.rank)
+            })
+        {
+            for track in tracks.values() {
+                folded_routes.extend(routes.destination(&track[i].effect).route_id);
+            }
+        } else {
+            changes.push((i, start));
+        }
+    }
+    for (index, &(i, start)) in changes.iter().enumerate() {
+        let next = changes.get(index + 1).map(|(_, level)| *level);
+        let interval = match next {
+            None => format!("{start}+"),
+            Some(end) if end - 1 == start => start.to_string(),
+            Some(end) => format!("{start}–{}", end - 1),
+        };
+        let mut cells = vec![cell(interval)];
+        cells.extend(tracks.values().map(|t| routes.destination(&t[i].effect)));
+        rows.push(Row { cells });
+    }
+    Some(Ranges {
+        table: Table {
+            label: single
+                .as_ref()
+                .map_or_else(|| "Proficiency ranks".into(), |s| format!("{s} ranks")),
+            columns,
+            rows,
+        },
+        subject: single,
+        folded_routes,
+    })
+}
+
 fn schedule(
     grant: &Alternative,
     routes: &Routes,
     retrieval: &AtlasRetrievalService,
+    records: &super::Records,
 ) -> crate::AppServiceResult<Option<Table>> {
     let mut stages = BTreeMap::new();
     let mut names = BTreeSet::new();
-    let mut features = BTreeSet::new();
     let open = grant.effects.iter().any(|b| !b.effect.members.is_empty())
         || matches!(
             grant.effects[0].effect.subject,
@@ -226,11 +420,6 @@ fn schedule(
     for b in &grant.effects {
         let time = b.timing;
         let p = &b.effect;
-        if let Some(stage) = &p.stage {
-            for key in stage.feature.iter() {
-                features.insert(RecordKey::parse(key).map_err(graph::invalid_artifact)?);
-            }
-        }
         if !open {
             names.insert(subject(&p.subject));
         }
@@ -242,7 +431,6 @@ fn schedule(
     if stages.len() < 2 || stages.keys().all(|(_, level, _)| level.is_none()) {
         return Ok(None);
     }
-    let records = graph::summaries(retrieval, features.iter())?;
     let mut columns = vec!["When".into()];
     let mut rows = vec![];
     let count = usize::from(grant.picks.max(1));
@@ -350,15 +538,24 @@ fn pick_label(choice: &Alternative) -> String {
     }
 }
 
-fn shared_prior(choice: &Alternative) -> Option<ProficiencyState> {
-    let (_, GrantComparison::Exact, from) = prior(&choice.effects.first()?.effect)? else {
-        return None;
-    };
+fn shared_prior(choice: &Alternative) -> Option<(GrantComparison, ProficiencyState)> {
+    let (_, comparison, from) = prior(&choice.effects.first()?.effect)?;
     choice
         .effects
         .iter()
-        .all(|b| prior(&b.effect) == Some((&b.effect.subject, GrantComparison::Exact, from)))
-        .then_some(from)
+        .all(|b| prior(&b.effect) == Some((&b.effect.subject, comparison, from)))
+        .then_some((comparison, from))
+}
+
+fn qualifier(comparison: GrantComparison, from: ProficiencyState) -> String {
+    let rank = state(from).to_lowercase();
+    match comparison {
+        GrantComparison::Exact => format!(" you’re {} in", standing(from)),
+        GrantComparison::AtLeast => format!(" where your rank is {rank} or higher"),
+        GrantComparison::Above => format!(" where your rank is above {rank}"),
+        GrantComparison::AtMost => format!(" where your rank is {rank} or lower"),
+        GrantComparison::Below => format!(" where your rank is below {rank}"),
+    }
 }
 
 /// A pair of specified increases is an assignment, not a menu of
@@ -527,7 +724,7 @@ fn summary(choice: &Alternative, table: bool) -> Option<String> {
     }
     let first = &choice.effects.first()?.effect;
     let qualifier = shared_prior(choice)
-        .map(|s| format!(" you’re {} in", standing(s)))
+        .map(|(comparison, from)| qualifier(comparison, from))
         .unwrap_or_default();
     if matches!(first.subject, Subject::RestrictedLore { .. }) {
         let names = choice
@@ -550,7 +747,7 @@ fn summary(choice: &Alternative, table: bool) -> Option<String> {
             });
         }
         if table {
-            return Some(format!("Choose {count}."));
+            return Some(format!("Choose {count}{qualifier}."));
         }
         let rank = standing(ProficiencyState::Ranked(first.rank));
         if matches!(first.decision, Some(Decision::GameMaster)) {
@@ -572,7 +769,7 @@ fn summary(choice: &Alternative, table: bool) -> Option<String> {
             } if choice.distinct => "two different types of undead".into(),
             _ => pick_label(choice),
         };
-        return Some(format!("Choose {count}."));
+        return Some(format!("Choose {count}{qualifier}."));
     }
     let mut fixed = vec![];
     let mut named = vec![];
@@ -610,7 +807,13 @@ fn summary(choice: &Alternative, table: bool) -> Option<String> {
         let rank = standing(ProficiencyState::Ranked(first.rank));
         return Some(format!("Become {rank} in {targets}."));
     }
-    if choice.effects.len() <= 1 || first.decision.is_some() {
+    if choice.effects.len() <= 1
+        || first.decision.is_some()
+        || (!first.restrictions.is_empty()
+            && choice.effects.iter().all(|b| {
+                b.effect.selection == Named && b.effect.restrictions == first.restrictions
+            }))
+    {
         return None;
     }
     let noun = match first.subject {
@@ -625,6 +828,14 @@ fn summary(choice: &Alternative, table: bool) -> Option<String> {
         Subject::SkillGroup {
             group: atlas_domain::SkillGroup::AnyLore,
         } => "Lore skill",
+        Subject::Lore { .. }
+            if choice
+                .effects
+                .iter()
+                .all(|b| matches!(b.effect.subject, Subject::Lore { .. })) =>
+        {
+            "Lore skill"
+        }
         Subject::Skill { .. } | Subject::Lore { .. } => "skill",
         _ => "option",
     };
@@ -657,6 +868,7 @@ fn describe_conditions(
     has_table: bool,
     prior_in_table: bool,
     summary: bool,
+    records: &super::Records,
 ) -> Vec<String> {
     let mut notes = Vec::new();
     let mut add = |note: String| {
@@ -666,7 +878,11 @@ fn describe_conditions(
     };
     let first = &choice.effects[0].effect;
     let open = !first.members.is_empty();
-    let shared = summary && shared_prior(choice).is_some() && (open || choice.effects.len() > 1);
+    let shared = summary
+        && shared_prior(choice).is_some()
+        && first.decision.is_none()
+        && first.increase_from().is_none()
+        && (open || choice.effects.len() > 1);
     let by_effect = choice
         .effects
         .iter()
@@ -719,9 +935,9 @@ fn describe_conditions(
                     .all(|conditions| conditions.contains(guard))
             {
                 if i == 0 {
-                    add(restriction(guard));
+                    add(restriction(guard, records));
                 }
-            } else if let Some(text) = condition(guard) {
+            } else if let Some(text) = condition(guard, records) {
                 let stage = if level_shown { "" } else { &when };
                 add(format!(
                     "{} in {label}{stage} applies if {text}.",
@@ -732,7 +948,7 @@ fn describe_conditions(
                 add(format!(
                     "{} in {label} — {}",
                     rank(p.rank),
-                    restriction(guard)
+                    restriction(guard, records)
                 ));
             }
         }
@@ -750,6 +966,7 @@ pub(in crate::progression) fn grant_view(
     grant: Grant,
     paths: &[OutcomePath],
     retrieval: &AtlasRetrievalService,
+    records: &super::Records,
 ) -> crate::AppServiceResult<View> {
     let routes = Routes(
         paths
@@ -774,12 +991,38 @@ pub(in crate::progression) fn grant_view(
         comparison(choice, &routes)
     };
     let prior_in_table = assigned || rank_table.is_some();
-    let table = match rank_table.or_else(|| options(choice, &routes)) {
-        Some(t) => Some(t),
-        None => schedule(choice, &routes, retrieval)?,
+    let mut inheritance = if let Some(origin) = &grant.inherited_from {
+        let source = records.get(origin).ok_or_else(|| {
+            graph::invalid_artifact(format!("Missing inherited proficiency source {origin}"))
+        })?;
+        Some(atlas_app_model::ProgressionInheritanceView {
+            source: graph::record_node(retrieval, source),
+            folded_routes: vec![],
+            subject: None,
+        })
+    } else {
+        None
+    };
+    let table = if let Some(t) = rank_table.or_else(|| options(choice, &routes)) {
+        Some(t)
+    } else if let Some(source) = &mut inheritance
+        && grant.alternatives.len() == 1
+        && let Some(ranges) = effective_ranks(choice, &routes)
+    {
+        source.subject = ranges.subject;
+        source.folded_routes = ranges.folded_routes;
+        Some(ranges.table)
+    } else {
+        schedule(choice, &routes, retrieval, records)?
     };
     let summary = assignment.or_else(|| summary(choice, table.is_some()));
-    let mut notes = describe_conditions(choice, table.is_some(), prior_in_table, summary.is_some());
+    let mut notes = describe_conditions(
+        choice,
+        table.is_some(),
+        prior_in_table,
+        summary.is_some(),
+        records,
+    );
     notes.extend(grant.alternatives.iter().filter_map(replacement_summary));
     let mut seen = Vec::new();
     let destinations = routes
@@ -794,11 +1037,14 @@ pub(in crate::progression) fn grant_view(
             true
         })
         .filter(|(_, id)| {
-            !table
-                .iter()
-                .flat_map(|t| &t.rows)
-                .flat_map(|r| &r.cells)
-                .any(|c| c.route_id.as_ref() == Some(id))
+            !inheritance
+                .as_ref()
+                .is_some_and(|s| s.folded_routes.contains(id))
+                && !table
+                    .iter()
+                    .flat_map(|t| &t.rows)
+                    .flat_map(|r| &r.cells)
+                    .any(|c| c.route_id.as_ref() == Some(id))
         })
         .map(|(_, id)| id.clone())
         .collect();
@@ -810,6 +1056,7 @@ pub(in crate::progression) fn grant_view(
         table,
         destinations,
         browse_skills,
+        inheritance,
         grant,
     })
 }
@@ -880,7 +1127,10 @@ mod tests {
                 "Choose from Crafting and Society. Increase one trained skill to expert and a different expert skill to master."
             )
         );
-        assert_eq!(describe_conditions(&mixed, false, true, true).len(), 1);
+        assert_eq!(
+            describe_conditions(&mixed, false, true, true, &Default::default()).len(),
+            1
+        );
         mixed.effects.pop();
         assert_eq!(
             assigned_increases(&mixed).unwrap(),
@@ -937,13 +1187,13 @@ mod tests {
             group: atlas_domain::SkillGroup::AnySkill,
         };
         let mut group = choice(1, vec![b]);
-        assert!(describe_conditions(&group, false, false, true).is_empty());
+        assert!(describe_conditions(&group, false, false, true, &Default::default()).is_empty());
         group.effects[0]
             .effect
             .restrictions
             .push("Choose a physical skill.".into());
         assert_eq!(
-            describe_conditions(&group, false, false, true),
+            describe_conditions(&group, false, false, true, &Default::default()),
             ["Choose a physical skill."]
         );
     }
@@ -1004,6 +1254,282 @@ mod tests {
         );
     }
 
+    fn inherited_track(start: Option<u8>, name: &str) -> Vec<ProficiencyBranch> {
+        use ProficiencyRank::{Expert, Legendary, Master, Trained};
+        [
+            (None, Trained),
+            (Some(3), Expert),
+            (Some(7), Master),
+            (Some(15), Legendary),
+        ]
+        .into_iter()
+        .map(|(level, rank)| {
+            let mut branch = award(name, OutcomeSelection::Fixed);
+            branch.effect.subject = Subject::Lore { name: name.into() };
+            branch.effect.level = level;
+            branch.effect.rank = rank;
+            if level.is_some() {
+                branch.effect.change = atlas_domain::ProficiencyChange::IncreaseOne;
+            }
+            branch.timing = OutcomeTiming {
+                earliest_level: start.max(level),
+                trigger: if level > start {
+                    OutcomeTrigger::Level
+                } else {
+                    OutcomeTrigger::Acquisition
+                },
+            };
+            branch
+        })
+        .collect()
+    }
+
+    fn project_ranges(group: &Alternative) -> Option<Ranges> {
+        let routes = Routes(
+            group
+                .effects
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (&b.effect, i.to_string()))
+                .collect(),
+        );
+        effective_ranks(group, &routes)
+    }
+
+    #[test]
+    fn inherited_intervals_start_at_acquisition_and_link_to_the_resulting_rank() {
+        for (level, first, rank, folded) in [
+            (2, "2", "Trained", 0),
+            (3, "3–6", "Expert", 1),
+            (4, "4–6", "Expert", 1),
+            (7, "7–14", "Master", 2),
+            (8, "8–14", "Master", 2),
+            (15, "15+", "Legendary", 3),
+            (16, "16+", "Legendary", 3),
+        ] {
+            let group = choice(0, inherited_track(Some(level), "Hunting Lore"));
+            let ranges = project_ranges(&group).unwrap();
+            assert_eq!(ranges.subject.as_deref(), Some("Hunting Lore"));
+            assert_eq!(ranges.table.columns, ["Character level", "Rank"]);
+            assert_eq!(ranges.table.rows.len(), 4 - folded);
+            assert_eq!(
+                ranges.folded_routes,
+                (0..folded).map(|i| i.to_string()).collect::<Vec<_>>()
+            );
+            let cells = &ranges.table.rows[0].cells;
+            assert_eq!(cells[0].text, first);
+            assert_eq!(cells[1].text, rank);
+            assert_eq!(cells[1].route_id, Some(folded.to_string()));
+            assert_eq!(ranges.table.rows.last().unwrap().cells[1].text, "Legendary");
+        }
+    }
+
+    #[test]
+    fn inherited_schedules_keep_options_distinct_and_require_comparable_stages() {
+        assert!(project_ranges(&choice(0, inherited_track(None, "Lore"))).is_none());
+        let mut group = choice(1, vec![]);
+        for (i, name) in ["Hunting Lore", "Sailing Lore"].into_iter().enumerate() {
+            group.effects.extend(
+                inherited_track(Some(4), name)
+                    .into_iter()
+                    .map(|mut branch| {
+                        branch.effect.option = Some(i);
+                        branch.effect.selection = OutcomeSelection::Named;
+                        branch
+                    }),
+            );
+        }
+        let ranges = project_ranges(&group).unwrap();
+        assert_eq!(ranges.subject, None);
+        assert_eq!(
+            ranges.table.columns,
+            ["Character level", "Hunting Lore", "Sailing Lore"]
+        );
+        assert_eq!(ranges.folded_routes, ["0", "4"]);
+        assert_eq!(ranges.table.rows[0].cells[2].route_id.as_deref(), Some("5"));
+        group.effects[6].effect.activation = Some(feature("conditional"));
+        assert!(project_ranges(&group).is_none());
+        group.effects[6].effect.activation = None;
+        group.effects[6].effect.option = Some(0);
+        assert!(project_ranges(&group).is_none());
+        group.effects[6].effect.option = Some(1);
+        group.effects[6].timing.earliest_level = Some(8);
+        assert!(project_ranges(&group).is_none());
+    }
+
+    #[test]
+    fn a_later_confirmation_does_not_split_an_uninterrupted_rank() {
+        let mut group = choice(0, inherited_track(Some(4), "Hunting Lore"));
+        let mut repeated = group.effects[1].clone();
+        repeated.effect.level = Some(5);
+        repeated.effect.change = atlas_domain::ProficiencyChange::GrantMinimum;
+        repeated.timing = OutcomeTiming {
+            trigger: OutcomeTrigger::Level,
+            earliest_level: Some(5),
+        };
+        group.effects.insert(2, repeated);
+        let ranges = project_ranges(&group).unwrap();
+        assert_eq!(ranges.folded_routes, ["0", "2"]);
+        assert_eq!(ranges.table.rows[0].cells[0].text, "4–6");
+    }
+
+    #[test]
+    fn prior_rank_applies_to_the_selected_skill_unless_a_different_subject_is_bound() {
+        let mut skill = award("Deception", OutcomeSelection::Open);
+        skill.effect.subject = Subject::SkillGroup {
+            group: atlas_domain::SkillGroup::AnySkill,
+        };
+        skill.effect.rank = ProficiencyRank::Legendary;
+        skill.effect.members.push(atlas_domain::SkillBinding {
+            name: "Deception".into(),
+            option: None,
+        });
+        for (comparison, qualifier) in [
+            (GrantComparison::Exact, "you’re a master in"),
+            (
+                GrantComparison::AtLeast,
+                "where your rank is master or higher",
+            ),
+            (
+                GrantComparison::AtMost,
+                "where your rank is master or lower",
+            ),
+        ] {
+            skill.effect.eligibility = Some(Guard::PriorRank {
+                subject: skill.effect.subject.clone(),
+                comparison,
+                rank: ProficiencyState::Ranked(ProficiencyRank::Master),
+            });
+            let group = choice(1, vec![skill.clone()]);
+            assert_eq!(
+                summary(&group, false).unwrap(),
+                format!("Become legendary in one skill {qualifier}.")
+            );
+            assert!(
+                describe_conditions(&group, false, false, true, &Default::default()).is_empty()
+            );
+            let concrete = skill.outcomes().next().unwrap();
+            let text = super::super::notes(&concrete, &Default::default()).join(" ");
+            assert!(
+                text.contains("Deception") && text.contains("master"),
+                "{text}"
+            );
+        }
+        skill.effect.eligibility = Some(Guard::PriorRank {
+            subject: Subject::Skill {
+                name: "Arcana".into(),
+            },
+            comparison: GrantComparison::AtLeast,
+            rank: ProficiencyState::Ranked(ProficiencyRank::Trained),
+        });
+        let group = choice(1, vec![skill]);
+        assert_eq!(
+            summary(&group, false).as_deref(),
+            Some("Become legendary in one skill.")
+        );
+        let notes = describe_conditions(&group, false, false, true, &Default::default());
+        assert_eq!(notes, ["Applies if you’re at least trained in Arcana."]);
+    }
+
+    #[test]
+    fn joint_options_keep_all_routes_including_a_skill_shared_by_both_options() {
+        let mut group = choice(1, vec![]);
+        for (option, label, lore) in [(0, "First", "Cave Lore"), (1, "Second", "Sailing Lore")] {
+            for subject in [
+                Subject::Skill {
+                    name: "Nature".into(),
+                },
+                Subject::Lore { name: lore.into() },
+            ] {
+                let mut row = award("Nature", OutcomeSelection::Named);
+                row.effect.subject = subject;
+                row.effect.producer = Some(2);
+                row.effect.option = Some(option);
+                row.effect.decision = Some(Decision::OptionLabel {
+                    token: label.into(),
+                    tradition: None,
+                });
+                group.effects.push(row);
+            }
+        }
+        let routes = Routes(
+            group
+                .effects
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (&b.effect, i.to_string()))
+                .collect(),
+        );
+        let table = options(&group, &routes).unwrap();
+        assert_eq!(table.columns, ["Choice", "Trained skill", "Trained Lore"]);
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.rows[1].cells[0].text, "Second");
+        assert_eq!(table.rows[1].cells[1].route_id.as_deref(), Some("2"));
+        assert_eq!(table.rows[1].cells[2].text, "Sailing Lore");
+        group.effects[2].effect.producer = Some(3);
+        assert!(bundled_options(&group, &Routes(vec![])).is_none());
+    }
+
+    #[test]
+    fn a_replacement_preserves_the_trigger_on_the_original_skill_once() {
+        let arcana = Subject::Skill {
+            name: "Arcana".into(),
+        };
+        let mut other = award("Deception", OutcomeSelection::Open);
+        other.effect.subject = Subject::SkillGroup {
+            group: atlas_domain::SkillGroup::AnySkill,
+        };
+        other.effect.availability = Some(Guard::PriorRank {
+            subject: arcana.clone(),
+            comparison: GrantComparison::AtLeast,
+            rank: ProficiencyState::Ranked(ProficiencyRank::Trained),
+        });
+        other.effect.members.push(atlas_domain::SkillBinding {
+            name: "Deception".into(),
+            option: None,
+        });
+        let mut group = choice(1, vec![other]);
+        group.replacement = Some(atlas_domain::ProficiencyReplacement {
+            scope: atlas_domain::ReplacementScope::Whole,
+            subjects: vec![arcana],
+            condition: "you’re already trained in Arcana".into(),
+        });
+        assert_eq!(
+            replacement_summary(&group).as_deref(),
+            Some("If you’re already trained in Arcana, become trained in another skill instead.")
+        );
+        let mut bound = group.effects[0].outcomes().next().unwrap();
+        bound.replacement = group.replacement;
+        assert_eq!(
+            super::super::notes(&bound, &Default::default()),
+            ["If you’re already trained in Arcana, you can choose Deception instead."]
+        );
+    }
+
+    #[test]
+    fn a_source_restriction_supplies_the_choice_on_both_sides() {
+        let mut group = choice(
+            1,
+            vec![
+                award("Arcana", OutcomeSelection::Named),
+                award("Nature", OutcomeSelection::Named),
+            ],
+        );
+        let restriction = "Use the skill associated with your tradition.";
+        for branch in &mut group.effects {
+            branch.effect.restrictions.push(restriction.into());
+            assert_eq!(
+                super::super::notes(&branch.effect, &Default::default()),
+                [restriction]
+            );
+        }
+        assert_eq!(summary(&group, false), None);
+        assert_eq!(
+            describe_conditions(&group, false, false, false, &Default::default()),
+            [restriction]
+        );
+    }
+
     #[test]
     fn repeated_destinations_retain_both_gates_and_their_independent_levels() {
         let mut one = award("Arcana", OutcomeSelection::Fixed);
@@ -1017,12 +1543,12 @@ mod tests {
         two.effect.level = Some(15);
         two.effect.activation = Some(feature("vindicator"));
         let group = choice(0, vec![one.clone(), two]);
-        let notes = describe_conditions(&group, false, false, false);
+        let notes = describe_conditions(&group, false, false, false, &Default::default());
         assert_eq!(notes.len(), 2);
         assert_eq!(notes[0].matches("13").count(), 1);
         assert!(notes[0].contains("Divine Defense"));
         assert!(notes[1].contains("15") && notes[1].contains("Vindicator"));
-        let reverse = super::super::notes(&one.effect).join(" ");
+        let reverse = super::super::notes(&one.effect, &Default::default()).join(" ");
         assert!(!reverse.contains("13") && reverse.contains("Divine Defense"));
         for guard in [
             Guard::Any(vec![minimum.clone(), feature("divine-defense")]),
@@ -1044,7 +1570,14 @@ mod tests {
             rank: ProficiencyState::Untrained,
         });
         named.effect.activation = Some(feature("divine-defense"));
-        let notes = describe_conditions(&choice(1, vec![named]), false, false, false).join(" ");
+        let notes = describe_conditions(
+            &choice(1, vec![named]),
+            false,
+            false,
+            false,
+            &Default::default(),
+        )
+        .join(" ");
         assert!(notes.contains("untrained") && notes.contains("Divine Defense"));
     }
 }

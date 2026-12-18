@@ -883,6 +883,9 @@ pub struct ProgressionGraphLinkView {
 pub struct ProgressionGrantView {
     pub id: String,
     pub grant: atlas_domain::ProficiencyGrant,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub inheritance: Option<ProgressionInheritanceView>,
     pub heading: ProgressionOutcomeSection,
     pub browse_skills: bool,
     pub notes: Vec<String>,
@@ -893,6 +896,18 @@ pub struct ProgressionGrantView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub table: Option<ProgressionGrantTableView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionInheritanceView {
+    pub source: ProgressionSubjectView,
+    /// A single subject moves out of the table header into its caption.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub subject: Option<String>,
+    /// Earlier steps covered by an effective rank remain available as graph routes.
+    pub folded_routes: Vec<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

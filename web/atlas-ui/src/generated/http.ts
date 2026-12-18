@@ -6785,6 +6785,8 @@ export interface ProficiencyAlternative {
  */
 export interface ProficiencyGrant {
   alternatives: ProficiencyAlternative[];
+  /** The verified source of this decision’s inherited rank schedule. */
+  inherited_from?: RecordKey;
   key: string;
 }
 
@@ -7784,12 +7786,21 @@ export interface ProgressionOutcomeSection {
   label: string;
 }
 
+export interface ProgressionInheritanceView {
+  /** Earlier steps covered by an effective rank remain available as graph routes. */
+  folded_routes: string[];
+  source: ProgressionSubjectView;
+  /** A single subject moves out of the table header into its caption. */
+  subject?: string;
+}
+
 export interface ProgressionGrantView {
   browse_skills: boolean;
   destinations: string[];
   grant: ProficiencyGrant;
   heading: ProgressionOutcomeSection;
   id: string;
+  inheritance?: ProgressionInheritanceView;
   notes: string[];
   summary?: string;
   table?: ProgressionGrantTableView;

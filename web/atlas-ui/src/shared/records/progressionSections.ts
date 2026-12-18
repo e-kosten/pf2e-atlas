@@ -15,7 +15,11 @@ export function presentation(route: ProgressionPathAccessView) {
 // The inspector owns concrete destinations and their individual conditions.
 export function grantHasOverview(grant: ProgressionGrantView) {
   return Boolean(
-    grant.table || grant.browse_skills || grant.summary || !grant.destinations.length,
+    grant.table ||
+    grant.inheritance ||
+    grant.browse_skills ||
+    grant.summary ||
+    !grant.destinations.length,
   );
 }
 

@@ -211,6 +211,13 @@ can cover the entire selection or only the affected award. Independent
 awards retain separate grant identities. A second position must have a
 valid partner when the source requires distinct skills.
 
+Prior training and simultaneous automatic training have different
+triggers. A replacement for prior training tests the original subject
+even when the current route points to a substitute. A single choice that
+awards several skills binds all of them to the same option. Only a fact
+true of every eligible option can establish a prerequisite. A verified
+background list and a matching training slot describe one award.
+
 Atlas applies its established interpretation when a Foundry rule disagrees
 about the same award. Reviewed corrections are checked against their source
 inputs. Developer validation checks for newly conflicting declarations and
@@ -277,6 +284,14 @@ open choice and its full schedule once. A provider supplies its own Lore
 subject, option bindings and conditions. Each increase stays on the same
 subject. A higher-level provider can make several stages available at
 acquisition while retaining their original thresholds.
+
+The app service uses the verified source key to link the inherited grant
+to its provider. For a known start and comparable, unconditional stages,
+the overview shows the highest rank reached at each character level. It
+combines consecutive levels with the same rank into a range. An unknown
+start or a conditional stage keeps its explicit timing. Earlier steps
+remain in the response for a focused Graph path and reverse discovery.
+The browser and CLI consume this projection without calculating ranks.
 
 The app service uses those same positions for browser and CLI summaries.
 Skill Mastery assigns the two increases to different skills with different

@@ -229,6 +229,10 @@ impl OutcomeCondition {
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyGrant {
     pub key: String,
+    /// The verified source of this decision’s inherited rank schedule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub inherited_from: Option<crate::RecordKey>,
     pub alternatives: Vec<ProficiencyAlternative>,
 }
 

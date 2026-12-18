@@ -174,6 +174,13 @@ export function inspectorRowPresentation(
           grant.table?.rows.some(({ cells }) =>
             cells.some(({ route_id }) => route_id === route.id),
           ));
+      // The schedule already describes the effective level. The edge inspector
+      // still owns the underlying threshold and individual timing facts.
+      if (
+        grant?.inheritance &&
+        (renderedInOverview || grant.inheritance.folded_routes.includes(route.id))
+      )
+        return [];
       const notes = renderedInOverview ? [] : route.notes;
       return [
         ...(outcome.timing.trigger === "acquisition" && notes?.length
@@ -464,7 +471,22 @@ export function inspectorGroups(
   const references: InspectorRow[] = [];
   const relationIds = new Set<string>();
   const referenceIds = new Set<string>();
+  const folded = new Set(
+    outcomePages.flatMap(
+      (page) =>
+        page.grants?.flatMap((grant) => grant.inheritance?.folded_routes ?? []) ?? [],
+    ),
+  );
   for (const row of inspected) {
+    // Keep controls for an existing connection, including a reverse path
+    // followed from an earlier rank. Do not list unshown intermediate steps.
+    if (
+      direction === "down" &&
+      !row.connector &&
+      row.choice.kind === "access" &&
+      folded.has(row.choice.route.id)
+    )
+      continue;
     if (row.choice.kind !== "access") {
       relationships.push({ ...row });
       if (row.connector) relationIds.add(row.connector);

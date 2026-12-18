@@ -310,21 +310,31 @@ pub(super) fn record_paths(
                 atlas_app_model::ProgressionOutcomeSectionKind::Spellcasting,
             ));
         }
-        let records = summaries(
-            retrieval,
-            page.entries.iter().flat_map(|p| match &p.outcome {
-                Effect::Deferred(g) => {
-                    vec![&g.producer, if incoming { &g.provider } else { &g.target }]
-                }
-                _ => vec![],
-            }),
-        )?;
+        let mut keys = outcome_keys(&page.entries)?;
+        for grant in &page.grants {
+            keys.extend(grant.inherited_from.iter().cloned());
+            for (_, branch) in grant.branches() {
+                effect_keys(&branch.effect, &mut keys)?;
+            }
+        }
+        for p in &page.entries {
+            if let Effect::Deferred(g) = &p.outcome {
+                keys.insert(g.producer.clone());
+                keys.insert(if incoming {
+                    g.provider.clone()
+                } else {
+                    g.target.clone()
+                });
+            }
+        }
+        let records = summaries(retrieval, keys.iter())?;
         for grant in page.grants {
             response.grants.push(super::outcomes::grant_view(
                 key,
                 grant,
                 &page.entries,
                 retrieval,
+                &records,
             )?);
         }
         for path in page.entries {
@@ -466,7 +476,9 @@ pub(super) fn subject_paths(
             if paths.has_more {
                 response.next_offset = Some(offset + REQUIREMENT_PAGE_SIZE);
             }
-            let records = summaries(retrieval, paths.entries.iter().map(|path| &path.record))?;
+            let mut keys = outcome_keys(&paths.entries)?;
+            keys.extend(paths.entries.iter().map(|p| p.record.clone()));
+            let records = summaries(retrieval, keys.iter())?;
             for path in paths.entries {
                 if let Some(record) = records.get(&path.record) {
                     response.links.push(outcome_link(
@@ -557,6 +569,52 @@ pub(super) fn outcome_id(path: &atlas_search::OutcomePath) -> String {
     format!("outcome:{}:{}:{}", path.record, path.ordinal, path.subject)
 }
 
+// Gather referenced records before rendering a page, including compact grants
+// that have no concrete outgoing route.
+fn outcome_keys(paths: &[atlas_search::OutcomePath]) -> AppServiceResult<BTreeSet<RecordKey>> {
+    let mut keys = BTreeSet::new();
+    for path in paths {
+        if let Effect::Proficiency(p) = &path.outcome {
+            effect_keys(p, &mut keys)?;
+        }
+    }
+    Ok(keys)
+}
+
+fn effect_keys(
+    p: &atlas_domain::ProficiencyOutcome,
+    keys: &mut BTreeSet<RecordKey>,
+) -> AppServiceResult<()> {
+    use atlas_domain::OutcomeCondition as Condition;
+    fn collect(guard: &Condition, keys: &mut BTreeSet<RecordKey>) -> AppServiceResult<()> {
+        match guard {
+            Condition::PriorSelection { providers, .. } => {
+                for key in providers {
+                    keys.insert(RecordKey::parse(key).map_err(invalid_artifact)?);
+                }
+            }
+            Condition::All(terms) | Condition::Any(terms) => {
+                for term in terms {
+                    collect(term, keys)?;
+                }
+            }
+            Condition::Not(child) => collect(child, keys)?,
+            _ => {}
+        }
+        Ok(())
+    }
+    for guard in [&p.eligibility, &p.activation, &p.availability]
+        .into_iter()
+        .flatten()
+    {
+        collect(guard, keys)?;
+    }
+    if let Some(feature) = p.stage.as_ref().and_then(|s| s.feature.as_ref()) {
+        keys.insert(RecordKey::parse(feature).map_err(invalid_artifact)?);
+    }
+    Ok(())
+}
+
 fn outcome_link(
     neighbor: ProgressionSubjectView,
     path: atlas_search::OutcomePath,
@@ -566,9 +624,14 @@ fn outcome_link(
     let (label, level, field, notes) = match &path.outcome {
         Effect::Proficiency(p) => (
             "Grants proficiency",
-            p.level,
+            // The effect preserves the source threshold. Route labels refer
+            // to when this provider can actually supply the scheduled rank.
+            match (p.level, path.timing.trigger) {
+                (Some(_), atlas_domain::OutcomeTrigger::Acquisition) => path.timing.earliest_level,
+                _ => p.level,
+            },
             p.field.clone(),
-            super::outcomes::notes(p),
+            super::outcomes::notes(p, records),
         ),
         Effect::Advancement(a) => {
             let (verb, notes) = super::outcomes::change_notes(a);
@@ -795,6 +858,51 @@ mod tests {
     use atlas_record::progression::{ProgressionIndex, prepare};
     use atlas_search::test_support::{input, open_input_fixture, record};
     use serde_json::json;
+
+    #[test]
+    fn earlier_selection_notes_resolve_the_referenced_providers_in_declared_order() {
+        use atlas_domain::{
+            OutcomeCondition as Guard, ProficiencyOutcome, ProficiencyRank, ProficiencySubject,
+        };
+        let data = input(["Woodland Training", "Coastal Training"].into_iter().enumerate().map(|(i,name)| {
+            record("feats-srd","Item",json!({"_id":format!("PriorChoice0000{i}"),"type":"feat","name":name,"system":{}}))
+        }).collect(),false);
+        let providers = data
+            .records
+            .iter()
+            .map(|item| item.record.key().to_string())
+            .collect();
+        let (retrieval, _artifact) = open_input_fixture(data).unwrap();
+        let mut effect = ProficiencyOutcome::fixed(
+            "/system/rules/1".into(),
+            ProficiencySubject::Skill {
+                name: "Survival".into(),
+            },
+            ProficiencyRank::Expert,
+        );
+        let previous = Guard::PriorSelection {
+            providers,
+            flag: "training".into(),
+            value: "survival".into(),
+        };
+        effect.eligibility = Some(Guard::Not(Box::new(previous.clone())));
+        let mut keys = BTreeSet::new();
+        effect_keys(&effect, &mut keys).unwrap();
+        let records = summaries(&retrieval, keys.iter()).unwrap();
+        assert_eq!(
+            super::super::outcomes::notes(&effect, &records),
+            ["Applies if you didn’t choose Survival for Woodland Training or Coastal Training."]
+        );
+        effect.eligibility = Some(previous);
+        assert_eq!(
+            super::super::outcomes::notes(&effect, &records),
+            ["Applies if you chose Survival for Woodland Training or Coastal Training."]
+        );
+        assert_eq!(
+            super::super::outcomes::notes(&effect, &BTreeMap::new()),
+            ["Check the original description for when this proficiency applies."]
+        );
+    }
 
     #[test]
     fn capability_links_share_one_identity_and_do_not_create_skill_steps() {

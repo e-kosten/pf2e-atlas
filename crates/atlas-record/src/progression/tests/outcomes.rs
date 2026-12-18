@@ -330,7 +330,7 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
         raise("skillExpert", 2),
         raise("skillMaster", 3)
     ]);
-    let read = |text: &str| {
+    let read = |text: &str, rules: &Value| {
         proficiency_evidence(&record(
             "feats-srd",
             json!({
@@ -340,7 +340,8 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
             }),
         ))
     };
-    let rows=read("Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert.").bindings();
+    let text = "Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert.";
+    let rows = read(text, &rules).bindings();
     assert_eq!(rows.len(), 32);
     for row in rows {
         let ProficiencySubject::Skill { name } = row.subject else {
@@ -359,7 +360,32 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
         );
         assert!(row.written.is_some());
     }
-    let changed = read("Choose a skill.");
+    let mut moved = rules.clone();
+    moved.as_array_mut().unwrap().swap(2, 3);
+    moved
+        .as_array_mut()
+        .unwrap()
+        .insert(2, upgrade("survival", json!(1)));
+    let shifted = read(text, &moved);
+    assert_eq!(shifted.bindings().len(), 33);
+    assert_eq!(
+        shifted
+            .grants
+            .iter()
+            .filter(|g| g.alternatives[0].picks == 2)
+            .count(),
+        1
+    );
+    moved.as_array_mut().unwrap().remove(0);
+    let partial = read(text, &moved).bindings();
+    assert_eq!(partial.len(), 1);
+    assert_eq!(
+        partial[0].subject,
+        ProficiencySubject::Skill {
+            name: "Survival".into()
+        }
+    );
+    let changed = read("Choose a skill.", &rules);
     assert!(changed.bindings().is_empty());
     assert_eq!(
         changed.diagnostics[0].reason,
@@ -779,6 +805,8 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
     assert_eq!(
         extras,
         BTreeMap::from([
+            ("Anti-Thrune Saboteur".into(), 2),
+            ("Streetfood Vendor".into(), 2),
             ("Brevic Noble".into(), 6),
             ("Banished Celestial".into(), 16),
             ("Chosen One".into(), 16),
@@ -1266,5 +1294,44 @@ fn broad_increases_have_the_same_timing_as_each_binding() {
             effect.subject = skill(name);
             assert_eq!(when, timing::proficiency(None, &effect));
         }
+    }
+}
+
+#[test]
+fn a_rank_write_cannot_override_limits_on_the_same_written_expertise() {
+    for (tail, expected) in [
+        (
+            "You gain this proficiency only until your next daily preparations.",
+            1,
+        ),
+        ("You can use this proficiency only to Recall Knowledge.", 1),
+        ("You gain this proficiency only while using a feat.", 1),
+        (
+            "When you provide lesser cover, you provide standard cover instead.",
+            2,
+        ),
+        (
+            "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Example] feat.",
+            2,
+        ),
+    ] {
+        let owner = record(
+            "feats-srd",
+            json!({"_id":"TestLimitExpert1","name":"Study","type":"feat","system":{
+            "actionType":{"value":"passive"},"description":{"value":format!("<p>You become an expert in Nature. {tail}</p>")},
+            "rules":[{"key":"ActiveEffectLike","path":"system.skills.nature.rank","mode":"upgrade","value":2},
+            {"key":"ActiveEffectLike","path":"system.skills.survival.rank","mode":"upgrade","value":2},
+            {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}]}}),
+        );
+        let bindings = proficiency_evidence(&owner).bindings();
+        let proof = award_skills(&owner, 2);
+        assert_eq!(bindings.len(), expected, "{tail}");
+        assert_eq!(proof.fixed.len(), expected, "{tail}");
+        assert!(
+            proof
+                .fixed
+                .iter()
+                .any(|p| matches!(&p.subject,ProficiencySubject::Skill{name} if name=="Survival"))
+        );
     }
 }

@@ -3,7 +3,7 @@
 use super::*;
 use atlas_domain::ProficiencyChange;
 
-fn named_list(list: &str) -> Option<Vec<Subject>> {
+pub(super) fn named_list(list: &str) -> Option<Vec<Subject>> {
     let (items, last) = list
         .rsplit_once(", or ")
         .or_else(|| list.split_once(" or "))?;
@@ -28,6 +28,7 @@ fn increase(row: &mut ProficiencyOutcome) {
 }
 
 fn increase_choices(
+    context: &Context<'_>,
     body: &str,
     clause: &str,
     key: &str,
@@ -41,7 +42,7 @@ fn increase_choices(
         s.strip_suffix(" from expert to master and in another from trained to expert")
     }) {
         let choices = named_list(list)?;
-        if !evidence.grants.is_empty() || !evidence.diagnostics.is_empty() {
+        if context.overlaps_choice(evidence, &choices) {
             return None;
         }
         for (position, rank) in [(1, ProficiencyRank::Master), (2, Expert)] {
@@ -164,6 +165,35 @@ fn expert_targets(body: &str) -> Option<(&str, Option<u8>)> {
     Some((target, None))
 }
 
+/// A structured rank cannot establish unconditional expertise when the
+/// next sentence explicitly qualifies the same award.
+pub(in crate::progression) fn disputed_expertise(
+    record: &SourceBackedRecord,
+    skill: &Subject,
+) -> bool {
+    let Some(text) = support::description(record) else {
+        return false;
+    };
+    text.split("<p>").any(|paragraph| {
+        let paragraph = paragraph.split("</p>").next().unwrap_or_default().trim();
+        std::iter::once(0)
+            .chain(paragraph.match_indices(". ").map(|(i, _)| i + 2))
+            .any(|start| {
+                let Some((body, tail)) = sentence(&paragraph[start..]) else {
+                    return false;
+                };
+                let Some((names, None)) = expert_targets(body) else {
+                    return false;
+                };
+                names
+                    .split(" and ")
+                    .any(|name| subject(name).as_ref() == Some(skill))
+                    && sentence(tail)
+                        .is_some_and(|(body, _)| qualifies_previous(&body.to_ascii_lowercase()))
+            })
+    })
+}
+
 impl Context<'_> {
     pub(super) fn direct_award(&self, rest: &str, key: &str, evidence: &mut SourceDecisions) {
         if !rest.starts_with("You ") && !rest.starts_with("At ") && !rest.starts_with("Increase ") {
@@ -178,7 +208,7 @@ impl Context<'_> {
         if first.contains("increase your proficiency")
             || first.starts_with("Increase your proficiency")
         {
-            increase_choices(first, clause, key, evidence);
+            increase_choices(self, first, clause, key, evidence);
             return;
         }
         let first = if let Some(review) = self.review()

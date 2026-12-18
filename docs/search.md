@@ -165,7 +165,11 @@ Clear **Ancestry Feat** to include **Captivator Dedication**. It lets you
 choose Deception or Diplomacy. You become trained in your chosen skill,
 or an expert if you’re already trained in it.
 
-**Golden League Xun Dedication** also appears in these results. You choose
+For a different example, change the rank to **Trained**. Wizard Dedication
+can give you training in Deception if you’re already trained in Arcana.
+Open **Progression** to see which skill the condition checks.
+
+With **Expert** selected, **Golden League Xun Dedication** also appears in these results. You choose
 two skills from Athletics, Deception, Intimidation and Stealth. If you’re
 already an expert in the listed skills, you can choose two other skills
 you’re trained in instead.

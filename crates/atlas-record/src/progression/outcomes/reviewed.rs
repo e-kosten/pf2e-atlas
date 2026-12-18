@@ -54,6 +54,10 @@ pub(super) fn token(family: GrantOption, value: &str) -> OutcomeCondition {
     })
 }
 
+fn skill_flag(path: &str) -> Option<&str> {
+    awards::binding_flag(path.strip_prefix("system.skills.")?.strip_suffix(".rank")?)
+}
+
 impl GuardedSkill {
     fn matches(&self, rule: &ActiveEffectLikeRule, path: &str) -> bool {
         let Some(JSONValue::Number(n)) = rule.value.as_value() else {
@@ -136,7 +140,7 @@ impl Context<'_> {
         let review = self.review()?;
         let field = format!("/system/rules/{index}");
         match &review.rule {
-            Rule::UntrainedChoice { effect } if *effect == index => {
+            Rule::UntrainedChoice { flag } if skill_flag(path) == Some(flag.as_str()) => {
                 if !super::super::subjects::supported_rank_change(rule, Mode::Add)
                     || !matches!(rule.predicate, SourcePresence::Missing)
                     || sentence(self.description().unwrap_or_default(), &review.clause).is_none()
@@ -160,7 +164,17 @@ impl Context<'_> {
                 effects,
                 enhancement,
             } => {
-                let effect = effects.iter().find(|e| e.effect == index)?;
+                let (position, effect) = effects
+                    .iter()
+                    .enumerate()
+                    .find(|(_, e)| e.matches(rule, path))
+                    .or_else(|| {
+                        effects.iter().enumerate().find(|(_, e)| {
+                            path == format!("system.skills.{}.rank", e.skill.to_ascii_lowercase())
+                                && matches!(rule.value.as_value(),Some(JSONValue::Number(n)) if numeric_rank(n.as_u64())==Some(e.rank))
+                                && !self.rules.iter().flatten().any(|r|matches!(r,RuleSource::ActiveEffectLike(other) if other.path.as_value().is_some_and(|p|e.matches(other,p))))
+                        })
+                    })?;
                 if !effect.matches(rule, path)
                     || sentence(self.description().unwrap_or_default(), &review.clause).is_none()
                 {
@@ -174,7 +188,7 @@ impl Context<'_> {
                 row.written = Some(review.clause.clone());
                 row.selection = OutcomeSelection::Automatic;
                 if let Some(name) = enhancement {
-                    row.option = effects.iter().position(|e| e.effect == index);
+                    row.option = Some(position);
                     row.selection = OutcomeSelection::Named;
                     row.activation = Some(token(GrantOption::Enhancement, name));
                     row.eligibility = Some(test(
@@ -207,8 +221,14 @@ impl Context<'_> {
                 skill,
                 alternatives,
             } => {
+                let overlaps = |s: &ProficiencySubject| {
+                    alternatives
+                        .iter()
+                        .any(|n| named_skill(n).as_ref() == Some(s))
+                };
                 if valid
-                    && self.rules.is_empty()
+                    && !evidence.grants.iter().any(|p| overlaps(&p.subject))
+                    && !self.disputed_target(evidence, false, overlaps)
                     && let Some(subject) = named_skill(skill)
                 {
                     let mut base = ProficiencyOutcome::fixed(field.into(), subject, Trained);
@@ -233,52 +253,64 @@ impl Context<'_> {
                     return;
                 }
             }
-            Rule::ExactIncreases { effects } => {
-                let fields = effects.map(|e| format!("/system/rules/{e}"));
-                let mut pair = [Vec::new(), Vec::new()];
-                evidence.grants.retain(|row| {
-                    if let Some(i) = fields.iter().position(|field| field == &row.field) {
-                        pair[i].push(row.clone());
-                        false
-                    } else {
-                        true
-                    }
+            Rule::ExactIncreases { flags } => {
+                // The two prompts form one award. Match the rule paths first,
+                // so a moved or incomplete pair cannot claim an unrelated row.
+                let fields = flags.each_ref().map(|flag| {
+                    self.rules
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, rule)| {
+                            let RuleSource::ActiveEffectLike(rule) = rule.as_ref()? else {
+                                return None;
+                            };
+                            (skill_flag(rule.path.as_value()?) == Some(flag.as_str()))
+                                .then(|| format!("/system/rules/{index}"))
+                        })
+                        .collect::<Vec<_>>()
                 });
-                if valid
-                    && pair.iter().enumerate().all(|(i, rows)| {
-                        let rank = [Expert, Master][i];
-                        !rows.is_empty()
-                            && rows.iter().all(|row| {
-                                row.rank == rank
-                                    && row.producer.is_some()
-                                    && row.selection == OutcomeSelection::Open
-                                    && row.eligibility
-                                        == Some(OutcomeCondition::PriorRank {
-                                            subject: row.subject.clone(),
-                                            comparison: GrantComparison::AtLeast,
-                                            rank: rank.preceding(),
-                                        })
-                            })
-                    })
-                    && pair[0][0].producer != pair[1][0].producer
-                {
-                    for (index, rows) in pair.into_iter().enumerate().rev() {
-                        for mut row in rows {
+                let mut affected = Vec::new();
+                let mut pair = [Vec::new(), Vec::new()];
+                for (loc, row) in evidence.grants.located() {
+                    if let Some(i) = fields.iter().position(|paths| paths.contains(&row.field)) {
+                        affected.push(loc);
+                        pair[i].push(row.clone());
+                    }
+                }
+                let checked=valid && fields.iter().all(|slots|slots.len()==1)
+                    && pair.iter().enumerate().all(|(i,rows)| {
+                        let rank=[Expert,Master][i];
+                        matches!(rows.as_slice(),[row] if row.rank==rank
+                            && row.producer.is_some()
+                            && row.selection==OutcomeSelection::Open
+                            && row.activation.is_none() && row.availability.is_none()
+                            && row.eligibility==Some(OutcomeCondition::PriorRank{
+                                subject:row.subject.clone(),comparison:GrantComparison::AtLeast,rank:rank.preceding()
+                            }))
+                    }) && pair[0][0].producer!=pair[1][0].producer;
+                evidence.grants.withdraw(affected);
+                if checked {
+                    let rows = pair
+                        .into_iter()
+                        .rev()
+                        .flatten()
+                        .enumerate()
+                        .map(|(i, mut row)| {
                             row.change = atlas_domain::ProficiencyChange::IncreaseOne;
                             row.eligibility = Some(OutcomeCondition::PriorRank {
                                 subject: row.subject.clone(),
                                 comparison: GrantComparison::Exact,
                                 rank: row.rank.preceding(),
                             });
-                            row.decision = Picks::DistinctPair.locator(2 - index as u8);
+                            row.decision = Picks::DistinctPair.locator(i as u8 + 1);
                             row.written = Some(review.clause.clone());
-                            evidence.grants.contribute(
-                                format!("{}:increases", fields[0]),
-                                Picks::DistinctPair,
-                                row,
-                            );
-                        }
-                    }
+                            row
+                        });
+                    evidence.grants.declare(
+                        format!("{}:increases", fields[0][0]),
+                        Picks::DistinctPair,
+                        rows,
+                    );
                     return;
                 }
             }

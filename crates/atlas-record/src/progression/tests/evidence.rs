@@ -52,8 +52,24 @@ fn initial_lore_alternatives_prove_only_shared_training() {
         &["Politics Lore"],
     );
     assert_eq!(award_skills(&fixed, 0).fixed.len(), 2);
-    for changed in [
+    for accepted in [
         clause.replace("school", "region"),
+        clause.replace("skill or", "skill, or"),
+    ] {
+        let source = background(&accepted, &["Politics Lore"]);
+        let proof = award_skills(&source, 0);
+        assert_eq!(proof.fixed.len(), 1);
+        assert_eq!(proof.choices.len(), 1);
+        assert!(proficiency_evidence(&source).bindings().iter().any(|p| {
+            matches!(&p.decision, Some(ProficiencyDecision::LoreAlternative { restriction }) if accepted.contains(restriction))
+        }));
+    }
+    for changed in [
+        clause.replace("school", "school for 1 day"),
+        clause.replace(
+            "a Lore skill associated with your school",
+            "an unspecified option",
+        ),
         clause.replace("Politics", "Old"),
         format!("{clause} {clause}"),
     ] {

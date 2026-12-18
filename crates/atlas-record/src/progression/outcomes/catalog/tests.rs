@@ -55,6 +55,8 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
     let mut seen = BTreeSet::new();
     for (path, expected) in [
         ("backgrounds/chosen-one.json", 16),
+        ("backgrounds/mystic-tutor.json", 2),
+        ("backgrounds/adventure-paths/vaultlines/ley-seeker.json", 4),
         ("backgrounds/mechanical-symbiosis.json", 15),
         ("feats/ancestry/gnome/level-5/eclectic-obsession.json", 1),
         (
@@ -98,6 +100,42 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
                 row.grant_key.is_some() && row.lifetime.duration() == OutcomeDuration::Temporary
             }
         };
+        if qualified {
+            let mut renamed = doc.clone();
+            let rules = &mut renamed["system"]["rules"];
+            let flag = rules[0]["flag"].as_str().unwrap().to_owned();
+            rules[0]["flag"] = json!("renamed");
+            rules[1]["path"] = json!(
+                rules[1]["path"]
+                    .as_str()
+                    .unwrap()
+                    .replace(&format!(".{flag}}}"), ".renamed}")
+            );
+            let mut moved = renamed.clone();
+            moved["system"]["rules"].as_array_mut().unwrap().insert(0,json!({
+                "key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":1
+            }));
+            let rows = proficiency_evidence(&record(pack, moved)).bindings();
+            assert!(!rows.iter().any(|r| r.field == "/system/rules/2"), "{path}");
+            assert!(rows.iter().any(|r| r.field == "/system/rules/0"), "{path}");
+            let renamed = proficiency_evidence(&record(pack, renamed));
+            assert!(
+                !renamed.bindings().iter().any(|r| r.field == review.field),
+                "{path}"
+            );
+            let mut shifted = doc.clone();
+            shifted["system"]["rules"].as_array_mut().unwrap().insert(1,json!({
+                "key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":1
+            }));
+            let updated = proficiency_evidence(&record(pack, shifted));
+            let rows = updated.bindings();
+            assert!(
+                rows.iter().any(|r| r.field == "/system/rules/1"
+                    && r.subject == named_skill("survival").unwrap()),
+                "{path}"
+            );
+            assert!(!rows.iter().any(|r| r.field == "/system/rules/2"), "{path}");
+        }
         let bound = evidence.bindings();
         let rows: Vec<_> = bound.iter().filter(is_reviewed).collect();
         assert_eq!(rows.len(), expected, "{path} {:?}", evidence.diagnostics);
@@ -192,6 +230,10 @@ fn check_grant(name: &str, rows: &[&ProficiencyOutcome]) {
         "Mechanical Symbiosis" => assert!(
             rows.iter()
                 .all(|r| matches!(r.decision, Some(ProficiencyDecision::GameMaster)))
+        ),
+        "Mystic Tutor" | "Ley Seeker" => assert!(
+            rows.iter()
+                .all(|r| { r.selection == OutcomeSelection::Named && !r.restrictions.is_empty() })
         ),
         "Chosen One" => assert!(
             rows.iter()

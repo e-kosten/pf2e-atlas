@@ -23,6 +23,9 @@ pub struct Review {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Effect {
     QualifyChoice {
+        /// Literal options or the standard skills configuration when omitted.
+        eligible: Option<Vec<String>>,
+        flag: String,
         producer: usize,
         #[serde(default)]
         gm: bool,

@@ -1,3 +1,4 @@
+pub(super) mod background;
 use super::grant_predicate::{Selection, interpret, selection};
 use super::{
     OutcomeSelection, ProficiencyDiagnostic, ProficiencyIssue, ProficiencyOutcome, ProficiencyRank,
@@ -139,6 +140,13 @@ fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
             else {
                 continue;
             };
+            if rank == ProficiencyRank::Expert
+                && skill
+                    .as_ref()
+                    .is_some_and(|s| super::outcomes::written::disputed_expertise(record, s))
+            {
+                continue;
+            }
             if super::outcomes::temporary::declaration(record, binding, skill.is_none()).is_some() {
                 continue;
             }
@@ -183,33 +191,47 @@ fn skill_grants(record: &SourceBackedRecord, award: Award<'_>) -> AwardSkills {
         training.fixed = guarded;
         return training;
     }
-    for row in initial_training(record, item).grants.iter().cloned() {
-        if !row.lifetime.supports_permanent_training() {
+    // Keep the entire source choice together. A subset cannot prove that
+    // a particular member is guaranteed at acquisition.
+    for grant in initial_training(record, item).finish(None).grants {
+        let Ok([choice]) = <[_; 1]>::try_from(grant.alternatives) else {
+            continue;
+        };
+        let Some(first) = choice.effects.first().map(|b| &b.effect) else {
+            continue;
+        };
+        if !choice
+            .effects
+            .iter()
+            .all(|b| b.effect.lifetime.supports_permanent_training())
+        {
             continue;
         }
-        if row.selection == OutcomeSelection::Fixed {
-            grants.push(FixedSkillGrant {
-                field: row.field,
-                subject: row.subject,
-                rank: row.rank,
-            });
-        } else if matches!(
-            row.decision,
-            Some(atlas_domain::ProficiencyDecision::LoreAlternative { .. })
-        ) && matches!(row.subject, ProficiencySubject::Lore { .. })
-        {
-            // Either arm supplies Lore training. The constrained arm proves
-            // only the group, never a particular Lore or an open selection.
+        if choice.picks == 0 {
+            grants.extend(choice.effects.into_iter().map(|b| FixedSkillGrant {
+                field: b.effect.field,
+                subject: b.effect.subject,
+                rank: b.effect.rank,
+            }));
+        } else if choice.picks == 1 {
+            let mut options = choice
+                .effects
+                .iter()
+                .map(|b| b.effect.subject.clone())
+                .collect::<Vec<_>>();
+            if matches!(
+                first.decision,
+                Some(atlas_domain::ProficiencyDecision::LoreAlternative { .. })
+            ) {
+                options.push(ProficiencySubject::SkillGroup {
+                    group: atlas_domain::SkillGroup::AnyLore,
+                });
+            }
             training.choices.push(SkillChoiceGrant {
                 producer: None,
                 field: super::access::description().into(),
-                rank: row.rank,
-                options: vec![
-                    row.subject,
-                    ProficiencySubject::SkillGroup {
-                        group: atlas_domain::SkillGroup::AnyLore,
-                    },
-                ],
+                rank: first.rank,
+                options,
             });
         }
     }
@@ -318,16 +340,11 @@ pub(super) fn initial_training(
             }),
         _ => None,
     };
-    let mut only_skill = None;
+    let mut slots = Vec::new();
     for (index, skill) in skills.into_iter().flatten().enumerate() {
         if let Ok(Value::String(name)) = serde_json::to_value(skill)
             && let Some(subject) = named_skill(&name)
         {
-            if skills.is_some_and(|skills| skills.len() == 1)
-                && let ProficiencySubject::Skill { name } = &subject
-            {
-                only_skill = Some(name.clone());
-            }
             let mut row = ProficiencyOutcome::fixed(
                 format!("/system/trainedSkills/value/{index}"),
                 subject,
@@ -336,122 +353,16 @@ pub(super) fn initial_training(
             if let Some(lifetime) = super::outcomes::temporary::declaration(record, &name, false) {
                 row.lifetime = lifetime;
             }
-            result.grants.fixed(row);
+            slots.push(row);
         }
     }
-    if !lore.is_empty() {
-        let text = record
-            .authored_content_at(&SourceContentLocator {
-                record: record.key().clone(),
-                owners: vec![],
-                field: "/system/description/value".into(),
-            })
-            .value()
-            .unwrap_or_default();
-        let mut rows = super::outcomes::Decisions::default();
-        let linked = super::outcomes::lore::linked_background_slot(text, lore);
-        for (index, name) in lore.iter().enumerate() {
-            let field = format!("/system/trainedSkills/lore/{index}");
-            if Some(index) == linked {
-                continue;
-            }
-            if let Some(row) = background_lore(
-                record,
-                &field,
-                name,
-                lore.len(),
-                only_skill.as_deref(),
-                text,
-            ) {
-                if row.selection == OutcomeSelection::Named {
-                    rows.declare(format!("{field}:lore"), super::outcomes::Picks::One, [row])
-                } else {
-                    rows.fixed(row)
-                }
-            } else {
-                result.diagnostics.push(ProficiencyDiagnostic {
-                    field,
-                    reason: ProficiencyIssue::Conflict,
-                });
-            }
-        }
-        rows.append(result.grants);
-        result.grants = rows;
+    if matches!(item, ItemSourceView::BackgroundSource(_)) {
+        return background::reconcile(record, item, lore, slots);
+    }
+    for row in slots {
+        result.grants.fixed(row);
     }
     result
-}
-
-fn background_lore(
-    record: &SourceBackedRecord,
-    field: &str,
-    name: &str,
-    slots: usize,
-    skill: Option<&str>,
-    text: &str,
-) -> Option<ProficiencyOutcome> {
-    const SCHOOL: &str = "a Lore skill associated with your school";
-    const WASTES: &str = "another similar Lore skill associated with the wastes where you grew up";
-    let subject @ ProficiencySubject::Lore { .. } = super::parse::proficiency_subject(name)? else {
-        return None;
-    };
-    let mut row = ProficiencyOutcome::fixed(field.into(), subject, ProficiencyRank::Trained);
-    let mut clauses = text.split_inclusive('.').filter_map(|s| {
-        let clause = s.rsplit('>').next()?.trim();
-        (clause.contains("trained in") && clause.contains(" Lore")).then_some(clause)
-    });
-    let clause = clauses.next();
-    let unique = slots == 1 && clauses.next().is_none();
-    if let Some(corrected) =
-        super::outcomes::lore::correction(record, name, clause.unwrap_or_default())
-    {
-        if !unique
-            || clause?
-                != format!(
-                    "You're trained in the {} skill and the {corrected} skill.",
-                    skill?
-                )
-        {
-            return None;
-        }
-        row.subject = super::parse::proficiency_subject(corrected)?;
-        row.written = clause.map(str::to_owned);
-        return Some(row);
-    }
-    let Some(clause) = clause else {
-        return Some(row);
-    };
-    if slots == 1
-        && let Some((_, written)) = clause.split_once(" skill and the ")
-        && let Some(qualifier) = written.strip_suffix(" Lore skill.")
-        && name != format!("{qualifier} Lore")
-    {
-        return None;
-    }
-    if clause.contains(" Lore skill or ") || clause.contains(" Lore (or ") {
-        if !unique {
-            return None;
-        }
-        let restriction =
-            if clause == format!("You're also trained in the {name} skill or {SCHOOL}.") {
-                SCHOOL
-            } else if clause
-                == format!(
-                    "You're trained in the {} skill, and {name} (or {WASTES}).",
-                    skill?
-                )
-            {
-                WASTES
-            } else {
-                return None;
-            };
-        row.selection = OutcomeSelection::Named;
-
-        row.decision = Some(atlas_domain::ProficiencyDecision::LoreAlternative {
-            restriction: restriction.into(),
-        });
-        row.written = Some(clause.to_owned());
-    }
-    Some(row)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -622,8 +533,24 @@ mod tests {
                     prose: None,
                 },
             );
-            assert_eq!(grants.fixed.len(), count, "{statement}");
-            assert_eq!(proficiency_evidence(&doc).bindings().len(), count);
+            assert_eq!(
+                grants
+                    .fixed
+                    .iter()
+                    .filter(|g| matches!(g.subject, ProficiencySubject::Lore { .. }))
+                    .count(),
+                count,
+                "{statement}"
+            );
+            assert_eq!(grants.fixed.len(), count + 1, "{statement}");
+            let evidence = proficiency_evidence(&doc);
+            assert_eq!(evidence.bindings().len(), count + 1);
+            assert!(
+                evidence
+                    .bindings()
+                    .iter()
+                    .any(|r| Some(r.subject.clone()) == named_skill("society"))
+            );
         }
     }
     #[test]
