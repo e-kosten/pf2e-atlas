@@ -170,34 +170,6 @@ pub(in crate::progression) fn correction(
     (original == expected && clause == review.clause).then_some(name)
 }
 
-// Ordinary training is not a grant of the Additional Lore feat. A qualifier,
-// example or following restriction is not a fixed training award.
-fn named_training(record: &SourceBackedRecord) -> Option<ProficiencyOutcome> {
-    if !matches!(record.key().pack().as_str(), "feats-srd" | "heritages") {
-        return None;
-    }
-    const PREFIX: &str = "You also become trained in ";
-    let text = support::description(record)?;
-    let (_, after) = text.split_once(PREFIX)?;
-    if after.contains(PREFIX) {
-        return None;
-    }
-    let (name, _) = after.split_once('.')?;
-    let subject @ ProficiencySubject::Lore { .. } = super::super::parse::proficiency_subject(name)?
-    else {
-        return None;
-    };
-    let clause = format!("{PREFIX}{name}.");
-    let tail = reviewed::sentence(text, &clause)?;
-    if !independent_tail(tail) {
-        return None;
-    }
-    let mut effect =
-        ProficiencyOutcome::fixed(super::super::access::description().into(), subject, Trained);
-    effect.written = Some(clause);
-    Some(effect)
-}
-
 fn increases(base: ProficiencyOutcome) -> impl Iterator<Item = ProficiencyOutcome> {
     lore_stages(base).map(|mut stage| {
         if stage.rank != Trained {
@@ -208,23 +180,6 @@ fn increases(base: ProficiencyOutcome) -> impl Iterator<Item = ProficiencyOutcom
 }
 
 impl Context<'_> {
-    pub(super) fn append_named_training(&self, evidence: &mut SourceDecisions) {
-        if let Some(row) = named_training(self.record)
-            && !evidence.grants.iter().any(|p| {
-                p.subject == row.subject
-                    && p.selection == OutcomeSelection::Fixed
-                    && p.rank == Trained
-                    && p.level.is_none()
-                    && p.activation.is_none()
-                    && p.eligibility.is_none()
-                    && p.availability.is_none()
-                    && p.lifetime.supports_permanent_training()
-            })
-        {
-            evidence.grants.fixed(row);
-        }
-    }
-
     pub(super) fn written_lore(
         &self,
         support: &ProficiencySupport,

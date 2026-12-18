@@ -307,6 +307,36 @@ For conflicting evidence, test a corrected clause, a moved declaration
 and an independent award of the same skill. Compare discovery with
 qualification at the point of the award.
 
+Before changing the source pin or training interpreter, capture a local
+report with `ATLAS_PF2E_SOURCE` set to the pinned checkout. Keep the old
+report and use a new output path for the second run.
+
+```sh
+ATLAS_TRAINING_REPORT=/tmp/atlas-training-before.json \
+  cargo test --locked -p atlas-record --lib audit_proficiency_sources -- --ignored
+# After the change
+ATLAS_TRAINING_BASELINE=/tmp/atlas-training-before.json \
+  ATLAS_TRAINING_REPORT=/tmp/atlas-training-after.json \
+  cargo test --locked -p atlas-record --lib audit_proficiency_sources -- --ignored
+```
+
+The scan starts with raw documents, including those with no indexed awards.
+It groups leads for review and checks inline replacements and sibling
+awards independently. The pack digests cover the original evidence and
+resolved branches. A baseline comparison fails on any change and reports
+new, changed and lost fields. Compare each fragment with its context,
+predicates, options and resulting branches. Check the actual beneficiary.
+A bonus that depends on proficiency and a companion's training do not
+grant a character a rank. A reference to a skill supplied by a previous
+selection needs evidence of that selection. Confirm these limits again
+when the source changes.
+
+Resolve gaps, add regression cases and review the remaining differences
+before updating the affected digests in
+[the developer audit](../../crates/atlas-record/src/progression/outcomes/audit.rs).
+Rerun without the old baseline to verify the new pin. Keep the full reports
+local.
+
 The pinned Lore check compares written and structured subjects for the
 same award before applying reviewed corrections. Check literal targets,
 dynamic option labels and values, and background slots. Read the raw

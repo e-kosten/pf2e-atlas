@@ -476,14 +476,198 @@ fn standalone_lore_training_requires_a_complete_unqualified_award() {
     );
     assert_eq!(rows[0].rank, Trained);
     assert_eq!(rows[0].written.as_deref(), Some(clause));
+    let ranks = read(
+        "In addition, your proficiency rank in Sea Lore increases to master. You also become expert in Storm Lore or become master in Storm Lore if you were already expert.",
+    );
+    assert_eq!(
+        ranks.iter().map(|p| p.rank).collect::<Vec<_>>(),
+        [Master, Expert, Master]
+    );
+    assert!(ranks[0].activation.is_none() && ranks[1].activation != ranks[2].activation);
+    let pair = read(
+        "You become trained in two Lore skills of your choice, and you gain a +1 circumstance bonus to checks using those skills.",
+    );
+    assert_eq!(pair.len(), 2);
+    assert!(pair.iter().all(|p| p.subject == any_lore()));
+    assert_eq!([pair[0].pick(), pair[1].pick()], [Some(1), Some(2)]);
     for text in [
         "If you are a sailor, you also become trained in Sailing Lore.",
-        "You also become trained in your choice of Sailing Lore or Fishing Lore.",
+        "You also become trained in your choice of Sailing Lore or Fishing Lore for one day.",
+        "You become trained in a Lore skill of your choice only when sailing.",
+        "You become trained in Ship Lore, and you can use this proficiency only to Recall Knowledge.",
+        "You become trained in Ship Lore and Fishing Lore until you next rest.",
+        "You become trained in a Lore skill, such as Sailing Lore or Fishing Lore.",
+        "You become trained in Guild Lore, Legal Lore, or Guild Lore.",
+        "You become trained in History Lore, or an expert in Forest Lore if you were already trained in it.",
         "You also become trained in Sailing Lore for one day.",
         "You also become trained in Sailing Lore. This training lasts one day.",
+        "You also become trained in Sailing Lore. You remain trained for one day.",
+        "You become trained in Sailing Lore. You can use Sailing Lore only to Recall Knowledge.",
+        "You become trained in two Lore skills of your choice until tomorrow.",
         "For example, You also become trained in Sailing Lore.",
     ] {
         assert!(read(text).is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn ordinary_training_distinguishes_a_finite_choice_from_a_shared_upgrade() {
+    let read = |text: &str| {
+        proficiency_evidence(&record(
+            "feats-srd",
+            json!({
+                "_id":"AnotherLoreAward","name":"Navigator","type":"feat",
+                "system":{"actionType":{"value":"passive"},"description":{"value":format!("<p>{text}</p>")},"rules":[]}
+            }),
+        ))
+    };
+    let facts = read("You also become trained in your choice of Sailing Lore or Fishing Lore.");
+    assert_eq!(facts.grants.len(), 1);
+    let choice = &facts.grants[0].alternatives[0];
+    assert_eq!(choice.picks, 1);
+    assert_eq!(choice.effects.len(), 2);
+    for (i, b) in choice.effects.iter().enumerate() {
+        assert_eq!(b.effect.selection, OutcomeSelection::Named);
+        assert_eq!(b.effect.option, Some(i));
+        assert_eq!(b.effect.rank, Trained);
+    }
+    let facts = read(
+        "You become an expert in Society and you also become trained in Town Lore, or an expert in Town Lore if you were already trained in it.",
+    );
+    let rows = facts.bindings();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().any(
+        |r| matches!(&r.subject,ProficiencySubject::Skill{name} if name=="Society")
+            && r.rank == Expert
+    ));
+    for rank in [Trained, Expert] {
+        assert!(rows.iter().any(|r| matches!(&r.subject,ProficiencySubject::Lore{name} if name=="Town Lore")
+            && r.rank == rank && matches!(&r.activation,Some(OutcomeCondition::PriorRank{subject,comparison:GrantComparison::Exact,rank:prior}) if subject==&r.subject && *prior==rank.preceding())));
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn ordinary_lore_in_pinned_feats_and_backgrounds() {
+    let root =
+        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
+    let read = |pack, path: &str| {
+        let item =
+            serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap())
+                .unwrap();
+        proficiency_evidence(&record(pack, item)).bindings()
+    };
+    for (path, names) in [
+        ("ancestry/vanara/level-1/vanara-lore", &["Vanara Lore"][..]),
+        (
+            "ancestry/nagaji/level-1/nagaji-lore",
+            &["Nagaji Lore", "Naga Lore"][..],
+        ),
+        (
+            "class/investigator/level-1/underworld-investigator",
+            &["Underworld Lore"][..],
+        ),
+        (
+            "archetype/harrower/harrower-dedication",
+            &["Fortune-Telling Lore"][..],
+        ),
+        (
+            "archetype/zephyr-guard/know-the-beat",
+            &[
+                "Guild Lore",
+                "Legal Lore",
+                "Mercantile Lore",
+                "Underworld Lore",
+            ][..],
+        ),
+    ] {
+        let rows = read("feats-srd", &format!("feats/{path}"));
+        let named = rows
+            .iter()
+            .filter_map(|r| match &r.subject {
+                ProficiencySubject::Lore { name } => {
+                    assert_eq!(r.rank, Trained);
+                    assert_eq!(
+                        r.selection,
+                        if names.len() > 1 {
+                            OutcomeSelection::Named
+                        } else {
+                            OutcomeSelection::Fixed
+                        }
+                    );
+                    Some(name.as_str())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(named, names, "{path}");
+    }
+    for (pack, path, names) in [
+        (
+            "feats-srd",
+            "feats/ancestry/azarketi/level-1/ancestral-insight",
+            &["Alghollthu Lore", "Azlanti Lore"][..],
+        ),
+        (
+            "heritages",
+            "heritages/yaksha/respite-of-a-thousand-roofs",
+            &["Cooking Lore"][..],
+        ),
+    ] {
+        let rows = read(pack, path);
+        for name in names {
+            assert!(
+                rows.iter().any(
+                    |p| matches!(&p.subject,ProficiencySubject::Lore{name:actual} if actual==name)
+                        && p.rank == Trained
+                        && p.selection == OutcomeSelection::Fixed
+                ),
+                "{path}: {name}"
+            );
+        }
+    }
+    let rows = read(
+        "feats-srd",
+        "feats/archetype/runescarred/runescarred-dedication",
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(
+                |p| matches!(&p.subject,ProficiencySubject::Lore{name} if name=="Thassilon Lore")
+            )
+            .count(),
+        2
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(
+                |p| matches!(&p.subject,ProficiencySubject::Skill{name} if name=="Arcana")
+                    && p.rank == Expert
+            )
+            .count(),
+        1
+    );
+    for path in [
+        "gossip",
+        "banished-celestial",
+        "favored",
+        "adventure-paths/agents-of-edgewatch/post-guard-of-all-trades",
+    ] {
+        let rows = read("backgrounds", &format!("backgrounds/{path}"));
+        assert_eq!(
+            rows.iter()
+                .filter(|p| p.subject == any_lore()
+                    && p.selection == OutcomeSelection::Open
+                    && p.rank == Trained)
+                .count(),
+            1,
+            "{path}"
+        );
+        assert!(
+            rows.iter()
+                .any(|p| matches!(p.subject, ProficiencySubject::Skill { .. })),
+            "{path}"
+        );
     }
 }
 
@@ -688,5 +872,36 @@ fn linked_lore_uses_the_same_steps_across_source_encodings() {
                 .collect::<Vec<_>>();
             assert_eq!(times, [Some(8), Some(8), Some(8), Some(15)]);
         }
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn scheduled_choices_require_their_original_timing_but_keep_unrelated_grants() {
+    let path = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+        .join("packs/pf2e/heritages/shisk/lorekeeper-shisk.json");
+    let mut item: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    item["system"]["rules"] = json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","value":1}]);
+    let text = item["system"]["description"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (description, count) in [
+        (text.clone(), 3),
+        (text.replace("5th level", "6th level"), 1),
+        (
+            text.replace("skills.</p>", "skills. This training lasts one day.</p>"),
+            1,
+        ),
+    ] {
+        item["system"]["description"]["value"] = json!(description);
+        let facts = proficiency_evidence(&record("heritages", item.clone()));
+        assert_eq!(facts.grants.len(), count);
+        assert!(
+            facts
+                .bindings()
+                .iter()
+                .any(|p| matches!(&p.subject,ProficiencySubject::Skill{name} if name=="Athletics"))
+        );
     }
 }

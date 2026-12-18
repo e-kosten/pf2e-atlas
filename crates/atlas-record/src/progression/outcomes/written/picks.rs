@@ -23,6 +23,48 @@ impl Context<'_> {
                     evidence.diagnostics.push(missing())
                 }
             }
+            Rule::ScheduledTraining {
+                eligible,
+                restriction,
+                expert,
+            } => {
+                if !valid
+                    || !self
+                        .description()
+                        .and_then(|text| reviewed::sentence(text, clause))
+                        .is_some_and(independent_tail)
+                {
+                    evidence.diagnostics.push(missing());
+                    return;
+                }
+                let lore = Subject::SkillGroup {
+                    group: atlas_domain::SkillGroup::AnyLore,
+                };
+                for (slot, subject) in [lore, selected_skill()].into_iter().enumerate() {
+                    // A separately evidenced grant cannot veto this choice.
+                    // Changed automation for the same pick needs review.
+                    if evidence.grants.iter().any(|p| p.subject == subject)
+                        || self.disputed_target(evidence, subject == selected_skill(), |s| {
+                            s == &subject
+                        })
+                    {
+                        evidence.diagnostics.push(missing());
+                        continue;
+                    }
+                    let mut base = grant(clause, subject, Trained);
+                    base.selection = Open;
+                    if !base.members.is_empty() {
+                        base.members.retain(|m| eligible.contains(&m.name));
+                        base.restrictions.push(format!("Choose {restriction}."));
+                    }
+                    let mut later = base.clone();
+                    later.rank = Expert;
+                    later.level = Some(*expert);
+                    evidence
+                        .grants
+                        .declare(format!("{key}:{slot}"), Picks::One, [base, later]);
+                }
+            }
             Rule::LoreSchedule {
                 names,
                 picks,
@@ -150,6 +192,7 @@ impl Context<'_> {
                     subjects.clone(),
                     ReplacementScope::Whole,
                     condition,
+                    selected_skill(),
                 );
                 let selection = if *picks == 1 {
                     Picks::One
@@ -224,6 +267,7 @@ impl Context<'_> {
                     clause,
                     subjects,
                     &format!("both {}", skills.join(" and ")),
+                    selected_skill(),
                 );
                 if *bonus {
                     let mut p = grant(clause, selected_skill(), Trained);

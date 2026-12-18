@@ -183,6 +183,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
     let mut support = ProficiencySupport::default();
     for path in [
         "feats/archetype/prophet-of-kalistrade/prophet-of-kalistrade-dedication",
+        "feats/archetype/captain/level-2/captain-dedication",
         "feats/archetype/vehicle-mechanic/vehicle-mechanic-dedication",
         "feats/miscellaneous/aftermath/devils-eye",
         "feats/archetype/wild-hunter/level-8/wild-hunter-dedication",
@@ -222,11 +223,13 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         "feats/ancestry/ghoran/level-1/ancient-memories",
         "feats/archetype/bounty-hunter/bounty-hunter-dedication",
         "feats/ancestry/elf/level-9/expert-longevity",
+        "heritages/shisk/lorekeeper-shisk",
     ] {
         let pack = match path.split_once('/').unwrap().0 {
             "class-features" => "classfeatures",
             "actions" => "actionspf2e",
             "backgrounds" => "backgrounds",
+            "heritages" => "heritages",
             _ => "feats-srd",
         };
         let record = record(pack, source(path));
@@ -324,6 +327,32 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 assert!(g.branches().all(|(_, b)| b.effect.rank == *rank
                     && b.effect.members.iter().all(|m| !skills.contains(&m.name))));
             }
+            Rule::MiskeyedOption { flag, field, .. } => {
+                let grants = &evidence.grants;
+                let choice = grants
+                    .iter()
+                    .find(|g| g.alternatives.len() == 2)
+                    .expect("missing corrected choice");
+                let index = choice.alternatives[0].effects[0].effect.producer.unwrap();
+                let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
+                    panic!("expected item")
+                };
+                let rules = class_choices::rules(item).unwrap();
+                let Some(RuleSource::ChoiceSet(prompt)) = rules.get(index) else {
+                    panic!("missing prompt")
+                };
+                assert_eq!(prompt.flag.as_value(), Some(flag));
+                let Some(Choices::Array(entries)) = prompt.choices.as_value() else {
+                    panic!("missing options")
+                };
+                assert!(
+                    entries
+                        .iter()
+                        .any(|e| matches!(e.value, SourcePresence::Missing)
+                            && member(&e.additional_fields, field).is_some()),
+                    "stale correction for {key}"
+                );
+            }
             Rule::CorrectedChoice { skills, conflict } => {
                 let field = format!("/system/rules/{conflict}");
                 assert!(
@@ -339,6 +368,38 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     .find(|g| g.alternatives.len() == 2)
                     .unwrap();
                 assert_eq!(g.alternatives[0].effects.len(), skills.len() + 1);
+            }
+            Rule::ScheduledTraining { .. } => {
+                assert_eq!(evidence.grants.len(), 2);
+                assert_ne!(evidence.grants[0].key, evidence.grants[1].key);
+                for g in &evidence.grants {
+                    let [choice] = g.alternatives.as_slice() else {
+                        panic!("expected one selection")
+                    };
+                    assert_eq!(choice.picks, 1);
+                    let [first, later] = choice.effects.as_slice() else {
+                        panic!("expected two stages")
+                    };
+                    assert_eq!(first.effect.subject, later.effect.subject);
+                    assert_eq!(first.effect.members, later.effect.members);
+                    assert_eq!((first.effect.rank, first.effect.level), (Trained, None));
+                    assert_eq!((later.effect.rank, later.effect.level), (Expert, Some(5)));
+                    for p in [&first.effect, &later.effect] {
+                        assert_eq!(p.lifetime, atlas_domain::GrantLifetime::Permanent);
+                        assert!(
+                            p.activation.is_none()
+                                && p.eligibility.is_none()
+                                && p.availability.is_none()
+                        );
+                        if is_lore(p) {
+                            assert!(p.members.is_empty());
+                        } else {
+                            assert_eq!(p.members.len(), 8);
+                            assert!(p.restrictions[0].contains("Intelligence- or Wisdom-based"));
+                        }
+                    }
+                }
+                assert_eq!(evidence.bindings().iter().filter(|r| is_lore(r)).count(), 2);
             }
             Rule::LoreSchedule { .. } | Rule::TrainingPicks | Rule::ConditionalPicks { .. } => {
                 assert!(!evidence.grants.is_empty())
@@ -480,6 +541,7 @@ fn malformed_reviews_do_not_create_or_retarget_grants() {
                     .unwrap()
                     .push(duplicate);
             }
+            Rule::ScheduledTraining { .. } => doc["rule"]["eligible"][0] = json!("Society"),
             Rule::DailyPicks { .. } => {
                 doc["rule"]["gates"][0]["feature"]["record"] = json!(key);
             }

@@ -785,7 +785,14 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
             .collect::<BTreeSet<_>>();
         let discovered = names(None);
         assert!(expected.is_subset(&discovered), "{name}");
-        assert!(choices.is_subset(&named), "{name}");
+        let mut selectable = named.clone();
+        selectable.extend(names(Some(OutcomeSelection::Open)));
+        assert!(choices.is_subset(&selectable), "{name}");
+        if name == "Mechanical Symbiosis" {
+            assert_eq!(choices, names(Some(OutcomeSelection::Open)));
+            assert_eq!(choices.len(), 15);
+            assert!(named.is_empty());
+        }
         let additional = expected
             .difference(&names(Some(OutcomeSelection::Fixed)))
             .count();

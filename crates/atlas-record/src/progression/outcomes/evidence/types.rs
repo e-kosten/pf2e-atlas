@@ -27,6 +27,12 @@ pub enum Rule {
         rank: ProficiencyRank,
         prior: ProficiencyRank,
     },
+    /// One literal option stores its slug under another field.
+    MiskeyedOption {
+        skill: String,
+        flag: String,
+        field: String,
+    },
     CorrectedChoice {
         conflict: usize,
         skills: [String; 2],
@@ -41,6 +47,12 @@ pub enum Rule {
         picks: u8,
     },
     TrainingPicks,
+    /// Simultaneous, independent choices with the same later Expert threshold.
+    ScheduledTraining {
+        eligible: Vec<String>,
+        restriction: String,
+        expert: u8,
+    },
     LoreIncreases {
         title: String,
         repeat: String,

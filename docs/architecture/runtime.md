@@ -279,6 +279,18 @@ keeps the position it advances. A substitute identifies the whole choice
 or the affected subjects. Finalization validates these decisions and
 computes timing before the index expands them into searchable occurrences.
 
+Background slots and passive grants use the same written training clauses
+for named awards, finite alternatives and open Lore. Verify each prompt
+and its consumer before binding a choice. A prior-rank replacement checks
+the original subject. Two simultaneous awards can have separate tests.
+A selectable award also requires the matching option to have been chosen.
+An eligible substitute does not establish permanent training in that skill.
+
+The app service distinguishes the condition for receiving an award, the
+eligibility of a pick and the conditions for a stage to apply. An initial
+test shared by several ranks appears once beside the schedule. Each focused
+route keeps that test, along with any separate activation condition.
+
 For Additional Lore, the interpreter verifies the linked feat’s single
 open choice and its full schedule once. A provider supplies its own Lore
 subject, option bindings and conditions. Each increase stays on the same

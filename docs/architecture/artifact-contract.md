@@ -386,7 +386,7 @@ records.
 Workspace migration 58 rebuilds `progression_edges` under its original name
 and preserves prerequisite and feat-access IDs and witnesses. The released
 migration 56 stays unchanged. Fixed skill rows lack the source conditions
-needed for the new relation. The reference refresh at `record-progression/v23`
+needed for the new relation. The reference refresh at `record-progression/v24`
 derives them again alongside conditional grants. Schema admission alone
 cannot make an unprepared generation usable. Saved work, valid canonical subject links, archive format and compatible
 numerical embeddings survive the refresh. The corrected Gladiatorial Lore
@@ -398,7 +398,11 @@ one checked generation. It locates an occurrence during replay. A provider’s
 grant key, alternative index and pick position identify the original choice across its branches
 and stages. Each eligible standard skill has a searchable occurrence. The grant and
 its alternatives are reconstructed from checked sources. The index stores
-each occurrence's operation and timing for direct and reverse queries. A selector level
+each occurrence's operation and timing for direct and reverse queries.
+An open choice can have a restricted set of eligible members and a GM
+decision. Each member retains its source option index. Independent awards
+on one provider can each offer the same substitute. Count the provider
+once in Search and retain both routes in Progression. A selector level
 can change the earliest opportunity without changing the explicit stage.
 Refresh the dependent providers when the selector changes. Open
 Lore remains symbolic. A restricted group without an exact indexed subject

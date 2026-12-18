@@ -2,24 +2,9 @@
 use super::*;
 use crate::progression::tests::record;
 use serde_json::Value;
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{collections::BTreeSet, fs};
 
-fn visit(path: &Path, check: &mut impl FnMut(Value)) {
-    for entry in fs::read_dir(path).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            visit(&path, check);
-        } else if path.extension().is_some_and(|e| e == "json") {
-            let doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            if doc["system"]["description"]["value"]
-                .as_str()
-                .is_some_and(|s| s.contains(" Lore"))
-            {
-                check(doc);
-            }
-        }
-    }
-}
+use super::super::audit::visit;
 
 /// Compare the raw subjects before applying any corrections. Pair exact
 /// names first so an unrelated award cannot consume a reviewed binding.
@@ -254,7 +239,12 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
     ] {
         visit(&root.join(dir), &mut |doc| {
             let system = &doc["system"];
-            let text = system["description"]["value"].as_str().unwrap();
+            let Some(text) = system["description"]["value"]
+                .as_str()
+                .filter(|s| s.contains(" Lore"))
+            else {
+                return;
+            };
             let owner = record(pack, doc.clone());
             if let Err(reason) = raw_overlap(system) {
                 problems.push(format!("{} {reason}", owner.key()));

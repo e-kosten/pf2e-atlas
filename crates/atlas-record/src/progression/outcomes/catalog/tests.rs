@@ -101,6 +101,24 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             }
         };
         if qualified {
+            // A distinct prompt may offer exactly the same set of skills.
+            let mut sibling = doc.clone();
+            let rules = sibling["system"]["rules"].as_array_mut().unwrap();
+            let mut prompt = rules[0].clone();
+            let mut effect = rules[1].clone();
+            let flag = prompt["flag"].as_str().unwrap();
+            effect["path"] = json!(
+                effect["path"]
+                    .as_str()
+                    .unwrap()
+                    .replace(&format!(".{flag}}}"), ".sibling}")
+            );
+            prompt["flag"] = json!("sibling");
+            rules.extend([prompt, effect]);
+            let field = format!("/system/rules/{}", rules.len() - 1);
+            let retained = proficiency_evidence(&record(pack, sibling)).bindings();
+            assert!(retained.iter().any(|p| p.field == field), "{path}");
+            assert!(!retained.iter().any(|p| p.field == review.field), "{path}");
             let mut renamed = doc.clone();
             let rules = &mut renamed["system"]["rules"];
             let flag = rules[0]["flag"].as_str().unwrap().to_owned();
@@ -227,10 +245,11 @@ fn check_grant(name: &str, rows: &[&ProficiencyOutcome]) {
             .collect::<Vec<_>>()
     };
     match name {
-        "Mechanical Symbiosis" => assert!(
-            rows.iter()
-                .all(|r| matches!(r.decision, Some(ProficiencyDecision::GameMaster)))
-        ),
+        "Mechanical Symbiosis" => {
+            assert!(rows.iter().all(|r| r.selection == OutcomeSelection::Open
+                && r.option.is_some()
+                && matches!(r.decision, Some(ProficiencyDecision::GameMaster))))
+        }
         "Mystic Tutor" | "Ley Seeker" => assert!(
             rows.iter()
                 .all(|r| { r.selection == OutcomeSelection::Named && !r.restrictions.is_empty() })

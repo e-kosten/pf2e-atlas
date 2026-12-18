@@ -151,7 +151,7 @@ impl Context<'_> {
                     let binding = path.strip_prefix("system.skills.")?.strip_suffix(".rank")?;
                     let flag = awards::binding_flag(binding)?;
                     let (producer, prompt) = self.prompt(index, flag)?;
-                    self.literal_training(prompt, producer, &field, rule.value.as_value()?)
+                    self.literal_training(prompt, producer, &field, rule.value.as_value()?, true)
                 };
                 let Some((mut row, issues)) = choice() else {
                     return Some(Err(MissingSelection));

@@ -76,6 +76,20 @@ fn matches_options(prompt: &ChoiceSetRule, eligible: Option<&[String]>) -> bool 
 }
 
 impl Context<'_> {
+    pub(super) fn reviewed_domain(
+        &self,
+        field: &str,
+        producer: usize,
+        prompt: &ChoiceSetRule,
+    ) -> bool {
+        let Some(review) = GRANTS.as_ref().ok().and_then(|c| c.get(self.record.key())) else {
+            return false;
+        };
+        matches!(&review.effect, Effect::QualifyChoice { flag, producer: index, eligible: Some(names), open: true, .. }
+            if field == review.field && producer == *index && prompt.flag.as_value() == Some(flag)
+            && matches_options(prompt, Some(names)))
+    }
+
     pub(super) fn reviewed_grants(&self, evidence: &mut SourceDecisions) {
         let Some(review) = GRANTS.as_ref().ok().and_then(|c| c.get(self.record.key())) else {
             return;
@@ -87,6 +101,10 @@ impl Context<'_> {
         // A stale ordinal can now identify a different award. Locate the
         // qualified prompt by its binding before touching any rows.
         if let Effect::QualifyChoice { flag, eligible, .. } = &review.effect {
+            // Prefer the actual binding on drift. An equivalent list may be
+            // attached to a separate award under a different flag.
+            let has_binding = self.rules.iter().flatten().any(|rule|
+                matches!(rule, RuleSource::ChoiceSet(prompt) if prompt.flag.as_value() == Some(flag)));
             let belongs = |row: &ProficiencyOutcome| {
                 let Some(RuleSource::ChoiceSet(prompt)) = row
                     .producer
@@ -102,7 +120,7 @@ impl Context<'_> {
                 if matches {
                     same_flag && same_options
                 } else {
-                    same_flag || same_options
+                    same_flag || (!has_binding && same_options)
                 }
             };
             if matches
@@ -128,10 +146,13 @@ impl Context<'_> {
 impl Review {
     fn apply(&self, rows: &mut Decisions) -> bool {
         match &self.effect {
-            Effect::QualifyChoice { producer, gm, .. } => {
+            Effect::QualifyChoice {
+                producer, gm, open, ..
+            } => {
                 let mut matched = false;
                 for row in rows.iter_mut().filter(|row| row.field == self.field) {
                     if row.producer != Some(*producer)
+                        || (*open && row.members.is_empty())
                         || (row.subject != selected_skill()
                             && (row.option.is_none()
                                 || !matches!(row.subject, ProficiencySubject::Skill { .. })))

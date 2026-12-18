@@ -283,10 +283,21 @@ impl Context<'_> {
                     }
                 }
                 Choices::Array(_)
+                    if key.is_none() && self.reviewed_domain(field, producer, prompt) =>
+                {
+                    let (mut row, issues) =
+                        self.literal_training(prompt, producer, field, value, false)?;
+                    if !issues.is_empty() {
+                        return None;
+                    }
+                    row.activation = activation;
+                    return Some(vec![row]);
+                }
+                Choices::Array(_)
                     if key.is_none()
                         && self.open_skill_domain(prompt)
                         && let Some((mut row, issues)) =
-                            self.literal_training(prompt, producer, field, value)
+                            self.literal_training(prompt, producer, field, value, true)
                         && issues.is_empty()
                         && row.members.len() == STANDARD_SKILLS.len()
                         && row.availability.is_none() =>
@@ -299,6 +310,14 @@ impl Context<'_> {
                     // complete printed list can confirm a missing slug path.
                     let mut missing_slug_path = false;
                     for (i, entry) in entries.iter().enumerate() {
+                        if key.is_none() && matches!(entry.value, SourcePresence::Missing) {
+                            if activation.is_some()
+                                || stages(value)? != [(None, ProficiencyRank::Trained)]
+                            {
+                                return None;
+                            }
+                            return self.corrected_options(field, producer, prompt, entries);
+                        }
                         let (subject, schedule) = match (entry.value.as_value()?, key) {
                             (Value::Object(SourceValue::Object(object)), None)
                                 if matches!(self.item, ItemSourceView::BackgroundSource(_)) =>
@@ -406,6 +425,7 @@ impl Context<'_> {
         producer: usize,
         field: &str,
         value: &JSONValue,
+        requires_untrained: bool,
     ) -> Option<(ProficiencyOutcome, Vec<ProficiencyDiagnostic>)> {
         let Choices::Array(entries) = prompt.choices.as_value()? else {
             return None;
@@ -423,7 +443,7 @@ impl Context<'_> {
         row.selection = OutcomeSelection::Open;
         row.producer = Some(producer);
         row.availability = self.condition(&prompt.predicate, None)?;
-        row.eligibility = Some(untrained(selected_skill()));
+        row.eligibility = requires_untrained.then(|| untrained(selected_skill()));
         let mut issues = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for (i, entry) in entries.iter().enumerate() {
@@ -435,7 +455,7 @@ impl Context<'_> {
             if !seen.insert(name.clone()) {
                 return None;
             }
-            if self.eligibility(entry)? == Some(untrained(subject.clone())) {
+            if self.eligibility(entry)? == requires_untrained.then(|| untrained(subject.clone())) {
                 row.members.push(atlas_domain::SkillBinding {
                     name: name.clone(),
                     option: Some(i),

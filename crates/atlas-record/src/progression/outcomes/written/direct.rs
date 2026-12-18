@@ -4,18 +4,8 @@ use super::*;
 use atlas_domain::ProficiencyChange;
 
 pub(super) fn named_list(list: &str) -> Option<Vec<Subject>> {
-    let (items, last) = list
-        .rsplit_once(", or ")
-        .or_else(|| list.split_once(" or "))?;
-    let mut out = Vec::new();
-    for name in items.split(", ").chain([last]) {
-        let s = named_skill(name)?;
-        if out.contains(&s) {
-            return None;
-        }
-        out.push(s);
-    }
-    Some(out)
+    let items = ordinary::parse(list, list)?.subjects;
+    (items.len() >= 2 && items.iter().all(|s| matches!(s, Subject::Skill { .. }))).then_some(items)
 }
 
 fn increase(row: &mut ProficiencyOutcome) {
@@ -194,17 +184,174 @@ pub(in crate::progression) fn disputed_expertise(
     })
 }
 
+// A stated destination is a floor even when phrased as “increases to”.
+// Only a stated source rank can establish a single-step increase.
+fn rank_award(text: &str, clause: &str) -> Option<Vec<ProficiencyOutcome>> {
+    let text = text.strip_prefix("In addition, ").unwrap_or(text);
+    let (target, rank) = if let Some(award) = text
+        .strip_prefix("your proficiency rank in ")
+        .or_else(|| text.strip_prefix("Your proficiency rank in "))
+    {
+        let (name, rank) = award.split_once(" increases to ")?;
+        (subject(name)?, parse::rank_word(rank)?)
+    } else if let Some(award) = text
+        .strip_prefix("you gain ")
+        .or_else(|| text.strip_prefix("You gain "))
+    {
+        let (rank, name) = award.split_once(" proficiency in ")?;
+        (subject(name)?, parse::rank_word(rank)?)
+    } else {
+        let award = text
+            .strip_prefix("You also become ")
+            .or_else(|| text.strip_prefix("You become "))?;
+        let (base, upgrade) = award.split_once(" or become ")?;
+        let (upgrade, prior_rank) = upgrade.split_once(" if you were already ")?;
+        let (rank, base) = parse::rank_prefix(base)?;
+        let (higher, upgrade) = parse::rank_prefix(upgrade)?;
+        let target = subject(base.strip_prefix("in ")?)?;
+        if target != subject(upgrade.strip_prefix("in ")?)?
+            || parse::rank_word(prior_rank)? != rank
+            || higher.preceding() != Ranked(rank)
+        {
+            return None;
+        }
+        return Some(
+            [
+                (rank, GrantComparison::Below),
+                (higher, GrantComparison::AtLeast),
+            ]
+            .map(|(result, op)| {
+                let mut row = grant(clause, target.clone(), result);
+                row.selection = Automatic;
+                row.activation = Some(prior(&target, op, Ranked(rank)));
+                row
+            })
+            .into(),
+        );
+    };
+    matches!(target, Subject::Lore { .. }).then(|| vec![grant(clause, target, rank)])
+}
+
+// When the original rank is already met, some grants offer a finite
+// alternative or a lower rank in a different Lore skill. Require every
+// option, including each input rank, before admitting the substitution.
+fn ranked_replacement(
+    first: &str,
+    rest: &str,
+    tail: &str,
+) -> Option<(
+    ProficiencyOutcome,
+    atlas_domain::ProficiencyReplacement,
+    Vec<ProficiencyOutcome>,
+)> {
+    let award = first.strip_prefix("You become ").or_else(|| {
+        let (dc, award) = first
+            .strip_prefix("Your proficiency in ")?
+            .split_once(", and you become ")?;
+        let (class, rank) = dc.split_once(" class DC increases to ")?;
+        parse::rank_word(rank)?;
+        class.chars().all(char::is_alphabetic).then_some(award)
+    })?;
+    let (rank_text, name) = award.split_once(" in ")?;
+    let rank = parse::rank_word(rank_text.trim_start_matches("an ").trim_start_matches("a "))?;
+    let base = subject(name)?;
+    let (condition, next) = sentence(tail)?;
+    let (guard, options) = condition
+        .strip_prefix("If you")?
+        .split_once(", you instead become ")?;
+    let guard = guard
+        .strip_prefix("'re already ")
+        .or_else(|| guard.strip_prefix(" were already "))?;
+    let test = format!("{rank_text} in {name}");
+    if guard != test && guard != rank_text {
+        return None;
+    }
+    let clause = span(rest, next)?;
+    let mut rows = Vec::new();
+    if let Some(list) = options.strip_prefix("trained in your choice of ") {
+        let (a, b) = list.split_once(" or ")?;
+        let (a, b) = (subject(a)?, subject(b)?);
+        if a == b || a == base || b == base {
+            return None;
+        }
+        for (i, s) in [a, b].into_iter().enumerate() {
+            let mut row = grant(clause, s, Trained);
+            row.selection = Named;
+            row.option = Some(i);
+            rows.push(row);
+        }
+    } else {
+        if !matches!(base, Subject::Lore { .. }) {
+            return None;
+        }
+        let (higher, last) = options.rsplit_once(" or ")?;
+        if last != "trained in another Lore skill of your choice" {
+            return None;
+        }
+        let target = Subject::SkillGroup {
+            group: atlas_domain::SkillGroup::AnyLore,
+        };
+        let mut expected = rank;
+        for item in higher.trim_end_matches(',').split(", ") {
+            let (result, from) = item.split_once(" in another Lore skill you're ")?;
+            let parse =
+                |s: &str| parse::rank_word(s.trim_start_matches("an ").trim_start_matches("a "));
+            let from = parse(from.strip_suffix(" in")?)?;
+            if parse(result)? != expected || Ranked(from) != expected.preceding() {
+                return None;
+            }
+            let mut row = grant(clause, target.clone(), expected);
+            row.eligibility = Some(prior(&target, GrantComparison::Exact, Ranked(from)));
+            rows.push(row);
+            expected = from;
+        }
+        if expected != Trained {
+            return None;
+        }
+        rows.push(grant(clause, target, Trained));
+        for p in &mut rows {
+            p.selection = Open;
+        }
+    }
+    for p in &mut rows {
+        p.availability = Some(prior(&base, GrantComparison::AtLeast, Ranked(rank)));
+    }
+    let change = atlas_domain::ProficiencyReplacement {
+        subjects: vec![base.clone()],
+        scope: ReplacementScope::Whole,
+        condition: format!("you’re already {test}"),
+    };
+    Some((grant(clause, base, rank), change, rows))
+}
+
 impl Context<'_> {
     pub(super) fn direct_award(&self, rest: &str, key: &str, evidence: &mut SourceDecisions) {
-        if !rest.starts_with("You ") && !rest.starts_with("At ") && !rest.starts_with("Increase ") {
-            return;
-        }
         let Some((first, tail)) = sentence(rest) else {
             return;
         };
+        if let Some((base, change, rows)) = ranked_replacement(first, rest, tail) {
+            if !self.disputed_target(evidence, false, |s| s == &base.subject)
+                && !self.overlaps_choice(
+                    evidence,
+                    &rows.iter().map(|p| p.subject.clone()).collect::<Vec<_>>(),
+                )
+            {
+                bind(evidence, key, vec![base], Some((change, rows)));
+            }
+            return;
+        }
         let Some(clause) = span(rest, tail) else {
             return;
         };
+        if let Some(award) = rank_award(first, clause) {
+            let target = &award[0].subject;
+            if !self.disputed_target(evidence, false, |s| s == target)
+                && !evidence.grants.iter().any(|p| &p.subject == target)
+            {
+                evidence.grants.declare(key.into(), Picks::Fixed, award);
+            }
+            return;
+        }
         if first.contains("increase your proficiency")
             || first.starts_with("Increase your proficiency")
         {
@@ -240,10 +387,11 @@ impl Context<'_> {
                 vec![skill.clone()],
                 ReplacementScope::Whole,
                 format!("you’re already an expert in {name}"),
+                selected_skill(),
             );
             p.availability = Some(prior(&skill, GrantComparison::AtLeast, Ranked(Expert)));
             p.eligibility = Some(prior(&p.subject, GrantComparison::Exact, Ranked(Trained)));
-            substitute = Some((change, p));
+            substitute = Some((change, vec![p]));
         } else {
             for name in targets.split(" and ") {
                 let Some(s) = subject(name) else { return };
@@ -263,42 +411,54 @@ impl Context<'_> {
         {
             return;
         }
-        // A matching source field can own later stages as well. Keep that
-        // schedule intact and verify the whole clause before changing any key.
-        let mut existing = vec![];
-        let mut additions = vec![];
-        for row in award {
-            let mut matches = evidence
-                .grants
-                .located()
-                .filter(|(_, p)| p.subject == row.subject && p.level == row.level);
-            if let Some((i, p)) = matches.next() {
-                if matches.next().is_some()
-                    || p.rank != Expert
-                    || p.selection != OutcomeSelection::Fixed
-                    || p.activation.is_some()
-                    || p.eligibility.is_some()
-                    || p.availability.is_some()
-                {
-                    return;
-                }
-                existing.push(i);
-            } else {
-                additions.push(row);
-            }
-        }
-        if substitute.is_none() && additions.is_empty() && existing.len() == 1 {
-            return;
-        }
-        if evidence
+        bind(evidence, key, award, substitute);
+    }
+}
+
+fn bind(
+    evidence: &mut SourceDecisions,
+    key: &str,
+    award: Vec<ProficiencyOutcome>,
+    substitute: Option<(
+        atlas_domain::ProficiencyReplacement,
+        Vec<ProficiencyOutcome>,
+    )>,
+) {
+    // A matching source field can own later stages as well. Keep that
+    // schedule intact and verify the whole clause before changing any key.
+    let mut existing = vec![];
+    let mut additions = vec![];
+    for row in award {
+        let mut matches = evidence
             .grants
-            .join(key, &existing, Picks::Fixed, |mut rows| {
-                rows.extend(additions);
-                rows
-            })
-            && let Some((change, p)) = substitute
-        {
-            evidence.grants.substitute(key, Picks::One, change, vec![p]);
+            .located()
+            .filter(|(_, p)| p.subject == row.subject && p.level == row.level);
+        if let Some((i, p)) = matches.next() {
+            if matches.next().is_some()
+                || p.rank != row.rank
+                || p.selection != OutcomeSelection::Fixed
+                || p.activation.is_some()
+                || p.eligibility.is_some()
+                || p.availability.is_some()
+            {
+                return;
+            }
+            existing.push(i);
+        } else {
+            additions.push(row);
         }
+    }
+    if substitute.is_none() && additions.is_empty() && existing.len() == 1 {
+        return;
+    }
+    if evidence
+        .grants
+        .join(key, &existing, Picks::Fixed, |mut rows| {
+            rows.extend(additions);
+            rows
+        })
+        && let Some((change, p)) = substitute
+    {
+        evidence.grants.substitute(key, Picks::One, change, p);
     }
 }

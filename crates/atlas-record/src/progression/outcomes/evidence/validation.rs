@@ -53,6 +53,18 @@ impl Review {
                         .contains("already an expert in the listed skills")
                     && self.clause.ends_with(&named)
             }
+            Rule::MiskeyedOption {
+                flag,
+                field,
+                skill: named,
+            } => {
+                skill(named)
+                    && self.clause.contains(named)
+                    && nonempty(flag)
+                    && nonempty(field)
+                    && field != "value"
+                    && self.clause.ends_with('.')
+            }
             Rule::CorrectedChoice { skills, .. } => {
                 distinct(skills)
                     && skills.iter().all(skill)
@@ -86,6 +98,26 @@ impl Review {
                 *picks == 2 && matches!(group, SkillGroup::UndeadLore | SkillGroup::AnyLore)
             }
             Rule::TrainingPicks => true,
+            Rule::ScheduledTraining {
+                eligible,
+                restriction,
+                expert,
+            } => {
+                let suffix = match expert {
+                    1 => "st",
+                    2 => "nd",
+                    3 => "rd",
+                    _ => "th",
+                };
+                distinct(eligible)
+                    && eligible.iter().all(skill)
+                    && nonempty(restriction)
+                    && (1..=20).contains(expert)
+                    && self.clause
+                        == format!(
+                            "You become trained in one Lore skill and {restriction}. At {expert}{suffix} level, you become expert in the chosen skills."
+                        )
+            }
             Rule::LoreIncreases { title, repeat } => {
                 nonempty(title) && nonempty(repeat) && owner.pack().as_str() == "feats-srd"
             }
@@ -240,6 +272,8 @@ impl Review {
             && nonempty(&self.reason)
             && nonempty(&self.clause)
             && (matches!(owner.pack().as_str(), "feats-srd" | "classfeatures")
+                || (owner.pack().as_str() == "heritages"
+                    && matches!(self.rule, Rule::ScheduledTraining { .. }))
                 || (owner.pack().as_str() == "backgrounds"
                     && matches!(self.rule, Rule::NamedLore { .. })))
     }

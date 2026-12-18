@@ -5,232 +5,16 @@ use super::*;
 
 use crate::progression::{
     access::description,
-    outcomes::{Decisions, Picks, SourceDecisions, lore, written},
+    outcomes::{
+        SourceDecisions, lore,
+        written::{
+            self,
+            ordinary::{parse, parts, subject, training_body},
+        },
+    },
     parse::proficiency_subject,
 };
 use ProficiencySubject::{Lore, Skill};
-use atlas_domain::ProficiencyDecision;
-
-#[derive(Debug)]
-struct Training<'a> {
-    clause: &'a str,
-    subjects: Vec<ProficiencySubject>,
-    alternative: Option<&'a str>,
-    restricted_by_history: bool,
-}
-
-impl Training<'_> {
-    fn is_choice(&self) -> bool {
-        self.subjects.len() > 1 || self.alternative.is_some()
-    }
-
-    fn emit(&self, field: String, key: String, grants: &mut Decisions) {
-        let rows = self.subjects.iter().enumerate().map(|(i, subject)| {
-            let mut row =
-                ProficiencyOutcome::fixed(field.clone(), subject.clone(), ProficiencyRank::Trained);
-            row.written = Some(self.clause.into());
-            if self.restricted_by_history {
-                row.restrictions
-                    .push("Choose a Lore skill that fits your history.".into());
-            }
-            if self.is_choice() {
-                row.selection = OutcomeSelection::Named;
-                if let Some(restriction) = self.alternative {
-                    row.decision = Some(ProficiencyDecision::LoreAlternative {
-                        restriction: restriction.into(),
-                    });
-                } else {
-                    row.option = Some(i);
-                }
-            }
-            row
-        });
-        grants.declare(
-            key,
-            if self.is_choice() {
-                Picks::One
-            } else {
-                Picks::Fixed
-            },
-            rows,
-        );
-    }
-}
-
-fn unqualified(name: &str) -> &str {
-    let name = name.strip_prefix("the ").unwrap_or(name);
-    name.strip_suffix(" skill")
-        .or_else(|| name.strip_suffix(" skills"))
-        .unwrap_or(name)
-}
-
-fn subject(name: &str) -> Option<ProficiencySubject> {
-    match proficiency_subject(unqualified(name))? {
-        s @ (Skill { .. } | Lore { .. }) => Some(s),
-        _ => None,
-    }
-}
-
-/// Keep the unnamed alternative as a restriction. An example inside a
-/// restricted pool never becomes another concrete destination.
-fn alternative(s: &str) -> Option<&str> {
-    let restriction = [
-        "a Lore skill associated with ",
-        "another similar Lore skill associated with ",
-        "the Lore skill for ",
-        "a Lore skill related to ",
-        "a Lore skill related either to ",
-    ]
-    .into_iter()
-    .find_map(|p| s.strip_prefix(p))?;
-    let restriction = if let Some((scope, example)) = restriction.split_once(" (such as ") {
-        let Lore { .. } = subject(example.strip_suffix(')')?)? else {
-            return None;
-        };
-        scope
-    } else {
-        restriction
-    };
-    if restriction.is_empty()
-        || !restriction
-            .chars()
-            .all(|c| c.is_alphabetic() || matches!(c, ' ' | '-' | '\'' | '’'))
-        || restriction.split_whitespace().any(|w| {
-            matches!(
-                w,
-                "or" | "if"
-                    | "until"
-                    | "while"
-                    | "when"
-                    | "for"
-                    | "only"
-                    | "unless"
-                    | "during"
-                    | "and"
-            )
-        })
-    {
-        return None;
-    }
-    Some(s)
-}
-
-fn parse<'a>(clause: &'a str, body: &'a str) -> Option<Training<'a>> {
-    let printed_choice = body.starts_with("your choice of ") || body.starts_with("either ");
-    let body = body.strip_prefix("your choice of ").unwrap_or(body);
-    let body = body.strip_prefix("either ").unwrap_or(body);
-    let list = body.strip_prefix("one of the following ");
-    let mut restricted_by_history = false;
-    let body = if let Some(list) = list {
-        let (kind, list) = list.split_once(": ")?;
-        let kind = if let Some((domain, qualifier)) = kind.split_once(", ") {
-            if !matches!(qualifier, "as fits your history" | "as befits your history") {
-                return None;
-            }
-            restricted_by_history = true;
-            domain
-                .strip_suffix(" associated with a profession")
-                .unwrap_or(domain)
-        } else {
-            kind
-        };
-        if !kind.eq_ignore_ascii_case("lore skills") {
-            return None;
-        }
-        list
-    } else {
-        body
-    };
-    let Some((first, last)) = body
-        .rsplit_once(" or ")
-        .or_else(|| body.split_once(" (or "))
-    else {
-        if printed_choice || list.is_some() {
-            return None;
-        }
-        return Some(Training {
-            clause,
-            restricted_by_history,
-            subjects: vec![subject(body)?],
-            alternative: None,
-        });
-    };
-    let first = first.trim_end_matches(',');
-    let last = if body.contains(" (or ") {
-        last.strip_suffix(')')?
-    } else {
-        last
-    };
-    if let Some(restriction) = alternative(last) {
-        let named @ Lore { .. } = subject(first)? else {
-            return None;
-        };
-        return Some(Training {
-            clause,
-            subjects: vec![named],
-            restricted_by_history,
-            alternative: Some(restriction),
-        });
-    }
-    let end = subject(last)?;
-    if list.is_some() && !matches!(end, Lore { .. }) {
-        return None;
-    }
-    let mut subjects = Vec::new();
-    for item in first.split(", ").chain([last]) {
-        let s = subject(item).or_else(|| {
-            // The noun can be shared by the entire list, as in
-            // “Darklands, Desert, or Jungle Lore”.
-            if !matches!(end, Lore { .. }) || first.contains(" Lore") || !first.contains(", ") {
-                return None;
-            }
-            subject(&format!("{item} Lore"))
-        })?;
-        if matches!(s, Lore { .. }) != matches!(end, Lore { .. }) || subjects.contains(&s) {
-            return None;
-        }
-        subjects.push(s);
-    }
-    Some(Training {
-        clause,
-        subjects,
-        restricted_by_history,
-        alternative: None,
-    })
-}
-
-fn parts(body: &str) -> impl Iterator<Item = &str> {
-    // A disjunction between two bundles cannot be split into separate
-    // choices. A pair of independent awards has at most one conjunction.
-    let bundled = body.matches(" and ").count() > 1 && body.contains(" or ");
-    body.split(" and ")
-        .filter(move |_| !bundled)
-        .flat_map(|s| s.split(" as well as "))
-        .flat_map(|s| s.split(", plus "))
-        .map(|s| s.trim_end_matches(','))
-        .map(|s| s.strip_prefix("you're trained in ").unwrap_or(s))
-}
-
-/// A training clause can share the subject of a preceding feat award.
-fn training_body(text: &str) -> Option<&str> {
-    if let Some(body) = [
-        "You're trained in ",
-        "You're also trained in ",
-        "You are trained in ",
-        "You are also trained in ",
-        "You become trained in ",
-    ]
-    .into_iter()
-    .find_map(|prefix| text.strip_prefix(prefix))
-    {
-        return Some(body);
-    }
-    let (_, tail) = text
-        .strip_prefix("You gain the @UUID[")?
-        .split_once("] skill feat")?;
-    tail.strip_prefix(" and are trained in ")
-        .or_else(|| tail.strip_prefix(", are trained in "))
-}
 
 /// An explicit slot is independent evidence for training. An unknown
 /// continuation alone does not negate it, but a continuation qualifying
@@ -377,7 +161,7 @@ pub(super) fn reconcile(
     // prompt ordering. Do not introduce a second unconditional choice.
     let rules = std::cell::LazyCell::new(|| class_choices::rules(item).unwrap_or_default());
     for (i, claim) in parsed.iter().enumerate() {
-        let is_lore = matches!(claim.subjects[0], Lore { .. });
+        let is_lore = !matches!(claim.subjects[0], Skill { .. });
         let slot = slots
             .iter()
             .find(|slot| claim.subjects.contains(&slot.subject));

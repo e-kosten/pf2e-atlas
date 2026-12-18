@@ -308,6 +308,15 @@ Wizard Dedication trains you in Arcana. If you already have that training,
 you can choose a different skill. The substitute still depends on Arcana,
 even if you found the dedication through Deception.
 
+Bard Dedication grants Performance and Occultism. Each skill you already
+know can give you a replacement. In JSON, follow the original subject in
+each alternative’s `availability` test. Two routes to the same substitute
+can have different conditions.
+
+Armor Proficiency checks your armor training when you take the feat.
+The level 13 benefit advances that same armor category. Read `eligibility`
+on the selected option separately from `activation` on the effect.
+
 For Skill Mastery, one trained skill becomes expert and a different expert
 skill becomes master. Both picks belong to the same alternative.
 

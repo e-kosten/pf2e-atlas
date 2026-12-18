@@ -169,7 +169,14 @@ For a different example, change the rank to **Trained**. Wizard Dedication
 can give you training in Deception if you’re already trained in Arcana.
 Open **Progression** to see which skill the condition checks.
 
-With **Expert** selected, **Golden League Xun Dedication** also appears in these results. You choose
+To find backgrounds that can grant Trained in Deception, choose **Background**
+in **Kind**. With **Selection** set to **Open choice**, you can find
+**Mechanical Symbiosis**. The GM chooses a skill the clockwork entity
+knows well. Its separate Arcana training is fixed. Use **Choose from a list**
+for explicitly named alternatives.
+
+Clear **Kind** and **Selection** and switch back to **Expert** to find
+**Golden League Xun Dedication**. You choose
 two skills from Athletics, Deception, Intimidation and Stealth. If you’re
 already an expert in the listed skills, you can choose two other skills
 you’re trained in instead.

@@ -670,3 +670,66 @@ test("temporary skill choices share one explanation across all starting ranks", 
     await expect(skills.getByRole("link", { name: /in Deception/ })).toHaveCount(0);
   }
 });
+
+test("keeps the original armor condition on the focused level 13 rank", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3ABStw1cANwx5baL6d");
+  const grants = page.getByRole("region", { name: "Proficiencies" });
+  const condition = "untrained in it when you took the feat";
+  await expect(grants.getByText(condition)).toHaveCount(1);
+  const expert = grants
+    .getByRole("row", { name: /Level 13/ })
+    .getByRole("link", { name: /Expert in light armor/i });
+  await expert.press("Enter");
+  const providers = page.getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  await expect(providers).toContainText(
+    "untrained in light armor when you took the feat",
+  );
+  await page.goBack();
+  await expect(expert).toBeVisible();
+});
+
+test("keeps a GM-selected open skill separate from fixed training", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/characters/progression?record=backgrounds%3AwGB222d5UIBGYWsK");
+  const grants = page.getByRole("region", { name: "Proficiencies" });
+  await expect(grants).toContainText(
+    "The GM chooses a skill the clockwork entity knows well.",
+  );
+  await expect(grants.getByRole("link", { name: "Trained in Arcana" })).toBeVisible();
+  await expect(grants.getByRole("link", { name: "Browse skills" })).toHaveCount(1);
+  await expect(grants.getByRole("link", { name: /in Deception/ })).toHaveCount(0);
+  await page.goto("/characters/progression?record=heritages%3AFgysc0A1pFQE8PMA");
+  await expect(grants).toContainText("one other Intelligence- or Wisdom-based skill");
+  await expect(grants.getByRole("rowheader", { name: "Level 5" })).toHaveCount(2);
+  await expect(grants.getByRole("link", { name: "Browse skills" })).toHaveCount(1);
+  expect(
+    await grants.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+  ).toBeTruthy();
+});
+
+test("shows a finite Lore choice and both ranks of a conditional grant", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3A9lyFxaoZjF1ZjVN9");
+  const grants = page.getByRole("region", { name: "Proficiencies" });
+  await expect(grants.getByRole("link")).toHaveText([
+    "Trained in Guild Lore",
+    "Trained in Legal Lore",
+    "Trained in Mercantile Lore",
+    "Trained in Underworld Lore",
+  ]);
+  await page.goto("/characters/progression?record=feats-srd%3Au6SDVWbzHnBBPNMo");
+  await expect(grants).toContainText(
+    "You become trained in Society if you were untrained",
+  );
+  await expect(grants).toContainText(
+    "You become an expert in Society if you were already trained",
+  );
+});

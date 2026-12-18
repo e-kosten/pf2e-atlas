@@ -379,10 +379,50 @@ fn disjoint_rank_prompt_does_not_swallow_an_independent_choice() {
 }
 
 #[test]
+fn restricted_training_cannot_be_restored_by_a_permanent_slot() {
+    for tail in [
+        "You remain trained for one day.",
+        "You can use Hunting Lore only to Recall Knowledge.",
+    ] {
+        let b = source(
+            &format!("You're trained in Hunting Lore. {tail}"),
+            &["Hunting Lore"],
+        );
+        assert!(
+            !proficiency_evidence(&b)
+                .bindings()
+                .iter()
+                .any(|p| matches!(p.subject, ProficiencySubject::Lore { .. }))
+        );
+    }
+}
+
+#[test]
 fn restrictions_on_a_separate_feat_do_not_apply_to_training() {
     let b = source(
         "You're trained in Athletics and Hunting Lore. You gain the Pet general feat, but you can use it only to gain an eagle.",
         &["Hunting Lore"],
     );
     assert_eq!(award_skills(&b, 0).fixed.len(), 2);
+}
+
+#[test]
+fn open_lore_is_an_independent_symbolic_pick() {
+    for text in [
+        "You're trained in the Athletics skill and a Lore skill of your choice.",
+        "You're trained in the Athletics skill, a Lore skill of your choice, and you gain a bonus language.",
+    ] {
+        let owner = source(text, &[]);
+        let facts = proficiency_evidence(&owner);
+        assert_eq!(facts.grants.len(), 2, "{text}");
+        let proof = award_skills(&owner, 0);
+        assert_eq!(proof.fixed.len(), 1);
+        assert_eq!(proof.choices.len(), 1);
+        assert_eq!(
+            proof.choices[0].options,
+            [ProficiencySubject::SkillGroup {
+                group: atlas_domain::SkillGroup::AnyLore
+            }]
+        );
+    }
 }

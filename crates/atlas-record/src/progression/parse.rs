@@ -675,16 +675,19 @@ fn proficiency_parts(text: &str) -> Option<(ProficiencyRank, &str)> {
     Some((rank, subject.trim()))
 }
 
-fn rank_prefix(text: &str) -> Option<(ProficiencyRank, &str)> {
+pub(super) fn rank_prefix(text: &str) -> Option<(ProficiencyRank, &str)> {
     let (rank, tail) = text.split_once(char::is_whitespace)?;
-    let rank = match rank.to_ascii_lowercase().as_str() {
+    Some((rank_word(rank)?, tail.trim_start()))
+}
+
+pub(super) fn rank_word(rank: &str) -> Option<ProficiencyRank> {
+    Some(match rank.to_ascii_lowercase().as_str() {
         "trained" => ProficiencyRank::Trained,
         "expert" => ProficiencyRank::Expert,
         "master" => ProficiencyRank::Master,
         "legendary" => ProficiencyRank::Legendary,
         _ => return None,
-    };
-    Some((rank, tail.trim_start()))
+    })
 }
 
 fn core_skill_subject(value: &str) -> Option<ProficiencySubject> {

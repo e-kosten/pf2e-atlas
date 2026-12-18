@@ -29,6 +29,9 @@ pub enum Effect {
         producer: usize,
         #[serde(default)]
         gm: bool,
+        /// A finite automation list implements a broader restricted choice.
+        #[serde(default)]
+        open: bool,
     },
     Temporary {
         key: String,

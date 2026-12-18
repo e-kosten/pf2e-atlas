@@ -1,5 +1,7 @@
 //! Possible proficiency floors for discovery. Qualification at grant time must still
 //! establish a fact under every admissible selection (see skill_grants_at_award).
+#[cfg(test)]
+mod audit;
 mod catalog;
 pub use catalog::symbolic_providers;
 mod choices;

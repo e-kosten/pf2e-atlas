@@ -631,7 +631,7 @@ fn outcome_link(
                 _ => p.level,
             },
             p.field.clone(),
-            super::outcomes::notes(p, records),
+            super::outcomes::notes(&path.record, p, records),
         ),
         Effect::Advancement(a) => {
             let (verb, notes) = super::outcomes::change_notes(a);
@@ -880,6 +880,7 @@ mod tests {
             },
             ProficiencyRank::Expert,
         );
+        let owner = RecordKey::parse("feats-srd:0123456789ABCDEF").unwrap();
         let previous = Guard::PriorSelection {
             providers,
             flag: "training".into(),
@@ -890,16 +891,16 @@ mod tests {
         effect_keys(&effect, &mut keys).unwrap();
         let records = summaries(&retrieval, keys.iter()).unwrap();
         assert_eq!(
-            super::super::outcomes::notes(&effect, &records),
+            super::super::outcomes::notes(&owner, &effect, &records),
             ["Applies if you didn’t choose Survival for Woodland Training or Coastal Training."]
         );
         effect.eligibility = Some(previous);
         assert_eq!(
-            super::super::outcomes::notes(&effect, &records),
+            super::super::outcomes::notes(&owner, &effect, &records),
             ["Applies if you chose Survival for Woodland Training or Coastal Training."]
         );
         assert_eq!(
-            super::super::outcomes::notes(&effect, &BTreeMap::new()),
+            super::super::outcomes::notes(&owner, &effect, &BTreeMap::new()),
             ["Check the original description for when this proficiency applies."]
         );
     }

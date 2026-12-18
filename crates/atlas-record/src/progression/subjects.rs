@@ -1,7 +1,7 @@
 pub(super) mod background;
 use super::grant_predicate::{Selection, interpret, selection};
 use super::{
-    OutcomeSelection, ProficiencyDiagnostic, ProficiencyIssue, ProficiencyOutcome, ProficiencyRank,
+    ProficiencyDiagnostic, ProficiencyIssue, ProficiencyOutcome, ProficiencyRank,
     ProficiencySubject, STANDARD_SKILLS,
 };
 use crate::source_content::SourceContentLocator;

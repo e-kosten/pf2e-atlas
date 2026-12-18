@@ -1,6 +1,7 @@
 //! Exact, passive proficiency clauses supplement missing automation. A
 //! declaration with conditions is never replaced by a less specific sentence.
 mod direct;
+pub(in crate::progression) mod ordinary;
 pub(in crate::progression) use direct::disputed_expertise;
 mod picks;
 mod replacements;
@@ -53,8 +54,9 @@ fn replacement(
     subjects: Vec<Subject>,
     scope: ReplacementScope,
     condition: String,
+    target: Subject,
 ) -> (atlas_domain::ProficiencyReplacement, ProficiencyOutcome) {
-    let mut p = grant(clause, selected_skill(), rank);
+    let mut p = grant(clause, target, rank);
     p.selection = Open;
 
     p.members.retain(|m| {
@@ -76,7 +78,9 @@ impl Context<'_> {
     pub(super) fn written_branches(&self, evidence: &mut SourceDecisions) {
         let pack = self.record.key().pack().as_str();
         let limited = match self.item {
-            ItemSourceView::FeatSource(feat) if matches!(pack, "classfeatures" | "feats-srd") => {
+            ItemSourceView::FeatSource(feat)
+                if matches!(pack, "classfeatures" | "feats-srd" | "boons-and-curses") =>
+            {
                 let Some(system) = feat.system.as_value() else {
                     return;
                 };
@@ -98,20 +102,23 @@ impl Context<'_> {
         let Some(text) = self.description() else {
             return;
         };
-        if !limited {
-            self.append_named_training(evidence);
-            if let Some(review) = review {
-                self.reviewed_choices(review, evidence);
-            }
+        if !limited && let Some(review) = review {
+            self.reviewed_choices(review, evidence);
         }
         let dedication = access::feat_facts(self.record).is_some_and(|(_, _, d, _)| d);
 
         // Only stand-alone sentences or whole adjacent sentence pairs in
         // ordinary paragraphs. In particular do not consume a conditional
         // prefix, a list of variants, a quoted fragment or a trailing proviso.
-        for (paragraph_index, p) in text.split("<p>").skip(1).enumerate() {
-            let Some((paragraph, _)) = p.split_once("</p>") else {
-                continue;
+        let wrapped = text.contains("<p>");
+        for (paragraph_index, p) in text.split("<p>").skip(usize::from(wrapped)).enumerate() {
+            let paragraph = if wrapped {
+                let Some((body, _)) = p.split_once("</p>") else {
+                    continue;
+                };
+                body
+            } else {
+                p
             };
             for start in std::iter::once(0).chain(paragraph.match_indices(". ").map(|(i, _)| i + 2))
             {
@@ -134,11 +141,17 @@ impl Context<'_> {
                         table.as_ref(),
                     );
                 }
-                if limited || pack == "heritages" {
+                if limited {
+                    continue;
+                }
+                if replacements::prior_training(self, rest, &key, evidence).is_some() {
+                    continue;
+                }
+                self.ordinary_training(rest, &key, evidence);
+                if matches!(pack, "heritages" | "boons-and-curses") {
                     continue;
                 }
                 self.direct_award(rest, &key, evidence);
-                replacements::prior_training(self, rest, &key, evidence);
                 if pack != "feats-srd" {
                     continue;
                 }
@@ -375,6 +388,60 @@ pub(in crate::progression) fn independent_tail(tail: &str) -> bool {
         .or_else(|| text.strip_prefix("finally, "))
         .unwrap_or(&text);
 
+    // A subsequent statement with its own subject can coexist with the
+    // award. References to the award, time limits and elliptical fragments
+    // cannot establish an unconditional grant.
+    // A limit on the use of a separately granted feat or bonus belongs
+    // to that award. Do not apply it to the preceding training.
+    let main = text.split_once(", you ").map_or(text, |(_, verb)| verb);
+    let object = main
+        .strip_prefix("you ")
+        .unwrap_or(main)
+        .strip_prefix("gain ");
+    if object
+        .is_some_and(|s| (s.contains(" feat") || s.contains(" bonus")) && !qualifies_previous(s))
+    {
+        return true;
+    }
+    // A separate rule about feats or equipment has its own subject.
+    if text.starts_with("this feat counts as ")
+        || text
+            .split_once(" feats ")
+            .is_some_and(|(quantifier, rest)| {
+                !quantifier.contains(' ')
+                    && !rest.contains("skill")
+                    && !rest.contains("rank")
+                    && !rest.contains("proficiency")
+            })
+    {
+        return true;
+    }
+    if qualifies_previous(text)
+        || [
+            "it ", "this ", "that ", "only ", "until ", "while ", "for ", "during ",
+        ]
+        .iter()
+        .any(|start| text.starts_with(start))
+        || [
+            "these ranks",
+            "that rank",
+            "that training",
+            "that proficiency",
+            "that expertise",
+            "these proficiencies",
+            "you lose ",
+            "you retain ",
+            "your proficiency returns",
+            "use it only",
+            "you must be",
+            "you cease ",
+            "this applies",
+        ]
+        .iter()
+        .any(|term| text.contains(term))
+    {
+        return false;
+    }
     if let Some((threshold, change)) = text
         .strip_prefix("at ")
         .and_then(|s| s.split_once(" level"))
@@ -383,93 +450,46 @@ pub(in crate::progression) fn independent_tail(tail: &str) -> bool {
             .trim_end_matches(char::is_alphabetic)
             .parse::<u8>()
             .is_ok()
-            && (change.starts_with(" you become ")
-                || change.starts_with(", if you gain ")
-                || change.starts_with(", you gain expert proficiency in "));
+            && (change
+                .trim_start_matches(',')
+                .trim_start()
+                .starts_with("you ")
+                || change.starts_with(", if you gain "));
     }
-
-    // Distinguish a new training subject from an extension of the first.
-    let words = text
-        .strip_prefix("you also ")
-        .or_else(|| text.strip_prefix("you "));
-    if let Some(subject) = words
-        .and_then(|s| s.strip_prefix("become trained in "))
-        .or_else(|| text.strip_prefix("you're also trained in "))
+    if text.contains("proficiency")
+        && !text.contains("proficiency bonus")
+        && !text.contains(" in any weapon increases ")
     {
-        let name = subject.split(';').next().unwrap_or(subject);
-        return name
-            .strip_prefix("either ")
-            .and_then(direct::named_list)
-            .is_some()
-            || name.contains(" lore")
-            || name.ends_with("class dc")
-            || named_skill(subject).is_some();
-    }
-
-    if qualifies_previous(text) {
         return false;
     }
-    let award = |object: &str| {
-        object.starts_with("the @uuid[")
-            || object.starts_with("access to ")
-            || object.contains(" feat")
-            || object.ends_with(" action")
-            || object.contains(" bonus")
-            || object.contains(" language")
-            || object.contains(" that helps ")
+    let independent = |clause: &str| {
+        let Some(action) = clause.strip_prefix("you ") else {
+            return false;
+        };
+        let action = action.strip_prefix("also ").unwrap_or(action);
+        !action.starts_with("can use it ")
+            && !action.starts_with("can use that ")
+            && !action.starts_with("are only ")
+            && !action.starts_with("are instead ")
+            && !action.starts_with("instead ")
+            && action.split_whitespace().count() >= 2
     };
-    if let Some(object) =
-        words.and_then(|s| s.strip_prefix("gain ").or_else(|| s.strip_prefix("get ")))
-    {
-        return award(object);
-    }
-    if text.starts_with("whenever your proficiency ") {
-        return text.contains(" in any weapon increases ");
-    }
-    if text.starts_with("when using a skill untrained, ") {
-        return text.contains("proficiency bonus");
-    }
-    if text.contains("proficiency") || text.contains("this skill") {
-        return false;
-    }
-    if let Some(action) = words.and_then(|s| s.strip_prefix("can ")) {
-        if let Some(usage) = action.strip_prefix("use ") {
-            return usage.split_once(" to ").is_some_and(|(object, _)| {
-                named_skill(object).is_some()
-                    || object.ends_with(" lore")
-                    || object.contains(" instead of ")
-            });
-        }
-        return action.starts_with("always @uuid[")
-            || action.starts_with("also cast @uuid[")
-            || action.starts_with("ignore difficult terrain")
-            || action.starts_with("sustain yourself ")
-            || action.starts_with("spend ")
-            || action.contains(" without ");
-    }
-    if let Some(action) = words {
-        return action.starts_with("start out with a @uuid[")
-            || action.starts_with("take a ") && action.contains(" penalty")
-            || action.starts_with("know ") && action.contains(" language")
-            || action.starts_with("cast ") && action.contains("spell")
-            || action.starts_with("have familiarity ")
-            || action.starts_with("incorporate ") && action.contains(" worship ")
-            || action.starts_with("are endowed ");
-    }
-    if let Some((_, effect)) = text.split_once(", you ") {
-        return effect
-            .strip_prefix("also ")
-            .unwrap_or(effect)
-            .strip_prefix("gain ")
-            .is_some_and(award)
-            || effect.starts_with("get a ")
-            || effect.starts_with("can choose to ")
-            || effect.starts_with("learn a ")
-            || effect.contains(" success");
-    }
-    text.starts_with("select a ")
-        || text.starts_with("this feat counts as @uuid[")
-        || text.starts_with("many feats ")
+    let check_result = text.split_once(", ").is_some_and(|(condition, result)| {
+        condition.starts_with("if you ")
+            && (condition.contains(" check") || condition.contains(" roll "))
+            && !result.starts_with("you become ")
+            && !result.contains("trained")
+            && !result.contains("until ")
+    });
+    check_result
+        || independent(text)
+        || text.starts_with("you're ")
+        || text.starts_with("choose ")
+        || text.starts_with("select ")
+        || text.starts_with("when ") && text.contains(", your ") && text.contains(" bonus")
+        || text
+            .split_once(", ")
+            .is_some_and(|(_, clause)| independent(clause))
         || text.contains(" gains the ") && text.contains(" trait")
         || text.contains(" grants you a ") && text.contains(" bonus")
 }
@@ -482,6 +502,11 @@ fn simple_training(rest: &str) -> Option<(Picks, Vec<ProficiencyOutcome>)> {
     let (first, tail) = sentence(rest)?;
     let skill = first.strip_prefix("You become trained in ")?;
     let clause = span(rest, tail)?;
+    if matches!(skill, "one skill of your choice" | "a skill of your choice") {
+        let mut row = grant(clause, selected_skill(), Trained);
+        row.selection = Open;
+        return Some((Picks::One, vec![row]));
+    }
     if skill == "two skills of your choice" {
         return Some((
             Picks::DistinctPair,
@@ -723,6 +748,15 @@ pub(in crate::progression) fn qualifies_previous(text: &str) -> bool {
     ]
     .iter()
     .any(|s| text.contains(s))
-        || text.starts_with("you can use it only ")
+        || text.contains("remain trained")
+        || text.contains("remain an expert")
+        || text.contains("are trained for ")
+        || text.contains("training ends")
+        || text.contains("training lasts")
+        || text.strip_prefix("you can use ").is_some_and(|tail| {
+            let scope = tail.split([',', ';']).next().unwrap_or_default();
+            scope.contains(" only ") || scope.contains(" until ")
+        })
+        || text.starts_with("you can only use ")
         || text.starts_with("it lasts ")
 }
