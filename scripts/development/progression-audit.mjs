@@ -13,16 +13,19 @@ const targetTypes = new Set([
 ]);
 
 function readClauses(db) {
+  // A prerequisite points to the owner. Its source is either a record or
+  // a requirement that can itself name a record, such as a specific spell.
   const published = new Map(
     db
       .prepare(
         `
     SELECT r.key AS owner, o.field_path AS field, o.occurrence_path AS path,
            target.key AS target
-    FROM relationship_occurrences o
-    JOIN records r ON r.record_id = o.record_id
-    JOIN records target ON target.record_id = o.target_record_id
-    WHERE o.kind = 'Prerequisite'
+    FROM progression_edges o
+    JOIN records r ON r.record_id = o.owner_record_id
+    JOIN records target
+      ON target.record_id = coalesce(o.source_record_id, o.referenced_record_id)
+    WHERE o.kind = 'prerequisite'
   `,
       )
       .all()
