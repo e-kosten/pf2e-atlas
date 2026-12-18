@@ -14,6 +14,14 @@ impl Review {
         let nonempty = |s: &str| !s.trim().is_empty() && s.trim() == s;
         let skill = |s: &String| STANDARD_SKILLS.contains(&s.as_str());
         let valid = match &self.rule {
+            Rule::IndependentClause { award } => {
+                nonempty(award)
+                    && self
+                        .clause
+                        .strip_prefix(award)
+                        .is_some_and(|s| s.starts_with(" and ") || s.starts_with(", and "))
+                    && self.clause.ends_with('.')
+            }
             Rule::AlternateSkills {
                 skills,
                 picks,
@@ -91,14 +99,20 @@ impl Review {
             }
             Rule::ExactIncreases { effects } => distinct(effects),
             Rule::UntrainedChoice { .. } => true,
-            Rule::OtherSkill { skills, .. } => {
+            Rule::OtherSkill {
+                skills, additional, ..
+            } => {
                 let [first, second] = skills;
                 let bonus = format!("{first} or {second} plus one skill of your choice");
                 let both = format!("already trained in both {first} and {second}");
                 distinct(skills)
                     && skills.iter().all(skill)
-                    && (self.clause.contains("trained in both skills")
-                        || self.clause.contains(&bonus) && self.clause.contains(&both))
+                    && if *additional {
+                        self.clause.contains(&bonus) && self.clause.contains(&both)
+                    } else {
+                        self.clause.contains("trained in both skills")
+                            && !self.clause.contains(&bonus)
+                    }
             }
             Rule::TrainedOrExpert {
                 skill: base,

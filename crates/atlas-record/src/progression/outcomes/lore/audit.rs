@@ -21,6 +21,137 @@ fn visit(path: &Path, check: &mut impl FnMut(Value)) {
     }
 }
 
+/// Compare the raw subjects before applying any corrections. Pair exact
+/// names first so an unrelated award cannot consume a reviewed binding.
+fn comparable<'a>(
+    owner: &SourceBackedRecord,
+    clause: &str,
+    written: &[&'a str],
+    fields: &[(usize, String)],
+) -> Result<Vec<(usize, String, &'a str)>, String> {
+    let mut unmatched = fields.to_vec();
+    let mut missing = Vec::new();
+    for &name in written {
+        let indices = unmatched
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, original))| (original == name).then_some(i))
+            .collect::<Vec<_>>();
+        match indices.as_slice() {
+            [i] => {
+                unmatched.remove(*i);
+            }
+            [] => missing.push(name),
+            _ => return Err(format!("duplicate declaration for {name}")),
+        }
+    }
+    let mut conflicts = Vec::new();
+    for name in missing {
+        if unmatched.is_empty() {
+            break;
+        }
+        let indices = unmatched
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, original))| {
+                (correction(owner, original, clause) == Some(name)).then_some(i)
+            })
+            .collect::<Vec<_>>();
+        let i = match indices.as_slice() {
+            [i] => *i,
+            [] if unmatched.len() == 1 => 0,
+            _ => return Err(format!("ambiguous declaration for {name}: {unmatched:?}")),
+        };
+        let (index, original) = unmatched.remove(i);
+        conflicts.push((index, original, name));
+    }
+    Ok(conflicts)
+}
+
+fn comparable_slots(owner: &SourceBackedRecord) -> Result<Vec<(usize, String)>, String> {
+    let SourceNodeView::Item(item) = SourceNodeView::from(owner.source()) else {
+        return Err("missing item".into());
+    };
+    let raw = match item.rules() {
+        crate::source_record::SourceFieldView::Missing => vec![],
+        _ => class_choices::rules(item).ok_or("malformed rules")?,
+    };
+    let rules = raw.into_iter().map(Some).collect::<Vec<_>>();
+    let ctx = Context {
+        record: owner,
+        item,
+        rules: &rules,
+    };
+    let mut fields = vec![];
+    for (index, r) in rules.iter().enumerate() {
+        let Some(RuleSource::ActiveEffectLike(rule)) = r else {
+            continue;
+        };
+        let Some(path) = rule
+            .path
+            .as_value()
+            .and_then(|p| p.strip_prefix("system.skills."))
+        else {
+            continue;
+        };
+        if lore(path).is_none() && !path.ends_with(".lore}") {
+            continue;
+        }
+        if !matches!(whole_skill(rule), Some((SCHEDULE, _)))
+            || !super::super::super::subjects::supported_fields(rule)
+        {
+            return Err(format!("unverified schedule at {index}"));
+        }
+        for slot in ctx
+            .slots(index, rule)
+            .ok_or_else(|| format!("unresolved slot at {index}"))?
+        {
+            let ProficiencySubject::Lore { name } = slot.subject else {
+                return Err("invalid subject".into());
+            };
+            fields.push((index, name));
+        }
+    }
+    Ok(fields)
+}
+
+#[test]
+fn comparisons_are_scoped_to_each_subject_before_precedence() {
+    let owner = record(
+        "feats-srd",
+        serde_json::json!({"_id":"4mLlHpD41101H0Iy","name":"Training","type":"feat","system":{}}),
+    );
+    let clause = &reviewed::CATALOG.as_ref().unwrap()[owner.key()].clause;
+    let check = |names: &[&str]| {
+        comparable(
+            &owner,
+            clause,
+            &["Hag Lore"],
+            &names
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (i, s.to_string()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        check(&["Sailing Lore", "Changeling Lore"]).unwrap(),
+        [(1, "Changeling Lore".to_owned(), "Hag Lore")]
+    );
+    assert_eq!(check(&["Changeling Lore", "Sailing Lore"]).unwrap()[0].0, 0);
+    assert!(check(&["Hag Lore", "Sailing Lore"]).unwrap().is_empty());
+    assert!(check(&["Other Lore", "Sailing Lore"]).is_err());
+    assert!(check(&["Changeling Lore", "Changeling Lore"]).is_err());
+    let changed = check(&["Other Lore"]).unwrap();
+    assert_eq!(correction(&owner, &changed[0].1, clause), None);
+    let both = [(0, "War Lore".into()), (1, "Sun Lore".into())];
+    assert!(
+        comparable(&owner, clause, &["Sun Lore", "War Lore"], &both)
+            .unwrap()
+            .is_empty()
+    );
+}
+
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_lore_awards_agree_or_have_a_checked_correction() {
@@ -64,6 +195,22 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
                 }
             };
             if pack == "backgrounds" {
+                if let Some((span, _, names)) = named_award(text)
+                    && let [written] = names.as_slice()
+                    && let Some(slots) = system["trainedSkills"]["lore"].as_array().and_then(|v| {
+                        v.iter()
+                            .map(|s| s.as_str().map(str::to_owned))
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    && let Some(i) = linked_background_slot(text, &slots)
+                {
+                    check(
+                        span,
+                        &slots[i],
+                        written,
+                        &format!("/system/trainedSkills/lore/{i}"),
+                    );
+                }
                 if let Some([slot]) = system["trainedSkills"]["lore"]
                     .as_array()
                     .map(Vec::as_slice)
@@ -82,28 +229,26 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
                 }
                 return;
             }
-            if let Some((clause, _, names)) = named_award(text)
-                && let [written] = names.as_slice()
-                && let Some(rules) = system["rules"].as_array()
-            {
-                let fields = rules
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, r)| {
-                        let slug = r["path"].as_str()?.strip_prefix("system.skills.")?;
-                        let ProficiencySubject::Lore { name } = lore(slug)? else {
-                            return None;
-                        };
-                        Some((index, name))
-                    })
-                    .collect::<Vec<_>>();
-                if let [(index, original)] = fields.as_slice() {
-                    check(
-                        clause,
-                        original,
-                        written,
-                        &format!("/system/rules/{index}/path"),
-                    );
+            if let Some((clause, _, names)) = named_award(text) {
+                let fields = match comparable_slots(&owner) {
+                    Ok(fields) => fields,
+                    Err(reason) => {
+                        problems.push(format!("{} {reason}", owner.key()));
+                        return;
+                    }
+                };
+                match comparable(&owner, clause, &names, &fields) {
+                    Ok(pairs) => {
+                        for (index, original, written) in pairs {
+                            check(
+                                clause,
+                                &original,
+                                written,
+                                &format!("/system/rules/{index}/path"),
+                            );
+                        }
+                    }
+                    Err(error) => problems.push(format!("{} {clause}: {error}", owner.key())),
                 }
             }
             // The presence of a different skill effect is not evidence for this subject.
@@ -134,4 +279,42 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
         "Stale Lore corrections: {remaining:?}\n{}",
         problems.join("\n")
     );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn changing_a_lore_option_does_not_publish_the_wrong_schedule() {
+    let pin = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+        .join("packs/pf2e/feats");
+    let load =
+        |path: &str| serde_json::from_slice::<Value>(&fs::read(pin.join(path)).unwrap()).unwrap();
+    let mut doc = load("ancestry/lizardfolk/level-1/lizardfolk-lore.json");
+    let target = record("feats-srd", load("skill/level-1/additional-lore.json"));
+    let mut support = ProficiencySupport::default();
+    support.observe(&target);
+    doc["system"]["rules"][3]["choices"][0]["value"]["lore"] = serde_json::json!("sailing-lore");
+    let owner = record("feats-srd", doc.clone());
+    let (span, _, names) = named_award(support::description(&owner).unwrap()).unwrap();
+    let fields = comparable_slots(&owner).unwrap();
+    assert_eq!(
+        comparable(&owner, span, &names, &fields).unwrap(),
+        [(4, "Sailing Lore".into(), "Astrology Lore")]
+    );
+    for current in [&support, &ProficiencySupport::default()] {
+        let evidence = current.interpret(&owner);
+        assert!(
+            !evidence
+                .bindings()
+                .iter()
+                .any(|r| matches!(r.subject, ProficiencySubject::Lore { .. }))
+        );
+        assert!(
+            evidence
+                .bindings()
+                .iter()
+                .any(|r| matches!(r.subject, ProficiencySubject::Skill { .. }))
+        );
+    }
+    doc["system"]["rules"][4]["predicate"] = serde_json::json!(["class:rogue"]);
+    assert!(comparable_slots(&record("feats-srd", doc)).is_err());
 }

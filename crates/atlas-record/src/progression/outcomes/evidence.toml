@@ -24,6 +24,7 @@ rule.effect = 2
 reason = "The structured choice omits the fallback when both skills are already trained."
 clause = "If you're trained in both skills, you become trained in a different skill of your choice instead and can choose from either skill feat."
 rule.kind = "other_skill"
+rule.additional = false
 rule.effect = 1
 rule.skills = ["Deception", "Diplomacy"]
 
@@ -144,6 +145,7 @@ rule.skills = ["Nature","Occultism"]
 reason = "One free choice accompanies the named choice. Prior training can replace the named choice."
 clause = "In addition, you become trained in Stealth or Thievery plus one skill of your choice; if you are already trained in both Stealth and Thievery, you become trained in an additional skill of your choice."
 rule.kind = "other_skill"
+rule.additional = true
 rule.effect = 1
 rule.skills = ["Stealth","Thievery"]
 
@@ -196,3 +198,27 @@ clause = "You're trained in the Athletics skill and the Gladiatorial Lore skill.
 rule.kind = "named_lore"
 rule.name = "Gladiatorial Lore"
 rule.replaces = "Gladatorial Lore"
+
+["feats-srd:OGCb4N1RL0w6JkR8"]
+reason = "The second clause grants a separate benefit without limiting the proficiency."
+clause = "You become an expert in Society and can use [[/act make-an-impression skill=society]]{Society} instead of Diplomacy to @UUID[Compendium.pf2e.actionspf2e.Item.Make an Impression] on merchants and traders."
+rule.kind = "independent_clause"
+rule.award = "You become an expert in Society"
+
+["feats-srd:fL5lO5Odp7iJPkan"]
+reason = "The second clause grants a separate benefit without limiting the proficiency."
+clause = "You become an expert in Crafting, and you choose one vehicle you own—or your party owns collectively—to be your signature vehicle: the vehicle you spend time customizing to grant it various advantages."
+rule.kind = "independent_clause"
+rule.award = "You become an expert in Crafting"
+
+["feats-srd:ncXK0Cc8dZ9TilSC"]
+reason = "The second clause grants a separate benefit without limiting the proficiency."
+clause = "You also become an expert in Legal Lore and gain a +1 circumstance bonus to any check you make to read or negotiate a treatise, contract, or similar text."
+rule.kind = "independent_clause"
+rule.award = "You also become an expert in Legal Lore"
+
+["feats-srd:3urmaBBJ1obyU90b"]
+reason = "The named Lore award is the final part of a combined language, sense and feat grant."
+clause = "You speak and understand Fey, gain darkvision, and gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Hunting Lore."
+rule.kind = "named_lore"
+rule.name = "Hunting Lore"

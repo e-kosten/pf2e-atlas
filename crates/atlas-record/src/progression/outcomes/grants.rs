@@ -4,38 +4,188 @@ use atlas_domain::{
     OutcomeCondition as Guard, ProficiencyAlternative, ProficiencyBranch, ProficiencyGrant,
 };
 
-pub(super) fn source_identity(row: &mut ProficiencyOutcome, paired: &[[usize; 2]]) {
-    if row.grant_key.is_some() {
-        return;
+/// Arity and distinctness belong to the bound prompt or clause. Only use
+/// DistinctPair for two positions with evidence they cannot select the same skill.
+#[derive(Clone, Copy, Eq, PartialEq, Debug)]
+pub(in crate::progression) enum Picks {
+    Fixed,
+    One,
+    DistinctPair,
+}
+
+impl Picks {
+    pub(super) fn locator(self, position: u8) -> Option<ProficiencyDecision> {
+        (self == Self::DistinctPair).then_some(ProficiencyDecision::Pick { position, count: 2 })
     }
-    let key = if let Some(producer) = row.producer {
-        let first = paired
-            .iter()
-            .find(|p| row.pick().is_some() && p.contains(&producer))
-            .map_or(producer, |p| p[0]);
-        format!("/system/rules/{first}:choice")
-    } else {
-        let field = &row.field;
-        match row.selection {
-            OutcomeSelection::Named | OutcomeSelection::Open => return,
-            // The written rule can award multiple independent subjects.
-            _ => {
-                // An absent identity is reported as MissingWitness during validation.
-                let Ok(subject) = serde_json::to_string(&row.subject) else {
-                    return;
-                };
-                format!("{field}:{subject}")
-            }
+}
+
+#[derive(Default)]
+pub(in crate::progression) struct Decisions(Vec<Pending>);
+
+struct Pending {
+    key: String,
+    picks: Picks,
+    base: Vec<ProficiencyOutcome>,
+    substitute: Option<(
+        atlas_domain::ProficiencyReplacement,
+        Picks,
+        Vec<ProficiencyOutcome>,
+    )>,
+}
+
+/// A location is valid only until the next structural change.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Location(usize, usize);
+
+impl std::ops::Index<Location> for Decisions {
+    type Output = ProficiencyOutcome;
+    fn index(&self, i: Location) -> &Self::Output {
+        &self.0[i.0].base[i.1]
+    }
+}
+impl Decisions {
+    pub(in crate::progression) fn declare(
+        &mut self,
+        key: String,
+        picks: Picks,
+        rows: impl IntoIterator<Item = ProficiencyOutcome>,
+    ) {
+        let base = rows.into_iter().collect::<Vec<_>>();
+        if !base.is_empty() {
+            self.0.push(Pending {
+                key,
+                picks,
+                base,
+                substitute: None,
+            })
         }
-    };
-    row.grant_key = Some(key);
+    }
+    pub(in crate::progression) fn fixed(&mut self, row: ProficiencyOutcome) {
+        let key = fixed_key(&row);
+        self.declare(key, Picks::Fixed, [row]);
+    }
+    // Multiple rules may implement the same source prompt or schedule.
+    pub(super) fn contribute(&mut self, key: String, picks: Picks, row: ProficiencyOutcome) {
+        if let Some(existing) = self.0.iter_mut().find(|g| g.key == key && g.picks == picks) {
+            if !existing.base.contains(&row) {
+                existing.base.push(row)
+            }
+        } else {
+            self.declare(key, picks, [row]);
+        }
+    }
+    pub(super) fn substitute(
+        &mut self,
+        key: &str,
+        picks: Picks,
+        change: atlas_domain::ProficiencyReplacement,
+        rows: Vec<ProficiencyOutcome>,
+    ) {
+        if let Some(base) = self.0.iter_mut().find(|g| g.key == key) {
+            base.substitute = Some((change, picks, rows));
+        }
+    }
+    pub(in crate::progression) fn append(&mut self, other: Self) {
+        self.0.extend(other.0)
+    }
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub(super) fn located(&self) -> impl Iterator<Item = (Location, &ProficiencyOutcome)> {
+        self.0.iter().enumerate().flat_map(|(i, g)| {
+            g.base
+                .iter()
+                .enumerate()
+                .map(move |(j, r)| (Location(i, j), r))
+        })
+    }
+    pub(in crate::progression) fn iter(&self) -> impl Iterator<Item = &ProficiencyOutcome> {
+        self.0.iter().flat_map(|g| {
+            g.base
+                .iter()
+                .chain(g.substitute.iter().flat_map(|(_, _, rows)| rows))
+        })
+    }
+    pub(super) fn iter_mut(&mut self) -> impl Iterator<Item = &mut ProficiencyOutcome> {
+        self.0.iter_mut().flat_map(|g| {
+            g.base
+                .iter_mut()
+                .chain(g.substitute.iter_mut().flat_map(|(_, _, rows)| rows))
+        })
+    }
+    pub(super) fn retain(&mut self, mut f: impl FnMut(&ProficiencyOutcome) -> bool) {
+        self.retain_mut(|p| f(p))
+    }
+    pub(super) fn retain_mut(&mut self, mut f: impl FnMut(&mut ProficiencyOutcome) -> bool) {
+        self.0.retain_mut(|g| {
+            g.base.retain_mut(&mut f);
+            if let Some((_, _, rows)) = &mut g.substitute {
+                rows.retain_mut(&mut f)
+            }
+            !g.base.is_empty()
+        });
+    }
+    pub(super) fn independent(&self, i: Location) -> bool {
+        let g = &self.0[i.0];
+        g.base.len() == 1 && g.substitute.is_none() && g.picks == Picks::Fixed
+    }
+    /// A written clause may join whole awards, but cannot appropriate
+    /// one branch of another choice or silently discard its replacement.
+    pub(super) fn join(
+        &mut self,
+        key: &str,
+        targets: &[Location],
+        picks: Picks,
+        reconcile: impl FnOnce(Vec<ProficiencyOutcome>) -> Vec<ProficiencyOutcome>,
+    ) -> bool {
+        let selected = |i| targets.iter().any(|l| l.0 == i);
+        if self.0.iter().enumerate().any(|(i, g)| {
+            selected(i)
+                && (g.substitute.is_some()
+                    || (0..g.base.len()).any(|j| !targets.contains(&Location(i, j))))
+        }) {
+            return false;
+        }
+        let insert = targets.iter().map(|l| l.0).min().unwrap_or(self.0.len());
+        let mut base = vec![];
+        for i in (0..self.0.len()).rev().filter(|&i| selected(i)) {
+            let mut part = self.0.remove(i).base;
+            part.append(&mut base);
+            base = part;
+        }
+        let base = reconcile(base);
+        if base.is_empty() {
+            return false;
+        }
+        self.0.insert(
+            insert,
+            Pending {
+                key: key.to_owned(),
+                picks,
+                base,
+                substitute: None,
+            },
+        );
+        true
+    }
+    pub(super) fn withdraw(&mut self, mut indices: Vec<Location>) {
+        indices.sort_by_key(|l| (l.0, l.1));
+        for i in indices.into_iter().rev() {
+            self.0[i.0].base.remove(i.1);
+        }
+        self.0.retain(|g| !g.base.is_empty());
+    }
+}
+
+pub(super) fn fixed_key(row: &ProficiencyOutcome) -> String {
+    serde_json::to_string(&row.subject)
+        .map(|subject| format!("{}:{subject}", row.field))
+        .unwrap_or_default()
 }
 
 fn valid(grant: &mut ProficiencyAlternative) -> bool {
-    if !bind_decision(grant) {
-        return false;
-    }
-    let mut seen = std::collections::BTreeSet::new();
+    let mut prompt = None;
+    let mut seen = std::collections::BTreeMap::new();
     for branch in &grant.effects {
         let effect = &branch.effect;
         if effect.subject != selected_skill() && !effect.members.is_empty() {
@@ -55,12 +205,28 @@ fn valid(grant: &mut ProficiencyAlternative) -> bool {
             }
         }
         if let Some(ProficiencyDecision::Pick { position, count }) = effect.decision {
-            if count != grant.picks || position == 0 || position > count {
+            if !grant.distinct || count != grant.picks || position == 0 || position > count {
                 return false;
             }
-            seen.insert(position);
-        } else if grant.distinct {
-            return false;
+            if seen
+                .insert(position, effect.producer)
+                .is_some_and(|producer| producer != effect.producer)
+            {
+                return false;
+            }
+        } else if matches!(
+            effect.selection,
+            OutcomeSelection::Open | OutcomeSelection::Named
+        ) {
+            let slot = (effect.producer, effect.selection);
+            if grant.picks != 1
+                || prompt.replace(slot).is_some_and(|p| p != slot)
+                || (effect.selection == OutcomeSelection::Named
+                    && effect.producer.is_some()
+                    && effect.option.is_none())
+            {
+                return false;
+            }
         }
         fn checked(c: &Guard, effect: &ProficiencyOutcome, grant: &ProficiencyAlternative) -> bool {
             match c {
@@ -87,35 +253,8 @@ fn valid(grant: &mut ProficiencyAlternative) -> bool {
         }
     }
     !grant.effects.is_empty()
+        && (grant.picks != 1 || prompt.is_some())
         && (!grant.distinct || grant.picks == 2 && seen.len() == 2 && supported_pairs(grant))
-}
-
-/// A source key can group unconditional awards with one prompt. An
-/// explicit Pick marks positions proved distinct by the source binder.
-/// Keep authored option indices, including gaps from unsupported options.
-fn bind_decision(alt: &mut ProficiencyAlternative) -> bool {
-    use OutcomeSelection::{Named, Open};
-    let mut single = None;
-    let mut paired = None;
-    for b in &alt.effects {
-        let p = &b.effect;
-        if let Some(ProficiencyDecision::Pick { count, .. }) = p.decision {
-            if paired.replace(count).is_some_and(|old| old != count) || single.is_some() {
-                return false;
-            }
-        } else if matches!(p.selection, Named | Open) {
-            let slot = (p.producer, p.selection);
-            if paired.is_some() || single.replace(slot).is_some_and(|old| old != slot) {
-                return false;
-            }
-            if p.selection == Named && p.producer.is_some() && p.option.is_none() {
-                return false;
-            }
-        }
-    }
-    alt.picks = paired.unwrap_or_else(|| u8::from(single.is_some()));
-    alt.distinct = paired.is_some();
-    true
 }
 
 /// For two distinct picks an option has a partner unless the other
@@ -147,7 +286,7 @@ fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
         };
         alt.effects.retain_mut(|b| {
             let p = &mut b.effect;
-            if p.pick() == Some(position) {
+            if p.pick().is_none() || p.pick() == Some(position) {
                 return true;
             }
             if !p.members.is_empty() {
@@ -170,9 +309,7 @@ fn valid_grant(grant: &mut ProficiencyGrant) -> bool {
     if grant.key.is_empty() {
         return false;
     }
-    grant
-        .alternatives
-        .sort_by_key(|alt| alt.replacement.is_some());
+
     let [base, rest @ ..] = grant.alternatives.as_mut_slice() else {
         return false;
     };
@@ -199,56 +336,58 @@ fn valid_grant(grant: &mut ProficiencyGrant) -> bool {
 
 impl SourceDecisions {
     pub(super) fn finish(self, provider: Option<u8>) -> ProficiencyEvidence {
-        let mut grants = Vec::<ProficiencyGrant>::new();
         let mut diagnostics = self.diagnostics;
-        for mut effect in self.effects {
-            let Some(key) = effect.grant_key.take() else {
-                diagnostics.push(ProficiencyDiagnostic {
-                    field: effect.field,
-                    reason: ProficiencyIssue::MissingWitness,
-                });
-                continue;
-            };
-            let i = grants.iter().position(|g| g.key == key).unwrap_or_else(|| {
-                grants.push(ProficiencyGrant {
-                    key,
-                    alternatives: vec![],
-                });
-                grants.len() - 1
-            });
-            let alternatives = &mut grants[i].alternatives;
-            let replacement = effect.replacement.take();
-            let j = alternatives
-                .iter()
-                .position(|a| a.replacement == replacement)
-                .unwrap_or_else(|| {
-                    alternatives.push(ProficiencyAlternative {
-                        picks: 0,
-                        distinct: false,
-                        replacement,
-                        effects: vec![],
-                    });
-                    alternatives.len() - 1
-                });
-            let alt = &mut alternatives[j];
-            if alt.effects.iter().any(|b| b.effect == effect) {
-                continue;
+        let mut keys = std::collections::BTreeSet::new();
+        let mut duplicated = std::collections::BTreeSet::new();
+        for g in &self.grants.0 {
+            if !keys.insert(g.key.as_str()) {
+                duplicated.insert(g.key.clone());
             }
-            let timing = super::super::timing::proficiency(provider, &effect);
-            alt.effects.push(ProficiencyBranch { effect, timing });
         }
-        grants.retain_mut(|grant| {
-            let field = grant.alternatives[0].effects[0].effect.field.clone();
-            if valid_grant(grant) {
-                true
-            } else {
-                diagnostics.push(ProficiencyDiagnostic {
-                    field,
-                    reason: ProficiencyIssue::Conflict,
-                });
-                false
+        let resolve = |picks, replacement, rows: Vec<ProficiencyOutcome>| {
+            let (picks, distinct) = match picks {
+                Picks::Fixed => (0, false),
+                Picks::One => (1, false),
+                Picks::DistinctPair => (2, true),
+            };
+            let effects = rows
+                .into_iter()
+                .map(|effect| ProficiencyBranch {
+                    timing: super::super::timing::proficiency(provider, &effect),
+                    effect,
+                })
+                .collect();
+            ProficiencyAlternative {
+                picks,
+                distinct,
+                replacement,
+                effects,
             }
-        });
+        };
+        let grants = self
+            .grants
+            .0
+            .into_iter()
+            .filter_map(|pending| {
+                let field = pending.base.first()?.field.clone();
+                let mut grant = ProficiencyGrant {
+                    key: pending.key,
+                    alternatives: vec![resolve(pending.picks, None, pending.base)],
+                };
+                if let Some((change, picks, rows)) = pending.substitute {
+                    grant.alternatives.push(resolve(picks, Some(change), rows));
+                }
+                if !duplicated.contains(&grant.key) && valid_grant(&mut grant) {
+                    Some(grant)
+                } else {
+                    diagnostics.push(ProficiencyDiagnostic {
+                        field,
+                        reason: ProficiencyIssue::Conflict,
+                    });
+                    None
+                }
+            })
+            .collect();
         ProficiencyEvidence {
             grants,
             diagnostics,
@@ -259,6 +398,11 @@ impl SourceDecisions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn decision(picks: Picks, rows: Vec<ProficiencyOutcome>) -> SourceDecisions {
+        let mut d = SourceDecisions::default();
+        d.grants.declare("training".into(), picks, rows);
+        d
+    }
     fn sample(position: u8, previous: Option<usize>) -> ProficiencyOutcome {
         let mut p = ProficiencyOutcome::fixed(
             "/system/rules/4".into(),
@@ -267,7 +411,7 @@ mod tests {
             },
             ProficiencyRank::Trained,
         );
-        p.grant_key = Some("training".into());
+
         p.producer = Some(usize::from(position));
         p.selection = OutcomeSelection::Open;
         p.option = Some(0);
@@ -286,11 +430,7 @@ mod tests {
             let ProficiencyEvidence {
                 grants,
                 diagnostics,
-            } = SourceDecisions {
-                effects: rows,
-                ..Default::default()
-            }
-            .finish(None);
+            } = decision(Picks::DistinctPair, rows).finish(None);
             assert!(grants.is_empty());
             assert_eq!(diagnostics[0].reason, ProficiencyIssue::Conflict);
         }
@@ -305,20 +445,21 @@ mod tests {
         let mut b = sample(2, Some(1));
         b.subject = selected_skill();
         b.members = members().filter(|m| m.name == "Nature").collect();
-        let rows = SourceDecisions {
-            effects: vec![a.clone(), b.clone()],
-            ..Default::default()
-        }
-        .finish(None)
-        .bindings();
-        assert_eq!(rows.len(), 2);
+        let fixed = ProficiencyOutcome::fixed(
+            "/other".into(),
+            ProficiencySubject::Skill {
+                name: "Nature".into(),
+            },
+            ProficiencyRank::Trained,
+        );
+        let rows = decision(Picks::DistinctPair, vec![a.clone(), b.clone(), fixed])
+            .finish(None)
+            .bindings();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[2].field, "/other");
         assert!(matches!(&rows[0].subject,ProficiencySubject::Skill{name} if name=="Deception"));
         a.members.clone_from(&b.members);
-        let impossible = SourceDecisions {
-            effects: vec![a, b],
-            ..Default::default()
-        }
-        .finish(None);
+        let impossible = decision(Picks::DistinctPair, vec![a, b]).finish(None);
         assert!(impossible.grants.is_empty());
         assert_eq!(impossible.diagnostics[0].reason, ProficiencyIssue::Conflict);
     }
@@ -327,13 +468,9 @@ mod tests {
     fn missing_domain_never_means_all_skills() {
         let mut p =
             ProficiencyOutcome::fixed("/field".into(), selected_skill(), ProficiencyRank::Expert);
-        p.grant_key = Some("choice".into());
+
         p.selection = OutcomeSelection::Open;
-        let evidence = SourceDecisions {
-            effects: vec![p],
-            ..Default::default()
-        }
-        .finish(None);
+        let evidence = decision(Picks::One, vec![p]).finish(None);
         assert!(evidence.grants.is_empty());
         assert_eq!(evidence.diagnostics.len(), 1);
     }
@@ -346,11 +483,7 @@ mod tests {
             p.decision = None;
             p.selection = OutcomeSelection::Named;
         }
-        let evidence = SourceDecisions {
-            effects: vec![a, b],
-            ..Default::default()
-        }
-        .finish(None);
+        let evidence = decision(Picks::One, vec![a, b]).finish(None);
         assert!(evidence.grants.is_empty());
         assert_eq!(evidence.diagnostics[0].reason, ProficiencyIssue::Conflict);
     }

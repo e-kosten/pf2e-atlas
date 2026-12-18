@@ -580,6 +580,14 @@ fn single_replacement_binds_only_to_the_referenced_skill() {
         named_skill("Medicine").unwrap()
     );
     assert_eq!(g.alternatives[1].effects[0].effect.members.len(), 15);
+    for next in [
+        "You know the Fey language.",
+        "You can ignore difficult terrain.",
+        "When you Demoralize a foe, you gain a bonus.",
+    ] {
+        let next = read(source(&format!("{text} {next}"), rules.clone()));
+        assert_eq!(next.grants, e.grants);
+    }
     let wrong = read(source(&text.replace("Medicine,", "Deception,"), rules));
     assert_eq!(wrong.bindings().len(), 2);
 }
@@ -612,6 +620,8 @@ fn direct_expertise_and_replacement_keep_both_rank_conditions() {
         "Your familiar becomes an expert in Nature.",
         "If you become an expert in Nature, your bonus increases.",
         "You become an expert in Nature until dawn.",
+        "You become an expert in Nature. You lose this proficiency at the end of your turn.",
+        "You become an expert in Nature and can use it for 1 minute.",
         "You become an expert in Nature. This lasts for one day.",
         "You become an expert in Nature, or in another trained skill if you were already expert in Medicine.",
         "You become an expert in Nature and can use it while in your favored terrain.",
@@ -619,6 +629,21 @@ fn direct_expertise_and_replacement_keep_both_rank_conditions() {
         "“You become an expert in Nature.”",
     ] {
         assert!(written(invalid).is_empty(), "{invalid}");
+    }
+    for next in [
+        "Whenever you roll a critical success, you gain a bonus.",
+        "You cast spells and gain the Cast a Spell activity.",
+    ] {
+        let e = read(source(
+            &format!("You become an expert in Nature and Survival. {next}"),
+            json!([
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.nature.rank","value":2},
+                {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":2}
+            ]),
+        ));
+        assert_eq!(e.grants.len(), 1);
+        assert_eq!(e.grants[0].alternatives[0].picks, 0);
+        assert_eq!(e.grants[0].alternatives[0].effects.len(), 2);
     }
     let pair = written("You become an expert in Nature and Survival.");
     assert_eq!(pair.len(), 2);
@@ -637,7 +662,7 @@ fn written_increases_match_the_prompt_regardless_of_option_order() {
         {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","value":2},
         {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.thievery.rank","value":2}
     ]);
-    let text = "You increase your proficiency from trained to expert in Thievery and in one of the following: Medicine or Athletics.";
+    let text = "You increase your proficiency from trained to expert in Thievery and in one of the following: Medicine or Athletics. Many feats from this archetype involve swearing specific pacts.";
     let e = read(source(text, rules.clone()));
     let rows = e.bindings();
     assert_eq!(e.grants.len(), 1);

@@ -61,6 +61,7 @@ pub enum Target {
         restriction: String,
     },
     RestrictedLore {
+        distinct: bool,
         picks: Vec<String>,
     },
 }

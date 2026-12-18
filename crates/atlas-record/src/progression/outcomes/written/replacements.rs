@@ -2,6 +2,7 @@
 use super::*;
 use OutcomeSelection::Fixed;
 use ReplacementScope::{Affected, Whole};
+use grants::Location;
 
 fn referent(rest: &str) -> Option<&str> {
     let conditional = rest.strip_prefix("If you ")?;
@@ -46,9 +47,12 @@ fn ordinary(p: &ProficiencyOutcome) -> bool {
         && p.increase_from().is_none()
 }
 
-fn fixed(evidence: &SourceDecisions, subject: &Subject) -> Option<usize> {
-    let mut candidates = evidence.effects.iter().enumerate().filter(|(_, p)| {
-        p.subject == *subject && p.selection == Fixed && ordinary(p) && p.grant_key.is_none()
+fn fixed(evidence: &SourceDecisions, subject: &Subject) -> Option<Location> {
+    let mut candidates = evidence.grants.located().filter(|(i, p)| {
+        p.subject == *subject
+            && p.selection == Fixed
+            && ordinary(p)
+            && evidence.grants.independent(*i)
     });
     let (i, _) = candidates.next()?;
     candidates.next().is_none().then_some(i)
@@ -56,16 +60,15 @@ fn fixed(evidence: &SourceDecisions, subject: &Subject) -> Option<usize> {
 
 /// A named pair must be exactly one source prompt. Preserve its option order
 /// and its eligibility tests rather than synthesizing options from text.
-fn named_pair(evidence: &SourceDecisions, names: &str) -> Option<Vec<usize>> {
+fn named_pair(evidence: &SourceDecisions, names: &str) -> Option<Vec<Location>> {
     let (a, b) = names.split_once(" or ")?;
     let subjects = [named_skill(a)?, named_skill(b)?];
     if subjects[0] == subjects[1] {
         return None;
     }
     let indices = evidence
-        .effects
-        .iter()
-        .enumerate()
+        .grants
+        .located()
         .filter_map(|(i, p)| {
             (subjects.contains(&p.subject) && p.selection == Named && ordinary(p)).then_some(i)
         })
@@ -73,26 +76,23 @@ fn named_pair(evidence: &SourceDecisions, names: &str) -> Option<Vec<usize>> {
     let &[x, y] = indices.as_slice() else {
         return None;
     };
-    let p = &evidence.effects[x];
-    let q = &evidence.effects[y];
+    let p = &evidence.grants[x];
+    let q = &evidence.grants[y];
     (p.subject != q.subject
         && p.field == q.field
         && p.producer == q.producer
-        && p.grant_key == q.grant_key
         && p.option != q.option
         && evidence
-            .effects
+            .grants
             .iter()
-            .filter(|r| {
-                r.field == p.field && r.producer == p.producer && r.grant_key == p.grant_key
-            })
+            .filter(|r| r.field == p.field && r.producer == p.producer)
             .count()
             == 2)
         .then_some(indices)
 }
 
 struct Awards {
-    indices: Vec<usize>,
+    indices: Vec<Location>,
     scope: ReplacementScope,
     target: String,
 }
@@ -117,7 +117,7 @@ fn pair(evidence: &mut SourceDecisions, names: &str, clause: &str) -> Option<Awa
         // concerns one of the two results for the very same option.
         let mut pairs = std::collections::BTreeMap::<_, Vec<_>>::new();
         let mut producer = None;
-        for (i, p) in evidence.effects.iter().enumerate().filter(|(_, p)| {
+        for (i, p) in evidence.grants.located().filter(|(_, p)| {
             matches!(p.subject, Subject::Skill { .. }) && p.selection == Named && ordinary(p)
         }) {
             if producer
@@ -128,10 +128,10 @@ fn pair(evidence: &mut SourceDecisions, names: &str, clause: &str) -> Option<Awa
             }
             pairs.entry(p.option?).or_default().push(i);
         }
-        let two_awards = |v: &Vec<usize>| {
+        let two_awards = |v: &Vec<Location>| {
             let [a, b] = v.as_slice() else { return false };
-            let first = &evidence.effects[*a];
-            let second = &evidence.effects[*b];
+            let first = &evidence.grants[*a];
+            let second = &evidence.grants[*b];
             first.subject != second.subject && first.field != second.field
         };
         if pairs.is_empty() || !pairs.values().all(two_awards) {
@@ -154,7 +154,7 @@ fn pair(evidence: &mut SourceDecisions, names: &str, clause: &str) -> Option<Awa
         // Never broaden a partial or conditional structured declaration.
         [None, None]
             if !evidence
-                .effects
+                .grants
                 .iter()
                 .any(|p| subjects.contains(&p.subject))
                 && !evidence
@@ -162,11 +162,13 @@ fn pair(evidence: &mut SourceDecisions, names: &str, clause: &str) -> Option<Awa
                     .iter()
                     .any(|d| d.field.starts_with("/system/rules/")) =>
         {
-            let start = evidence.effects.len();
-            evidence
-                .effects
-                .extend(subjects.map(|s| grant(clause, s, Trained)));
-            vec![start, start + 1]
+            for s in &subjects {
+                evidence.grants.fixed(grant(clause, s.clone(), Trained));
+            }
+            vec![
+                fixed(evidence, &subjects[0])?,
+                fixed(evidence, &subjects[1])?,
+            ]
         }
         _ => return None,
     };
@@ -222,7 +224,21 @@ pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut Sour
                 && link.starts_with("Compendium.pf2e.feats-srd.Item.")
                 && link.ends_with("] skill feat.")
         });
-    if span(rest, tail).is_none() && !separate_feat {
+    // The fallback can be followed by another benefit in the paragraph.
+    // Require an independent action, check, language or further training.
+    let separate_benefit = [
+        "You also get ",
+        "You're also trained in ",
+        "You know ",
+        "You can sustain ",
+        "You can ignore ",
+        "When you ",
+        "The first time ",
+    ]
+    .iter()
+    .any(|prefix| tail.starts_with(prefix))
+        || tail.starts_with("As ") && tail.contains(", you also ");
+    if span(rest, tail).is_none() && !separate_feat && !separate_benefit {
         return;
     }
     let resolved = match target {
@@ -248,7 +264,7 @@ pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut Sour
                     .filter_map(named_skill)
                     .collect::<Vec<_>>();
                 let fields = evidence
-                    .effects
+                    .grants
                     .iter()
                     .filter(|p| p.selection == Named && subjects.contains(&p.subject))
                     .map(|p| p.field.clone())
@@ -257,7 +273,7 @@ pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut Sour
                     && fields.iter().all(|f| f == field)
                 {
                     conflict(&mut evidence.diagnostics, field.clone());
-                    evidence.effects.retain(|p| p.field != *field);
+                    evidence.grants.retain(|p| p.field != *field);
                 }
                 return;
             }
@@ -289,16 +305,14 @@ pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut Sour
     };
     let mut subjects = Vec::new();
     for i in &indices {
-        let p = &mut evidence.effects[*i];
-        p.grant_key = Some(key.into());
+        let p = &evidence.grants[*i];
         if !subjects.contains(&p.subject) {
             subjects.push(p.subject.clone());
         }
     }
     let affected = scope == Affected;
-    let mut substitute = replacement(
+    let (change, mut substitute) = replacement(
         clause,
-        key,
         Trained,
         subjects,
         scope,
@@ -310,12 +324,27 @@ pub(super) fn automatic(prefix: &str, rest: &str, key: &str, evidence: &mut Sour
         substitute.members = members()
             .filter(|m| {
                 !indices.iter().any(|i| {
-                    let p = &evidence.effects[*i];
+                    let p = &evidence.grants[*i];
                     p.selection == Fixed
                         && matches!(&p.subject,Subject::Skill{name} if *name==m.name)
                 })
             })
             .collect();
     }
-    evidence.effects.push(substitute)
+    let picks = if indices
+        .iter()
+        .any(|&i| evidence.grants[i].selection == Named)
+    {
+        Picks::One
+    } else {
+        Picks::Fixed
+    };
+    if evidence
+        .grants
+        .join(key, &indices, picks, std::convert::identity)
+    {
+        evidence
+            .grants
+            .substitute(key, Picks::One, change, vec![substitute]);
+    }
 }

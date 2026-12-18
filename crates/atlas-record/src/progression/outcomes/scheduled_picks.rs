@@ -157,15 +157,64 @@ impl Context<'_> {
             });
             row.activation = activation.clone();
             row.lifetime = super::temporary::daily(&review.clause, None);
-            row.decision = Some(ProficiencyDecision::Pick {
-                position: if second { 2 } else { 1 },
-                count: 2,
-            });
-            row.grant_key = Some(format!("daily-picks/{}", first.0));
             row.stage = Some(stage);
             row.restrictions.push(restriction.clone());
             row.written = Some(review.clause.clone());
         }
         Some(rows)
+    }
+}
+
+/// Each scheduled position is a source prompt. A dependent position is
+/// usable only with its own initial choice and the preceding prompt.
+#[derive(Default)]
+pub(super) struct Schedule([Vec<ProficiencyOutcome>; 2]);
+
+impl Schedule {
+    pub(super) fn collect(&mut self, position: usize, rows: Vec<ProficiencyOutcome>) {
+        self.0[position].extend(rows)
+    }
+    pub(super) fn publish(self, evidence: &mut SourceDecisions) {
+        let [first, second] = self.0;
+        let prompt = |rows: &[ProficiencyOutcome]| {
+            let producer = rows.first()?.producer?;
+            let mut ranks = std::collections::BTreeSet::new();
+            (rows
+                .iter()
+                .all(|r| r.producer == Some(producer) && ranks.insert(r.rank))
+                && ranks.contains(&ProficiencyRank::Trained)
+                && ranks.contains(&ProficiencyRank::Expert))
+            .then_some(producer)
+        };
+        let Some(producer) = prompt(&first) else {
+            return;
+        };
+        let mut positions = vec![first];
+        let picks = if prompt(&second).is_some_and(|p| p > producer) {
+            positions.push(second);
+            Picks::DistinctPair
+        } else {
+            Picks::One
+        };
+        evidence.grants.declare(
+            format!("daily-picks/{producer}"),
+            picks,
+            positions.into_iter().enumerate().flat_map(|(i, rows)| {
+                rows.into_iter().map(move |mut row| {
+                    row.decision = picks.locator(i as u8 + 1);
+                    row
+                })
+            }),
+        );
+    }
+}
+impl Context<'_> {
+    pub(super) fn schedule_position(&self, path: &str) -> Option<usize> {
+        let flag =
+            awards::binding_flag(path.strip_prefix("system.skills.")?.strip_suffix(".rank")?)?;
+        let Rule::DailyPicks { picks, .. } = &self.review()?.rule else {
+            return None;
+        };
+        picks.iter().position(|p| p.flag == flag)
     }
 }

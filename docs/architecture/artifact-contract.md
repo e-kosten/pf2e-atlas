@@ -386,7 +386,7 @@ records.
 Workspace migration 58 rebuilds `progression_edges` under its original name
 and preserves prerequisite and feat-access IDs and witnesses. The released
 migration 56 stays unchanged. Fixed skill rows lack the source conditions
-needed for the new relation. The reference refresh at `record-progression/v21`
+needed for the new relation. The reference refresh at `record-progression/v22`
 derives them again alongside conditional grants. Schema admission alone
 cannot make an unprepared generation usable. Saved work, valid canonical subject links, archive format and compatible
 numerical embeddings survive the refresh. The corrected Gladiatorial Lore
@@ -412,7 +412,10 @@ with outcomes alone. Removal of the last outcome also withdraws the owner’s
 previous projection. Changes to supporting records also require replay of
 dependent outcomes, even if the provider itself is unchanged. For example,
 Loremaster Lore keeps its training if the linked Decipher Writing evidence
-is missing, but loses the disputed upgrade. See the [storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
+is missing, but loses the disputed upgrade. An Additional Lore grant
+depends on the linked feat even when only the written award supplies
+the link. Removing that support withdraws its schedule. An independent
+training award on the same provider survives. See the [storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
 
 The draft migration 58 authenticates timing and the 1–4 increase constraint. A
 database prepared with an earlier draft checksum needs a separate preparation

@@ -1,12 +1,14 @@
 //! Authored starting ranks and feat subfeatures specify floors independently
 //! of any rank changes selected through the provider's rules.
-use super::{ItemSourceView, ProficiencyOutcome, ProficiencySubject as Subject, numeric_rank};
+use super::{
+    Decisions, ItemSourceView, ProficiencyOutcome, ProficiencySubject as Subject, numeric_rank,
+};
 use atlas_domain::{ActorSave, ClassProficiency};
 
-pub(super) fn append(item: ItemSourceView<'_>, results: &mut Vec<ProficiencyOutcome>) {
+pub(super) fn append(item: ItemSourceView<'_>, results: &mut Decisions) {
     let mut add = |field: &str, subject: Subject, rank: Option<u64>| {
         if let Some(rank) = numeric_rank(rank) {
-            results.push(ProficiencyOutcome::fixed(
+            results.fixed(ProficiencyOutcome::fixed(
                 format!("/system/{field}"),
                 subject,
                 rank,
@@ -316,7 +318,9 @@ pub(super) fn append_rules(context: &Context<'_>, evidence: &mut SourceDecisions
             Some(vec![outcome])
         })();
         if let Some(rows) = rows {
-            evidence.effects.extend(rows)
+            for row in rows {
+                context.bind_rule(row, &[], evidence)
+            }
         } else {
             evidence.diagnostics.push(ProficiencyDiagnostic {
                 field,

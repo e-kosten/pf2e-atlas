@@ -47,26 +47,27 @@ fn grant(span: &str, subject: Subject, rank: ProficiencyRank) -> ProficiencyOutc
 
 fn replacement(
     clause: &str,
-    key: &str,
     rank: ProficiencyRank,
     subjects: Vec<Subject>,
     scope: ReplacementScope,
     condition: String,
-) -> ProficiencyOutcome {
+) -> (atlas_domain::ProficiencyReplacement, ProficiencyOutcome) {
     let mut p = grant(clause, selected_skill(), rank);
     p.selection = Open;
-    p.grant_key = Some(key.into());
+
     p.members.retain(|m| {
         !subjects
             .iter()
             .any(|s| matches!(s,Subject::Skill{name} if *name==m.name))
     });
-    p.replacement = Some(atlas_domain::ProficiencyReplacement {
-        subjects,
-        scope,
-        condition,
-    });
-    p
+    (
+        atlas_domain::ProficiencyReplacement {
+            subjects,
+            scope,
+            condition,
+        },
+        p,
+    )
 }
 
 impl Context<'_> {
@@ -129,10 +130,13 @@ impl Context<'_> {
                 if pack != "feats-srd" {
                     continue;
                 }
-                if let Some(batch) =
-                    simple_training(rest).or_else(|| dedication.then(|| training(rest)).flatten())
-                {
-                    self.reconcile_training(batch, evidence, paragraph_index, start)
+                if let Some((picks, batch)) = simple_training(rest).or_else(|| {
+                    dedication
+                        .then(|| training(rest))
+                        .flatten()
+                        .map(|batch| (Picks::One, batch))
+                }) {
+                    self.reconcile_training(picks, batch, evidence, paragraph_index, start)
                 }
             }
         }
@@ -142,6 +146,7 @@ impl Context<'_> {
     // each automatic subject independently and each set of alternatives as a unit.
     fn reconcile_training(
         &self,
+        selection: Picks,
         mut batch: Vec<ProficiencyOutcome>,
         evidence: &mut SourceDecisions,
         paragraph: usize,
@@ -157,16 +162,23 @@ impl Context<'_> {
             });
             group.extend(others);
             let key = format!("{}:{paragraph}:{start}:{part}", access::description());
-            for row in &mut group {
-                row.grant_key = Some(key.clone());
-            }
             part += 1;
-            self.reconcile_group(group, evidence);
+            let picks = match group[0].selection {
+                Named | Open => selection,
+                _ => Picks::Fixed,
+            };
+            self.reconcile_group(key, picks, group, evidence);
             batch = remaining;
         }
     }
 
-    fn reconcile_group(&self, mut group: Vec<ProficiencyOutcome>, evidence: &mut SourceDecisions) {
+    fn reconcile_group(
+        &self,
+        key: String,
+        picks: Picks,
+        mut group: Vec<ProficiencyOutcome>,
+        evidence: &mut SourceDecisions,
+    ) {
         let selection = group[0].selection;
         let member = |subject: &Subject| group.iter().any(|g| &g.subject == subject);
         let overlaps = |row: &ProficiencyOutcome| {
@@ -201,7 +213,7 @@ impl Context<'_> {
         // The field, not a coincidentally similar choice elsewhere on the
         // record, binds the other alternatives to this declaration.
         let fields = evidence
-            .effects
+            .grants
             .iter()
             .filter(|r| {
                 overlaps(r) && r.selection == Named && r.field.starts_with("/system/rules/")
@@ -211,7 +223,7 @@ impl Context<'_> {
         let mut disputed = Vec::new();
         let mut richer = false;
         let mut bases = Vec::new();
-        for (index, row) in evidence.effects.iter().enumerate() {
+        for (index, row) in evidence.grants.located() {
             let related = if selection == Named && !fields.is_empty() {
                 fields.contains(&row.field)
             } else {
@@ -248,36 +260,39 @@ impl Context<'_> {
         // Preserve the compatible intersection on disagreement. Do not
         // complete the prompt from text or weaken a structured predicate.
         if !disputed.is_empty() {
-            for index in disputed.into_iter().rev() {
-                let row = evidence.effects.remove(index);
-                conflict(&mut evidence.diagnostics, row.field);
+            for &index in &disputed {
+                conflict(
+                    &mut evidence.diagnostics,
+                    evidence.grants[index].field.clone(),
+                );
             }
+            evidence.grants.withdraw(disputed);
             return;
         }
         if richer {
             return;
         }
         if bases.is_empty() {
-            evidence.effects.extend(group);
+            evidence.grants.declare(key, picks, group);
             return;
         }
         if group.iter().any(|row| {
             bases
                 .iter()
-                .filter(|&&i| evidence.effects[i].subject == row.subject)
+                .filter(|&&i| evidence.grants[i].subject == row.subject)
                 .count()
                 != 1
         }) {
             for index in bases {
                 conflict(
                     &mut evidence.diagnostics,
-                    evidence.effects[index].field.clone(),
+                    evidence.grants[index].field.clone(),
                 );
             }
             return;
         }
-        for index in bases {
-            let base = &evidence.effects[index];
+        for &index in &bases {
+            let base = &evidence.grants[index];
             for row in group.iter_mut().filter(|r| r.subject == base.subject) {
                 row.producer = base.producer;
                 row.option = base.option;
@@ -288,11 +303,9 @@ impl Context<'_> {
             else {
                 return;
             };
-            let mut row = group.remove(i);
-            row.field.clone_from(&base.field);
-            evidence.effects[index] = row;
+            group[i].field.clone_from(&base.field);
         }
-        evidence.effects.extend(group);
+        evidence.grants.join(&key, &bases, picks, |_| group);
     }
 }
 
@@ -318,57 +331,68 @@ fn sentence(rest: &str) -> Option<(&str, &str)> {
 fn span<'a>(rest: &'a str, tail: &str) -> Option<&'a str> {
     // A second sentence may qualify the first. Do not read an unsupported
     // duration, exception, or condition as a plain grant.
-    let continuation = tail.to_ascii_lowercase();
-    if [
-        "if ",
-        "unless ",
-        "except ",
-        "only ",
-        "while ",
-        "for ",
-        "until ",
-        "it ",
-        "they ",
-        "your proficiency ",
-        "the increase ",
-        "the rank ",
-        "however",
-        "instead",
-        "but ",
-        "this ",
-        "these ",
-        "the proficiency",
-        "the training",
-        "the benefit",
-        "you must ",
-        "you can only ",
-    ]
-    .iter()
-    .any(|p| continuation.starts_with(p))
+    let next_level = tail
+        .strip_prefix("At ")
+        .and_then(|s| s.split_once(" level"))
+        .is_some_and(|(n, clause)| {
+            n.trim_end_matches(char::is_alphabetic)
+                .parse::<u8>()
+                .is_ok()
+                && (clause.starts_with(" you become ") || clause.starts_with(", if you gain "))
+        });
+    if !tail.is_empty()
+        && !next_level
+        && ![
+            "You gain ",
+            "You also gain ",
+            "You become trained in ",
+            "You also become trained in ",
+            "You can use ",
+            "You can always ",
+            "You can spend ",
+            "You have familiarity ",
+            "Whenever your proficiency ",
+            "Whenever you roll ",
+            "You cast ",
+            "When you get ",
+            "In addition, ",
+            "Additionally, ",
+            "Finally, you gain ",
+            "You incorporate ",
+            "Many feats ",
+            "When using a skill ",
+            "While wearing ",
+        ]
+        .iter()
+        .any(|p| tail.starts_with(p))
     {
         return None;
     }
     rest.strip_suffix(tail).map(str::trim_end)
 }
 
-fn simple_training(rest: &str) -> Option<Vec<ProficiencyOutcome>> {
+fn simple_training(rest: &str) -> Option<(Picks, Vec<ProficiencyOutcome>)> {
     let (first, tail) = sentence(rest)?;
     let skill = first.strip_prefix("You become trained in ")?;
     let clause = span(rest, tail)?;
     if skill == "two skills of your choice" {
-        return Some(
+        return Some((
+            Picks::DistinctPair,
             (1..=2)
                 .map(|position| {
                     let mut p = grant(clause, selected_skill(), Trained);
                     p.selection = Open;
-                    p.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
+                    p.decision = Picks::DistinctPair.locator(position);
                     p
                 })
                 .collect(),
-        );
+        ));
     }
     let name = skill.strip_suffix(", or become an expert if you were already trained")?;
-    Some(branch(clause, named_skill(name)?, Automatic, None, None).into())
+    Some((
+        Picks::Fixed,
+        branch(clause, named_skill(name)?, Automatic, None, None).into(),
+    ))
 }
 fn training(rest: &str) -> Option<Vec<ProficiencyOutcome>> {
     let (first, tail) = sentence(rest)?;

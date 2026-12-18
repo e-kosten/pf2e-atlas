@@ -101,7 +101,7 @@ restrictions = ["Choose a subject you interacted with yesterday, or use your not
 ["feats-srd:aLJsBBZzlUK3G8MW".effect]
 kind = "temporary"
 key = "daily-lore"
-target = { kind = "restricted_lore", picks = ["Lore about a recent or previously prepared subject"] }
+target = { kind = "restricted_lore", distinct = false, picks = ["Lore about a recent or previously prepared subject"] }
 trigger = "daily_preparations"
 expires = { kind = "next_daily_preparations" }
 prohibited = ["skill_increase", "permanent_option"]
@@ -156,7 +156,7 @@ restrictions = [
 ["feats-srd:YFHZi0Yqv9IMBVfZ".effect]
 kind = "temporary"
 key = "recollection"
-target = { kind = "restricted_lore", picks = ["Lore about a profession", "Lore about a type of environment"] }
+target = { kind = "restricted_lore", distinct = true, picks = ["Lore about a profession", "Lore about a type of environment"] }
 trigger = "event"
 expires = { kind = "unknown" }
 ranks = { kind = "floors", branches = [{ rank = "trained" }] }

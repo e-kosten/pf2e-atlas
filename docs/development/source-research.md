@@ -308,7 +308,15 @@ and an independent award of the same skill. Compare discovery with
 qualification at the point of the award.
 
 The pinned Lore check compares written and structured subjects for the
-same award before applying reviewed corrections. Inspect the provider,
+same award before applying reviewed corrections. Check literal targets,
+dynamic option values and background slots. Change one option at a time
+and keep an unrelated award in the fixture. Remove and restore the linked
+feat to check that duplicate automation cannot restore independent floors.
+A compound sentence with a separate benefit can use an `independent_clause`
+entry. Quote the full sentence and supply its proficiency prefix in `award`.
+The shared parser must still accept the prefix.
+
+Inspect the provider,
 field and original clause when it fails. If the source now agrees, remove
 the stale correction. Where a shared interpretation cannot resolve an
 exception, use the existing `named_lore` entry in `evidence.toml` with the

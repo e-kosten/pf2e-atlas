@@ -6,6 +6,7 @@ mod choices;
 mod conditions;
 mod defense;
 mod grants;
+pub(super) use grants::{Decisions, Picks};
 mod increases;
 pub(super) mod lore;
 mod proficiencies;
@@ -154,7 +155,7 @@ impl ProficiencyEvidence {
 /// Source branches are reconciled before any member is bound.
 #[derive(Default)]
 pub(super) struct SourceDecisions {
-    pub(super) effects: Vec<ProficiencyOutcome>,
+    pub(super) grants: Decisions,
     pub(super) diagnostics: Vec<ProficiencyDiagnostic>,
 }
 fn selected_skill() -> ProficiencySubject {
@@ -224,6 +225,8 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
         item,
         rules: &rules,
     };
+    let mut candidates = Vec::new();
+    let mut schedule = scheduled_picks::Schedule::default();
     for (index, rule) in rules.iter().enumerate() {
         let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
             continue;
@@ -235,7 +238,15 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             continue;
         }
         match context.rows(index, effect, path, &mut evidence.diagnostics) {
-            Ok(rows) => evidence.effects.extend(rows),
+            Ok(rows) => {
+                if let Some(position) = context.schedule_position(path) {
+                    schedule.collect(position, rows);
+                    continue;
+                }
+                // Resolve prompt relationships before publishing any of these
+                // rules. A later fixed grant must not jump ahead of a choice.
+                candidates.extend(rows);
+            }
             Err(reason) if path.starts_with("system.skills.") => {
                 evidence.diagnostics.push(ProficiencyDiagnostic {
                     field: format!("/system/rules/{index}"),
@@ -245,18 +256,22 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             Err(_) => {}
         }
     }
+    schedule.publish(&mut evidence);
+    let pairs = context.linked_prompts(&candidates);
+    for row in candidates {
+        context.bind_rule(row, &pairs, &mut evidence);
+    }
     proficiencies::append_rules(&context, &mut evidence);
-    let results = &mut evidence.effects;
-    proficiencies::append(item, results);
+    proficiencies::append(item, &mut evidence.grants);
     let initial = initial_training(record, item);
-    results.extend(initial.effects);
+    evidence.grants.append(initial.grants);
     evidence.diagnostics.extend(initial.diagnostics);
     context.written(&mut evidence);
     context.written_lore(support, &mut evidence);
     context.reviewed_grants(&mut evidence);
     context.written_branches(&mut evidence);
     support.reconcile(&context, &mut evidence);
-    evidence.effects.retain_mut(|row| {
+    evidence.grants.retain_mut(|row| {
         if row.field.starts_with("/system/rules/")
             && row.lifetime.supports_permanent_training()
             && let Some(name) = match &row.subject {
@@ -279,12 +294,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
         }
         false
     });
-    let paired = context.linked_prompts(&evidence.effects);
-    for row in &mut evidence.effects {
-        if row.decision.is_none() {
-            row.decision = context.choice(row, &paired);
-        }
-        grants::source_identity(row, &paired);
+    for row in evidence.grants.iter_mut() {
         if let Some(condition) = &row.activation {
             row.level = row.level.max(required_level(condition));
         }
@@ -313,6 +323,60 @@ fn member<'a>(object: &'a atlas_foundry_model::SourceObject, key: &str) -> Optio
 }
 
 impl Context<'_> {
+    fn bind_rule(
+        &self,
+        mut row: ProficiencyOutcome,
+        paired: &[[usize; 2]],
+        evidence: &mut SourceDecisions,
+    ) {
+        use OutcomeSelection::{Named, Open};
+        if row.decision.is_none() {
+            row.decision = self.choice(&row);
+        }
+        let (key, kind) = if let Some(producer) = row.producer {
+            let pair = paired.iter().find(|pair| pair.contains(&producer));
+            if let Some([first, second]) = pair {
+                if paired
+                    .iter()
+                    .any(|other| other[0] == *first && other[1] != *second)
+                {
+                    evidence.diagnostics.push(ProficiencyDiagnostic {
+                        field: row.field,
+                        reason: ProficiencyIssue::Conflict,
+                    });
+                    return;
+                }
+                row.decision = Picks::DistinctPair.locator(if producer == *first { 1 } else { 2 });
+            }
+            let first = pair.map_or(producer, |p| p[0]);
+            let kind = if pair.is_some() {
+                Picks::DistinctPair
+            } else if matches!(row.selection, Named | Open) {
+                Picks::One
+            } else {
+                Picks::Fixed
+            };
+            (format!("/system/rules/{first}:choice"), kind)
+        } else if row.selection == Named
+            && let Some(OutcomeCondition::Grant(GrantExpression::Option {
+                family: atlas_domain::GrantOption::Enhancement,
+                value,
+                ..
+            })) = &row.activation
+        {
+            (format!("enhancement/{value}"), Picks::One)
+        } else if matches!(row.selection, Named | Open) {
+            evidence.diagnostics.push(ProficiencyDiagnostic {
+                field: row.field,
+                reason: ProficiencyIssue::MissingWitness,
+            });
+            return;
+        } else {
+            (grants::fixed_key(&row), Picks::Fixed)
+        };
+        evidence.grants.contribute(key, kind, row);
+    }
+
     fn rows(
         &self,
         index: usize,
@@ -321,9 +385,7 @@ impl Context<'_> {
         diagnostics: &mut Vec<ProficiencyDiagnostic>,
     ) -> Result<Vec<ProficiencyOutcome>, ProficiencyIssue> {
         use ProficiencyIssue::*;
-        if !matches!(rule.test_domains, SourcePresence::Missing)
-            || !rule.additional_fields.fields().is_empty()
-        {
+        if !super::subjects::supported_fields(rule) {
             return Err(UnsupportedCondition);
         }
         if self.disputed_training(index, rule) {

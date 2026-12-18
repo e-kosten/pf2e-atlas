@@ -41,18 +41,20 @@ fn increase_choices(
         s.strip_suffix(" from expert to master and in another from trained to expert")
     }) {
         let choices = named_list(list)?;
-        if !evidence.effects.is_empty() || !evidence.diagnostics.is_empty() {
+        if !evidence.grants.is_empty() || !evidence.diagnostics.is_empty() {
             return None;
         }
         for (position, rank) in [(1, ProficiencyRank::Master), (2, Expert)] {
             for (i, subject) in choices.iter().enumerate() {
                 let mut row = grant(clause, subject.clone(), rank);
-                row.grant_key = Some(key.into());
+
                 row.selection = Named;
                 row.option = Some(i);
-                row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
+                row.decision = Picks::DistinctPair.locator(position);
                 increase(&mut row);
-                evidence.effects.push(row);
+                evidence
+                    .grants
+                    .contribute(key.into(), Picks::DistinctPair, row);
             }
         }
         return Some(());
@@ -79,9 +81,8 @@ fn increase_choices(
     let mut producer = None;
     for subject in std::iter::once(&fixed).chain(&options) {
         let mut found = evidence
-            .effects
-            .iter()
-            .enumerate()
+            .grants
+            .located()
             .filter(|(_, p)| &p.subject == subject);
         let (index, p) = found.next()?;
         if found.next().is_some()
@@ -113,7 +114,7 @@ fn increase_choices(
     }
     if producer.is_some()
         && evidence
-            .effects
+            .grants
             .iter()
             .filter(|p| p.producer == producer)
             .count()
@@ -121,11 +122,19 @@ fn increase_choices(
     {
         return None;
     }
-    for i in positions {
-        let row = &mut evidence.effects[i];
-        row.grant_key = Some(key.into());
-        row.written = Some(clause.into());
-        increase(row);
+    let picks = if options.is_empty() {
+        Picks::Fixed
+    } else {
+        Picks::One
+    };
+    if !evidence.grants.join(key, &positions, picks, |mut rows| {
+        for row in &mut rows {
+            row.written = Some(clause.into());
+            increase(row);
+        }
+        rows
+    }) {
+        return None;
     }
     Some(())
 }
@@ -152,27 +161,6 @@ fn expert_targets(body: &str) -> Option<(&str, Option<u8>)> {
     ]
     .into_iter()
     .find_map(|p| body.strip_prefix(p))?;
-    // An independent choice, check bonus or substitution follows the
-    // award. Never discard arbitrary trailing conditions.
-    for join in [", and you choose ", " and gain a +", " and can use "] {
-        if let Some((name, other)) = target.split_once(join) {
-            if other.is_empty()
-                || [
-                    " if ",
-                    " while ",
-                    " unless ",
-                    " until ",
-                    " only ",
-                    " for the duration",
-                ]
-                .iter()
-                .any(|s| other.contains(s))
-            {
-                return None;
-            }
-            return Some((name, None));
-        }
-    }
     Some((target, None))
 }
 
@@ -193,10 +181,19 @@ impl Context<'_> {
             increase_choices(first, clause, key, evidence);
             return;
         }
+        let first = if let Some(review) = self.review()
+            && review.clause == clause
+            && let reviewed::evidence::Rule::IndependentClause { award } = &review.rule
+        {
+            award.as_str()
+        } else {
+            first
+        };
         let Some((targets, level)) = expert_targets(first) else {
             return;
         };
         let mut award = Vec::new();
+        let mut substitute = None;
         if let Some((name, trigger)) =
             targets.split_once(", or in another trained skill if you were already expert in ")
         {
@@ -207,9 +204,8 @@ impl Context<'_> {
                 return;
             };
             award.push(grant(clause, skill.clone(), Expert));
-            let mut p = replacement(
+            let (change, mut p) = replacement(
                 clause,
-                key,
                 Expert,
                 vec![skill.clone()],
                 ReplacementScope::Whole,
@@ -217,7 +213,7 @@ impl Context<'_> {
             );
             p.availability = Some(prior(&skill, GrantComparison::AtLeast, Ranked(Expert)));
             p.eligibility = Some(prior(&p.subject, GrantComparison::Exact, Ranked(Trained)));
-            award.push(p);
+            substitute = Some((change, p));
         } else {
             for name in targets.split(" and ") {
                 let Some(s) = subject(name) else { return };
@@ -229,9 +225,9 @@ impl Context<'_> {
                 award.push(row);
             }
         }
-        if award.iter().any(|p| p.selection == Open)
+        if substitute.is_some()
             && evidence
-                .effects
+                .grants
                 .iter()
                 .any(|p| p.subject == selected_skill())
         {
@@ -241,11 +237,10 @@ impl Context<'_> {
         // schedule intact and verify the whole clause before changing any key.
         let mut existing = vec![];
         let mut additions = vec![];
-        for mut row in award {
+        for row in award {
             let mut matches = evidence
-                .effects
-                .iter()
-                .enumerate()
+                .grants
+                .located()
                 .filter(|(_, p)| p.subject == row.subject && p.level == row.level);
             if let Some((i, p)) = matches.next() {
                 if matches.next().is_some()
@@ -254,28 +249,26 @@ impl Context<'_> {
                     || p.activation.is_some()
                     || p.eligibility.is_some()
                     || p.availability.is_some()
-                    || p.grant_key.is_some()
                 {
                     return;
                 }
                 existing.push(i);
             } else {
-                row.grant_key = Some(key.into());
                 additions.push(row);
             }
         }
-        if additions.is_empty() && existing.len() == 1 {
+        if substitute.is_none() && additions.is_empty() && existing.len() == 1 {
             return;
         }
-        for index in existing {
-            let p = &evidence.effects[index];
-            let staged = evidence.effects.iter().any(|other| {
-                other.field == p.field && other.subject == p.subject && other.level != p.level
-            });
-            if !staged {
-                evidence.effects[index].grant_key = Some(key.into());
-            }
+        if evidence
+            .grants
+            .join(key, &existing, Picks::Fixed, |mut rows| {
+                rows.extend(additions);
+                rows
+            })
+            && let Some((change, p)) = substitute
+        {
+            evidence.grants.substitute(key, Picks::One, change, vec![p]);
         }
-        evidence.effects.extend(additions);
     }
 }

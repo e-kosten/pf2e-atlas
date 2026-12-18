@@ -263,6 +263,7 @@ atlas record progression 'Willowshore Urchin' --direction outgoing-connections -
 atlas record progression Clown --direction outgoing-connections --json
 atlas record progression 'Captivator Dedication' --direction outgoing-connections
 atlas record progression 'Memory of Skill' --direction outgoing-connections --json
+atlas record progression 'Catfolk Lore' --direction outgoing-connections --json
 ```
 
 The overview shows prerequisites, direct dependents, routes to the selected record,
@@ -289,6 +290,11 @@ already an expert in the listed skills, you can choose two other trained
 skills. A `replacement.scope` of `whole` means the two picks must come from
 the same alternative. For Android Lore, `affected` means the replacement
 applies only to the skill you would automatically learn. Keep the other award.
+
+For Catfolk Lore, look for the Catfolk Lore subject. Its initial training is a
+minimum. The increases at levels 3, 7 and 15 apply to that same Lore skill.
+For Skill Mastery, one trained skill becomes expert and a different expert
+skill becomes master. Both picks belong to the same alternative.
 
 The grant's `destinations` and table cells reference route IDs in `page.links`.
 An open choice can have no direct links. Count it once when paging forward.

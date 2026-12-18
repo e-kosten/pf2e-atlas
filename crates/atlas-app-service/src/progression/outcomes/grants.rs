@@ -159,6 +159,9 @@ fn options(grant: &Alternative, routes: &Routes) -> Option<Table> {
 }
 
 fn transitions(grant: &Alternative) -> Option<Table> {
+    if grant.picks != 1 {
+        return None;
+    }
     let mut rows = BTreeMap::new();
     let mut minimum = false;
     for b in &grant.effects {
@@ -178,8 +181,8 @@ fn transitions(grant: &Alternative) -> Option<Table> {
             _ => return None,
         }
         let dest = rank(p.rank);
-        if let Some((_, existing)) = rows.insert(from.earned(), (label, dest))
-            && existing != dest
+        if let Some(existing) = rows.insert(from.earned(), (label.clone(), dest))
+            && existing != (label, dest)
         {
             return None;
         }
@@ -267,7 +270,12 @@ fn schedule(
                 atlas_domain::GrantLifetime::Temporary { .. } => "When active".into(),
                 _ => "When acquired".into(),
             },
-            |l| format!("Level {l}"),
+            |l| match earliest {
+                Some(e) if e > l && effects.iter().all(|p| p.stage.is_none()) => {
+                    format!("When acquired (level {l} benefit)")
+                }
+                _ => format!("Level {l}"),
+            },
         ));
         if let Some(stage) = &effects[0].stage
             && let Some(feature) = &stage.feature
@@ -353,8 +361,170 @@ fn shared_prior(choice: &Alternative) -> Option<ProficiencyState> {
         .then_some(from)
 }
 
+/// A pair of specified increases is an assignment, not a menu of
+/// transitions. Only collapse the rows if both positions have the same pool.
+fn assigned_increases(choice: &Alternative) -> Option<String> {
+    if choice.picks != 2 || !choice.distinct {
+        return None;
+    }
+    let mut fixed = Vec::new();
+    let mut domains = [BTreeSet::new(), BTreeSet::new()];
+    let mut ranks = [None, None];
+    for b in &choice.effects {
+        let p = &b.effect;
+        if p.pick().is_none()
+            && p.selection == atlas_domain::OutcomeSelection::Fixed
+            && prior(p).is_none()
+            && p.level.is_none()
+        {
+            fixed.push(format!(
+                "Become {} in {}. ",
+                standing(ProficiencyState::Ranked(p.rank)),
+                subject(&p.subject)
+            ));
+            continue;
+        }
+        let i = usize::from(p.pick()?.checked_sub(1)?);
+        let slot = ranks.get_mut(i)?;
+        let from = p.increase_from()?;
+        if p.level.is_some()
+            || prior(p) != Some((&p.subject, GrantComparison::Exact, from))
+            || slot
+                .replace((from, p.rank))
+                .is_some_and(|old| old != (from, p.rank))
+        {
+            return None;
+        }
+        match &p.subject {
+            Subject::Skill { name } => {
+                domains[i].insert(name.as_str());
+            }
+            Subject::SkillGroup {
+                group: atlas_domain::SkillGroup::AnySkill,
+            } if !p.members.is_empty() => {
+                domains[i].extend(p.members.iter().map(|m| m.name.as_str()));
+            }
+            _ => return None,
+        }
+    }
+    let [Some(a), Some(b)] = ranks else {
+        return None;
+    };
+    let fixed = fixed.concat();
+    if domains[0] != domains[1] {
+        let list = |i: usize| domains[i].iter().copied().collect::<Vec<_>>().join(", ");
+        return Some(format!(
+            "{fixed}Choose two different skills. Increase one {} skill to {} ({}). Increase one {} skill to {} ({}).",
+            state(a.0).to_lowercase(),
+            rank(a.1).to_lowercase(),
+            list(0),
+            state(b.0).to_lowercase(),
+            rank(b.1).to_lowercase(),
+            list(1)
+        ));
+    }
+    let (a, b) = if a.1 < b.1 { (a, b) } else { (b, a) };
+    if a == b {
+        return None;
+    }
+    let pool = if choice.effects.iter().all(|b| b.effect.members.is_empty()) {
+        let labels = domains[0].iter().copied().collect::<Vec<_>>();
+        let (last, others) = labels.split_last()?;
+        let names = if let [first] = others {
+            format!("{first} and {last}")
+        } else {
+            format!("{}, and {last}", others.join(", "))
+        };
+        format!("Choose from {names}. ")
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "{fixed}{pool}Increase one {} skill to {} and a different {} skill to {}.",
+        state(a.0).to_lowercase(),
+        rank(a.1).to_lowercase(),
+        state(b.0).to_lowercase(),
+        rank(b.1).to_lowercase()
+    ))
+}
+
+fn replacement_summary(choice: &Alternative) -> Option<String> {
+    let change = choice.replacement.as_ref()?;
+    if choice.picks == 2 {
+        let position = |i| {
+            choice
+                .effects
+                .iter()
+                .find(|b| b.effect.pick() == Some(i))
+                .map(|b| &b.effect)
+        };
+        let first = position(1)?;
+        let second = position(2)?;
+        let qualification = |p: &Effect| prior(p).map(|(_, c, r)| (c, r));
+        if qualification(first) != qualification(second)
+            || first.rank != second.rank
+            || first.members != second.members
+        {
+            let describe = |p: &Effect| {
+                let skill = if p.members.is_empty() {
+                    subject(&p.subject).into_owned()
+                } else if first.members == second.members {
+                    "one skill".into()
+                } else {
+                    format!(
+                        "one of {}",
+                        p.members
+                            .iter()
+                            .map(|m| m.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+                let requirement = match prior(p) {
+                    Some((s, GrantComparison::Exact, r)) if s == &p.subject => {
+                        format!(" you’re {} in", standing(r))
+                    }
+                    _ => String::new(),
+                };
+                format!(
+                    "become {} in {skill}{requirement}",
+                    standing(ProficiencyState::Ranked(p.rank))
+                )
+            };
+            return Some(format!(
+                "If {}, choose two different skills instead. For the first, {}. For the second, {}.",
+                change.condition,
+                describe(first),
+                describe(second)
+            ));
+        }
+    }
+    Some(super::replacement_note(
+        change,
+        &choice.effects.first()?.effect,
+        choice.picks,
+    ))
+}
+
 fn summary(choice: &Alternative, table: bool) -> Option<String> {
     use atlas_domain::OutcomeSelection::{Fixed, Named};
+    if choice.picks == 2 && choice.effects.iter().any(|b| b.effect.selection == Fixed) {
+        let mut selected = choice.clone();
+        selected.effects.retain(|b| b.effect.selection != Fixed);
+        let fixed = choice
+            .effects
+            .iter()
+            .filter(|b| b.effect.selection == Fixed)
+            .map(|b| {
+                format!(
+                    "Become {} in {}. ",
+                    standing(ProficiencyState::Ranked(b.effect.rank)),
+                    subject(&b.effect.subject)
+                )
+            })
+            .collect::<String>();
+        return Some(format!("{fixed}{}", summary(&selected, table)?));
+    }
     let first = &choice.effects.first()?.effect;
     let qualifier = shared_prior(choice)
         .map(|s| format!(" you’re {} in", standing(s)))
@@ -497,16 +667,6 @@ fn describe_conditions(
     let first = &choice.effects[0].effect;
     let open = !first.members.is_empty();
     let shared = summary && shared_prior(choice).is_some() && (open || choice.effects.len() > 1);
-    if open && !has_table && first.restrictions.is_empty() {
-        let except = atlas_record::progression::STANDARD_SKILLS
-            .iter()
-            .filter(|s| !first.members.iter().any(|m| m.name == **s))
-            .copied()
-            .collect::<Vec<_>>();
-        if !except.is_empty() {
-            add(format!("Excludes {}.", except.join(", ")))
-        }
-    }
     let by_effect = choice
         .effects
         .iter()
@@ -604,28 +764,23 @@ pub(in crate::progression) fn grant_view(
     );
     let choice = &grant.alternatives[0];
     let browse_skills = grant.branches().any(|(_, b)| !b.effect.members.is_empty());
-    let rank_table = if choice.effects.iter().all(|b| !b.effect.members.is_empty()) {
+    let assignment = assigned_increases(choice);
+    let assigned = assignment.is_some();
+    let rank_table = if assigned {
+        None
+    } else if choice.effects.iter().all(|b| !b.effect.members.is_empty()) {
         transitions(choice)
     } else {
         comparison(choice, &routes)
     };
-    let prior_in_table = rank_table.is_some();
+    let prior_in_table = assigned || rank_table.is_some();
     let table = match rank_table.or_else(|| options(choice, &routes)) {
         Some(t) => Some(t),
         None => schedule(choice, &routes, retrieval)?,
     };
-    let summary = summary(choice, table.is_some());
+    let summary = assignment.or_else(|| summary(choice, table.is_some()));
     let mut notes = describe_conditions(choice, table.is_some(), prior_in_table, summary.is_some());
-    for alternative in &grant.alternatives {
-        if let Some(replacement) = &alternative.replacement {
-            let effect = &alternative.effects[0].effect;
-            notes.push(super::replacement_note(
-                replacement,
-                effect,
-                alternative.picks,
-            ));
-        }
-    }
+    notes.extend(grant.alternatives.iter().filter_map(replacement_summary));
     let mut seen = Vec::new();
     let destinations = routes
         .0
@@ -697,6 +852,100 @@ mod tests {
             producer: None,
             label_token: None,
         })
+    }
+
+    #[test]
+    fn position_assignments_require_matching_domains_and_keep_other_guards() {
+        let mut mixed = choice(2, vec![]);
+        mixed.distinct = true;
+        for (position, rank) in [(2, ProficiencyRank::Expert), (1, ProficiencyRank::Master)] {
+            for skill in ["Society", "Crafting"] {
+                let mut b = award(skill, OutcomeSelection::Named);
+                let p = &mut b.effect;
+                p.rank = rank;
+                p.decision = Some(Decision::Pick { position, count: 2 });
+                p.change = atlas_domain::ProficiencyChange::IncreaseOne;
+                p.eligibility = Some(Guard::PriorRank {
+                    subject: p.subject.clone(),
+                    comparison: GrantComparison::Exact,
+                    rank: rank.preceding(),
+                });
+                p.activation = Some(feature("vindicator"));
+                mixed.effects.push(b);
+            }
+        }
+        assert_eq!(
+            assigned_increases(&mixed).as_deref(),
+            Some(
+                "Choose from Crafting and Society. Increase one trained skill to expert and a different expert skill to master."
+            )
+        );
+        assert_eq!(describe_conditions(&mixed, false, true, true).len(), 1);
+        mixed.effects.pop();
+        assert_eq!(
+            assigned_increases(&mixed).unwrap(),
+            "Choose two different skills. Increase one expert skill to master (Society). Increase one trained skill to expert (Crafting, Society)."
+        );
+        assert!(transitions(&mixed).is_none());
+        mixed.effects.push(award("Nature", OutcomeSelection::Fixed));
+        assert!(
+            assigned_increases(&mixed)
+                .unwrap()
+                .starts_with("Become trained in Nature. Choose two different skills.")
+        );
+    }
+    #[test]
+    fn fixed_awards_survive_open_picks_in_either_order() {
+        let mut pair = choice(2, vec![award("Nature", OutcomeSelection::Fixed)]);
+        pair.distinct = true;
+        for position in [1, 2] {
+            let mut b = award("Athletics", OutcomeSelection::Open);
+            b.effect.members.push(atlas_domain::SkillBinding {
+                name: format!("Option {position}"),
+                option: None,
+            });
+            b.effect.subject = Subject::SkillGroup {
+                group: atlas_domain::SkillGroup::AnySkill,
+            };
+            b.effect.decision = Some(Decision::Pick { position, count: 2 });
+            pair.effects.push(b);
+        }
+        for _ in 0..2 {
+            assert_eq!(
+                summary(&pair, false).unwrap(),
+                "Become trained in Nature. Become trained in two different skills."
+            );
+            pair.effects.reverse();
+        }
+        pair.effects.retain(|b| b.effect.pick().is_some());
+        pair.replacement = Some(atlas_domain::ProficiencyReplacement {
+            condition: "you qualify".into(),
+            subjects: vec![pair.effects[0].effect.subject.clone()],
+            scope: atlas_domain::ReplacementScope::Whole,
+        });
+        let note = replacement_summary(&pair).unwrap();
+        assert!(note.find("Option 1").unwrap() < note.find("Option 2").unwrap());
+    }
+    #[test]
+    fn incomplete_membership_does_not_create_an_exclusion() {
+        let mut b = award("Athletics", OutcomeSelection::Open);
+        b.effect.members.push(atlas_domain::SkillBinding {
+            name: "Athletics".into(),
+            option: Some(0),
+        });
+        b.effect.subject = Subject::SkillGroup {
+            group: atlas_domain::SkillGroup::AnySkill,
+        };
+        let mut group = choice(1, vec![b]);
+        assert!(describe_conditions(&group, false, false, true).is_empty());
+        group.effects[0]
+            .effect
+            .restrictions
+            .push("Choose a physical skill.".into());
+        assert_eq!(
+            describe_conditions(&group, false, false, true),
+            ["Choose a physical skill."]
+        );
     }
 
     #[test]

@@ -16,6 +16,11 @@ pub struct Review {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Rule {
+    /// A complete sentence with an unrelated second award. Only the
+    /// witnessed prefix goes through the ordinary direct award parser.
+    IndependentClause {
+        award: String,
+    },
     AlternateSkills {
         skills: Vec<String>,
         picks: u8,
@@ -54,6 +59,7 @@ pub enum Rule {
         effect: usize,
     },
     OtherSkill {
+        additional: bool,
         effect: usize,
         skills: [String; 2],
     },

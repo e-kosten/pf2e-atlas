@@ -78,28 +78,21 @@ impl Context<'_> {
         }
     }
 
-    pub(super) fn choice(
-        &self,
-        row: &ProficiencyOutcome,
-        paired: &[[usize; 2]],
-    ) -> Option<ProficiencyDecision> {
+    pub(super) fn choice(&self, row: &ProficiencyOutcome) -> Option<ProficiencyDecision> {
         let RuleSource::ChoiceSet(prompt) = self.rules.get(row.producer?)?.as_ref()? else {
             return None;
         };
         match prompt.choices.as_value()? {
             Choices::Array(entries) if row.selection == OutcomeSelection::Named => {
                 let entry = entries.get(row.option?)?;
-                if matches!(
-                    prompt.prompt.as_value().map(String::as_str),
-                    Some(
-                        "PF2E.SpecificRule.BrevicNoble.Prompt"
-                            | "PF2E.SpecificRule.Orc.HoldMark.Prompt"
-                            | "PF2E.SpecificRule.Prompt.Tradition"
-                    )
-                ) && matches!(entry.value.as_value()?, Value::String(_))
+                if let Value::String(_) = entry.value.as_value()?
+                    && matches!(&row.subject, ProficiencySubject::Skill { .. })
+                    && let Some(label) = entry.label.as_value()
+                    && label.starts_with("PF2E.")
+                    && !label.starts_with("PF2E.Skill.")
                 {
                     return Some(ProficiencyDecision::OptionLabel {
-                        token: entry.label.as_value()?.clone(),
+                        token: label.clone(),
                         tradition: None,
                     });
                 }
@@ -119,16 +112,6 @@ impl Context<'_> {
                         Some(SourceValue::String(value)) => Some(value.clone()),
                         _ => None,
                     },
-                })
-            }
-            Choices::ChoiceSetConfig(_) if row.selection == OutcomeSelection::Open => {
-                let producer = row.producer?;
-                let index = paired
-                    .iter()
-                    .find_map(|pair| pair.iter().position(|&i| i == producer))?;
-                Some(ProficiencyDecision::Pick {
-                    position: index as u8 + 1,
-                    count: 2,
                 })
             }
             _ => None,

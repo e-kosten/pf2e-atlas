@@ -30,7 +30,6 @@ pub fn restricts_increases(record: &SourceBackedRecord, name: &str) -> bool {
 
 enum Witness<'a> {
     Daily(&'a str),
-    OpenLore,
     Digest(&'a str),
     Clause(&'a str),
 }
@@ -38,23 +37,6 @@ enum Witness<'a> {
 impl Witness<'_> {
     fn verified(&self, record: &SourceBackedRecord) -> bool {
         match self {
-            Self::OpenLore => proficiency_evidence(record)
-                .grants
-                .iter()
-                .flat_map(|g| g.branches().map(|(_, b)| b))
-                .any(|b| {
-                    let r = &b.effect;
-                    r.rank == ProficiencyRank::Trained
-                        && r.level.is_none()
-                        && r.selection == OutcomeSelection::Open
-                        && matches!(
-                            r.subject,
-                            ProficiencySubject::SkillGroup {
-                                group: atlas_domain::SkillGroup::AnyLore
-                            }
-                        )
-                        && r.lifetime.supports_permanent_training()
-                }),
             Self::Daily(expected) => {
                 let evidence = proficiency_evidence(record);
                 SourceNodeView::from(record.source())
@@ -113,11 +95,6 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
             Rule::LoreIncreases { title, .. } => {
                 let reference = format!("Compendium.pf2e.{}.Item.{title}", owner.pack().as_str());
                 links.grants.insert(reference, owner);
-                links
-                    .targets
-                    .entry(owner)
-                    .or_default()
-                    .push((owner, Witness::OpenLore));
             }
             Rule::DailyParent { parent, name } => link(parent, Witness::Daily(name)),
             Rule::ActionSkills { action, digest, .. } => link(action, Witness::Digest(digest)),
@@ -136,6 +113,7 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
 
 #[derive(Default)]
 pub struct ProficiencySupport {
+    schedules: BTreeMap<&'static RecordKey, lore::Schedule>,
     verified: BTreeMap<(&'static RecordKey, &'static RecordKey), Option<u8>>,
 }
 
@@ -154,13 +132,16 @@ impl ProficiencySupport {
         deps
     }
 
-    pub(super) fn verifies_grant(&self, reference: &str) -> bool {
-        LINKS
-            .grants
-            .get(reference)
-            .is_some_and(|key| self.verified.contains_key(&(key, key)))
+    pub(super) fn schedule(&self, reference: &str) -> Option<&lore::Schedule> {
+        self.schedules.get(LINKS.grants.get(reference)?)
     }
     pub fn observe(&mut self, record: &SourceBackedRecord) {
+        if let Some(&key) = LINKS.grants.values().find(|k| **k == record.key()) {
+            self.schedules.remove(key);
+            if let Some(schedule) = lore::verified_schedule(record) {
+                self.schedules.insert(key, schedule);
+            }
+        }
         if let Some((key, witnesses)) = LINKS.targets.get_key_value(record.key()) {
             for (owner, witness) in witnesses {
                 if witness.verified(record) {
@@ -204,7 +185,7 @@ impl ProficiencySupport {
 
         // A reference to another benefit can establish expiry without proving
         // the parent's selection time. This also applies to unreviewed links.
-        for row in &mut evidence.effects {
+        for row in evidence.grants.iter_mut() {
             let GrantLifetime::Temporary {
                 trigger,
                 expires: Expiration::WithSource { source },
@@ -235,7 +216,7 @@ impl ProficiencySupport {
                 let field = format!("/system/rules/{effect}");
                 let subject = ProficiencySubject::Lore { name: lore.clone() };
                 let valid = written(&review.clause) && supported(action);
-                evidence.effects.retain_mut(|row| {
+                evidence.grants.retain_mut(|row| {
                     if row.subject != subject || row.field != field {
                         return true;
                     }
@@ -256,23 +237,8 @@ impl ProficiencySupport {
                 });
             }
             Rule::DailyPicks { gates, .. } => {
-                // The first prompt is independently usable if the dependent
-                // selector is malformed. Never imply a second supported pick.
-                if !evidence
-                    .effects
-                    .iter()
-                    .any(|p| p.stage.is_some() && p.pick() == Some(2))
-                {
-                    for p in evidence
-                        .effects
-                        .iter_mut()
-                        .filter(|p| p.stage.is_some() && p.pick() == Some(1))
-                    {
-                        p.decision = None;
-                    }
-                }
                 // Later gates depend on all earlier gates as well.
-                for row in &mut evidence.effects {
+                for row in evidence.grants.iter_mut() {
                     let Some(stage) = &mut row.stage else {
                         continue;
                     };
@@ -304,7 +270,7 @@ impl ProficiencySupport {
                 else {
                     return;
                 };
-                evidence.effects.retain(|row| {
+                evidence.grants.retain(|row| {
                     if row.stage.is_none() || row.rank < gate.rank {
                         return true;
                     }

@@ -87,7 +87,9 @@ fn pinned_named_lore_and_conditional_choices() {
         }));
     }
     let mut doc = source("feats/archetype/hellbreaker/level-2/hellbreaker-dedication");
-    let rows = proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
+    let rows = support
+        .interpret(&record("feats-srd", doc.clone()))
+        .bindings();
     let other = rows.iter().filter(|r| is_lore(r)).collect::<Vec<_>>();
     assert_eq!(other.len(), 1);
     let Some(OutcomeCondition::Any(guards)) = &other[0].eligibility else {
@@ -109,10 +111,68 @@ fn pinned_named_lore_and_conditional_choices() {
             rank: ProficiencyState::Ranked(Trained)
         }));
     }
+    for field in [3, 4] {
+        let mut partial = doc.clone();
+        partial["system"]["rules"]
+            .as_array_mut()
+            .unwrap()
+            .remove(field);
+        let rows = support.interpret(&record("feats-srd", partial)).bindings();
+        assert_eq!(rows.iter().filter(|r| is_lore(r)).count(), 1);
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r.change == atlas_domain::ProficiencyChange::IncreaseOne)
+                .count(),
+            6
+        );
+    }
     doc["system"]["rules"][0]["predicate"] = json!(["class:rogue"]);
     let rows = proficiency_evidence(&record("feats-srd", doc)).bindings();
     assert!(!rows.iter().any(is_lore));
-    assert_eq!(rows.len(), 8);
+    assert!(
+        !rows
+            .iter()
+            .any(|r| matches!(r.subject, ProficiencySubject::Lore { .. }))
+    );
+
+    let mut cat = source("feats/ancestry/catfolk/level-1/catfolk-lore");
+    for (field, value) in [
+        ("predicate", json!(["class:rogue"])),
+        ("reevaluateOnUpdate", json!(true)),
+        ("alterations", json!([])),
+    ] {
+        let mut changed = cat.clone();
+        changed["system"]["rules"][2][field] = value;
+        let rules = changed["system"]["rules"].as_array_mut().unwrap();
+        let mut other = rules[3].clone();
+        other["path"] = json!("system.skills.sailing-lore");
+        rules.push(other);
+        let owner = record("feats-srd", changed);
+        for current in [&support, &ProficiencySupport::default()] {
+            let rows = current.interpret(&owner).bindings();
+            let lore = rows
+                .iter()
+                .filter_map(|r| match &r.subject {
+                    ProficiencySubject::Lore { name } => Some(name.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(lore, ["Sailing Lore"; 4], "{field}");
+        }
+    }
+    let rules = cat["system"]["rules"].as_array_mut().unwrap();
+    rules.push(rules[2].clone());
+    let dup = support.interpret(&record("feats-srd", cat));
+    assert!(
+        !dup.bindings()
+            .iter()
+            .any(|r| matches!(r.subject, ProficiencySubject::Lore { .. }))
+    );
+    assert!(
+        dup.bindings()
+            .iter()
+            .any(|r| matches!(r.subject, ProficiencySubject::Skill { .. }))
+    );
 }
 
 #[test]
@@ -122,6 +182,10 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
     let mut sources = BTreeMap::new();
     let mut support = ProficiencySupport::default();
     for path in [
+        "feats/archetype/prophet-of-kalistrade/prophet-of-kalistrade-dedication",
+        "feats/archetype/vehicle-mechanic/vehicle-mechanic-dedication",
+        "feats/miscellaneous/aftermath/devils-eye",
+        "feats/archetype/wild-hunter/level-8/wild-hunter-dedication",
         "feats/archetype/golden-league-xun/golden-league-xun-dedication",
         "feats/ancestry/versatile-heritages/talos/gildedsoul",
         "feats/ancestry/lizardfolk/level-1/lizardfolk-lore",
@@ -337,7 +401,20 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 );
                 assert!(!rows.iter().any(|r| matches!(&r.subject, ProficiencySubject::Lore { name } if name == replaces)), "{key}");
             }
-            Rule::NamedLore { .. } => assert_eq!(evidence.bindings().len(), 2),
+            Rule::IndependentClause { .. } => assert!(
+                evidence
+                    .bindings()
+                    .iter()
+                    .any(|p| p.written.as_ref() == Some(&review.clause) && p.rank == Expert)
+            ),
+            Rule::NamedLore { name, .. } => assert_eq!(
+                evidence
+                    .bindings()
+                    .iter()
+                    .filter(|p| matches!(&p.subject, ProficiencySubject::Lore{name:n} if n==name))
+                    .count(),
+                4
+            ),
             Rule::LoreIncreases { .. } => assert_eq!(evidence.bindings().len(), 4),
         }
     }

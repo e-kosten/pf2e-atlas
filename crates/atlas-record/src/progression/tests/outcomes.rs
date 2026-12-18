@@ -658,6 +658,9 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
         .as_array_mut()
         .unwrap()
         .remove(0);
+    let isolated = support.interpret(&record("classfeatures", no_prior.clone()));
+    assert_eq!(isolated.grants[0].alternatives[0].picks, 1);
+    assert!(isolated.bindings().iter().all(|r| r.pick().is_none()));
     let remaining = changed(no_prior);
     assert_eq!(remaining.len(), 64);
     assert!(remaining.iter().all(|r| r.producer == Some(1)));
@@ -1060,6 +1063,20 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     .unwrap()
     .replace("untrainedSkillOne", "firstTraining")
     .replace("untrainedSkillTwo", "secondTraining");
+    let mut shared: Value = serde_json::from_str(&renamed).unwrap();
+    let rules = shared["system"]["rules"].as_array_mut().unwrap();
+    let mut third = rules[1].clone();
+    third["flag"] = json!("thirdTraining");
+    rules.insert(2, third);
+    rules.push(json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.thirdTraining}.rank","value":1}));
+    let ambiguous = proficiency_evidence(&record("boons-and-curses", shared));
+    assert_eq!(ambiguous.bindings().len(), 48);
+    assert!(
+        ambiguous
+            .bindings()
+            .iter()
+            .all(|r| r.increase_from().is_some())
+    );
     let evidence = proficiency_evidence(&record(
         "boons-and-curses",
         serde_json::from_str(&renamed).unwrap(),

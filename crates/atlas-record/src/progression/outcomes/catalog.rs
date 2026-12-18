@@ -68,13 +68,13 @@ impl Context<'_> {
             .description()
             .is_some_and(|text| text.matches(&review.clause).count() == 1)
             && witness(self.item).as_ref() == Some(&review.digest);
-        if matches && review.apply(&mut evidence.effects) {
+        if matches && review.apply(&mut evidence.grants) {
             return;
         }
         // An unverified qualification must not leave an unrestricted choice.
         // Other awards (including awards in the same description) are separate.
         if matches!(review.effect, Effect::QualifyChoice { .. }) {
-            evidence.effects.retain(|row| row.field != review.field);
+            evidence.grants.retain(|row| row.field != review.field);
         }
         evidence.diagnostics.push(ProficiencyDiagnostic {
             field: review.field.clone(),
@@ -84,7 +84,7 @@ impl Context<'_> {
 }
 
 impl Review {
-    fn apply(&self, rows: &mut Vec<ProficiencyOutcome>) -> bool {
+    fn apply(&self, rows: &mut Decisions) -> bool {
         match &self.effect {
             Effect::QualifyChoice { producer, gm } => {
                 let mut matched = false;
@@ -118,7 +118,7 @@ impl Review {
                 let Some(branches) = ranks.outcomes(target, &self.field, key) else {
                     return false;
                 };
-                for mut row in branches {
+                for (key, mut row) in branches {
                     row.written = Some(self.clause.clone());
                     row.restrictions
                         .splice(0..0, self.restrictions.iter().cloned());
@@ -134,7 +134,8 @@ impl Review {
                             }
                         }),
                     };
-                    rows.push(row);
+                    let picks = target.selection();
+                    rows.contribute(key, picks, row);
                 }
                 true
             }
@@ -143,12 +144,17 @@ impl Review {
 }
 
 impl Ranks {
-    fn outcomes(&self, target: &Target, field: &str, key: &str) -> Option<Vec<ProficiencyOutcome>> {
+    fn outcomes(
+        &self,
+        target: &Target,
+        field: &str,
+        key: &str,
+    ) -> Option<Vec<(String, ProficiencyOutcome)>> {
         let mut rows = vec![];
         match self {
             Ranks::Floors { branches } => {
                 for branch in branches {
-                    for mut row in target.outcomes(field, key, branch.rank) {
+                    for (key, mut row) in target.outcomes(field, key, branch.rank) {
                         row.level = branch.level;
                         row.restrictions.extend(branch.restriction.iter().cloned());
                         if let Some(p) = &branch.prior {
@@ -161,21 +167,21 @@ impl Ranks {
                                 rank: ProficiencyState::from_value(p.rank.into())?,
                             });
                         }
-                        rows.push(row);
+                        rows.push((key, row));
                     }
                 }
             }
             Ranks::Increase { cap } => {
                 use ProficiencyRank::*;
                 for rank in [Trained, Expert, Master, Legendary] {
-                    for mut row in target.outcomes(field, key, rank) {
+                    for (key, mut row) in target.outcomes(field, key, rank) {
                         row.change = ProficiencyChange::IncreaseOne;
                         row.eligibility = Some(OutcomeCondition::PriorRank {
                             subject: row.subject.clone(),
                             comparison: GrantComparison::Exact,
                             rank: rank.preceding(),
                         });
-                        rows.push(row);
+                        rows.push((key, row));
                     }
                     if rank == *cap {
                         break;
@@ -188,21 +194,34 @@ impl Ranks {
 }
 
 impl Target {
-    fn outcomes(&self, field: &str, key: &str, rank: ProficiencyRank) -> Vec<ProficiencyOutcome> {
+    fn selection(&self) -> Picks {
+        match self {
+            Self::AllNamedSkills { .. } | Self::LoreGroup { .. } => Picks::Fixed,
+            Self::RestrictedLore { distinct: true, .. } => Picks::DistinctPair,
+            _ => Picks::One,
+        }
+    }
+
+    fn outcomes(
+        &self,
+        field: &str,
+        key: &str,
+        rank: ProficiencyRank,
+    ) -> Vec<(String, ProficiencyOutcome)> {
         use OutcomeSelection::*;
         let mut rows = Vec::new();
         let mut add = |subject, selection, option, decision, key: &str| {
             let mut row = ProficiencyOutcome::fixed(field.to_owned(), subject, rank);
-            row.grant_key = Some(format!("{field}:{key}"));
+            let key = format!("{field}:{key}");
             row.selection = selection;
             row.option = option;
             row.decision = decision;
-            rows.push(row);
+            rows.push((key, row));
         };
         match self {
             Self::OneSkill { eligible } => {
                 add(selected_skill(), Open, None, None, key);
-                rows[0].members = members()
+                rows[0].1.members = members()
                     .filter(|m| {
                         eligible
                             .as_ref()
@@ -254,12 +273,9 @@ impl Target {
                     key,
                 );
             }
-            Self::RestrictedLore { picks } => {
+            Self::RestrictedLore { picks, .. } => {
                 for (i, restriction) in picks.iter().enumerate() {
-                    let pick = (picks.len() > 1).then_some(ProficiencyDecision::Pick {
-                        position: i as u8 + 1,
-                        count: picks.len() as u8,
-                    });
+                    let pick = self.selection().locator(i as u8 + 1);
                     add(
                         ProficiencySubject::RestrictedLore {
                             restriction: restriction.clone(),

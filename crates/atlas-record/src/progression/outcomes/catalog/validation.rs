@@ -40,8 +40,11 @@ impl Target {
                     && alternatives.iter().all(|s| lore(s))
             }
             Self::LoreGroup { restriction } => text(restriction),
-            Self::RestrictedLore { picks } => {
-                (1..=usize::from(u8::MAX)).contains(&picks.len())
+            Self::RestrictedLore {
+                picks,
+                distinct: separate,
+            } => {
+                matches!((picks.len(), *separate), (1, false) | (2, true))
                     && distinct(picks)
                     && picks.iter().all(|s| text(s))
             }
@@ -144,4 +147,17 @@ impl Review {
                 }
             }
     }
+}
+
+#[test]
+fn symbolic_choices_require_reviewed_arity() {
+    let check = |count, distinct| {
+        Target::RestrictedLore {
+            picks: (0..count).map(|i| format!("Topic {i}")).collect(),
+            distinct,
+        }
+        .valid()
+    };
+    assert!(check(1, false) && check(2, true));
+    assert!(!check(2, false) && !check(3, true) && !check(1, true));
 }

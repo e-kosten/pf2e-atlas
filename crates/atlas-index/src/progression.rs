@@ -10,7 +10,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v21";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v22";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -1601,7 +1601,7 @@ mod tests {
             }
             let bytes = std::fs::read(pin.join(format!("{file}.json"))).unwrap();
             let mut source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            if drift && pack == "actionspf2e" {
+            if drift && (pack == "actionspf2e" || file == "feats/skill/level-1/additional-lore") {
                 source["system"]["description"]["value"] = json!("<p>Changed action.</p>");
             }
             let mut prepared = record(pack, kind, source);
@@ -1809,6 +1809,59 @@ mod tests {
             check(&path, supported);
             let (_fresh, rebuilt) = build(&input);
             check(&rebuilt, supported);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn linked_lore_refresh_includes_written_only_and_matching_automation() {
+        let files = [
+            (
+                "feats-srd",
+                "feats/archetype/wild-hunter/level-8/wild-hunter-dedication",
+            ),
+            ("feats-srd", "feats/ancestry/catfolk/level-1/catfolk-lore"),
+            ("feats-srd", "feats/skill/level-1/additional-lore"),
+        ];
+        let original = pinned_input(&files, false);
+        let (_dir, path) = build(&original);
+        let targets = ["feats-srd:3urmaBBJ1obyU90b", "feats-srd:eqBWab1J5Be24YAl"].map(|id| {
+            let key: RecordKey = id.parse().unwrap();
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let page = reader.read_outcome_paths(Some(&key), None, 0, 50).unwrap();
+            let subject = page
+                .entries
+                .iter()
+                .find(|e| e.subject.contains("expert") && e.subject.contains("Lore"))
+                .unwrap()
+                .subject
+                .clone();
+            (key, subject)
+        });
+        for (input, supported) in [
+            (pinned_input(&files, true), false),
+            (pinned_input(&files[..2], false), false),
+            (original, true),
+        ] {
+            crate::test_support::publish_input(&path, &input).unwrap();
+            crate::validate_artifact(&path).unwrap();
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            for (key, subject) in &targets {
+                let forward = reader.read_outcome_paths(Some(key), None, 0, 50).unwrap();
+                let reverse = reader
+                    .read_outcome_paths(None, Some(subject), 0, 10)
+                    .unwrap();
+                assert_eq!(
+                    forward.entries.iter().any(|e| e.subject == *subject),
+                    supported,
+                    "{key}"
+                );
+                assert_eq!(
+                    reverse.entries.iter().any(|e| e.record == *key),
+                    supported,
+                    "{key}"
+                );
+            }
         }
     }
 

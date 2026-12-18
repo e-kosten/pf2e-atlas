@@ -265,9 +265,26 @@ to typed skill ranks in either direction. The requirements scope pages outgoing
 dependents for either subject type. A record's incoming authored prerequisites
 use the focused prerequisite read, which preserves the full grouping tree.
 
-The record interpreter checks each proficiency award or choice with its
-source conditions. It keeps the pick count, stage, lifetime and restrictions
-on the grant and its effects. A dependent selection can use the chosen rank
+The record interpreter binds a proficiency decision to the source prompt,
+rule or written clause that authorizes it. Each alternative owns its pick
+count and any distinctness requirement. Fixed awards use no pick. A stage
+keeps the position it advances. A substitute identifies the whole choice
+or the affected subjects. Finalization validates these decisions and
+computes timing before the index expands them into searchable occurrences.
+
+For Additional Lore, the interpreter verifies the linked feat’s single
+open choice and its full schedule once. A provider supplies its own Lore
+subject, option bindings and conditions. Each increase stays on the same
+subject. A higher-level provider can make several stages available at
+acquisition while retaining their original thresholds.
+
+The app service uses those same positions for browser and CLI summaries.
+Skill Mastery assigns the two increases to different skills with different
+starting ranks. Memory of Skill advances one skill from its current rank.
+Only explicit restrictions describe an excluded skill. An unverified
+option supplies neither a destination nor an exclusion.
+
+A dependent selection can use the chosen rank
 for a specific purpose. Other uses require separate evidence. Only checked
 co-awards can establish prerequisites. An eligible choice alone proves no
 specific skill.

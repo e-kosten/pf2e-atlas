@@ -182,7 +182,6 @@ impl Context<'_> {
                         GrantComparison::Exact,
                         effect.rank.preceding(),
                     ));
-                    row.grant_key = Some(format!("enhancement/{name}"));
                 } else {
                     row.activation = Some(token(GrantOption::Runtime, &effect.guard));
                 }
@@ -214,19 +213,22 @@ impl Context<'_> {
                 {
                     let mut base = ProficiencyOutcome::fixed(field.into(), subject, Trained);
                     base.written = Some(review.clause.clone());
-                    base.grant_key = Some("training".into());
-                    evidence.effects.push(base);
+                    evidence
+                        .grants
+                        .declare("training".into(), Picks::Fixed, [base]);
                     for (i, option) in alternatives.iter().enumerate() {
                         let Some(subject) = named_skill(option) else {
                             continue;
                         };
                         let mut row = ProficiencyOutcome::fixed(field.into(), subject, Expert);
                         row.written = Some(review.clause.clone());
-                        row.grant_key = Some("expert-choice".into());
+
                         row.option = Some(i);
                         row.selection = OutcomeSelection::Named;
                         row.eligibility = Some(trained(skill));
-                        evidence.effects.push(row);
+                        evidence
+                            .grants
+                            .contribute("expert-choice".into(), Picks::One, row);
                     }
                     return;
                 }
@@ -234,7 +236,7 @@ impl Context<'_> {
             Rule::ExactIncreases { effects } => {
                 let fields = effects.map(|e| format!("/system/rules/{e}"));
                 let mut pair = [Vec::new(), Vec::new()];
-                evidence.effects.retain(|row| {
+                evidence.grants.retain(|row| {
                     if let Some(i) = fields.iter().position(|field| field == &row.field) {
                         pair[i].push(row.clone());
                         false
@@ -268,13 +270,13 @@ impl Context<'_> {
                                 comparison: GrantComparison::Exact,
                                 rank: row.rank.preceding(),
                             });
-                            row.decision = Some(ProficiencyDecision::Pick {
-                                position: 2 - index as u8,
-                                count: 2,
-                            });
-                            row.grant_key = Some(format!("{}:increases", fields[0]));
+                            row.decision = Picks::DistinctPair.locator(2 - index as u8);
                             row.written = Some(review.clause.clone());
-                            evidence.effects.push(row);
+                            evidence.grants.contribute(
+                                format!("{}:increases", fields[0]),
+                                Picks::DistinctPair,
+                                row,
+                            );
                         }
                     }
                     return;

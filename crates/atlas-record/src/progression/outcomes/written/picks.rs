@@ -31,32 +31,39 @@ impl Context<'_> {
                 if !valid
                     || !evidence.diagnostics.is_empty()
                     || evidence
-                        .effects
+                        .grants
                         .iter()
                         .any(|r| matches!(&r.subject,Subject::Lore{name} if names.contains(name)))
                 {
                     evidence.diagnostics.push(missing());
                     return;
                 }
+                let kind = if *picks == 2 {
+                    Picks::DistinctPair
+                } else if names.len() == 1 {
+                    Picks::Fixed
+                } else {
+                    Picks::One
+                };
                 for (i, name) in names.iter().enumerate() {
                     for position in 1..=*picks {
                         for stage in stages {
                             let mut p =
                                 grant(clause, Subject::Lore { name: name.clone() }, stage.rank);
                             p.level = stage.level;
-                            p.grant_key = Some(key.clone());
+
                             if names.len() > 1 {
                                 p.selection = Named;
                                 p.option = Some(i)
                             }
-                            p.decision = pick(position, *picks);
-                            evidence.effects.push(p);
+                            p.decision = kind.locator(position);
+                            evidence.grants.contribute(key.clone(), kind, p);
                         }
                     }
                 }
             }
             Rule::ConditionalPicks { group, picks } => {
-                if !valid || !evidence.effects.is_empty() || !evidence.diagnostics.is_empty() {
+                if !valid || !evidence.grants.is_empty() || !evidence.diagnostics.is_empty() {
                     evidence.diagnostics.push(missing());
                     return;
                 }
@@ -68,9 +75,11 @@ impl Context<'_> {
                         None,
                         None,
                     ) {
-                        p.decision = pick(position, *picks);
-                        p.grant_key = Some(key.clone());
-                        evidence.effects.push(p);
+                        p.decision = Picks::DistinctPair.locator(position);
+
+                        evidence
+                            .grants
+                            .contribute(key.clone(), Picks::DistinctPair, p);
                     }
                 }
             }
@@ -92,10 +101,10 @@ impl Context<'_> {
                 }
                 for (i, name) in skills.iter().enumerate() {
                     let mut p = grant(clause, Subject::Skill { name: name.clone() }, Trained);
-                    p.grant_key = Some(key.clone());
+
                     p.selection = Named;
                     p.option = Some(i);
-                    evidence.effects.push(p);
+                    evidence.grants.contribute(key.clone(), Picks::One, p);
                 }
             }
             Rule::AlternateSkills {
@@ -104,7 +113,7 @@ impl Context<'_> {
                 rank,
                 prior: input,
             } => {
-                if !valid || !evidence.effects.is_empty() || !evidence.diagnostics.is_empty() {
+                if !valid || !evidence.grants.is_empty() || !evidence.diagnostics.is_empty() {
                     evidence.diagnostics.push(missing());
                     return;
                 }
@@ -116,28 +125,40 @@ impl Context<'_> {
                     evidence.diagnostics.push(missing());
                     return;
                 };
+                let standing = match rank {
+                    Trained => "trained",
+                    Expert => "an expert",
+                    ProficiencyRank::Master => "a master",
+                    ProficiencyRank::Legendary => "legendary",
+                };
                 let condition = format!(
-                    "you were already an expert in {} and {last}",
+                    "you were already {standing} in {} and {last}",
                     rest.join(", ")
                 );
+                let (change, template) = replacement(
+                    clause,
+                    *rank,
+                    subjects.clone(),
+                    ReplacementScope::Whole,
+                    condition,
+                );
+                let selection = if *picks == 1 {
+                    Picks::One
+                } else {
+                    Picks::DistinctPair
+                };
+                let mut others = Vec::new();
                 for position in 1..=*picks {
                     for (i, subject) in subjects.iter().enumerate() {
                         let mut p = grant(clause, subject.clone(), *rank);
                         p.selection = Named;
                         p.option = Some(i);
-                        p.grant_key = Some(key.clone());
-                        p.decision = pick(position, *picks);
-                        evidence.effects.push(p);
+
+                        p.decision = selection.locator(position);
+                        evidence.grants.contribute(key.clone(), selection, p);
                     }
-                    let mut p = replacement(
-                        clause,
-                        &key,
-                        *rank,
-                        subjects.clone(),
-                        ReplacementScope::Whole,
-                        condition.clone(),
-                    );
-                    p.decision = pick(position, *picks);
+                    let mut p = template.clone();
+                    p.decision = selection.locator(position);
                     p.eligibility = Some(prior(&p.subject, GrantComparison::Exact, Ranked(*input)));
                     p.availability = Some(OutcomeCondition::All(
                         subjects
@@ -145,17 +166,27 @@ impl Context<'_> {
                             .map(|s| prior(s, GrantComparison::AtLeast, Ranked(*rank)))
                             .collect(),
                     ));
-                    evidence.effects.push(p);
+                    others.push(p);
                 }
+                evidence.grants.substitute(&key, selection, change, others);
             }
-            Rule::OtherSkill { effect, skills } => {
+            Rule::OtherSkill {
+                effect,
+                skills,
+                additional,
+            } => {
                 let path = format!("/system/rules/{effect}");
+                let locations = evidence
+                    .grants
+                    .located()
+                    .filter_map(|(i, r)| (r.field == path).then_some(i))
+                    .collect::<Vec<_>>();
                 let candidates = evidence
-                    .effects
+                    .grants
                     .iter_mut()
                     .filter(|p| p.field == path)
                     .collect::<Vec<_>>();
-                let bonus = clause.contains("plus one skill of your choice");
+                let bonus = *additional;
                 if !valid
                     || candidates.len() != skills.len()
                     || !skills.iter().all(|name| {
@@ -173,12 +204,16 @@ impl Context<'_> {
                     .map(|p| p.subject.clone())
                     .collect::<Vec<_>>();
                 for p in candidates {
-                    p.grant_key = Some(key.clone());
                     p.written = Some(clause.clone());
                 }
-                let mut p = replacement(
+                if !evidence
+                    .grants
+                    .join(&key, &locations, Picks::One, std::convert::identity)
+                {
+                    return;
+                }
+                let (change, mut p) = replacement(
                     clause,
-                    &key,
                     Trained,
                     subjects.clone(),
                     ReplacementScope::Whole,
@@ -190,12 +225,16 @@ impl Context<'_> {
                         .map(|s| prior(s, GrantComparison::AtLeast, Ranked(Trained)))
                         .collect(),
                 ));
-                evidence.effects.push(p);
+                evidence
+                    .grants
+                    .substitute(&key, Picks::One, change, vec![p]);
                 if bonus {
                     let mut p = grant(clause, selected_skill(), Trained);
-                    p.grant_key = Some(format!("{key}:additional"));
+
                     p.selection = Open;
-                    evidence.effects.push(p);
+                    evidence
+                        .grants
+                        .declare(format!("{key}:additional"), Picks::One, [p]);
                 }
             }
             _ => {}
@@ -226,10 +265,6 @@ fn training_option(p: &ProficiencyOutcome, skills: &[String; 2], bonus: bool) ->
             .iter()
             .all(|s| options.contains(&untrained(&Subject::Skill { name: s.clone() })))
         && p.eligibility == Some(untrained(&p.subject))
-}
-
-fn pick(position: u8, count: u8) -> Option<ProficiencyDecision> {
-    (count > 1).then_some(ProficiencyDecision::Pick { position, count })
 }
 
 impl Context<'_> {
@@ -314,7 +349,7 @@ impl Context<'_> {
         // Keep its evidence coordinates. Retain any missing-path diagnostic.
         for (index, rows) in [(first, &mut a), (second, &mut b)] {
             let field = format!("/system/rules/{index}");
-            let count = evidence.effects.iter().filter(|r| r.field == field).count();
+            let count = evidence.grants.iter().filter(|r| r.field == field).count();
             if count == rows.len() {
                 for row in rows {
                     row.field.clone_from(&field);
@@ -330,7 +365,7 @@ impl Context<'_> {
         }
         if !c.iter().all(|r| {
             evidence
-                .effects
+                .grants
                 .iter()
                 .any(|o| o.producer == r.producer && o.subject == r.subject && o.rank == Expert)
         }) {
@@ -339,8 +374,8 @@ impl Context<'_> {
         for (position, rows) in [(1, &mut a), (2, &mut b)] {
             for row in rows {
                 row.written = Some(rest.into());
-                row.grant_key = Some(format!("/system/rules/{first_prompt}:training"));
-                row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
+
+                row.decision = Picks::DistinctPair.locator(position);
                 if position == 2 {
                     let Some(guard) = row.eligibility.take() else {
                         return;
@@ -355,8 +390,11 @@ impl Context<'_> {
             }
         }
         let fields = [first, second].map(|i| format!("/system/rules/{i}"));
-        evidence.effects.retain(|r| !fields.contains(&r.field));
-        evidence.effects.extend(a);
-        evidence.effects.extend(b);
+        evidence.grants.retain(|r| !fields.contains(&r.field));
+        evidence.grants.declare(
+            format!("/system/rules/{first_prompt}:training"),
+            Picks::DistinctPair,
+            a.into_iter().chain(b),
+        );
     }
 }
