@@ -72,7 +72,13 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                 return Err(format!("empty declaration for {owner}").into());
             }
             if let Some(grant) = grant {
-                if has_evidence || !grant.valid() {
+                if has_evidence
+                    || !matches!(
+                        owner.pack().as_str(),
+                        "feats-srd" | "backgrounds" | "pathfinder-society-boons"
+                    )
+                    || !grant.valid()
+                {
                     return Err(format!("invalid or overlapping reviewed grant for {owner}").into());
                 }
                 result.grants.insert(owner.clone(), grant);
@@ -110,7 +116,7 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
 }
 use super::{
     mappings::{Clause, Family, Operand},
-    title::normalize_title,
+    title::{clause_body, normalize_title},
 };
 use std::collections::BTreeMap;
 
@@ -129,13 +135,14 @@ pub fn validate(catalog: &super::PrerequisiteMappings) -> Result<(), Box<dyn Err
         let mut names = BTreeSet::new();
         for row in rows {
             let s = &row.clause;
+            let body = clause_body(s);
             if owner.pack().as_str() != "feats-srd"
                 || s.trim() != s
-                || s.is_empty()
+                || body.is_empty()
                 || s.len() > 1024
                 || s.contains(['<', '@'])
                 || !clauses.insert(s)
-                || catalog.mappings.contains_key(&normalize_title(s))
+                || catalog.mappings.contains_key(&normalize_title(body))
                 || (row.aliases.is_empty() && row.require.is_none())
             {
                 return Err(format!("invalid or duplicate prerequisite on {owner}: {s:?}").into());
@@ -144,7 +151,7 @@ pub fn validate(catalog: &super::PrerequisiteMappings) -> Result<(), Box<dyn Err
                 if !normalized(phrase)
                     || !names.insert(phrase)
                     || catalog.mappings.contains_key(phrase)
-                    || !normalize_title(s).contains(phrase)
+                    || !normalize_title(body).contains(phrase)
                     || owner == &alias.target
                     || alias.title.trim().is_empty()
                     || !matches!(
@@ -186,8 +193,7 @@ fn valid_operand(
     use Operand::*;
     let unique = |s: &str| {
         !s.trim().is_empty()
-            && row
-                .clause
+            && clause_body(&row.clause)
                 .to_ascii_lowercase()
                 .matches(&s.to_ascii_lowercase())
                 .count()
@@ -239,7 +245,7 @@ fn valid_operand(
             let key = normalize_title(phrase);
             let spell = matches!(op, Spell { .. });
             (if matches!(op, Alias { at_start: true, .. }) {
-                row.clause.starts_with(phrase)
+                phrase == phrase.trim() && clause_body(&row.clause).starts_with(phrase)
             } else {
                 unique(phrase)
             }) && row

@@ -175,7 +175,7 @@ fn audit_prerequisite_declarations() {
                     unresolved += 1
                 }
                 if let Some(link) = node.linked_record() {
-                    targets.push(link)
+                    targets.push((node, link))
                 }
             });
             if unresolved != claim.require.as_ref().map_or(0, expected_text) {
@@ -189,8 +189,31 @@ fn audit_prerequisite_declarations() {
             for (phrase, alias) in &claim.aliases {
                 let uses = targets
                     .iter()
-                    .filter(|(t, r)| {
-                        *t == &alias.target
+                    .filter(|(node, (t, r))| {
+                        use PrerequisiteEvidence::{QualifiedIdentity, QualifiedTitle};
+                        let proof = matches!(
+                            (t.pack().as_str(), node),
+                            (
+                                "feats-srd",
+                                PrerequisiteExpression::Record {
+                                    evidence: QualifiedIdentity,
+                                    ..
+                                }
+                            ) | (
+                                "classfeatures",
+                                PrerequisiteExpression::Record {
+                                    evidence: QualifiedTitle,
+                                    ..
+                                }
+                            ) | (
+                                "spells-srd",
+                                PrerequisiteExpression::Casting {
+                                    requirement: CastingRequirement::NamedSpell { .. }
+                                }
+                            )
+                        );
+                        proof
+                            && *t == &alias.target
                             && r.as_ref().is_some_and(|range| {
                                 normalize_title(&claim.clause[range.start..range.end]) == *phrase
                             })
@@ -198,7 +221,7 @@ fn audit_prerequisite_declarations() {
                     .count();
                 if uses != 1 {
                     issues.push(format!(
-                        "{key} {loc} {phrase} -> {} has {uses} uses",
+                        "{key} {loc} {phrase} -> {} has {uses} uses with expected evidence",
                         alias.target
                     ))
                 }

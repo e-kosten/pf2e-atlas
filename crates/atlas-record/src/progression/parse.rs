@@ -90,7 +90,7 @@ impl ClauseParser<'_> {
             text: self.source.trim_start(),
             start: self.source.len() - self.source.trim_start().len(),
         };
-        let fragment = source.sub(0, source.text.trim_end_matches(['.', ' ']).len());
+        let fragment = source.sub(0, super::title::clause_body(self.source).len());
         if let Some(input) = self.declaration.and_then(|claim| claim.require.as_ref()) {
             return self
                 .bind(fragment, input)

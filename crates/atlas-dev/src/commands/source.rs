@@ -25,7 +25,7 @@ pub(crate) fn run_prerequisite_mappings() -> Result<ExitCode, String> {
             (!aliases.is_empty()).then_some((key, aliases))
         })
         .collect::<std::collections::BTreeMap<_, _>>();
-    write_json_data(&serde_json::json!({"mappings":mappings.mappings,"scoped":scoped}))?;
+    write_json_data(serde_json::json!({"mappings":mappings.mappings,"scoped":scoped}))?;
     Ok(ExitCode::SUCCESS)
 }
 
