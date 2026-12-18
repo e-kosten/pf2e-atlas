@@ -1,8 +1,0 @@
-# Rivethun Emissary Dedication
-owner = "feats-srd:H8w717IWBRyg8ugO"
-digest = "d27c83ba91833bd6e515b09d0440420739dd2c49c3ef04e6f2559276f8d28694"
-
-[[award]]
-key = "1:112"
-clause = "You become an expert in Diplomacy and Religion."
-grant = [{ subjects = ["Diplomacy", "Religion"], rank = "expert" }]

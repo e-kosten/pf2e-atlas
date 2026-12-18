@@ -1,8 +1,0 @@
-# Underworld Investigator
-owner = "feats-srd:pgIrr8xrlCXbRAeo"
-digest = "48ee4b21dfaabf8ca61c4b1134bac3e7cdffe71ad768c8e61d97b39bf09ebcd5"
-
-[[award]]
-key = "0:189:training:0"
-clause = "You become trained in Underworld Lore, and you gain your @UUID[Compendium.pf2e.actionspf2e.Item.Pursue a Lead] investigation bonus to Thievery checks to investigate a case (such as checks to @UUID[Compendium.pf2e.actionspf2e.Item.Steal] a clue from a suspect or @UUID[Compendium.pf2e.actionspf2e.Item.Pick a Lock] to open a safe with damning documents)."
-grant = [{ subjects = ["Underworld Lore"] }]

@@ -70,6 +70,9 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use title::normalize_title;
 
+/// Compiled temporary effects and restrictions participate in setup freshness.
+pub const GRANT_REVIEWS: &str = include_str!(concat!(env!("OUT_DIR"), "/grants.json"));
+
 /// Deterministic checked evidence is part of reference freshness.
 pub fn grant_evidence_input() -> &'static str {
     include_str!(concat!(env!("OUT_DIR"), "/grant_evidence.json"))

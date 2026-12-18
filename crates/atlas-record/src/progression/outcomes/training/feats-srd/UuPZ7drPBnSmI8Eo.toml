@@ -1,8 +1,0 @@
-# Red Mantis Assassin Dedication
-owner = "feats-srd:UuPZ7drPBnSmI8Eo"
-digest = "b87f4a295430700be0978e1d318fb328c300a2927c1439fbb6e66684b46101d4"
-
-[[award]]
-key = "1:77:1"
-clause = "You become trained in Stealth and Assassin Lore; if you were already trained, you become an expert instead."
-grant = [{ subjects = ["Assassin Lore"], selection = "automatic", upgrade_if_trained = true }]

@@ -1,0 +1,14 @@
+# Alkenstar Agent Dedication
+owner = "feats-srd:8qawcaQAZMD7pC6Y"
+
+[training]
+digest = "33d39a75ebf04404b02b60dfb5c4260c60abdd6ecf2456bffb0f07877f6c39e4"
+
+[[training.award]]
+key = "1:135:upgrade"
+clause = "You become an expert in Deception and trained in your choice of Underworld Lore or Legal Lore; if you were already trained, you become an expert instead."
+picks = 1
+grant = [
+    { subjects = ["Underworld Lore"], selection = "named", option = 0, upgrade_if_trained = true },
+    { subjects = ["Legal Lore"], selection = "named", option = 1, upgrade_if_trained = true },
+]

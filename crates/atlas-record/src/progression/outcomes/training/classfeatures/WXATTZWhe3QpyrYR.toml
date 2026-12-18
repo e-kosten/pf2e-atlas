@@ -1,8 +1,0 @@
-# Warfare Expertise
-owner = "classfeatures:WXATTZWhe3QpyrYR"
-digest = "54f9c7e74f41cda192596c4503e0ae04c554863258bc5acd11891e31426608ba"
-
-[[award]]
-key = "0:78"
-clause = "You gain expert proficiency in Warfare Lore."
-grant = [{ subjects = ["Warfare Lore"], rank = "expert" }]

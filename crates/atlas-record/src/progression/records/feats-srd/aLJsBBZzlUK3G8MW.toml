@@ -1,0 +1,19 @@
+# Quick Study
+owner = "feats-srd:aLJsBBZzlUK3G8MW"
+
+[grant]
+digest = "99c06936b009d174afb7154a4235e280454633477d34f13c6677f8b17bc94012"
+reason = "A single Lore choice admits two ways to qualify, both dependent on past activity."
+field = "/system/description/value"
+clause = "During your daily preparations, you can study a particular subject to gain the trained proficiency rank in one Lore skill of your choice."
+restrictions = ["Choose a subject you interacted with yesterday, or use your notes to choose a Lore skill you previously prepared with Quick Study."]
+[grant.effect]
+kind = "temporary"
+key = "daily-lore"
+target = { kind = "restricted_lore", distinct = false, picks = ["Lore about a recent or previously prepared subject"] }
+trigger = "daily_preparations"
+expires = { kind = "next_daily_preparations" }
+prohibited = ["skill_increase", "permanent_option"]
+ranks = { kind = "floors", branches = [{ rank = "trained" }] }
+
+# Pact of Eldritch Eyes

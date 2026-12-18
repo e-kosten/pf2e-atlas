@@ -1,0 +1,23 @@
+# Haunting Memories
+owner = "feats-srd:aprpqUlRpRVXwAJv"
+
+[grant]
+digest = "b2c53e6ae3420567c7c9f7aa413340c6477b614d574d9f0f185650dd103b74ee"
+reason = "The temporary skill and its paired feat share a rank and lifetime. Only the paired feat has special permission."
+field = "/system/description/value"
+clause = "you can either gain the expert proficiency rank in one skill in which you're untrained or raise your proficiency rank to master in one skill in which you're trained or better."
+restrictions = []
+[grant.effect]
+kind = "temporary"
+key = "daily-skill"
+target = { kind = "one_skill" }
+trigger = "daily_preparations"
+expires = { kind = "next_daily_preparations" }
+prohibited = ["permanent_option"]
+paired_skill_feat_divisor = 2
+ranks = { kind = "floors", branches = [
+    { rank = "expert", prior = { comparison = "exact", rank = 0 } },
+    { rank = "master", prior = { comparison = "at_least", rank = 1 } },
+] }
+
+# Eclectic Obsession

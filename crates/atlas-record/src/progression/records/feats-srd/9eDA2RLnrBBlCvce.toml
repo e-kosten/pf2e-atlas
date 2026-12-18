@@ -1,0 +1,12 @@
+# Catch the Details
+owner = "feats-srd:9eDA2RLnrBBlCvce"
+
+[training]
+digest = "3c0237cef63ee9d87a451e0996e8912b28b8b42a111f5bad509fc853c5963421"
+
+[[training.award]]
+key = "0:185"
+clause = "If you would automatically become trained in Society (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.society.rank"]
+fallback = { condition = "you would automatically become trained in Society" }

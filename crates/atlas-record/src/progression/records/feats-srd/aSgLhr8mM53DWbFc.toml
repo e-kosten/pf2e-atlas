@@ -1,0 +1,9 @@
+# Endless Memories
+owner = "feats-srd:aSgLhr8mM53DWbFc"
+
+[evidence]
+reason = "The linked training grant establishes the time of selection."
+clause = "When you choose a skill in which to become trained with @UUID[Compendium.pf2e.feats-srd.Item.Ancient Memories], you can also choose a skill in which you're already trained and become an expert in that skill. This lasts until your Ancient Memories expires."
+rule.kind = "daily_parent"
+rule.parent = "feats-srd:ptEOt3lqjxUnAW62"
+rule.name = "Ancient Memories"

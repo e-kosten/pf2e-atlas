@@ -1,7 +1,6 @@
 //! Compile the contributor-maintained progression catalogs.
 
-#[path = "src/progression/outcomes/evidence/schema.rs"]
-mod evidence;
+mod declarations;
 #[path = "src/progression/skills.rs"]
 mod skills;
 #[path = "src/progression/outcomes/catalog/types.rs"]
@@ -22,63 +21,38 @@ use std::{collections::BTreeMap, error::Error, fs, io, path::PathBuf};
 const COMPANIONS: &str = "src/progression/companions.toml";
 const SOURCE: &str = "src/progression/mappings.toml";
 
-const GRANTS: &str = "src/progression/outcomes/grants.toml";
-const EVIDENCE: &str = "src/progression/outcomes/evidence.toml";
+const RECORDS: &str = "src/progression/records";
 
-fn main() {
-    for file in [
-        GRANTS,
-        EVIDENCE,
-        "src/progression/outcomes/evidence/schema.rs",
+fn main() -> Result<(), Box<dyn Error>> {
+    // Watching the directory includes additions, removals and renames.
+    for path in [
+        RECORDS,
+        SOURCE,
+        COMPANIONS,
+        "declarations.rs",
+        "build.rs",
         "src/progression/outcomes/evidence/types.rs",
         "src/progression/outcomes/evidence/validation.rs",
         "src/progression/outcomes/catalog/types.rs",
         "src/progression/outcomes/catalog/validation.rs",
+        "src/progression/mappings.rs",
+        "src/progression/title.rs",
         "src/progression/skills.rs",
     ] {
-        println!("cargo:rerun-if-changed={file}");
+        println!("cargo:rerun-if-changed={path}");
     }
-    if let Err(error) = bundle_grants() {
-        eprintln!("{GRANTS} or {EVIDENCE}: {error}");
-        std::process::exit(1);
-    }
-    println!("cargo:rerun-if-changed={SOURCE}");
-    println!("cargo:rerun-if-changed={COMPANIONS}");
-    println!("cargo:rerun-if-changed=src/progression/title.rs");
-    println!("cargo:rerun-if-changed=src/progression/mappings.rs");
-    if let Err(error) = bundle_mappings() {
-        eprintln!("{SOURCE}: {error}");
-        std::process::exit(1);
-    }
-    if let Err(error) = bundle_companions() {
-        eprintln!("{COMPANIONS}: {error}");
-        std::process::exit(1);
-    }
-}
-
-fn bundle_grants() -> Result<(), Box<dyn Error>> {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?);
-    let grants: types::Catalog = toml_edit::de::from_str(&fs::read_to_string(GRANTS)?)?;
-    for (owner, review) in &grants {
-        if !review.valid() {
-            return Err(format!("invalid reviewed grant for {owner}").into());
-        }
-    }
-    let training = "src/progression/outcomes/training";
-    println!("cargo:rerun-if-changed={training}");
-    let evidence = evidence::parse(
-        &fs::read_to_string(EVIDENCE)?,
-        std::path::Path::new(training),
+    let catalogs = declarations::load(std::path::Path::new(RECORDS))?;
+    fs::write(
+        out.join("grants.json"),
+        serde_json::to_vec(&catalogs.grants)?,
     )?;
-    if let Some(owner) = grants.keys().find(|owner| evidence.contains_key(*owner)) {
-        return Err(format!("overlapping reviewed grants for {owner}").into());
-    }
-    fs::write(out.join("grants.json"), serde_json::to_vec(&grants)?)?;
     fs::write(
         out.join("grant_evidence.json"),
-        serde_json::to_vec(&evidence)?,
+        serde_json::to_vec(&catalogs.evidence)?,
     )?;
-    Ok(())
+    bundle_companions()?;
+    bundle_mappings()
 }
 
 fn bundle_companions() -> Result<(), Box<dyn Error>> {

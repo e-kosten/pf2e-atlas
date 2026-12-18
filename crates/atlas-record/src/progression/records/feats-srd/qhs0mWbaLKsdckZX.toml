@@ -1,0 +1,12 @@
+# Hellknight Dedication
+owner = "feats-srd:qhs0mWbaLKsdckZX"
+
+[training]
+digest = "36fcb991cf09ba8d4b95e9442fecf1b49f68bb108147fab7ef92e291dfae4d03"
+
+[[training.award]]
+key = "2:118:0"
+clause = "You become trained in Intimidation; if you were already trained, you become an expert instead."
+claim = [2]
+paths = ["system.skills.intimidation.rank"]
+grant = [{ subjects = ["Intimidation"], selection = "automatic", rule = 2, upgrade_if_trained = true }]

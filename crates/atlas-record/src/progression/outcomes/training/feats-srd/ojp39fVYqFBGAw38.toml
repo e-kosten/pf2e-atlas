@@ -1,8 +1,0 @@
-# Natural Performer
-owner = "feats-srd:ojp39fVYqFBGAw38"
-digest = "212e6f536851532f94f6ec0e79988c3673fde0cbd07d59a16cc44aec0b7ff691"
-
-[[award]]
-key = "0:38:training:0"
-clause = "You become trained in Performance and gain one 1st-level Performance skill feat."
-grant = [{ subjects = ["Performance"] }]

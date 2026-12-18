@@ -1,0 +1,12 @@
+# Kholo Lore
+owner = "feats-srd:rWiddU8fHl0TraoN"
+
+[training]
+digest = "7fe939d946d1f04d69acf2b4c6f9c1f081df1b2b8007cab357214110d10d2fc9"
+
+[[training.award]]
+key = "0:146"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.stealth.rank", "system.skills.survival.rank"]
+fallback = { condition = "you would automatically become trained in Stealth or Survival", affected = true }

@@ -1,0 +1,22 @@
+# Inherit the Dreaming Heirloom
+owner = "feats-srd:YFHZi0Yqv9IMBVfZ"
+
+[grant]
+digest = "16ea69671af1d7ea6e0eac256200b86005aa7b6b19dab852f9dfc7b2376bb281"
+reason = "Two fixed choices are made on acquisition but only one check benefits when the heirloom is activated."
+field = "/system/description/value"
+clause = "When you Activate the pusaka, you attempt to Recall Knowledge using one of these skills (you become temporarily trained in these skills for this check)."
+restrictions = [
+    "When you gain the feat, choose one profession and one type of environment. You cannot change these choices.",
+    "Sleep with the heirloom in reach and spend 10 minutes caring for its spirit during daily preparations.",
+    "Once that day, activate Ancestral Recollection to Recall Knowledge using either skill. Training applies only to this check.",
+]
+[grant.effect]
+kind = "temporary"
+key = "recollection"
+target = { kind = "restricted_lore", distinct = true, picks = ["Lore about a profession", "Lore about a type of environment"] }
+trigger = "event"
+expires = { kind = "unknown" }
+ranks = { kind = "floors", branches = [{ rank = "trained" }] }
+
+# Animist Dedication

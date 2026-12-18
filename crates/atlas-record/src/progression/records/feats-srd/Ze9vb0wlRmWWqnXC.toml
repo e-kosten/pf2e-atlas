@@ -1,0 +1,14 @@
+# Jalmeri Heavenseeker Dedication
+owner = "feats-srd:Ze9vb0wlRmWWqnXC"
+
+[training]
+digest = "2113b0bfb6c897b1289cb8f2d001ad901e3620d71d8204a9387a694a93c751aa"
+
+[[training.award]]
+key = "0:0:0"
+clause = "You become trained in either Acrobatics or Occultism; if you were already trained in both these skills, you become an expert in one of them instead."
+picks = 1
+grant = [
+    { subjects = ["Acrobatics"], selection = "named", option = 0, upgrade_if_trained = true, also_trained = "Occultism" },
+    { subjects = ["Occultism"], selection = "named", option = 1, upgrade_if_trained = true, also_trained = "Acrobatics" },
+]

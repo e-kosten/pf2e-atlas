@@ -1,0 +1,11 @@
+# Knight Reclaimant Dedication
+owner = "feats-srd:H86VNC6cNWhBI8Ed"
+
+[training]
+digest = "aa3f2d92c74acb2b2b0429b509ef10b869bedc0367ff0110cef9e52828f5da67"
+
+[[training.award]]
+key = "0:84"
+clause = "You gain expert proficiency in Stealth and Survival."
+claim = [0, 1]
+paths = ["system.skills.stealth.rank", "system.skills.survival.rank"]

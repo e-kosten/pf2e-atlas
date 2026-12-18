@@ -1,8 +1,0 @@
-# Expert Tactician
-owner = "classfeatures:ZvsiPWL9mVZk5Tz1"
-digest = "7c800b82661ee6f66a900c5bba1c596cef05f8cf8a7ffd446deeb64a1f686ca7"
-
-[[award]]
-key = "0:412"
-clause = "In addition, your proficiency rank in Warfare Lore increases to master."
-grant = [{ subjects = ["Warfare Lore"], rank = "master" }]

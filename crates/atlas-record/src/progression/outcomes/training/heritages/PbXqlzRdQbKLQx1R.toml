@@ -1,9 +1,0 @@
-# Old-Blood Vishkanya
-owner = "heritages:PbXqlzRdQbKLQx1R"
-digest = "7f2e84d4959eed576c217b8b0bddfbbbe90056b85bcca0b535468559f1bec86d"
-
-[[award]]
-key = "0:199"
-clause = "You become trained in Society (or another skill of your choice if you're already trained in Society), and you gain your choice of the @UUID[Compendium.pf2e.feats-srd.Item.Courtly Graces] or @UUID[Compendium.pf2e.feats-srd.Item.Streetwise] feat."
-grant = [{ subjects = ["Society"] }]
-fallback = { condition = "you’re already trained in Society", when = "trained" }

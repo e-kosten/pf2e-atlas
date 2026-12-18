@@ -1,0 +1,9 @@
+# Gladiator
+owner = "backgrounds:88WyCqU5x1eJ0MK2"
+
+[evidence]
+reason = "The single training slot misspells the written Lore subject."
+clause = "You're trained in the Performance skill and the Gladiatorial Lore skill."
+rule.kind = "named_lore"
+rule.name = "Gladiatorial Lore"
+rule.replaces = "Gladatorial Lore"

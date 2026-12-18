@@ -1,0 +1,21 @@
+# S1-Q11 - Amateur Genealogist
+owner = "pathfinder-society-boons:B7fDgC6tcv41lcP7"
+
+[grant]
+digest = "ec1bb268b9eeb31ebe7319a53f13dc84521e5ffedafc8b334e57cb16eb5d48f1"
+reason = "The boon increases a single named Lore for this scenario, with an explicit cap and a non-stacking restriction."
+field = "/system/description/value"
+clause = "you can check a box next to this boon to increase your proficiency in either Genealogy Lore or Heraldry lore by 1 step until the end of the scenario"
+restrictions = [
+    "Check a box immediately after the venture-captain briefing. The increase lasts until the end of the scenario.",
+    "This benefit cannot raise your rank above master or combine with other temporary proficiency increases to that skill.",
+]
+[grant.effect]
+kind = "temporary"
+key = "scenario"
+target = { kind = "named_lore", alternatives = ["Genealogy Lore", "Heraldry Lore"] }
+trigger = "event"
+expires = { kind = "unknown" }
+ranks = { kind = "increase", cap = "master" }
+
+# Mystic Tutor

@@ -1,0 +1,12 @@
+# Harmless Doll
+owner = "feats-srd:IAXWdFXwjFChojeb"
+
+[training]
+digest = "37801a8814464f3c656b3489a2a3db3d7467175c93f85cf6481210d782b141a8"
+
+[[training.award]]
+key = "0:125"
+clause = "You gain the trained proficiency rank in Deception (or another skill if you're already trained in Deception), and you can Impersonate an inanimate toy or a mindless poppet."
+claim = [0]
+paths = ["system.skills.deception.rank"]
+fallback = { condition = "you’re already trained in Deception", when = "trained" }

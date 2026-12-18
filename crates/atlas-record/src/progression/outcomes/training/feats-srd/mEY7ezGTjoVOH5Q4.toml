@@ -1,9 +1,0 @@
-# Officer's Mastery
-owner = "feats-srd:mEY7ezGTjoVOH5Q4"
-digest = "7613799a2b8767d5b569ba54513066088e1542e10d02f5ea71741ce74ea26836"
-
-[[award]]
-key = "0:0"
-clause = "Your proficiency in commander class DC increases to master, and you become a master in Warfare Lore. If you're already a master in Warfare Lore, you instead become a master in another Lore skill you're an expert in, an expert in another Lore skill you're trained in, or trained in another Lore skill of your choice."
-grant = [{ subjects = ["Warfare Lore"], rank = "master" }]
-fallback = { condition = "you’re already a master in Warfare Lore", when = "master", grant = [{ subjects = ["any_lore"], rank = "master", selection = "open", requires = "expert" }, { subjects = ["any_lore"], rank = "expert", selection = "open", requires = "trained" }, { subjects = ["any_lore"], selection = "open" }] }

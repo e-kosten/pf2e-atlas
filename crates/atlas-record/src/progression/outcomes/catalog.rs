@@ -15,7 +15,7 @@ mod validation;
 use types::*;
 
 pub(super) static GRANTS: LazyLock<serde_json::Result<Catalog>> =
-    LazyLock::new(|| serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/grants.json"))));
+    LazyLock::new(|| serde_json::from_str(crate::progression::GRANT_REVIEWS));
 
 /// Potential providers with no navigable target. Callers must verify the
 /// source before including them in progression availability.

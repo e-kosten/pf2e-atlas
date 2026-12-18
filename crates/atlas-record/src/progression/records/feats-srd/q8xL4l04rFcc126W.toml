@@ -1,0 +1,23 @@
+# Twilight Talon Dedication
+owner = "feats-srd:q8xL4l04rFcc126W"
+
+[grant]
+digest = "dad18fd6234e3a9d3421048bddb7d3e8fc6694831b5e69e61ec1449ee8c00f6e"
+reason = "The daily choice is independent of the permanent Espionage Lore and the conditional extra Lore choice."
+field = "/system/description/value"
+clause = "During your daily preparations, you can brush up on a specific field to gain the trained proficiency rank in one Lore skill of your choice."
+restrictions = []
+[grant.effect]
+kind = "temporary"
+key = "daily-lore"
+target = { kind = "one_lore" }
+trigger = "daily_preparations"
+expires = { kind = "next_daily_preparations" }
+prohibited = ["skill_increase", "permanent_option"]
+ranks = { kind = "floors", branches = [
+    { rank = "trained", prior = { lore = "Espionage Lore", comparison = "below", rank = 3 } },
+    { rank = "expert", prior = { lore = "Espionage Lore", comparison = "exact", rank = 3 } },
+    { rank = "master", prior = { lore = "Espionage Lore", comparison = "exact", rank = 4 } },
+] }
+
+# Inherit the Dreaming Heirloom

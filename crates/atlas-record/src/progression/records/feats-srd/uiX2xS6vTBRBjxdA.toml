@@ -1,0 +1,11 @@
+# Rivethun Involutionist Dedication
+owner = "feats-srd:uiX2xS6vTBRBjxdA"
+
+[training]
+digest = "3ef245e3ecf232f6155e0897720b3c7d6d1b703a94f7b0f7b4e7e0db577e2c2d"
+
+[[training.award]]
+key = "1:77"
+clause = "You become an expert in Nature and Religion."
+claim = [0, 1]
+paths = ["system.skills.nature.rank", "system.skills.religion.rank"]

@@ -1,0 +1,12 @@
+# Tanuki Lore
+owner = "feats-srd:dH7ZyYArCHJfpKRi"
+
+[training]
+digest = "bb0b62ebbb5391e69916f0bca929c5d6179d6a2d88811d40c3996b4760e63470"
+
+[[training.award]]
+key = "0:99"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.deception.rank", "system.skills.performance.rank"]
+fallback = { condition = "you would automatically become trained in Deception or Performance", affected = true }

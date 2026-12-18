@@ -1,0 +1,17 @@
+# Lastwall Sentry Dedication
+owner = "feats-srd:bWYnjNa2RknMoibg"
+
+[training]
+digest = "0c33efb2693fa4497e3f581fbae0e09e68ce6d11128c9def095e7abc8f46daf6"
+
+[[training.award]]
+key = "1:154:0"
+clause = "You become trained in Athletics and in Undead Lore; if you were already trained, you become an expert instead."
+claim = [0]
+paths = ["system.skills.athletics.rank"]
+grant = [{ subjects = ["Athletics"], selection = "automatic", rule = 0, upgrade_if_trained = true }]
+
+[[training.award]]
+key = "1:154:1"
+clause = "You become trained in Athletics and in Undead Lore; if you were already trained, you become an expert instead."
+grant = [{ subjects = ["Undead Lore"], selection = "automatic", upgrade_if_trained = true }]

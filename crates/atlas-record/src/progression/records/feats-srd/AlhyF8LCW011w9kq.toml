@@ -1,0 +1,12 @@
+# Bouncy Goblin
+owner = "feats-srd:AlhyF8LCW011w9kq"
+
+[training]
+digest = "819718962e93cb4bb512befb82457db1267f80398b88007650c97a82c84e7b21"
+
+[[training.award]]
+key = "0:82"
+clause = "You gain the trained proficiency rank in Acrobatics (or another skill of your choice, if you were already trained in Acrobatics)."
+claim = [1]
+paths = ["system.skills.acrobatics.rank"]
+fallback = { condition = "you’re already trained in Acrobatics", when = "trained" }

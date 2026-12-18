@@ -1,0 +1,19 @@
+# Eclectic Obsession
+owner = "feats-srd:0ihK3qYItmi8eVZs"
+
+[grant]
+digest = "76cb4552ad4c08edc8a3efac2eb98f46b17e662dddbb68a230ba1d769caa9e36"
+reason = "Daily frequency does not establish activation or an unconditional end time."
+field = "/system/description/value"
+clause = "You reflect on snippets you've learned to temporarily become trained in one Lore skill of your choice."
+restrictions = ["Training lasts up to 10 minutes and ends early if you critically fail a check with this skill."]
+[grant.effect]
+kind = "temporary"
+key = "activation"
+target = { kind = "one_lore" }
+trigger = "event"
+expires = { kind = "unknown" }
+prohibited = ["skill_increase", "permanent_option"]
+ranks = { kind = "floors", branches = [{ rank = "trained" }] }
+
+# Consult the Stars

@@ -1,8 +1,0 @@
-# Firework Technician Dedication
-owner = "feats-srd:MVbNnjqQOK9d8Ki3"
-digest = "0b6da97c818dccfdef696b05cf496be7af4a7a989773a227a4391241c4dbe057"
-
-[[award]]
-key = "1:0:0"
-clause = "You become trained in Fireworks Lore or become an expert if you were already trained in it."
-grant = [{ subjects = ["Fireworks Lore"], selection = "automatic", upgrade_if_trained = true }]

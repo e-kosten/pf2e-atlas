@@ -1,0 +1,12 @@
+# Duskwalker Lore
+owner = "feats-srd:O5v8yaeCbjKeXfyi"
+
+[training]
+digest = "2414580c025ac2c64f7c85c4d0f2872e891060b6739bcb2f7fcd096704a4059f"
+
+[[training.award]]
+key = "0:191"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.medicine.rank", "system.skills.religion.rank"]
+fallback = { condition = "you would automatically become trained in Medicine or Religion", affected = true }

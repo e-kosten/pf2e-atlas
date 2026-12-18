@@ -1,0 +1,12 @@
+# Svetocher
+owner = "feats-srd:P1dk0LTWkQ1LT1ai"
+
+[training]
+digest = "a27e1a78d3087889cc97e315829221f9dc6eb0ab05118366099430fbff961032"
+
+[[training.award]]
+key = "0:348"
+clause = "If you would automatically be trained in it, you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.diplomacy.rank"]
+fallback = { condition = "you would automatically become trained in Diplomacy" }

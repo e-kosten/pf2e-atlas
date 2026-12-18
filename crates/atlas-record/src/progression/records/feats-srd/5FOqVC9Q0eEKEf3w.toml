@@ -1,0 +1,22 @@
+# Magic Warrior Dedication
+owner = "feats-srd:5FOqVC9Q0eEKEf3w"
+
+[training]
+digest = "16451e491ca8e6752f5505e81720327c99558dd1572f53ce700ebe2ad81a8150"
+
+[[training.award]]
+key = "1:76:1"
+clause = "You become trained in your choice of Arcana or Nature and in Magic Warrior Lore; if you were already trained in the skill, you become an expert instead."
+claim = [2]
+paths = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
+prompts = [{ rule = 1, flag = "skill" }]
+picks = 1
+grant = [
+    { subjects = ["Arcana"], selection = "named", rule = 2, prompt = 1, option = 0, upgrade_if_trained = true },
+    { subjects = ["Nature"], selection = "named", rule = 2, prompt = 1, option = 1, upgrade_if_trained = true },
+]
+
+[[training.award]]
+key = "1:76:0"
+clause = "You become trained in your choice of Arcana or Nature and in Magic Warrior Lore; if you were already trained in the skill, you become an expert instead."
+grant = [{ subjects = ["Magic Warrior Lore"] }]

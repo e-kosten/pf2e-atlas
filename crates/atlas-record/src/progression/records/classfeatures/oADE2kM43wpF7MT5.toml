@@ -1,0 +1,31 @@
+# Initiate Benefit (Tome)
+owner = "classfeatures:oADE2kM43wpF7MT5"
+
+[evidence]
+reason = "Two distinct daily choices share retention and proficiency gates. Each later benefit needs both the feature and a selection."
+clause = "During your daily preparations, you can gain the trained proficiency rank in two skills of your choice until you prepare again. You retain the benefit as long as the tome is on your person, even if you aren't holding it. At 3rd level, you're an expert in one of the skills and trained in the other, and at 5th level, you're an expert in both skills. Since these proficiencies are temporary, you can't use them as a prerequisite for a skill increase or a permanent character option like a feat."
+rule.kind = "daily_picks"
+rule.restriction = "You retain the benefit as long as the tome is on your person, even if you aren't holding it."
+rule.picks = [
+    { flag = "firstTomeSkill", option = "first-tome-skill", expert = 3 },
+    { flag = "secondTomeSkill", option = "second-tome-skill", expert = 5 },
+]
+
+[[evidence.rule.gates]]
+rank = "master"
+option = "adept-benefit-tome"
+benefit = "Adept"
+second_level = 9
+feature.record = "classfeatures:gR8ODlO6au0laXo4"
+feature.clause = "When you gain temporary skill proficiencies during your daily preparations, one is at expert proficiency and the other at master proficiency. At 9th level, you have master proficiency in both."
+selector.record = "classfeatures:Obm4ItMIIr0whYeO"
+selector.clause = "Choose one of your implements and gain the adept benefit for that implement."
+
+[[evidence.rule.gates]]
+rank = "legendary"
+option = "paragon-benefit-tome"
+benefit = "Paragon"
+feature.record = "classfeatures:IGv5wS17AAi0U87W"
+feature.clause = "Lastly, when you gain temporary skill proficiencies, both are legendary."
+selector.record = "classfeatures:QEtgbY8N2V4wTbsI"
+selector.clause = "Choose one of your implements that already gained the adept benefit; you gain the paragon benefit for that implement."

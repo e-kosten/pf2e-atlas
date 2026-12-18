@@ -1,9 +1,0 @@
-# Faun Lore
-owner = "feats-srd:EuSnDtbpgphIpYNx"
-digest = "008b25fddfae7613088281ac3f62975578145ee6150a0247e27684723128c5a2"
-
-[[award]]
-key = "0:314"
-clause = "You gain the trained proficiency rank in Acrobatics and Performance"
-grant = [{ subjects = ["Acrobatics", "Performance"] }]
-fallback = { condition = "you would automatically become trained in Acrobatics or Performance", affected = true, grant = [{ subjects = ["any_skill"], selection = "open", clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice." }] }

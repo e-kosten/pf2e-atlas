@@ -1,0 +1,12 @@
+# Yaoguai Historian
+owner = "feats-srd:FL3H9LtPQmuOKMvT"
+
+[training]
+digest = "95ec6e82bf5d630c86c04e8c485840ceea865f8f07489abcf063a2f44a26e528"
+
+[[training.award]]
+key = "0:94"
+clause = "If you would automatically become trained in this skill (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.occultism.rank"]
+fallback = { condition = "you would automatically become trained in Occultism" }

@@ -1,0 +1,12 @@
+# Artisan Android
+owner = "heritages:VgL18yU7pysdoZZG"
+
+[training]
+digest = "65a2034f53612b5bf1cdff64857032ad1d2ca7c79b687e63f62de71821e8065a"
+
+[[training.award]]
+key = "0:105"
+clause = "You become trained in Crafting (or another skill if you're already trained in Crafting), and you gain the @UUID[Compendium.pf2e.feats-srd.Item.Specialty Crafting] skill feat in a specialty of your choice."
+claim = [0]
+paths = ["system.skills.crafting.rank"]
+fallback = { condition = "you’re already trained in Crafting", when = "trained" }

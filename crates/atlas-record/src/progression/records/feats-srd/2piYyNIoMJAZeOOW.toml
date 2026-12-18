@@ -1,0 +1,12 @@
+# Quicksoul
+owner = "feats-srd:2piYyNIoMJAZeOOW"
+
+[training]
+digest = "ce9273a9373cdb96722a3b9c1294314e453bc65800a9e42f9295dc2df7c8dceb"
+
+[[training.award]]
+key = "0:242"
+clause = "If you would automatically become trained in Acrobatics (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.acrobatics.rank"]
+fallback = { condition = "you would automatically become trained in Acrobatics" }

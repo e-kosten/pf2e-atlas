@@ -1,0 +1,9 @@
+# Rose Warden Dedication
+owner = "feats-srd:LlV0KHIebzdczgyD"
+
+[evidence]
+reason = "The same prior rank unlocks either Expert choice. Neither is automated."
+clause = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth."
+rule.kind = "trained_or_expert"
+rule.skill = "Deception"
+rule.alternatives = ["Deception", "Stealth"]

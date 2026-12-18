@@ -1,0 +1,9 @@
+# Expert Longevity
+owner = "feats-srd:vfuHVSuExvtyajkW"
+
+[evidence]
+reason = "The linked training grant establishes the time of selection."
+clause = "When you choose a skill in which to become trained with @UUID[Compendium.pf2e.feats-srd.Item.Ancestral Longevity], you can also choose a skill in which you are already trained and become an expert in that skill. This lasts until your Ancestral Longevity expires."
+rule.kind = "daily_parent"
+rule.parent = "feats-srd:WoLh16gyDp8y9WOZ"
+rule.name = "Ancestral Longevity"

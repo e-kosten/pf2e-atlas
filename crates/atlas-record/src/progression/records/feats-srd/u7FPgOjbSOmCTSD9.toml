@@ -1,0 +1,12 @@
+# Flexible Form
+owner = "feats-srd:u7FPgOjbSOmCTSD9"
+
+[training]
+digest = "895a54512ad4c938084b783db5f6b0c35b2953fe55974a78cef091852be71f33"
+
+[[training.award]]
+key = "0:182"
+clause = "If you would automatically become trained in Acrobatics (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.acrobatics.rank"]
+fallback = { condition = "you would automatically become trained in Acrobatics" }

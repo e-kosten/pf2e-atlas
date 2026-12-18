@@ -1,0 +1,12 @@
+# Kobold Lore
+owner = "feats-srd:IElFaS5i10MFYIvq"
+
+[training]
+digest = "e2556704ea928207da2af2f3ae4ce9688bf925f9f9dbcd2eed18e8340147a7a7"
+
+[[training.award]]
+key = "0:136"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.stealth.rank", "system.skills.thievery.rank"]
+fallback = { condition = "you would automatically become trained in Stealth or Thievery", affected = true }

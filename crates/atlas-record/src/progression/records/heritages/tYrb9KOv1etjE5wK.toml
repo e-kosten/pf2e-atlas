@@ -1,0 +1,12 @@
+# Stalker Minotaur
+owner = "heritages:tYrb9KOv1etjE5wK"
+
+[training]
+digest = "5d61c2d45e18a4f7a13bd4ffe7c2f9e0e896c1688cbc2a2289b4217d518bbaf2"
+
+[[training.award]]
+key = "0:116"
+clause = "You become trained in Stealth (or another skill if you were already trained in Stealth) and gain the @UUID[Compendium.pf2e.feats-srd.Item.Terrain Stalker] skill feat, except you must choose rubble and you can @UUID[Compendium.pf2e.actionspf2e.Item.Sneak] no more than 10 feet instead of 5 feet without attempting a Stealth check."
+claim = [0]
+paths = ["system.skills.stealth.rank"]
+fallback = { condition = "you’re already trained in Stealth", when = "trained" }

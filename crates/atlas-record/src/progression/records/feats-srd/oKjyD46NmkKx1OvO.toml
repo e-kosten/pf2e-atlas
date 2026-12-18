@@ -1,0 +1,12 @@
+# Tattooed Historian Dedication
+owner = "feats-srd:oKjyD46NmkKx1OvO"
+
+[training]
+digest = "6ed99a54ee69c0ce27400dbb0aade84cb9fbf754fdc8ba48c94367fb0e713ee1"
+
+[[training.award]]
+key = "0:0"
+clause = "You become trained in Diplomacy or Performance; if you are already trained in both skills, you instead become trained in a skill of your choice."
+picks = 1
+grant = [{ subjects = ["Diplomacy", "Performance"], selection = "named", option = 0 }]
+fallback = { condition = "you’re already trained in both Diplomacy and Performance", when = "trained" }
