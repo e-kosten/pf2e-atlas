@@ -109,6 +109,18 @@ different corpus root and `--json` for the validation report.
 
 ## Review prerequisite links
 
+Set `ATLAS_PF2E_SOURCE` to the checked-out PF2e source and check the
+prerequisite declarations against the pin.
+
+```bash
+cargo test --locked -p atlas-record --lib audit_prerequisite_declarations -- --ignored
+```
+
+Inspect each reported owner and clause for changes to the written text,
+the selection or the destination. The test counts source fields independently
+of the declarations and checks that each claim changes its own expression.
+Confirm every changed count against a full comparison before updating the pin.
+
 From the repository root, capture the current private workspace before setup
 refreshes its references. Export the compiled mappings with `atlas-dev` so
 the audit uses the same entries as ingest. Capture the workspace again after

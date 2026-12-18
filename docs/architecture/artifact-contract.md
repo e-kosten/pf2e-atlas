@@ -393,10 +393,12 @@ numerical embeddings survive the refresh. The corrected Gladiatorial Lore
 subject can change the results of literal searches and links using the
 misspelling. Setup does not rewrite those inputs or create aliases.
 
-The switch to declared training awards requires a reference refresh
-at `record-progression/v25` on the same workspace schema. Setup includes
-the normalized, compiled grant evidence in the reference input identity.
-This detects declaration edits even when the source checkout is unchanged.
+The shared record declarations require a reference refresh from
+`record-progression/v25` to `record-progression/v26` on workspace schema 58.
+Setup includes the compiled prerequisites, aliases, training, linked evidence
+and reviewed grants in the reference input identity. A change to any of these
+inputs can require fresh preparation even when the PF2e checkout is unchanged.
+A refresh preserves saved work and can reuse compatible numerical inputs.
 Direct reads use the progression recipe to guard replay. Advance
 `PROGRESSION_RECIPE` whenever a change can alter replay semantics,
 including a TOML-only change. Readers from either side of a recipe

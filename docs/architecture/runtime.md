@@ -116,6 +116,15 @@ The record itself remains a key and DTO. Content outcomes and resolved relations
 occurrences are separate derived outputs. Original bytes/provenance, admission
 failures and detailed reports remain ingest/developer concerns.
 
+The record crate compiles reviewed progression declarations once per owner.
+Grant evidence and prerequisite clauses have independent source checks.
+A changed prerequisite cannot invalidate training on the same provider.
+The shared grammar handles unclaimed fields. Aliases bind only inside a
+unique matching clause. A declared expression preserves the written
+grouping and any residual text. A missing named option can remain as text,
+while an inferred example disappears if its evidence fails. The underlying
+open condition remains available. Access rules apply separately on each route.
+
 Ingest prepares root progression after building a corpus-wide candidate index
 with known excluded names. The interpreter preserves source field attribution,
 alternative groups and unresolved text. Publication writes the expression and

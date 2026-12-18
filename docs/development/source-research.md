@@ -205,14 +205,34 @@ title or kind, or gained a namesake even if their links stayed the same. A
 mapping with zero uses may be obsolete or may have been replaced by an
 explicit Foundry reference.
 
-Keep one normalized prerequisite phrase and exact Foundry record key per line
-in [mappings.toml](../../crates/atlas-record/src/progression/mappings.toml).
-Add an entry when the same prerequisite phrase names the same target throughout
-the corpus. Explicit Foundry references take precedence. Review the source
-when a phrase becomes ambiguous or its target stops matching. When the same
-phrase names different feats in different companion chains, use a
-`[scoped."<owner key>"]` section with the phrase, exact target key and expected
-Foundry title. The audit tracks each scoped entry by owner and phrase.
+For an alias that always refers to the same target, keep one normalized
+phrase and exact Foundry key per line in [mappings.toml](../../crates/atlas-record/src/progression/mappings.toml).
+Explicit Foundry references take precedence. If identity depends on the
+owner, add the alias to the exact prerequisite in the owner's
+[record file](../../crates/atlas-record/src/progression/records) at
+`<pack>/<record-id>.toml`. For example, Clever Counterspell requires the
+prepared variant.
+
+```toml
+owner = "feats-srd:IMPP5pa8AmvCby4W"
+
+[[prerequisite]]
+clause = "Counterspell"
+aliases."counterspell" = { target = "feats-srd:EpBG4CFMNSZQx7vI", title = "Counterspell (Prepared)" }
+```
+
+Copy the complete authored clause verbatim. It must occur once among the
+prepared root prerequisites. Other fields keep their own interpretation.
+Use each normalized alias once per owner. The
+[available operands](../../crates/atlas-record/src/progression/mappings.rs)
+support explicit grouping when an alias alone cannot convey the rule.
+[Reflect Spell](../../crates/atlas-record/src/progression/records/feats-srd/k72W0qMXsX5ekJTF.toml)
+accepts either variant. [Pactbinder Dedication](../../crates/atlas-record/src/progression/records/feats-srd/uD8J9wAE3KB2w0Cf.toml)
+combines a skill minimum with a choice and separately grants increases.
+Retain the author's original wording even when punctuation is missing.
+Keep unstructured conditions in their written alternative. Verify the
+source field, grouping and link locations with the
+[prerequisite audit](developer-commands.md#review-prerequisite-links).
 
 Scoped casting entries name the written spell operand and a verified
 `spells-srd` target. They resolve through the typed casting parser. Check
@@ -290,18 +310,17 @@ since the same destination can occur with different requirements.
 
 Read the description, recipient, structured rules and referenced choices
 together. Keep a complete structured award automatic. When passive training
-depends on prose, use one [training declaration](../../crates/atlas-record/src/progression/outcomes/training)
-per provider under `<pack>/<record-id>.toml`.
-For example, [Champion Dedication](../../crates/atlas-record/src/progression/outcomes/training/feats-srd/0YjetnLVIUz9zQt5.toml)
+depends on prose, use the [record file](../../crates/atlas-record/src/progression/records)
+for the provider under `<pack>/<record-id>.toml`.
+For example, [Champion Dedication](../../crates/atlas-record/src/progression/records/feats-srd/0YjetnLVIUz9zQt5.toml)
 claims only the Religion rule and adds a fallback. Its other proficiencies
 remain independent.
 
-1. Set `owner` to the canonical record key. Keep any separate reviewed
-   correction for that provider in the same file under `review`. Check
-   [linked evidence](../../crates/atlas-record/src/progression/outcomes/evidence.toml)
-   and [temporary grants and restrictions](../../crates/atlas-record/src/progression/outcomes/grants.toml)
-   for overlapping ownership.
-2. Give each `[[award]]` a distinct, stable source key and a unique
+1. Set `owner` to the canonical record key. Put the digest in `[training]`.
+   Use `[evidence]` for a separate correction or linked grant. A reviewed
+   temporary grant or restriction uses `[grant]` and cannot also claim training
+   or evidence. Prerequisites can coexist with either form.
+2. Give each `[[training.award]]` a distinct, stable source key and a unique
    verbatim `clause`. Pair each consumed rule index in `claim` with its
    exact `paths` entry. Identify each prompt by index and flag. Claim
    complete decisions once. A shared prompt can support several awards.
@@ -376,7 +395,7 @@ The shared parser must still accept the prefix.
 Inspect the provider,
 field and original clause when it fails. If the source now agrees, remove
 the stale correction. Where a shared interpretation cannot resolve an
-exception, use the existing `named_lore` entry in `evidence.toml` with the
+exception, use a `named_lore` rule in the provider’s `[evidence]` section with the
 expected original subject in `replaces`. Verify the written destination
 and the Additional Lore dependency before accepting its increases. Check
 that the other skill awards survive a change to the disputed field.
