@@ -114,6 +114,15 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   prepare(prose, ordinary);
   publish(1, { source: 7 });
   const before = snapshot("before");
+  const legacy = join(dir, "legacy.json");
+  writeFileSync(legacy, JSON.stringify({ format: 2 }));
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, [script, "compare", legacy, before], {
+        stdio: "pipe",
+      }),
+    /Regenerate both snapshots/,
+  );
   record.run(
     2,
     key,

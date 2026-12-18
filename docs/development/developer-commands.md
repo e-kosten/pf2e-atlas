@@ -135,7 +135,9 @@ node scripts/development/progression-audit.mjs compare before.json after.json > 
 ```
 
 Snapshots use a single read-only transaction and retain compact clause and
-catalog evidence. Export the mappings again if you edit the TOML catalog.
+catalog evidence. Generate both snapshots with the same script. Earlier
+formats could omit prerequisite links, so the comparison rejects them.
+Export the mappings again if you edit the TOML catalog.
 The report lists changed links by exact record key and source
 field, plus mapping use, target status and title candidates. See
 [prerequisite mapping review](source-research.md#prerequisite-mapping-review-during-a-source-upgrade)

@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
+// Older snapshots could omit published links and report zero alias uses.
+const snapshotFormat = 3;
+
 const targetTypes = new Set([
   "feat",
   "heritage",
@@ -265,7 +268,7 @@ function snapshot(path, catalogPath) {
     const mappings = readMappings(db, context, clauses, entries);
     db.exec("COMMIT");
     return {
-      format: 2,
+      format: snapshotFormat,
       source: {
         revision: context.source_revision ?? null,
         fingerprint: context.source_fingerprint,
@@ -304,8 +307,10 @@ function compare(beforePath, afterPath) {
   const [before, after] = [beforePath, afterPath].map((path) =>
     JSON.parse(readFileSync(path, "utf8")),
   );
-  if (before.format !== 2 || after.format !== 2)
-    throw new Error("Unsupported progression audit snapshot format");
+  if (before.format !== snapshotFormat || after.format !== snapshotFormat)
+    throw new Error(
+      "Unsupported progression audit snapshot format. Regenerate both snapshots with this script.",
+    );
   const links = diff(
     linkRows(before.clauses),
     linkRows(after.clauses),
