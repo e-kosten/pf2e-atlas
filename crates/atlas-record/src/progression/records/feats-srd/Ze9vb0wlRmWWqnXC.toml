@@ -1,6 +1,16 @@
 # Jalmeri Heavenseeker Dedication
 owner = "feats-srd:Ze9vb0wlRmWWqnXC"
 
+[[prerequisite]]
+clause = "Student of Perfection Dedication, or you've trained with a champion of the Challenge of Sky and Heaven"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "feats-srd:eHjqNXgylSuvA887", title = "Student of Perfection Dedication", family = "feat" },
+    { kind = "text", parts = ["you've trained with a champion of the Challenge of Sky and Heaven"] },
+]
+
 [training]
 digest = "2113b0bfb6c897b1289cb8f2d001ad901e3620d71d8204a9387a694a93c751aa"
 

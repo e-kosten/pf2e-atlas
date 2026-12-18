@@ -117,14 +117,11 @@ impl ClauseParser<'_> {
         access: Option<NamedSpellAccess>,
         label: Option<String>,
     ) -> Option<Expression> {
+        let mapping = self.alias(name.text);
         let candidate = self
             .index
-            .resolve_spell(self.owner, name.text, qualification)?;
-        let label = label.or_else(|| {
-            self.index
-                .scoped_mapping(self.owner, name.text)
-                .map(|_| operand.text.to_owned())
-        });
+            .resolve_spell(mapping, name.text, qualification)?;
+        let label = label.or_else(|| mapping.map(|_| operand.text.to_owned()));
         (&candidate.key != self.owner).then(|| Expression::Casting {
             requirement: CastingRequirement::NamedSpell {
                 record_key: candidate.key.clone(),

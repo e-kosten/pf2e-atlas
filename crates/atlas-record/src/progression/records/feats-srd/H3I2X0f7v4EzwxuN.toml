@@ -1,0 +1,12 @@
+# Automatic Knowledge
+owner = "feats-srd:H3I2X0f7v4EzwxuN"
+
+[[prerequisite]]
+clause = "Assurance in that skill"
+
+[prerequisite.require]
+kind = "same_skill"
+target = "feats-srd:W6Gl9ePmItfDHji0"
+first_clause = "expert in a skill with the recall knowledge action"
+title = "Assurance"
+minimum = "expert"

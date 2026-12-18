@@ -4,7 +4,7 @@ use crate::progression::tests::record;
 use serde_json::Value;
 use std::{collections::BTreeSet, fs};
 
-use super::super::audit::visit;
+use crate::progression::tests::visit;
 
 /// Compare the raw subjects before applying any corrections. Pair exact
 /// names first so an unrelated award cannot consume a reviewed binding.
@@ -242,7 +242,7 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
         ("feats-srd", "feats"),
         ("heritages", "heritages"),
     ] {
-        visit(&root.join(dir), &mut |doc| {
+        visit(&root.join(dir), &mut |_, doc| {
             let system = &doc["system"];
             let Some(text) = system["description"]["value"]
                 .as_str()

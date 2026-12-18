@@ -245,16 +245,6 @@ impl ClauseParser<'_> {
             "ability to select ancestry feats from multiple ancestries" => {
                 at_least(Subjects::AncestryFeatPools, 2)
             }
-            "assurance in that skill" if self.assurance_skill_scope => {
-                let assurance = self.index.unique_title("Assurance", |candidate| {
-                    candidate.assurance_skill_choice && candidate.key.pack().as_str() == "feats-srd"
-                })?;
-                Fact::AssuranceInRecallKnowledgeSkill {
-                    assurance: assurance.key.clone(),
-                    minimum: ProficiencyRank::Expert,
-                    name_range: name_fragment(clause, "assurance")?.range(),
-                }
-            }
             _ => self
                 .werecreature_fact(&text)
                 .or_else(|| self.elemental_stances(&text))?,

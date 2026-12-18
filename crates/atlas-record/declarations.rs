@@ -17,6 +17,7 @@ mod validation;
 
 #[derive(Default)]
 pub struct Catalogs {
+    pub records: BTreeMap<RecordKey, Vec<Clause>>,
     pub grants: grants::Catalog,
     pub evidence: types::Catalog,
 }
@@ -25,6 +26,8 @@ pub struct Catalogs {
 #[serde(deny_unknown_fields)]
 struct Declaration {
     owner: RecordKey,
+    #[serde(default)]
+    prerequisite: Vec<Clause>,
     grant: Option<grants::Review>,
     evidence: Option<Review>,
     training: Option<types::Training>,
@@ -52,6 +55,7 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                 grant,
                 evidence,
                 training,
+                prerequisite,
             } = toml_edit::de::from_str(&fs::read_to_string(&path)?)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             if path
@@ -62,7 +66,9 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                 return Err(format!("{}: expected path for {owner}", path.display()).into());
             }
             let has_evidence = evidence.is_some() || training.is_some();
-            if !has_evidence && grant.is_none() {
+            if !prerequisite.is_empty() {
+                result.records.insert(owner.clone(), prerequisite);
+            } else if !has_evidence && grant.is_none() {
                 return Err(format!("empty declaration for {owner}").into());
             }
             if let Some(grant) = grant {
@@ -101,4 +107,174 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
         }
     }
     Ok(result)
+}
+use super::{
+    mappings::{Clause, Family, Operand},
+    title::normalize_title,
+};
+use std::collections::BTreeMap;
+
+fn normalized(s: &str) -> bool {
+    !s.is_empty() && !s.ends_with('.') && normalize_title(s) == s
+}
+pub fn validate(catalog: &super::PrerequisiteMappings) -> Result<(), Box<dyn Error>> {
+    for phrase in catalog.mappings.keys() {
+        if !normalized(phrase) {
+            return Err(format!("invalid global mapping {phrase:?}").into());
+        }
+    }
+    let mut examples = BTreeSet::new();
+    for (owner, rows) in &catalog.records {
+        let mut clauses = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        for row in rows {
+            let s = &row.clause;
+            if owner.pack().as_str() != "feats-srd"
+                || s.trim() != s
+                || s.is_empty()
+                || s.len() > 1024
+                || s.contains(['<', '@'])
+                || !clauses.insert(s)
+                || catalog.mappings.contains_key(&normalize_title(s))
+                || (row.aliases.is_empty() && row.require.is_none())
+            {
+                return Err(format!("invalid or duplicate prerequisite on {owner}: {s:?}").into());
+            }
+            for (phrase, alias) in &row.aliases {
+                if !normalized(phrase)
+                    || !names.insert(phrase)
+                    || catalog.mappings.contains_key(phrase)
+                    || !normalize_title(s).contains(phrase)
+                    || owner == &alias.target
+                    || alias.title.trim().is_empty()
+                    || !matches!(
+                        alias.target.pack().as_str(),
+                        "feats-srd" | "classfeatures" | "spells-srd"
+                    )
+                {
+                    return Err(format!("invalid or duplicate alias on {owner}: {phrase:?}").into());
+                }
+            }
+            if let Some(expr) = &row.require {
+                let mut used = BTreeSet::new();
+                if !valid_operand(owner, row, expr, &mut used) || used.len() != row.aliases.len() {
+                    return Err(format!("invalid prerequisite operand on {owner}: {s:?}").into());
+                }
+                if let Operand::Examples { candidates } = expr {
+                    for item in candidates {
+                        if !examples.insert(&item.target) {
+                            return Err(format!(
+                                "duplicate example evidence on {owner}: {}",
+                                item.target
+                            )
+                            .into());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn valid_operand(
+    owner: &RecordKey,
+    row: &Clause,
+    op: &Operand,
+    used: &mut BTreeSet<String>,
+) -> bool {
+    use Operand::*;
+    let unique = |s: &str| {
+        !s.trim().is_empty()
+            && row
+                .clause
+                .to_ascii_lowercase()
+                .matches(&s.to_ascii_lowercase())
+                .count()
+                == 1
+    };
+    let target_ok = |key: &RecordKey, title: &str| key != owner && !title.trim().is_empty();
+    match op {
+        All { of } | Any { of } => {
+            of.len() >= 2
+                && of
+                    .iter()
+                    .all(|child| valid_operand(owner, row, child, used))
+        }
+        Skill { skill, .. } => {
+            STANDARD_SKILLS.contains(&skill.as_str())
+                || skill
+                    .strip_suffix(" Lore")
+                    .is_some_and(|s| !s.trim().is_empty())
+        }
+        Text { parts } => !parts.is_empty() && parts.iter().all(|p| unique(p)),
+        Record {
+            target,
+            title,
+            family,
+            implicit,
+        } => {
+            target_ok(target, title)
+                && (*implicit || unique(title))
+                && target.pack().as_str()
+                    == match family {
+                        Family::Class => "classes",
+                        Family::Feat | Family::SkillFeat => "feats-srd",
+                        Family::Heritage => "heritages",
+                    }
+        }
+        Examples { candidates } => {
+            matches!(row.require, Some(Examples { .. }))
+                && !candidates.is_empty()
+                && candidates.iter().all(|c| {
+                    target_ok(&c.target, &c.title)
+                        && c.target.pack().as_str() == "heritages"
+                        && c.ancestry.pack().as_str() == "ancestries"
+                        && !c.heading.trim().is_empty()
+                        && !c.paragraph.trim().is_empty()
+                })
+        }
+        Named { target, phrase } => owner != target && unique(phrase),
+        Alias { phrase, .. } | Spell { phrase, .. } => {
+            let key = normalize_title(phrase);
+            let spell = matches!(op, Spell { .. });
+            (if matches!(op, Alias { at_start: true, .. }) {
+                row.clause.starts_with(phrase)
+            } else {
+                unique(phrase)
+            }) && row
+                .aliases
+                .get(&key)
+                .is_some_and(|a| (a.target.pack().as_str() == "spells-srd") == spell)
+                && used.insert(key)
+        }
+        ClassOption {
+            target,
+            title,
+            phrase,
+            operand,
+            ..
+        } => {
+            target_ok(target, title)
+                && target.pack().as_str() == "classfeatures"
+                && unique(phrase)
+                && operand.as_ref().is_none_or(|o| unique(o))
+        }
+        ItemChoice { target, title, .. } => target_ok(target, title),
+        SameSkill {
+            target,
+            title,
+            first_clause,
+            ..
+        } => {
+            target_ok(target, title)
+                && target.pack().as_str() == "feats-srd"
+                && unique(title)
+                && matches!(row.require, Some(SameSkill { .. }))
+                && !first_clause.trim().is_empty()
+                && first_clause != &row.clause
+        }
+        Font { phrase, .. } | Companion { phrase, .. } => unique(phrase),
+        Tradition { .. } | CompanionStage { .. } => true,
+    }
 }

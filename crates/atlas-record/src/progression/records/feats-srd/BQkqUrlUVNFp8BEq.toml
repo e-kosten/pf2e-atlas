@@ -1,0 +1,6 @@
+# Wild Lights
+owner = "feats-srd:BQkqUrlUVNFp8BEq"
+
+[[prerequisite]]
+clause = "ability to cast dancing lights"
+aliases."dancing lights" = { target = "spells-srd:WBmvzNDfpwka3qT4", title = "Light" }

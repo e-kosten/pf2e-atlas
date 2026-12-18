@@ -1,0 +1,6 @@
+# Gremlin Scuttle
+owner = "feats-srd:T4fzPM7BHasKlI6P"
+
+[[prerequisite]]
+clause = "Scampering Sabotage or Scurry!"
+aliases."scurry!" = { target = "feats-srd:mzSKb12YVNN8U0NC", title = "Scurry! (Gremlin)" }

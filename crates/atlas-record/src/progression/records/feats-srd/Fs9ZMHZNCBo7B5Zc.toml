@@ -1,0 +1,12 @@
+# Vengeful Oath
+owner = "feats-srd:Fs9ZMHZNCBo7B5Zc"
+
+[[prerequisite]]
+clause = "paladin cause"
+
+[prerequisite.require]
+kind = "class_option"
+select = "champion_cause"
+target = "classfeatures:peEXunfbSD8WcMFk"
+title = "Justice"
+phrase = "paladin"

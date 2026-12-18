@@ -1,0 +1,13 @@
+# Ulfen Guard Dedication
+owner = "feats-srd:w9HxCfZLsFcwXJRS"
+
+[[prerequisite]]
+clause = "member of the Ulfen Guard, trained in Athletics and Intimidation"
+
+[prerequisite.require]
+kind = "all"
+of = [
+    { kind = "text", parts = ["member of the Ulfen Guard"] },
+    { kind = "skill", skill = "Athletics", minimum = "trained" },
+    { kind = "skill", skill = "Intimidation", minimum = "trained" },
+]

@@ -1,0 +1,6 @@
+# Clever Counterspell
+owner = "feats-srd:IMPP5pa8AmvCby4W"
+
+[[prerequisite]]
+clause = "Counterspell"
+aliases."counterspell" = { target = "feats-srd:EpBG4CFMNSZQx7vI", title = "Counterspell (Prepared)" }

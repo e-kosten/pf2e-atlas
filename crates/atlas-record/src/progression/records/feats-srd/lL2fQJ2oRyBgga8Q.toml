@@ -1,6 +1,14 @@
 # Occult Evolution
 owner = "feats-srd:lL2fQJ2oRyBgga8Q"
 
+[[prerequisite]]
+clause = "bloodline the grants occult spells"
+
+[prerequisite.require]
+kind = "tradition"
+select = "sorcerer_bloodline"
+tradition = "occult"
+
 [training]
 digest = "c2d0f6650df01e9beb1906c3bcf6007be1c435d42cbd666d09362a584a902e5b"
 

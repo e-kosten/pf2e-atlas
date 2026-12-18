@@ -1,6 +1,7 @@
 mod backgrounds;
 mod build_conditions;
 mod build_facts;
+mod declarations;
 mod deferred;
 mod evidence;
 mod lore;
@@ -17,6 +18,20 @@ use atlas_domain::{ActorSave, ClassProficiency};
 use atlas_foundry_model::{SourceContext, admit_document_source};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
+
+pub(super) fn visit(dir: &std::path::Path, check: &mut impl FnMut(&str, Value)) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            visit(&path, check)
+        } else if path.extension().is_some_and(|e| e == "json") {
+            let doc: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            if doc["system"].is_object() {
+                check(path.to_str().unwrap(), doc)
+            }
+        }
+    }
+}
 
 pub(super) fn record(pack: &str, source: Value) -> SourceBackedRecord {
     let body = serde_json::to_vec(&source).unwrap();

@@ -1,24 +1,10 @@
 //! Start from the pin, including providers for which no outcome was produced.
 //! This screen deliberately does not call the production sentence/list readers.
 use super::*;
-use crate::progression::tests::record;
+use crate::progression::tests::{record, visit};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs, path::Path};
-
-pub(super) fn visit(dir: &Path, check: &mut impl FnMut(Json)) {
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            visit(&path, check)
-        } else if path.extension().is_some_and(|e| e == "json") {
-            let doc: Json = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-            if doc["system"].is_object() {
-                check(doc)
-            }
-        }
-    }
-}
+use std::{collections::BTreeMap, fs};
 
 // A signal means "review this", not "this grants training". Preserve context
 // such as conditions outside the sentence, prompt predicates and co-awards.
@@ -351,7 +337,7 @@ fn audit_proficiency_sources() {
     let mut support = ProficiencySupport::default();
     // Actions can supply verified subjects to other providers (for example
     // Decipher Writing). They are witnesses, not passive training owners.
-    visit(&root.join("actions"), &mut |doc| {
+    visit(&root.join("actions"), &mut |_, doc| {
         support.observe(&record("actionspf2e", doc));
     });
     let mut candidates = vec![];
@@ -373,7 +359,7 @@ fn audit_proficiency_sources() {
         ("boons-and-curses", "boons-and-curses"),
         ("pathfinder-society-boons", "pathfinder-society-boons"),
     ] {
-        visit(&root.join(dir), &mut |doc| {
+        visit(&root.join(dir), &mut |_, doc| {
             let leads = inventory(&doc["system"]);
             let owner = record(pack, doc);
             support.observe(&owner);

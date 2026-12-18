@@ -1,0 +1,6 @@
+# Vitality-Manipulating Stance
+owner = "feats-srd:Tj79ePSD212EZjRM"
+
+[[prerequisite]]
+clause = "Stunning fist"
+aliases."stunning fist" = { target = "feats-srd:8bMmGBO6gsMfWZk3", title = "Stunning Blows" }

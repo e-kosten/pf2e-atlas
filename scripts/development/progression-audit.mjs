@@ -138,7 +138,7 @@ function readMappings(db, context, clauses, pairs) {
         globalUses.set(target, (globalUses.get(target) ?? 0) + 1);
       }
       const scope =
-        evidence === "qualified_title"
+        evidence === "qualified_title" || evidence === "qualified_identity"
           ? label
           : evidence === "named_spell"
             ? authoredName

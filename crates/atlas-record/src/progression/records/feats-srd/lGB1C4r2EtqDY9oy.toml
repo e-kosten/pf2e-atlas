@@ -1,0 +1,6 @@
+# Apparition Cloud
+owner = "feats-srd:lGB1C4r2EtqDY9oy"
+
+[[prerequisite]]
+clause = "Spirit Familiar"
+aliases."spirit familiar" = { target = "feats-srd:8VvRnIQI2x9bmlmQ", title = "Spirit Familiar (Animist)" }

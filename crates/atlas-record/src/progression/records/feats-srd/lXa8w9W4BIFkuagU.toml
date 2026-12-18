@@ -1,6 +1,16 @@
 # Tangle of Limbs
 owner = "feats-srd:lXa8w9W4BIFkuagU"
 
+[[prerequisite]]
+clause = "dokkaebi goblin heritage or Tian Xia origin"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "heritages:gf2CfXocpIQgRsCY", title = "Dokkaebi Goblin", family = "heritage" },
+    { kind = "text", parts = ["Tian Xia origin"] },
+]
+
 [training]
 digest = "d9b16afc274afd4ab9635ef0894fa1d1ead56b43183955a6028c928faecc7db0"
 

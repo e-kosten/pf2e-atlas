@@ -1,11 +1,10 @@
 mod build_conditions;
 mod build_selections;
 mod casting;
-pub(super) mod mixed;
+mod declared;
 mod qualified_companions;
 mod qualified_proficiency;
 mod remaining_build_facts;
-mod reviewed;
 mod skill_groups;
 
 use super::{
@@ -29,7 +28,7 @@ pub(super) struct ClauseParser<'a> {
     pub owner_archetype: Option<&'a str>,
     pub owner_class_traits: &'a [String],
     pub owner_traits: &'a [String],
-    pub assurance_skill_scope: bool,
+    pub declaration: Option<&'a super::mappings::Clause>,
     pub index: &'a ProgressionIndex,
 }
 
@@ -92,6 +91,11 @@ impl ClauseParser<'_> {
             start: self.source.len() - self.source.trim_start().len(),
         };
         let fragment = source.sub(0, source.text.trim_end_matches(['.', ' ']).len());
+        if let Some(input) = self.declaration.and_then(|claim| claim.require.as_ref()) {
+            return self
+                .bind(fragment, input)
+                .unwrap_or_else(|| self.unresolved());
+        }
         // Complete written conditions reserve their meaning ahead of bare-title
         // lookup. Explicit references and reviewed mappings keep priority.
         if !looks_like_reference(fragment.text)
@@ -99,8 +103,7 @@ impl ClauseParser<'_> {
             && !self.source.contains('<')
             && self.source.len() <= 1024
             && let Some(expression) = self
-                .reviewed_clause(fragment)
-                .or_else(|| self.build_condition(fragment))
+                .build_condition(fragment)
                 .or_else(|| self.qualified_casting(fragment))
                 .or_else(|| self.qualified_proficiency(fragment))
                 .or_else(|| self.qualified_companion(fragment))
@@ -350,13 +353,13 @@ impl ClauseParser<'_> {
                     ProficiencySubject::SkillGroup { group },
                 ));
             }
-            if let Some(capability) = companion_capability(fragment.text, self.owner) {
+            if let Some(capability) = companion_capability(fragment.text) {
                 return Some(Expression::Companion {
                     capability,
                     label: fragment.text.to_owned(),
                 });
             }
-            if let Some(mapping) = self.index.scoped_mapping(self.owner, fragment.text) {
+            if let Some(mapping) = self.alias(fragment.text) {
                 let candidate = self.index.mapped_candidate(mapping).filter(|candidate| {
                     candidate.family == "feat"
                         && matches!(candidate.key.pack().as_str(), "feats-srd" | "classfeatures")
@@ -512,22 +515,12 @@ fn dedication_title(text: &str) -> bool {
     normalize_title(text).ends_with(" dedication")
 }
 
-fn companion_capability(text: &str, owner: &RecordKey) -> Option<CompanionCapability> {
+fn companion_capability(text: &str) -> Option<CompanionCapability> {
     use CompanionCapability::*;
     match normalize_title(text).as_str() {
         "a familiar" | "you have a familiar" => Some(Familiar),
         "an animal companion" => Some(AnimalCompanion),
         "a construct companion" => Some(ConstructCompanion),
-        bare if owner.pack().as_str() == "feats-srd" => match (bare, owner.id().as_str()) {
-            ("familiar", "GkPbsX5RZWyI0qFj" | "espST21gwaZQFxpw" | "rAbfuZ1mc3lUYH41") => {
-                Some(Familiar)
-            }
-            ("animal companion", "mXNwdRSM9kZrT2Um" | "rAbfuZ1mc3lUYH41") => Some(AnimalCompanion),
-            ("construct companion", "XHy9inDi3oGZNd43" | "cTR67ZKDD1EKntXw") => {
-                Some(ConstructCompanion)
-            }
-            _ => None,
-        },
         _ => None,
     }
 }

@@ -1,6 +1,21 @@
 # Pactbinder Dedication
 owner = "feats-srd:uD8J9wAE3KB2w0Cf"
 
+[[prerequisite]]
+clause = "trained in Diplomacy as well as either Arcana, Nature Occultism, or Religion"
+
+[prerequisite.require]
+kind = "all"
+of = [
+    { kind = "skill", skill = "Diplomacy", minimum = "trained" },
+    { kind = "any", of = [
+        { kind = "skill", skill = "Arcana", minimum = "trained" },
+        { kind = "skill", skill = "Nature", minimum = "trained" },
+        { kind = "skill", skill = "Occultism", minimum = "trained" },
+        { kind = "skill", skill = "Religion", minimum = "trained" },
+    ] },
+]
+
 [training]
 digest = "00761a43b938b8f082edbd35bc19195ba1e84e87502c8f05df2612f3a040e3b8"
 

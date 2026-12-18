@@ -1,0 +1,19 @@
+# Sepulchral Sublimation
+owner = "feats-srd:wnrlBkwVr8BSVAZt"
+
+[[prerequisite]]
+clause = "cleric with a negative font, oracle of bones, or necromancer wizard"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "all", of = [
+        { kind = "record", target = "classes:EizrWvUPMS67Pahd", title = "Cleric", family = "class" },
+        { kind = "font", font = "harm", phrase = "negative font" },
+    ] },
+    { kind = "all", of = [
+        { kind = "record", target = "classes:pWHx4SXcft9O2udP", title = "Oracle", family = "class" },
+        { kind = "class_option", select = "oracle_mystery", target = "classfeatures:IaxmCkdsPlA52spu", title = "Bones", phrase = "bones", operand = "bones" },
+    ] },
+    { kind = "text", parts = ["necromancer wizard"] },
+]

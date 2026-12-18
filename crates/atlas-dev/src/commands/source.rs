@@ -12,7 +12,20 @@ use args::{AnalyzeOptions, AuditPathsOptions, LoadOptions};
 
 pub(crate) fn run_prerequisite_mappings() -> Result<ExitCode, String> {
     let mappings = atlas_record::progression::prerequisite_mappings()?;
-    write_json_data(mappings)?;
+    // This diagnostic is grouped by owner for comparing source revisions.
+    // Resolution itself always sees only the aliases of the matched clause.
+    let scoped = mappings
+        .records
+        .iter()
+        .filter_map(|(key, rows)| {
+            let aliases = rows
+                .iter()
+                .flat_map(|r| r.aliases.iter())
+                .collect::<std::collections::BTreeMap<_, _>>();
+            (!aliases.is_empty()).then_some((key, aliases))
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    write_json_data(&serde_json::json!({"mappings":mappings.mappings,"scoped":scoped}))?;
     Ok(ExitCode::SUCCESS)
 }
 

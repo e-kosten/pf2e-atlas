@@ -1,6 +1,18 @@
 # Tattooed Historian Dedication
 owner = "feats-srd:oKjyD46NmkKx1OvO"
 
+[[prerequisite]]
+clause = "trained in Belkzen Lore, Orc Lore, Orc Pantheon Lore, or (at the GM's discretion) a related Lore skill"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "skill", skill = "Belkzen Lore", minimum = "trained" },
+    { kind = "skill", skill = "Orc Lore", minimum = "trained" },
+    { kind = "skill", skill = "Orc Pantheon Lore", minimum = "trained" },
+    { kind = "text", parts = ["trained in", "(at the GM's discretion) a related Lore skill"] },
+]
+
 [training]
 digest = "6ed99a54ee69c0ce27400dbb0aade84cb9fbf754fdc8ba48c94367fb0e713ee1"
 

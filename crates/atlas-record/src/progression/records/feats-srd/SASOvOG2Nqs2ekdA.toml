@@ -1,0 +1,6 @@
+# Forceful Push
+owner = "feats-srd:SASOvOG2Nqs2ekdA"
+
+[[prerequisite]]
+clause = "ability to cast mage hand"
+aliases."mage hand" = { target = "spells-srd:pwzdSlJgYqN7bs2w", title = "Telekinetic Hand" }

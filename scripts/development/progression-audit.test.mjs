@@ -408,6 +408,17 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     [owner]: ["present", 0, "present", 1],
     [secondOwner]: ["present", 0, "renamed", 0],
   });
+  prepare({
+    kind: "record",
+    record_key: scoped[owner].companion.target,
+    label: "Companion",
+    evidence: "qualified_identity",
+  });
+  publish(0, 11);
+  assert.deepEqual(
+    compare(afterScoped, snapshot("scoped-identity")).mappingChanges,
+    [],
+  );
   writeScopedCatalog({
     [secondOwner]: scoped[secondOwner],
     [owner]: scoped[owner],
