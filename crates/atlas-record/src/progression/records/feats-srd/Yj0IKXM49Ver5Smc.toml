@@ -1,0 +1,6 @@
+# Siphoning Touch
+owner = "feats-srd:Yj0IKXM49Ver5Smc"
+
+[[prerequisite]]
+clause = "ability to cast vampiric touch"
+aliases."vampiric touch" = { target = "spells-srd:N1Z1oLPdBxaSgrEE", title = "Vampiric Feast" }

@@ -1,6 +1,12 @@
+mod backgrounds;
 mod build_conditions;
 mod build_facts;
+mod declarations;
+mod deferred;
+mod evidence;
+mod lore;
 mod mixed;
+mod outcomes;
 mod qualified_casting;
 mod qualified_requirements;
 mod reviewed;
@@ -13,7 +19,37 @@ use atlas_foundry_model::{SourceContext, admit_document_source};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 
-fn record(pack: &str, source: Value) -> SourceBackedRecord {
+/// Resolve links against the sources admitted to this fixture.
+#[derive(Default)]
+pub(super) struct GrantFixture {
+    pub(super) support: ProficiencySupport,
+    index: SourceReferenceIndex,
+}
+impl GrantFixture {
+    pub(super) fn observe(&mut self, record: &SourceBackedRecord) {
+        self.support.observe(record);
+        self.index.insert_source(record.key(), record.source());
+    }
+    pub(super) fn interpret(&self, owner: &SourceBackedRecord) -> ProficiencyEvidence {
+        super::outcomes::links::resolve(&self.support, owner, &self.index).0
+    }
+}
+
+pub(super) fn visit(dir: &std::path::Path, check: &mut impl FnMut(&str, Value)) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            visit(&path, check)
+        } else if path.extension().is_some_and(|e| e == "json") {
+            let doc: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            if doc["system"].is_object() {
+                check(path.to_str().unwrap(), doc)
+            }
+        }
+    }
+}
+
+pub(super) fn record(pack: &str, source: Value) -> SourceBackedRecord {
     let body = serde_json::to_vec(&source).unwrap();
     let admission = admit_document_source(
         "Item",
@@ -75,7 +111,7 @@ fn indexed_requirements_preserve_storage_and_subject_keys() {
 }
 
 #[test]
-fn fixed_skill_grants_exclude_equipment_and_spinoff_rules() {
+fn proficiency_outcomes_exclude_equipment_and_spinoff_rules() {
     for (pack, kind, rule_fields) in [
         ("equipment-srd", "equipment", json!({})),
         (
@@ -100,7 +136,7 @@ fn fixed_skill_grants_exclude_equipment_and_spinoff_rules() {
                    "system": {"rules": [rule]}}),
         );
         assert!(
-            fixed_skill_grants(&source).is_empty(),
+            proficiency_evidence(&source).bindings().is_empty(),
             "{kind}: {rule_fields}"
         );
     }
@@ -2115,7 +2151,7 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
     assert!(matches!(
         check(3).condition,
         Some(Gate::SkillRank {
-            rank: ProficiencyRank::Legendary,
+            rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Legendary),
             comparison: GrantComparison::Exact,
             ..
         })
@@ -2365,12 +2401,17 @@ fn only_an_unconditional_upgrade_from_the_bound_choice_establishes_training() {
                upgrade, {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}
             ]}}),
         );
-        assert!(fixed_skill_grants(&source).is_empty());
+        assert!(
+            proficiency_evidence(&source)
+                .bindings()
+                .iter()
+                .all(|row| row.selection != OutcomeSelection::Fixed)
+        );
         assert!(award_skills(&source, 1).choices.is_empty());
         let grants = award_skills(&source, 3);
         assert_eq!(grants.choices.len(), usize::from(expected));
         if let Some(grant) = grants.choices.first() {
-            assert_eq!(grant.producer, 0);
+            assert_eq!(grant.producer, Some(0));
             assert_eq!(grant.options.len(), 2);
             assert_eq!(grant.field, "/system/rules/2");
         }
@@ -2499,6 +2540,101 @@ fn award_skills(provider: &SourceBackedRecord, index: usize) -> AwardSkills {
 }
 
 #[test]
+fn linked_limited_training_cannot_prove_a_permanent_co_award() {
+    for end in ["", " This proficiency lasts until you prepare again."] {
+        for automated in [false, true] {
+            let mut rules = vec![
+                json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.society.rank","value":1}),
+            ];
+            if automated {
+                rules.push(json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.arcana.rank","value":1}));
+            }
+            let index = rules.len();
+            rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}));
+            let provider = record(
+                "backgrounds",
+                json!({"_id":"LinkedTraining01","name":"Apprentice","type":"background","system":{
+                    "description":{"value":format!("<p>You are trained in Arcana and gain the @UUID[Compendium.pf2e.feats-srd.Item.Example] skill feat.{end}</p>")},
+                    "rules":rules
+                }}),
+            );
+            let grants = award_skills(&provider, index).fixed;
+            assert_eq!(grants.len(), 1 + usize::from(end.is_empty()));
+            assert!(grants.iter().any(|g| g.field == "/system/rules/0"));
+            if automated {
+                let rows = proficiency_evidence(&provider).bindings();
+                assert_eq!(
+                    rows[1].lifetime.supports_permanent_training(),
+                    end.is_empty()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn conflicting_skill_choices_cannot_establish_an_award() {
+    let path = std::path::Path::new(&std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+        .join("packs/pf2e/feats/archetype/magic-warrior/magic-warrior-dedication.json");
+    let original: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    for changed in [false, true] {
+        let mut doc = original.clone();
+        let rules = doc["system"]["rules"].as_array_mut().unwrap();
+        if changed {
+            rules[1]["choices"][1]["value"] = json!("religion");
+        }
+        let index = rules.len();
+        rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}));
+        let source = record("feats-srd", doc);
+        assert_eq!(
+            award_skills(&source, index).choices.len(),
+            usize::from(!changed)
+        );
+    }
+}
+
+#[test]
+fn timed_rule_training_cannot_prove_a_permanent_co_award() {
+    for selected in [false, true] {
+        let binding = if selected {
+            "{item|flags.system.rulesSelections.option}"
+        } else {
+            "arcana"
+        };
+        let skill = if selected {
+            "one skill of your choice"
+        } else {
+            "Arcana"
+        };
+        for temporary in [true, false] {
+            let end = if temporary {
+                " This proficiency lasts until you prepare again."
+            } else {
+                ""
+            };
+            let source = record(
+                "feats-srd",
+                json!({"_id":"TimedTraining001","type":"feat","name":"Practice","system":{
+                    "description":{"value":format!("<p>You become trained in {skill}.{end}</p>")},
+                    "rules":[
+                    {"key":"ChoiceSet","flag":"option","choices":[{"value":"stealth","label":"Stealth"},{"value":"society","label":"Society"}]},
+                    {"key":"ActiveEffectLike","mode":"upgrade","path":format!("system.skills.{binding}.rank"),"value":1},
+                    {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","value":1},
+                    {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}
+                ]}}),
+            );
+            let grants = award_skills(&source, 3);
+            assert_eq!(grants.choices.len(), usize::from(selected && !temporary));
+            assert_eq!(grants.fixed.len(), 1 + usize::from(!selected && !temporary));
+            let rows = proficiency_evidence(&source).bindings();
+            let row = rows.iter().find(|r| r.field == "/system/rules/1").unwrap();
+            assert_eq!(row.lifetime.supports_permanent_training(), !temporary);
+        }
+    }
+}
+
+#[test]
 fn matching_rechecked_training_excludes_other_branches_and_acquisition() {
     let provider = record(
         "classfeatures",
@@ -2513,7 +2649,10 @@ fn matching_rechecked_training_excludes_other_branches_and_acquisition() {
     let matched = award_skills(&provider, 1).fixed;
     assert_eq!(matched.len(), 1);
     assert_eq!(matched[0].field, "/system/rules/3");
-    assert_eq!(fixed_skill_grants(&provider)[0].field, "/system/rules/0");
+    assert_eq!(
+        proficiency_evidence(&provider).bindings()[0].field,
+        "/system/rules/0"
+    );
 }
 
 #[test]
@@ -2538,7 +2677,12 @@ fn guarded_training_belongs_to_the_exact_earlier_prompt_and_award() {
             ]}
         }),
     );
-    assert!(fixed_skill_grants(&provider).is_empty());
+    assert!(
+        proficiency_evidence(&provider)
+            .bindings()
+            .iter()
+            .all(|row| row.selection != OutcomeSelection::Fixed)
+    );
     for (index, expected) in [(8, "/system/rules/2"), (10, "/system/rules/4")] {
         let matched = award_skills(&provider, index).fixed;
         assert_eq!(matched.len(), 1, "{matched:?}");

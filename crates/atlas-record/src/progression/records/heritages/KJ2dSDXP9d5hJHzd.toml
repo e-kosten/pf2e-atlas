@@ -1,0 +1,12 @@
+# Frightful Goloma
+owner = "heritages:KJ2dSDXP9d5hJHzd"
+
+[training]
+digest = "2f23d422d68b8e59824ae3219c7a139521aa92bbc642242fe43288d7c686df6e"
+
+[[training.award]]
+key = "0:53"
+clause = "You are trained in Intimidation (or another skill of your choice if you were already trained in Intimidation) and gain the @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] skill feat as a bonus feat."
+claim = [0]
+paths = ["system.skills.intimidation.rank"]
+fallback = { condition = "you’re already trained in Intimidation", when = "trained" }

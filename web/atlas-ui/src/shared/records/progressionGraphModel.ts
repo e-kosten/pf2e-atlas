@@ -387,6 +387,35 @@ export function* branchChoices(
   }
 }
 
+// An open grant has no outgoing skill list. Keep only concrete paths already
+// drawn from a reverse lookup, including their exact evidence and route IDs.
+export function retainFocusedGrants(
+  graph: GraphContents,
+  source: string,
+  choices: Map<string, GraphChoice>,
+) {
+  for (const edge of graph.relations.values()) {
+    if (edge.source !== source || !edge.access) continue;
+    const item = graph.items.get(edge.target);
+    if (!item) continue;
+    for (const route of edge.access) {
+      if (route.kind !== "effect" || !route.outcome.grant_id) continue;
+      const id = JSON.stringify([source, edge.target, route.id]);
+      if (!choices.has(id))
+        choices.set(id, {
+          id,
+          kind: "access",
+          item,
+          label: item.label,
+          source,
+          target: edge.target,
+          route,
+          fromLink: true,
+        });
+    }
+  }
+}
+
 export function choiceConnectors(graph: GraphContents) {
   const connectors = new Map<string, string>();
   for (const edge of graph.relations.values()) {

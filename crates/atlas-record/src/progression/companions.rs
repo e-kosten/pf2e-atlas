@@ -17,11 +17,8 @@ use std::{
     sync::LazyLock,
 };
 
-const CATALOG: &str = include_str!(concat!(env!("OUT_DIR"), "/companion_acquisition.json"));
-
-pub fn catalog_input() -> &'static str {
-    CATALOG
-}
+pub(super) const CATALOG: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/companion_acquisition.json"));
 
 type CompanionCatalogs = BTreeMap<CompanionCapability, CompanionCatalog>;
 

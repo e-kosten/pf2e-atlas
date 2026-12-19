@@ -157,18 +157,22 @@ test("wrapped values and validation retain the advanced control grid", async ({
   ).toBeVisible();
   const rows = await drawer.locator(".rule").all();
   expect(rows).toHaveLength(2);
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     await expect(row).toHaveCSS("display", "grid");
+    const field = await row.locator(".rule-fields").boundingBox();
+    expect(field).not.toBeNull();
     const operator = await row.locator(".rule-operators").boundingBox();
     const value = await row.locator(".filter-rule-value").boundingBox();
     const remove = await row.locator(".rule-remove").boundingBox();
     expect(operator).not.toBeNull();
     expect(value).not.toBeNull();
     expect(remove).not.toBeNull();
-    expect(
-      Math.max(operator!.y, value!.y, remove!.y) -
-        Math.min(operator!.y, value!.y, remove!.y),
-    ).toBeLessThanOrEqual(2);
+    expect(Math.abs(field!.y - remove!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(operator!.y - value!.y)).toBeLessThanOrEqual(2);
+    // Kind wraps under its heading. The numeric input stays alongside its field.
+    if (index === 0)
+      expect(operator!.y).toBeGreaterThanOrEqual(field!.y + field!.height);
+    else expect(Math.abs(field!.y - operator!.y)).toBeLessThanOrEqual(2);
     expect(
       await row.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true);
@@ -378,6 +382,7 @@ test("narrow advanced filters use a native drawer with keyboard focus return", a
 }) => {
   await page.setViewportSize({ width: 650, height: 900 });
   await page.goto("/search");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   const trigger = page.getByRole("button", {
     name: "Advanced filters",
     exact: true,
@@ -489,7 +494,7 @@ for (const width of [1680, 820]) {
     await input.press("Tab");
     // Ant's native clear control is a keyboard stop before the choice rows.
     const clear = menu.getByRole("button", {
-      name: "close-circle",
+      name: "Clear",
       exact: true,
     });
     await expect(clear).toBeFocused();
@@ -632,6 +637,7 @@ test("related entry editing keeps its footer in view as nested groups grow", asy
 }) => {
   await page.setViewportSize({ width: 390, height: 500 });
   await page.goto("/search");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("button", { name: "Advanced filters", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "Advanced filters", exact: true });
   const addCondition = drawer.getByRole("combobox", { name: "Add condition" });
@@ -673,6 +679,7 @@ test("deeply nested field menus and actions fit the narrow Advanced drawer", asy
 }) => {
   await page.setViewportSize({ width: 320, height: 500 });
   await page.goto("/search");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("button", { name: "Advanced filters", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "Advanced filters", exact: true });
   for (let level = 0; level < 6; level++) {

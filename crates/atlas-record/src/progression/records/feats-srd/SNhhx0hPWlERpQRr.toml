@@ -1,0 +1,12 @@
+# Corpse Tender Dedication
+owner = "feats-srd:SNhhx0hPWlERpQRr"
+
+[training]
+digest = "ba904a20e2cead73ae45cfbc8c5bfb1642ba4ef7f64c818ef3f09f74f2eb3e29"
+
+[[training.award]]
+key = "1:0"
+clause = "You become trained in Diplomacy; if already trained, you instead become trained in another skill of your choice."
+claim = [0]
+paths = ["system.skills.diplomacy.rank"]
+fallback = { condition = "you’re already trained in Diplomacy", when = "trained" }

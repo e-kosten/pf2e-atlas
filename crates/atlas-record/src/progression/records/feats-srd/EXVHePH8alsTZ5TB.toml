@@ -1,0 +1,17 @@
+# Hellspawn
+owner = "feats-srd:EXVHePH8alsTZ5TB"
+
+[training]
+digest = "169faa01e27d49bd9c01ceaeb0785155b8f3faefef54eb48c5a14dcbc591cceb"
+
+[[training.award]]
+key = "0:152"
+clause = "You are trained in Deception and Legal Lore. If you were already trained in Deception (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.deception.rank"]
+fallback = { condition = "you’re already trained in Deception", when = "trained" }
+
+[[training.award]]
+key = "{\"kind\":\"lore\",\"name\":\"Legal Lore\"}"
+clause = "You are trained in Deception and Legal Lore. If you were already trained in Deception (from your background or class, for example), you instead become trained in a skill of your choice."
+grant = [{ subjects = ["Legal Lore"] }]

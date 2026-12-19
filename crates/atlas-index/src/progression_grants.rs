@@ -65,10 +65,20 @@ struct CheckedGrantBatch {
     sql_input: Option<String>,
 }
 
+pub(crate) type SelectionPools = Vec<(
+    RecordKey,
+    atlas_record::progression::access::selectable::Pool,
+    u8,
+)>;
 #[derive(Default)]
 pub(crate) struct ProgressionGrantCache {
+    pub(super) substitutions:
+        RefCell<BTreeMap<RecordKey, crate::progression_substitutions::SubstitutionReview>>,
+    pub(crate) ambition_members: std::cell::OnceCell<String>,
+    pub(crate) paragon_members: std::cell::OnceCell<String>,
+    pub(crate) selections: std::cell::OnceCell<SelectionPools>,
     batches: RefCell<BTreeMap<GrantScope, CheckedGrantBatch>>,
-    provider_sources: RefCell<BTreeMap<RecordKey, Arc<SourceBackedRecord>>>,
+    pub(super) provider_sources: RefCell<BTreeMap<RecordKey, Arc<SourceBackedRecord>>>,
 }
 
 struct GrantCandidate {
@@ -82,6 +92,11 @@ struct GrantCandidate {
 
 impl GrantCandidate {
     fn check(self, source: &SourceBackedRecord) -> Option<CheckedProgressionGrant> {
+        if atlas_record::progression::feat_substitutions()
+            .any(|claim| claim.reserves_rule(source, &self.field, &self.target))
+        {
+            return None;
+        }
         let (kind, level) = if source.key().pack().as_str() == "classes" {
             (
                 ProgressionAccessKind::ScheduledGrant,
@@ -173,7 +188,7 @@ impl SqliteIndexReader {
         read(batch)
     }
 
-    fn progression_pack_applies(&self, key: &RecordKey) -> bool {
+    pub(crate) fn progression_pack_applies(&self, key: &RecordKey) -> bool {
         reference_pack_applies(
             self.context().reference_preparation.as_ref(),
             "pf2e",

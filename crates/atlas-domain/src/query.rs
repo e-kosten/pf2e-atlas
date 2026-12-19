@@ -3,6 +3,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Number;
 use std::collections::BTreeSet;
 
+/// Verified proficiency outcomes, including conditional and temporary possibilities.
+pub const PROFICIENCY_GRANTS: &str = "proficiency_grants";
+
+/// Indexed progression changes other than proficiency floors.
+pub const PROGRESSION_EFFECTS: &str = "progression_effects";
+/// Capability tokens and case-sensitive keys for deferred grants.
+pub const PROGRESSION_EFFECT_TARGET: &str = "progression_effects[].target";
+
 /// Root collection of modeled feat skill prerequisites.
 pub const SKILL_PREREQUISITES: &str = "feat.skill_prerequisites";
 

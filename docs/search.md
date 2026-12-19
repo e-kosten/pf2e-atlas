@@ -148,6 +148,51 @@ separate condition. For example, combine **Duration** of at least 10 minutes
 with **Sustained** set to **No**. The spell page shows the original duration,
 including any conditions in the rules text.
 
+### Find a feat that improves a proficiency
+
+Choose **Ancestry Feat** in **Kind**, then open **Advanced → Add condition**
+and choose **Grants proficiency**. Select **Deception** and **Expert**.
+Open **Expert Longevity** and select **Progression** to see the conditions.
+During daily preparations, Ancestral Longevity trains you in one skill.
+Expert Longevity lets you also become an expert in a skill you’re already
+trained in, such as Deception. Both benefits end at your next daily preparations.
+
+**Memory of Skill** can also raise Deception from Trained to Expert.
+It lasts one minute when you use the action. A temporary rank can appear
+in results even when it cannot qualify you for a permanent feat.
+
+Clear **Ancestry Feat** to include **Captivator Dedication**. It lets you
+choose Deception or Diplomacy. You become trained in your chosen skill,
+or an expert if you’re already trained in it.
+
+For a different example, change the rank to **Trained**. Wizard Dedication
+can give you training in Deception if you’re already trained in Arcana.
+Open **Progression** to see which skill the condition checks.
+
+To find backgrounds that can grant Trained in Deception, choose **Background**
+in **Kind**. With **Selection** set to **Open choice**, you can find
+**Mechanical Symbiosis**. The GM chooses a skill the clockwork entity
+knows well. Its separate Arcana training is fixed. Use **Choose from a list**
+for explicitly named alternatives.
+
+Clear **Kind** and **Selection** and switch back to **Expert** to find
+**Golden League Xun Dedication**. You choose
+two skills from Athletics, Deception, Intimidation and Stealth. If you’re
+already an expert in the listed skills, you can choose two other skills
+you’re trained in instead.
+
+For a saving throw, try **Fortitude** and **Master**. Perfection’s Path
+lets you raise one save from Expert to Master when you take the feat.
+**Timing** describes when a benefit can start. **Duration** describes how
+long it lasts.
+
+**Expert** matches an explicit Expert stage. Choose **at least** to include
+higher ranks. Selection, duration and level in one condition must describe
+the same benefit. Two separate conditions can match alternatives that you
+can’t take together. Use **Progression effect** to find other changes such as
+darkvision or a spell slot. Excluding either condition removes records with
+a matching indexed outcome. Atlas can miss exceptions written only in prose.
+
 ### Find feats and dedications by prerequisite
 
 To focus on feats, choose **Character Advancement** in **Kind**. For skill and

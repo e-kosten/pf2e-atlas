@@ -1,0 +1,12 @@
+# Undead Companion
+owner = "feats-srd:espST21gwaZQFxpw"
+
+[[prerequisite]]
+clause = "an animal companion or familiar"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "companion", companion = "animal_companion", phrase = "an animal companion" },
+    { kind = "companion", companion = "familiar", phrase = "familiar" },
+]

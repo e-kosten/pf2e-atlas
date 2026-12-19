@@ -109,25 +109,38 @@ different corpus root and `--json` for the validation report.
 
 ## Review prerequisite links
 
-From the repository root, capture the current private workspace before setup
-refreshes its references. Export the compiled mappings with `atlas-dev` so
-the audit uses the same entries as ingest. Capture the workspace again after
-setup and compare the two snapshots with the repository's Node toolchain.
+Use private workspaces and the matching source checkouts. Before changing
+a pin or declaration, export the baseline mappings with the baseline binary
+and snapshot the prepared workspace. Repeat with the candidate binary and
+its refreshed workspace. For a removed declaration keep the old file too.
 
 ```bash
-cargo run --locked -p atlas-dev -- source prerequisite-mappings > prerequisite-mappings.json
-node scripts/development/progression-audit.mjs snapshot .atlas/workspace.sqlite prerequisite-mappings.json > before.json
-# Rebuild the private workspace against the candidate source.
-node scripts/development/progression-audit.mjs snapshot .atlas/workspace.sqlite prerequisite-mappings.json > after.json
-node scripts/development/progression-audit.mjs compare before.json after.json > progression-changes.json
+# Run once on each side with the corresponding checkout and private index.
+side=before  # use after for the candidate
+export ATLAS_AUDIT_SOURCE=/path/to/matching/pf2e
+export ATLAS_AUDIT_INDEX=/path/to/private/workspace.sqlite
+cargo run --locked -p atlas-dev -- source prerequisite-mappings > "$side-mappings.json"
+node scripts/development/progression-audit.mjs snapshot "$ATLAS_AUDIT_INDEX" "$side-mappings.json" > "$side.json"
 ```
 
-Snapshots use a single read-only transaction and retain compact clause and
-catalog evidence. Export the mappings again if you edit the TOML catalog.
-The report lists changed links by exact record key and source
-field, plus mapping use, target status and title candidates. See
-[prerequisite mapping review](source-research.md#prerequisite-mapping-review-during-a-source-upgrade)
-for how to review the results.
+From the candidate checkout with the candidate paths still set, compare
+the snapshots and run the pinned audit.
+
+```bash
+node scripts/development/progression-audit.mjs compare before.json after.json > progression-changes.json
+cargo test --locked --release -p atlas-ingest --lib audit_prerequisite_declarations -- --ignored
+```
+
+Use the same snapshot script for both sides. Format 3 captures expressions,
+published links and mapping status in a read transaction. It compares clauses
+by owner and field. The Rust audit separately checks source and preparation
+identity, ordered root field coverage, exact declaration attachment, complete
+fallback to text and each alias's target, evidence and range in that field.
+Investigate changed counts before updating the pinned expectations.
+
+A clean comparison can miss edits to the wording or declarations. Follow the
+[declaration review procedure](source-research.md#review-progression-declarations)
+for meaning, partial losses and independent grant changes.
 
 ## Review equipment families
 

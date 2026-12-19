@@ -1,0 +1,12 @@
+# Officer's Medical Training
+owner = "feats-srd:YgVl3kHqhavaqcEw"
+
+[training]
+digest = "80619ec0dde83ca7e8b0b4e617b71c21d29ef7570f474dfba8b01ed9d34e0b8e"
+
+[[training.award]]
+key = "1:72"
+clause = "You are trained in Medicine and can use your Intelligence modifier in place of your Wisdom modifier for Medicine checks. If you are already trained in Medicine, you instead become trained in another skill of your choosing."
+claim = [0]
+paths = ["system.skills.medicine.rank"]
+fallback = { condition = "you’re already trained in Medicine", when = "trained" }

@@ -1,0 +1,17 @@
+# Goloma Lore
+owner = "feats-srd:vNDCXpumBONpk5JO"
+
+[training]
+digest = "5ed4d64ca18c2450607bfeef3defd831aec85816d52d460be24f52eadd8c8647"
+
+[[training.award]]
+key = "0:119"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.survival.rank", "system.skills.stealth.rank"]
+fallback = { condition = "you would automatically become trained in Stealth or Survival", affected = true, subjects = ["Stealth", "Survival"] }
+
+[[training.award]]
+key = "0:284:training:0"
+clause = "You also become trained in Goloma Lore."
+grant = [{ subjects = ["Goloma Lore"] }]

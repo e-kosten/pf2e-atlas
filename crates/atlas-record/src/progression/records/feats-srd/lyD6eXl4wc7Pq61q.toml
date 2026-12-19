@@ -1,0 +1,12 @@
+# Loremaster Dedication
+owner = "feats-srd:lyD6eXl4wc7Pq61q"
+
+[evidence]
+reason = "Use the action's skill group. The automation substitutes Nature for Society."
+clause = "If you have legendary proficiency in a skill used to @UUID[Compendium.pf2e.actionspf2e.Item.Decipher Writing], you gain expert proficiency in Loremaster Lore, but you can't increase your proficiency rank in Loremaster Lore by any other means."
+rule.kind = "action_skills"
+rule.group = "decipher_writing"
+rule.action = "actionspf2e:d9gbpiQjChYDYA2L"
+rule.digest = "43a18f7f39c4202635b1206b5b7c2315383e81fdb4980974c44a32741daa1957"
+rule.lore = "Loremaster Lore"
+rule.formula = "match(when(gte(@actor.system.skills.arcana.rank, 4), 2),when(gte(@actor.system.skills.occultism.rank, 4), 2),when(gte(@actor.system.skills.nature.rank, 4), 2),when(gte(@actor.system.skills.religion.rank, 4), 2),1)"

@@ -1,0 +1,6 @@
+# Obscured Terrain
+owner = "feats-srd:wHwjoK3E1Ot9kkV0"
+
+[[prerequisite]]
+clause = "ability to cast obscuring mist"
+aliases."obscuring mist" = { target = "spells-srd:9XHmC2JgTUIQ1CCm", title = "Mist" }

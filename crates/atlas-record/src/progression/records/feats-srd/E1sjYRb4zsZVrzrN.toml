@@ -1,0 +1,12 @@
+# Innocuous
+owner = "feats-srd:E1sjYRb4zsZVrzrN"
+
+[training]
+digest = "68ce64c619ee328350ac2f1a4fce7c65f6b625f361b6c937a174e3721cd6f819"
+
+[[training.award]]
+key = "1:130"
+clause = "You gain the trained proficiency rank in Deception (or another skill of your choice, if you're already trained in Deception)."
+claim = [0]
+paths = ["system.skills.deception.rank"]
+fallback = { condition = "you’re already trained in Deception", when = "trained" }

@@ -1,0 +1,14 @@
+# Advanced Hallowed Spell
+owner = "feats-srd:4nFsGmPdWvFrwjgF"
+
+[[prerequisite]]
+clause = "necromancer initial school spell or death initial domain spell"
+aliases."necromancer initial school spell" = { target = "spells-srd:BH3sUerzMb2bWnv1", title = "Call of the Grave" }
+aliases."death initial domain spell" = { target = "spells-srd:HG4afO9EOGEU9bZN", title = "Death's Call" }
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "spell", phrase = "necromancer initial school spell", access = "focus" },
+    { kind = "spell", phrase = "death initial domain spell", access = "focus" },
+]

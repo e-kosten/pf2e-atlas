@@ -1,0 +1,18 @@
+# Elementally Infused
+owner = "backgrounds:YGJzgmHNqw9C72Kb"
+
+[training]
+digest = "c9825cc3d47f6fa9a59ca077022704696e4b17d8777b165152762a762447e3d5"
+
+[[training.award]]
+key = "plane"
+clause = "Choose one elemental plane: Air, Earth, Fire, Metal, Water, or Wood. You are trained in the corresponding Lore skill: Plane of Air Lore, Plane of Earth Lore, Plane of Fire Lore, Plane of Metal Lore, Plane of Water Lore, or Plane of Wood Lore."
+picks = 1
+options = [
+    { label = "Air", subjects = ["Plane of Air Lore"] },
+    { label = "Earth", subjects = ["Plane of Earth Lore"] },
+    { label = "Fire", subjects = ["Plane of Fire Lore"] },
+    { label = "Metal", subjects = ["Plane of Metal Lore"] },
+    { label = "Water", subjects = ["Plane of Water Lore"] },
+    { label = "Wood", subjects = ["Plane of Wood Lore"] },
+]

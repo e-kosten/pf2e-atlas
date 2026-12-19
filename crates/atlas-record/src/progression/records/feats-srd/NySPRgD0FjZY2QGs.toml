@@ -1,0 +1,20 @@
+# Consult the Stars
+owner = "feats-srd:NySPRgD0FjZY2QGs"
+
+[grant]
+digest = "d0822ec3339b819e4afcce394b75995d2e4da4ee5bcf771ef66a71a49936b781"
+reason = "The key attribute restricts the set of standard skills. The ten minutes are spent gaining the benefit."
+field = "/system/description/value"
+clause = "the chosen skill's key attribute must be Charisma, Intelligence, or Wisdom."
+restrictions = ["Once per day, spend 10 minutes reviewing a recent night’s sky. Choose a skill that uses Charisma, Intelligence, or Wisdom."]
+[grant.effect]
+kind = "temporary"
+key = "reading"
+target = { kind = "one_skill", eligible = [
+    "Arcana", "Crafting", "Deception", "Diplomacy", "Intimidation", "Medicine",
+    "Nature", "Occultism", "Performance", "Religion", "Society", "Survival",
+] }
+trigger = "event"
+expires = { kind = "next_daily_preparations" }
+prohibited = ["skill_increase", "permanent_option"]
+ranks = { kind = "floors", branches = [{ rank = "trained" }] }

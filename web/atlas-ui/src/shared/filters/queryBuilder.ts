@@ -14,6 +14,8 @@ import type {
   QuerySetMatch,
   QueryFieldState,
 } from "../../generated/atlas";
+export const PROFICIENCY_GRANTS = "proficiency_grants";
+export const PROGRESSION_EFFECTS = "progression_effects";
 export const CASTING_PREREQUISITES = "feat.casting_prerequisites";
 export const COMPANION_PREREQUISITES = "feat.companion_prerequisites";
 // A structural builder condition, never a backend catalog field.
@@ -412,6 +414,8 @@ export function builderPredicate(
       if (
         !child &&
         (field.path === "senses" ||
+          field.path === PROFICIENCY_GRANTS ||
+          field.path === PROGRESSION_EFFECTS ||
           field.path === CASTING_PREREQUISITES ||
           field.path === COMPANION_PREREQUISITES)
       )

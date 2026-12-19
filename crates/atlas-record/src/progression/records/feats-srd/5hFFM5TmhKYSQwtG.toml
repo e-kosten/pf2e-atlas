@@ -1,0 +1,20 @@
+# Animist Dedication
+owner = "feats-srd:5hFFM5TmhKYSQwtG"
+
+[grant]
+digest = "1edadb1f5d2afde4496f94d4a6695d5d4fa963a2a8b3ce8507b3d2a06f05206c"
+reason = "The bond identifies a group of skills. Attunement is required for every rank, including the later upgrades."
+field = "/system/description/value"
+clause = "You become bound to that apparition and can attune to it each day during your daily preparations to become trained in its apparition skills."
+restrictions = ["Choose an apparition when you gain the dedication. You can attune to it during daily preparations. You gain its skills only while attuned."]
+[grant.effect]
+kind = "temporary"
+key = "attunement"
+target = { kind = "lore_group", restriction = "Lore skills of your bound apparition" }
+trigger = "daily_preparations"
+expires = { kind = "while_active" }
+ranks = { kind = "floors", branches = [
+    { rank = "trained" },
+    { rank = "expert", level = 8 },
+    { rank = "master", level = 16 },
+] }

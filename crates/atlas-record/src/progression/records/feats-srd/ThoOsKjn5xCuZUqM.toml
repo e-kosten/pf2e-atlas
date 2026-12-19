@@ -1,0 +1,13 @@
+# Quick Contacts
+owner = "feats-srd:ThoOsKjn5xCuZUqM"
+
+[[prerequisite]]
+clause = "Connections or Criminal Connections"
+aliases."connections" = { target = "feats-srd:iCv8KTZ5PcF4GqeV", title = "Leverage Connections" }
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "alias", phrase = "Connections", at_start = true },
+    { kind = "record", target = "feats-srd:LDUWw2TeEEH0KA6M", title = "Criminal Connections", family = "skill_feat" },
+]

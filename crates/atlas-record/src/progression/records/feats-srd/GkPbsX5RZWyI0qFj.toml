@@ -1,0 +1,10 @@
+# Psychopomp Familiar
+owner = "feats-srd:GkPbsX5RZWyI0qFj"
+
+[[prerequisite]]
+clause = "familiar"
+
+[prerequisite.require]
+kind = "companion"
+companion = "familiar"
+phrase = "familiar"

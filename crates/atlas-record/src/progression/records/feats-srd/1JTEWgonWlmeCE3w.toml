@@ -1,0 +1,12 @@
+# Liberating Stride
+owner = "feats-srd:1JTEWgonWlmeCE3w"
+
+[[prerequisite]]
+clause = "liberator cause"
+
+[prerequisite.require]
+kind = "class_option"
+select = "champion_cause"
+target = "classfeatures:FCoMFUsth4xB4veC"
+title = "Liberation"
+phrase = "liberator"

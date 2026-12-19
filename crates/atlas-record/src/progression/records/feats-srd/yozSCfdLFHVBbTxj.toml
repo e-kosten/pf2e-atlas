@@ -1,0 +1,6 @@
+# Mature Animal Companion (Druid)
+owner = "feats-srd:yozSCfdLFHVBbTxj"
+
+[[prerequisite]]
+clause = "Animal Companion"
+aliases."animal companion" = { target = "feats-srd:f2Pl5dWEL9ZvEyI1", title = "Animal Companion" }

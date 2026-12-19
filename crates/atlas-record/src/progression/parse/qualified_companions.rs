@@ -7,7 +7,11 @@ use super::{ClauseParser, Expression, Fragment, Operator, normalize_title, split
 use atlas_domain::{CompanionCapability, TraitKey};
 use atlas_foundry_model::generated::PhysicalSystemSourceSize as Size;
 
-fn has(companion: Companion, qualification: Option<Qualification>, label: &str) -> Expression {
+pub(super) fn has(
+    companion: Companion,
+    qualification: Option<Qualification>,
+    label: &str,
+) -> Expression {
     leaf(
         BuildCondition::QualifiedCompanion(QualifiedCompanionRequirement::Has {
             companion,
@@ -30,7 +34,6 @@ impl ClauseParser<'_> {
         use Qualification::*;
 
         let text = normalize_title(fragment.text);
-        let feat_id = (self.owner.pack().as_str() == "feats-srd").then(|| self.owner.id().as_str());
         let (companion, qualification) = match text.as_str() {
             "a mature animal companion or an advanced construct companion" => {
                 let (_, parts) = split_group(fragment)?;
@@ -53,14 +56,6 @@ impl ClauseParser<'_> {
                     has(Pet, None, parts[1].text),
                 ]));
             }
-            "animal companion, pet, or bonded animal" if feat_id == Some("wteuGNhOXLvBudRQ") => {
-                let (_, parts) = split_group(fragment)?;
-                // The named operands are feats here, unlike the companion capability.
-                return Some(
-                    self.animal_companion_or_feats(&parts)
-                        .unwrap_or_else(|| self.unresolved()),
-                );
-            }
             "you have multiple animal companions" => {
                 return Some(leaf(
                     BuildCondition::QualifiedCompanion(QualifiedCompanionRequirement::Count {
@@ -69,10 +64,6 @@ impl ClauseParser<'_> {
                     }),
                     fragment.text,
                 ));
-            }
-            // The same words also name distinct Ranger and Druid progression feats.
-            "mature animal companion" if feat_id == Some("c6vqVL15nSP6lVAB") => {
-                (Animal, Some(Mature))
             }
             "animal companion that's large or greater" => {
                 (Animal, Some(MinimumSize { size: Size::Lg }))
@@ -138,23 +129,5 @@ impl ClauseParser<'_> {
             }
         };
         Some(has(companion, qualification, fragment.text))
-    }
-
-    fn animal_companion_or_feats(&self, parts: &[Fragment<'_>]) -> Option<Expression> {
-        let [animal, pet, bonded] = parts else {
-            return None;
-        };
-        let pet = self.named_reference(*pet)?;
-        let bonded = self.named_reference(*bonded)?;
-        if pet.linked_record()?.0 != &"feats-srd:6yPrvbSDaa8glLjn".parse().ok()?
-            || bonded.linked_record()?.0 != &"feats-srd:pLjvgeqwHrYdg411".parse().ok()?
-        {
-            return None;
-        }
-        Some(Operator::Or.group(vec![
-            capability(CompanionCapability::AnimalCompanion, *animal),
-            pet,
-            bonded,
-        ]))
     }
 }

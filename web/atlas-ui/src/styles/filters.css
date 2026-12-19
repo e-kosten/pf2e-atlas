@@ -1090,3 +1090,16 @@
 .filter-progression-from__types {
   inline-size: min(13rem, 100%);
 }
+
+.filter-timing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.filter-timing > .ant-select {
+  flex: 2 1 10rem;
+}
+.filter-timing > input {
+  flex: 1 1 5rem;
+  min-width: 0;
+}

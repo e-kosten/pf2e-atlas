@@ -1,0 +1,6 @@
+# Emboldened with Glorious Purpose
+owner = "feats-srd:uYhaIKxlvGj4YNCc"
+
+[[prerequisite]]
+clause = "Consults the Spirits"
+aliases."consults the spirits" = { target = "feats-srd:8cy4XIaSoL3UtpFq", title = "Consult the Spirits (Rivethun Emissary)" }

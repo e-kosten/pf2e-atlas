@@ -3189,12 +3189,23 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         &index,
         &follow_up.content,
     );
+    let training = atlas_search::test_support::record(
+        "feats",
+        "Item",
+        json!({
+            "_id":"trainingGrant001","name":"Skilled","type":"feat",
+            "system":{"category":"general","level":{"value":1},"rules":[
+              {"key":"ChoiceSet","rollOption":"benefit","choices":[{"value":"armor"},{"value":"save"}]},
+              {"key":"ActiveEffectLike","mode":"upgrade","path":"system.saves.fortitude.rank","value":2,"predicate":["benefit:save"]}
+            ]}
+        }),
+    );
     let fixture = Fixture::with_reference_data(
         false,
         None,
         Some(true),
         16,
-        vec![seed, alternative, dependent, follow_up],
+        vec![seed, alternative, dependent, follow_up, training],
     );
 
     let (status, detail) = fixture
@@ -3210,6 +3221,42 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         "Battle Medicine"
     );
     let generation = &detail["artifact_generation"];
+    let (status, grant) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(json!({
+               "record_key":"feats:trainingGrant001","artifact_generation":generation,
+               "read":{"kind":"graph","direction":"outgoing","scope":"outcomes","offset":0}
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{grant}");
+    let route = &grant["result"]["page"]["links"][0]["route"];
+    let outcome = &route["outcome"];
+    assert!(outcome.get("selection").is_none());
+    assert_eq!(outcome["effect"]["value"]["selection"], "named", "{grant}");
+    assert_eq!(route["kind"], "effect");
+    type Relation = atlas_app_model::ProgressionRelatedSubjectView;
+    serde_json::from_value::<Relation>(route.clone()).unwrap();
+    let mut wrong = route.clone();
+    wrong["kind"] = json!("reference");
+    assert!(serde_json::from_value::<Relation>(wrong).is_err());
+    let mut null = route.clone();
+    null["outcome"] = serde_json::Value::Null;
+    assert!(serde_json::from_value::<Relation>(null).is_err());
+    let mut missing = route.clone();
+    missing.as_object_mut().unwrap().remove("outcome");
+    assert!(
+        serde_json::from_value::<atlas_app_model::ProgressionRelatedSubjectView>(missing).is_err()
+    );
+    assert_eq!(outcome["effect"]["value"]["option"], 1);
+    assert_eq!(
+        outcome["timing"],
+        json!({"trigger":"acquisition","earliest_level":1})
+    );
+    assert!(outcome["presentation"].get("timing").is_none());
+    assert!(route.get("presentation").is_none());
     let (status, forward) = fixture
         .json(
             Method::POST,
@@ -3385,6 +3432,11 @@ async fn progression_transport_checks_root_and_generation() {
     assert_eq!(
         view["result"]["page"]["links"][0]["neighbor"]["label"],
         "Expert in Medicine"
+    );
+    assert!(
+        view["result"]["page"]["links"][0]["route"]
+            .get("outcome")
+            .is_none()
     );
 
     for (offset, expected) in [(100, StatusCode::OK), (12, StatusCode::BAD_REQUEST)] {

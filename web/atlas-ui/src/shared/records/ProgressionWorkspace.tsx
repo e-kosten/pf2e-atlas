@@ -13,10 +13,12 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { App } from "antd";
+import { App, Button, Select } from "antd";
 import { ExternalLink, ArrowLeft, BookOpen, FileText, Link } from "lucide-react";
 import {
   useCallback,
+  useContext,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -445,8 +447,14 @@ export function ProgressionWorkspace({
         );
       }
       const restore = () => {
-        const links = matchingOpenerLinks(pane, origin.href, origin.featSelection);
-        const link = links[origin.occurrence] ?? links[0];
+        const links = origin.modifier
+          ? []
+          : matchingOpenerLinks(pane, origin.href, origin.featSelection);
+        const link = origin.modifier
+          ? pane.parentElement?.querySelector<HTMLInputElement>(
+              ".progression-modifier input",
+            )
+          : (links[origin.occurrence] ?? links[0]);
         if (!link) return false;
         const scroller = progressionScroller(pane.firstElementChild ?? pane);
         if (scroller && origin.scroll != null) scroller.scrollTop = origin.scroll;
@@ -654,6 +662,50 @@ export function ProgressionWorkspace({
     },
     onGraphPrepared: openingGraph ? onGraphPrepared : undefined,
   };
+  function captureOpener(trigger: HTMLElement): ProgressionOpener | undefined {
+    const sectionKey = trigger.closest<HTMLElement>("[data-progression-pages]")?.dataset
+      .progressionPages;
+    const key = sectionKey ? (JSON.parse(sectionKey) as QueryKey) : undefined;
+    const section = key ? client.getQueryData<InfiniteData<unknown>>(key) : undefined;
+    const sectionDataset = trigger.closest<HTMLElement>(
+      "[data-progression-feat-level]",
+    )?.dataset;
+    const level = sectionDataset?.progressionFeatLevel;
+    const featSelection: ProgressionOpener["featSelection"] =
+      level === undefined
+        ? undefined
+        : {
+            level:
+              level === "unlisted" ? null : level === "any" ? "any" : Number(level),
+            heritageTrait: sectionDataset?.progressionHeritageTrait,
+            pageKey: sectionDataset?.progressionPages,
+          };
+    return trigger instanceof HTMLAnchorElement ||
+      trigger.closest(".progression-modifier")
+      ? {
+          entry,
+          ...(trigger instanceof HTMLAnchorElement
+            ? {
+                href: trigger.href,
+                occurrence: matchingOpenerLinks(
+                  content.current,
+                  trigger.href,
+                  featSelection,
+                ).indexOf(trigger),
+              }
+            : { modifier: true as const }),
+          scroll: progressionScroller(
+            content.current?.firstElementChild ?? content.current,
+          )?.scrollTop,
+          featSelection,
+          section:
+            key && section && (section.pages.length > 1 || level !== undefined)
+              ? { key, data: section }
+              : undefined,
+        }
+      : undefined;
+  }
+
   async function prepare(intent: SubjectActivation) {
     if (!generation || rejected || tab?.active === false) return;
     const request = beginIntent();
@@ -670,43 +722,8 @@ export function ProgressionWorkspace({
         intent.fromResults ? (finderRegion?.current ?? null) : intent.trigger,
       ) &&
       (router.state.location.state.__TSR_key ?? router.state.location.href) === entry;
-    const sectionKey = intent.trigger.closest<HTMLElement>("[data-progression-pages]")
-      ?.dataset.progressionPages;
-    const key = sectionKey ? (JSON.parse(sectionKey) as QueryKey) : undefined;
-    const section = key ? client.getQueryData<InfiniteData<unknown>>(key) : undefined;
-    const sectionDataset = intent.trigger.closest<HTMLElement>(
-      "[data-progression-feat-level]",
-    )?.dataset;
-    const level = sectionDataset?.progressionFeatLevel;
-    const featSelection: ProgressionOpener["featSelection"] =
-      level === undefined
-        ? undefined
-        : {
-            level:
-              level === "unlisted" ? null : level === "any" ? "any" : Number(level),
-            heritageTrait: sectionDataset?.progressionHeritageTrait,
-            pageKey: sectionDataset?.progressionPages,
-          };
-    const opener: ProgressionOpener | undefined =
-      !intent.fromResults && intent.trigger instanceof HTMLAnchorElement && active
-        ? {
-            entry,
-            href: intent.trigger.href,
-            occurrence: matchingOpenerLinks(
-              content.current,
-              intent.trigger.href,
-              featSelection,
-            ).indexOf(intent.trigger),
-            scroll: progressionScroller(
-              content.current?.firstElementChild ?? content.current,
-            )?.scrollTop,
-            featSelection,
-            section:
-              key && section && (section.pages.length > 1 || level !== undefined)
-                ? { key, data: section }
-                : undefined,
-          }
-        : undefined;
+    const opener =
+      !intent.fromResults && active ? captureOpener(intent.trigger) : undefined;
     try {
       const { mode, destination } = intent;
       const [next] = await Promise.all([
@@ -824,7 +841,10 @@ export function ProgressionWorkspace({
     name:
       active?.kind === "record"
         ? active.detail.record.title
-        : (active?.overview.node.label ?? "Progression"),
+        : (active?.overview.attribute?.title ??
+          active?.overview.node.label ??
+          "Progression"),
+    attribute: active?.kind === "requirement" ? active.overview.attribute : undefined,
     context:
       active?.kind === "requirement"
         ? (active.overview.context ?? undefined)
@@ -896,6 +916,20 @@ export function ProgressionWorkspace({
         readerSelection: embedded?.readerSelection,
         pending: livePending,
         activate: (intent) => void prepare(intent),
+        browse: (trigger) => {
+          cancelActivation();
+          if (!active) return;
+          progressionOpener(
+            router,
+            client,
+            visit,
+            active.generation,
+            active.kind === "record"
+              ? active.detail.selected
+              : active.overview.node.subject,
+            captureOpener(trigger),
+          );
+        },
         cancel: cancelActivation,
         revision: intentRevision,
         isCurrent: isCurrentIntent,
@@ -1008,6 +1042,58 @@ function ProgressionSubjectFrame({
   );
 }
 
+function ModifierSelector({
+  attribute,
+}: {
+  attribute: NonNullable<RequirementOverview["attribute"]>;
+}) {
+  const activation = useContext(ProgressionActivation);
+  const sourceId = useId();
+  const host = useRef<HTMLDivElement>(null);
+  const failure =
+    activation?.pending?.sourceId === sourceId && activation.pending.failed;
+  return (
+    <div ref={host} className="progression-modifier">
+      <span id={sourceId}>Required modifier</span>
+      <Select
+        aria-labelledby={sourceId}
+        value={attribute.minimum}
+        virtual={false}
+        options={attribute.modifiers.map(({ minimum }) => ({
+          value: minimum,
+          label: "+" + minimum,
+        }))}
+        onSelect={(value) => {
+          const trigger = host.current?.querySelector("input");
+          const option = attribute.modifiers.find((m) => m.minimum === value);
+          if (!trigger || !option || !activation) return;
+          if (value === attribute.minimum) {
+            activation.cancel();
+            return;
+          }
+          const destination = { kind: "requirement" as const, key: option.key };
+          activation.activate({
+            destination,
+            label: attribute.title + " (+" + value + ")",
+            mode: activation.mode,
+            sourceId,
+            trigger,
+            link: progressionDestination(destination, activation.mode),
+          });
+        }}
+      />
+      {failure && (
+        <span role="alert">
+          Could not open {activation.pending?.label}.{" "}
+          <Button size="small" onClick={activation.retry}>
+            {activation.pending?.refresh ? "Refresh reference data" : "Retry"}
+          </Button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 function ProgressionSubjectHeader({
   heading,
   embedded,
@@ -1015,6 +1101,7 @@ function ProgressionSubjectHeader({
   onBreadcrumb,
   resultsOrigin,
   name,
+  attribute,
   context,
   navigation,
   subject,
@@ -1029,6 +1116,7 @@ function ProgressionSubjectHeader({
   onBreadcrumb: () => void;
   resultsOrigin?: ProgressionResultsOrigin;
   name: string;
+  attribute?: RequirementOverview["attribute"];
   context?: string;
   navigation?: RecordNavigationView;
   subject: ProgressionSubject;
@@ -1069,7 +1157,9 @@ function ProgressionSubjectHeader({
     <header className="progression-page__subject">
       <div
         className={
-          embedded?.outer && !embedded.back ? "sr-only" : "progression-page__identity"
+          embedded?.outer && !embedded.back && !attribute
+            ? "sr-only"
+            : "progression-page__identity"
         }
       >
         {embedded ? (
@@ -1101,12 +1191,15 @@ function ProgressionSubjectHeader({
           </nav>
         )}
         <Heading
-          className={embedded?.outer && embedded.back ? "sr-only" : undefined}
+          className={
+            embedded?.outer && embedded.back && !attribute ? "sr-only" : undefined
+          }
           ref={heading}
           tabIndex={-1}
         >
           {name}
         </Heading>
+        {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}
       </div>
       <div className="action-group progression-page__subject-actions">

@@ -1,0 +1,12 @@
+# Traveler's Counsel
+owner = "feats-srd:9Mmp4Pc2iBRsAbUl"
+
+[training]
+digest = "050203ed998d00fde9868a0b586268609742d164087d83350880fcf36bcc28b7"
+
+[[training.award]]
+key = "0:110"
+clause = "If you would automatically become trained in Diplomacy (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.diplomacy.rank"]
+fallback = { condition = "you would automatically become trained in Diplomacy" }

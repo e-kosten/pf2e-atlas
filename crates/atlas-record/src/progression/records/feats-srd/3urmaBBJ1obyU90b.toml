@@ -1,0 +1,8 @@
+# Wild Hunter Dedication
+owner = "feats-srd:3urmaBBJ1obyU90b"
+
+[evidence]
+reason = "The named Lore award is the final part of a combined language, sense and feat grant."
+clause = "You speak and understand Fey, gain darkvision, and gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Hunting Lore."
+rule.kind = "named_lore"
+rule.name = "Hunting Lore"

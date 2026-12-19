@@ -1,0 +1,10 @@
+# Blackjacket Dedication
+owner = "feats-srd:PWKHlkSx7baAcPw4"
+
+[training]
+digest = "ffcb48eb737cfed8d18279600ac80132622c4e58294d7ead930770be70a8046d"
+
+[[training.award]]
+key = "1:139:0"
+clause = "You become trained in Intimidation; if you were already trained, you become an expert instead."
+grant = [{ subjects = ["Intimidation"], selection = "automatic", upgrade_if_trained = true }]

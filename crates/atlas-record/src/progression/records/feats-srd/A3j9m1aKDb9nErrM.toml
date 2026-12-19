@@ -1,0 +1,12 @@
+# Adventurous Outfitter
+owner = "feats-srd:A3j9m1aKDb9nErrM"
+
+[[prerequisite]]
+clause = "master in Crafting, Quick Repair"
+
+[prerequisite.require]
+kind = "all"
+of = [
+    { kind = "skill", skill = "Crafting", minimum = "master" },
+    { kind = "record", target = "feats-srd:ASy9AKEIRxPYUi5o", title = "Quick Repair", family = "skill_feat" },
+]

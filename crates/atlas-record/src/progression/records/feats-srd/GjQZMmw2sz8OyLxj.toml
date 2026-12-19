@@ -1,0 +1,12 @@
+# Tengu Lore
+owner = "feats-srd:GjQZMmw2sz8OyLxj"
+
+[training]
+digest = "1804b7f638820395914c9253b55bb7c22080f21a837e1d30d3661302bd736935"
+
+[[training.award]]
+key = "0:143"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.society.rank", "system.skills.survival.rank"]
+fallback = { condition = "you would automatically become trained in Society or Survival", affected = true }

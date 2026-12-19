@@ -1,0 +1,16 @@
+# Pact of Eldritch Eyes
+owner = "feats-srd:k0h4jvjxK0fYFvOU"
+
+[grant]
+digest = "7e821eb704dbd5b581c271e4896ef9b1f82e6e2a33324eb351ad7ff9c1d40e71"
+reason = "Waking and resting are distinct from daily preparations. The GM determines the subject."
+field = "/system/description/value"
+clause = "Every morning, you awaken trained in an unexpected Lore skill determined by the GM, which you retain until the next time you rest for the night."
+restrictions = ["Each morning when you wake, the GM chooses an unexpected Lore skill. Training lasts until you next rest for the night."]
+[grant.effect]
+kind = "temporary"
+key = "waking"
+target = { kind = "one_lore", gm = true }
+trigger = "event"
+expires = { kind = "unknown" }
+ranks = { kind = "floors", branches = [{ rank = "trained" }] }

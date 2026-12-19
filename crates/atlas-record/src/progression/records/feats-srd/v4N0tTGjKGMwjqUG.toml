@@ -1,0 +1,22 @@
+# Borrowed Ability
+owner = "feats-srd:v4N0tTGjKGMwjqUG"
+
+[grant]
+digest = "ee9bccf093faf002218b75ebdea2bbacc55bf8d3ab1ed677cda16bbcff6e2a78"
+reason = "The target's proficiency affects both the chosen skill and rank. An unwilling target can resist or shorten the benefit."
+field = "/system/description/value"
+clause = "If you choose a skill that they are trained or better in, you borrow their proficiency in that skill, becoming trained in that skill for 1 minute."
+restrictions = [
+    "Touch an adjacent creature. Choose a skill you believe it is trained in. If it is untrained, the GM chooses the next most applicable skill.",
+    "The benefit lasts up to 1 minute. An unwilling target's critical success on its Will save prevents it. On a success, give up the skill or attempt a backlash check each turn. Failure ends the benefit.",
+]
+[grant.effect]
+kind = "temporary"
+key = "borrowed-skill"
+target = { kind = "one_skill" }
+trigger = "event"
+expires = { kind = "unknown" }
+ranks = { kind = "floors", branches = [
+    { rank = "trained" },
+    { rank = "expert", level = 12, restriction = "You can become an expert only if the target is also an expert in the skill." },
+] }

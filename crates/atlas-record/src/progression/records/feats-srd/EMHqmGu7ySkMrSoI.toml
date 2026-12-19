@@ -1,0 +1,12 @@
+# Expressive Face
+owner = "feats-srd:EMHqmGu7ySkMrSoI"
+
+[training]
+digest = "2b490d583651ae556e82f0a7acb0537498de99d17968f57a0c211f1e70dd8467"
+
+[[training.award]]
+key = "0:117"
+clause = "You become trained in Diplomacy. If you are already trained in Diplomacy, you instead become trained in a skill of your choice."
+claim = [3]
+paths = ["system.skills.diplomacy.rank"]
+fallback = { condition = "you’re already trained in Diplomacy", when = "trained" }

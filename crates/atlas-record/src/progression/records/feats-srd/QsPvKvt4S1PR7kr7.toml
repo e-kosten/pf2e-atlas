@@ -1,0 +1,12 @@
+# Elemental Trade
+owner = "feats-srd:QsPvKvt4S1PR7kr7"
+
+[training]
+digest = "c422af8e06e330d2c99eefa25bddaf041c71e7f31043ec0b6f537e1e5bf557f6"
+
+[[training.award]]
+key = "0:102"
+clause = "If you would automatically become trained in Crafting (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [2]
+paths = ["system.skills.crafting.rank"]
+fallback = { condition = "you would automatically become trained in Crafting" }

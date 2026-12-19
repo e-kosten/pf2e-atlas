@@ -2,6 +2,7 @@
 mod class_archetype;
 mod preparation;
 pub mod qualification;
+pub mod selectable;
 pub use preparation::AccessPreparation;
 
 use super::normalize_title;
@@ -35,6 +36,10 @@ pub struct FeatAccess {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AccessMechanism {
+    Selectable {
+        level: u8,
+        pool: selectable::Pool,
+    },
     ArchetypeFeat {
         level: u8,
         skill: bool,
@@ -69,7 +74,8 @@ pub enum AccessMechanism {
 impl AccessMechanism {
     pub fn level(&self) -> u8 {
         match self {
-            Self::ArchetypeFeat { level, .. }
+            Self::Selectable { level, .. }
+            | Self::ArchetypeFeat { level, .. }
             | Self::ClassOption { level }
             | Self::ClassArchetypeEntry { level, .. }
             | Self::ClassArchetypeDedication { level, .. } => *level,
@@ -535,6 +541,16 @@ pub fn description() -> &'static str {
     DESCRIPTION
 }
 
+pub(super) fn feat_level(system: &atlas_foundry_model::generated::FeatSystemSource) -> Option<u8> {
+    system
+        .level
+        .as_value()?
+        .value
+        .as_value()?
+        .as_u64()
+        .and_then(|value| u8::try_from(value).ok())
+}
+
 pub fn feat_facts(source: &SourceBackedRecord) -> Option<(u8, bool, bool, bool)> {
     let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
         SourceNodeView::from(source.source())
@@ -542,13 +558,7 @@ pub fn feat_facts(source: &SourceBackedRecord) -> Option<(u8, bool, bool, bool)>
         return None;
     };
     let system = feat.system.as_value()?;
-    let level = system
-        .level
-        .as_value()?
-        .value
-        .as_value()?
-        .as_u64()
-        .and_then(|value| u8::try_from(value).ok())?;
+    let level = feat_level(system)?;
     let traits = system.traits.as_value()?.value.as_value()?;
     Some((
         level,

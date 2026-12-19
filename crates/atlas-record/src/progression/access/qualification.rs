@@ -308,7 +308,7 @@ pub(crate) fn written_selection(
 
 /// Prose names are scoped to a single literal grant for this record. The
 /// declaration has already resolved to the supplied target on this occurrence.
-fn unique_declaration(
+pub(in crate::progression) fn unique_declaration(
     record: &SourceBackedRecord,
     target: Option<&RecordKey>,
     name: &str,
@@ -558,6 +558,19 @@ fn linked_training(
         let raw = paragraph.text().collect::<String>().replace('’', "'");
         let (before, after) = raw.split_once(&award)?;
         if after.contains(&award)
+            || [
+                "This proficiency",
+                "This training",
+                "However,",
+                "Unless ",
+                "Except ",
+                "You can't use",
+                "You lose ",
+                "only if ",
+                "until ",
+            ]
+            .iter()
+            .any(|s| after.contains(s))
             || ![" skill feat.", " general feat."]
                 .iter()
                 .any(|end| after.starts_with(end))

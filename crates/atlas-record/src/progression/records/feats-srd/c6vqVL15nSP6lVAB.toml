@@ -1,0 +1,10 @@
+# Chorus Companion
+owner = "feats-srd:c6vqVL15nSP6lVAB"
+
+[[prerequisite]]
+clause = "mature animal companion"
+
+[prerequisite.require]
+kind = "companion_stage"
+stage = "mature"
+companion = "animal"

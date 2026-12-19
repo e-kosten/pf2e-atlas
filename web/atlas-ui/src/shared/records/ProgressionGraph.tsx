@@ -67,6 +67,7 @@ import {
   type Operation,
   type ProgressionGraphRoot,
 } from "./progressionGraphSession";
+import { ProgressionGrants } from "./ProgressionOutcomes";
 import {
   inspectorGroups,
   levelSections,
@@ -330,6 +331,7 @@ function GraphWorkspace({
       ((root.kind === "record" && !root.recordRoot) ||
         [...graph.inspection.values()].some(({ pending }) => pending)),
     placement.fullscreen,
+    selected,
   );
   const {
     scroller: detailScroller,
@@ -989,6 +991,7 @@ function GraphWorkspace({
       layout.edges,
       downstream?.rows ?? [],
       family.data?.result,
+      downstream?.outcomePages,
     ),
   };
   const highlight =
@@ -1041,6 +1044,31 @@ function GraphWorkspace({
     onReference: showReference,
     operationFor: graph.choiceOperation,
   };
+
+  const rankStep = (section: InspectorSection) =>
+    section.kind === "previous_rank" || section.kind === "rank_increase";
+  const renderSection = (
+    section: InspectorSection,
+    direction: GraphDirection,
+    complete: boolean,
+    single: boolean,
+    useGroups: boolean,
+  ) => (
+    <GraphSection
+      key={section.key}
+      section={section}
+      direction={direction}
+      graph={graph}
+      complete={complete}
+      single={single}
+      grouped={useGroups}
+      onHighlight={setHighlightKey}
+      operate={operate}
+      rowHandlers={rowHandlers}
+      onReload={onReload}
+      reloadLabel={reloadLabel}
+    />
+  );
 
   const canvas = (
     <ProgressionGraphCanvas
@@ -1283,14 +1311,47 @@ function GraphWorkspace({
                 </section>
               )}
             {(["up", "down"] as const).map((direction) => {
+              const rank = groups[direction].find(rankStep);
+              if (!rank) return null;
+              const branch = graph.inspection.get(direction);
+              return (
+                <div
+                  key={rank.key}
+                  className="progression-graph__requirements"
+                  data-inspector-direction={direction}
+                  tabIndex={-1}
+                >
+                  {renderSection(
+                    rank,
+                    direction,
+                    !!branch && !branch.pending && !branch.error,
+                    false,
+                    true,
+                  )}
+                </div>
+              );
+            })}
+            {(["up", "down"] as const).map((direction) => {
               const inspection = inspectionError
                 ? undefined
                 : direction === "up"
                   ? upstream
                   : downstream;
-              const sections = groups[direction];
+              const sections = groups[direction].filter(
+                (section) => !rankStep(section),
+              );
+              if (
+                !sections.length &&
+                groups[direction].length &&
+                !inspection?.pending &&
+                !inspection?.error
+              )
+                return null;
               const single = sections.length === 1;
-              const providersOnly = single && sections[0].kind === "providers";
+              const providersOnly =
+                single &&
+                (sections[0].kind === "providers" ||
+                  sections[0].kind === "skill_choices");
               const action = direction === "up" ? "collapse-up" : "collapse-down";
               const complete = !!inspection && !inspection.pending && !inspection.error;
               const bulk =
@@ -1303,7 +1364,7 @@ function GraphWorkspace({
               };
               const expanding = graph.operation(direction, all);
               const useGroups =
-                sections.length > 1 ||
+                groups[direction].length > 1 ||
                 (single &&
                   (direction === "down" || providersOnly) &&
                   sections[0].rows.length > 1);
@@ -1349,29 +1410,9 @@ function GraphWorkspace({
                   onReload={onReload}
                   reloadLabel={reloadLabel}
                 >
+                  {/* Keep the keyed row mounted when more relationships arrive. */}
                   {sections.map((section) =>
-                    useGroups ? (
-                      <GraphSection
-                        key={section.key}
-                        section={section}
-                        direction={direction}
-                        graph={graph}
-                        complete={complete}
-                        single={single}
-                        onHighlight={setHighlightKey}
-                        operate={operate}
-                        rowHandlers={rowHandlers}
-                        onReload={onReload}
-                        reloadLabel={reloadLabel}
-                      />
-                    ) : (
-                      <InspectionRows
-                        key={section.key}
-                        rows={section.rows}
-                        direction={direction}
-                        {...rowHandlers}
-                      />
-                    ),
+                    renderSection(section, direction, complete, single, useGroups),
                   )}
                 </DirectionSection>
               );
@@ -1480,6 +1521,7 @@ function GraphSection({
   graph,
   complete,
   single,
+  grouped,
   onHighlight: setHighlightKey,
   operate,
   rowHandlers,
@@ -1491,6 +1533,7 @@ function GraphSection({
   graph: ReturnType<typeof useProgressionGraph>;
   complete: boolean;
   single: boolean;
+  grouped: boolean;
   onHighlight: (key?: string) => void;
   operate: (
     id: string,
@@ -1507,7 +1550,7 @@ function GraphSection({
   const action = direction === "up" ? "collapse-up" : "collapse-down";
   return renderGroup(section);
   function renderGroup(group: InspectorSection, level = false): ReactNode {
-    const levels = level ? [] : levelSections(group);
+    const levels = !grouped || level ? [] : levelSections(group);
     const key = JSON.stringify([selected, direction, group.key]);
     const open = graph.disclosures?.get(key) ?? (!level || section.rows.length <= 10);
     const { total, shown, choices, display } = sectionOptions(group.rows, direction);
@@ -1535,92 +1578,105 @@ function GraphSection({
         key={key}
         aria-label={single && !level ? undefined : label}
         className={
-          level ? "progression-graph__level" : "progression-graph__branch-rows"
+          !grouped
+            ? undefined
+            : level
+              ? "progression-graph__level"
+              : "progression-graph__branch-rows"
         }
-        data-group-key={key}
-        data-group-section={group.key}
+        data-group-key={grouped ? key : undefined}
+        data-group-section={grouped ? group.key : undefined}
       >
-        <div
-          className="progression-graph__group-header"
-          onPointerEnter={(e) => {
-            if (e.pointerType !== "touch") setHighlightKey(key);
-          }}
-          onPointerLeave={() => setHighlightKey(undefined)}
-          onFocus={() => setHighlightKey(key)}
-          onBlur={() => setHighlightKey(undefined)}
-        >
-          <h6 aria-label={complete && total > 0 ? `${label} (${total})` : label}>
-            <Button
-              type="text"
-              size="small"
-              aria-expanded={open}
-              aria-label={label}
-              aria-description={
-                complete && total > 0
-                  ? `${shown} of ${total} shown in graph`
-                  : undefined
-              }
-              icon={open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              onClick={() => graph.setDisclosure(key, !open)}
-            >
-              {group.title}
-              {complete && total > 0 && (
-                <span className="progression-graph__meta">
-                  {" "}
-                  ({shown ? `${shown}/${total}` : total})
-                </span>
-              )}
-            </Button>
-          </h6>
-          {complete && shown < total && (
-            <Button
-              type="link"
-              size="small"
-              aria-label={`${some ? "Show remaining" : "Show all"} ${label} in graph`}
-              loading={
-                adding?.status === "pending" ? { delay: loadingFeedbackDelay } : false
-              }
-              onClick={(e) =>
-                operate(selected, direction, e.currentTarget, undefined, scope)
-              }
-            >
-              {adding?.status === "failed"
-                ? "Retry"
-                : some
-                  ? "Show remaining"
-                  : "Show all"}
-            </Button>
-          )}
-          {canRemove && (
-            <Button
-              type="link"
-              size="small"
-              aria-label={`Collapse ${label} in graph`}
-              loading={
-                removing?.status === "pending" ? { delay: loadingFeedbackDelay } : false
-              }
-              onClick={(e) =>
-                operate(selected, action, e.currentTarget, undefined, scope)
-              }
-            >
-              {removing?.status === "failed" ? "Retry" : "Collapse"}
-            </Button>
-          )}
-        </div>
-        {error && (
+        {grouped && (
+          <div
+            className="progression-graph__group-header"
+            onPointerEnter={(e) => {
+              if (e.pointerType !== "touch") setHighlightKey(key);
+            }}
+            onPointerLeave={() => setHighlightKey(undefined)}
+            onFocus={() => setHighlightKey(key)}
+            onBlur={() => setHighlightKey(undefined)}
+          >
+            <h6 aria-label={complete && total > 0 ? `${label} (${total})` : label}>
+              <Button
+                type="text"
+                size="small"
+                aria-expanded={open}
+                aria-label={label}
+                aria-description={
+                  complete && total > 0
+                    ? `${shown} of ${total} shown in graph`
+                    : undefined
+                }
+                icon={open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                onClick={() => graph.setDisclosure(key, !open)}
+              >
+                {group.title}
+                {complete && total > 0 && (
+                  <span className="progression-graph__meta">
+                    {" "}
+                    ({shown ? `${shown}/${total}` : total})
+                  </span>
+                )}
+              </Button>
+            </h6>
+            {complete && shown < total && (
+              <Button
+                type="link"
+                size="small"
+                aria-label={`${some ? "Show remaining" : "Show all"} ${label} in graph`}
+                loading={
+                  adding?.status === "pending" ? { delay: loadingFeedbackDelay } : false
+                }
+                onClick={(e) =>
+                  operate(selected, direction, e.currentTarget, undefined, scope)
+                }
+              >
+                {adding?.status === "failed"
+                  ? "Retry"
+                  : some
+                    ? "Show remaining"
+                    : "Show all"}
+              </Button>
+            )}
+            {canRemove && (
+              <Button
+                type="link"
+                size="small"
+                aria-label={`Collapse ${label} in graph`}
+                loading={
+                  removing?.status === "pending"
+                    ? { delay: loadingFeedbackDelay }
+                    : false
+                }
+                onClick={(e) =>
+                  operate(selected, action, e.currentTarget, undefined, scope)
+                }
+              >
+                {removing?.status === "failed" ? "Retry" : "Collapse"}
+              </Button>
+            )}
+          </div>
+        )}
+        {grouped && error && (
           <GraphActionError
             error={error}
             onReload={onReload}
             reloadLabel={reloadLabel}
           />
         )}
-        {open &&
+        {(!grouped || open) && group.notes?.map((note) => <p key={note}>{note}</p>)}
+        {(!grouped || open) && group.grants && (
+          <ProgressionGrants grants={group.grants} />
+        )}
+        {(!grouped || open) &&
+          group.rows.length > 0 &&
           (levels.length ? (
             levels.map((child) => renderGroup(child, true))
           ) : (
             <InspectionRows
-              rows={display}
-              groupKind={group.kind}
+              rows={grouped ? display : group.rows}
+              group={grouped || group.grants ? group : undefined}
               direction={direction}
               {...rowHandlers}
             />
@@ -1675,7 +1731,7 @@ function focusInspectorSection(
 
 function InspectionRows({
   rows,
-  groupKind,
+  group,
   direction,
   subject,
   onShow,
@@ -1686,7 +1742,7 @@ function InspectionRows({
   operationFor,
 }: {
   rows: InspectorRow[];
-  groupKind?: InspectorSection["kind"];
+  group?: InspectorSection;
   direction: GraphDirection;
   subject: GraphItem;
   onShow: (
@@ -1711,7 +1767,7 @@ function InspectionRows({
         const known = "choice" in row ? undefined : row;
         const choice = "choice" in row ? row.choice : undefined;
         const { id, label, level, facts, description, navigation, hasDetails } =
-          inspectorRowPresentation(row, subject, direction, groupKind);
+          inspectorRowPresentation(row, subject, direction, group);
         const connection = row.connector;
         const node = connection ? inspectableNode(row, direction) : undefined;
         const operation = choice && operationFor(choice);

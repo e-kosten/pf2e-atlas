@@ -1,0 +1,14 @@
+# Fiendish Magic
+owner = "feats-srd:UKYO5kiOnCY1hgCD"
+
+[[prerequisite]]
+clause = "Grimspawn, Pitborn, Hellspawn, or another lineage feat associated with fiends"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "feats-srd:nyhQ9xB0rkoAoNbf", title = "Grimspawn", family = "feat" },
+    { kind = "record", target = "feats-srd:gxQheZ4xuDWwyzy4", title = "Pitborn", family = "feat" },
+    { kind = "record", target = "feats-srd:EXVHePH8alsTZ5TB", title = "Hellspawn", family = "feat" },
+    { kind = "text", parts = ["another lineage feat associated with fiends"] },
+]

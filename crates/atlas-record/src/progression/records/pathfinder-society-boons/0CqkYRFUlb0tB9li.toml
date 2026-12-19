@@ -1,0 +1,19 @@
+# S1-23 - Seasoned Diplomat
+owner = "pathfinder-society-boons:0CqkYRFUlb0tB9li"
+
+[grant]
+digest = "a53d3488e2c8df7b38aefe30e17d6b043f5a75159b8420c1fbf26e02fd0b9b68"
+reason = "Opting into this adventure boon affects both skills independently. Changes to degrees of success do not grant ranks."
+field = "/system/description/value"
+clause = "You may check the box next to this boon at the beginning of an adventure to become trained in Diplomacy and Society for the duration of that adventure."
+restrictions = ["Check the box at the start of the adventure to gain both benefits for that adventure."]
+[grant.effect]
+kind = "temporary"
+key = "adventure"
+target = { kind = "all_named_skills", grants = { diplomacy = "Diplomacy", society = "Society" } }
+trigger = "event"
+expires = { kind = "unknown" }
+ranks = { kind = "floors", branches = [
+    { rank = "trained", prior = { comparison = "exact", rank = 0 } },
+    { rank = "expert", prior = { comparison = "exact", rank = 1 } },
+] }

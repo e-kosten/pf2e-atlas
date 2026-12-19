@@ -1,0 +1,10 @@
+# Mystic Tutor
+owner = "backgrounds:Tujic4RHrQJmEYX4"
+
+[grant]
+digest = "03140f0eeef14b5635d8e2125e7ff1bf23ea829cd79a04c514fed3f16c3e471a"
+reason = "The skill prompt omits the dependence on the innate magical trait."
+field = "/system/rules/1"
+clause = "You're trained in either Arcana or Occultism, depending on your innate magical trait, and the Academia Lore skill."
+restrictions = ["Your innate magical trait determines the skill. Arcane gives Arcana and occult gives Occultism."]
+effect = { kind = "qualify_choice", flag = "skill", eligible = ["Arcana", "Occultism"], producer = 0 }

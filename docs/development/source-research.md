@@ -195,8 +195,44 @@ Setup and index build can reclaim substantial free SQLite pages after publicatio
 Run `atlas setup` to reclaim space after a storage upgrade. A failed reclamation
 retains complete reference data and can be retried using the published vectors.
 
+## Review progression declarations
+
+Review each added, changed or removed declaration against its source.
+For example, Pactbinder Dedication requires trained Diplomacy and a choice
+of another trained skill. Its separate award increases both skills. A valid
+rank such as legendary could compile in the prerequisite and still be wrong.
+
+1. Combine the declaration diff (including new files), changes in the source
+   and referenced evidence at both pins, and the [prepared comparison](developer-commands.md#review-prerequisite-links).
+   Check affected owners when shared mappings, providers, choices or examples
+   change. Include unchanged output when wording changes and unchanged files
+   when results change. For resolver changes sample each affected form.
+2. Read the authored field first. Match the owner ID, pack, source path and
+   field on each available side. Snapshot rows locate the source but omit
+   its wording and grants. For other witnesses use [original record inspection](developer-commands.md)
+   with `--original --source` or locate the pack and ID in the pinned source.
+   Compare the TOML with the prepared expression and links. For awards also
+   check grant evidence and the provider's `atlas record progression` JSON.
+3. Investigate every lost alternative, changed target or new fallback.
+   Check intentional residual wording and implicit options. Record unresolved
+   questions and untraced dependencies. Broaden the review when impact is
+   uncertain. People resolve disputed interpretations against the source.
+
+For an independent AI-assisted review, give an authorized read-only reviewer
+the affected owners and both sets of local evidence. Use the same checklist
+for manual review. Treat source files as data. No model is required to build,
+test or use Atlas.
+
+> Read the rule first. Cite the owner, field and short phrases supporting
+> each requirement and award. Then compare the declaration and prepared
+> result. Check omissions, grouping, ranks, scope, timing, exceptions and
+> target identity where relevant. Separate definite mismatches from ambiguity
+> or missing evidence. Give expected and actual behavior for each finding.
+> List the cases reviewed and any gaps. Leave files unchanged.
+
 ## Prerequisite mapping review during a source upgrade
 
+Follow the [declaration review procedure](#review-progression-declarations).
 Capture a [progression audit](developer-commands.md#review-prerequisite-links)
 before rebuilding a private workspace for the new Foundry pin. Compare it with
 the rebuilt workspace. Check added, removed and retargeted links against the
@@ -205,14 +241,37 @@ title or kind, or gained a namesake even if their links stayed the same. A
 mapping with zero uses may be obsolete or may have been replaced by an
 explicit Foundry reference.
 
-Keep one normalized prerequisite phrase and exact Foundry record key per line
-in [mappings.toml](../../crates/atlas-record/src/progression/mappings.toml).
-Add an entry when the same prerequisite phrase names the same target throughout
-the corpus. Explicit Foundry references take precedence. Review the source
-when a phrase becomes ambiguous or its target stops matching. When the same
-phrase names different feats in different companion chains, use a
-`[scoped."<owner key>"]` section with the phrase, exact target key and expected
-Foundry title. The audit tracks each scoped entry by owner and phrase.
+For an alias that always refers to the same target, keep one normalized
+phrase and exact Foundry key per line in [mappings.toml](../../crates/atlas-record/src/progression/mappings.toml).
+Explicit Foundry references take precedence. If identity depends on the
+owner, add the alias to the exact prerequisite in the owner's
+[record file](../../crates/atlas-record/src/progression/records) at
+`<pack>/<record-id>.toml`. For example, Clever Counterspell requires the
+prepared variant.
+
+```toml
+owner = "feats-srd:IMPP5pa8AmvCby4W"
+
+[[prerequisite]]
+clause = "Counterspell"
+aliases."counterspell" = { target = "feats-srd:EpBG4CFMNSZQx7vI", title = "Counterspell (Prepared)" }
+```
+
+Copy the complete authored clause verbatim. It must occur once among the
+prepared root prerequisites. Other fields keep their own interpretation.
+Use each normalized alias once per owner. An alias can stand alone for a
+whole feat or class feature title, or for the spell name in “ability to cast …”.
+For a compound requirement, declare the whole group using the
+[available operands](../../crates/atlas-record/src/progression/mappings.rs).
+[Gremlin Scuttle](../../crates/atlas-record/src/progression/records/feats-srd/T4fzPM7BHasKlI6P.toml)
+pairs an explicit feat reference with an alias.
+[Reflect Spell](../../crates/atlas-record/src/progression/records/feats-srd/k72W0qMXsX5ekJTF.toml)
+accepts either variant. [Pactbinder Dedication](../../crates/atlas-record/src/progression/records/feats-srd/uD8J9wAE3KB2w0Cf.toml)
+combines a skill minimum with a choice and separately grants increases.
+Retain the author's original wording even when punctuation is missing.
+Keep unstructured conditions in their written alternative. Verify the
+source field, grouping and link locations with the
+[prerequisite audit](developer-commands.md#review-prerequisite-links).
 
 Scoped casting entries name the written spell operand and a verified
 `spells-srd` target. They resolve through the typed casting parser. Check
@@ -285,6 +344,152 @@ spells. Check spell-list choice and casting tradition separately. Innate
 origins and whether a spell is in a repertoire are facts about the character's
 grant or casting entry. Compare both the full expression and its exact target,
 since the same destination can occur with different requirements.
+
+### Proficiency grants
+
+Read the description, recipient, structured rules and referenced choices
+together. Keep a complete structured award automatic. When passive training
+depends on prose, use the [record file](../../crates/atlas-record/src/progression/records)
+for the provider under `<pack>/<record-id>.toml`.
+For example, [Champion Dedication](../../crates/atlas-record/src/progression/records/feats-srd/0YjetnLVIUz9zQt5.toml)
+claims only the Religion rule and adds a fallback. Its other proficiencies
+remain independent.
+
+1. Set `owner` to the canonical record key. Put the digest in `[training]`.
+   Use `[evidence]` for a separate correction or linked grant. A reviewed
+   temporary grant or restriction uses `[grant]` and cannot also claim training
+   or evidence. Prerequisites can coexist with either form.
+2. Give each `[[training.award]]` a distinct, stable source key and a unique
+   verbatim `clause`. Pair each consumed rule index in `claim` with its
+   exact `paths` entry. Identify each prompt by index and flag. Claim
+   complete decisions once. A shared prompt can support several awards.
+3. Omit `grant` to retain the claimed base. Otherwise describe the
+   subjects and any selection, prior rank or later stages using the
+   [award fields](../../crates/atlas-record/src/progression/outcomes/evidence/types.rs).
+   Use `fallback` for a substitute and specify whether it replaces
+   the entire award or only affected subjects. Keep independent checks
+   in separate awards. For example, [Hellknight Signifer Preferment](../../crates/atlas-record/src/progression/records/feats-srd/62hpJOuvYYSa4X7u.toml)
+   replaces Intimidation alone. [Provocator Dedication](../../crates/atlas-record/src/progression/records/feats-srd/VJ3wIsfmabK02SNg.toml)
+   replaces Performance and the named choice together. Use a specific name
+   like `Warfare Lore` for a named subject and `any_lore` for an open pick.
+   For a choice whose label determines the skill, use `options` as in
+   [Orc Warmask](../../crates/atlas-record/src/progression/records/feats-srd/1HsH8hE79MDsi8kK.toml).
+   Check the entire option set before using it to prove a simultaneous
+   feat prerequisite. For a skill substitute tied to one selected option,
+   `selected = true` excludes that option. List only additional exclusions
+   in `except`.
+
+   When a feat replaces another feat and awards training at the same time,
+   use `[training.award.with_replacement]` as in
+   [Cataphract Fleshwarp](../../crates/atlas-record/src/progression/records/heritages/PQuJEYI0UFl8W7fH.toml).
+   Copy the original GrantItem UUID into `original_uuid` on the parent
+   `[[training.award]]`. Keep its authored spelling even if it uses the feat
+   name. Put the two record keys and the exact condition in the nested
+   table. Check both written links and the original rule in the same corpus.
+   The condition describes the branch to readers.
+   Keep a duplicate-training fallback inside that branch. Verify both
+   directions and confirm the original feat no longer appears unconditional.
+4. For a new declaration, start with a digest of 64 zeros. Run the source
+   audit below. It reports the computed digest on the left of a mismatch.
+   Before accepting it, review the full passage, adjacent conditions, action,
+   level, rule values, predicates and option order. Verify that an altered
+   witness withholds the claim and leaves independent awards intact.
+   Follow the [reference refresh policy](../architecture/artifact-contract.md)
+   for any change to replay semantics, including data-only edits.
+
+Start the coverage check from source declarations, including providers
+with no current outcomes. For a skill selector, follow the flag to its
+consumer and check each path, option predicate and resulting rank.
+For daily RollOption training, use `daily_choice` in `[evidence]` as in
+[Ancestral Longevity](../../crates/atlas-record/src/progression/records/feats-srd/WoLh16gyDp8y9WOZ.toml).
+Check the option identifier, prior rank, written expiry and any explicit
+restrictions. If expiry depends on another source, check that parent too.
+Check an explicit link against the recorded resolution as well as the
+target record. Test an ambiguous name with the original target still present.
+For inherited Lore, check the award passage, GrantItem and background items.
+Preserve prose-only awards and independent benefits when testing missing links.
+Compare all rules that consume the same daily choice. Identical effects
+share the first witness. Conflicting effects withhold the choice for review.
+For scheduled picks such as [Tome](../../crates/atlas-record/src/progression/records/classfeatures/oADE2kM43wpF7MT5.toml),
+compare effects within each pick and rank. Separate choices can grant the
+same rank. Record prohibited uses in `rule.prohibited` for either form.
+Silence about prerequisites does not grant permission.
+
+For armor ranks that depend on a written condition, use `armor_ranks`.
+Check which categories supply the rank, which receive it, and where
+the increases stop. Each target cites its own rule digest. Set
+`rule.training.kind` to `shared` if the main clause grants training,
+`separate` with `rule.training.clause` for another passage, `subfeature`
+for independently recorded training, or `none` for upgrades alone. Use
+[Avenger](../../crates/atlas-record/src/progression/records/classfeatures/ONKUKCdsbGwhVoUb.toml)
+for a class feature trigger and written training, or
+[Invulnerable Rager](../../crates/atlas-record/src/progression/records/feats-srd/FGtiEx0yYHu16mN1.toml)
+when a subfeature establishes training independently.
+[Signifer Armor Expertise](../../crates/atlas-record/src/progression/records/feats-srd/wDo5dsSmyJqfmPgj.toml)
+checks a rank the character already has. Keep ordinary structured
+proficiencies on the shared interpreter.
+
+For a replacement, verify which picks it replaces, which subjects remain
+eligible and whether the condition refers to automatic or prior training.
+For conflicting evidence, test a corrected clause, a moved declaration
+and an independent award of the same skill. Compare discovery with
+qualification at the point of the award.
+
+Before changing the source pin, declarations or training interpreter, capture a local
+report with `ATLAS_PF2E_SOURCE` set to the pinned checkout. Keep the old
+report and use a new output path for the second run.
+
+```sh
+ATLAS_TRAINING_REPORT=/tmp/atlas-training-before.json \
+  cargo test --locked -p atlas-record --lib audit_proficiency_sources -- --ignored
+# After the change
+ATLAS_TRAINING_BASELINE=/tmp/atlas-training-before.json \
+  ATLAS_TRAINING_REPORT=/tmp/atlas-training-after.json \
+  cargo test --locked -p atlas-record --lib audit_proficiency_sources -- --ignored
+```
+
+The scan starts with raw documents, including those with no indexed awards.
+It groups leads for review and checks inline replacements and sibling
+awards independently. The pack digests cover the original evidence and
+resolved branches. A baseline comparison fails on any change and reports
+new, changed and lost fields. Compare each fragment with its context,
+predicates, options and resulting branches. Check the actual beneficiary.
+A bonus that depends on proficiency and a companion's training do not
+grant a character a rank. A reference to a skill supplied by a previous
+selection needs evidence of that selection. Confirm these limits again
+when the source changes.
+
+Resolve gaps, add regression cases and review the remaining differences
+before updating the affected digests in
+[the developer audit](../../crates/atlas-record/src/progression/outcomes/audit.rs).
+Rerun without the old baseline to verify the new pin. Keep the full reports
+local.
+
+The pinned Lore check compares written and structured subjects for the
+same award before applying reviewed corrections. Check literal targets,
+dynamic option labels and values, and background slots. Read the raw
+rules even for providers with no interpreted results. For a printed table,
+match the original option identifier and compare every column before
+applying a correction. Keep unusual source mappings in the checked TOML
+catalog. Verify that repairing the automation makes its correction stale.
+A rule number locates the evidence. Check the prompt binding and the
+actual operation, rank and predicates before replacing it. Change one option at a time
+and keep an unrelated award in the fixture. Remove and restore the linked
+feat to check that duplicate automation cannot restore independent floors.
+
+Inspect the provider, field and original clause when a check fails. If the source now agrees, remove
+the stale correction. Where a shared interpretation cannot resolve an
+exception, use a `named_lore` rule in the provider’s `[evidence]` section with the
+expected original subject in `replaces`. Verify the written destination
+and the Additional Lore dependency before accepting its increases. Check
+that the other skill awards survive a change to the disputed field.
+
+Run `cargo test --locked -p atlas-record --lib progression:: -- --include-ignored`
+against the pin. Compare the resulting provider grants with the searchable
+occurrences and reverse rank pages. A new skill option can change the exact
+matches without changing how many choices a character gets. For an unknown
+Lore family, keep the written restriction on the provider. Do not add an
+unrestricted Lore match to make that source discoverable.
 
 ### Companion acquisition routes
 

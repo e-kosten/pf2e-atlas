@@ -31,12 +31,15 @@ pub enum ClassProficiency {
 pub enum ProficiencySubject {
     Skill { name: String },
     Lore { name: String },
+    RestrictedLore { restriction: String },
     SkillGroup { group: SkillGroup },
     TraditionSkill { source: TraditionSkillSource },
     Perception,
     SavingThrow { save: ActorSave },
     ClassCategory { category: ClassProficiency },
     MartialFirearms,
+    Spellcasting,
+    ClassDc { class: String },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -46,6 +49,7 @@ pub enum SkillGroup {
     AnySkill,
     AnyLore,
     TerrainLore,
+    UndeadLore,
     RecallKnowledge,
     DecipherWriting,
 }

@@ -1,4 +1,4 @@
-mod choice_labels;
+pub(in crate::progression) mod choice_labels;
 use super::{Comparison, Expression, Timing};
 use atlas_domain::{GrantOption as OptionKind, ProficiencyRank, ProficiencySubject};
 
@@ -42,7 +42,7 @@ fn comparator(op: Comparison) -> &'static str {
         Comparison::AtMost => "at most ",
     }
 }
-fn label(value: &str) -> String {
+pub(in crate::progression) fn label(value: &str) -> String {
     value
         .split(':')
         .map(|part| {
@@ -81,7 +81,7 @@ fn choice_path(expr: &Expression) -> Option<String> {
     }
 }
 
-fn text(expr: &Expression, timing: Timing) -> Option<String> {
+pub(super) fn text(expr: &Expression, timing: Timing) -> Option<String> {
     let selected = |path: String| match timing {
         Timing::Rechecked => format!("you have {path} selected"),
         _ => format!("you choose {path}"),
@@ -95,7 +95,8 @@ fn text(expr: &Expression, timing: Timing) -> Option<String> {
             rank,
             comparison,
         } => {
-            let prefix = if *rank == ProficiencyRank::Legendary && *comparison == Comparison::Exact
+            let prefix = if rank.earned() == Some(ProficiencyRank::Legendary)
+                && *comparison == Comparison::Exact
             {
                 ""
             } else {
@@ -103,7 +104,9 @@ fn text(expr: &Expression, timing: Timing) -> Option<String> {
             };
             Some(format!(
                 "{prefix}{} in {skill}",
-                super::super::proficiency_rank_label(*rank)
+                rank.earned()
+                    .map(super::super::proficiency_rank_label)
+                    .unwrap_or("Untrained")
             ))
         }
         Expression::Choice { .. } => Some(selected(choice_path(expr)?)),
@@ -202,7 +205,7 @@ pub(super) fn description(expr: &Expression, timing: Timing) -> Option<String> {
         (
             Timing::Rechecked,
             Expression::SkillRank {
-                rank: ProficiencyRank::Legendary,
+                rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Legendary),
                 comparison: Comparison::Exact,
                 ..
             },
@@ -269,7 +272,7 @@ fn compatible(
             ..
         } => ceilings
             .get(name.as_str())
-            .is_none_or(|rank| *rank > *minimum as u8),
+            .is_none_or(|rank| *rank >= minimum.value()),
         Body::AttributeMinimum { .. } => true,
         Body::Record { qualification, .. } => qualification.is_identity(),
         _ => false,
@@ -351,7 +354,7 @@ fn check_branch<'a>(
                         skill: other,
                         rank,
                         comparison,
-                    } if skill == other => matches(n, *comparison, *rank as u8 + 1) != *neg,
+                    } if skill == other => matches(n, *comparison, rank.value()) != *neg,
                     _ => true,
                 })
             });
@@ -409,7 +412,7 @@ mod tests {
     fn nested_contradictions_do_not_establish_a_skill() {
         let skill = Expression::SkillRank {
             skill: "Society".into(),
-            rank: ProficiencyRank::Trained,
+            rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
             comparison: Comparison::AtLeast,
         };
         let impossible = Expression::All {
@@ -434,7 +437,7 @@ mod tests {
     fn rank_constraints_keep_exact_and_minimum_bounds_distinct() {
         let exact = |rank| Expression::SkillRank {
             skill: "Intimidation".into(),
-            rank,
+            rank: atlas_domain::ProficiencyState::Ranked(rank),
             comparison: Comparison::Exact,
         };
         let master = exact(ProficiencyRank::Master);
@@ -447,7 +450,7 @@ mod tests {
             description(
                 &Expression::SkillRank {
                     skill: "Intimidation".into(),
-                    rank: ProficiencyRank::Master,
+                    rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Master),
                     comparison: Comparison::AtLeast,
                 },
                 Timing::OnGrant
@@ -559,7 +562,7 @@ mod tests {
                 Expression::SkillRank {
                     skill: "Society".into(),
                     comparison: Comparison::AtLeast,
-                    rank: ProficiencyRank::Trained,
+                    rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
                 },
             ],
         };

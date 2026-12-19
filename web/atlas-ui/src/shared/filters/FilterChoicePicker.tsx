@@ -1,4 +1,4 @@
-import { CASTING_PREREQUISITES } from "./queryBuilder";
+import { CASTING_PREREQUISITES, PROGRESSION_EFFECTS } from "./queryBuilder";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { ErrorNotice } from "../feedback/ErrorNotice";
 import { Button, Checkbox, Space, Spin, Typography } from "antd";
@@ -146,8 +146,10 @@ function FilterChoicePicker({
   const closedChoices = field.short_choices;
   const isActions = field.definition.id === "actions";
   const isCastingSpell = field.definition.id === CASTING_PREREQUISITES + "[].spell";
-  const recordLabels = isActions || isCastingSpell;
-  const labelGeneration = isCastingSpell
+  const isEffectTarget = field.definition.id === PROGRESSION_EFFECTS + "[].target";
+  const namedValues = isCastingSpell || isEffectTarget;
+  const recordLabels = isActions || namedValues;
+  const labelGeneration = namedValues
     ? countContext?.expected_artifact_generation
     : undefined;
   const isRootKind = field.definition.id === "kind";
@@ -319,7 +321,7 @@ function FilterChoicePicker({
       ...(query.isPlaceholderData ? [] : choices),
     ].filter(
       ({ value, help }) =>
-        (isCastingSpell || help?.destination.kind === "record") &&
+        (namedValues || help?.destination.kind === "record") &&
         typeof value === "string" &&
         unresolvedRecords.includes(value),
     );
@@ -334,19 +336,16 @@ function FilterChoicePicker({
     }
   }
   function labelForValue(value: string) {
-    return (
+    const label =
       choices.find((option) => option.value === value)?.label ??
-      retainedLabels?.get(value) ??
-      (recordLabels
-        ? labelLookup.isPending || labelLookup.isFetching
-          ? isCastingSpell
-            ? "Loading spell…"
-            : "Loading action…"
-          : isCastingSpell
-            ? "Spell unavailable"
-            : "Unavailable action"
-        : displayLabel(sentenceCase(filterValueLabel(field, value))))
-    );
+      retainedLabels?.get(value);
+    if (label !== undefined) return label;
+    if (!recordLabels)
+      return displayLabel(sentenceCase(filterValueLabel(field, value)));
+    const loading = labelLookup.isPending || labelLookup.isFetching;
+    if (isEffectTarget) return loading ? "Loading target…" : "Target unavailable";
+    if (isCastingSpell) return loading ? "Loading spell…" : "Spell unavailable";
+    return loading ? "Loading action…" : "Unavailable action";
   }
   const contextualCounts =
     countsEnabled && query.isPageCurrent ? query.data?.counts : undefined;
@@ -448,11 +447,11 @@ function FilterChoicePicker({
   } else if (retainedKindRows) {
     setRetainedKindRows(undefined);
   }
-  // Contextual pages and the Actions catalog can carry off-search selections.
+  // Contextual pages and record catalogs can carry off-search selections.
   // The Advanced operand already displays these in its field.
   const searchTerm = search.trim().toLowerCase();
   const offSearch =
-    edit.kind === "operand" && (query.data?.contextual || isActions) && searchTerm
+    edit.kind === "operand" && (query.data?.contextual || recordLabels) && searchTerm
       ? choices.filter(
           ({ value, label }) =>
             selected.includes(value) &&

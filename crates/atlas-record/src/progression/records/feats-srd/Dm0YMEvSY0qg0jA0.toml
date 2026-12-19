@@ -1,0 +1,8 @@
+# Gladiator Dedication
+owner = "feats-srd:Dm0YMEvSY0qg0jA0"
+
+[evidence]
+reason = "The fixed Lore is written without a GrantItem or a UUID."
+clause = "You gain the Additional Lore general feat for Gladiatorial Lore."
+rule.kind = "named_lore"
+rule.name = "Gladiatorial Lore"

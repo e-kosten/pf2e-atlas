@@ -2,11 +2,14 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProgressionEntryView,
+  ProgressionGraphPageView,
+  ProgressionPathAccessView,
   ProgressionAccessOccurrenceView,
   ProgressionRequirementView,
   RecordNavigationView,
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
+import { accessSection, withOutcomes } from "./progressionSections";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import {
   inspectorGroups,
@@ -35,6 +38,9 @@ import {
   hideOtherBranches,
   shownDependents,
   startGraph,
+  startGraphForItem,
+  retainFocusedGrants,
+  type GraphChoice,
   type GraphContents,
   type GraphBranchPage,
   type GraphDirection,
@@ -443,6 +449,245 @@ describe("Progression graph relationships", () => {
         cut.choices,
       ),
     ).toBeUndefined();
+  });
+
+  it("groups source notes by section identity across pages, even with equal or changed labels", () => {
+    const location = {
+      record: "feats-srd:sample",
+      embedded_path: [],
+      field: "/system/rules/1",
+    };
+    const groups = withOutcomes(
+      [],
+      [
+        {
+          source_notes: [
+            {
+              heading: { kind: "spellcasting", label: "Training" },
+              location,
+              text: "One",
+            },
+            {
+              heading: { kind: "proficiencies", label: "Training" },
+              location,
+              text: "Two",
+            },
+          ],
+        },
+        {
+          source_notes: [
+            {
+              heading: { kind: "spellcasting", label: "Magic" },
+              location,
+              text: "Three",
+            },
+          ],
+        },
+      ],
+    );
+    expect(groups.map((group) => group.notes)).toEqual([["One", "Three"], ["Two"]]);
+  });
+
+  it("keeps a reverse skill witness on its provider without inventing other skill paths", () => {
+    const item = {
+      kind: "proficiency" as const,
+      label: "Expert in Deception",
+      subjectKey: "deception",
+    };
+    const root = startGraphForItem(item);
+    const route: ProgressionPathAccessView = {
+      kind: "effect",
+      id: "expert",
+      label: "Grants",
+      evidence: null,
+      level: null,
+      notes: ["If already trained."],
+      outcome: {
+        grant_id: "choice",
+        effect: {
+          kind: "proficiency",
+          value: {
+            field: "skill",
+            subject: { kind: "skill", name: "Deception" },
+            rank: "expert",
+            change: "increase_one",
+            level: null,
+            lifetime: { kind: "permanent" },
+            selection: "open",
+            producer: null,
+            option: null,
+            availability: null,
+            eligibility: null,
+            activation: null,
+            decision: null,
+            written: null,
+          },
+        },
+        timing: { trigger: "acquisition", earliest_level: null },
+        presentation: {
+          group_id: "choice",
+          heading: { kind: "proficiencies", label: "Proficiencies" },
+          reverse_heading: {
+            kind: "skill_choices",
+            label: "Available through a skill choice",
+          },
+          order: 0,
+          layout: { kind: "single" },
+        },
+      },
+    };
+    expect(accessSection(route, true).kind).toBe("skill_choices");
+    expect(
+      accessSection(
+        {
+          ...route,
+          outcome: {
+            ...route.outcome,
+            presentation: {
+              ...route.outcome.presentation,
+              reverse_heading: {
+                kind: "providers",
+                label: "Available through a skill choice",
+              },
+            },
+          },
+        },
+        true,
+      ),
+    ).toMatchObject({ kind: "providers", title: "Available through a skill choice" });
+    const provider = { kind: "record", record_key: "provider" } as const;
+    const contents = graphContents(
+      expandGraphBranch(root, item, [
+        {
+          kind: "graph",
+          subject: { kind: "requirement", key: "deception" },
+          direction: "incoming",
+          offset: 0,
+          page: {
+            dependents: [],
+            links: [
+              {
+                route,
+                neighbor: {
+                  subject: provider,
+                  label: "Skill choice",
+                  navigation: navigation("provider"),
+                  level: null,
+                },
+              },
+            ],
+          },
+        },
+      ])!,
+    );
+    const id = "record:provider";
+    const page: ProgressionGraphPageView = {
+      dependents: [],
+      links: [],
+      grants: [
+        {
+          id: "choice",
+          grant: {
+            key: "choice",
+            alternatives: [
+              { picks: 1, distinct: false, effects: [], replacement: null },
+            ],
+          },
+          summary: "Choose a skill.",
+          heading: { kind: "proficiencies", label: "Proficiencies" },
+          destinations: [],
+          browse_skills: true,
+          notes: [],
+        },
+      ],
+    };
+    const choices = new Map<string, GraphChoice>();
+    const outgoing = {
+      kind: "graph",
+      subject: provider,
+      direction: "outgoing",
+      offset: 0,
+      page,
+    } as const;
+    expect([...branchChoices(contents.items.get(id)!, outgoing)]).toEqual([]);
+    const edges = [...contents.relations.values()];
+    const [empty] = inspectorGroups(id, "down", contents, edges, [], undefined, [page]);
+    expect(empty.rows).toEqual([]);
+    expect(empty.grants).toEqual(page.grants);
+    retainFocusedGrants(contents, id, choices);
+    retainFocusedGrants(contents, id, choices);
+    expect(choices.size).toBe(1);
+    const [choice] = choices.values();
+    const connector = choiceConnector(choiceConnectors(contents), choice);
+    expect(connector).toBe(edges[0].id);
+    expect(choice).toMatchObject({ item, route, source: id, target: root.anchor });
+    const [focused] = inspectorGroups(
+      id,
+      "down",
+      contents,
+      edges,
+      [{ choice, connector }],
+      undefined,
+      [page],
+    );
+    expect(focused.grants).toEqual(page.grants);
+    expect(focused.rows).toHaveLength(1);
+    const owner = contents.items.get(id)!;
+    const details = inspectorRowPresentation(focused.rows[0], owner, "down", focused);
+    expect(details.facts).toContain("If already trained.");
+    const scoped = {
+      ...focused,
+      grants: [
+        {
+          ...page.grants![0],
+          summary: undefined,
+          browse_skills: false,
+          destinations: ["expert"],
+          notes: ["If already trained."],
+        },
+      ],
+    };
+    expect(
+      inspectorRowPresentation(focused.rows[0], owner, "down", scoped).facts,
+    ).toContain("If already trained.");
+
+    // An inherited table can fold the earlier rank out of the unconnected
+    // overview. The exact path remains inspectable from the reverse page.
+    const inherited: ProgressionGraphPageView = {
+      ...page,
+      grants: [
+        {
+          ...page.grants![0],
+          browse_skills: false,
+          inheritance: {
+            source: {
+              subject: provider,
+              label: "Source",
+              navigation: navigation("provider"),
+              level: null,
+            },
+            folded_routes: [route.id],
+          },
+        },
+      ],
+    };
+    const inspect = (connection?: string) =>
+      inspectorGroups(
+        id,
+        "down",
+        contents,
+        edges,
+        [{ choice, connector: connection }],
+        undefined,
+        [inherited],
+      )[0];
+    expect(inspect().rows).toEqual([]);
+    const connected = inspect(connector);
+    expect(connected.rows).toHaveLength(1);
+    expect(connected.rows[0]).toMatchObject({ connector, choice: { route } });
+    expect(
+      inspectorRowPresentation(connected.rows[0], owner, "down", connected).facts,
+    ).toEqual([]);
   });
 
   it("counts incoming providers separately and retains all routes for a repeated provider", () => {
