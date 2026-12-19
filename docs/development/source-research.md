@@ -410,6 +410,9 @@ For inherited Lore, check the award passage, GrantItem and background items.
 Preserve prose-only awards and independent benefits when testing missing links.
 Compare all rules that consume the same daily choice. Identical effects
 share the first witness. Conflicting effects withhold the choice for review.
+For scheduled picks such as [Tome](../../crates/atlas-record/src/progression/records/classfeatures/oADE2kM43wpF7MT5.toml),
+compare effects within each pick and rank. Separate choices can grant the
+same rank. Record prohibited uses in `rule.prohibited` for either form.
 Silence about prerequisites does not grant permission.
 
 For armor ranks that depend on a written condition, use `armor_ranks`.

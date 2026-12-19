@@ -3,7 +3,7 @@
 use super::*;
 use atlas_domain::{Expiration, GrantLifetime, OutcomeTrigger, ProhibitedUse};
 
-pub(super) fn daily(text: &str) -> GrantLifetime {
+fn daily(text: &str) -> GrantLifetime {
     let mut prohibited = vec![];
     if text.contains("you can't use it as a prerequisite for a skill increase or a permanent character option")
         || text.contains("you can't use them as a prerequisite for a skill increase or a permanent character option")
@@ -70,6 +70,13 @@ pub(in crate::progression) fn declaration(
     result
 }
 
+/// The source field identifies the consumer, not the effect it supplies.
+/// Compare every other fact, including the producer and activation.
+pub(super) fn same_effect(witness: &ProficiencyOutcome, mut other: ProficiencyOutcome) -> bool {
+    other.field.clone_from(&witness.field);
+    *witness == other
+}
+
 /// RollOption establishes the prompt and its eligible ranks. Its lifetime is
 /// supplied by the checked passage. Linked triggers still need parent evidence.
 impl Context<'_> {
@@ -97,24 +104,22 @@ impl Context<'_> {
                 });
                 None
             };
-            let mut rows = match result {
+            let rows = match result {
                 Ok(rows) => rows,
                 Err(reason) => return reject(reason),
             };
-            let [row] = rows.as_mut_slice() else {
+            let Ok([row]) = <[_; 1]>::try_from(rows) else {
                 return reject(ProficiencyIssue::Conflict);
             };
             if !matches!(row.lifetime, GrantLifetime::Temporary { .. }) {
                 return reject(ProficiencyIssue::Conflict);
             }
             if let Some(witness) = &first {
-                // Only the redundant consumer's source coordinate may differ.
-                row.field.clone_from(&witness.field);
-                if row != witness {
+                if !same_effect(witness, row) {
                     return reject(ProficiencyIssue::Conflict);
                 }
             } else {
-                first = rows.pop();
+                first = Some(row);
             }
         }
         first

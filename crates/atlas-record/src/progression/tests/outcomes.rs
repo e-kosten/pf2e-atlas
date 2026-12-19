@@ -768,6 +768,14 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
     let evidence = support.interpret(&provider);
     let rows = evidence.bindings();
     assert_eq!(rows.len(), 128);
+    for index in 3..=8 {
+        let mut duplicate = input.clone();
+        let rules = duplicate["system"]["rules"].as_array_mut().unwrap();
+        rules.push(rules[index].clone());
+        let repeated = support.interpret(&record("classfeatures", duplicate));
+        assert_eq!(repeated.bindings().len(), 128, "duplicate rule {index}");
+        assert_eq!(repeated.grants, evidence.grants);
+    }
     for (pick, expert, master) in [(1, 3, None), (2, 5, Some(9))] {
         let chosen = rows
             .iter()

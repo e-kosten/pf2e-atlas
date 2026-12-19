@@ -62,6 +62,7 @@ impl Context<'_> {
     ) -> Option<Vec<ProficiencyOutcome>> {
         let review = self.review()?;
         let Rule::DailyPicks {
+            prohibited,
             picks,
             gates,
             restriction,
@@ -156,13 +157,39 @@ impl Context<'_> {
                 allowed
             });
             row.activation = activation.clone();
-            row.lifetime = super::temporary::daily(&review.clause);
+            row.lifetime = atlas_domain::GrantLifetime::daily(prohibited.clone());
             row.stage = Some(stage);
             row.restrictions.push(restriction.clone());
             row.written = Some(review.clause.clone());
         }
         Some(rows)
     }
+}
+
+/// Within a checked pick, each rank names one stage. Never merge
+/// across producers or let a third copy revive a disputed stage.
+fn reconcile(
+    rows: Vec<ProficiencyOutcome>,
+    diagnostics: &mut Vec<ProficiencyDiagnostic>,
+) -> Vec<ProficiencyOutcome> {
+    let mut accepted: Vec<ProficiencyOutcome> = Vec::new();
+    let mut conflicts = std::collections::BTreeSet::new();
+    for row in rows {
+        let key = (row.producer, row.rank);
+        if let Some(first) = accepted.iter().find(|r| (r.producer, r.rank) == key) {
+            let field = row.field.clone();
+            if !temporary::same_effect(first, row) && conflicts.insert(key) {
+                diagnostics.push(ProficiencyDiagnostic {
+                    field,
+                    reason: ProficiencyIssue::Conflict,
+                });
+            }
+        } else {
+            accepted.push(row);
+        }
+    }
+    accepted.retain(|r| !conflicts.contains(&(r.producer, r.rank)));
+    accepted
 }
 
 /// Each scheduled position is a source prompt. A dependent position is
@@ -175,15 +202,15 @@ impl Schedule {
         self.0[position].extend(rows)
     }
     pub(super) fn publish(self, evidence: &mut SourceDecisions) {
-        let [first, second] = self.0;
+        let [first, second] = self
+            .0
+            .map(|rows| reconcile(rows, &mut evidence.diagnostics));
         let prompt = |rows: &[ProficiencyOutcome]| {
             let producer = rows.first()?.producer?;
-            let mut ranks = std::collections::BTreeSet::new();
-            (rows
-                .iter()
-                .all(|r| r.producer == Some(producer) && ranks.insert(r.rank))
-                && ranks.contains(&ProficiencyRank::Trained)
-                && ranks.contains(&ProficiencyRank::Expert))
+            (rows.iter().all(|r| r.producer == Some(producer))
+                && [ProficiencyRank::Trained, ProficiencyRank::Expert]
+                    .iter()
+                    .all(|rank| rows.iter().any(|r| r.rank == *rank)))
             .then_some(producer)
         };
         let Some(producer) = prompt(&first) else {
@@ -216,5 +243,34 @@ impl Context<'_> {
             return None;
         };
         picks.iter().position(|p| p.flag == flag)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn conflicting_stage_stays_withdrawn_without_erasing_other_stages() {
+        let row = |rank| {
+            let mut effect = ProficiencyOutcome::fixed("original".into(), selected_skill(), rank);
+            effect.producer = Some(1);
+            effect
+        };
+        let master = row(ProficiencyRank::Master);
+        let mut conflicting = master.clone();
+        conflicting.field = "later".into();
+        conflicting
+            .restrictions
+            .push("Only during exploration".into());
+        let mut diagnostics = vec![];
+        let expert = row(ProficiencyRank::Expert);
+        let kept = reconcile(
+            vec![master.clone(), expert.clone(), conflicting, master],
+            &mut diagnostics,
+        );
+        assert_eq!(kept, [expert]);
+        assert!(
+            matches!(diagnostics.as_slice(), [ProficiencyDiagnostic{ field, reason: ProficiencyIssue::Conflict }] if field == "later")
+        );
     }
 }

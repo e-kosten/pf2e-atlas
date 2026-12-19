@@ -205,11 +205,13 @@ impl Review {
                     && nonempty(formula)
             }
             Rule::DailyPicks {
+                prohibited,
                 restriction,
                 picks,
                 gates,
             } => {
-                nonempty(restriction)
+                (prohibited.is_empty() || distinct(prohibited))
+                    && nonempty(restriction)
                     && self.clause.contains(restriction)
                     && picks[0].flag != picks[1].flag
                     && picks[0].option != picks[1].option

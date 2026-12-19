@@ -82,6 +82,7 @@ pub enum Rule {
         formula: String,
     },
     DailyPicks {
+        prohibited: Vec<atlas_domain::ProhibitedUse>,
         restriction: String,
         picks: [Pick; 2],
         gates: Vec<Gate>,
