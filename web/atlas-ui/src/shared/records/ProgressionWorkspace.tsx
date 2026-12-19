@@ -1,3 +1,4 @@
+import { providerGroupsForOrigin } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
 import { progressionScroller } from "./progressionScroller";
@@ -772,7 +773,23 @@ export function ProgressionWorkspace({
         : resultsOrigin;
       if (intent.fromResults && !origin) return;
       const nextVisit = crypto.randomUUID();
-      seedGraph?.(client, scopeProgressionVisit(router, nextVisit));
+      const scopedVisit = scopeProgressionVisit(router, nextVisit);
+      seedGraph?.(client, scopedVisit);
+      if (
+        next.kind === "requirement" &&
+        active?.kind === "record" &&
+        !intent.fromResults
+      ) {
+        const groups = providerGroupsForOrigin(
+          next.overview.incoming.links,
+          active.detail.selected.record_key,
+        );
+        if (groups.length)
+          client.setQueryData(
+            progressionVisitKey(scopedVisit, generation, next.subject, "expanded"),
+            groups,
+          );
+      }
       requestedFocus.current = identity(next.subject);
       setPending(undefined);
       if (embedded) {
@@ -845,7 +862,16 @@ export function ProgressionWorkspace({
     },
     resultsOrigin,
     general:
-      active?.kind === "requirement" ? active.overview.general_companion : undefined,
+      active?.kind === "requirement" && active.overview.general_companion
+        ? {
+            node: active.overview.general_companion,
+            missing:
+              active.overview.incoming.next_offset == null &&
+              active.overview.incoming.links.every(
+                (link) => link.route.kind === "reference",
+              ),
+          }
+        : undefined,
     name:
       active?.kind === "record"
         ? active.detail.record.title
@@ -1137,7 +1163,10 @@ function ProgressionSubjectHeader({
   name: string;
   attribute?: RequirementOverview["attribute"];
   context?: string;
-  general?: RequirementOverview["general_companion"];
+  general?: {
+    node: NonNullable<RequirementOverview["general_companion"]>;
+    missing: boolean;
+  };
   navigation?: RecordNavigationView;
   subject: ProgressionSubject;
   mode?: ProgressionMode;
@@ -1223,9 +1252,15 @@ function ProgressionSubjectHeader({
         {context && <p>{context}</p>}
         {general && (
           <p>
-            <ProgressionSubjectLink subject={general.subject} label={general.label}>
-              {general.fact?.kind === "companion" &&
-              general.fact.capability === "animal_companion"
+            {general.missing && (
+              <>No verified way to meet this specific requirement. </>
+            )}
+            <ProgressionSubjectLink
+              subject={general.node.subject}
+              label={general.node.label}
+            >
+              {general.node.fact?.kind === "companion" &&
+              general.node.fact.capability === "animal_companion"
                 ? "General animal companion options"
                 : "General construct companion options"}
             </ProgressionSubjectLink>

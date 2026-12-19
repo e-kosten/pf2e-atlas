@@ -271,7 +271,12 @@ export function ProgressionListLayout({
         `${Math.max(0, pane.clientHeight - bottomInset)}px`,
       );
       if (!retaining || admitted === undefined) {
-        const nextAdmitted = targets.length > 1 && body.offsetHeight > space + 24;
+        // A long collapsed section still needs navigation. Reserve the same
+        // outline before opening it so neither the header nor the text shifts.
+        const nextAdmitted =
+          targets.length > 1 &&
+          (body.offsetHeight > space + 24 ||
+            !!body.querySelector("[data-access-fold]"));
         // Remember settled admission. Initial pending sections can still contribute targets.
         if (nextAdmitted || !retaining) setAdmitted(nextAdmitted);
         if (!nextAdmitted) setOpen(false);

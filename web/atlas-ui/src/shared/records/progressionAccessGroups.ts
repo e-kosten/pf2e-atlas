@@ -1,16 +1,25 @@
 import type {
+  ProgressionGraphLinkView,
   ProgressionPathAccessView as Route,
   ProgressionRecordIdentityView as Identity,
 } from "../../generated/atlas";
+import { accessSection } from "./progressionSections";
 import { routeLevel } from "./progressionAccessPresentation";
 
-export type AccessItem = { route?: Route; identity?: Identity };
+export type AccessItem = {
+  route?: Route;
+  routes?: readonly Route[];
+  identity?: Identity;
+  label?: string;
+};
 export type AccessGroup<T> = {
   key: string;
   title: string;
   items: T[];
   fold: boolean;
   level?: number;
+  restrictions?: Set<string>;
+  ruleNotes?: { label: string; notes: string[] }[];
   mixedKinds: boolean;
   dedications?: Map<string, T[]>;
 };
@@ -95,6 +104,29 @@ export function accessGroups<T>(
       else if (kind !== item.identity.kind) group.mixedKinds = true;
     }
     group.items.push(row);
+    const route = item.route;
+    if (route && "mechanism" in route && route.mechanism.kind === "multiclass_feat") {
+      const selector = route.mechanism.selector;
+      const exceptions =
+        selector.excluded_traits?.length || selector.requires_bard_muse;
+      if (exceptions) {
+        const restrictions = (group.restrictions ??= new Set());
+        const label = item.label ? item.label + " · " : "";
+        for (const trait of selector.excluded_traits)
+          restrictions.add(label + "Excludes " + trait + " feats");
+        if (selector.requires_bard_muse)
+          restrictions.add(label + "Requires a muse through Bard Dedication");
+      }
+    }
+    if (bucket.key.startsWith("skill:") && route) {
+      // The service has already interpreted each grant. Preserve the notes on
+      // all of a provider's picks, including later stages of the same choice.
+      const notes = [
+        ...new Set((item.routes ?? [route]).flatMap((path) => path.notes ?? [])),
+      ];
+      if (notes.length)
+        (group.ruleNotes ??= []).push({ label: item.label ?? "", notes });
+    }
     if (bucket.dedication) {
       const dedications = (group.dedications ??= new Map<string, T[]>());
       const options = dedications.get(bucket.dedication) ?? [];
@@ -120,4 +152,24 @@ export function groupLabel<T>(
     ? ` ${count === 1 ? "option" : "options"} from ${dedications.size} ${dedications.size === 1 ? "dedication" : "dedications"}`
     : "";
   return `${title} · ${count}${suffix}${partial ? " loaded" : ""}`;
+}
+
+export function accessGroupKey(scope: string | undefined, group: string) {
+  return JSON.stringify([scope, group]);
+}
+
+// The expanded bookmark is already scoped to the generation, visit and subject.
+// Open the group containing the record the reader just followed from.
+export function providerGroupsForOrigin(
+  links: readonly ProgressionGraphLinkView[],
+  recordKey: string,
+) {
+  const keys = new Set<string>();
+  for (const { neighbor, route } of links) {
+    if (neighbor.subject.kind !== "record" || neighbor.subject.record_key !== recordKey)
+      continue;
+    const group = category({ route, identity: neighbor.identity });
+    if (group) keys.add(accessGroupKey(accessSection(route, true).key, group.key));
+  }
+  return [...keys];
 }

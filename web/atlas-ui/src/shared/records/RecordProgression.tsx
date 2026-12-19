@@ -1,3 +1,4 @@
+import { Button } from "antd";
 import { ProgressionAccessRows } from "./ProgressionAccessRows";
 import { recordCaptions } from "./progressionRecordIdentity";
 import type { AccessGroup } from "./progressionAccessGroups";
@@ -1435,6 +1436,11 @@ function AccessQualifications({
         : undefined;
     // The selected destination already displays its normal prerequisite tree.
     // Incoming routes add their trigger, waiver or unresolved route policy here.
+    const independentKey = JSON.stringify([
+      ...context.path,
+      "independent",
+      occurrence.id,
+    ]);
     const residual = qualification.normal_entry ?? qualification.route_requirements;
     const entries = incoming ? [] : routeRequirements(residual);
     const covered =
@@ -1465,7 +1471,12 @@ function AccessQualifications({
         {!incoming &&
           qualification.normal_entry &&
           routeRequirements(qualification.route_requirements).length > 0 && (
-            <details>
+            <details
+              open={context.expandedBranches.includes(independentKey)}
+              onToggle={(event) =>
+                context.setBranchExpanded(independentKey, event.currentTarget.open)
+              }
+            >
               <summary>Without assuming normal entry</summary>
               <RequirementProse
                 entries={routeRequirements(qualification.route_requirements)}
@@ -1503,9 +1514,7 @@ function AccessQualifications({
         const notes = accessRouteNotes(route);
         return (
           <li key={route.id}>
-            {route.mechanism.kind === "declared_grant"
-              ? "Source declaration"
-              : route.label}
+            {route.label}
             {level && ` · ${level}`}
             {!!notes.length && ` · ${notes.join(" · ")}`}
             {listing && (
@@ -1521,27 +1530,6 @@ function AccessQualifications({
                 </ProgressionRecordLink>
               </>
             )}
-            {route.mechanism.kind === "declared_grant" &&
-              route.evidence?.map(({ location, navigation }, index) => (
-                <ProgressionRecordLink
-                  key={index}
-                  context={context}
-                  occurrence={JSON.stringify([route.id, index])}
-                  navigation={
-                    navigation ?? {
-                      record_key: location.record,
-                      embedded_path: location.embedded_path ?? [],
-                      field: location.field,
-                      passage: null,
-                      source_fingerprint: null,
-                    }
-                  }
-                  secondary
-                >
-                  {" "}
-                  Read declaration {occurrences.indexOf(route) + 1}
-                </ProgressionRecordLink>
-              ))}
             {qualificationFor(route)}
           </li>
         );
@@ -1644,7 +1632,9 @@ function AccessEntry({
           ...(selector ? selectorFacts(selector) : []),
         ]}
         metadata={
-          !sharedLevel &&
+          (!sharedLevel ||
+            (route?.mechanism.kind === "archetype_feat" &&
+              route.mechanism.skill_feat)) &&
           !group?.dedications &&
           (kind === "access_pool" || kind === "access_providers") &&
           !ancestryPools.length &&
@@ -1683,6 +1673,180 @@ function AccessEntry({
         }
       />
     </li>
+  );
+}
+
+// A comparison only shares rules that match across the entire loaded column.
+// Retain the ordinary occurrence presentation for asymmetric choices.
+function dedicationPairs(group: AccessGroup<ProgressionAccessEntryView>) {
+  if (!group.dedications) return;
+  const pairs = [];
+  for (const [key, options] of group.dedications) {
+    if (options.length !== 2) return;
+    const choices = options
+      .map((entry) => {
+        const route = entry.routes[0];
+        const selector = accessSelector(route)!;
+        const owner = entry.context.find(
+          (record) => record.navigation.record_key === key,
+        );
+        return { entry, route, selector, owner };
+      })
+      .sort((a, b) => a.selector.selector_level - b.selector.selector_level);
+    const owner = choices[0].owner;
+    if (
+      !owner ||
+      choices.some(({ owner, entry }) => !owner || entry.context.length !== 1)
+    )
+      return;
+    pairs.push({ owner, choices });
+  }
+  const mechanics = ({
+    choices,
+  }: {
+    choices: { selector: NonNullable<ReturnType<typeof accessSelector>> }[];
+  }) =>
+    choices.map(({ selector: s }) => [
+      s.selector_level,
+      s.maximum_feat_level,
+      s.prerequisite_level?.kind,
+      s.repeatable,
+    ]);
+  const columns = mechanics(pairs[0]);
+  if (
+    columns[0][0] === columns[1][0] ||
+    !pairs.every((pair) => JSON.stringify(mechanics(pair)) === JSON.stringify(columns))
+  )
+    return;
+  return pairs.sort((a, b) => a.owner.title.localeCompare(b.owner.title));
+}
+
+function MulticlassOffers({
+  pairs,
+  context,
+  scope,
+  captionFor,
+}: {
+  pairs: NonNullable<ReturnType<typeof dedicationPairs>>;
+  context: ProgressionContext;
+  scope: string;
+  captionFor: ReturnType<typeof recordCaptions>;
+}) {
+  const detailsKey = JSON.stringify([scope, "rules"]);
+  const expanded = context.expandedBranches.includes(detailsKey);
+  const columns = pairs[0].choices;
+  return (
+    <>
+      <div className="multiclass-rules">
+        {columns.map(({ selector: s }) => (
+          <div key={s.selector_level}>
+            <strong>Level {s.selector_level}</strong>
+            {s.maximum_feat_level != null && (
+              <span>Choose a feat of level {s.maximum_feat_level} or lower.</span>
+            )}
+            {s.prerequisite_level && (
+              <span>
+                Use half your character level as your class level for prerequisites.
+              </span>
+            )}
+            {s.repeatable && <span>Repeatable.</span>}
+          </div>
+        ))}
+      </div>
+      <table
+        className="progression-comparison multiclass-offers"
+        aria-label="Multiclass options by dedication"
+      >
+        <thead>
+          <tr>
+            <th scope="col">Dedication</th>
+            {columns.map(({ selector }) => (
+              <th scope="col" key={selector.selector_level}>
+                Level {selector.selector_level}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {pairs.map(({ owner, choices }) => (
+            <tr key={owner.navigation.record_key}>
+              <th scope="row">
+                <ProgressionRecordLink
+                  context={context}
+                  navigation={owner.navigation}
+                  occurrence={JSON.stringify([scope, owner.navigation.record_key])}
+                >
+                  {owner.title}
+                </ProgressionRecordLink>
+              </th>
+              {choices.map(({ entry, selector, route }) => {
+                const rowContext = {
+                  ...context,
+                  path: [...context.path, "access_providers", entry.id],
+                };
+                return (
+                  <td key={entry.id}>
+                    <span className="multiclass-level">
+                      Level {selector.selector_level}
+                    </span>
+                    <ProgressionReference
+                      context={rowContext}
+                      label={entry.title}
+                      caption={captionFor({ ...entry, label: entry.title }, false)}
+                      navigation={entry.navigation}
+                      details={
+                        <>
+                          {selector.excluded_traits.map((trait) => (
+                            <div key={trait}>Excludes {trait} feats</div>
+                          ))}
+                          {selector.requires_bard_muse && (
+                            <div>Requires a muse through Bard Dedication</div>
+                          )}
+                          {route.notes?.map((note, index) => (
+                            <div key={index}>{note}</div>
+                          ))}
+                          <AccessQualifications
+                            occurrences={entry.routes}
+                            ordinaryRead={entry.navigation}
+                            context={rowContext}
+                            incoming
+                          />
+                          {expanded && (
+                            <div className="record-progression__meta">
+                              {[
+                                selector.prerequisite_level?.authored_text,
+                                ...selector.authored_notes,
+                              ]
+                                .filter(Boolean)
+                                .join(" ")}
+                            </div>
+                          )}
+                        </>
+                      }
+                    />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {pairs.some((pair) =>
+        pair.choices.some(
+          ({ selector }) =>
+            selector.prerequisite_level || selector.authored_notes.length > 0,
+        ),
+      ) && (
+        <Button
+          type="link"
+          size="small"
+          aria-expanded={expanded}
+          onClick={() => context.setBranchExpanded(detailsKey, !expanded)}
+        >
+          {expanded ? "Hide" : "Show"} rule text
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -1761,9 +1925,25 @@ function AccessResults({
           }
           rowKey={(entry) => entry.id}
           describe={(entry) => ({
+            label: entry.title,
             identity: entry.identity,
             route: entry.routes.length === 1 ? entry.routes[0] : undefined,
           })}
+          renderComparison={(group, id) => {
+            const pairs = dedicationPairs(group);
+            return (
+              pairs && (
+                <li key={id + "-pairs"} className="progression-comparison-list">
+                  <MulticlassOffers
+                    pairs={pairs}
+                    context={context}
+                    scope={id}
+                    captionFor={captionFor}
+                  />
+                </li>
+              )
+            );
+          }}
           renderRow={(entry, onFocus, group) => (
             <AccessEntry
               key={entry.id}

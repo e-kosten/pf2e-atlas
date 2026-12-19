@@ -535,18 +535,30 @@ test("an open grant keeps only the selected skill route in Graph", async ({ page
     name: "Available through a skill choice",
     exact: true,
   });
+  await direct.getByRole("button", { name: /^Feats ·/ }).click();
+  await broad.getByRole("button", { name: /^Feats ·/ }).click();
   await expect(direct).toContainText("Captivator Dedication");
   await expect(direct).not.toContainText("Memory of Skill");
   await expect(
-    broad.getByRole("link", { name: "Memory of Skill", exact: true }),
+    broad.getByRole("link", { name: "Memory of Skill · Ancestry Feat", exact: true }),
   ).toHaveCount(1);
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const entry = page.getByRole("complementary", { name: "Selected graph entry" });
   await entry
-    .getByRole("button", { name: "Show Memory of Skill in graph", exact: true })
+    .getByRole("region", { name: "Available through a skill choice", exact: true })
+    .getByRole("button", { name: /^Feats ·/ })
     .click();
   await entry
-    .getByRole("button", { name: "Follow Memory of Skill in graph", exact: true })
+    .getByRole("button", {
+      name: "Show Memory of Skill (Ancestry Feat) in graph",
+      exact: true,
+    })
+    .click();
+  await entry
+    .getByRole("button", {
+      name: "Follow Memory of Skill (Ancestry Feat) in graph",
+      exact: true,
+    })
     .click();
   const skills = entry.getByRole("region", { name: "Proficiencies", exact: true });
   await expect(skills.getByRole("link", { name: "Browse skills" })).toHaveCount(1);

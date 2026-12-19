@@ -235,3 +235,75 @@
 .progression-modifier .ant-select {
   min-inline-size: 5.5rem;
 }
+
+.progression-comparison-list {
+  container: multiclass / inline-size;
+  padding-block-end: var(--space-control);
+}
+.multiclass-rules {
+  display: grid;
+  gap: var(--space-control);
+  margin-block: var(--space-group);
+}
+.multiclass-rules > div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-group);
+}
+.multiclass-rules span {
+  grid-column: 2;
+}
+.multiclass-offers {
+  table-layout: fixed;
+}
+.multiclass-offers thead,
+.multiclass-level,
+.progression-access-exceptions {
+  color: var(--muted);
+}
+.progression-access-exceptions {
+  margin-inline-start: var(--space-group);
+  font-size: 0.875rem;
+}
+.multiclass-offers tbody th .record-progression__title {
+  font-weight: 600;
+  min-block-size: 32px;
+  display: inline-flex;
+  align-items: center;
+}
+.multiclass-offers .record-progression__relation {
+  padding: 0;
+  min-block-size: 0;
+}
+.multiclass-level {
+  display: none;
+}
+@container multiclass (width < 40rem) {
+  .multiclass-offers :is(tbody, tr, th) {
+    display: block;
+  }
+  .multiclass-offers thead {
+    display: none;
+  }
+  .multiclass-offers tbody tr {
+    padding-block: var(--space-control);
+  }
+  .multiclass-offers tbody :is(th, td) {
+    padding: 0;
+  }
+  .multiclass-offers td {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: var(--space-group);
+  }
+  .multiclass-level {
+    display: block;
+    align-content: center;
+    min-block-size: 32px;
+    align-self: start;
+  }
+}
+
+.record-progression__relation[data-companion-provider] .record-progression__facts {
+  font-size: 1em;
+}

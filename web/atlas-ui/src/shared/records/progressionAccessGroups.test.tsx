@@ -111,3 +111,20 @@ it("keeps the focused occurrence mounted when the next page crosses the threshol
   fireEvent.click(screen.getByRole("button", { name: "Backgrounds · 21" }));
   expect(screen.getByText("Item 20")).toBeVisible();
 });
+
+it("keeps service notes from each pick of the same provider with its source", () => {
+  const rows = people.map((row, index) => {
+    const route = row.route!;
+    const restricted = { ...route, id: "other", notes: ["The GM chooses the skill."] };
+    return {
+      ...row,
+      label: "Source " + index,
+      routes: index === 0 ? [route, restricted] : index === 1 ? [restricted] : [route],
+    };
+  });
+  const [group] = accessGroups(rows, (row) => row);
+  expect(group.ruleNotes).toEqual([
+    { label: "Source 0", notes: ["The GM chooses the skill."] },
+    { label: "Source 1", notes: ["The GM chooses the skill."] },
+  ]);
+});

@@ -1,6 +1,5 @@
 import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
 import { recordCaptions } from "./progressionRecordIdentity";
-import { progressionVisitQueryOptions } from "./progressionVisit";
 import { progressionScroller } from "./progressionScroller";
 import {
   ProgressionListContinuation,
@@ -55,6 +54,7 @@ import {
 } from "./progressionRequirementPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
 import {
+  progressionVisitQueryOptions,
   followProgressionVisit,
   retainProgressionVisit,
   scopeProgressionVisit,
@@ -320,7 +320,7 @@ function Connections({
   const dependents = pages.flatMap((page) => page.dependents);
   const groups = groupedSections(links, ({ route }) =>
     accessSection(route, direction === "incoming"),
-  );
+  ).map((group) => ({ ...group, rows: providerRows(group.rows) }));
   const settledEmpty =
     !pages.some((page) => page.links.length) &&
     !dependents.length &&
@@ -378,18 +378,18 @@ function Connections({
           {direction === "incoming" && (
             <ProgressionListCount
               section={group.key}
-              count={providerRows(group.rows).length}
+              count={group.rows.length}
               partial={partial}
             />
           )}
           <ProgressionAccessRows
             className="record-progression__relations"
-            items={providerRows(group.rows)}
+            items={group.rows}
             state={
               direction === "incoming"
                 ? {
                     ...expansion,
-                    scope: JSON.stringify([pagesKey, group.key]),
+                    scope: group.key,
                     partial,
                   }
                 : undefined
@@ -399,6 +399,8 @@ function Connections({
             }
             describe={({ neighbor, routes }) => ({
               identity: neighbor.identity,
+              label: neighbor.label,
+              routes,
               route: routes[0],
             })}
             renderRow={({ neighbor, routes }, onFocus, bucket) => (
@@ -519,7 +521,11 @@ function ConnectionRecord({
     return step.length ? [step.join(" · ")] : [];
   });
   return (
-    <li className="record-progression__relation" onFocusCapture={onFocus}>
+    <li
+      className="record-progression__relation"
+      onFocusCapture={onFocus}
+      data-companion-provider={routes[0]?.kind === "companion_access" || undefined}
+    >
       <ProgressionRelationshipIdentity
         title={
           <ProgressionSubjectLink

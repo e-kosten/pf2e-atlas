@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import {
   accessGroups,
+  accessGroupKey,
   groupLabel,
   type AccessItem,
   type AccessGroup,
@@ -21,6 +22,7 @@ export function ProgressionAccessRows<T>({
   describe,
   state,
   renderRow,
+  renderComparison,
   rowKey,
   className,
   pages,
@@ -28,6 +30,7 @@ export function ProgressionAccessRows<T>({
   items: readonly T[];
   describe: (item: T) => AccessItem;
   state?: GroupState;
+  renderComparison?: (group: AccessGroup<T>, id: string) => ReactNode;
   renderRow: (item: T, onFocus: () => void, group?: AccessGroup<T>) => ReactNode;
   rowKey: (item: T) => string;
   className: string;
@@ -35,7 +38,7 @@ export function ProgressionAccessRows<T>({
 }) {
   const [focused, setFocused] = useState<string>();
   const groups = state ? accessGroups(items, describe) : [];
-  const key = (name: string) => JSON.stringify([state?.scope, name]);
+  const key = (name: string) => accessGroupKey(state?.scope, name);
   const focusedGroup =
     focused &&
     groups.find(
@@ -65,8 +68,17 @@ export function ProgressionAccessRows<T>({
             const open =
               !group.fold || state.expanded.includes(id) || id === focusedKey;
             const label = groupLabel(group, state.partial);
+            const noted = group.ruleNotes ?? [];
+            const exception =
+              noted.length === 1
+                ? [noted[0].label, ...noted[0].notes].join(" · ")
+                : undefined;
             const heading = (
-              <li key={id} className="progression-access-heading">
+              <li
+                key={id}
+                className="progression-access-heading"
+                data-access-fold={group.fold || undefined}
+              >
                 {group.fold ? (
                   <Button
                     size="small"
@@ -89,9 +101,29 @@ export function ProgressionAccessRows<T>({
                 ) : (
                   <strong>{label}</strong>
                 )}
+                {!open && noted.length > 0 && (
+                  <div className="progression-access-exceptions">
+                    {exception && exception.length <= 120
+                      ? exception
+                      : "Rule notes for " +
+                        (noted.length === 1
+                          ? noted[0].label
+                          : noted.length + " sources")}
+                  </div>
+                )}
+                {!open && group.restrictions && (
+                  <div className="progression-access-exceptions">
+                    {[...group.restrictions].join(" · ")}
+                  </div>
+                )}
               </li>
             );
             if (!open) return [heading];
+            // Keep partially loaded and focused rows as keyed siblings through pagination.
+            if (group.dedications && !state.partial && id !== focusedKey) {
+              const comparison = renderComparison?.(group, id);
+              if (comparison) return [heading, comparison];
+            }
             return [
               heading,
               ...(group.dedications

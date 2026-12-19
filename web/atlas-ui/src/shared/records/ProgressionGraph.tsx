@@ -1,3 +1,4 @@
+import { accessSelector } from "./progressionAccessPresentation";
 import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
 import { recordCaptions } from "./progressionRecordIdentity";
 import { requirementChildren } from "./progressionRequirements";
@@ -1800,26 +1801,42 @@ function InspectionRows({
       state={groupState}
       rowKey={({ display }) => display.id}
       describe={({ row, display }) => ({
+        label: display.label,
+        routes:
+          "choice" in row ? row.occurrences?.map((choice) => choice.route) : undefined,
         identity: display.identity,
         route:
           "choice" in row && row.choice.kind === "access"
             ? row.choice.route
             : undefined,
       })}
-      renderRow={({ row, display }, onFocus, subgroup) => {
+      renderRow={(item, onFocus, subgroup) => {
+        const { row, display } = item;
         const known = "choice" in row ? undefined : row;
         const choice = "choice" in row ? row.choice : undefined;
         const { id, label, level, facts, description, navigation, hasDetails } =
           display;
+        const selector =
+          choice?.kind === "access" ? accessSelector(choice.route) : undefined;
+        const owner =
+          selector && subgroup?.dedications?.get(selector.dedication)?.[0] === item
+            ? selector.dedication_title
+            : undefined;
         const caption = captionFor(display, subgroup?.mixedKinds);
         const summary =
           subgroup?.level != null &&
           choice?.kind === "access" &&
           choice.route.kind === "offer"
-            ? choice.route.printed_level != null &&
-              choice.route.printed_level !== subject.level
-              ? ["Printed level " + choice.route.printed_level]
-              : []
+            ? [
+                ...(choice.route.printed_level != null &&
+                choice.route.printed_level !== subject.level
+                  ? ["Printed level " + choice.route.printed_level]
+                  : []),
+                ...(choice.route.mechanism.kind === "archetype_feat" &&
+                choice.route.mechanism.skill_feat
+                  ? [choice.route.label]
+                  : []),
+              ]
             : facts;
         const actionLabel = caption ? label + " (" + caption + ")" : label;
         const connection = row.connector;
@@ -1837,6 +1854,7 @@ function InspectionRows({
             data-inspector-row={id}
             data-choice-kind={choice?.kind}
           >
+            {owner && <strong className="progression-dedication">{owner}</strong>}
             <div className="progression-graph__choice-heading">
               {(node || (choice && !connection)) && (
                 <InlineIconButton
