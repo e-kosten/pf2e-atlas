@@ -5102,49 +5102,81 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
   }
 });
 
-test("lists ways to acquire all three companion capabilities and preserves the originating branch", async ({
+test("follows companion prerequisites in the current reader and restores the originating branch", async ({
   page,
 }) => {
-  await page.goto("/records/feats-srd:espST21gwaZQFxpw");
-  await page.getByRole("button", { name: "Progression", exact: true }).click();
-  await expect(page.getByText("Any of", { exact: true })).toBeVisible();
-  const familiar = page.getByText("Ways to get a familiar", { exact: true });
-  const animal = page.getByText("Ways to get an animal companion", { exact: true });
-  await familiar.click();
-  await animal.click();
-  const companion = page.getByRole("link", {
-    name: "Unicorn Rider Dedication",
-    exact: true,
+  const reads: boolean[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().endsWith("/api/records/progression") &&
+      request.method() === "POST"
+    )
+      reads.push(request.postDataJSON().omit_companion_acquisition === true);
   });
-  await expect(
-    page.getByRole("link", { name: "Animal Accomplice", exact: true }),
-  ).toBeVisible();
-  await expect(companion).toBeVisible();
+  await page.goto(
+    "/records/feats-srd:espST21gwaZQFxpw?record_view=explore&record_tab=progression",
+  );
+  const explore = page.getByRole("region", { name: "Explore record" });
+  const list = explore.locator(".progression-list-reading");
+  await expect(list.getByText("Any of", { exact: true })).toBeVisible();
   const origin = page.url();
-  await companion.click();
-  const drawer = page.getByRole("dialog");
+  for (const [label, option] of [
+    ["a familiar", "Animal Accomplice"],
+    ["an animal companion", "Unicorn Rider Dedication"],
+  ]) {
+    const link = list.getByRole("link", { name: label, exact: true }).first();
+    await expect(link).toHaveAttribute("href", /progression[?]requirement=/);
+    await link.press("Enter");
+    await expect(
+      list.getByRole("link", { name: option, exact: true }).first(),
+    ).toBeVisible();
+    await expect(page).toHaveURL(origin);
+    await explore.getByRole("button", { name: "Back to previous progression" }).click();
+    await expect(link).toBeFocused();
+  }
+  await page.goto(
+    "/records/feats-srd:cTR67ZKDD1EKntXw?record_view=explore&record_tab=progression",
+  );
+  await list
+    .getByRole("link", { name: "a construct companion", exact: true })
+    .first()
+    .click();
   await expect(
-    drawer.getByRole("heading", { name: "Unicorn Rider Dedication", exact: true }),
+    list.getByRole("link", { name: "Prototype Companion", exact: true }).first(),
   ).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(drawer).toBeHidden();
-  await expect(companion).toBeFocused();
-  await expect(page).toHaveURL(origin);
+  await expect(
+    list.getByRole("link", { name: "Inventor Dedication", exact: true }).first(),
+  ).toBeVisible();
+  await expect(
+    list.locator(".record-progression__acquisition-routes").first(),
+  ).toContainText(/choose/i);
+  expect(reads.length).toBeGreaterThan(0);
+  expect(reads.every(Boolean)).toBe(true);
+});
 
-  await page.goto("/records/feats-srd:cTR67ZKDD1EKntXw");
-  await page.getByRole("button", { name: "Progression", exact: true }).click();
-  const constructSummary = page.getByText("Ways to get a construct companion", {
-    exact: true,
-  });
-  const construct = page.locator("details").filter({ has: constructSummary });
-  await constructSummary.click();
+test("compares Enhanced Familiar offers and jumps to the downstream feats", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=feats-srd:N7dTFxpjXGn4ddq8&view=list",
+  );
+  const list = page.locator(".progression-list-reading");
+  const jump = list.getByRole("button", { name: "Required by 3", exact: true });
+  await expect(jump).toBeInViewport();
+  await expect(list.getByText("Classes (7) · Offered at level 2")).toBeVisible();
+  const more = list.getByRole("button", { name: /14 options from 7 dedications/ });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.press("Enter");
   await expect(
-    construct.getByRole("link", { name: "Prototype Companion", exact: true }),
+    list.getByRole("link", { name: "Basic Arcana", exact: true }),
   ).toBeVisible();
   await expect(
-    construct.getByRole("link", { name: "Inventor Dedication", exact: true }),
+    list.getByRole("link", { name: "Advanced Arcana", exact: true }),
   ).toBeVisible();
-  await expect(construct.getByText("Choose", { exact: true }).first()).toBeVisible();
+  await jump.press("Enter");
+  await expect(
+    list.getByRole("heading", { name: "Required by", exact: true }),
+  ).toBeFocused();
 });
 
 test("opens ancestry and class context in the existing drawer at the same row text size", async ({
@@ -5152,7 +5184,7 @@ test("opens ancestry and class context in the existing drawer at the same row te
 }) => {
   await page.goto("/records/feats-srd:N7dTFxpjXGn4ddq8");
   await page.getByRole("button", { name: "Progression", exact: true }).click();
-  await page.getByText("Ways to get a familiar", { exact: true }).click();
+  await page.getByRole("link", { name: "a familiar", exact: true }).first().click();
   const origin = page.url();
 
   for (const [name, key, feat] of [
@@ -5160,16 +5192,21 @@ test("opens ancestry and class context in the existing drawer at the same row te
     ["Lizardfolk", "ancestries:HWEgF7Gmoq55VhTL", "Crocodile's Twin"],
     ["Alchemist", "classes:XwfcJuskrhI9GIjX", "Alchemical Familiar"],
   ]) {
-    const row = page.locator(".record-progression__provider").filter({
-      has: page.getByRole("link", { name: feat, exact: true }),
-    });
-    const owner = row.getByRole("link", { name, exact: true });
+    const row = page
+      .locator(".progression-list-reading li.record-progression__relation")
+      .filter({
+        has: page.getByRole("link", { name: feat, exact: true }),
+      });
+    const owner = row.getByRole("link", { name: "Read " + name, exact: true });
     const title = row.getByRole("link", { name: feat, exact: true });
     const fontSize = await title.evaluate(
       (element) => getComputedStyle(element).fontSize,
     );
     await expect(owner).toHaveAttribute("href", recordHref(key));
-    await expect(owner).toHaveCSS("font-size", fontSize);
+    await expect(row.getByRole("link", { name, exact: true })).toHaveCSS(
+      "font-size",
+      fontSize,
+    );
     await expect(row.getByText("Level 1", { exact: true })).toHaveCSS(
       "font-size",
       fontSize,

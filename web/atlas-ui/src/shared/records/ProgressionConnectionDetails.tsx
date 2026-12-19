@@ -192,7 +192,9 @@ export function ProgressionConnectionDetails({
                         <ProgressionRelationshipIdentity
                           title={<strong>{description}</strong>}
                           facts={[
-                            ...(route.label === description || route.kind === "effect" ? [] : [route.label]),
+                            ...(route.label === description || route.kind === "effect"
+                              ? []
+                              : [route.label]),
                             ...progressionLevelFacts(route, {
                               printed: showPrintedLevel ? printed : null,
                             }),

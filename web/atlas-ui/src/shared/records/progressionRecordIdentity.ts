@@ -5,7 +5,7 @@ import type {
 
 type NamedRecord = {
   label: string;
-  navigation?: RecordNavigationView;
+  navigation?: RecordNavigationView | null;
   identity?: ProgressionRecordIdentityView;
 };
 

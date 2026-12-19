@@ -17,7 +17,11 @@ export type AccessGroup<T> = {
 
 function category({ route, identity }: AccessItem) {
   if (!route) return;
-  if (route.kind === "skill_grant" && identity) {
+  if (
+    route.kind === "effect" &&
+    route.outcome.effect.kind === "proficiency" &&
+    identity
+  ) {
     const title = {
       character_background: "Backgrounds",
       class: "Classes",

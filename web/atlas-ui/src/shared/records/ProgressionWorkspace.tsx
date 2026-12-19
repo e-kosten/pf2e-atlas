@@ -81,6 +81,7 @@ import {
 } from "./recordExploreQueries";
 import { PaneIconButton, PaneIconLink } from "../ui/actions/PaneAction";
 import {
+  ProgressionSubjectLink,
   ProgressionActivation,
   ProgressionPreparationStatus,
   type SubjectActivation,
@@ -135,7 +136,12 @@ function recordWorkspaceRoot(
   const detail: ProgressionRecordRoot = {
     artifact_generation: generation,
     selected: navigation,
-    record: { record_key: navigation.record_key, level: level ?? null, title },
+    record: {
+      record_key: navigation.record_key,
+      level: level ?? null,
+      title,
+      identity: view.record.identity,
+    },
     progression: header.has_progression,
   };
   const rules = header.rules && {
@@ -838,6 +844,8 @@ export function ProgressionWorkspace({
       breadcrumbOpener.current = visit;
     },
     resultsOrigin,
+    general:
+      active?.kind === "requirement" ? active.overview.general_companion : undefined,
     name:
       active?.kind === "record"
         ? active.detail.record.title
@@ -848,7 +856,17 @@ export function ProgressionWorkspace({
     context:
       active?.kind === "requirement"
         ? (active.overview.context ?? undefined)
-        : undefined,
+        : active?.detail.record.identity && !embedded?.outer
+          ? [
+              active.detail.record.identity.kind,
+              active.detail.record.level != null
+                ? "Level " + active.detail.record.level
+                : undefined,
+              active.detail.record.identity.source,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : undefined,
     navigation:
       active?.kind === "record"
         ? active.detail.selected
@@ -1103,6 +1121,7 @@ function ProgressionSubjectHeader({
   name,
   attribute,
   context,
+  general,
   navigation,
   subject,
   mode,
@@ -1118,6 +1137,7 @@ function ProgressionSubjectHeader({
   name: string;
   attribute?: RequirementOverview["attribute"];
   context?: string;
+  general?: RequirementOverview["general_companion"];
   navigation?: RecordNavigationView;
   subject: ProgressionSubject;
   mode?: ProgressionMode;
@@ -1201,6 +1221,16 @@ function ProgressionSubjectHeader({
         </Heading>
         {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}
+        {general && (
+          <p>
+            <ProgressionSubjectLink subject={general.subject} label={general.label}>
+              {general.fact?.kind === "companion" &&
+              general.fact.capability === "animal_companion"
+                ? "General animal companion options"
+                : "General construct companion options"}
+            </ProgressionSubjectLink>
+          </p>
+        )}
       </div>
       <div className="action-group progression-page__subject-actions">
         {viewControl}

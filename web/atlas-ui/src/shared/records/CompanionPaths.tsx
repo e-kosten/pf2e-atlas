@@ -6,7 +6,7 @@ import type {
   CompanionProviderView,
   RecordNavigationView,
 } from "../../generated/atlas";
-import { ProgressionReadLink } from "./ProgressionRelationship";
+import { ReadRecord, ProgressionReadLink } from "./ProgressionRelationship";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 
 type ReadHandler = (
@@ -21,7 +21,7 @@ function OptionLink({
 }: {
   navigation: RecordNavigationView;
   label: string;
-  onReference: ReadHandler;
+  onReference?: ReadHandler;
 }) {
   return (
     <>
@@ -31,11 +31,15 @@ function OptionLink({
       >
         {label}
       </ProgressionSubjectLink>
-      <ProgressionReadLink
-        navigation={navigation}
-        label={`Read ${label}`}
-        onClick={(event) => onReference(event, navigation)}
-      />
+      {onReference ? (
+        <ProgressionReadLink
+          navigation={navigation}
+          label={`Read ${label}`}
+          onClick={(event) => onReference(event, navigation)}
+        />
+      ) : (
+        <ReadRecord navigation={navigation} label={`Read ${label}`} />
+      )}
     </>
   );
 }
@@ -83,7 +87,7 @@ function Step({
   onReference,
 }: {
   step: CompanionOptionView;
-  onReference: ReadHandler;
+  onReference?: ReadHandler;
 }) {
   const { navigation, level, title, label } = step;
   return (
@@ -103,7 +107,7 @@ export function CompanionPaths({
   onReference,
 }: {
   provider: CompanionProviderView;
-  onReference: ReadHandler;
+  onReference?: ReadHandler;
 }) {
   const { record, routes } = provider;
   return (

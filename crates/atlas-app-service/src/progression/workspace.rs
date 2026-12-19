@@ -498,6 +498,7 @@ fn resolve_requirement(
         };
         return Ok(RequirementCandidate::new(ProgressionSubjectView {
             subject: ProgressionSubject::Requirement { key: key.into() },
+            identity: None,
             label: format!("{} {minimum:+}", super::attribute_name(attribute)),
             fact: Some(super::requirement_facts::body(&expression)),
             level: None,

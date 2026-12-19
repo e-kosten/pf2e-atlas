@@ -442,6 +442,17 @@ In **Characters → Progression**, use **Back to results** to reopen the finder
 where you left it. Returning through the Characters menu resumes the last
 standalone subject and view in the tab.
 
+For **Enhanced Familiar**, select **a familiar** to compare ways to get one.
+You can also search for **familiar** in Progression and choose the requirement
+or the feat. A link to general animal companion options from a more specific
+requirement like a horse does not establish that a particular option qualifies.
+
+On long lists, use **Required by** to jump to the next feats, or expand
+**Multiclass** to compare options by dedication. Counts marked **loaded**
+cover just the results on the page so far. **On normal entry** explains
+which prerequisites a class already supplies. An **Earlier grant** can help
+you find a familiar, but you still need to have one.
+
 Open **Aiuvarin** to browse the ancestry feat pools it opens. In an elf
 ancestry feat's progression view, **Available through** shows heritage
 routes when Atlas has source evidence for them.

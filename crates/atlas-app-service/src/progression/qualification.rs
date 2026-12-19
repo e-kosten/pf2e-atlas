@@ -251,6 +251,22 @@ impl RouteProjection<'_, '_> {
                 .get(&(provider.clone(), field.to_owned()))
         });
         apply_declaration(route, checked);
+        if let Mechanism::DeclaredGrant {
+            declaration: Some(grant),
+        } = &mut route.mechanism
+            && matches!(grant.timing, Timing::OnGrant)
+            && let Some(Expression::Option {
+                family: atlas_domain::GrantOption::Familiar,
+                ..
+            }) = grant.expression.as_deref()
+            && atlas_record::progression::companions::catalogs().is_ok_and(|catalogs| {
+                catalogs[&atlas_domain::CompanionCapability::Familiar]
+                    .direct_providers()
+                    .any(|key| key == &provider)
+            })
+        {
+            grant.description = Some("If you already have a familiar".into());
+        }
         let rule_field = field.filter(|s| s.starts_with("/system/rules/"));
         let authored = source.zip(rule_field).and_then(|(src, path)| {
             grant_rule(

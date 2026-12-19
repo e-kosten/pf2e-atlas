@@ -44,6 +44,8 @@ it("keeps ordinary and special paths under one provider with separate navigation
     {
       id: "companion",
       kind: "companion_access",
+      level: null,
+      evidence: null,
       label: "Companion access",
       companion_provider: {
         special: false,
@@ -118,6 +120,8 @@ it("presents shared steps once and keeps a restriction on its own choice", () =>
     {
       id: "companion",
       kind: "companion_access",
+      level: null,
+      evidence: null,
       label: "Companion access",
       companion_provider: {
         special: false,

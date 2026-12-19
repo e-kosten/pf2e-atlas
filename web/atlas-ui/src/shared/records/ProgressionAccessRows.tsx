@@ -52,6 +52,7 @@ export function ProgressionAccessRows<T>({
     <ul
       className={className}
       data-progression-pages={pages}
+      data-access-grouped={!!groups.length || undefined}
       onBlurCapture={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null))
           setFocused(undefined);

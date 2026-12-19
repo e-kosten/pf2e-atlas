@@ -67,7 +67,12 @@ const people = Array.from(
         kind: "Background",
         source: "Core",
       },
-      route: { kind: "skill_grant", label: "Grants", id: String(i) },
+      route: {
+        kind: "effect",
+        outcome: { effect: { kind: "proficiency" } },
+        label: "Grants",
+        id: String(i),
+      } as AccessItem["route"],
     }) satisfies AccessItem & { id: string },
 );
 function Training({ count, partial }: { count: number; partial: boolean }) {

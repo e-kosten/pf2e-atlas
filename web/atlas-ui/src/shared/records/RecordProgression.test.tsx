@@ -1128,6 +1128,7 @@ it.each([
               body: { kind: "companion", capability: "familiar" },
               path: "/0/0",
               label: "a familiar",
+              subject_key: "familiar",
             },
             {
               body: { kind: fact },
@@ -1149,70 +1150,52 @@ it.each([
           ],
         });
       }
-      return response(
-        request,
-        {
-          kind: "pool",
-          pool: request.read.pool,
-          page: {
-            entries: [
-              {
-                id: "test",
-                title: "Familiar upgrade",
-                navigation: speaker,
-                level: 4,
-
-                context: [],
-                requirements: { kind: "omitted" },
-                routes: [
-                  {
-                    id: "test-route",
-                    kind: "offer",
-                    label: "Archetype feat",
-                    notes: ["Requires Medic Dedication", "Requires Medic Dedication"],
-                    provider: heritage.record_key,
-                    target: speaker.record_key,
-                    route_level: { kind: "offered", level: 4 },
-                    mechanism: {
-                      kind: "archetype_feat",
-                      skill_feat: false,
-                    },
-                    printed_level: 4,
-                    qualification: {
-                      prerequisite_policy: policy,
-                      route_requirements:
-                        kind === "incomplete"
-                          ? {
-                              kind,
-                              requirements: routeRequirements,
-                              disposition:
-                                policy === "applies" ? "applicable" : "conditional",
-                            }
-                          : { kind, requirements: routeRequirements },
-                    },
-                  },
-                ],
-              },
-            ],
-            next_offset: null,
-          },
-        },
-        {
-          companion_acquisition: [
+      return response(request, {
+        kind: "pool",
+        pool: request.read.pool,
+        page: {
+          entries: [
             {
-              capability: "familiar",
-              label: "Ways to get a familiar",
-              providers: [
+              id: "test",
+              title: "Familiar upgrade",
+              navigation: speaker,
+              level: 4,
+
+              context: [],
+              requirements: { kind: "omitted" },
+              routes: [
                 {
-                  record: { navigation: training, title: "Familiar training" },
-                  special: false,
-                  routes: [],
+                  id: "test-route",
+                  kind: "offer",
+                  label: "Archetype feat",
+                  notes: ["Requires Medic Dedication", "Requires Medic Dedication"],
+                  provider: heritage.record_key,
+                  target: speaker.record_key,
+                  route_level: { kind: "offered", level: 4 },
+                  mechanism: {
+                    kind: "archetype_feat",
+                    skill_feat: false,
+                  },
+                  printed_level: 4,
+                  qualification: {
+                    prerequisite_policy: policy,
+                    route_requirements:
+                      kind === "incomplete"
+                        ? {
+                            kind,
+                            requirements: routeRequirements,
+                            disposition:
+                              policy === "applies" ? "applicable" : "conditional",
+                          }
+                        : { kind, requirements: routeRequirements },
+                  },
                 },
               ],
             },
           ],
+          next_offset: null,
         },
-      );
+      });
     });
 
     setup(heritage.record_key);
@@ -1227,7 +1210,10 @@ it.each([
       expect(screen.queryByText("Ways to get a familiar")).not.toBeInTheDocument();
       return;
     }
-    const acquisition = await screen.findByText("Ways to get a familiar");
+    expect(await screen.findByRole("link", { name: "a familiar" })).toHaveAttribute(
+      "href",
+      "/characters/progression?requirement=ZmFtaWxpYXI&view=list",
+    );
     expect(screen.getByText("Also requires").parentElement).toHaveTextContent(
       fact === "authored_text"
         ? "a familiar or another companion"
@@ -1235,10 +1221,6 @@ it.each([
     );
     expect(screen.queryByText("Expert in Crafting")).not.toBeInTheDocument();
     expect(screen.queryByText(/unverified/i)).not.toBeInTheDocument();
-    fireEvent.click(acquisition);
-    expect(
-      await screen.findByRole("link", { name: "Familiar training" }),
-    ).toBeVisible();
   },
 );
 
