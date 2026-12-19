@@ -580,6 +580,27 @@ impl<'a> Neighbor<'a> {
         ) {
             return false;
         }
+        // Removing one witness can leave an AllOf around several siblings.
+        // Unwrap only the same group, with the same source and navigation.
+        let requirements = match requirements.as_slice() {
+            [group] if matches!(group.body, ProgressionRequirementBody::AllOf { .. }) => {
+                let [root] = entry.requirements.as_slice() else {
+                    return false;
+                };
+                if !matches!(root.body, ProgressionRequirementBody::AllOf { .. })
+                    || root.path != group.path
+                    || root.subject_key != group.subject_key
+                    || root.source_location != group.source_location
+                    || root.navigation != group.navigation
+                    || root.label_is_summary
+                    || group.label_is_summary
+                {
+                    return false;
+                }
+                group.children()
+            }
+            nodes => nodes,
+        };
         let others = leaves.iter().filter(|leaf| leaf.path != matched);
         !requirements.is_empty()
             && others.clone().count() == requirements.len()
@@ -1312,6 +1333,26 @@ mod tests {
             Connections::collect(page, false, 3).neighbors[0].offer_covers_tree()
         };
         assert!(covered(&page));
+        let mut grouped = serde_json::to_value(&page).unwrap();
+        let entry = &mut grouped["record_routes"][0];
+        let second = json!({"label":"Shield Block","path":"/2","body":{"kind":"record","record_key":"shield","qualification":"plain"}});
+        entry["requirements"][0]["body"]["children"]
+            .as_array_mut()
+            .unwrap()
+            .push(second.clone());
+        entry["routes"][0]["qualification"]["route_requirements"]["requirements"] = json!([{
+            "label":"All of","path":"/","body":{"kind":"all_of","children":[skill,second]}
+        }]);
+        let check_group =
+            |value: &serde_json::Value| covered(&serde_json::from_value(value.clone()).unwrap());
+        assert!(check_group(&grouped));
+        let mut moved = grouped.clone();
+        moved["record_routes"][0]["routes"][0]["qualification"]["route_requirements"]["requirements"]
+            [0]["path"] = "/other".into();
+        assert!(!check_group(&moved));
+        grouped["record_routes"][0]["routes"][0]["qualification"]["route_requirements"]["requirements"]
+            [0]["body"]["kind"] = "any_of".into();
+        assert!(!check_group(&grouped));
         let mut changed = page.clone();
         changed.record_routes[0].condensable_match = None;
         assert!(!covered(&changed));
