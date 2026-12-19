@@ -1,6 +1,23 @@
 #![deny(unsafe_code)]
 
+mod advancement;
 pub mod categories;
+pub use advancement::{
+    Advancement, Capability, CapabilityChange, CapabilityGuard, ChangeOperation,
+    DarkvisionExclusion, ProgressionOutcome,
+};
+mod proficiency;
+pub use proficiency::{
+    Expiration, GrantLifetime, ProficiencyChange, ProficiencyState, ProhibitedUse,
+    ScopedPermission, SelectionPool,
+};
+mod outcomes;
+pub use outcomes::{
+    FeatSubstitution, OutcomeCondition, OutcomeDuration, OutcomeSelection, OutcomeTiming,
+    OutcomeTrigger, ProficiencyAlternative, ProficiencyBranch, ProficiencyDecision,
+    ProficiencyEquipment, ProficiencyGate, ProficiencyGrant, ProficiencyOutcome,
+    ProficiencyReplacement, ProficiencyStage, ReplacementScope, SkillBinding,
+};
 mod progression;
 pub use progression::{
     ActorSave, AttackScope, Attribute, BuildCapability, ChampionReactionEffect, ClassProficiency,
@@ -9,11 +26,15 @@ pub use progression::{
     ProficiencySubject, SelectedClassOption, SkillGroup, TraditionSelector, TraditionSkillSource,
     UnarmedAttack, Werecreature,
 };
+mod spell_advancement;
+pub use spell_advancement::{SpellAdvancement, SpellAdvancementEffect, SpellScheduleEvidence};
 mod casting;
 pub use casting::{
     CastingCriterion, CastingMode, InnateSpellOrigin, NamedSpellAccess, RankComparison, SpellGrant,
     SpellQualification, SpellTradition,
 };
+mod deferred;
+pub use deferred::{DeferredGrant, DeferredGrantScope};
 mod grant;
 pub use grant::{
     GrantChoice, GrantComparison, GrantExpression, GrantOption, UnsupportedGrantReason,

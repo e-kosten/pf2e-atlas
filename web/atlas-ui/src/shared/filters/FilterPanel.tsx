@@ -82,6 +82,8 @@ import {
   BOOLEAN_CONDITION,
   CASTING_PREREQUISITES,
   COMPANION_PREREQUISITES,
+  PROFICIENCY_GRANTS,
+  PROGRESSION_EFFECTS,
   LINK_CONDITION,
   PROGRESSION_FROM_CONDITION,
   RELATED_CONDITION,
@@ -139,6 +141,7 @@ import {
   RelatedEntrySummary,
   isEmbeddedEntryField,
 } from "./RelatedEntryEditor";
+import { OutcomeInput, compactOutcome } from "./OutcomeInput";
 import { CollectionValueInput, isCompactCollection } from "./CollectionValueInput";
 import {
   CastingPrerequisiteInput,
@@ -1583,6 +1586,7 @@ function StructuredBuilder({
             },
           } satisfies BuilderContext
         }
+        accessibleDescriptionGenerator={() => ""}
         translations={{
           addRule: { label: "Add condition", title: "Add condition" },
           addGroup: { label: "Add group", title: "Add group" },
@@ -2126,11 +2130,15 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
     field?.operators.filter(
       (operator) => operator.operator !== "state" || props.value === "state",
     ) ?? [];
+  const outcome =
+    props.field === PROFICIENCY_GRANTS || props.field === PROGRESSION_EFFECTS;
   const options = operators.map((operator) => ({
     value: operator.operator,
     label:
       operator.operator === "exists"
-        ? "has"
+        ? outcome
+          ? "matches"
+          : "has"
         : operator.operator === "excludes_any"
           ? "includes none"
           : operator.label,
@@ -2144,7 +2152,9 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
         value: "not:" + operator.operator,
         label:
           operator.operator === "exists"
-            ? "has no"
+            ? outcome
+              ? "doesn’t match"
+              : "has no"
             : operator.operator === "in"
               ? "is none of"
               : operator.operator === "eq"
@@ -2383,6 +2393,25 @@ function BuilderValueEditor(props: ValueEditorProps) {
   }
   if (props.operator === "exists") {
     const memberQuery = isBuilderGroup(props.value) ? props.value : emptyGroup();
+    if (compactOutcome(props.field, memberQuery)) {
+      return (
+        <div className="filter-rule-value filter-collection-condition">
+          <OutcomeInput
+            key={props.field}
+            field={field}
+            editor={editor}
+            workspace={workspace}
+            query={memberQuery}
+            canAddFacet={isAdditivePath(query, props.path)}
+            excluded={!!props.rule.meta?.atlasExcluded}
+            onChange={(value) => {
+              if (editing) editing.replace({ ...editing.rule, value }, false);
+              else props.handleOnChange(value);
+            }}
+          />
+        </div>
+      );
+    }
     if (props.field === COMPANION_PREREQUISITES) {
       const category = fields.find(
         ({ definition }) => definition.id === companionCategoryField,

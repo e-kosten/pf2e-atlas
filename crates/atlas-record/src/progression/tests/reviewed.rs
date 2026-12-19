@@ -268,3 +268,80 @@ fn unavailable_champion_cause_retains_its_authored_qualifier() {
         }
     );
 }
+
+#[test]
+fn a_whole_title_cannot_replace_a_reviewed_casting_requirement() {
+    let catalog = prerequisite_mappings().unwrap();
+    for (key, claims) in &catalog.records {
+        for claim in claims {
+            if claim.require.is_some() || !claim.clause.starts_with("ability to cast ") {
+                continue;
+            }
+            let written = claim.clause.as_str();
+            let owner = feat("feats-srd", key.id().as_str(), "Owner", &[written]);
+            let alias =
+                &claim.aliases[&normalize_title(written.trim_start_matches("ability to cast "))];
+            let decoy = feat("feats-srd", "UnrelatedFeat001", written, &[]);
+            for title in [None, Some("Renamed"), Some(alias.title.as_str())] {
+                let mut index = ProgressionIndex::new().unwrap();
+                index.insert(&decoy, "decoy.json");
+                if let Some(title) = title {
+                    index.insert(
+                        &spell("spells-srd", alias.target.id().as_str(), title),
+                        "spell.json",
+                    );
+                }
+                let result = expression(&owner, &index);
+                if title == Some(alias.title.as_str()) {
+                    assert_eq!(result.linked_record().unwrap().0, &alias.target);
+                } else {
+                    assert!(
+                        matches!(result, PrerequisiteExpression::Unresolved { .. }),
+                        "{written}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn reviewed_group_resolves_each_member_even_when_the_whole_title_exists() {
+    let clause = "Scampering Sabotage or Scurry!";
+    let owner = feat(
+        "feats-srd",
+        "T4fzPM7BHasKlI6P",
+        "Gremlin Scuttle",
+        &[clause],
+    );
+    let ordinary = feat("feats-srd", "OrdinaryFeat0001", "Other", &[clause]);
+    let decoy = feat("feats-srd", "UnrelatedFeat001", clause, &[]);
+    let first = feat("feats-srd", "RNnqhhMLPBFVeIyx", "Scampering Sabotage", &[]);
+    let second = feat("feats-srd", "mzSKb12YVNN8U0NC", "Scurry! (Gremlin)", &[]);
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&decoy, "decoy.json");
+    index.insert(&first, "first.json");
+    let PrerequisiteExpression::AnyOf { children } = expression(&owner, &index) else {
+        panic!()
+    };
+    assert_eq!(children[0].linked_record().unwrap().0, first.key());
+    assert!(matches!(
+        children[1],
+        PrerequisiteExpression::Unresolved { .. }
+    ));
+    index.insert(&second, "second.json");
+    let PrerequisiteExpression::AnyOf { children } = expression(&owner, &index) else {
+        panic!()
+    };
+    assert_eq!(
+        children
+            .iter()
+            .map(|c| c.linked_record().unwrap().0)
+            .collect::<Vec<_>>(),
+        [first.key(), second.key()]
+    );
+    assert_eq!(
+        expression(&ordinary, &index).linked_record().unwrap().0,
+        decoy.key()
+    );
+}

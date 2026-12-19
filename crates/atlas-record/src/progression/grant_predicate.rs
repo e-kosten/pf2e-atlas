@@ -1,9 +1,6 @@
 //! Translate declaration predicates into static route conditions. A roll option
 //! test is evidence about the grant check, never evidence that it passed.
-use super::{
-    ProficiencySubject,
-    subjects::{named_skill, numeric_rank},
-};
+use super::{ProficiencySubject, subjects::named_skill};
 use crate::source_record::{ItemSourceView, SourceBackedRecord, class_choices};
 use atlas_domain::{
     GrantComparison, GrantExpression as Condition, GrantOption, UnsupportedGrantReason as Reason,
@@ -517,7 +514,7 @@ fn numeric(key: &str, value: Option<u64>, comparison: GrantComparison) -> Condit
         .and_then(|s| s.strip_suffix(":rank"))
         && let Some(ProficiencySubject::Skill { name }) = named_skill(slug)
         && name.to_ascii_lowercase() == slug
-        && let Some(rank) = numeric_rank(value)
+        && let Some(rank) = value.and_then(atlas_domain::ProficiencyState::from_value)
     {
         return Condition::SkillRank {
             skill: name,

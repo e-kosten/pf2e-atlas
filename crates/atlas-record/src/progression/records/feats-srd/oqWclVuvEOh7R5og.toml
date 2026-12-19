@@ -1,0 +1,12 @@
+# Arcane Dragonblood
+owner = "feats-srd:oqWclVuvEOh7R5og"
+
+[training]
+digest = "7b3a821790eb08a87eef68689c98b9f5b1af404f19d476f9184501ff9e5d731d"
+
+[[training.award]]
+key = "0:229"
+clause = "If you would automatically become trained in Arcana (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.arcana.rank"]
+fallback = { condition = "you would automatically become trained in Arcana" }

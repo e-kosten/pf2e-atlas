@@ -1,0 +1,12 @@
+# Pitborn
+owner = "feats-srd:gxQheZ4xuDWwyzy4"
+
+[training]
+digest = "520547625a39132a70f22f32e4da7dc1eabbc94507b9f2a4b148c4a0527589e1"
+
+[[training.award]]
+key = "0:330"
+clause = "You are trained in Athletics. If you were already trained in Athletics (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.athletics.rank"]
+fallback = { condition = "you’re already trained in Athletics", when = "trained" }

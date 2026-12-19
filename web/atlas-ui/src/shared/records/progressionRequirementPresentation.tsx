@@ -2,6 +2,7 @@ import {
   requirementChildren,
   walkProgressionRequirements,
 } from "./progressionRequirements";
+import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { Fragment, type ReactNode } from "react";
 import type { ProgressionRequirementView } from "../../generated/atlas";
 
@@ -55,4 +56,58 @@ export function requirementPhrase(
       </Fragment>
     );
   });
+}
+
+/** Keep each leaf navigable. Only collapse a direct conjunction of
+ * an attribute and a single group of skills at the same rank. */
+export function attributeAndSkills(entries: ProgressionRequirementView[]) {
+  const [root] = entries;
+  if (
+    entries.length !== 1 ||
+    root.body.kind !== "all_of" ||
+    root.body.children.length !== 2
+  )
+    return;
+  const [attribute, group] = root.body.children;
+  if (
+    attribute.body.kind !== "attribute_minimum" ||
+    !attribute.subject_key ||
+    attribute.navigation ||
+    (group.body.kind !== "all_of" && group.body.kind !== "any_of")
+  )
+    return;
+  const [first, ...rest] = group.body.children;
+  if (!rest.length || first.body.kind !== "proficiency") return;
+  const rank = first.body;
+  const skills = [];
+  for (const item of group.body.children) {
+    const { body } = item;
+    if (
+      body.kind !== "proficiency" ||
+      body.subject.kind !== "skill" ||
+      body.minimum !== rank.minimum ||
+      item.navigation ||
+      !item.subject_key ||
+      item.link_suffix
+    )
+      return;
+    skills.push(
+      <ProgressionSubjectLink
+        key={item.path}
+        subject={{ kind: "requirement", key: item.subject_key }}
+        label={item.label}
+        accessibleLabel={item.label}
+      >
+        {body.subject.name}
+      </ProgressionSubjectLink>,
+    );
+  }
+  const word = group.body.kind === "any_of" ? "or" : "and";
+  const links = skills.map((link, i) => (
+    <Fragment key={link.key}>
+      {i > 0 && (i === skills.length - 1 ? " " + word + " " : ", ")}
+      {link}
+    </Fragment>
+  ));
+  return { attribute, rank: rank.rank_label, links };
 }

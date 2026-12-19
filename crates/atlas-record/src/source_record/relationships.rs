@@ -316,7 +316,7 @@ pub(crate) fn declares_feature_at(record: &SourceBackedRecord, field: &str) -> b
     matched
 }
 
-fn collect_feature_grants(
+pub(crate) fn collect_feature_grants(
     item: ItemSourceView<'_>,
     add: &mut impl FnMut(&str, SourceFieldView<'_, &String>),
 ) {

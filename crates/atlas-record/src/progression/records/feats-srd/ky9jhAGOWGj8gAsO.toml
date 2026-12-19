@@ -1,0 +1,12 @@
+# Spirit Coffin
+owner = "feats-srd:ky9jhAGOWGj8gAsO"
+
+[[prerequisite]]
+clause = "bakuwa lizardfolk heritage or Tian Xia origin"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "heritages:OIW3UYrdaWLwUZCh", title = "Bakuwa Lizardfolk", family = "heritage" },
+    { kind = "text", parts = ["Tian Xia origin"] },
+]

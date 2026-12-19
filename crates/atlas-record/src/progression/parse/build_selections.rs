@@ -138,20 +138,6 @@ impl ClauseParser<'_> {
                     "Startling Appearance (Vigilante)",
                     "feat",
                 ),
-            "scampering sabotage or scurry!" if self.owner_has("gremlin") => {
-                Operator::Or.group(vec![
-                    self.qualified_record(
-                        clause,
-                        "scampering sabotage",
-                        "Scampering Sabotage",
-                        "feat",
-                    ),
-                    clause.resolved_operand(
-                        "scurry!",
-                        name_fragment(clause, "scurry!").and_then(|fragment| self.atom(fragment)),
-                    ),
-                ])
-            }
             "flame stone storm or wave order" if self.owner_has("druid") => Operator::Or.group(
                 ["flame", "stone", "storm", "wave"]
                     .into_iter()

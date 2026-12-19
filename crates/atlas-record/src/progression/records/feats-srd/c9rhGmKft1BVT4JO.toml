@@ -1,0 +1,8 @@
+# Skill Mastery
+owner = "feats-srd:c9rhGmKft1BVT4JO"
+
+[evidence]
+reason = "The text requires the preceding rank exactly. The prompts only set lower bounds."
+clause = "Increase your proficiency rank in one of your skills from expert to master and in another of your skills from trained to expert."
+rule.kind = "exact_increases"
+rule.flags = ["skillExpert", "skillMaster"]

@@ -1,0 +1,12 @@
+# Fascinated by Society
+owner = "feats-srd:NB8AiwWXLbOsKhOE"
+
+[training]
+digest = "6263f13f6531ea93830c945410f919dd5c25bc1dc154a3fa8e95955a015f7fe0"
+
+[[training.award]]
+key = "0:172"
+clause = "If you would automatically become trained in Society, you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.society.rank"]
+fallback = { condition = "you would automatically become trained in Society" }

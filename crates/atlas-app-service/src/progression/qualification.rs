@@ -1,5 +1,10 @@
 //! Project the requirements of a selected access occurrence without rewriting the feat's own tree.
 mod predicate;
+pub(super) use predicate::{choice_labels::label as choice_label, label as option_label};
+
+pub(super) fn outcome_guard(expr: &atlas_domain::GrantExpression) -> Option<String> {
+    predicate::text(&predicate::project(expr.clone()), Timing::OnGrant)
+}
 use super::{
     graph::invalid_artifact,
     occurrence,
@@ -36,6 +41,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// One selected page owns the checked inputs for both resolution and qualification.
 #[derive(Default)]
 pub(super) struct Grants {
+    pub(super) substitutions: BTreeMap<String, atlas_record::progression::CheckedSubstitution>,
     sources: BTreeMap<RecordKey, std::sync::Arc<SourceBackedRecord>>,
     checked: BTreeMap<(RecordKey, String), CheckedDeclaredGrant>,
 }
@@ -168,6 +174,9 @@ pub(super) fn project<'a, 'r>(
             Some((provider, target, grant_field(route, provider)?))
         }),
     )?;
+    for award in grants.substitutions.values() {
+        grant_targets.insert(award.pair.original.clone());
+    }
     let page = SelectedPage::load(
         retrieval,
         selection,
@@ -253,7 +262,39 @@ impl RouteProjection<'_, '_> {
         let context = context.or(rule_field.map(|_| ProofContext::Rule));
         let tree = page.requirements(&target);
         let empty = AwardSkills::default();
-        let skills = if !tree.is_empty()
+        let mut simultaneous = AwardSkills::default();
+        let skills = if let Some(award) = self.grants.substitutions.get(&route.id) {
+            let replacement = target == award.pair.replacement;
+            let condition = &award.pair.condition;
+            let description = if replacement {
+                let original = page
+                    .summaries
+                    .get(&award.pair.original)
+                    .map(super::record_title)
+                    .unwrap_or_else(|| "the original feat".into());
+                format!("If {condition}, you gain this feat instead of {original}.")
+            } else {
+                format!("You gain this feat unless {condition}.")
+            };
+            if let Mechanism::DeclaredGrant { declaration } = &mut route.mechanism {
+                let facts = declaration.get_or_insert_with(|| {
+                    Box::new(Declaration {
+                        substitution: None,
+                        expression: None,
+                        description: None,
+                        timing: Timing::OnGrant,
+                        in_memory_only: None,
+                        reevaluate_on_update: None,
+                    })
+                });
+                facts.substitution = Some(Box::new(award.pair.clone()));
+                facts.description = Some(description);
+            }
+            if replacement && let Some(training) = &award.training {
+                simultaneous.fixed.push(training.clone());
+            }
+            &simultaneous
+        } else if !tree.is_empty()
             && target.pack().as_str() == "feats-srd"
             && matches!(
                 route.mechanism,
@@ -540,7 +581,9 @@ fn implies_subject(given: &ProficiencySubject, required: &ProficiencySubject) ->
                             | "Society"
                     ))
         }
-        ProficiencySubject::Lore { .. } => matches!(group, AnyLore | AnySkill | RecallKnowledge),
+        ProficiencySubject::Lore { .. } | ProficiencySubject::SkillGroup { group: AnyLore } => {
+            matches!(group, AnyLore | AnySkill | RecallKnowledge)
+        }
         _ => false,
     }
 }
@@ -569,7 +612,7 @@ fn choice_meets(
         parent: None,
         ..
     }) = trigger
-        && *producer == training.producer
+        && Some(*producer) == training.producer
     {
         return training.options.get(*option).is_some_and(|skill| {
             matches!(skill,ProficiencySubject::Skill{name} if name.eq_ignore_ascii_case(value))
@@ -590,12 +633,13 @@ fn training_evidence<'a>(
     skills: &'a AwardSkills,
     trigger: Option<&Expression>,
 ) -> Option<(&'a str, Option<usize>)> {
-    if let Some(training) = skills
+    let choice = skills
         .choices
         .iter()
         .find(|choice| choice_meets(node, choice, trigger))
-    {
-        return Some((&training.field, Some(training.producer)));
+        .map(|training| (training.field.as_str(), training.producer));
+    if matches!(choice, Some((_, Some(_)))) {
+        return choice;
     }
     skills
         .fixed
@@ -603,6 +647,7 @@ fn training_evidence<'a>(
         .filter(|grant| covers(node, &grant.subject, grant.rank))
         .min_by_key(|grant| matches!(grant.subject, ProficiencySubject::Lore { .. }))
         .map(|grant| (grant.field.as_str(), None))
+        .or(choice)
 }
 
 fn listing(route: &Occurrence) -> Option<(SourceContentLocator, &str)> {
@@ -638,6 +683,7 @@ fn declaration(checked: &CheckedDeclaredGrant) -> Declaration {
     };
     let expression = checked.condition.clone().map(predicate::project);
     Declaration {
+        substitution: None,
         in_memory_only: checked.in_memory_only,
         reevaluate_on_update: checked.reevaluate_on_update,
         description: expression
@@ -673,6 +719,11 @@ fn qualify(
             Policy::Adjusted
         }
         None => match route.mechanism {
+            // Neither the provider nor the target establishes an aiuvarin
+            // heritage. Keep the conditional attribute requirements visible.
+            Mechanism::Selectable {
+                selection: atlas_app_model::ProgressionSelectionView::MulticlassDedication { .. },
+            } => Policy::Adjusted,
             Mechanism::ArchetypeFeat { .. } if context == Some(ProofContext::PossibleException) => {
                 Policy::Unresolved
             }
@@ -817,7 +868,9 @@ fn qualify(
         waived_requirements,
         evidence: fields
             .into_iter()
-            .filter(|field| field != "/system/description/value")
+            // A separate passage already cites written co-awards. A choice
+            // in the description can also be the only training evidence.
+            .filter(|field| skills.passage.is_none() || field != "/system/description/value")
             .filter_map(|field| {
                 let locator = SourceContentLocator {
                     record: RecordKey::parse(&route.provider).ok()?,
@@ -981,16 +1034,15 @@ fn proves(premise: &Requirement, needed: &Requirement) -> bool {
     }
 }
 
-fn rank_floor(rank: ProficiencyRank, comparison: Comparison) -> Option<ProficiencyRank> {
-    use ProficiencyRank::*;
+fn guaranteed_rank(
+    rank: atlas_domain::ProficiencyState,
+    comparison: Comparison,
+) -> Option<ProficiencyRank> {
     match comparison {
-        Comparison::Exact | Comparison::AtLeast => Some(rank),
-        Comparison::Above => match rank {
-            Trained => Some(Expert),
-            Expert => Some(Master),
-            Master => Some(Legendary),
-            Legendary => None,
-        },
+        Comparison::Exact | Comparison::AtLeast => rank.earned(),
+        Comparison::Above => {
+            atlas_domain::ProficiencyState::from_value(u64::from(rank.value()) + 1)?.earned()
+        }
         Comparison::Below | Comparison::AtMost => None,
     }
 }
@@ -1018,7 +1070,7 @@ fn stated_trigger(needed: &Requirement, expr: &Expression) -> bool {
             skill,
             rank,
             comparison,
-        } => rank_floor(*rank, *comparison).is_some_and(|floor| {
+        } => guaranteed_rank(*rank, *comparison).is_some_and(|floor| {
             covers(
                 needed,
                 &ProficiencySubject::Skill {

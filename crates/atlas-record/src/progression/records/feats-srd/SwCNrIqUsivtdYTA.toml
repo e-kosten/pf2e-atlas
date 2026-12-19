@@ -1,0 +1,12 @@
+# Gremlin Lore
+owner = "feats-srd:SwCNrIqUsivtdYTA"
+
+[training]
+digest = "c425707c8e114f56ccae63cc496f487d950c53eb8bcebe163f11f4dcf3ca96f3"
+
+[[training.award]]
+key = "0:181"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.stealth.rank", "system.skills.thievery.rank"]
+fallback = { condition = "you would automatically become trained in Stealth or Thievery", affected = true }

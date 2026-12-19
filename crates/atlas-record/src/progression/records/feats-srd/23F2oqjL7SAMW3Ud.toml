@@ -1,0 +1,12 @@
+# Ru-shi
+owner = "feats-srd:23F2oqjL7SAMW3Ud"
+
+[training]
+digest = "f8c2cbe41c479fae33391b4c9b7a6709c5f019f60d89543a5d99c022012382e7"
+
+[[training.award]]
+key = "0:354"
+clause = "If you would automatically become trained in Society (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.society.rank"]
+fallback = { condition = "you would automatically become trained in Society" }

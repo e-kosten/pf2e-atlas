@@ -1,0 +1,11 @@
+# Officer's Expertise
+owner = "feats-srd:1rsWyxs5xQV2FvEV"
+
+[training]
+digest = "7860d5fc6af46e4e32854086851b2a228039b526d5ab8ae5708b24893ec61aa1"
+
+[[training.award]]
+key = "0:0"
+clause = "Your proficiency in commander class DC increases to expert, and you become an expert in Warfare Lore. If you're already an expert in Warfare Lore, you instead become an expert in another Lore skill you're trained in or trained in another Lore skill of your choice."
+grant = [{ subjects = ["Warfare Lore"], rank = "expert" }]
+fallback = { condition = "you’re already an expert in Warfare Lore", when = "expert", grant = [{ subjects = ["any_lore"], rank = "expert", selection = "open", requires = "trained" }, { subjects = ["any_lore"], selection = "open" }] }

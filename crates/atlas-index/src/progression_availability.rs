@@ -13,6 +13,7 @@ use rusqlite::{params_from_iter, types::Value};
 pub(crate) fn compile_has_progression(
     reader: Option<&SqliteIndexReader>,
     parameters: &mut Vec<Value>,
+    keys: Option<&[RecordKey]>,
 ) -> Result<String, IndexError> {
     let reader = reader.ok_or_else(|| {
         IndexError::Invalid("progression availability requires an admitted reader".into())
@@ -55,6 +56,18 @@ pub(crate) fn compile_has_progression(
             admitted("peer")
         )
     };
+    let selections = reader.selection_sql(&packs, None, parameters)?.map_or(String::new(), |rows| format!(
+        "OR r.record_id IN (WITH choices AS MATERIALIZED (SELECT source,target FROM ({rows})) SELECT source FROM choices UNION ALL SELECT target FROM choices)"
+    ));
+    let reviewed = reader.reviewed_substitutions(keys)?;
+    let excluded = parameter(
+        parameters,
+        serde_json::to_string(&reviewed.excluded())?.into(),
+    );
+    let admitted_ids = parameter(
+        parameters,
+        serde_json::to_string(&reviewed.occurrences())?.into(),
+    );
     let declared = batched_declared_grant_relation(&packs);
     let native_ancestry = native_ancestry_definitions(&packs);
     // EXISTS probes only one endpoint at a time. A class feat reached through a
@@ -64,14 +77,21 @@ pub(crate) fn compile_has_progression(
            EXISTS(SELECT 1 FROM record_progression q WHERE q.record_id=r.record_id
                   AND q.requirements_json IS NOT NULL)
            OR EXISTS(SELECT 1 FROM progression_edges e WHERE e.source_record_id=r.record_id
-                     AND e.kind IN ('prerequisite','skill_grant'))
+                     AND e.kind='prerequisite')
+           OR EXISTS(SELECT 1 FROM progression_outcomes o WHERE o.owner_record_id=r.record_id)
+           OR EXISTS(SELECT 1 FROM progression_outcomes o WHERE o.target_subject=r.key AND o.operation='deferred_grant')
            OR EXISTS(SELECT 1 FROM progression_edges e WHERE e.referenced_record_id=r.record_id
                      AND e.kind='prerequisite')
            OR {explicit_out}
            OR {explicit_in}
+           {selections}
            OR r.record_id IN (
                  WITH granted AS MATERIALIZED (
                      SELECT o.record_id AS source,o.target_record_id AS target {declared}
+                     AND o.occurrence_id NOT IN (SELECT value FROM json_each({excluded}))
+                     UNION ALL
+                     SELECT record_id,target_record_id FROM relationship_occurrences
+                     WHERE occurrence_id IN (SELECT value FROM json_each({admitted_ids})) AND origin='content'
                  )
                  SELECT source FROM granted UNION ALL SELECT target FROM granted)
            OR r.key IN (SELECT value FROM json_each({providers}))
@@ -127,7 +147,7 @@ impl SqliteIndexReader {
             return Ok(());
         }
         let mut parameters = Vec::new();
-        let eligibility = compile_has_progression(Some(self), &mut parameters)?;
+        let eligibility = compile_has_progression(Some(self), &mut parameters, None)?;
         let sql = format!(
             "SELECT r.record_id FROM records r WHERE r.document_kind<>'Macro' AND {eligibility}"
         );
@@ -153,22 +173,39 @@ impl SqliteIndexReader {
             .keys()
             .copied()
             .collect();
-        let keys = self
+        let mut keys = self
             .companion_providers(&capabilities)?
             .into_values()
             .flatten()
             .map(|provider| provider.key.to_string())
             .collect::<std::collections::BTreeSet<_>>();
+        // A verified restricted domain can be explained even when there is
+        // no exact rank to index. Reuse the generation's provider cache.
+        let candidates = atlas_record::progression::symbolic_providers()
+            .filter(|k| self.progression_pack_applies(k))
+            .cloned()
+            .collect::<Vec<_>>();
+        for source in self.read_source_records(&candidates)? {
+            let grants = atlas_record::progression::proficiency_evidence(&source).grants;
+            if grants
+                .iter()
+                .flat_map(|g| g.branches())
+                .any(|(_, b)| b.width() == 0)
+            {
+                keys.insert(source.key().to_string());
+            }
+        }
         let keys = serde_json::to_string(&keys)?;
         Ok(self.progression_provider_keys.get_or_init(|| keys))
     }
 
     pub fn record_has_progression(&self, key: &RecordKey) -> Result<bool, IndexError> {
         let mut parameters = Vec::new();
-        let key = parameter(&mut parameters, key.to_string().into());
-        let eligible = compile_has_progression(Some(self), &mut parameters)?;
+        let requested = parameter(&mut parameters, key.to_string().into());
+        let eligible =
+            compile_has_progression(Some(self), &mut parameters, Some(std::slice::from_ref(key)))?;
         let sql = format!(
-            "SELECT 1 FROM records r WHERE r.key={key} AND r.document_kind<>'Macro' AND {eligible}"
+            "SELECT 1 FROM records r WHERE r.key={requested} AND r.document_kind<>'Macro' AND {eligible}"
         );
         self.count_statement();
         Ok(self
@@ -186,7 +223,7 @@ impl SqliteIndexReader {
         }
         let mut parameters = Vec::new();
         let requested = parameter(&mut parameters, serde_json::to_string(keys)?.into());
-        let eligible = compile_has_progression(Some(self), &mut parameters)?;
+        let eligible = compile_has_progression(Some(self), &mut parameters, Some(keys))?;
         let sql = format!(
             "SELECT r.key FROM json_each({requested}) requested
              CROSS JOIN records r ON r.key=requested.value

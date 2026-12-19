@@ -1,0 +1,22 @@
+# Student of Perfection Dedication
+owner = "feats-srd:eHjqNXgylSuvA887"
+
+[training]
+digest = "941e9f953ee9c6658e831e44ac28b1215b4b7df7ba9e0f14ce01837ad387f4db"
+
+[[training.award]]
+key = "1:74:1"
+clause = "You become trained in your choice of Acrobatics or Athletics and Warfare Lore; if you were already trained, you become an expert instead."
+claim = [4]
+paths = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
+prompts = [{ rule = 3, flag = "skill" }]
+picks = 1
+grant = [
+    { subjects = ["Acrobatics"], selection = "named", rule = 4, prompt = 3, option = 0, upgrade_if_trained = true },
+    { subjects = ["Athletics"], selection = "named", rule = 4, prompt = 3, option = 1, upgrade_if_trained = true },
+]
+
+[[training.award]]
+key = "1:74:0"
+clause = "You become trained in your choice of Acrobatics or Athletics and Warfare Lore; if you were already trained, you become an expert instead."
+grant = [{ subjects = ["Warfare Lore"], selection = "automatic", upgrade_if_trained = true }]

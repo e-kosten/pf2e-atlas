@@ -325,7 +325,8 @@ const recordConnectionSections = [
     scope: "declared_grants",
     sectionKey: "declared_grants",
   },
-  { direction: "outgoing", scope: "skill_grants", sectionKey: "skill_grants" },
+  { direction: "incoming", scope: "outcomes", sectionKey: "conditional_grants" },
+  { direction: "outgoing", scope: "outcomes", sectionKey: "outcomes" },
   {
     direction: "outgoing",
     scope: "companion_access",

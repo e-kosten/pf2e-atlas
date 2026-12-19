@@ -1,6 +1,8 @@
 //! Root character-building progression prepared against a complete source inventory.
 pub mod access;
 mod awards;
+mod binding;
+pub mod capabilities;
 pub use awards::GrantSelection;
 mod build_condition;
 mod build_facts;
@@ -8,18 +10,32 @@ mod casting_requirement;
 mod class_choice;
 pub mod class_sources;
 pub mod companions;
+mod deferred;
+pub use deferred::DeferredGrantPreparation;
 mod grant_predicate;
 mod identity;
 pub use identity::{
-    ProgressionSubject, companion_capability, companion_subject_key, selected_class_option,
-    skill_rank, skill_rank_subject_key,
+    ProgressionSubject, attribute_minimum, capability, capability_key, companion_capability,
+    companion_subject_key, proficiency_rank, selected_class_option, skill_rank,
+    skill_rank_subject_key,
 };
 mod mappings;
+mod outcomes;
 mod parse;
+pub mod timing;
+pub use outcomes::{
+    ArmorTrainingSchedule, CheckedSubstitution, OutcomeCondition, OutcomeDuration,
+    OutcomeSelection, ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue,
+    ProficiencyLink, ProficiencyOutcome, ProficiencySupport, SubstitutionClaim,
+    SubstitutionDecision, armor_training_schedule, feat_substitutions, proficiency_evidence,
+    restricts_increases, symbolic_providers,
+};
+mod spell_advancement;
+pub use spell_advancement::SpellAdvancementPreparation;
 mod subjects;
 pub use subjects::{
     AwardSkills, CheckedDeclaredGrant, FixedSkillGrant, SkillChoiceGrant, declared_grant_condition,
-    fixed_skill_grants, skill_grants_at_award,
+    skill_grants_at_award,
 };
 #[cfg(test)]
 mod tests;
@@ -57,6 +73,10 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use title::normalize_title;
 
+/// Compiled temporary effects and restrictions participate in setup freshness.
+const GRANT_REVIEWS: &str = include_str!(concat!(env!("OUT_DIR"), "/grants.json"));
+
+const GRANT_EVIDENCE: &str = include_str!(concat!(env!("OUT_DIR"), "/grant_evidence.json"));
 const MAPPING_INPUT: &str = include_str!(concat!(env!("OUT_DIR"), "/prerequisite_mappings.json"));
 static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
     std::sync::LazyLock::new(|| {
@@ -64,17 +84,21 @@ static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
             .map_err(|err| format!("invalid bundled prerequisite mappings: {err}"))
     });
 
-/// Deterministic compiled catalog consumed by source preparation.
-pub fn prerequisite_mapping_input() -> &'static str {
-    MAPPING_INPUT
-}
+/// Canonical inputs in reference fingerprint order. Preparation reads the
+/// same bytes lazily, without hashing TOML formatting or filesystem order.
+pub const REFERENCE_INPUTS: [&str; 4] = [
+    companions::CATALOG,
+    MAPPING_INPUT,
+    GRANT_EVIDENCE,
+    GRANT_REVIEWS,
+];
 
 /// The compiled catalog used by source preparation and contributor diagnostics.
 pub fn prerequisite_mappings() -> Result<&'static PrerequisiteMappings, &'static str> {
     MAPPINGS.as_ref().map_err(String::as_str)
 }
 
-pub use mappings::{PrerequisiteMappings, ScopedPrerequisiteMapping};
+pub use mappings::PrerequisiteMappings;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressionRecord {
@@ -185,25 +209,8 @@ impl PrerequisiteExpression {
     }
 }
 
-/// PF2e standard named skills used in prerequisite clauses.
-pub const STANDARD_SKILLS: &[&str] = &[
-    "Acrobatics",
-    "Arcana",
-    "Athletics",
-    "Crafting",
-    "Deception",
-    "Diplomacy",
-    "Intimidation",
-    "Medicine",
-    "Nature",
-    "Occultism",
-    "Performance",
-    "Religion",
-    "Society",
-    "Stealth",
-    "Survival",
-    "Thievery",
-];
+mod skills;
+pub use skills::STANDARD_SKILLS;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AncestryFeatAccess {
@@ -290,7 +297,7 @@ pub struct ProgressionCandidate {
     item_choices: Vec<ItemChoiceRequirement>,
     philosophy: bool,
     assurance_skill_choice: bool,
-    avowed_insight_heritage: bool,
+    verified_example: bool,
     spell_traits: Option<SpellTraits>,
 }
 
@@ -305,7 +312,7 @@ struct SpellTraits {
 #[derive(Debug)]
 pub struct ProgressionIndex {
     mappings: &'static BTreeMap<String, RecordKey>,
-    scoped_mappings: &'static BTreeMap<RecordKey, BTreeMap<String, ScopedPrerequisiteMapping>>,
+    declarations: &'static BTreeMap<RecordKey, Vec<mappings::Clause>>,
     candidates: BTreeMap<String, Vec<ProgressionCandidate>>,
     excluded: BTreeSet<String>,
 }
@@ -356,7 +363,7 @@ impl ProgressionCandidate {
             family,
             class_feature,
             assurance_skill_choice: name == "Assurance" && has_assurance_skill_choice(item),
-            avowed_insight_heritage: parse::mixed::supports_avowed_insight(record, item),
+            verified_example: binding::matches_example(record, item),
             name,
             archetype: archetype_folder(source_path).map(str::to_owned),
             dedication,
@@ -381,7 +388,7 @@ impl ProgressionIndex {
         let mappings = prerequisite_mappings()?;
         Ok(Self {
             mappings: &mappings.mappings,
-            scoped_mappings: &mappings.scoped,
+            declarations: &mappings.records,
             candidates: BTreeMap::new(),
             excluded: BTreeSet::new(),
         })
@@ -446,14 +453,7 @@ impl ProgressionIndex {
         (!candidates.any(|other| other.key != candidate.key)).then_some(candidate)
     }
 
-    fn scoped_mapping(&self, owner: &RecordKey, name: &str) -> Option<&ScopedPrerequisiteMapping> {
-        self.scoped_mappings.get(owner)?.get(&normalize_title(name))
-    }
-
-    fn mapped_candidate(
-        &self,
-        mapping: &ScopedPrerequisiteMapping,
-    ) -> Option<&ProgressionCandidate> {
+    fn mapped_candidate(&self, mapping: &mappings::Alias) -> Option<&ProgressionCandidate> {
         self.exact_title_key(&mapping.title, &mapping.target)
     }
 
@@ -466,14 +466,14 @@ impl ProgressionIndex {
 
     fn resolve_spell(
         &self,
-        owner: &RecordKey,
+        mapping: Option<&mappings::Alias>,
         name: &str,
         qualification: Option<SpellQualification>,
     ) -> Option<&ProgressionCandidate> {
         let is_spell = |candidate: &ProgressionCandidate| {
             candidate.family == "spell" && candidate.key.pack().as_str() == "spells-srd"
         };
-        let candidate = if let Some(mapping) = self.scoped_mapping(owner, name) {
+        let candidate = if let Some(mapping) = mapping {
             self.mapped_candidate(mapping)
                 .filter(|candidate| is_spell(candidate))?
         } else {
@@ -580,15 +580,8 @@ pub fn prepare(
         } else {
             &[]
         };
-        for outcome in content {
-            if outcome.role != SourceContentRole::Prerequisite
-                || !outcome.locator().owners.is_empty()
-            {
-                continue;
-            }
-            let SourceContentStatus::Prepared(prepared) = &outcome.status else {
-                continue;
-            };
+        let declarations = index.declarations.get(record.key());
+        for prepared in content.iter().filter_map(binding::root) {
             let Some(raw) = record.authored_content_at(&prepared.locator).value() else {
                 continue;
             };
@@ -598,6 +591,8 @@ pub fn prepare(
             if visible.trim().is_empty() {
                 continue;
             }
+            let declaration =
+                declarations.and_then(|rows| rows.iter().find(|row| row.clause == raw));
             let parser = parse::ClauseParser {
                 source: raw,
                 visible: &visible,
@@ -606,25 +601,18 @@ pub fn prepare(
                 owner_archetype: archetype_folder(source_path),
                 owner_class_traits,
                 owner_traits: item.traits().value().unwrap_or_default(),
-                assurance_skill_scope: record.key().pack().as_str() == "feats-srd"
-                    && record.key().id().as_str() == "H3I2X0f7v4EzwxuN"
-                    && record
-                        .authored_content_at(&SourceContentLocator {
-                            record: record.key().clone(),
-                            owners: Vec::new(),
-                            field: "/system/prerequisites/value/0/value".into(),
-                        })
-                        .value()
-                        .is_some_and(|text| {
-                            text.eq_ignore_ascii_case(
-                                "expert in a skill with the recall knowledge action",
-                            )
-                        }),
+                declaration,
                 index,
             };
             requirements.push(PrerequisiteClause {
                 locator: prepared.locator.clone(),
-                expression: parser.parse(),
+                expression: if declaration.is_some_and(|d| !binding::verified(d, record, content)) {
+                    PrerequisiteExpression::Unresolved {
+                        text: visible.trim().to_owned(),
+                    }
+                } else {
+                    parser.parse()
+                },
             });
         }
     }

@@ -159,6 +159,18 @@ impl CapturedBuildInputs {
         options: BuildArtifactOptions,
         revision: SourceRevision<'_>,
     ) -> Result<Self, IngestError> {
+        Self::capture_with_inputs(
+            options,
+            revision,
+            &atlas_record::progression::REFERENCE_INPUTS,
+        )
+    }
+
+    fn capture_with_inputs(
+        options: BuildArtifactOptions,
+        revision: SourceRevision<'_>,
+        progression: &[&str],
+    ) -> Result<Self, IngestError> {
         let started = Instant::now();
         let before = match revision {
             SourceRevision::DetectGit => source_git_commit_if_clean(&options.source_root).ok(),
@@ -200,12 +212,11 @@ impl CapturedBuildInputs {
                 atlas_foundry_model::generated::REFERENCE_CATALOG_SHA256,
                 reference_supplement.identity.as_str(),
                 reference_notices.identity.as_str(),
-                atlas_record::progression::companions::catalog_input(),
-                atlas_record::progression::prerequisite_mapping_input(),
-                options.locale.as_str(),
-                package,
-                pack_systems.as_str(),
-            ] {
+            ]
+            .into_iter()
+            .chain(progression.iter().copied())
+            .chain([options.locale.as_str(), package, pack_systems.as_str()])
+            {
                 hash.update((value.len() as u64).to_be_bytes());
                 hash.update(value.as_bytes());
             }
@@ -654,4 +665,48 @@ pub(crate) fn publish_fixture_without_inference(
     )?;
     publication.publish().map_err(index_error)?;
     Ok(inferred)
+}
+
+#[test]
+fn capture_fingerprints_every_progression_catalog_with_the_source_held_fixed() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("module.json"), r#"{"packs":[]}"#).unwrap();
+    let options = BuildArtifactOptions {
+        source_root: dir.path().to_owned(),
+        output_path: dir.path().join("unused.sqlite"),
+        manifest_path: None,
+        locale: "en".into(),
+        search_profiles: vec![],
+        reuse_passage_layouts: true,
+        embedding_batch_size: 16,
+    };
+    let inputs = atlas_record::progression::REFERENCE_INPUTS;
+    let original =
+        CapturedBuildInputs::capture_with_revision(options.clone(), SourceRevision::Unspecified)
+            .unwrap();
+    let hash = |values: &[&str]| {
+        CapturedBuildInputs::capture_with_inputs(
+            options.clone(),
+            SourceRevision::Unspecified,
+            values,
+        )
+        .unwrap()
+        .reference_inputs_identity
+    };
+    assert_eq!(hash(&inputs), original.reference_inputs_identity());
+    for i in 0..inputs.len() {
+        let mut edited = inputs.to_vec();
+        edited[i] = "{}";
+        assert_ne!(
+            hash(&edited),
+            original.reference_inputs_identity(),
+            "edited input {i}"
+        );
+        edited.remove(i);
+        assert_ne!(
+            hash(&edited),
+            original.reference_inputs_identity(),
+            "missing input {i}"
+        );
+    }
 }

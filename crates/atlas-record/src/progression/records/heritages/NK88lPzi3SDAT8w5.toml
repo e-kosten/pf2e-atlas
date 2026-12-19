@@ -1,0 +1,12 @@
+# Healer Samsaran
+owner = "heritages:NK88lPzi3SDAT8w5"
+
+[training]
+digest = "870cc9023ec95ba2133f649778665d110ae2c17d925d8fcfcda104bbaf643d55"
+
+[[training.award]]
+key = "0:329"
+clause = "If you would automatically become trained in Medicine (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.medicine.rank"]
+fallback = { condition = "you would automatically become trained in Medicine" }

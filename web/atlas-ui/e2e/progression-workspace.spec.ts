@@ -54,10 +54,14 @@ test("stacks skill directions with outline jumps and one link per read destinati
     exact: true,
   });
   const leads = page.getByRole("region", { name: "Required by", exact: true });
-  const [incoming, outgoing] = await Promise.all([
+  const [previous, next, incoming, outgoing] = await Promise.all([
+    page.getByRole("region", { name: "Previous rank", exact: true }).boundingBox(),
+    page.getByRole("region", { name: "Next rank", exact: true }).boundingBox(),
     available.getByRole("listitem").first().boundingBox(),
     leads.getByRole("listitem").first().boundingBox(),
   ]);
+  expect(previous?.y).toBeLessThan(next!.y);
+  expect(next?.y).toBeLessThan(incoming!.y);
   expect(incoming?.y).toBeLessThan(outgoing!.y);
   expect(incoming?.x).toBeCloseTo(outgoing!.x, 1);
   const outline = page.getByRole("navigation", { name: "On this page" });
@@ -84,10 +88,44 @@ test("stacks skill directions with outline jumps and one link per read destinati
 
   await page.getByRole("link", { name: "Back to results" }).click();
   await page.getByRole("link", { name: "Trained in Nature", exact: true }).click();
-  await expect(available.getByRole("listitem")).toHaveCount(64);
+  const broad = page.getByRole("region", {
+    name: "Available through a skill choice",
+    exact: true,
+  });
+  const natureRows = available.or(broad).getByRole("listitem");
+  await expect(natureRows).toHaveCount(100);
+  const draconic = available
+    .getByRole("listitem")
+    .filter({ hasText: "Bloodline: Draconic" });
+  await expect(draconic).toHaveCount(1);
+  await expect(draconic).toContainText("Primal Dragon");
+  await expect(draconic).toContainText("Adamantine Dragon");
+  const more = page.getByRole("button", {
+    name: "Show more ways to get it",
+    exact: true,
+  });
+  await more.click();
+  await expect(natureRows).toHaveCount(200);
+  await more.click();
+  await expect(natureRows.nth(200)).toBeVisible();
+  await expect(draconic).toHaveCount(1);
+  const providerLinks = await natureRows.evaluateAll((rows) =>
+    rows.map((row) => row.querySelector("a")?.href),
+  );
+  expect(new Set(providerLinks).size).toBe(providerLinks.length);
+  for (const name of [
+    "Officer's Education",
+    "Gruhastha - Moderate Boon",
+    "Initiate Benefit (Tome)",
+  ]) {
+    const provider = broad.getByRole("listitem").filter({ hasText: name });
+    await expect(provider).toHaveCount(1);
+    await expect(provider).toContainText(/first skill/i);
+    await expect(provider).toContainText(/second skill/i);
+  }
   await expect(leads.getByRole("listitem")).toHaveCount(39);
   await expect(
-    page.getByRole("region", { name: "Rank increases" }).getByRole("listitem"),
+    page.getByRole("region", { name: "Next rank" }).getByRole("listitem"),
   ).toHaveCount(1);
   await expect(
     page.getByRole("button", { name: /Show more (connections|ways to get it)/ }),
@@ -106,9 +144,9 @@ test("List jumps distinguish the previous and next skill ranks in Graph", async 
   const toggle = (name: string) => inspector.getByRole("button", { name, exact: true });
   await mode("Graph");
   await toggle("Previous rank").click();
-  await toggle("Rank increases").click();
+  await toggle("Next rank").click();
   for (const [section, rank] of [
-    ["Rank increases", "Master"],
+    ["Next rank", "Master"],
     ["Previous rank", "Trained"],
   ] as const) {
     await mode("List");
@@ -137,7 +175,8 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
         throw new Error("Expected a subject overview");
       const incoming = view.result.incoming;
       const [first, second, third] = incoming.links.filter(
-        ({ route }) => route.kind === "skill_grant",
+        ({ route }) =>
+          route.kind === "effect" && route.outcome.effect.kind === "proficiency",
       );
       if (!first || !second || !third)
         throw new Error("Expected at least three Medicine grant routes");
@@ -183,8 +222,10 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
     exact: true,
   });
   const rows = providers.getByRole("listitem");
-  const firstFact = rows.first().getByText("Grants", { exact: true });
+  const firstFact = rows.first().getByRole("link").first();
   await expect(firstFact).toBeVisible();
+  const original = await firstFact.getAttribute("href");
+  expect(original).toBeTruthy();
   await page.getByRole("button", { name: "Show more ways to get it" }).click();
   await expect(
     page
@@ -192,6 +233,7 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
       .getByText("Declares a grant", { exact: true }),
   ).toBeVisible();
   await expect(firstFact).toBeVisible();
+  expect(await firstFact.getAttribute("href")).toBe(original);
 });
 
 test("opens short browse directories in one step", async ({ page }) => {
@@ -274,7 +316,9 @@ test("finds a skill rank directly and preserves the finder and the subject link"
   ).toBeVisible();
   await expect(page).toHaveURL(/view=graph/);
   await page.goto(direct);
-  await expect(page.getByRole("region", { name: "Available through" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Available through", exact: true }),
+  ).toBeVisible();
   const find = page.getByRole("link", { name: "Find subject", exact: true });
   await find.click();
   await expect(input).toBeFocused();
@@ -595,6 +639,34 @@ test("keeps Results visible until a typed graph is ready", async ({ page }) => {
   await page.goBack();
   await expect(
     graph.getByRole("button", { name: "Expert in Medicine", exact: true }),
+  ).toBeVisible();
+});
+
+test("keeps finder text and focus while the first reference generation loads", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/readiness", async (route) => {
+    const response = await route.fetch();
+    await ready;
+    await route.fulfill({ response });
+  });
+  const finder = page.getByRole("textbox", { name: "Find a progression subject" });
+  try {
+    await page.goto("/characters/progression", { waitUntil: "domcontentloaded" });
+    await finder.fill("Trained Medicine");
+    await expect(finder).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL(/q=Trained\+Medicine$/);
+  await expect(finder).toHaveValue("Trained Medicine");
+  await expect(finder).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: "Trained in Medicine", exact: true }),
   ).toBeVisible();
 });
 
@@ -939,7 +1011,7 @@ test("shows real class grants and keeps a long exact level together", async ({
 
   await page.getByRole("link", { name: "Back to results", exact: true }).click();
   await page.getByRole("link", { name: "Wizard", exact: true }).click();
-  const training = page.getByRole("region", { name: "Skill training" });
+  const training = page.getByRole("region", { name: "Proficiencies" });
   await expect(
     training.getByRole("link", { name: "Trained in Arcana", exact: true }),
   ).toBeVisible();
@@ -1842,14 +1914,27 @@ test("shows full skill grant names and skips ancestry witness links", async ({
   page,
 }) => {
   await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
-  const training = page.getByRole("region", { name: "Skill training", exact: true });
+  const training = page.getByRole("region", {
+    name: "Proficiencies",
+    exact: true,
+  });
   await expect(training.getByRole("link")).toHaveText([
+    "Expert in Perception",
+    "Expert in Fortitude saves",
+    "Trained in Reflex saves",
+    "Expert in Will saves",
+    "Trained in simple weapons",
+    "Trained in all martial weapons",
+    "Trained in unarmed attacks",
+    "Trained in unarmored defense",
+    "Trained in light armor",
+    "Trained in medium armor",
     "Trained in Arcana",
     "Trained in Nature",
     "Trained in Occultism",
     "Trained in Religion",
   ]);
-  await expect(training.getByText("Grants skill rank")).toHaveCount(0);
+  await expect(training.getByText("Grants proficiency")).toHaveCount(0);
   await training.getByRole("link", { name: "Trained in Occultism" }).click();
   await expect(
     page.getByRole("heading", { name: "Trained in Occultism", level: 1 }),
@@ -1967,7 +2052,9 @@ test("typed continuations retain rows on retryable errors and clear a stale gene
     page.getByRole("button", { name: "Refresh reference data" }),
   ).toBeVisible();
   await expect(record).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Available through" })).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Available through", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("reading a record cancels a staged Graph switch", async ({ page }) => {
@@ -2182,7 +2269,12 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   const outline = page.getByRole("navigation", { name: "On this page", exact: true });
   const trigger = outline.getByRole("button", { name: "On this page", exact: true });
   await trigger.press("Enter");
-  for (const name of ["Advancement by level", "Class archetypes", "Class feats"]) {
+  for (const name of [
+    "Advancement by level",
+    "Class archetypes",
+    "Proficiencies",
+    "Class feats",
+  ]) {
     await page.keyboard.press("Tab");
     await expect(outline.getByRole("button", { name, exact: true })).toBeFocused();
   }

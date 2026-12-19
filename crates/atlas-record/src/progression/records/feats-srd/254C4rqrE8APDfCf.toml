@@ -1,0 +1,12 @@
+# Orc Lore
+owner = "feats-srd:254C4rqrE8APDfCf"
+
+[training]
+digest = "aa050db10594f7b4119412f439f2be3f46509450c5c2d4eb5f2ff3870e777605"
+
+[[training.award]]
+key = "0:252"
+clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0, 1]
+paths = ["system.skills.athletics.rank", "system.skills.survival.rank"]
+fallback = { condition = "you would automatically become trained in Athletics or Survival", affected = true }

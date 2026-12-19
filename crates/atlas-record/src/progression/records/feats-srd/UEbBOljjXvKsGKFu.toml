@@ -1,0 +1,6 @@
+# Disk Rider
+owner = "feats-srd:UEbBOljjXvKsGKFu"
+
+[[prerequisite]]
+clause = "ability to cast floating disk"
+aliases."floating disk" = { target = "spells-srd:LvezN4a3kYf1OHMg", title = "Carryall" }

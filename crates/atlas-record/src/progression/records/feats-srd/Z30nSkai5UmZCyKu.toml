@@ -1,0 +1,8 @@
+# Past Life
+owner = "feats-srd:Z30nSkai5UmZCyKu"
+
+[evidence]
+reason = "The add effect only establishes training for options guarded by their own untrained state."
+clause = "You become trained in a skill of your choice and gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for a Lore subcategory tied to your life."
+rule.kind = "untrained_choice"
+rule.flag = "skill"

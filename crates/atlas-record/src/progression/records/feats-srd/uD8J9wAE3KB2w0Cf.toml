@@ -1,0 +1,32 @@
+# Pactbinder Dedication
+owner = "feats-srd:uD8J9wAE3KB2w0Cf"
+
+[[prerequisite]]
+clause = "trained in Diplomacy as well as either Arcana, Nature Occultism, or Religion"
+
+[prerequisite.require]
+kind = "all"
+of = [
+    { kind = "skill", skill = "Diplomacy", minimum = "trained" },
+    { kind = "any", of = [
+        { kind = "skill", skill = "Arcana", minimum = "trained" },
+        { kind = "skill", skill = "Nature", minimum = "trained" },
+        { kind = "skill", skill = "Occultism", minimum = "trained" },
+        { kind = "skill", skill = "Religion", minimum = "trained" },
+    ] },
+]
+
+[training]
+digest = "00761a43b938b8f082edbd35bc19195ba1e84e87502c8f05df2612f3a040e3b8"
+
+[[training.award]]
+key = "0:250"
+clause = "You increase your proficiency from trained to expert in Diplomacy and in one of the following: Arcana, Nature, Occultism, or Religion."
+claim = [1, 2]
+paths = ["system.skills.{item|flags.system.rulesSelections.skill}.rank", "system.skills.diplomacy.rank"]
+prompts = [{ rule = 0, flag = "skill" }]
+picks = 1
+grant = [
+    { subjects = ["Arcana", "Nature", "Occultism", "Religion"], rank = "expert", selection = "named", increase = true, rule = 1, prompt = 0, option = 0, requires = "trained" },
+    { subjects = ["Diplomacy"], rank = "expert", increase = true, rule = 2, requires = "trained" },
+]

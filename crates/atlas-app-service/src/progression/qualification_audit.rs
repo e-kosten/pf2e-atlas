@@ -362,7 +362,20 @@ fn route_keys(report: &Value, same_generation: bool) -> BTreeMap<String, &str> {
         } else {
             let (provider, target, kind, locations, _id): (String, String, String, Value, String) =
                 serde_json::from_str(witness).unwrap();
-            serde_json::to_string(&(provider, target, kind, locations)).unwrap()
+            // Two picks can offer the same target from one source paragraph.
+            // Only the authored pick distinguishes them across generations.
+            let mut pick = None;
+            for detail in report["details"][witness].as_object().unwrap().values() {
+                if let Some(number) = detail.pointer("/mechanism/selection/pick") {
+                    let number = number.as_u64().unwrap();
+                    assert_eq!(
+                        *pick.get_or_insert(number),
+                        number,
+                        "conflicting picks {witness}"
+                    );
+                }
+            }
+            serde_json::to_string(&(provider, target, kind, locations, pick)).unwrap()
         };
         assert!(
             keys.insert(key, witness.as_str()).is_none(),
@@ -370,6 +383,32 @@ fn route_keys(report: &Value, same_generation: bool) -> BTreeMap<String, &str> {
         );
     }
     keys
+}
+
+#[test]
+fn repeated_offers_match_by_pick_across_generations() {
+    let report = |ids: [&str; 2]| {
+        let mut report = json!({"routes": {}, "details": {}});
+        for (index, id) in ids.into_iter().enumerate() {
+            let witness =
+                json!(["provider", "target", "selectable", ["same field"], id]).to_string();
+            report["routes"][&witness] = json!({});
+            report["details"][&witness] = json!({
+                "Incoming/Records": {"mechanism": {"selection": {"pick": index + 1}}}
+            });
+        }
+        report
+    };
+    let before = report(["a", "b"]);
+    let after = report(["d", "c"]);
+    let first = route_keys(&before, false);
+    let second = route_keys(&after, false);
+    assert_eq!(first.len(), 2);
+    assert!(first.keys().eq(second.keys()));
+    assert_ne!(route_keys(&before, true), route_keys(&after, true));
+    for (key, old) in first {
+        assert_eq!(before["details"][old], after["details"][second[&key]]);
+    }
 }
 
 fn has_unavailable_leaf(nodes: &Value) -> bool {

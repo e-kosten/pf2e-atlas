@@ -1,0 +1,12 @@
+# Gandharva
+owner = "heritages:lBSO9RuEUv2P4rnp"
+
+[training]
+digest = "ff750b60fcf25a640e3aeca65b418e4d591c7b4bb4874782ad9bd14c057feb20"
+
+[[training.award]]
+key = "1:0"
+clause = "You become trained in Performance (or another skill of your choice if you're already trained in Performance), and you can cast @UUID[Compendium.pf2e.spells-srd.Item.Summon Instrument] as a divine innate cantrip."
+claim = [0]
+paths = ["system.skills.performance.rank"]
+fallback = { condition = "you’re already trained in Performance", when = "trained" }

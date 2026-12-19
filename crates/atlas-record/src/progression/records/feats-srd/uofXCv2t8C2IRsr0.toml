@@ -1,0 +1,12 @@
+# Woodworker
+owner = "feats-srd:uofXCv2t8C2IRsr0"
+
+[training]
+digest = "34f092fd643228fb0398abc2a83f320df15e15ea0d93914f085c09072a4ba1a2"
+
+[[training.award]]
+key = "0:247"
+clause = "If you would automatically become trained in Crafting (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [1]
+paths = ["system.skills.crafting.rank"]
+fallback = { condition = "you would automatically become trained in Crafting" }

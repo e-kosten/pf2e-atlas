@@ -1,0 +1,6 @@
+# Specialized Spirit Companion
+owner = "feats-srd:lffwKBOaUgWUC9KJ"
+
+[[prerequisite]]
+clause = "Incredible Companion"
+aliases."incredible companion" = { target = "feats-srd:qgW8uHJXJGl3DKBS", title = "Incredible Companion (Druid)" }

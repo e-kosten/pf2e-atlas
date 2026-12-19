@@ -1,7 +1,10 @@
 import { Button } from "antd";
 import { createContext, useContext, useId, type ReactNode } from "react";
 import { AtlasLink } from "../../app/AtlasLink";
-import { progressionDestination } from "../../app/destinations";
+import {
+  progressionDestination,
+  progressionResultsDestination,
+} from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
@@ -22,11 +25,29 @@ export const ProgressionActivation = createContext<{
   mode?: ProgressionMode;
   pending?: SubjectActivation & { failed?: true; refresh?: boolean };
   activate: (intent: SubjectActivation) => void;
+  browse: (trigger: HTMLElement) => void;
   retry: () => void;
   cancel: () => number;
   revision: number;
   isCurrent: (revision: number) => boolean;
 } | null>(null);
+
+export function BrowseSkillsLink() {
+  const context = useContext(ProgressionActivation);
+  return (
+    <AtlasLink
+      {...progressionResultsDestination({ category: "skills", text: "" })}
+      activeOptions={{ exact: true }}
+      state={{ atlasProgressionResultsVisit: crypto.randomUUID() }}
+      resetScroll={false}
+      onClick={(event) => {
+        if (isPrimaryActivation(event)) context?.browse(event.currentTarget);
+      }}
+    >
+      Browse skills
+    </AtlasLink>
+  );
+}
 
 export function ProgressionSubjectLink({
   subject,

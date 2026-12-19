@@ -1,0 +1,14 @@
+# Thaumaturge Dedication
+owner = "feats-srd:gQAQRHxpFKEkNQFs"
+
+[training]
+digest = "0926b74f1ab324cfbc5a5cfb7620222d629117121ca0e33bfa1576bfdb1d6c2a"
+
+[[training.award]]
+key = "0:259"
+clause = "You become trained in your choice of Arcana, Nature, Occultism, or Religion; if you were already trained in these, you become trained in a skill of your choice."
+claim = [3]
+paths = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
+prompts = [{ rule = 2, flag = "skill" }]
+picks = 1
+fallback = { condition = "you’re already trained in Arcana, Nature, Occultism, and Religion", when = "trained" }

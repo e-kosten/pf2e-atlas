@@ -1,0 +1,6 @@
+# Soaring Form
+owner = "feats-srd:WZC2XXQo6Pu2GQeo"
+
+[[prerequisite]]
+clause = "Soaring Flight"
+aliases."soaring flight" = { target = "feats-srd:Tl8yckXeTCHnwrlM", title = "Soaring Flight" }

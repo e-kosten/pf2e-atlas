@@ -1,0 +1,11 @@
+# Flexible Studies
+owner = "feats-srd:9bgl6qYWKHzqWZj0"
+
+[evidence]
+reason = "The prompt checks eligibility. The description limits duration and prerequisite use."
+clause = "During your daily preparations, you can cram on a certain subject to become temporarily trained in one skill of your choice. This proficiency lasts until you prepare again. As this proficiency is temporary, you can't use it as a prerequisite for a permanent character option like a skill increase or a feat."
+rule.kind = "daily_choice"
+rule.option = "flexible-studies"
+rule.rank = "trained"
+rule.expiry = "This proficiency lasts until you prepare again."
+rule.prohibited = ["skill_increase", "permanent_option"]

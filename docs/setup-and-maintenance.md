@@ -46,7 +46,7 @@ counts; JSON output includes excluded file paths and reasons under
 
 ### Upgrade an older prerelease workspace
 
-The current Atlas upgrades schema 42 workspaces in place. Choose **Update
+The current Atlas upgrades workspaces from schemas 42 through 57 in place. Choose **Update
 workspace** in the macOS app or run `atlas setup` in the terminal. Close other
 Atlas desktop and `atlas web` sessions for that workspace first. For an older
 schema, download the CLI archive for your platform from the
@@ -54,6 +54,11 @@ schema, download the CLI archive for your platform from the
 Extract it to a separate directory and run `atlas setup` (or `atlas.exe setup`
 on Windows) using that executable and the workspace path. After it reaches
 schema 42, switch to the current Atlas and run setup again.
+
+The progression update requires the source files to rebuild reference data.
+Setup reuses compatible embeddings. Older Atlas versions cannot open an
+upgraded workspace. If reference preparation stops after the schema upgrade,
+restore any missing source files and run `atlas setup` again.
 
 Before changing the schema, Atlas retains one saved-state archive beside the
 database at `workspace.sqlite.upgrade-archive.json`. It includes saved lists,

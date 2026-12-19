@@ -9,6 +9,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl AtlasRetrievalService {
+    pub fn attribute_modifiers(
+        &self,
+        attribute: atlas_record::progression::Attribute,
+    ) -> Result<BTreeMap<i8, String>, SearchError> {
+        Ok(self.index.attribute_modifiers(attribute)?)
+    }
+
     pub fn progression_record_keys(
         &self,
         keys: &[RecordKey],
@@ -141,6 +148,10 @@ impl AtlasRetrievalService {
         Ok(self.index.progression_subject_evidence(subject)?)
     }
 
+    pub fn lore_increases_restricted(&self, name: &str) -> Result<bool, SearchError> {
+        Ok(self.index.lore_increases_restricted(name)?)
+    }
+
     pub fn has_progression_subject(&self, subject: &str) -> Result<bool, SearchError> {
         Ok(self.index.has_progression_subject(subject)?)
     }
@@ -158,16 +169,16 @@ impl AtlasRetrievalService {
         Ok(self.index.read_subject_references(subject)?)
     }
 
-    pub fn read_skill_grant_paths(
+    pub fn read_outcome_paths(
         &self,
         record: Option<&RecordKey>,
         subject: Option<&str>,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<atlas_index::SkillGrantPath>, SearchError> {
+    ) -> Result<atlas_index::OutcomePage, SearchError> {
         Ok(self
             .index
-            .read_skill_grant_paths(record, subject, offset, limit)?)
+            .read_outcome_paths(record, subject, offset, limit)?)
     }
 
     pub fn read_declared_grant_paths(
@@ -181,6 +192,15 @@ impl AtlasRetrievalService {
         Ok(self
             .index
             .read_declared_grant_paths(record, direction, checked, offset, limit)?)
+    }
+
+    pub fn selection_pool_page(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<Vec<atlas_index::IndexedFeatAccess>>, SearchError> {
+        Ok(self.index.selection_pool_page(key, offset, limit)?)
     }
 
     pub fn feat_access_from(

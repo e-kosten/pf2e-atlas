@@ -103,6 +103,50 @@ beforeEach(() => {
   getProgression.mockReset();
 });
 
+it("leaves the previous inspector's focus behind when selecting a different card", async () => {
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    emptyBranch(request),
+  );
+  const graph = runGraph(
+    graphRoot([
+      {
+        body: {
+          kind: "record",
+          record_key: prerequisite.record_key,
+          qualification: "plain",
+        },
+        path: authoredPath,
+        label: "Prerequisite record",
+        navigation: prerequisite,
+      },
+    ]),
+  );
+  try {
+    await waitFor(() =>
+      expect(graph.result.current.frame?.layout.edges).toHaveLength(1),
+    );
+    const root = graph.result.current.selected;
+    const other = graph.result.current.frame!.layout.nodes.find(
+      (node) => node.id !== root,
+    )!.id;
+    const entry = {
+      inspectorTop: 120,
+      focus: { control: "Show prerequisite in graph" },
+    };
+    act(() => {
+      graph.result.current.rememberBookmark({ fullscreen: true, entry });
+      graph.result.current.select(root);
+    });
+    await waitFor(() => expect(graph.result.current.bookmark?.entry).toEqual(entry));
+    act(() => graph.result.current.select(other));
+    await waitFor(() => expect(graph.result.current.selected).toBe(other));
+    expect(graph.result.current.bookmark?.fullscreen).toBe(true);
+    expect(graph.result.current.bookmark?.entry).toEqual({ inspectorTop: 0 });
+  } finally {
+    graph.close();
+  }
+});
+
 it("continues reading the same entry's rows while its drawn connection is open", async () => {
   const subjectRequirement = {
     body: { kind: "record", record_key: subject.record_key, qualification: "plain" },

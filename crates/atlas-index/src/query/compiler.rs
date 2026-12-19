@@ -144,11 +144,37 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 state: format!("c.{column}_state"),
                 owner_id: "c.id".to_owned(),
             },
-            Binding::Prerequisites(_) | Binding::HasProgression => BoundField {
+            Binding::Prerequisites(_)
+            | Binding::ProficiencyGrants
+            | Binding::ProgressionEffects
+            | Binding::HasProgression => BoundField {
                 value: "NULL".to_owned(),
                 state: "'value'".to_owned(),
                 owner_id: "r.record_id".to_owned(),
             },
+            Binding::OutcomeMember { column } => {
+                let value = if *column == "rank" {
+                    let ranks = atlas_record::source_record::PROFICIENCY_RANKS
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .map(|(rank, label)| format!("WHEN {rank} THEN '{label}'"))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    format!("CASE c.rank {ranks} END")
+                } else {
+                    format!("c.{column}")
+                };
+                BoundField {
+                    value,
+                    state: if matches!(*column, "level" | "earliest_level") {
+                        format!("CASE WHEN c.{column} IS NULL THEN 'missing' ELSE 'value' END")
+                    } else {
+                        "'value'".into()
+                    },
+                    owner_id: "c.owner_record_id".into(),
+                }
+            }
             Binding::PrerequisiteMember { column } => {
                 let value = format!("json_extract(c.value, '$.{column}')");
                 let state = if matches!(*column, "spell" | "access" | "category") {
@@ -339,6 +365,19 @@ pub(super) fn family_applicability(d: &Descriptor, scope: Option<&str>) -> Optio
         format!("{}.source_type IN ({families})", source_alias(scope))
     })
 }
+fn outcome_operation(binding: &Binding, alias: &str) -> Option<String> {
+    match binding {
+        Binding::ProficiencyGrants => Some(format!(
+            "{alias}.operation IN ('proficiency_floor','proficiency_increase')"
+        )),
+        Binding::ProgressionEffects => {
+            let operations = crate::progression_outcomes::EFFECT_OPERATIONS.join("','");
+            Some(format!("{alias}.operation IN ('{operations}')"))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn member_relation(
     d: &Descriptor,
     scope: Option<&str>,
@@ -356,6 +395,11 @@ pub(crate) fn member_relation(
     }
     if matches!(d.binding, Binding::Traits) {
         return Ok(trait_relation(alias, scope));
+    }
+    if let Some(operation) = outcome_operation(&d.binding, alias) {
+        return Ok(format!(
+            "progression_outcomes {alias} WHERE {alias}.owner_record_id=r.record_id AND {operation}"
+        ));
     }
     if let Binding::Prerequisites(kind) = d.binding {
         return Ok(super::prerequisites::member_relation(kind, alias));
@@ -519,7 +563,8 @@ pub(crate) fn query_field(
 ) -> Result<BoundField, crate::IndexError> {
     let mut field = bound_field(descriptor, scope);
     if matches!(descriptor.binding, Binding::HasProgression) {
-        field.value = crate::progression_availability::compile_has_progression(reader, parameters)?;
+        field.value =
+            crate::progression_availability::compile_has_progression(reader, parameters, None)?;
     }
     Ok(field)
 }
@@ -724,11 +769,19 @@ fn compile_tree(
             } else {
                 child
             };
-            // The true witness wins regardless of child order or other unknown
-            // witnesses, matching CEL specification rather than cel's interpreter.
-            format!(
-                "CASE WHEN ({state}) IS NOT 'value' THEN NULL WHEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS TRUE) THEN 1 WHEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS NULL) THEN NULL ELSE 0 END"
-            )
+            if outcome_operation(&d.binding, "c").is_some() {
+                // Negation means no indexed opportunity matched. A missing
+                // stage threshold cannot establish a level-specific match.
+                format!(
+                    "CASE WHEN ({state})='value' THEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS TRUE) ELSE NULL END"
+                )
+            } else {
+                // The true witness wins regardless of child order or other unknown
+                // witnesses, matching CEL specification rather than cel's interpreter.
+                format!(
+                    "CASE WHEN ({state}) IS NOT 'value' THEN NULL WHEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS TRUE) THEN 1 WHEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS NULL) THEN NULL ELSE 0 END"
+                )
+            }
         }
         QueryExpression::AllOf { children } | QueryExpression::AnyOf { children } => {
             let op = if matches!(p.expression, QueryExpression::AllOf { .. }) {

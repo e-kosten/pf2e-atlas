@@ -14,7 +14,10 @@ import {
   useState,
   type RefObject,
 } from "react";
-import type { ProgressionRequirementView } from "../../generated/atlas";
+import type {
+  ProgressionGraphPageView,
+  ProgressionRequirementView,
+} from "../../generated/atlas";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { revealGraphCard, type GraphCamera } from "./progressionGraphCamera";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
@@ -34,6 +37,7 @@ import {
   collapseGraphBranch,
   expandGraphBranch,
   graphContents,
+  retainFocusedGrants,
   graphDirections,
   hideOtherBranches,
   recordId,
@@ -270,6 +274,7 @@ function branchPageSource(
 
 type BranchInspection = {
   rows: InspectedChoice[];
+  outcomePages?: ProgressionGraphPageView[];
   pending: boolean;
   error?: Error;
 };
@@ -284,6 +289,7 @@ function scanBranch(
 ) {
   let prerequisites: readonly ProgressionRequirementView[] | undefined;
   const choices = new Map<string, GraphChoice>();
+  const outcomePages: ProgressionGraphPageView[] = [];
   const reads: BranchRead[] = [];
   const retries: BranchRead[] = [];
   let error: Error | undefined;
@@ -316,6 +322,12 @@ function scanBranch(
         page = query.data.result;
       }
       if (page.kind === "prerequisites") prerequisites = page.prerequisites;
+      if (
+        inspect &&
+        page.kind === "graph" &&
+        (page.page.grants || page.page.source_notes)
+      )
+        outcomePages.push(page.page);
       for (const choice of branchChoices(item, page)) {
         const existing = choices.get(choice.id);
         if (existing?.kind === "access" && existing.optionRequirements !== undefined)
@@ -332,7 +344,7 @@ function scanBranch(
       }
     }
   }
-  return { choices, pending, error, reads, retries, prerequisites };
+  return { choices, outcomePages, pending, error, reads, retries, prerequisites };
 }
 
 function storeRelationship(
@@ -348,6 +360,25 @@ function storeRelationship(
       ...saved.bookmark,
       details: undefined,
       detailJump: undefined,
+    },
+  };
+}
+
+function selectEntry(
+  saved: GraphVisitSnapshot,
+  id: string,
+  rootId: string,
+): GraphVisitSnapshot {
+  const next = storeRelationship(saved);
+  if ((saved.selected ?? rootId) === id) return next;
+  // The old inspector's focus and scroll position belong to its own entry.
+  return {
+    ...next,
+    selected: id,
+    bookmark: {
+      ...next.bookmark,
+      entry: { inspectorTop: 0 },
+      returnConnector: undefined,
     },
   };
 }
@@ -667,6 +698,8 @@ export function useProgressionGraph(
       for (const direction of graphDirections) {
         const inspect = id === selected;
         const scan = scanBranch(client, root, item, direction, inspect);
+        if (inspect && direction === "down")
+          retainFocusedGrants(frame.canvas, id, scan.choices);
         const operation = operations.get(actionKey(id, direction));
         const rows = resolveChoices(
           id,
@@ -682,6 +715,7 @@ export function useProgressionGraph(
         if (inspect) {
           inspection.set(direction, {
             rows,
+            outcomePages: scan.outcomePages,
             pending: scan.pending,
             error: scan.error,
           });
@@ -826,7 +860,7 @@ export function useProgressionGraph(
   function select(id: string) {
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
       if (!old || old.staleError || !old.frame?.canvas.items.has(id)) return old;
-      return { ...storeRelationship(old), selected: id };
+      return selectEntry(old, id, rootId);
     });
   }
 
@@ -1098,9 +1132,8 @@ export function useProgressionGraph(
                 edge.access === frame.canvas.relations.get(edge.id)?.access,
             ));
         return {
-          ...(staysSelected ? old : storeRelationship(old)),
+          ...(staysSelected ? old : selectEntry(old, nextSelected, rootId)),
           frame: next,
-          selected: nextSelected,
         };
       });
     });

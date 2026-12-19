@@ -12,16 +12,32 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub struct ProgressionSubjectEvidence {
     pub subjects: BTreeSet<String>,
+    pub restricted_lore: BTreeSet<String>,
     pub occurrences: BTreeMap<RecordKey, BTreeMap<String, String>>,
 }
 
-pub struct SkillGrantPath {
+#[derive(Default)]
+pub struct OutcomePage {
+    pub grants: Vec<atlas_domain::ProficiencyGrant>,
+    pub entries: Vec<OutcomePath>,
+    pub has_more: bool,
+    pub diagnostics: Vec<atlas_record::progression::ProficiencyDiagnostic>,
+    pub unresolved: Vec<atlas_domain::SpellAdvancement>,
+}
+
+pub struct OutcomePath {
+    /// Computed over every matching witness of a reverse provider before paging.
+    pub broad_only: bool,
+    pub timing: atlas_domain::OutcomeTiming,
     pub record: RecordKey,
     pub subject: String,
-    pub field: String,
+    pub ordinal: usize,
+    pub outcome: atlas_domain::ProgressionOutcome,
 }
 
 pub struct DeclaredGrantPath {
+    pub substitution: Option<atlas_record::progression::CheckedSubstitution>,
+    pub occurrence: Option<String>,
     pub record: RecordKey,
     pub owner: RecordKey,
     pub field: String,
@@ -105,8 +121,8 @@ impl SqliteIndexReader {
              FROM progression_edges e JOIN records r ON r.record_id=e.owner_record_id
              WHERE e.kind='prerequisite' AND e.source_subject IS NOT NULL {subject_source}
              UNION
-             SELECT e.target_subject,NULL,NULL FROM progression_edges e
-             WHERE e.kind='skill_grant' AND e.target_subject IS NOT NULL {grant_target}"
+             SELECT e.target_subject,NULL,NULL FROM progression_outcomes e
+             WHERE e.operation<>'deferred_grant' {grant_target}"
         );
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&query)?;
@@ -124,7 +140,79 @@ impl SqliteIndexReader {
             }
             evidence.subjects.insert(key);
         }
+        if subject.is_none() {
+            evidence.restricted_lore = self.restricted_lore(None)?;
+        }
         Ok(evidence)
+    }
+
+    pub fn lore_increases_restricted(&self, name: &str) -> Result<bool, IndexError> {
+        let trained = atlas_record::progression::skill_rank_subject_key(
+            atlas_domain::ProficiencySubject::Lore { name: name.into() },
+            atlas_domain::ProficiencyRank::Trained,
+        )?;
+        Ok(self.restricted_lore(Some(&trained))?.contains(name))
+    }
+
+    // The finder checks all training declarations in a batch. A focused read
+    // needs only the Trained witnesses, even when visiting a higher rank.
+    fn restricted_lore(&self, trained: Option<&str>) -> Result<BTreeSet<String>, IndexError> {
+        let scope = if trained.is_some() {
+            "AND o.target_subject=?1"
+        } else {
+            ""
+        };
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&format!(
+            "SELECT r.key, o.target_subject FROM progression_outcomes o
+             JOIN records r ON r.record_id=o.owner_record_id
+             WHERE o.rank=1 AND o.subject LIKE '% lore' AND o.field_path LIKE '/system/rules/%' {scope}",
+        ))?;
+        let mut sources = BTreeMap::<RecordKey, Vec<String>>::new();
+        let mut rows = stmt.query(rusqlite::params_from_iter(trained))?;
+        while let Some(row) = rows.next()? {
+            let key: String = row.get(1)?;
+            if let Some((atlas_domain::ProficiencySubject::Lore { name }, _)) =
+                atlas_record::progression::skill_rank(&key)
+            {
+                sources
+                    .entry(indexed_key(row.get(0)?)?)
+                    .or_default()
+                    .push(name);
+            }
+        }
+        let mut restricted = BTreeSet::new();
+        for batch in sources.keys().cloned().collect::<Vec<_>>().chunks(256) {
+            for record in self.read_source_records(batch)? {
+                for name in &sources[record.key()] {
+                    if atlas_record::progression::restricts_increases(&record, name) {
+                        restricted.insert(name.clone());
+                    }
+                }
+            }
+        }
+        Ok(restricted)
+    }
+
+    pub fn attribute_modifiers(
+        &self,
+        attribute: atlas_record::progression::Attribute,
+    ) -> Result<BTreeMap<i8, String>, IndexError> {
+        // Canonical attribute keys begin with the serialized attribute. Bound
+        // the indexed scan to siblings, then validate each complete identity.
+        let pattern = format!(r#"{{"attribute":{},*"#, serde_json::to_string(&attribute)?);
+        self.count_statement();
+        let mut statement=self.native()?.prepare_cached("SELECT DISTINCT source_subject FROM progression_edges WHERE source_subject GLOB ? AND kind='prerequisite'")?;
+        let mut modifiers = BTreeMap::new();
+        for row in statement.query_map([pattern], |row| row.get::<_, String>(0))? {
+            let key = row?;
+            if let Some((other, minimum)) = atlas_record::progression::attribute_minimum(&key)
+                && other == attribute
+            {
+                modifiers.insert(minimum, key);
+            }
+        }
+        Ok(modifiers)
     }
 
     pub fn has_progression_subject(&self, subject: &str) -> Result<bool, IndexError> {
@@ -134,7 +222,7 @@ impl SqliteIndexReader {
             .prepare_cached(
                 "SELECT 1 WHERE
              EXISTS(SELECT 1 FROM progression_edges WHERE source_subject=?1)
-             OR EXISTS(SELECT 1 FROM progression_edges WHERE target_subject=?1)",
+             OR EXISTS(SELECT 1 FROM progression_outcomes WHERE target_subject=?1 AND operation<>'deferred_grant')",
             )?
             .exists([subject])?)
     }
@@ -182,66 +270,85 @@ impl SqliteIndexReader {
             .collect()
     }
 
-    pub fn read_skill_grant_paths(
+    pub fn read_outcome_paths(
         &self,
         record: Option<&RecordKey>,
         subject: Option<&str>,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<SkillGrantPath>, IndexError> {
-        let requested = query_limit(limit)?;
-        self.count_statement();
-        let sql = if record.is_some() {
-            "WITH edges AS MATERIALIZED (
-                 SELECT e.target_subject AS neighbor,r.key AS owner,e.target_subject AS subject,
-                        e.field_path AS field,r.level,r.name_lookup_key,e.ordinal
-                 FROM progression_edges e
-                 JOIN records r ON r.record_id=e.source_record_id
-                 WHERE e.kind='skill_grant' AND r.key=?1
-             ),
-             neighbors AS (
-                 SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
-                 ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
-             )
-             SELECT e.neighbor,e.owner,e.subject,e.field
-             FROM neighbors p JOIN edges e USING(neighbor)
-             ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
-        } else {
-            "SELECT r.key,r.key,e.target_subject,e.field_path
-             FROM progression_edges e
-             JOIN records r ON r.record_id=e.source_record_id
-             WHERE e.kind='skill_grant' AND e.target_subject=?1
-             ORDER BY r.level IS NULL,r.level,r.name_lookup_key,r.key,e.ordinal
-             LIMIT ?2 OFFSET ?3"
-        };
-        let mut statement = self.native()?.prepare_cached(sql)?;
-        let anchor = record
-            .map(ToString::to_string)
-            .or_else(|| subject.map(str::to_owned))
-            .ok_or_else(|| IndexError::Invalid("skill grant path requires an anchor".into()))?;
-        let rows = statement.query_map(params![anchor, requested, offset], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })?;
-        let entries = rows.collect::<Result<Vec<_>, _>>()?;
-        let grouped = entries.chunk_by(|a, b| record.is_some() && a.0 == b.0);
-        let has_more = grouped.clone().count() > limit;
-        let entries = grouped
-            .take(limit)
-            .flatten()
-            .map(|(_, record, subject, field)| {
-                Ok(SkillGrantPath {
-                    record: indexed_key(record.clone())?,
-                    subject: subject.clone(),
-                    field: field.clone(),
+    ) -> Result<OutcomePage, IndexError> {
+        query_limit(limit)?;
+        match (record, subject) {
+            (Some(key), None) => self.provider_outcomes(key, offset, limit),
+            (None, Some(key)) => {
+                let (witnesses, has_more) = self.outcome_witnesses(key, false, offset, limit)?;
+                Ok(OutcomePage {
+                    entries: self.resolve_outcomes(witnesses)?,
+                    has_more,
+                    ..Default::default()
                 })
+            }
+            _ => Err(IndexError::Invalid(
+                "outcome path requires one anchor".into(),
+            )),
+        }
+    }
+
+    pub(crate) fn outcome_witnesses(
+        &self,
+        anchor: &str,
+        forward: bool,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<crate::progression_outcomes::Witness>, bool), IndexError> {
+        let (neighbor, filter, priority) = if forward {
+            (
+                "e.target_subject",
+                "r.key=?1 AND e.operation NOT IN ('proficiency_floor','proficiency_increase')",
+                "0",
+            )
+        } else {
+            (
+                "r.key",
+                "e.target_subject=?1",
+                "e.selection='open' AND e.rank IS NOT NULL",
+            )
+        };
+        self.count_statement();
+        let sql=format!("WITH edges AS MATERIALIZED (
+            SELECT {neighbor} AS neighbor,r.key AS owner,e.target_subject,
+                   e.ordinal,e.operation,e.binding_json,e.timing,e.earliest_level,r.level,r.name_lookup_key,{priority} AS broad
+            FROM progression_outcomes e JOIN records r ON r.record_id=e.owner_record_id
+            WHERE {filter}
+        ), neighbors AS (
+            SELECT neighbor,level,name_lookup_key,min(broad) AS broad_only FROM edges
+            GROUP BY neighbor,level,name_lookup_key
+            ORDER BY broad_only,level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
+        )
+        SELECT e.owner,e.ordinal,e.target_subject,e.operation,e.binding_json,p.broad_only,e.timing,e.earliest_level
+        FROM neighbors p JOIN edges e USING(neighbor)
+        ORDER BY p.broad_only,p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal");
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let mut entries = statement
+            .query_map(
+                params![anchor, limit + 1, offset],
+                crate::progression_outcomes::Witness::read,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        let n = entries
+            .chunk_by(|a, b| {
+                if forward {
+                    a.target == b.target
+                } else {
+                    a.owner == b.owner
+                }
             })
-            .collect::<Result<_, IndexError>>()?;
-        Ok(ProgressionPage { entries, has_more })
+            .take(limit)
+            .map(<[_]>::len)
+            .sum();
+        let more = entries.len() > n;
+        entries.truncate(n);
+        Ok((entries, more))
     }
 
     pub fn read_declared_grant_paths(
@@ -266,6 +373,7 @@ impl SqliteIndexReader {
             SourceRelationshipDirection::Incoming => ("t", "s"),
             SourceRelationshipDirection::Outgoing => ("s", "t"),
         };
+        let reviewed = self.reviewed_substitutions(Some(std::slice::from_ref(anchor)))?;
         let grants = declared_grant_relation("?4");
         let checked = serde_json::to_string(
             &checked
@@ -277,28 +385,43 @@ impl SqliteIndexReader {
         let mut statement = self.native()?.prepare_cached(&format!(
             "WITH edges AS MATERIALIZED (
                  SELECT {far}.key AS neighbor,s.key AS owner,o.field_path AS field,
-                        {far}.level,{far}.name_lookup_key,o.ordinal
-                 {grants} AND {near}.key=?1 AND NOT EXISTS (
+                        {far}.level,{far}.name_lookup_key,o.ordinal,o.occurrence_id,o.occurrence_path
+                 {grants} AND o.occurrence_id NOT IN (SELECT value FROM json_each(?6)) AND {near}.key=?1 AND NOT EXISTS (
                    SELECT 1 FROM json_each(?5) checked
                    WHERE json_extract(checked.value,'$[0]')=s.key
                      AND json_extract(checked.value,'$[1]')=o.field_path
                      AND json_extract(checked.value,'$[2]')=t.key
                  )
+                 UNION ALL
+                 SELECT {far}.key,s.key,o.field_path,{far}.level,{far}.name_lookup_key,o.ordinal,o.occurrence_id,o.occurrence_path
+                 FROM relationship_occurrences o JOIN records s ON s.record_id=o.record_id
+                 JOIN records t ON t.record_id=o.target_record_id
+                 WHERE o.occurrence_id IN (SELECT value FROM json_each(?7)) AND o.origin='content' AND {near}.key=?1
              ),
              neighbors AS (
                  SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
                  ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
              )
-             SELECT e.neighbor,e.owner,e.field FROM neighbors p JOIN edges e USING(neighbor)
+             SELECT e.neighbor,e.owner,e.field,e.occurrence_id,e.occurrence_path FROM neighbors p JOIN edges e USING(neighbor)
              ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
         ))?;
         let rows = statement.query_map(
-            params![anchor.to_string(), requested, offset, pack_systems, checked],
+            params![
+                anchor.to_string(),
+                requested,
+                offset,
+                pack_systems,
+                checked,
+                serde_json::to_string(&reviewed.excluded())?,
+                serde_json::to_string(&reviewed.occurrences())?
+            ],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             },
         )?;
@@ -308,8 +431,10 @@ impl SqliteIndexReader {
         let entries = grouped
             .take(limit)
             .flatten()
-            .map(|(record, owner, field)| {
+            .map(|(record, owner, field, id, path)| {
                 Ok(DeclaredGrantPath {
+                    substitution: reviewed.admitted.get(id).cloned(),
+                    occurrence: path.clone(),
                     record: indexed_key(record.clone())?,
                     owner: indexed_key(owner.clone())?,
                     field: field.clone(),

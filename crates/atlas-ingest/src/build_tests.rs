@@ -1,3 +1,4 @@
+mod progression;
 use crate::*;
 use std::{
     fs,

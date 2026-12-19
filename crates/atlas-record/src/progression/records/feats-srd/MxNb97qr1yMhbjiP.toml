@@ -1,0 +1,15 @@
+# Golem Grafter Dedication
+owner = "feats-srd:MxNb97qr1yMhbjiP"
+
+[[prerequisite]]
+clause = "expert in Arcana and Crafting, or an ally with expert proficiency in those skills willing to augment you"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "all", of = [
+        { kind = "skill", skill = "Arcana", minimum = "expert" },
+        { kind = "skill", skill = "Crafting", minimum = "expert" },
+    ] },
+    { kind = "text", parts = ["an ally with expert proficiency in those skills willing to augment you"] },
+]

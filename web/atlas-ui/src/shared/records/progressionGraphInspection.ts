@@ -1,13 +1,19 @@
 import {
   accessSection,
+  grantHasOverview,
+  presentation,
   groupedSections,
-  orderSections,
+  withOutcomes,
+  type OutcomeSection,
   section,
   featLevel,
   featLevelLabel,
   type Section,
 } from "./progressionSections";
-import type { ProgressionFamilyView } from "../../generated/atlas";
+import type {
+  ProgressionFamilyView,
+  ProgressionGraphPageView,
+} from "../../generated/atlas";
 import { qualifiedRecord, requirementChildren } from "./progressionRequirements";
 import type {
   ProgressionPathAccessView,
@@ -133,8 +139,9 @@ export function inspectorRowPresentation(
   row: InspectorRow,
   subject: GraphItem,
   direction: GraphDirection,
-  groupKind?: Section["kind"],
+  group?: InspectorSection,
 ) {
+  const groupKind = group?.kind;
   const choice = "choice" in row ? row.choice : undefined;
   const item = "choice" in row ? row.choice.item : row.item;
   const context = choice && describeChoice(subject, direction, choice);
@@ -142,11 +149,49 @@ export function inspectorRowPresentation(
     context?.targetLevel ?? (direction === "up" ? subject.level : item.level);
   const accessRoute = choice?.kind === "access" ? choice.route : undefined;
   const relatedOffers = "choice" in row ? row.relatedOffers : undefined;
+  const occurrences = "choice" in row ? row.occurrences : undefined;
   const routes = accessRoute
-    ? [accessRoute]
+    ? (occurrences?.map(({ route }) => route) ?? [accessRoute])
     : (relatedOffers ?? []).map((offer) => offer.route);
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
+    const outcome = "outcome" in route ? route.outcome : undefined;
+    if (outcome) {
+      const grant = group?.grants?.find(({ id }) => id === outcome.grant_id);
+      // A focused reverse path is absent from the outgoing destinations for
+      // an open choice. Its rank is already shown in the grant's table.
+      // The connection inspector still renders the complete route evidence.
+      const openTable =
+        grant?.browse_skills &&
+        grant.table &&
+        outcome.effect.kind === "proficiency" &&
+        outcome.effect.value.selection === "open";
+      const renderedInOverview =
+        grant &&
+        grantHasOverview(grant) &&
+        (openTable ||
+          grant.destinations.includes(route.id) ||
+          grant.table?.rows.some(({ cells }) =>
+            cells.some(({ route_id }) => route_id === route.id),
+          ));
+      // The schedule already describes the effective level. The edge inspector
+      // still owns the underlying threshold and individual timing facts.
+      if (
+        grant?.inheritance &&
+        (renderedInOverview || grant.inheritance.folded_routes.includes(route.id))
+      )
+        return [];
+      const notes = renderedInOverview ? [] : route.notes;
+      return [
+        ...(outcome.timing.trigger === "acquisition" && notes?.length
+          ? ["When acquired"]
+          : []),
+        ...("level" in route && route.level != null && route.level !== item.level
+          ? ["Level " + route.level]
+          : []),
+        ...(notes ?? []),
+      ];
+    }
     const labelInHeading =
       groupKind === "heritage_choice" ||
       groupKind === "parent" ||
@@ -168,6 +213,9 @@ export function inspectorRowPresentation(
   const facts = (summaries[0] ?? []).filter((fact) =>
     summaries.every((summary) => summary.includes(fact)),
   );
+  if (occurrences?.length && accessRoute && presentation(accessRoute)) {
+    facts.push(occurrences.length + " paths");
+  }
   return {
     id: inspectorRowKey(row),
     label: choice?.label ?? item.label,
@@ -416,13 +464,29 @@ export function inspectorGroups(
   painted: readonly GraphRelation[],
   inspected: readonly InspectedChoice[],
   family?: ProgressionFamilyView,
+  outcomePages: readonly ProgressionGraphPageView[] = [],
 ) {
   const relationships: InspectorRow[] = [];
   const access: InspectedChoice[] = [];
   const references: InspectorRow[] = [];
   const relationIds = new Set<string>();
   const referenceIds = new Set<string>();
+  const folded = new Set(
+    outcomePages.flatMap(
+      (page) =>
+        page.grants?.flatMap((grant) => grant.inheritance?.folded_routes ?? []) ?? [],
+    ),
+  );
   for (const row of inspected) {
+    // Keep controls for an existing connection, including a reverse path
+    // followed from an earlier rank. Do not list unshown intermediate steps.
+    if (
+      direction === "down" &&
+      !row.connector &&
+      row.choice.kind === "access" &&
+      folded.has(row.choice.route.id)
+    )
+      continue;
     if (row.choice.kind !== "access") {
       relationships.push({ ...row });
       if (row.connector) relationIds.add(row.connector);
@@ -549,10 +613,13 @@ export function inspectorGroups(
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
   ];
-  return orderSections(groups.filter(({ rows }) => rows.length));
+  return withOutcomes(
+    groups.filter(({ rows }) => rows.length),
+    outcomePages,
+  );
 }
 
-export type InspectorSection = Section & { rows: InspectorRow[] };
+export type InspectorSection = Section & OutcomeSection & { rows: InspectorRow[] };
 
 export function levelSections(group: InspectorSection): InspectorSection[] {
   if (
@@ -615,10 +682,14 @@ function optionKey(choice: Offer, direction: GraphDirection) {
   return JSON.stringify([
     direction === "up" ? choice.source : choice.target,
     route.kind,
-    accessSection(route, direction === "up", undefined, choice.fromLink).kind,
+    accessSection(route, direction === "up", undefined, choice.fromLink).key,
     mechanism?.kind,
     mechanism?.kind === "ancestry_feat" ? mechanism.trait_key : undefined,
-    featLevel(route) === undefined ? routeLevel(route) : featLevel(route),
+    route.kind === "effect" && route.outcome.grant_id
+      ? undefined
+      : featLevel(route) === undefined
+        ? routeLevel(route)
+        : featLevel(route),
   ]);
 }
 

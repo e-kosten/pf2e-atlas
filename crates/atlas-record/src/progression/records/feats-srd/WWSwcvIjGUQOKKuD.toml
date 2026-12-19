@@ -1,0 +1,14 @@
+# Taste Blood
+owner = "feats-srd:WWSwcvIjGUQOKKuD"
+
+[[prerequisite]]
+clause = "Cel Rau, Straveika, Svetocher, or another lineage from a vampire with the Drink Blood ability"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "feats-srd:keMP6xVg4fMloczj", title = "Cel Rau", family = "feat" },
+    { kind = "record", target = "feats-srd:PVkAEBlRSJHe3JCz", title = "Straveika", family = "feat" },
+    { kind = "record", target = "feats-srd:P1dk0LTWkQ1LT1ai", title = "Svetocher", family = "feat" },
+    { kind = "text", parts = ["another lineage from a vampire with the Drink Blood ability"] },
+]

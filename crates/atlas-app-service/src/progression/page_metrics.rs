@@ -20,6 +20,67 @@ fn audit_selected_page_reads() {
         None,
     )
     .unwrap();
+    for (id, expected_grants, max_decodes, open_only) in [
+        ("classfeatures:oADE2kM43wpF7MT5", 1, 5, true),
+        ("feats-srd:7UDWeLq8OAL04gHR", 1, 1, true),
+        ("feats-srd:QnB5ArlO4wlRXQ2E", 2, 1, false),
+        ("feats-srd:AJHMnoK9Xp1DTj4g", 1, 1, false), // Clan Lore
+        ("feats-srd:3urmaBBJ1obyU90b", 1, 2, false), // inherited schedule
+        ("feats-srd:oQ6EZRFXbHWCx08C", 2, 2, false), // prior training and connected record
+    ] {
+        reader.reset_read_metrics();
+        let page = graph::record_paths(
+            &reader,
+            &RecordKey::parse(id).unwrap(),
+            ProgressionPathDirection::Outgoing,
+            0,
+            Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
+            LIST_PAGE_SIZE,
+        )
+        .unwrap();
+        let metrics = reader.read_metrics();
+        eprintln!(
+            "{id} grant bytes={} reads={metrics:?}",
+            serde_json::to_vec(&page).unwrap().len()
+        );
+        assert_eq!(page.grants.len(), expected_grants);
+        assert!(metrics.source_body_decodes <= max_decodes);
+        assert!(metrics.summary_batches <= 1);
+        assert!(page.next_offset.is_none());
+        if id == "feats-srd:3urmaBBJ1obyU90b" {
+            let levels = page
+                .links
+                .iter()
+                .filter_map(|link| {
+                    use atlas_app_model::{ProgressionPathAccessKind, ProgressionPathAccessView};
+                    let ProgressionPathAccessView::Relation(route) = &link.route else {
+                        return None;
+                    };
+                    let ProgressionPathAccessKind::Effect { outcome } = &route.kind else {
+                        return None;
+                    };
+                    let atlas_app_model::ProgressionEffectView::Proficiency { value: p } =
+                        &outcome.effect
+                    else {
+                        return None;
+                    };
+                    Some((p.level, route.level))
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                levels,
+                [
+                    (None, None),
+                    (Some(3), Some(8)),
+                    (Some(7), Some(8)),
+                    (Some(15), Some(15))
+                ]
+            );
+        }
+        if open_only {
+            assert!(page.links.is_empty());
+        }
+    }
     const WRESTLER: &str = "feats-srd:5npovgLMUlvtot2J";
     for (id, pool) in [
         (WRESTLER, ProgressionFeatGroupPool::Archetype {}),

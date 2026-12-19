@@ -1,0 +1,12 @@
+# Primal Dragonblood
+owner = "feats-srd:XAsPe0mfxfQpgvCR"
+
+[training]
+digest = "2da8661da29cb445648e36f8b41d5d4aeea6383d31e7a7e58d018f0213ac09b1"
+
+[[training.award]]
+key = "0:285"
+clause = "If you would automatically become trained in Nature (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.nature.rank"]
+fallback = { condition = "you would automatically become trained in Nature" }

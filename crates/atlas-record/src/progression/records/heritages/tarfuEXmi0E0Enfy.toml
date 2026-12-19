@@ -1,0 +1,12 @@
+# Shadow Rat
+owner = "heritages:tarfuEXmi0E0Enfy"
+
+[training]
+digest = "35d7614b44508d9c3f0c869bf08ab73a9c0613044e117da8be1a804f54b1e112"
+
+[[training.award]]
+key = "0:371"
+clause = "If you would automatically become trained in Intimidation (from your background or class, for example), you become trained in another skill of your choice."
+claim = [0]
+paths = ["system.skills.intimidation.rank"]
+fallback = { condition = "you would automatically become trained in Intimidation" }

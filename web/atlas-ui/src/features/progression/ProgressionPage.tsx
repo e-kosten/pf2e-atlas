@@ -33,7 +33,11 @@ import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
 import { useRecordPreview } from "../../shared/records/useRecordPreview";
 import { AddToRecordButton } from "../record-actions/AddToRecordButton";
 import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
-import { ProgressionFinder, type FinderBookmark } from "./ProgressionFinder";
+import {
+  ProgressionFinder,
+  useFinderVisitKey,
+  type FinderBookmark,
+} from "./ProgressionFinder";
 import "./progressionPage.css";
 
 import {
@@ -67,6 +71,7 @@ export function ProgressionPage() {
     enabled: false,
   });
   const generation = readiness.data?.artifact_generation ?? undefined;
+  const finderKey = useFinderVisitKey(resultsVisit, generation);
   const rejected = useRejectedReferenceGeneration(generation);
   const subject = location.invalid ? undefined : location.subject;
   const currentMode = location.invalid ? undefined : location.mode;
@@ -238,7 +243,7 @@ export function ProgressionPage() {
                 ref={finderRegion}
               >
                 <ProgressionFinderReader
-                  key={JSON.stringify([resultsVisit, generation])}
+                  key={finderKey}
                   fallbackFocus={() =>
                     finderRegion.current?.querySelector<HTMLInputElement>("input")
                   }

@@ -1226,6 +1226,7 @@ fn editor_metadata_preserves_catalog_authority_and_orders_common_product_fields(
         editor.groups[0]
             .fields
             .iter()
+            .filter(|field| field.definition.scope.is_none())
             .map(|f| f.label.as_str())
             .collect::<Vec<_>>(),
         [
@@ -1233,11 +1234,13 @@ fn editor_metadata_preserves_catalog_authority_and_orders_common_product_fields(
             "Level / Rank",
             "Rarity",
             "Traits",
+            "Grants proficiency",
             "Has a description",
             "Has dependents",
             "Has prerequisites",
             "Has progression",
-            "Level"
+            "Level",
+            "Progression effect"
         ]
     );
     let fields = editor

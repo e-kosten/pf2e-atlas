@@ -1,0 +1,19 @@
+# Lorekeeper Shisk
+owner = "heritages:Fgysc0A1pFQE8PMA"
+
+[training]
+digest = "2903e9a274fbd4f8ea1e436aa05013a939052108b9424033e2d04f75cabdac81"
+
+[[training.award]]
+key = "selection:0"
+clause = "You become trained in one Lore skill and one other Intelligence- or Wisdom-based skill of your choice. At 5th level, you become expert in the chosen skills."
+picks = 1
+grant = [{ subjects = ["any_lore"], selection = "open", then = [{ level = 5, rank = "expert" }] }]
+
+[[training.award]]
+key = "selection:1"
+clause = "You become trained in one Lore skill and one other Intelligence- or Wisdom-based skill of your choice. At 5th level, you become expert in the chosen skills."
+picks = 1
+grant = [
+    { subjects = ["any_skill"], selection = "open", restrictions = ["Choose one other Intelligence- or Wisdom-based skill of your choice."], except = ["Acrobatics", "Athletics", "Deception", "Diplomacy", "Intimidation", "Performance", "Stealth", "Thievery"], then = [{ level = 5, rank = "expert" }] },
+]

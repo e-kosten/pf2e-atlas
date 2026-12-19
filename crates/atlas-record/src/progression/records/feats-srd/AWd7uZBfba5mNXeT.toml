@@ -1,0 +1,11 @@
+# Syu Tak-nwa's Deadly Hair
+owner = "feats-srd:AWd7uZBfba5mNXeT"
+
+[[prerequisite]]
+clause = "Living Hair"
+
+[prerequisite.require]
+kind = "item_choice"
+choice = "witch_living_hair"
+target = "feats-srd:XHaxSBOaFMnBbBKt"
+title = "Witch's Armaments"

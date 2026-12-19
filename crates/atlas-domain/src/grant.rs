@@ -1,4 +1,4 @@
-use crate::ProficiencyRank;
+use crate::ProficiencyState;
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -54,7 +54,7 @@ pub enum GrantExpression {
     SkillRank {
         skill: String,
         comparison: GrantComparison,
-        rank: ProficiencyRank,
+        rank: ProficiencyState,
     },
     Level {
         comparison: GrantComparison,

@@ -2173,3 +2173,57 @@ fn promoted_page_is_removed_before_counting_other_exact_links_on_its_journal() {
         );
     }
 }
+
+#[test]
+fn proficiency_search_filters_without_adding_result_explanations() {
+    let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
+        let mut fixture = input(
+            vec![record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":"RankChoice000001","type":"feat","name":"A measured choice",
+                    "system":{"category":"ancestry","level":{"value":1},"rules":[
+                        {"key":"ChoiceSet","flag":"choice","choices":[
+                            {"label":"Perception","value":"system.perception.rank"},
+                            {"label":"Reflex","value":"system.saves.reflex.rank"}]},
+                        {"key":"ActiveEffectLike","mode":"upgrade","path":"{item|flags.system.rulesSelections.choice}",
+                        "value":"ternary(gte(@actor.level,17),3,2)"}
+                    ]}
+                }),
+            )],
+            false,
+        );
+        fixture.context.reference_preparation = Some(crate::progression::graph_preparation());
+        fixture.records[0].preparation_context_hash = fixture.context.preparation_sha256().unwrap();
+        Ok(open_input_fixture(fixture)?)
+    });
+    let f = fixture_worker_with_executor(executor);
+    let execution = crate::ReadExecutionContext::uncancellable();
+    let matches = |subject: &str, rank: &str| {
+        json!({
+            "kind":"exists","collection":"proficiency_grants","scope_id":subject,
+            "predicate":{"kind":"all_of","children":[
+                {"kind":"compare","field":"subject","op":"eq","value":subject},
+                {"kind":"compare","field":"rank","op":"eq","value":rank}
+            ]}
+        })
+    };
+    let filter = serde_json::from_value(json!({
+        "kind":"any_of","children":[matches("perception","master"),{
+            "kind":"all_of","children":[matches("reflex","expert"),
+                {"kind":"compare","field":"level","op":"gte","value":15}]
+        }]
+    }))
+    .unwrap();
+    let criteria = request(
+        SearchCriteria::ListRecords {
+            filter: Some(filter),
+        },
+        1,
+    );
+    let page = f.worker.search_page(criteria, &execution).unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert!(page.rows[0].matches.is_empty());
+    assert!(page.rows[0].relationship_evidence.is_empty());
+}

@@ -1,0 +1,12 @@
+# Avowed Insight
+owner = "feats-srd:G0Iw8ltK3Dfav8B8"
+
+[[prerequisite]]
+clause = "Yaksha heritage with an edict that requires you to confront a certain type of creature"
+
+[prerequisite.require]
+kind = "examples"
+candidates = [
+    { target = "heritages:AWLcCe69nzxZzWQc", title = "Deny the Firstborn Pursuit", ancestry = "ancestries:k3zyr6du4gV0Ftuh", heading = "Additional Edict", paragraph = "confront cruel fey you encounter (as long as you have a reasonable chance of success)" },
+    { target = "heritages:YoDvQ5fvpbgcoG3V", title = "Deny the Traitor's Rebirth", ancestry = "ancestries:k3zyr6du4gV0Ftuh", heading = "Additional Edict", paragraph = "confront rakshasas and asuras you come across (as long as you have a reasonable chance of success); in the unlikely event you find a benevolent rakshasa or asura, you don't have to confront them" },
+]

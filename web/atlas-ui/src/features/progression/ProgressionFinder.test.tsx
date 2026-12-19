@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { findProgressionSubjects } from "../../api/atlasApi";
-import { ProgressionFinder } from "./ProgressionFinder";
+import { ProgressionFinder, useFinderVisitKey } from "./ProgressionFinder";
 
 vi.mock("../../api/atlasApi", () => ({
   findProgressionSubjects: vi.fn(),
@@ -45,4 +45,20 @@ it("commits a settled category once while its Results URL is still updating", as
   rerender(finder());
   rerender(finder());
   expect(onCriteria).toHaveBeenCalledTimes(1);
+});
+
+it("binds the initial generation in place and resets the finder for a new generation or visit", () => {
+  const { result, rerender } = renderHook(
+    ({ visit, generation }: { visit: string; generation?: string }) =>
+      useFinderVisitKey(visit, generation),
+    { initialProps: { visit: "one", generation: undefined as string | undefined } },
+  );
+  const initial = result.current;
+  rerender({ visit: "one", generation: "A" });
+  expect(result.current).toBe(initial);
+  rerender({ visit: "one", generation: "B" });
+  const updated = result.current;
+  expect(updated).not.toBe(initial);
+  rerender({ visit: "two", generation: "B" });
+  expect(result.current).not.toBe(updated);
 });

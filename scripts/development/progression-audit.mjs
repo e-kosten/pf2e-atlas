@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
+// Older snapshots could omit published links and report zero alias uses.
+const snapshotFormat = 3;
+
 const targetTypes = new Set([
   "feat",
   "heritage",
@@ -13,16 +16,19 @@ const targetTypes = new Set([
 ]);
 
 function readClauses(db) {
+  // A prerequisite points to the owner. Its source is either a record or
+  // a requirement that can itself name a record, such as a specific spell.
   const published = new Map(
     db
       .prepare(
         `
     SELECT r.key AS owner, o.field_path AS field, o.occurrence_path AS path,
            target.key AS target
-    FROM relationship_occurrences o
-    JOIN records r ON r.record_id = o.record_id
-    JOIN records target ON target.record_id = o.target_record_id
-    WHERE o.kind = 'Prerequisite'
+    FROM progression_edges o
+    JOIN records r ON r.record_id = o.owner_record_id
+    JOIN records target
+      ON target.record_id = coalesce(o.source_record_id, o.referenced_record_id)
+    WHERE o.kind = 'prerequisite'
   `,
       )
       .all()
@@ -138,7 +144,7 @@ function readMappings(db, context, clauses, pairs) {
         globalUses.set(target, (globalUses.get(target) ?? 0) + 1);
       }
       const scope =
-        evidence === "qualified_title"
+        evidence === "qualified_title" || evidence === "qualified_identity"
           ? label
           : evidence === "named_spell"
             ? authoredName
@@ -262,7 +268,7 @@ function snapshot(path, catalogPath) {
     const mappings = readMappings(db, context, clauses, entries);
     db.exec("COMMIT");
     return {
-      format: 2,
+      format: snapshotFormat,
       source: {
         revision: context.source_revision ?? null,
         fingerprint: context.source_fingerprint,
@@ -301,8 +307,10 @@ function compare(beforePath, afterPath) {
   const [before, after] = [beforePath, afterPath].map((path) =>
     JSON.parse(readFileSync(path, "utf8")),
   );
-  if (before.format !== 2 || after.format !== 2)
-    throw new Error("Unsupported progression audit snapshot format");
+  if (before.format !== snapshotFormat || after.format !== snapshotFormat)
+    throw new Error(
+      "Unsupported progression audit snapshot format. Regenerate both snapshots with this script.",
+    );
   const links = diff(
     linkRows(before.clauses),
     linkRows(after.clauses),

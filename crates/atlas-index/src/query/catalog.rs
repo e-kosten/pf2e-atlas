@@ -1,8 +1,9 @@
 use super::prerequisites::PrerequisiteKind;
 use atlas_domain::query::{
     ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, CASTING_PREREQUISITES,
-    COMPANION_PREREQUISITE_CATEGORY, COMPANION_PREREQUISITES, QueryChoiceGroup,
-    QueryValueDiscovery, SKILL_PREREQUISITES,
+    COMPANION_PREREQUISITE_CATEGORY, COMPANION_PREREQUISITES, PROFICIENCY_GRANTS,
+    PROGRESSION_EFFECT_TARGET, PROGRESSION_EFFECTS, QueryChoiceGroup, QueryValueDiscovery,
+    SKILL_PREREQUISITES,
 };
 use atlas_domain::root_kind::{JOURNAL_PACK_PREFIX, ROOT_KINDS};
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLimits};
@@ -10,7 +11,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 24;
+pub const QUERY_CAPABILITY_VERSION: u32 = 25;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -268,6 +269,11 @@ pub(crate) enum Binding {
     Member {
         column: &'static str,
     },
+    ProficiencyGrants,
+    ProgressionEffects,
+    OutcomeMember {
+        column: &'static str,
+    },
     Prerequisites(PrerequisiteKind),
     PrerequisiteMember {
         column: &'static str,
@@ -302,7 +308,11 @@ pub(crate) struct Descriptor {
 }
 impl Descriptor {
     pub(super) fn supports_rank_bounds(&self) -> bool {
-        matches!(self.binding, Binding::PrerequisiteMember { column: "rank" })
+        matches!(
+            self.binding,
+            Binding::PrerequisiteMember { column: "rank" }
+                | Binding::OutcomeMember { column: "rank" }
+        )
     }
 }
 fn field(
@@ -354,6 +364,8 @@ fn field(
                 "background.restricted_attribute_boosts" => "attributes offered by authored fixed or limited-choice boost slots",
                 "background.has_free_attribute_boost" => "a standard authored boost slot listing all six attributes",
                 "background.skill_training" => "directly named skills and verified finite skill-training choices",
+                PROGRESSION_EFFECTS => "verified non-proficiency changes. Target, operation, selection, duration, timing, earliest level and explicit stage level refer to the same outcome. Negation means no matching indexed outcome",
+                PROFICIENCY_GRANTS => "verified possible proficiency outcomes, including choices and temporary benefits. Negation means no matching indexed outcome",
                 SKILL_PREREQUISITES => "modeled named skill and unrestricted skill prerequisites, including alternatives",
                 ATTRIBUTE_PREREQUISITES => "modeled attribute modifier requirements, including alternatives",
                 CASTING_PREREQUISITES => "modeled authored casting requirements, including alternatives",
@@ -1551,6 +1563,19 @@ fn build() -> Result<Vec<Descriptor>, String> {
             fields.push(descriptor);
         }
     }
+    for (scope, binding) in [
+        (PROFICIENCY_GRANTS, Binding::ProficiencyGrants),
+        (PROGRESSION_EFFECTS, Binding::ProgressionEffects),
+    ] {
+        fields.push(field(
+            scope,
+            Collection,
+            &["feat", "background", "class", "heritage", "ancestry"],
+            binding,
+            Vec::new(),
+            None,
+        ));
+    }
     for (scope, kind) in [
         (SKILL_PREREQUISITES, PrerequisiteKind::Skill),
         (ATTRIBUTE_PREREQUISITES, PrerequisiteKind::Attribute),
@@ -1567,6 +1592,64 @@ fn build() -> Result<Vec<Descriptor>, String> {
         ));
     }
     for (scope, path, ty, values) in [
+        (PROFICIENCY_GRANTS, "subject", String, Vec::new()),
+        (
+            PROFICIENCY_GRANTS,
+            "rank",
+            String,
+            choices::<atlas_record::progression::ProficiencyRank>()?,
+        ),
+        (
+            PROFICIENCY_GRANTS,
+            "selection",
+            String,
+            choices::<atlas_domain::OutcomeSelection>()?,
+        ),
+        (
+            PROFICIENCY_GRANTS,
+            "duration",
+            String,
+            choices::<atlas_domain::OutcomeDuration>()?,
+        ),
+        (PROFICIENCY_GRANTS, "level", Number, Vec::new()),
+        (
+            PROFICIENCY_GRANTS,
+            "timing",
+            String,
+            choices::<atlas_domain::OutcomeTrigger>()?,
+        ),
+        (PROFICIENCY_GRANTS, "earliest_level", Number, Vec::new()),
+        (PROGRESSION_EFFECTS, "target", String, Vec::new()),
+        (
+            PROGRESSION_EFFECTS,
+            "operation",
+            String,
+            crate::progression_outcomes::EFFECT_OPERATIONS
+                .iter()
+                .copied()
+                .map(str::to_owned)
+                .collect(),
+        ),
+        (
+            PROGRESSION_EFFECTS,
+            "selection",
+            String,
+            choices::<atlas_domain::OutcomeSelection>()?,
+        ),
+        (
+            PROGRESSION_EFFECTS,
+            "duration",
+            String,
+            choices::<atlas_domain::OutcomeDuration>()?,
+        ),
+        (PROGRESSION_EFFECTS, "level", Number, Vec::new()),
+        (
+            PROGRESSION_EFFECTS,
+            "timing",
+            String,
+            choices::<atlas_domain::OutcomeTrigger>()?,
+        ),
+        (PROGRESSION_EFFECTS, "earliest_level", Number, Vec::new()),
         (
             SKILL_PREREQUISITES,
             "skill",
@@ -1634,7 +1717,13 @@ fn build() -> Result<Vec<Descriptor>, String> {
             path,
             ty,
             &[],
-            Binding::PrerequisiteMember { column: path },
+            if matches!(scope, PROFICIENCY_GRANTS | PROGRESSION_EFFECTS) {
+                Binding::OutcomeMember {
+                    column: if path == "target" { "subject" } else { path },
+                }
+            } else {
+                Binding::PrerequisiteMember { column: path }
+            },
             values,
             None,
         );
@@ -1771,6 +1860,8 @@ fn build() -> Result<Vec<Descriptor>, String> {
             .first()
             .map(std::string::String::as_str)
             .unwrap_or(match d.id.as_str() {
+                "proficiency_grants[].subject" => "deception",
+                PROGRESSION_EFFECT_TARGET => "darkvision",
                 CASTING_PREREQUISITE_SPELL => "spells-srd:9WGeBwIIbbUuWKq0",
                 _ => "example",
             });

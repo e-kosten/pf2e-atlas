@@ -92,6 +92,69 @@ fn explicit_facts(
     occurrence_id: &str,
 ) -> Option<Facts> {
     let (mechanism, route_level, evidence) = match mechanism {
+        AccessMechanism::Selectable { level, pool } => {
+            use atlas_app_model::ProgressionSelectionView as Selection;
+            use atlas_record::progression::access::selectable::Pool::*;
+            let selection = match pool {
+                GeneralTraining => Selection::GeneralFeat {
+                    level: pool.maximum_level()?,
+                    distinct_on_repeat: true,
+                },
+                NaturalAmbition => Selection::OwnClassFeat {
+                    level: pool.maximum_level()?,
+                },
+                AncestralParagon => Selection::ApplicableAncestryFeat {
+                    level: pool.maximum_level()?,
+                },
+                AdoptedAncestry => Selection::AdoptedAncestryFeat {
+                    requires_gm_ruling: true,
+                },
+                ElfAtavism => Selection::ElfHeritage {
+                    requires_existing_features: true,
+                },
+                Multitalented => Selection::MulticlassDedication {
+                    level: pool.maximum_level()?,
+                    waive_prior_archetype_lock: true,
+                    waive_attributes_if_aiuvarin: true,
+                },
+                CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => {
+                    Selection::DailyFighterFeat {
+                        pick: if *pool == ImprovedFlexibilitySecond {
+                            2
+                        } else {
+                            1
+                        },
+                        maximum_level: pool.maximum_level()?,
+                        may_use_first_pick: *pool == ImprovedFlexibilitySecond,
+                        expires_at_next_daily_preparations: true,
+                    }
+                }
+            };
+            let mut evidence = vec![evidence_view(EvidenceKind::Selection, locator, None)];
+            let mut add = |field: &str| {
+                let mut source = locator.clone();
+                source.field = field.into();
+                evidence.push(evidence_view(EvidenceKind::Selection, &source, None));
+            };
+            if locator.field != "/system/description/value" {
+                add("/system/description/value");
+                if *pool == AdoptedAncestry {
+                    add("/system/rules/1");
+                    add("/system/rules/2");
+                } else {
+                    add("/system/rules/1/uuid");
+                }
+            }
+            return Some((
+                Mechanism::Selectable { selection },
+                Some(if *pool == AdoptedAncestry {
+                    Level::Printed {}
+                } else {
+                    Level::Offered { level: *level }
+                }),
+                evidence,
+            ));
+        }
         AccessMechanism::ArchetypeFeat {
             level,
             skill,
@@ -224,6 +287,7 @@ pub(super) fn occurrence(
         Mechanism::ClassArchetypeChoice { .. } => (Role::Offer, "Class archetype"),
         Mechanism::RequiredDedication { .. } => (Role::RequiredDedication, "Required dedication"),
         Mechanism::MulticlassFeat { .. } => (Role::Offer, "Multiclass feat"),
+        Mechanism::Selectable { .. } => (Role::Offer, "Potential choice"),
         Mechanism::AncestryFeat { .. } => (Role::Offer, "Ancestry feat"),
         Mechanism::ScheduledGrant { .. } => (Role::Grant, "Scheduled grant"),
         Mechanism::FixedGrant { .. } => (Role::Grant, "Granted by dedication"),

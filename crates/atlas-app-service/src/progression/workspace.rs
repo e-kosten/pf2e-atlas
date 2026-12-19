@@ -17,7 +17,7 @@ use atlas_domain::{
 };
 use atlas_record::progression::{
     ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability,
-    companions::catalogs, skill_rank, skill_rank_subject_key,
+    companions::catalogs, proficiency_rank, skill_rank, skill_rank_subject_key,
 };
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,26 +79,25 @@ impl AtlasAppService {
             let key = request.key;
             let result = match request.read {
                 ProgressionSubjectRead::Overview {} => {
-                    let candidate = resolve_requirement(retrieval, &key)?;
+                    let visit =
+                        graph::subject_visit(retrieval, &key, None)?.ok_or_else(not_found)?;
+                    let candidate = resolve_requirement(retrieval, &visit)?;
                     let titles =
                         finder_summaries(retrieval, candidate.context_owner.iter().cloned())?;
                     let context = candidate.context(&titles);
                     ProgressionSubjectResult::Overview {
+                        attribute: attribute_context(retrieval, &key)?.map(Box::new),
                         node: Box::new(candidate.into_node(retrieval)),
                         context,
-                        incoming: graph::requirement_page(
-                            retrieval,
-                            &key,
+                        incoming: graph::subject_paths(
+                            &visit,
                             ProgressionPathDirection::Incoming,
                             0,
-                            None,
                         )?,
-                        outgoing: graph::requirement_page(
-                            retrieval,
-                            &key,
+                        outgoing: graph::subject_paths(
+                            &visit,
                             ProgressionPathDirection::Outgoing,
                             0,
-                            None,
                         )?,
                     }
                 }
@@ -440,14 +439,44 @@ fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>
         .collect()
 }
 
-fn resolve_requirement(
+fn attribute_context(
     retrieval: &AtlasRetrievalService,
     key: &str,
+) -> AppServiceResult<Option<atlas_app_model::ProgressionAttributeView>> {
+    let Some((attribute, minimum)) = atlas_record::progression::attribute_minimum(key) else {
+        return Ok(None);
+    };
+    let mut modifiers = retrieval.attribute_modifiers(attribute)?;
+    modifiers.insert(minimum, key.into());
+    Ok(Some(atlas_app_model::ProgressionAttributeView {
+        title: format!("{} prerequisites", super::attribute_name(attribute)),
+        minimum,
+        modifiers: modifiers
+            .into_iter()
+            .map(|(minimum, key)| atlas_app_model::ProgressionModifierView { minimum, key })
+            .collect(),
+    }))
+}
+
+fn resolve_requirement(
+    retrieval: &AtlasRetrievalService,
+    visit: &graph::SubjectVisit<'_>,
 ) -> AppServiceResult<RequirementCandidate> {
-    if !graph::known_subject(retrieval, key)? {
-        return Err(not_found());
+    let key = visit.key;
+    if let Some((attribute, minimum)) = atlas_record::progression::attribute_minimum(key) {
+        let expression = atlas_record::progression::PrerequisiteExpression::AttributeMinimum {
+            attribute,
+            minimum,
+        };
+        return Ok(RequirementCandidate::new(ProgressionSubjectView {
+            subject: ProgressionSubject::Requirement { key: key.into() },
+            label: format!("{} {minimum:+}", super::attribute_name(attribute)),
+            fact: Some(super::requirement_facts::body(&expression)),
+            level: None,
+            navigation: None,
+        }));
     }
-    if let Some((skill, rank)) = skill_rank(key) {
+    if let Some((skill, rank)) = proficiency_rank(key) {
         return Ok(RequirementCandidate::new(graph::rank_node(
             key, &skill, rank,
         )));
@@ -472,8 +501,19 @@ fn requirement_candidates(
     // Resolve virtual subjects once per key, even when many leaves use them.
     let mut authored = evidence.subjects;
     authored.retain(|key| {
-        if let Some((skill, _)) = skill_rank(key) {
+        if let Some((skill, rank)) = skill_rank(key) {
+            if matches!(&skill,ProficiencySubject::Lore{name} if evidence.restricted_lore.contains(name)){
+               candidates.insert(key.clone(), RequirementCandidate::new(graph::rank_node(key,&skill,rank)));
+               return false;
+            }
             skills.insert(skill_name(&skill).to_owned(), skill);
+            return false;
+        }
+        if let Some((subject, rank)) = proficiency_rank(key) {
+            candidates.insert(
+                key.clone(),
+                RequirementCandidate::new(graph::rank_node(key, &subject, rank)),
+            );
             return false;
         }
         companion_capability(key).is_none()
@@ -503,6 +543,13 @@ fn requirement_candidates(
     for (owner, key, label) in finder_requirement_labels(retrieval, &occurrences)? {
         let candidate = accumulate_requirement(&mut candidates, &key, label);
         candidate.context_owner = owner;
+    }
+    for key in authored {
+        if let Some(target) = atlas_record::progression::capability(&key) {
+            candidates.entry(key.clone()).or_insert_with(|| {
+                RequirementCandidate::new(graph::capability_node(&key, &target))
+            });
+        }
     }
     Ok(candidates)
 }
