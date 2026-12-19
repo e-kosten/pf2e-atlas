@@ -91,7 +91,14 @@ fn substitution_tracks_resolution_even_when_only_a_target_changes() {
             let out = run(&["record", "progression", key, "--direction", dir]);
             assert!(out.status.success(), "{out:?}");
             let text = String::from_utf8(out.stdout).unwrap();
-            assert_eq!(text.lines().any(|s| s.trim() == label), admitted, "{text}");
+            let neighbor = if key == OWNER { target } else { OWNER };
+            let heading = text
+                .lines()
+                .find(|line| line.trim().split(" · ").next() == Some(label));
+            assert_eq!(heading.is_some(), admitted, "{text}");
+            if let Some(heading) = heading {
+                assert!(heading.ends_with(&format!("[{neighbor}]")), "{text}");
+            }
             assert_eq!(
                 text.contains("your class makes you trained"),
                 admitted,

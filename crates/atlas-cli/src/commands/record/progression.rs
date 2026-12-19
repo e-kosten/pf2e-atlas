@@ -842,15 +842,19 @@ fn connection_rows(
         section(title);
         if !title.is_some_and(|t| t.label == neighbor.label) {
             match &neighbor.subject {
-                ProgressionSubject::Record { record_key } => line(
-                    2,
-                    &record_label(
-                        neighbor.label,
-                        neighbor.level,
-                        neighbor.identity,
-                        record_key,
-                    ),
-                ),
+                ProgressionSubject::Record { record_key } => {
+                    // Outgoing routes already show the target's printed level.
+                    // Incoming rows identify the provider instead.
+                    let printed = neighbor
+                        .routes
+                        .first()
+                        .and_then(|route| route.printed_level);
+                    let level = neighbor.level.filter(|n| incoming || Some(*n) != printed);
+                    line(
+                        2,
+                        &record_label(neighbor.label, level, neighbor.identity, record_key),
+                    );
+                }
                 _ => line(2, neighbor.label),
             }
         }

@@ -434,10 +434,13 @@ fn text_counts_each_neighbor_once_across_grants_and_named_prerequisites() {
         let rendered = read("Mentor", direction);
         let (_, rows) = rendered.split_once("Outgoing connections").unwrap();
         assert_eq!(
-            rows.lines().filter(|l| l.trim() == "Apprentice").count(),
+            rows.matches("[feats:apprentice000001]").count(),
             1,
             "{rows}"
         );
+        assert!(rows.contains("Apprentice · General Feat"), "{rows}");
+        assert!(!rows.contains("Apprentice · Level 2"), "{rows}");
+        assert_eq!(rows.matches("Printed level 2").count(), 1, "{rows}");
         assert!(rows.contains("Declared grant"), "{rows}");
         assert!(rows.contains("Trained in Religion"), "{rows}");
         assert!(
@@ -452,8 +455,12 @@ fn text_counts_each_neighbor_once_across_grants_and_named_prerequisites() {
     }
     let incoming = read("Apprentice", "incoming-connections");
     assert_eq!(
-        incoming.lines().filter(|l| l.trim() == "Mentor").count(),
+        incoming.matches("[feats:mentor0000000001]").count(),
         1,
+        "{incoming}"
+    );
+    assert!(
+        incoming.contains("Mentor · Level 1 · General Feat"),
         "{incoming}"
     );
     assert!(
