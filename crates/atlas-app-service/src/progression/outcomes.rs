@@ -398,6 +398,33 @@ fn initial_eligibility(
     })
 }
 
+// A focused skill can rule out all but one of the original choices.
+// Keep the authored condition for the full pool and for ambiguous choices.
+fn selected_training(availability: &Condition) -> Option<String> {
+    let Condition::Any(options) = availability else {
+        return None;
+    };
+    let [Condition::All(guards)] = options.as_slice() else {
+        return None;
+    };
+    let [
+        Condition::Grant(choice @ GrantExpression::Choice { .. }),
+        Condition::PriorRank {
+            subject,
+            comparison: GrantComparison::AtLeast,
+            rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Trained),
+        },
+    ] = guards.as_slice()
+    else {
+        return None;
+    };
+    Some(format!(
+        "{} and you’re already trained in {}",
+        qualification::outcome_guard(choice)?,
+        proficiency_subject_label(subject)
+    ))
+}
+
 fn replacement_note(
     replacement: &atlas_domain::ProficiencyReplacement,
     effect: &ProficiencyOutcome,
@@ -420,6 +447,8 @@ fn replacement_note(
         );
     }
     if let atlas_domain::ProficiencySubject::Skill { name } = &effect.subject {
+        let selected = effect.availability.as_ref().and_then(selected_training);
+        let when = selected.as_deref().unwrap_or(when);
         let eligibility = prior
             .map(|rank| format!(" and you’re {rank} in {name}"))
             .unwrap_or_default();
@@ -780,6 +809,57 @@ pub(super) use grants::grant_view;
 mod tests {
     use super::*;
     use atlas_domain::{GrantOption, ProficiencyRank, ProficiencySubject};
+
+    #[test]
+    fn focused_substitute_names_the_only_qualifying_choice() {
+        let skill = |name: &str| ProficiencySubject::Skill { name: name.into() };
+        let mut p = ProficiencyOutcome::fixed(
+            "/system/rules/0".into(),
+            skill("Arcana"),
+            ProficiencyRank::Trained,
+        );
+        p.selection = OutcomeSelection::Open;
+        p.replacement = Some(atlas_domain::ProficiencyReplacement {
+            subjects: vec![skill("Arcana"), skill("Religion")],
+            scope: atlas_domain::ReplacementScope::Whole,
+            condition: "you’re already trained in the selected skill".into(),
+        });
+        let branch = |token: &str| {
+            Condition::All(vec![
+                Condition::Grant(GrantExpression::Choice {
+                    producer: 0,
+                    option: 1,
+                    value: "religion".into(),
+                    label_token: Some(token.into()),
+                    label: None,
+                    parent: None,
+                }),
+                Condition::PriorRank {
+                    subject: skill("Religion"),
+                    comparison: GrantComparison::AtLeast,
+                    rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
+                },
+            ])
+        };
+        let owner = RecordKey::parse("feats-srd:0123456789ABCDEF").unwrap();
+        let show = |p: &ProficiencyOutcome| notes(&owner, p, &Records::new());
+        p.availability = Some(Condition::Any(vec![branch("PF2E.TraitDivine")]));
+        assert_eq!(
+            show(&p),
+            [
+                "If you choose Divine and you’re already trained in Religion, you can choose Arcana instead."
+            ]
+        );
+        let general =
+            ["If you’re already trained in the selected skill, you can choose Arcana instead."];
+        p.availability = Some(Condition::Any(vec![branch("PF2E.Unknown")]));
+        assert_eq!(show(&p), general);
+        p.availability = Some(Condition::Any(vec![
+            branch("PF2E.TraitDivine"),
+            branch("PF2E.Unknown"),
+        ]));
+        assert_eq!(show(&p), general);
+    }
 
     #[test]
     fn gm_choice_does_not_offer_the_player_a_second_choice() {
