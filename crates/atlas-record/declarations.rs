@@ -143,7 +143,6 @@ pub fn validate(catalog: &super::PrerequisiteMappings) -> Result<(), Box<dyn Err
                 || s.contains(['<', '@'])
                 || !clauses.insert(s)
                 || catalog.mappings.contains_key(&normalize_title(body))
-                || (row.aliases.is_empty() && row.require.is_none())
             {
                 return Err(format!("invalid or duplicate prerequisite on {owner}: {s:?}").into());
             }
@@ -165,7 +164,9 @@ pub fn validate(catalog: &super::PrerequisiteMappings) -> Result<(), Box<dyn Err
             // A bare alias can only name the whole reference or the one
             // operand of the shared casting prefix. Groups own their tree.
             if row.require.is_none() {
-                let (phrase, alias) = row.aliases.first_key_value().unwrap();
+                let Some((phrase, alias)) = row.aliases.first_key_value() else {
+                    return Err(format!("missing prerequisite expression on {owner}: {s:?}").into());
+                };
                 let normalized = normalize_title(body);
                 let operand = if alias.target.pack().as_str() == "spells-srd" {
                     normalized.strip_prefix(super::title::CAST_PREFIX)
