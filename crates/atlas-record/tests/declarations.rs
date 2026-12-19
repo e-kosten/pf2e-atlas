@@ -84,3 +84,107 @@ require = { kind = "skill", skill = "Hunting Lore", minimum = "trained" }
     compile("feats-srd", clause).unwrap();
     assert!(compile("feats-srd", &clause.replace("Hunting", "Any")).is_err());
 }
+
+// Exercise the same compiler and canonical products as the build. Hold the
+// other declarations in place so that a change cannot hide behind a count.
+#[test]
+fn compiled_reference_inputs_track_independent_declaration_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let pack = root.path().join("feats-srd");
+    fs::create_dir(&pack).unwrap();
+    let cases = [
+        ("0YjetnLVIUz9zQt5", "8b2f2c20", "ab2f2c20", 1),
+        (
+            "BocFD2KV0qgUC76x",
+            "reason = \"",
+            "reason = \"Reviewed. ",
+            1,
+        ),
+        (
+            "7UDWeLq8OAL04gHR",
+            "reason = \"",
+            "reason = \"Reviewed. ",
+            2,
+        ),
+        (
+            "IMPP5pa8AmvCby4W",
+            "Counterspell (Prepared)",
+            "Counterspell (Revised)",
+            0,
+        ),
+        (
+            "uD8J9wAE3KB2w0Cf",
+            "minimum = \"trained\"",
+            "minimum = \"expert\"",
+            0,
+        ),
+    ];
+    let path = |id: &str| pack.join(format!("{id}.toml"));
+    let source = |id: &str| {
+        fs::read_to_string(format!("src/progression/records/feats-srd/{id}.toml")).unwrap()
+    };
+    let products = || {
+        let catalogs = declarations::load(root.path()).unwrap();
+        let mappings = PrerequisiteMappings {
+            mappings: Default::default(),
+            records: catalogs.records,
+        };
+        declarations::validate(&mappings).unwrap();
+        [
+            serde_json::to_string(&mappings).unwrap(),
+            serde_json::to_string(&catalogs.evidence).unwrap(),
+            serde_json::to_string(&catalogs.grants).unwrap(),
+        ]
+    };
+    for (id, ..) in cases {
+        fs::write(path(id), source(id)).unwrap();
+    }
+    let baseline = products();
+    for (id, from, to, changed) in cases {
+        let original = source(id);
+        fs::write(path(id), original.replacen(from, to, 1)).unwrap();
+        let edited = products();
+        for (i, value) in baseline.iter().enumerate() {
+            assert_eq!(edited[i] != *value, i == changed, "{id}, product {i}");
+        }
+        // Pactbinder also grants training. Remove only its prerequisite.
+        if let Some((_, training)) = original.split_once("[training]")
+            && original.contains("[[prerequisite]]")
+        {
+            fs::write(
+                path(id),
+                format!("owner = \"feats-srd:{id}\"\n[training]{training}"),
+            )
+            .unwrap();
+        } else {
+            fs::remove_file(path(id)).unwrap();
+        }
+        let removed = products();
+        for (i, value) in baseline.iter().enumerate() {
+            assert_eq!(removed[i] != *value, i == changed, "{id}, product {i}");
+        }
+        fs::write(path(id), format!("# comment\n{original}")).unwrap();
+    }
+    assert_eq!(products(), baseline);
+    for (id, ..) in cases {
+        fs::remove_file(path(id)).unwrap();
+    }
+    for (id, ..) in cases.into_iter().rev() {
+        fs::write(path(id), source(id)).unwrap();
+    }
+    assert_eq!(products(), baseline);
+}
+
+#[test]
+fn reference_inputs_include_each_compiled_product_in_fingerprint_order() {
+    use atlas_record::progression::REFERENCE_INPUTS;
+    assert_eq!(
+        REFERENCE_INPUTS,
+        [
+            include_str!(concat!(env!("OUT_DIR"), "/companion_acquisition.json")),
+            include_str!(concat!(env!("OUT_DIR"), "/prerequisite_mappings.json")),
+            include_str!(concat!(env!("OUT_DIR"), "/grant_evidence.json")),
+            include_str!(concat!(env!("OUT_DIR"), "/grants.json")),
+        ]
+    );
+}

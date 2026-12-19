@@ -12,7 +12,7 @@ pub(super) mod evidence;
 use evidence::{Catalog, GuardedSkill, Review, Rule};
 
 pub(super) static CATALOG: LazyLock<serde_json::Result<Catalog>> =
-    LazyLock::new(|| serde_json::from_str(crate::progression::grant_evidence_input()));
+    LazyLock::new(|| serde_json::from_str(crate::progression::GRANT_EVIDENCE));
 
 pub(super) fn sentence<'a>(text: &'a str, clause: &str) -> Option<&'a str> {
     text.match_indices(clause).find_map(|(pos, _)| {

@@ -72,12 +72,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use title::normalize_title;
 
 /// Compiled temporary effects and restrictions participate in setup freshness.
-pub const GRANT_REVIEWS: &str = include_str!(concat!(env!("OUT_DIR"), "/grants.json"));
+const GRANT_REVIEWS: &str = include_str!(concat!(env!("OUT_DIR"), "/grants.json"));
 
-/// Deterministic checked evidence is part of reference freshness.
-pub fn grant_evidence_input() -> &'static str {
-    include_str!(concat!(env!("OUT_DIR"), "/grant_evidence.json"))
-}
+const GRANT_EVIDENCE: &str = include_str!(concat!(env!("OUT_DIR"), "/grant_evidence.json"));
 const MAPPING_INPUT: &str = include_str!(concat!(env!("OUT_DIR"), "/prerequisite_mappings.json"));
 static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
     std::sync::LazyLock::new(|| {
@@ -85,10 +82,14 @@ static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
             .map_err(|err| format!("invalid bundled prerequisite mappings: {err}"))
     });
 
-/// Deterministic compiled catalog consumed by source preparation.
-pub fn prerequisite_mapping_input() -> &'static str {
-    MAPPING_INPUT
-}
+/// Canonical inputs in reference fingerprint order. Preparation reads the
+/// same bytes lazily, without hashing TOML formatting or filesystem order.
+pub const REFERENCE_INPUTS: [&str; 4] = [
+    companions::CATALOG,
+    MAPPING_INPUT,
+    GRANT_EVIDENCE,
+    GRANT_REVIEWS,
+];
 
 /// The compiled catalog used by source preparation and contributor diagnostics.
 pub fn prerequisite_mappings() -> Result<&'static PrerequisiteMappings, &'static str> {
