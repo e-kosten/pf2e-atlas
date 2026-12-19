@@ -1436,12 +1436,18 @@ mod tests {
         );
     }
 
-    fn resolve_fixture_grants(input: &mut crate::IndexBuildInput) {
+    fn resolve_fixture_references(input: &mut crate::IndexBuildInput) {
         let mut resolver = atlas_record::source_record::SourceReferenceIndex::default();
         for source in &input.records {
             resolver.insert_source(source.record.key(), source.record.source());
         }
         for source in &mut input.records {
+            source.content = atlas_record::source_record::prepare_record_content(
+                &source.record,
+                input.context.audience,
+                None,
+                Some(&resolver),
+            );
             source.relationships = atlas_record::source_record::resolve_source_relationships(
                 &source.record,
                 Some(&resolver),
@@ -1619,7 +1625,7 @@ mod tests {
             packs,
         )
         .unwrap();
-        resolve_fixture_grants(&mut input);
+        resolve_fixture_references(&mut input);
         input
     }
 
@@ -1973,7 +1979,7 @@ mod tests {
             membership.push((prepared.record.key().clone(), allowed));
             input.records.push(prepared);
         }
-        resolve_fixture_grants(&mut input);
+        resolve_fixture_references(&mut input);
         let (_dir, path) = build(&input);
         let reader = crate::test_support::open_reader(&path).unwrap();
         // Exercise each focused read before materializing the complete pool.
@@ -2041,7 +2047,7 @@ mod tests {
             prepared.preparation_context_hash.clone_from(&hash);
             input.records.push(prepared);
         }
-        resolve_fixture_grants(&mut input);
+        resolve_fixture_references(&mut input);
         let (_dir, path) = build(&input);
         let owner = RecordKey::parse("feats-srd:trainingowner002").unwrap();
         let target = atlas_record::progression::skill_rank_subject_key(
@@ -2111,7 +2117,7 @@ mod tests {
                 prepared.preparation_context_hash.clone_from(&hash);
                 input.records.push(prepared);
             }
-            resolve_fixture_grants(&mut input);
+            resolve_fixture_references(&mut input);
             input
         };
         let (_dir, path) = build(&providers(false));
@@ -2211,7 +2217,7 @@ mod tests {
                 .clone_from(&preparation_hash);
             input.records.push(prepared);
         }
-        resolve_fixture_grants(&mut input);
+        resolve_fixture_references(&mut input);
         let (_dir, path) = build(&input);
         let reader = crate::test_support::open_reader(&path).unwrap();
         let anchor = "feats-srd:featdedication01".parse().unwrap();
@@ -2373,7 +2379,7 @@ mod tests {
             let provider_key = provider.record.key().clone();
             let target_key = target.record.key().clone();
             input.records.extend([provider, target]);
-            resolve_fixture_grants(&mut input);
+            resolve_fixture_references(&mut input);
             let provider = input
                 .records
                 .iter()
