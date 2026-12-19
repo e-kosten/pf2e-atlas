@@ -1,12 +1,7 @@
 //! Bind a feat substitution and its simultaneous training as a single award.
 //! Independent bonus feats are never inferred from nearby references.
+use super::ProficiencyLink;
 use super::{ProficiencySupport, reviewed};
-use crate::source_content::{
-    ContentReferenceKind, ContentReferenceResolution, ContentReferenceTarget,
-};
-use crate::source_record::{
-    SourceContentOutcome, SourceContentStatus, SourceRelationshipKind, SourceRelationshipOccurrence,
-};
 use crate::{progression::FixedSkillGrant, source_record::SourceBackedRecord};
 use atlas_domain::{
     FeatSubstitution, GrantComparison, GrantLifetime, OutcomeCondition, OutcomeSelection,
@@ -56,60 +51,6 @@ pub(super) fn claimed_rule(rule: &super::RuleSource, uuid: &str) -> bool {
         && crate::source_record::class_choices::unconditional(&g.ignored,&g.predicate,&g.requires_equipped,&g.requires_investment))
 }
 
-/// Only root GrantItem fields and written UUIDs from the description participate.
-pub struct SubstitutionLink {
-    pub field: String,
-    pub occurrence: Option<String>,
-    pub authored: String,
-    pub target: Option<RecordKey>,
-}
-
-impl SubstitutionLink {
-    pub fn prepared(
-        content: &[SourceContentOutcome],
-        relationships: &[SourceRelationshipOccurrence],
-    ) -> Vec<Self> {
-        let target = |resolution: &ContentReferenceResolution| match resolution {
-            ContentReferenceResolution::Resolved(ContentReferenceTarget::Record { key }) => {
-                Some(key.clone())
-            }
-            _ => None,
-        };
-        let mut links = Vec::new();
-        for edge in relationships {
-            if edge.kind == SourceRelationshipKind::DeclaredGrant
-                && edge.locator.owners.is_empty()
-                && let Some(authored) = &edge.authored_target
-            {
-                links.push(Self {
-                    field: edge.locator.field.clone(),
-                    occurrence: None,
-                    authored: authored.clone(),
-                    target: target(&edge.resolution),
-                });
-            }
-        }
-        for outcome in content {
-            if let SourceContentStatus::Prepared(body) = &outcome.status
-                && body.locator.owners.is_empty()
-                && body.locator.field == crate::progression::access::description()
-            {
-                for link in &body.references {
-                    if link.kind == ContentReferenceKind::Uuid {
-                        links.push(Self {
-                            field: body.locator.field.clone(),
-                            occurrence: Some(link.path.clone()),
-                            authored: link.authored_target.clone(),
-                            target: target(&link.resolution),
-                        });
-                    }
-                }
-            }
-        }
-        links
-    }
-}
-
 /// Positions address the supplied links, never persistent row IDs.
 #[derive(Default)]
 pub struct SubstitutionDecision {
@@ -121,9 +62,9 @@ impl ProficiencySupport {
     pub fn interpret_with_links(
         &self,
         source: &SourceBackedRecord,
-        links: &[SubstitutionLink],
+        links: &[ProficiencyLink],
     ) -> (super::ProficiencyEvidence, SubstitutionDecision) {
-        let mut evidence = super::interpret(source, self);
+        let mut evidence = super::interpret(source, self, links);
         let mut decision = SubstitutionDecision::default();
         let Some(claim) = feat_substitutions().find(|c| c.owner == source.key()) else {
             return (evidence, decision);
@@ -229,29 +170,6 @@ impl SubstitutionClaim {
     }
 }
 
-#[cfg(test)]
-pub(super) fn resolve(
-    support: &ProficiencySupport,
-    source: &SourceBackedRecord,
-    index: &crate::source_record::SourceReferenceIndex,
-) -> (super::ProficiencyEvidence, SubstitutionDecision) {
-    use crate::source_content::{ContentAudience, ContentVisibilityRule};
-    let content = crate::source_record::prepare_record_content(
-        source,
-        ContentAudience {
-            include_gm: false,
-            include_owner: false,
-            implicit_check_dc: ContentVisibilityRule::None,
-        },
-        None,
-        Some(index),
-    );
-    let relationships = crate::source_record::resolve_source_relationships(source, Some(index));
-    support.interpret_with_links(
-        source,
-        &SubstitutionLink::prepared(&content, &relationships),
-    )
-}
 // A replacement for duplicate training preserves the floor only when
 // taking it already requires the same rank in the very same skill.
 fn guaranteed_training(grant: &ProficiencyGrant) -> Option<FixedSkillGrant> {
@@ -301,7 +219,7 @@ fn guaranteed_training(grant: &ProficiencyGrant) -> Option<FixedSkillGrant> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::progression::tests::record;
+    use crate::progression::{outcomes::links::resolve, tests::record};
     #[test]
     #[ignore = "requires ATLAS_PF2E_SOURCE"]
     fn replacement_binds_both_awards_and_checks_the_prior_floor() {
@@ -332,7 +250,13 @@ mod tests {
         let index = resolver(&other);
         assert!(resolve(&support, &source, &index).0.grants.is_empty());
         support.observe(&other);
-        assert!(support.interpret(&source).grants.is_empty());
+        assert!(
+            support
+                .interpret_with_links(&source, &[])
+                .0
+                .grants
+                .is_empty()
+        );
         let (mut evidence, decision) = resolve(&support, &source, &index);
         assert_eq!(evidence.bindings().len(), 16);
         let checked = decision.admitted.unwrap().2;

@@ -75,18 +75,38 @@ fn additional_lore_stages_share_one_open_subcategory() {
     }
 }
 
-fn with_additional(target: &SourceBackedRecord) -> ProficiencySupport {
-    let mut support = ProficiencySupport::default();
+#[test]
+fn an_unresolved_written_award_keeps_only_the_independent_choice() {
+    let owner = record("feats-srd", aldori());
+    let target = additional(&format!("{ADDITIONAL} {REPEAT}"));
+    let support = with_additional(&target);
+    let mut links = [ProficiencyLink {
+        field: "/system/description/value".into(),
+        occurrence: Some("0".into()),
+        authored: "Compendium.pf2e.feats-srd.Item.Additional Lore".into(),
+        target: None,
+    }];
+    let rows = |links: &[ProficiencyLink]| {
+        support
+            .support
+            .interpret_with_links(&owner, links)
+            .0
+            .bindings()
+    };
+    assert_eq!(rows(&links).len(), 1);
+    links[0].target = Some(target.key().clone());
+    assert_eq!(rows(&links).len(), 5);
+    links[0].field = "/system/other".into();
+    assert_eq!(rows(&links).len(), 1);
+}
+
+fn with_additional(target: &SourceBackedRecord) -> GrantFixture {
+    let mut support = GrantFixture::default();
     support.observe(target);
     support
 }
 
-fn assert_aldori(
-    support: &ProficiencySupport,
-    source: &SourceBackedRecord,
-    grant: usize,
-    weapon: usize,
-) {
+fn assert_aldori(support: &GrantFixture, source: &SourceBackedRecord, grant: usize, weapon: usize) {
     let rows = support.interpret(source).bindings();
     let named = ProficiencySubject::Lore {
         name: "Dueling Lore".into(),
@@ -394,8 +414,8 @@ fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
     let owner = record("feats-srd", aldori());
     let original = additional(&format!("{ADDITIONAL} {REPEAT}"));
     assert_eq!(ProficiencySupport::dependencies(&owner), [original.key()]);
-    let mut support = ProficiencySupport::default();
-    let only_extra = |s: &ProficiencySupport| {
+    let mut support = GrantFixture::default();
+    let only_extra = |s: &GrantFixture| {
         let evidence = s.interpret(&owner);
         assert_eq!(evidence.bindings().len(), 1);
         assert_eq!(evidence.bindings()[0].subject, any_lore());
@@ -421,9 +441,9 @@ fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
             ADDITIONAL.replace("trained", "untrained")
         )),
     ] {
-        support.observe(&original);
+        support = with_additional(&original);
         assert_eq!(support.interpret(&owner).bindings().len(), 5);
-        support.observe(&changed);
+        support.support.observe(&changed);
         only_extra(&support);
     }
 }
@@ -644,10 +664,10 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
     );
     let linked = additional(&format!("{ADDITIONAL} {REPEAT}"));
     assert_eq!(ProficiencySupport::dependencies(&owner), [linked.key()]);
-    let ranks = |support: &ProficiencySupport, owner: &SourceBackedRecord, name: &str| {
+    let ranks = |support: &GrantFixture, owner: &SourceBackedRecord, name: &str| {
         support.interpret(owner).bindings().into_iter().filter(|r| matches!(&r.subject, ProficiencySubject::Lore{name: subject} if subject == name)).map(|r|(r.level,r.rank,r.change)).collect::<Vec<_>>()
     };
-    let mut support = ProficiencySupport::default();
+    let mut support = GrantFixture::default();
     use atlas_domain::ProficiencyChange::{GrantMinimum, IncreaseOne};
     let stages = [
         (None, Trained, GrantMinimum),
@@ -659,11 +679,11 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
         assert!(ranks(&support, &owner, "Changeling Lore").is_empty());
         assert!(ranks(&support, &owner, "Hag Lore").is_empty());
         assert_eq!(ranks(&support, &owner, "Sailing Lore").len(), 4);
-        support.observe(&linked);
+        support = with_additional(&linked);
         assert_eq!(ranks(&support, &owner, "Hag Lore"), stages);
-        support.observe(&additional("Other training."));
+        support.support.observe(&additional("Other training."));
     }
-    support.observe(&linked);
+    support.support.observe(&linked);
     // No catalog entry. A complete Atlas rule still outranks owner-labelled automation.
     let other = make(
         "AnotherLoreAward",
@@ -691,7 +711,7 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
         ],
     );
     assert_eq!(ProficiencySupport::dependencies(&mixed), [linked.key()]);
-    assert!(ranks(&ProficiencySupport::default(), &mixed, "Harbor Lore").is_empty());
+    assert!(ranks(&GrantFixture::default(), &mixed, "Harbor Lore").is_empty());
     assert_eq!(ranks(&support, &mixed, "Harbor Lore"), stages);
     assert_eq!(ranks(&support, &mixed, "Sailing Lore").len(), 4);
     let whitespace = drift("Harbor Lore.");
@@ -717,7 +737,7 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
             schedule("system.skills.harbor-lore"),
         ],
     );
-    for current in [&support, &ProficiencySupport::default()] {
+    for current in [&support, &GrantFixture::default()] {
         assert!(ranks(current, &duplicate, "Harbor Lore").is_empty());
         assert_eq!(ranks(current, &duplicate, "Sailing Lore").len(), 4);
     }
@@ -879,7 +899,7 @@ fn pinned_daily_ranks_follow_permanent_lore() {
         [(Trained, Some(4)), (Expert, Some(7)), (Master, Some(15))]
     );
     assert_eq!(
-        daily(&ProficiencySupport::default().interpret(&provider)),
+        daily(&GrantFixture::default().interpret(&provider)),
         [(Trained, Some(4)), (Expert, None), (Master, None)]
     );
     for grant in &mut evidence.grants {

@@ -184,14 +184,17 @@ fn members() -> impl Iterator<Item = atlas_domain::SkillBinding> {
             option: Some(i),
         })
 }
+pub(super) mod links;
+pub use links::ProficiencyLink;
 mod substitutions;
 pub use substitutions::{
-    CheckedSubstitution, SubstitutionClaim, SubstitutionDecision, SubstitutionLink,
-    feat_substitutions,
+    CheckedSubstitution, SubstitutionClaim, SubstitutionDecision, feat_substitutions,
 };
 
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
-    ProficiencySupport::default().interpret(record)
+    ProficiencySupport::default()
+        .interpret_with_links(record, &[])
+        .0
 }
 fn evidence_rules(
     record: &SourceBackedRecord,
@@ -219,7 +222,11 @@ fn evidence_rules(
         .collect()
 }
 
-fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> ProficiencyEvidence {
+fn interpret(
+    record: &SourceBackedRecord,
+    support: &ProficiencySupport,
+    links: &[ProficiencyLink],
+) -> ProficiencyEvidence {
     let mut evidence = SourceDecisions::default();
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return evidence.finish(super::timing::provider_level(record));
@@ -302,10 +309,10 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
     evidence.grants.append(initial.grants);
     evidence.diagnostics.extend(initial.diagnostics);
     context.written(&mut evidence);
-    context.written_lore(support, &mut evidence);
+    context.written_lore(support, links, &mut evidence);
     context.reviewed_grants(&mut evidence);
     context.training(&mut evidence);
-    support.reconcile(&context, &mut evidence);
+    support.reconcile(&context, links, &mut evidence);
     evidence.grants.retain_mut(|row| {
         if row.field.starts_with("/system/rules/")
             && row.lifetime.supports_permanent_training()

@@ -298,8 +298,8 @@ impl Prepared<'_> {
         relationships: &[atlas_record::source_record::SourceRelationshipOccurrence],
     ) -> Result<Vec<Row>, IndexError> {
         let provider = timing::provider_level(record);
-        let links = if progression::feat_substitutions().any(|claim| claim.owner == record.key()) {
-            progression::SubstitutionLink::prepared(content, relationships)
+        let links = if progression::ProficiencySupport::needs_links(record) {
+            progression::ProficiencyLink::prepared(content, relationships)
         } else {
             vec![]
         };
@@ -427,6 +427,44 @@ impl crate::SqliteIndexReader {
         Ok(support)
     }
 
+    /// One replay path for single providers and reverse pages. An admitted
+    /// substitution already includes its proficiency evidence.
+    fn outcome_providers(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<
+        Vec<(
+            std::sync::Arc<SourceBackedRecord>,
+            progression::ProficiencyEvidence,
+        )>,
+        IndexError,
+    > {
+        let mut checked = self.substitution_evidence(keys)?;
+        let records = self.progression_grant_sources(keys)?;
+        let pending = records
+            .values()
+            .map(|r| r.as_ref())
+            .filter(|r| !checked.contains_key(r.key()));
+        let support = self.proficiency_support(pending.clone())?;
+        let owners = pending
+            .filter(|r| progression::ProficiencySupport::needs_links(r))
+            .map(|r| r.key().clone())
+            .collect::<Vec<_>>();
+        let links = self.proficiency_links(&owners)?;
+        Ok(records
+            .into_values()
+            .map(|source| {
+                let evidence = checked.remove(source.key()).unwrap_or_else(|| {
+                    let refs = links
+                        .get(source.key())
+                        .map_or(&[][..], |p| p.links.as_slice());
+                    support.interpret_with_links(&source, refs).0
+                });
+                (source, evidence)
+            })
+            .collect())
+    }
+
     pub(crate) fn provider_outcomes(
         &self,
         key: &RecordKey,
@@ -438,17 +476,10 @@ impl crate::SqliteIndexReader {
             return Ok(page);
         }
         let keys = std::slice::from_ref(key);
-        let mut checked = self.substitution_evidence(keys)?;
-        let Some(source) = self.progression_grant_sources(keys)?.remove(key) else {
+        let Some((source, evidence)) = self.outcome_providers(keys)?.pop() else {
             return Ok(page);
         };
         let provider = timing::provider_level(&source);
-        let evidence = match checked.remove(key) {
-            Some(e) => e,
-            None => self
-                .proficiency_support([source.as_ref()])?
-                .interpret(&source),
-        };
         let grants = evidence.grants;
         let diagnostics = evidence.diagnostics;
         if offset == 0 {
@@ -571,22 +602,11 @@ impl crate::SqliteIndexReader {
         }
         let mut resolved = BTreeMap::new();
         for chunk in requested.keys().cloned().collect::<Vec<_>>().chunks(256) {
-            let mut checked = self.substitution_evidence(chunk)?;
-            let records = self.progression_grant_sources(chunk)?;
-            let support = self.proficiency_support(
-                records
-                    .values()
-                    .filter(|s| !checked.contains_key(s.key()))
-                    .map(|s| s.as_ref()),
-            )?;
-            for record in records.into_values() {
+            for (record, evidence) in self.outcome_providers(chunk)? {
                 let key = record.key();
                 let provider = timing::provider_level(&record);
                 let ordinals = &requested[key];
-                let grants = checked
-                    .remove(key)
-                    .unwrap_or_else(|| support.interpret(&record))
-                    .grants;
+                let grants = evidence.grants;
                 let mut ordinal = 0;
                 for grant in grants {
                     for (alternative, branch) in grant.branches() {

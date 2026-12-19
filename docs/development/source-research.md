@@ -404,6 +404,10 @@ For daily RollOption training, use `daily_choice` in `[evidence]` as in
 [Ancestral Longevity](../../crates/atlas-record/src/progression/records/feats-srd/WoLh16gyDp8y9WOZ.toml).
 Check the option identifier, prior rank, written expiry and any explicit
 restrictions. If expiry depends on another source, check that parent too.
+Check an explicit link against the recorded resolution as well as the
+target record. Test an ambiguous name with the original target still present.
+For inherited Lore, check the award passage, GrantItem and background items.
+Preserve prose-only awards and independent benefits when testing missing links.
 Compare all rules that consume the same daily choice. Identical effects
 share the first witness. Conflicting effects withhold the choice for review.
 Silence about prerequisites does not grant permission.

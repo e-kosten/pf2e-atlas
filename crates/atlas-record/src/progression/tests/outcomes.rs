@@ -749,7 +749,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
     let award_index = rules.len();
     rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}));
     let provider = record("classfeatures", input.clone());
-    let mut support = ProficiencySupport::default();
+    let mut support = GrantFixture::default();
     for path in [
         "thaumaturge/adept-benefit-tome",
         "paragon-benefit-tome",
@@ -1211,7 +1211,7 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
         load("feats/archetype/loremaster/loremaster-dedication.json"),
     );
     let mut action = load("actions/skill/decipher-writing.json");
-    let mut context = ProficiencySupport::default();
+    let mut context = GrantFixture::default();
     assert!(restricts_increases(&provider, "Loremaster Lore"));
     assert!(!restricts_increases(&provider, "Warfare Lore"));
     assert_eq!(context.interpret(&provider).bindings().len(), 1);
@@ -1419,7 +1419,7 @@ fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
             (Some(duplicate), OutcomeTrigger::DailyPreparations),
             (Some(stale), OutcomeTrigger::Unknown),
         ] {
-            let mut support = ProficiencySupport::default();
+            let mut support = GrantFixture::default();
             if let Some(source) = source {
                 support.observe(&record("feats-srd", source));
             }

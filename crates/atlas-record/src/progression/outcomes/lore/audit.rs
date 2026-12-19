@@ -1,6 +1,6 @@
 //! Developer-only checks compare original inputs, before any correction is applied.
 use super::*;
-use crate::progression::tests::record;
+use crate::progression::tests::{GrantFixture, record};
 use serde_json::Value;
 use std::{collections::BTreeSet, fs};
 
@@ -362,7 +362,7 @@ fn changing_a_lore_option_does_not_publish_the_wrong_schedule() {
         |path: &str| serde_json::from_slice::<Value>(&fs::read(pin.join(path)).unwrap()).unwrap();
     let mut doc = load("ancestry/lizardfolk/level-1/lizardfolk-lore.json");
     let target = record("feats-srd", load("skill/level-1/additional-lore.json"));
-    let mut support = ProficiencySupport::default();
+    let mut support = GrantFixture::default();
     support.observe(&target);
     doc["system"]["rules"][3]["choices"][0]["value"]["lore"] = serde_json::json!("sailing-lore");
     assert!(raw_overlap(&doc["system"]).is_err());
@@ -373,7 +373,7 @@ fn changing_a_lore_option_does_not_publish_the_wrong_schedule() {
         comparable(&owner, span, &names, &fields).unwrap(),
         [(4, "Sailing Lore".into(), "Astrology Lore")]
     );
-    for current in [&support, &ProficiencySupport::default()] {
+    for current in [&support, &GrantFixture::default()] {
         let evidence = current.interpret(&owner);
         assert!(
             !evidence

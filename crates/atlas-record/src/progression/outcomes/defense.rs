@@ -277,7 +277,7 @@ pub(super) fn reviewed_ranks(
 pub(super) fn training(
     review: &'static Review,
     grants: &mut Decisions,
-    supported: impl Fn(&'static atlas_domain::RecordKey) -> bool,
+    supported: impl Fn(&'static atlas_domain::RecordKey, &str) -> bool,
 ) -> bool {
     let Rule::ArmorTraining {
         base,
@@ -311,8 +311,8 @@ pub(super) fn training(
     for (targets, eligibility) in [(base, None), (additional, Some(prior))] {
         for armor in targets {
             match armor {
-                Armor::Piece { record, .. } => {
-                    if supported(record) {
+                Armor::Piece { record, name } => {
+                    if supported(record, name) {
                         equipment.push(atlas_domain::ProficiencyEquipment {
                             record: record.clone(),
                             eligibility: eligibility.clone(),

@@ -641,7 +641,7 @@ fn validate_relationships(
     ))?;
     let mut n = 0;
     let collect_grants = matches!(record.key().pack().as_str(), "classes" | "classfeatures")
-        || atlas_record::progression::feat_substitutions().any(|claim| claim.owner == record.key());
+        || atlas_record::progression::ProficiencySupport::needs_links(record);
     let mut declared_grants = Vec::new();
     for stored in statement.query_map([id], crate::read_content::relationship_row)? {
         let stored = stored?;

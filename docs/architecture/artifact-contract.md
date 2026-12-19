@@ -401,7 +401,10 @@ The contextual skill and Lore choices, conditional armor training and
 combined feat and skill substitutions advance the recipe to
 `record-progression/v29` on the same schema. Refresh to
 `record-progression/v30` for resolved feat substitutions, daily skill
-choices and reviewed armor schedules. Workspace schema 58 still applies.
+choices and reviewed armor schedules. Recipe `record-progression/v31` checks
+links for inherited proficiency benefits, reconciles repeated scheduled skill
+effects and separates the source of armor training from later increases.
+Refresh reference data on the existing workspace schema 58.
 
 Publication, validation and replay check the same root grant rule and
 both written links against their recorded resolutions. The original

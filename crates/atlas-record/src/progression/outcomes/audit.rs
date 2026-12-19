@@ -270,7 +270,7 @@ fn matching_primary_does_not_clear_a_missing_sibling() {
     );
     // New free text alone has no authority. Build the positive control
     // independently so the audit does not depend on a shipped declaration.
-    let empty = ProficiencySupport::default().interpret(&source);
+    let empty = proficiency_evidence(&source);
     assert!(empty.grants.is_empty());
     let mut input = SourceDecisions::default();
     let lore = ProficiencySubject::Lore {
@@ -339,7 +339,14 @@ fn audit_proficiency_sources() {
     // Actions can supply verified subjects to other providers (for example
     // Decipher Writing). They are witnesses, not passive training owners.
     visit(&root.join("actions"), &mut |_, doc| {
-        support.observe(&record("actionspf2e", doc));
+        let action = record("actionspf2e", doc);
+        support.observe(&action);
+        index.insert_source(action.key(), action.source());
+    });
+    visit(&root.join("equipment"), &mut |_, doc| {
+        let item = record("equipment-srd", doc);
+        support.observe(&item);
+        index.insert_source(item.key(), item.source());
     });
     let mut candidates = vec![];
     let mut declared: std::collections::BTreeSet<_> = reviewed::CATALOG
@@ -379,10 +386,10 @@ fn audit_proficiency_sources() {
     let mut report = Report::new();
     let mut errors = vec![];
     for (pack, owner, leads) in candidates {
-        let facts = if super::feat_substitutions().any(|claim| claim.owner == owner.key()) {
-            super::substitutions::resolve(&support, &owner, &index).0
+        let facts = if ProficiencySupport::needs_links(&owner) {
+            super::links::resolve(&support, &owner, &index).0
         } else {
-            support.interpret(&owner)
+            support.interpret_with_links(&owner, &[]).0
         };
         let key = owner.key().to_string();
         if let Some(input) = reviewed::CATALOG
@@ -458,7 +465,7 @@ fn audit_proficiency_sources() {
         ),
         (
             "feats-srd",
-            "3358c745e445417ff23bf5d1ae26cb0551e3ab50ac67c971cbefaf2ac1eea80c",
+            "5f7f7c4330c31732ec02de80ff2a06cba417e59562f8b34e1300b25007fa56d8",
         ),
         (
             "heritages",

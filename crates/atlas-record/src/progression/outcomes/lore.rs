@@ -183,6 +183,7 @@ impl Context<'_> {
     pub(super) fn written_lore(
         &self,
         support: &ProficiencySupport,
+        links: &[ProficiencyLink],
         evidence: &mut SourceDecisions,
     ) {
         use reviewed::evidence::Rule;
@@ -209,13 +210,15 @@ impl Context<'_> {
         let Some(award) = award(self.record, self.item, self.rules) else {
             return;
         };
-        let schedule = support.schedule(ADDITIONAL_LORE);
+        let schedule = support
+            .schedule("Additional Lore")
+            .filter(|(target, _)| award.confirmed(links, target));
         match award {
             Award::Unverified(fields) => {
                 evidence.grants.retain(|row| !fields.contains(&row.field));
                 missing(evidence);
             }
-            Award::Open(span) => {
+            Award::Open { span, .. } => {
                 if let Some((source, schedule)) = schedule {
                     evidence.grants.inherited(
                         "additional-lore:selection".into(),
@@ -235,6 +238,7 @@ impl Context<'_> {
                 sources,
                 valid,
                 choice,
+                ..
             } => {
                 // A linked schedule cannot fall back to a set of independent
                 // floors, even if a slot has drifted or support disappeared.
@@ -402,8 +406,12 @@ pub(super) fn verified_schedule(record: &SourceBackedRecord) -> Option<Schedule>
 
 enum Award<'a> {
     Unverified(Vec<String>),
-    Open(String),
+    Open {
+        span: String,
+        grant_fields: Vec<String>,
+    },
     Named {
+        grant_fields: Vec<String>,
         names: Vec<&'a str>,
         span: &'a str,
         tail: &'a str,
@@ -412,6 +420,31 @@ enum Award<'a> {
         valid: bool,
         choice: bool,
     },
+}
+
+impl Award<'_> {
+    fn confirmed(&self, links: &[ProficiencyLink], target: &atlas_domain::RecordKey) -> bool {
+        let (span, rules) = match self {
+            Self::Unverified(_) => return false,
+            Self::Open { span, grant_fields } => (span.as_str(), grant_fields),
+            Self::Named {
+                span, grant_fields, ..
+            } => (*span, grant_fields),
+        };
+        // The written award takes precedence over redundant GrantItems.
+        // An award in plain prose may have no GrantItem at all.
+        if span.contains(&format!("@UUID[{ADDITIONAL_LORE}]")) {
+            return ProficiencyLink::confirms(
+                links,
+                super::super::access::description(),
+                ADDITIONAL_LORE,
+                target,
+            );
+        }
+        rules
+            .iter()
+            .all(|field| ProficiencyLink::confirms(links, field, ADDITIONAL_LORE, target))
+    }
 }
 
 use super::clauses::independent_tail;
@@ -443,14 +476,21 @@ fn open_award(text: &str) -> Option<String> {
 
 /// Discover dependencies from exactly the same local claim as replay,
 /// even when its target is currently missing.
+pub(super) fn may_inherit(record: &SourceBackedRecord) -> bool {
+    matches!(
+        record.key().pack().as_str(),
+        "feats-srd" | "heritages" | "backgrounds"
+    ) && support::description(record).is_some_and(|text| text.contains("Additional Lore"))
+}
+
 pub(super) fn linked_grant(record: &SourceBackedRecord) -> Option<&'static str> {
-    if !support::description(record)?.contains("Additional Lore") {
+    if !may_inherit(record) {
         return None;
     }
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return None;
     };
-    award(record, item, &evidence_rules(record, item)).map(|_| ADDITIONAL_LORE)
+    award(record, item, &evidence_rules(record, item)).map(|_| "Additional Lore")
 }
 
 fn award<'a>(
@@ -506,13 +546,22 @@ fn award<'a>(
         }
     }
     valid &= !guarded || !grants.is_empty();
+    let mut grant_fields = grants
+        .iter()
+        .map(|i| format!("/system/rules/{i}/uuid"))
+        .collect::<Vec<_>>();
+    crate::source_record::collect_feature_grants(item, &mut |field, uuid| {
+        if uuid.value().is_some_and(|id| id == ADDITIONAL_LORE) {
+            grant_fields.push(field.into());
+        }
+    });
     if let Some(span) = open_award(text) {
         return (valid
             && grants.len() <= 1
             && (span.contains("@UUID[")
                 || grants.len() == 1
                 || record.key().pack().as_str() == "backgrounds"))
-            .then_some(Award::Open(span));
+            .then_some(Award::Open { span, grant_fields });
     }
     let named = if let Some(review) = reviewed::review_for(record)
         && let reviewed::evidence::Rule::NamedLore {
@@ -571,7 +620,7 @@ fn award<'a>(
         fields = possible;
     }
     let mut sources = grants
-        .into_iter()
+        .iter()
         .map(|i| format!("/system/rules/{i}/uuid"))
         .collect::<Vec<_>>();
     if let ItemSourceView::BackgroundSource(bg) = item
@@ -585,6 +634,7 @@ fn award<'a>(
         sources = vec![format!("/system/trainedSkills/lore/{index}")];
     }
     Some(Award::Named {
+        grant_fields,
         valid,
         sources,
         names,

@@ -3,7 +3,7 @@
 use crate::{IndexError, SqliteIndexReader};
 use atlas_domain::RecordKey;
 use atlas_record::progression::{
-    CheckedSubstitution, ProficiencyEvidence, ProficiencySupport, SubstitutionLink,
+    CheckedSubstitution, ProficiencyEvidence, ProficiencyLink, ProficiencySupport,
     feat_substitutions,
 };
 use atlas_record::source_record::SourceBackedRecord;
@@ -50,16 +50,20 @@ impl SqliteIndexReader {
             let mut cache = self.progression_grants.substitutions.borrow_mut();
             let entry = match cache.entry(owner.clone()) {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-                std::collections::btree_map::Entry::Vacant(e) => {
-                    e.insert(self.substitution_links(owner)?)
-                }
+                std::collections::btree_map::Entry::Vacant(e) => e.insert(SubstitutionReview {
+                    occurrences: self
+                        .proficiency_links(std::slice::from_ref(owner))?
+                        .remove(owner)
+                        .unwrap_or_default(),
+                    ..Default::default()
+                }),
             };
             // A moved ID can be incident even when neither reviewed key was requested.
             if keys.is_some_and(|keys| {
                 !keys.contains(owner)
                     && !keys.contains(&claim.pair.original)
                     && !keys.contains(&claim.pair.replacement)
-                    && !entry.links.iter().any(|link| {
+                    && !entry.occurrences.links.iter().any(|link| {
                         link.occurrence.is_none()
                             && link.authored == claim.original_uuid
                             && link.target.as_ref().is_some_and(|t| keys.contains(t))
@@ -106,51 +110,74 @@ impl SqliteIndexReader {
         Ok(evidence)
     }
 
-    fn substitution_links(&self, owner: &RecordKey) -> Result<SubstitutionReview, IndexError> {
-        let mut review = SubstitutionReview::default();
+    // Read the resolutions captured at publication, including failed links.
+    // Restrict the lookup to providers in this page that use references.
+    pub(super) fn proficiency_links(
+        &self,
+        owners: &[RecordKey],
+    ) -> Result<BTreeMap<RecordKey, ProviderLinks>, IndexError> {
+        let mut providers = BTreeMap::<RecordKey, ProviderLinks>::new();
+        if owners.is_empty() {
+            return Ok(providers);
+        }
+        let keys = owners.iter().map(ToString::to_string).collect::<Vec<_>>();
         let mut statement=self.native()?.prepare_cached(
-            "SELECT o.occurrence_id,o.field_path,o.occurrence_path,o.authored_target,
+            "SELECT s.key,o.occurrence_id,o.field_path,o.occurrence_path,o.authored_target,
                     CASE WHEN o.resolution='resolved_record' THEN t.key END
              FROM records s JOIN relationship_occurrences o ON o.record_id=s.record_id
              LEFT JOIN records t ON t.record_id=o.target_record_id
-             WHERE s.key=?1 AND o.owners_json='[]' AND o.authored_target IS NOT NULL
+             WHERE s.key IN (SELECT value FROM json_each(?1)) AND o.owners_json='[]' AND o.authored_target IS NOT NULL
                AND ((o.kind='DeclaredGrant' AND o.origin='structured')
                  OR (o.origin='content' AND o.kind='uuid' AND o.field_path='/system/description/value'))")?;
         self.count_statement();
-        let mut rows = statement.query([owner.to_string()])?;
+        let mut rows = statement.query([serde_json::to_string(&keys)?])?;
         while let Some(row) = rows.next()? {
-            review.ids.push(row.get(0)?);
-            review.links.push(SubstitutionLink {
-                field: row.get(1)?,
-                occurrence: row.get(2)?,
-                authored: row.get(3)?,
+            let provider = providers
+                .entry(crate::progression::indexed_key(row.get(0)?)?)
+                .or_default();
+            provider.ids.push(row.get(1)?);
+            provider.links.push(ProficiencyLink {
+                field: row.get(2)?,
+                occurrence: row.get(3)?,
+                authored: row.get(4)?,
                 target: row
-                    .get::<_, Option<String>>(4)?
+                    .get::<_, Option<String>>(5)?
                     .map(crate::progression::indexed_key)
                     .transpose()?,
             });
         }
-        Ok(review)
+        Ok(providers)
     }
+}
+
+#[derive(Default)]
+pub(super) struct ProviderLinks {
+    ids: Vec<i64>,
+    pub(super) links: Vec<ProficiencyLink>,
 }
 
 // Scope to this reader snapshot. Looking up an unrelated feat needs no body decodes.
 #[derive(Default)]
 pub(super) struct SubstitutionReview {
-    ids: Vec<i64>,
-    links: Vec<SubstitutionLink>,
+    occurrences: ProviderLinks,
     evidence: Option<ProficiencyEvidence>,
     checked: Substitutions,
 }
 impl SubstitutionReview {
     fn check(&mut self, source: &SourceBackedRecord, support: &ProficiencySupport) {
-        let (evidence, decision) = support.interpret_with_links(source, &self.links);
-        self.checked.reserved = decision.reserved.into_iter().map(|i| self.ids[i]).collect();
+        let (evidence, decision) = support.interpret_with_links(source, &self.occurrences.links);
+        self.checked.reserved = decision
+            .reserved
+            .into_iter()
+            .map(|i| self.occurrences.ids[i])
+            .collect();
         if let Some((original, replacement, award)) = decision.admitted {
             self.checked
                 .admitted
-                .insert(self.ids[original], award.clone());
-            self.checked.admitted.insert(self.ids[replacement], award);
+                .insert(self.occurrences.ids[original], award.clone());
+            self.checked
+                .admitted
+                .insert(self.occurrences.ids[replacement], award);
         }
         self.evidence = Some(evidence);
     }

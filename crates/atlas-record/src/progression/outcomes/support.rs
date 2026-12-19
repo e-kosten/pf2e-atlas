@@ -87,14 +87,18 @@ impl Witness<'_> {
 #[derive(Default)]
 struct Links {
     targets: BTreeMap<&'static RecordKey, Vec<(&'static RecordKey, Witness<'static>)>>,
+    linked_owners: std::collections::BTreeSet<&'static RecordKey>,
     dependencies: BTreeMap<&'static RecordKey, Vec<&'static RecordKey>>,
-    grants: BTreeMap<String, &'static RecordKey>,
+    grants: BTreeMap<&'static str, &'static RecordKey>,
 }
 
 static LINKS: LazyLock<Links> = LazyLock::new(|| {
     let mut links = Links::default();
     for (owner, entry) in CATALOG.iter().flatten() {
         let mut link = |target: &'static RecordKey, witness: Witness<'static>| {
+            if !matches!(witness, Witness::Clause(_)) {
+                links.linked_owners.insert(owner);
+            }
             links
                 .targets
                 .entry(target)
@@ -125,8 +129,7 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
                 }
             }
             Rule::LoreIncreases { title, .. } => {
-                let reference = format!("Compendium.pf2e.{}.Item.{title}", owner.pack().as_str());
-                links.grants.insert(reference, owner);
+                links.grants.insert(title, owner);
             }
             Rule::DailyChoice {
                 parent: Some(parent),
@@ -154,6 +157,10 @@ pub struct ProficiencySupport {
 }
 
 impl ProficiencySupport {
+    pub fn needs_links(record: &SourceBackedRecord) -> bool {
+        LINKS.linked_owners.contains(record.key()) || lore::may_inherit(record)
+    }
+
     pub fn dependencies(record: &SourceBackedRecord) -> Vec<&'static RecordKey> {
         let mut deps = LINKS
             .dependencies
@@ -192,10 +199,12 @@ impl ProficiencySupport {
             }
         }
     }
-    pub fn interpret(&self, record: &SourceBackedRecord) -> ProficiencyEvidence {
-        self.interpret_with_links(record, &[]).0
-    }
-    pub(super) fn reconcile(&self, context: &Context<'_>, evidence: &mut SourceDecisions) {
+    pub(super) fn reconcile(
+        &self,
+        context: &Context<'_>,
+        links: &[ProficiencyLink],
+        evidence: &mut SourceDecisions,
+    ) {
         use atlas_domain::{Expiration, GrantLifetime, OutcomeTrigger};
         let lookup = CATALOG
             .as_ref()
@@ -204,6 +213,28 @@ impl ProficiencySupport {
         let review = lookup.and_then(|(_, entry)| entry.review.as_ref());
         let supported = |target: &'static RecordKey| {
             lookup.is_some_and(|(owner, _)| self.verified.contains_key(&(owner, target)))
+        };
+        // Use the authored address in the checked passage. A rule can
+        // mention several pieces of equipment, each with its own witness.
+        let linked = |target: &'static RecordKey, name: Option<&str>| {
+            supported(target)
+                && review.is_some_and(|r| {
+                    links.iter().any(|link| {
+                        link.target.as_ref() == Some(target)
+                            && name.is_none_or(|n| {
+                                link.authored
+                                    .rsplit_once(".Item.")
+                                    .is_some_and(|(_, id)| id == n || id == target.id().as_str())
+                            })
+                            && r.clause.contains(&format!("@UUID[{}]", link.authored))
+                            && ProficiencyLink::confirms(
+                                links,
+                                super::super::access::description(),
+                                &link.authored,
+                                target,
+                            )
+                    })
+                })
         };
         let written = |clause: &str| {
             context
@@ -233,7 +264,7 @@ impl ProficiencySupport {
             };
             let valid = review.is_some_and(|r| {
                 matches!(&r.rule, Rule::DailyChoice { parent: Some(parent), name: Some(name), .. }
-                    if source == name && written(&r.clause) && supported(parent))
+                    if source == name && written(&r.clause) && linked(parent,Some(name)))
             });
             if !valid {
                 *trigger = OutcomeTrigger::Unknown;
@@ -245,7 +276,9 @@ impl ProficiencySupport {
         match &review.rule {
             Rule::ArmorTraining { .. } => {
                 if !written(&review.clause)
-                    || !defense::training(review, &mut evidence.grants, supported)
+                    || !defense::training(review, &mut evidence.grants, |key, name| {
+                        linked(key, Some(name))
+                    })
                 {
                     diagnostic(
                         super::super::access::description(),
@@ -268,7 +301,7 @@ impl ProficiencySupport {
                         && matches!(row.activation, Some(OutcomeCondition::Any(_)))
                 };
                 let valid = written(&review.clause)
-                    && supported(action)
+                    && linked(action, None)
                     && evidence.grants.iter().filter(|r| affected(r)).count() == 1;
                 evidence.grants.retain_mut(|row| {
                     if !affected(row) {

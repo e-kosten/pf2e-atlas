@@ -26,8 +26,8 @@ pub mod timing;
 pub use outcomes::{
     ArmorTrainingSchedule, CheckedSubstitution, OutcomeCondition, OutcomeDuration,
     OutcomeSelection, ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue,
-    ProficiencyOutcome, ProficiencySupport, SubstitutionClaim, SubstitutionDecision,
-    SubstitutionLink, armor_training_schedule, feat_substitutions, proficiency_evidence,
+    ProficiencyLink, ProficiencyOutcome, ProficiencySupport, SubstitutionClaim,
+    SubstitutionDecision, armor_training_schedule, feat_substitutions, proficiency_evidence,
     restricts_increases, symbolic_providers,
 };
 mod spell_advancement;

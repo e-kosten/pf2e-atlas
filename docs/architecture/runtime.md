@@ -1256,6 +1256,13 @@ Final Search criteria and saved-list membership apply to the reachable roots.
 The picker finds exact starting records with outgoing connections of the
 selected types.
 
+For proficiency benefits that rely on an explicit reference, the reader
+loads the recorded resolutions for the relevant providers in a batch. The
+same record checks run during publication, validation and replay. A checked
+written reference takes precedence over redundant automation. If the required
+reference is ambiguous, independent benefits still apply. A plain written
+award can inherit a verified schedule without an explicit reference.
+
 Progression eligibility checks whether a record participates in a verified
 relationship. The index probes record endpoints and uses compact membership
 sets for checked grants and derived feat pools. Name lookup applies the

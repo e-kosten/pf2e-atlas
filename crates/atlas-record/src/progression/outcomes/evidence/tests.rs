@@ -1,5 +1,5 @@
 use super::*;
-use crate::progression::tests::record;
+use crate::progression::tests::{GrantFixture, record};
 use atlas_domain::SkillGroup;
 use serde_json::{Value, json};
 
@@ -21,7 +21,7 @@ fn is_lore(row: &ProficiencyOutcome) -> bool {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_named_lore_and_conditional_choices() {
-    let mut support = ProficiencySupport::default();
+    let mut support = GrantFixture::default();
     let additional = record("feats-srd", source("feats/skill/level-1/additional-lore"));
     support.observe(&additional);
     for (name, dir, lore) in [
@@ -148,7 +148,7 @@ fn pinned_named_lore_and_conditional_choices() {
         other["path"] = json!("system.skills.sailing-lore");
         rules.push(other);
         let owner = record("feats-srd", changed);
-        for current in [&support, &ProficiencySupport::default()] {
+        for current in [&support, &GrantFixture::default()] {
             let rows = current.interpret(&owner).bindings();
             let lore = rows
                 .iter()
@@ -180,7 +180,7 @@ fn pinned_named_lore_and_conditional_choices() {
 fn pinned_catalog_verifies_every_owner_and_dependency() {
     use std::collections::BTreeMap;
     let mut sources = BTreeMap::new();
-    let mut support = ProficiencySupport::default();
+    let mut support = GrantFixture::default();
     for path in [
         "class-features/avenger",
         "feats/class/cleric/level-2/warpriests-armor",

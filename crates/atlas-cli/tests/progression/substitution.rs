@@ -10,22 +10,8 @@ fn substitution_tracks_resolution_even_when_only_a_target_changes() {
     const ORIGINAL: &str = "feats-srd:BStw1cANwx5baL6d";
     const REPLACEMENT: &str = "feats-srd:Lc4dJZivRwU3QEmT";
     let pin = PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("source");
+    let (dir, root) = fixture();
     let feats = root.join("packs/feats");
-    for path in [
-        &feats,
-        &root.join("packs/heritages"),
-        &root.join("static/lang"),
-    ] {
-        fs::create_dir_all(path).unwrap();
-    }
-    fs::write(root.join("static/lang/en.json"), "{}").unwrap();
-    fs::write(root.join("module.json"),serde_json::json!({
-        "id":"pf2e","version":atlas_runtime::desktop_reference_baseline().1,
-        "packs":[{"name":"feats-srd","label":"Feats","path":"packs/feats","type":"Item","system":"pf2e"},
-        {"name":"heritages","label":"Heritages","path":"packs/heritages","type":"Item","system":"pf2e"}]
-    }).to_string()).unwrap();
     let load =
         |file: &str| serde_json::from_slice::<Value>(&fs::read(pin.join(file)).unwrap()).unwrap();
     let mut owner = load("heritages/fleshwarp/cataphract-fleshwarp.json");
@@ -163,4 +149,115 @@ fn substitution_tracks_resolution_even_when_only_a_target_changes() {
         .insert(0, serde_json::json!({"key":"RollOption","option":"extra"}));
     fs::write(&provider, owner.to_string()).unwrap();
     check("updated", ORIGINAL, true);
+}
+
+fn fixture() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("source");
+    let feats = root.join("packs/feats");
+    for path in [
+        &feats,
+        &root.join("packs/heritages"),
+        &root.join("packs/backgrounds"),
+        &root.join("static/lang"),
+    ] {
+        fs::create_dir_all(path).unwrap();
+    }
+    fs::write(root.join("static/lang/en.json"), "{}").unwrap();
+    fs::write(root.join("module.json"),serde_json::json!({
+        "id":"pf2e","version":atlas_runtime::desktop_reference_baseline().1,
+        "packs":[{"name":"feats-srd","label":"Feats","path":"packs/feats","type":"Item","system":"pf2e"},
+        {"name":"backgrounds","label":"Backgrounds","path":"packs/backgrounds","type":"Item","system":"pf2e"},
+        {"name":"heritages","label":"Heritages","path":"packs/heritages","type":"Item","system":"pf2e"}]
+    }).to_string()).unwrap();
+
+    (dir, root)
+}
+
+#[test]
+#[ignore = "requires ATLAS_PF2E_SOURCE"]
+fn inherited_awards_follow_written_and_structured_resolutions_on_refresh() {
+    let (dir, root) = fixture();
+    let pin = PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
+    let load =
+        |file: &str| serde_json::from_slice::<Value>(&fs::read(pin.join(file)).unwrap()).unwrap();
+    let mut target = load("feats/skill/level-1/additional-lore.json");
+    fs::write(root.join("packs/feats/lore.json"), target.to_string()).unwrap();
+    let mut providers = vec![];
+    for (pack, path) in [
+        (
+            "feats",
+            "feats/archetype/wild-hunter/level-8/wild-hunter-dedication.json",
+        ),
+        ("backgrounds", "backgrounds/library-dweller.json"),
+        (
+            "heritages",
+            "heritages/automaton/newly-minted-automaton.json",
+        ),
+        (
+            "feats",
+            "feats/archetype/gladiator/gladiator-dedication.json",
+        ),
+    ] {
+        let doc = load(path);
+        let id = doc["_id"].as_str().unwrap();
+        fs::write(
+            root.join(format!("packs/{pack}/{id}.json")),
+            doc.to_string(),
+        )
+        .unwrap();
+        let key = if pack == "feats" { "feats-srd" } else { pack };
+        providers.push(format!("{key}:{id}"));
+    }
+    let check = |name: &str, resolves: bool| {
+        let index = dir.path().join(name).join("workspace.sqlite");
+        fs::create_dir_all(index.parent().unwrap()).unwrap();
+        successful_data(
+            &command()
+                .args(["index", "build", "--no-embeddings", "--json", "--source"])
+                .arg(&root)
+                .arg("--output")
+                .arg(&index)
+                .output()
+                .unwrap(),
+        );
+        let run = |args: &[&str]| {
+            successful_data(
+                &command()
+                    .args(args)
+                    .arg("--index")
+                    .arg(&index)
+                    .arg("--json")
+                    .output()
+                    .unwrap(),
+            )
+        };
+        assert_eq!(
+            run(&["index", "validate", "--no-embeddings"])["valid"],
+            true
+        );
+        for (position, owner) in providers.iter().enumerate() {
+            let page = run(&[
+                "record",
+                "progression",
+                owner,
+                "--direction=outgoing-connections",
+            ]);
+            let inherited = page["result"]["page"]["grants"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|entry| entry["grant"]["inherited_from"] == "feats-srd:BocFD2KV0qgUC76x");
+            // Gladiator names the feat in prose without an authored link.
+            assert_eq!(inherited, resolves || position == 3, "{owner}: {page}");
+        }
+    };
+    check("update", true);
+    target["_id"] = "OtherLoreId00001".into();
+    let collision = root.join("packs/feats/other.json");
+    fs::write(&collision, target.to_string()).unwrap();
+    check("update", false);
+    check("fresh", false);
+    fs::remove_file(collision).unwrap();
+    check("update", true);
 }

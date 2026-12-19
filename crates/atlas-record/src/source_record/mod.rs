@@ -57,10 +57,10 @@ pub use kind_query::{
 pub use model::{SourceBackedRecord, SourceRecordConstructionError, source_owned_document_count};
 pub use nodes::{ItemSourceView, SourceNodeView};
 pub use query::{SourceQueryView, source_family_record_kind};
-pub(crate) use relationships::declares_feature_at;
 pub use relationships::{
     SourceRelationshipKind, SourceRelationshipOccurrence, resolve_source_relationships,
 };
+pub(crate) use relationships::{collect_feature_grants, declares_feature_at};
 pub use resolver::{SourceReferenceContribution, SourceReferenceIndex};
 pub use search_selection::{
     ClassChapterAddresses, SOURCE_CONTENT_SELECTION_VERSION, SourceMatchEvidence,

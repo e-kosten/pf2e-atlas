@@ -1,5 +1,5 @@
 use super::*;
-use crate::progression::tests::record;
+use crate::progression::tests::{GrantFixture, record};
 use atlas_domain::{OutcomeTrigger, ProficiencyGrant};
 use serde_json::json;
 
@@ -23,7 +23,7 @@ fn award(has_pieces: bool, level: u8) -> ProficiencyGrant {
             "system":{"level":{"value":level}, "description":{"value":review.clause}}
         }),
     );
-    let mut support = ProficiencySupport::default();
+    let mut support = GrantFixture::default();
     if has_pieces {
         let partial = support.interpret(&owner);
         assert!(partial.grants[0].equipment.is_empty());

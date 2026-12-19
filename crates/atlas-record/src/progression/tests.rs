@@ -19,6 +19,22 @@ use atlas_foundry_model::{SourceContext, admit_document_source};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 
+/// Resolve links against the sources admitted to this fixture.
+#[derive(Default)]
+pub(super) struct GrantFixture {
+    pub(super) support: ProficiencySupport,
+    index: SourceReferenceIndex,
+}
+impl GrantFixture {
+    pub(super) fn observe(&mut self, record: &SourceBackedRecord) {
+        self.support.observe(record);
+        self.index.insert_source(record.key(), record.source());
+    }
+    pub(super) fn interpret(&self, owner: &SourceBackedRecord) -> ProficiencyEvidence {
+        super::outcomes::links::resolve(&self.support, owner, &self.index).0
+    }
+}
+
 pub(super) fn visit(dir: &std::path::Path, check: &mut impl FnMut(&str, Value)) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
