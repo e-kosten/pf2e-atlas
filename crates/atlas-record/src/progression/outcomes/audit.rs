@@ -434,7 +434,7 @@ fn audit_proficiency_sources() {
         ),
         (
             "backgrounds",
-            "f05bab1cd776bff2bd8ea6541fc07415bd4c5784839c9e6fa7dc528fe756c203",
+            "631cf27e094b6072274d2078ca19ed95d07ca1f4af21ba3b89f566ecd750d0c8",
         ),
         (
             "boons-and-curses",
@@ -450,11 +450,11 @@ fn audit_proficiency_sources() {
         ),
         (
             "feats-srd",
-            "197cb84d5195e163b04f6f2097e64e501261eccb83c944f04e2974f56d81614f",
+            "9c97a3e2c5376d6133cc1a05116d241b628614689af4de4f581626123a22d7b0",
         ),
         (
             "heritages",
-            "fddcd9086aef250ae69467874defb3ae97bf2467fd2a70f9fa5d81572cf3a08c",
+            "d85aa2898d56d0abf841d616b71e49347d2b927d1254448416afc855b528903e",
         ),
         (
             "pathfinder-society-boons",

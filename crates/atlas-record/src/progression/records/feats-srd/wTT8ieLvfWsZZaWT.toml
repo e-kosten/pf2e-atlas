@@ -1,0 +1,12 @@
+# Tinkering Fingers
+owner = "feats-srd:wTT8ieLvfWsZZaWT"
+
+[training]
+digest = "f8ecf842989143e8b91222535352962a576ca65e75dce960c4cc9cf2f65d4ccd"
+
+[[training.award]]
+key = "crafting"
+clause = "You're trained in Crafting. If you are trained in Crafting from another source (from your background or class, for example), you instead become trained in a skill of your choice."
+claim = [0]
+paths = ["system.skills.crafting.rank"]
+fallback = { condition = "you’re already trained in Crafting", when = "trained" }

@@ -1,0 +1,12 @@
+# Surgewise Fleshwarp
+owner = "heritages:hzW7VoRDYsKJB8ku"
+
+[training]
+digest = "4a3c8e7508b4aa418b383cadf9dd623d4de3fe8dc14458bad93748fd92ca299c"
+
+[[training.award]]
+key = "occultism"
+clause = "You gain the trained proficiency rank in Occultism. If you're trained in Occultism, you instead become trained in another skill of your choice."
+claim = [0]
+paths = ["system.skills.occultism.rank"]
+fallback = { condition = "you’re already trained in Occultism", when = "trained" }

@@ -1,0 +1,14 @@
+# Bloodrager Dedication
+owner = "feats-srd:EcyPTxSwtdqrOtxY"
+
+[training]
+digest = "512f8ad236c9cf4b547413740641d3412cffafb29c34c4dce2da391833307e49"
+
+[[training.award]]
+key = "tradition"
+clause = "You become trained in Arcana if you chose arcane cantrips or Religion if you chose divine cantrips. If you were already trained in this skill, you become trained in a skill of your choice."
+claim = [1]
+paths = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
+prompts = [{ rule = 0, flag = "skill" }]
+picks = 1
+fallback = { condition = "you’re already trained in the skill for your chosen tradition", selected = true }

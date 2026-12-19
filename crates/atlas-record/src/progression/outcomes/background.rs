@@ -102,14 +102,23 @@ fn alternative(s: &str) -> Option<&str> {
     Some(s)
 }
 
+#[cfg(test)]
+#[test]
+fn open_lore_requires_a_complete_slot() {
+    assert!(open_lore("a lore skill of your choice"));
+    assert!(!open_lore("a lore skill of your choice while in town"));
+    assert!(!open_lore("a lore skill of your choice or Diplomacy"));
+}
+
 fn open_lore(s: &str) -> bool {
-    matches!(
-        s,
-        "two Lore skills of your choice"
-            | "a Lore skill of your choice"
-            | "one Lore skill of your choice"
-            | "any one Lore skill of your choice"
-    )
+    [
+        "two Lore skills of your choice",
+        "a Lore skill of your choice",
+        "one Lore skill of your choice",
+        "any one Lore skill of your choice",
+    ]
+    .iter()
+    .any(|phrase| s.eq_ignore_ascii_case(phrase))
 }
 
 pub(in crate::progression) fn parse<'a>(clause: &'a str, body: &'a str) -> Option<Training<'a>> {
@@ -149,7 +158,10 @@ pub(in crate::progression) fn parse<'a>(clause: &'a str, body: &'a str) -> Optio
             let lore = Subject::SkillGroup {
                 group: atlas_domain::SkillGroup::AnyLore,
             };
-            if body.starts_with("two ") {
+            if body
+                .get(..4)
+                .is_some_and(|s| s.eq_ignore_ascii_case("two "))
+            {
                 (vec![lore.clone(), lore], Picks::DistinctPair)
             } else {
                 (vec![lore], Picks::One)

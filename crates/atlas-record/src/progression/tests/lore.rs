@@ -846,3 +846,59 @@ fn scheduled_choices_require_their_original_timing_but_keep_unrelated_grants() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_daily_ranks_follow_permanent_lore() {
+    let load = |name: &str| {
+        record(
+            "feats-srd",
+            serde_json::from_slice(
+                &std::fs::read(
+                    std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+                        .join(format!("packs/pf2e/feats/{name}.json")),
+                )
+                .unwrap(),
+            )
+            .unwrap(),
+        )
+    };
+    let provider = load("archetype/twilight-talon/level-4/twilight-talon-dedication");
+    let support = with_additional(&load("skill/level-1/additional-lore"));
+    let mut evidence = support.interpret(&provider);
+    let daily = |e: &ProficiencyEvidence| {
+        e.grants
+            .iter()
+            .flat_map(|g| g.branches())
+            .filter(|(_, b)| b.timing.trigger == atlas_domain::OutcomeTrigger::DailyPreparations)
+            .map(|(_, b)| (b.effect.rank, b.timing.earliest_level))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        daily(&evidence),
+        [(Trained, Some(4)), (Expert, Some(7)), (Master, Some(15))]
+    );
+    assert_eq!(
+        daily(&ProficiencySupport::default().interpret(&provider)),
+        [(Trained, Some(4)), (Expert, None), (Master, None)]
+    );
+    for grant in &mut evidence.grants {
+        for branch in grant.alternatives.iter_mut().flat_map(|a| &mut a.effects) {
+            if branch.timing.trigger == atlas_domain::OutcomeTrigger::DailyPreparations
+                && branch.effect.rank == Master
+            {
+                let Some(atlas_domain::OutcomeCondition::PriorRank {
+                    rank, comparison, ..
+                }) = &mut branch.effect.eligibility
+                else {
+                    panic!()
+                };
+                *comparison = GrantComparison::Above;
+                *rank = atlas_domain::ProficiencyState::Ranked(Master);
+                branch.timing.earliest_level = Some(4);
+            }
+        }
+    }
+    timing::resolve_prior_ranks(&mut evidence.grants);
+    assert_eq!(daily(&evidence)[2], (Master, Some(15)));
+}

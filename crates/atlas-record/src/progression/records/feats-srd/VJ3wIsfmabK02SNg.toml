@@ -1,0 +1,17 @@
+# Provocator Dedication
+owner = "feats-srd:VJ3wIsfmabK02SNg"
+
+[training]
+digest = "d601a463ab80e313507f711efb764a10981178e5bada3f2e9e5a8272368eecc0"
+
+[[training.award]]
+key = "performance"
+clause = "You become an expert in Performance and your choice of either Acrobatics or Athletics. If you were an expert in all three of these skills, you instead become an expert in a skill of your choice."
+claim = [0]
+paths = ["system.skills.performance.rank"]
+picks = 1
+grant = [
+    { subjects = ["Performance"], rank = "expert", rule = 0, structured = true },
+    { subjects = ["Acrobatics", "Athletics"], rank = "expert", selection = "named", option = 0 },
+]
+fallback = { condition = "you’re already an expert in Performance, Acrobatics, and Athletics", when = "expert", grant = [{ subjects = ["any_skill"], rank = "expert", selection = "open" }] }

@@ -176,21 +176,37 @@ fn expand(terms: &[Lesson], clause: &str, excluded: &[Subject]) -> Option<Vec<Pr
 // A substitute may be another option in the original prompt. For each
 // destination retain only source choices that would leave it available.
 fn selected_fallback(
+    context: &Context,
     base: &[ProficiencyOutcome],
     rows: &mut Vec<ProficiencyOutcome>,
 ) -> Option<()> {
     let [pool] = rows.as_slice() else { return None };
     let mut choices = Vec::new();
     for entry in base {
-        let Subject::Skill { name } = &entry.subject else {
+        if !matches!(entry.subject, Subject::Skill { .. }) {
             return None;
+        }
+        let producer = entry.producer?;
+        let option = entry.option?;
+        let Some(RuleSource::ChoiceSet(prompt)) = context.rules.get(producer)? else {
+            return None;
+        };
+        let Choices::Array(options) = prompt.choices.as_value()? else {
+            return None;
+        };
+        let Value::String(value) = options.get(option)?.value.as_value()? else {
+            return None;
+        };
+        let label_token = match &entry.decision {
+            Some(ProficiencyDecision::OptionLabel { token, .. }) => Some(token.clone()),
+            _ => None,
         };
         choices.push(OutcomeCondition::All(vec![
             OutcomeCondition::Grant(GrantExpression::Choice {
-                producer: entry.producer?,
-                option: entry.option?,
-                value: name.to_ascii_lowercase(),
-                label_token: None,
+                producer,
+                option,
+                value: value.clone(),
+                label_token,
                 label: None,
                 parent: None,
             }),
@@ -218,6 +234,7 @@ fn selected_fallback(
 impl Fallback {
     fn bind(
         &self,
+        context: &Context,
         base: &[ProficiencyOutcome],
         clause: &str,
     ) -> Option<(ProficiencyReplacement, Picks, Vec<ProficiencyOutcome>)> {
@@ -247,7 +264,7 @@ impl Fallback {
             expand(&self.grant, clause, &affected)?
         };
         if self.selected {
-            selected_fallback(base, &mut rows)?;
+            selected_fallback(context, base, &mut rows)?;
         } else {
             let guard = gate(&affected, self.when);
             for row in &mut rows {
@@ -311,7 +328,7 @@ impl Award {
         }
     }
 
-    fn bind(&self, original: Vec<ProficiencyOutcome>) -> Option<Pending> {
+    fn bind(&self, context: &Context, original: Vec<ProficiencyOutcome>) -> Option<Pending> {
         let key = self.grant_key();
         let mut base = if !self.options.is_empty() {
             self.bundles(&original)?
@@ -343,7 +360,7 @@ impl Award {
             }
         }
         let substitute = match &self.fallback {
-            Some(f) => Some(f.bind(&base, &self.clause)?),
+            Some(f) => Some(f.bind(context, &base, &self.clause)?),
             None => None,
         };
         Some(Pending {
@@ -402,7 +419,7 @@ impl Training {
             if found.len() != award.claim.len() {
                 return None;
             }
-            let bound = award.bind(original)?;
+            let bound = award.bind(context, original)?;
             if let Some(i) = first {
                 slots.insert(i, bound);
             } else {

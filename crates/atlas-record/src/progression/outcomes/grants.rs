@@ -328,7 +328,7 @@ impl SourceDecisions {
                 effects,
             }
         };
-        let grants = self
+        let mut grants: Vec<_> = self
             .grants
             .0
             .into_iter()
@@ -353,6 +353,7 @@ impl SourceDecisions {
                 }
             })
             .collect();
+        super::super::timing::resolve_prior_ranks(&mut grants);
         ProficiencyEvidence {
             grants,
             diagnostics,

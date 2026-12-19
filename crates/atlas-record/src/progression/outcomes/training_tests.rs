@@ -626,3 +626,179 @@ fn shifted_and_rewritten_prompt_inputs_cannot_retarget_a_choice() {
             .any(|d| d.reason == ProficiencyIssue::MissingWitness)
     );
 }
+
+#[test]
+#[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_substitutions_preserve_the_whole_decision() {
+    let evidence = read(pinned("archetype/provocator/provocator-dedication"));
+    let grant = evidence
+        .grants
+        .iter()
+        .find(|g| g.alternatives.len() == 2)
+        .unwrap();
+    let base = &grant.alternatives[0];
+    assert_eq!(base.picks, 1);
+    let mut expected = Vec::new();
+    assert_eq!(base.effects.len(), 3);
+    for (branch, (skill, selection)) in base.effects.iter().zip([
+        ("Performance", Fixed),
+        ("Acrobatics", Named),
+        ("Athletics", Named),
+    ]) {
+        let subject = named_skill(skill).unwrap();
+        assert_eq!(branch.effect.subject, subject);
+        assert_eq!(branch.effect.selection, selection);
+        assert_eq!(branch.effect.rank, Expert);
+        expected.push(prior(&subject, GrantComparison::AtLeast, Ranked(Expert)));
+    }
+    let replacement = &grant.alternatives[1];
+    assert_eq!(
+        replacement.replacement.as_ref().unwrap().scope,
+        ReplacementScope::Whole
+    );
+    let [sub] = replacement.effects.as_slice() else {
+        panic!()
+    };
+    assert_eq!(
+        sub.effect.availability,
+        Some(OutcomeCondition::All(expected))
+    );
+    assert_eq!(sub.effect.rank, Expert);
+    assert_eq!(sub.effect.members.len(), 13);
+    assert!(sub.effect.eligibility.is_none());
+}
+#[test]
+#[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_duplicate_training_keeps_independent_awards() {
+    for (pack, path, name, rank) in [
+        (
+            "feats-srd",
+            "ancestry/ratfolk/level-1/tinkering-fingers",
+            "Crafting",
+            Trained,
+        ),
+        (
+            "heritages",
+            "../heritages/fleshwarp/surgewise-fleshwarp",
+            "Occultism",
+            Trained,
+        ),
+        (
+            "feats-srd",
+            "archetype/hellknight/level-6/hellknight-preferment",
+            "Intimidation",
+            Expert,
+        ),
+        (
+            "feats-srd",
+            "archetype/hellknight/level-6/hellknight-signifer-preferment",
+            "Intimidation",
+            Expert,
+        ),
+    ] {
+        let e = proficiency_evidence(&record(pack, pinned(path)));
+        let grant = e
+            .grants
+            .iter()
+            .find(|g| g.alternatives.len() == 2)
+            .unwrap_or_else(|| panic!("{path}"));
+        let [sub] = grant.alternatives[1].effects.as_slice() else {
+            panic!()
+        };
+        let row = &sub.effect;
+        assert_eq!(
+            row.availability,
+            Some(prior(
+                &named_skill(name).unwrap(),
+                GrantComparison::AtLeast,
+                Ranked(rank)
+            ))
+        );
+        assert_eq!(row.rank, rank);
+        assert_eq!(row.members.len(), 15);
+        assert!(row.members.iter().all(|m| m.name != name));
+        assert_eq!(
+            row.eligibility,
+            (rank == Expert).then(|| prior(&row.subject, GrantComparison::Exact, Ranked(Trained)))
+        );
+        if path.contains("signifer") {
+            assert_eq!(
+                e.bindings()
+                    .iter()
+                    .filter(|p| p.selection == Named && p.rank == Expert)
+                    .count(),
+                4
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_substitution_uses_the_original_tradition() {
+    let mut doc = pinned("archetype/bloodrager/bloodrager-dedication");
+    let e = read(doc.clone());
+    let g = e.grants.iter().find(|g| g.alternatives.len() == 2).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for branch in &g.alternatives[1].effects {
+        let Some(OutcomeCondition::Any(guards)) = &branch.effect.availability else {
+            panic!()
+        };
+        for member in &branch.effect.members {
+            assert!(seen.insert(&member.name));
+            let expected = [
+                ("Arcana", "PF2E.TraitArcane"),
+                ("Religion", "PF2E.TraitDivine"),
+            ]
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (skill, _))| *skill != member.name)
+            .collect::<Vec<_>>();
+            assert_eq!(guards.len(), expected.len());
+            for (guard, (i, (name, token))) in guards.iter().zip(expected) {
+                let OutcomeCondition::All(parts) = guard else {
+                    panic!()
+                };
+                assert!(
+                    matches!(&parts[0],OutcomeCondition::Grant(GrantExpression::Choice{producer:0,option,value,label_token:Some(t),..}) if *option==i && value==&name.to_ascii_lowercase() && t==token)
+                );
+                assert_eq!(
+                    parts[1],
+                    prior(
+                        &named_skill(name).unwrap(),
+                        GrantComparison::AtLeast,
+                        Ranked(Trained)
+                    )
+                );
+            }
+        }
+    }
+    assert_eq!(seen.len(), 16);
+    doc["system"]["rules"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    assert!(read(doc).grants.iter().all(|g| g.alternatives.len() == 1));
+}
+
+#[test]
+#[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_background_open_lore_keeps_performance() {
+    let rows = proficiency_evidence(&record(
+        "backgrounds",
+        pinned("../backgrounds/saloon-entertainer"),
+    ))
+    .bindings();
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .any(|r| r.subject == named_skill("Performance").unwrap())
+    );
+    assert!(rows.iter().any(|r| r.selection == Open
+        && matches!(
+            r.subject,
+            Subject::SkillGroup {
+                group: atlas_domain::SkillGroup::AnyLore
+            }
+        )));
+}

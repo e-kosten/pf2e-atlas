@@ -136,6 +136,113 @@ pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTim
     direct(provider, row.level)
 }
 
+// Only an unconditional rank on the same provider can date an upgrade
+// gated by another subject. Read validated grants before applying changes.
+pub(super) fn resolve_prior_ranks(grants: &mut [atlas_domain::ProficiencyGrant]) {
+    use atlas_domain::GrantComparison;
+    let mut updates = Vec::new();
+    for (index, grant) in grants.iter().enumerate() {
+        for (alternative, group) in grant.alternatives.iter().enumerate() {
+            for (position, branch) in group.effects.iter().enumerate() {
+                let row = &branch.effect;
+                let (
+                    Some(Condition::PriorRank {
+                        subject,
+                        comparison,
+                        rank,
+                    }),
+                    Some(start),
+                ) = (&row.eligibility, branch.timing.earliest_level)
+                else {
+                    continue;
+                };
+                if subject == &row.subject || row.lifetime.duration() != OutcomeDuration::Temporary
+                {
+                    continue;
+                }
+                let level = match comparison {
+                    GrantComparison::AtLeast | GrantComparison::Exact if rank.value() > 0 => {
+                        supported_level(
+                            grants,
+                            subject,
+                            rank.value(),
+                            *comparison == GrantComparison::Exact,
+                            start,
+                        )
+                    }
+                    GrantComparison::Above => {
+                        supported_level(grants, subject, rank.value() + 1, false, start)
+                    }
+                    _ => continue,
+                };
+                updates.push((index, alternative, position, level));
+            }
+        }
+    }
+    for (i, a, p, level) in updates {
+        grants[i].alternatives[a].effects[p].timing.earliest_level = level;
+    }
+}
+
+fn supported_level(
+    grants: &[atlas_domain::ProficiencyGrant],
+    subject: &atlas_domain::ProficiencySubject,
+    minimum: u8,
+    exact: bool,
+    start: u8,
+) -> Option<u8> {
+    use atlas_domain::OutcomeSelection;
+    let mut schedules = grants.iter().filter(|g| {
+        g.branches().any(|(_, b)| {
+            &b.effect.subject == subject
+                && b.effect.lifetime.duration() == OutcomeDuration::Permanent
+        })
+    });
+    let schedule = schedules.next()?;
+    let [base] = schedule.alternatives.as_slice() else {
+        return None;
+    };
+    if schedules.next().is_some() || base.picks != 0 {
+        return None;
+    }
+    let mut first = None;
+    let mut higher = None;
+    for branch in base.effects.iter().filter(|b| &b.effect.subject == subject) {
+        let p = &branch.effect;
+        if p.selection != OutcomeSelection::Fixed
+            || p.lifetime.duration() != OutcomeDuration::Permanent
+            || p.stage.is_some()
+            || p.decision.is_some()
+            || p.availability.is_some()
+            || p.eligibility.is_some()
+            || p.activation.is_some()
+            || !p.restrictions.is_empty()
+            || !matches!(branch.timing.trigger, Trigger::Level | Trigger::Acquisition)
+        {
+            return None;
+        }
+        let level = branch.timing.earliest_level?;
+        if let Some(required) = p.increase_from()
+            && !base.effects.iter().any(|prior| {
+                prior.effect.subject == *subject
+                    && required == atlas_domain::ProficiencyState::Ranked(prior.effect.rank)
+                    && prior.timing.earliest_level.is_some_and(|l| l <= level)
+            })
+        {
+            return None;
+        }
+        if p.rank.value() >= minimum {
+            first = Some(first.map_or(level, |old: u8| old.min(level)))
+        }
+        if p.rank.value() > minimum {
+            higher = Some(higher.map_or(level, |old: u8| old.min(level)))
+        }
+    }
+    let level = start.max(first?);
+    // At a late acquisition several stages can coincide. The highest wins.
+    (!exact || higher.is_none_or(|next| level < next)).then_some(level)
+}
+
 fn unknown() -> OutcomeTiming {
     OutcomeTiming {
         trigger: Trigger::Unknown,
@@ -182,6 +289,45 @@ pub fn deferred(level: Option<u8>) -> OutcomeTiming {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_rank_opportunities_need_a_unique_unconditional_window() {
+        use atlas_domain::{
+            ProficiencyAlternative, ProficiencyBranch, ProficiencyGrant, ProficiencyRank::*,
+            ProficiencySubject,
+        };
+        let subject = ProficiencySubject::Lore {
+            name: "Sailing Lore".into(),
+        };
+        let stage = |rank, level| ProficiencyBranch {
+            effect: ProficiencyOutcome::fixed("test".into(), subject.clone(), rank),
+            timing: direct(Some(4), Some(level)),
+        };
+        let mut source = ProficiencyGrant {
+            key: "schedule".into(),
+            inherited_from: None,
+            alternatives: vec![ProficiencyAlternative {
+                picks: 0,
+                distinct: false,
+                replacement: None,
+                effects: vec![stage(Legendary, 15), stage(Master, 7)],
+            }],
+        };
+        let at = |grants: &[ProficiencyGrant], start| {
+            supported_level(grants, &subject, Master.value(), true, start)
+        };
+        assert_eq!(at(&[source.clone(), source.clone()], 4), None);
+        let get = |source: &ProficiencyGrant, start| at(std::slice::from_ref(source), start);
+        assert_eq!(get(&source, 4), Some(7));
+        assert_eq!(get(&source, 9), Some(9));
+        assert_eq!(get(&source, 15), None);
+        source.alternatives[0].effects[1].timing.earliest_level = Some(15);
+        assert_eq!(get(&source, 4), None);
+        source.alternatives[0].effects[1] = stage(Master, 7);
+        source.alternatives[0].effects[1].effect.availability =
+            Some(Condition::DifferentPick { producer: 1 });
+        assert_eq!(get(&source, 4), None);
+    }
+
     #[test]
     fn lore_recheck_does_not_inherit_the_initial_grant_date() {
         let mut row = ProficiencyOutcome::fixed(
