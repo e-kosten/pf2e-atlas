@@ -1004,7 +1004,9 @@ test("closes an unrelated line without losing the card's reading position", asyn
     .press("Enter");
   const entry = graphEntry(page);
   const grants = entry.getByRole("region", { name: "Available through", exact: true });
-  await expandProviderGroup(grants, /^Backgrounds ·/);
+  // While the next page arrives, the browser anchors the same row as
+  // “loaded” labels disappear. Compare absolute offsets on the settled list.
+  await expandProviderGroup(grants, /^Backgrounds · 23$/);
   await expect(
     grants.getByRole("link", { name: "Field Medic", exact: true }),
   ).toBeVisible();
