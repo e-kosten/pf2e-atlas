@@ -393,8 +393,9 @@ numerical embeddings survive the refresh. The corrected Gladiatorial Lore
 subject can change the results of literal searches and links using the
 misspelling. Setup does not rewrite those inputs or create aliases.
 
-The shared record declarations require a reference refresh from
-`record-progression/v25` to `record-progression/v26` on workspace schema 58.
+Reserving reviewed clauses ahead of whole-title lookup requires a reference
+refresh from `record-progression/v26` to `record-progression/v27` on workspace
+schema 58.
 Setup includes the compiled prerequisites, aliases, training, linked evidence
 and reviewed grants in the reference input identity. A change to any of these
 inputs can require fresh preparation even when the PF2e checkout is unchanged.

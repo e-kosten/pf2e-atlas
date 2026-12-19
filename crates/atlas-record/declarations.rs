@@ -208,10 +208,7 @@ fn valid_operand(
                     .all(|child| valid_operand(owner, row, child, used))
         }
         Skill { skill, .. } => {
-            STANDARD_SKILLS.contains(&skill.as_str())
-                || skill
-                    .strip_suffix(" Lore")
-                    .is_some_and(|s| !s.trim().is_empty())
+            STANDARD_SKILLS.contains(&skill.as_str()) || crate::skills::is_named_lore(skill)
         }
         Text { parts } => !parts.is_empty() && parts.iter().all(|p| unique(p)),
         Record {

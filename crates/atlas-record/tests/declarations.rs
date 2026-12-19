@@ -73,3 +73,14 @@ require = { kind = "skill", skill = "Acrobatics", minimum = "trained" }
             .contains("prerequisite")
     );
 }
+
+#[test]
+fn declared_lore_must_be_a_specific_subject() {
+    let clause = r#"
+[[prerequisite]]
+clause = "trained in Hunting Lore"
+require = { kind = "skill", skill = "Hunting Lore", minimum = "trained" }
+"#;
+    compile("feats-srd", clause).unwrap();
+    assert!(compile("feats-srd", &clause.replace("Hunting", "Any")).is_err());
+}

@@ -120,7 +120,11 @@ The record crate compiles reviewed progression declarations once per owner.
 Grant evidence and prerequisite clauses have independent source checks.
 A changed prerequisite cannot invalidate training on the same provider.
 The shared grammar handles unclaimed fields. Aliases bind only inside a
-unique matching clause. A declared expression preserves the written
+unique matching clause. A reviewed alias keeps precedence over a record
+whose title matches the entire condition, even if the alias target disappears.
+The compiler checks that declared subjects are representable. Contributors
+review the meaning of ranks and alternatives against the source.
+A declared expression preserves the written
 grouping and any residual text. A missing named option can remain as text,
 while an inferred example disappears if its evidence fails. The underlying
 open condition remains available. Access rules apply separately on each route.

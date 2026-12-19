@@ -91,10 +91,26 @@ impl ClauseParser<'_> {
             start: self.source.len() - self.source.trim_start().len(),
         };
         let fragment = source.sub(0, super::title::clause_body(self.source).len());
-        if let Some(input) = self.declaration.and_then(|claim| claim.require.as_ref()) {
-            return self
-                .bind(fragment, input)
-                .unwrap_or_else(|| self.unresolved());
+        if let Some(claim) = self.declaration {
+            // A reviewed operand reserves its clause, even if a record later takes
+            // the whole clause as its title or the intended target disappears.
+            let result = if let Some(input) = &claim.require {
+                self.bind(fragment, input)
+            } else if let Some(alias) = self.alias(fragment.text) {
+                self.aliased_record(fragment, alias)
+            } else {
+                let group = split_group(fragment);
+                if claim
+                    .aliases
+                    .values()
+                    .any(|a| a.target.pack().as_str() == "spells-srd")
+                {
+                    self.casting(fragment, group.as_ref())
+                } else {
+                    group.and_then(|(op, parts)| self.group(op, &parts))
+                }
+            };
+            return result.unwrap_or_else(|| self.unresolved());
         }
         // Complete written conditions reserve their meaning ahead of bare-title
         // lookup. Explicit references and reviewed mappings keep priority.
@@ -321,6 +337,24 @@ impl ClauseParser<'_> {
         }
     }
 
+    fn aliased_record(
+        &self,
+        fragment: Fragment<'_>,
+        mapping: &super::mappings::Alias,
+    ) -> Option<Expression> {
+        let candidate = self.index.mapped_candidate(mapping).filter(|candidate| {
+            candidate.family == "feat"
+                && matches!(candidate.key.pack().as_str(), "feats-srd" | "classfeatures")
+                && (candidate.key.pack().as_str() != "classfeatures" || candidate.class_feature)
+        })?;
+        Some(Expression::Record {
+            record_key: candidate.key.clone(),
+            label: fragment.text.to_owned(),
+            evidence: PrerequisiteEvidence::qualified(&candidate.key),
+            text_range: Some(fragment.range()),
+        })
+    }
+
     fn atom(&self, fragment: Fragment<'_>) -> Option<Expression> {
         if looks_like_reference(fragment.text) {
             return self.authored_reference(fragment.text);
@@ -333,6 +367,9 @@ impl ClauseParser<'_> {
             return None;
         }
 
+        if let Some(alias) = self.alias(fragment.text) {
+            return self.aliased_record(fragment, alias);
+        }
         if let Some((rank, subject)) = proficiency_parts(fragment.text)
             && let Some(subject) = proficiency_subject(subject)
         {
@@ -357,20 +394,6 @@ impl ClauseParser<'_> {
                 return Some(Expression::Companion {
                     capability,
                     label: fragment.text.to_owned(),
-                });
-            }
-            if let Some(mapping) = self.alias(fragment.text) {
-                let candidate = self.index.mapped_candidate(mapping).filter(|candidate| {
-                    candidate.family == "feat"
-                        && matches!(candidate.key.pack().as_str(), "feats-srd" | "classfeatures")
-                        && (candidate.key.pack().as_str() != "classfeatures"
-                            || candidate.class_feature)
-                })?;
-                return Some(Expression::Record {
-                    record_key: candidate.key.clone(),
-                    label: fragment.text.to_owned(),
-                    evidence: PrerequisiteEvidence::qualified(&candidate.key),
-                    text_range: Some(fragment.range()),
                 });
             }
         }
@@ -699,32 +722,9 @@ pub(super) fn proficiency_subject(value: &str) -> Option<ProficiencySubject> {
     if value.eq_ignore_ascii_case("perception") {
         return Some(ProficiencySubject::Perception);
     }
-    // A specific Lore subject uses a named qualifier, as opposed to a choice of
-    // Lore or a proficiency requirement qualified by further prose.
-    let subject = value.strip_suffix(" Lore")?;
-    if !subject.is_empty()
-        && subject.split_whitespace().count() <= 4
-        && subject.split_whitespace().enumerate().all(|(i, word)| {
-            // Named subjects can contain a connecting “of” (e.g. Plane of Air).
-            if word == "of" {
-                return i > 0
-                    && subject
-                        .split_whitespace()
-                        .nth(i + 1)
-                        .is_some_and(|next| next.starts_with(char::is_uppercase));
-            }
-            word.chars().next().is_some_and(char::is_uppercase)
-                && word
-                    .chars()
-                    .all(|c| c.is_alphabetic() || matches!(c, '\'' | '’' | '-'))
-        })
-        && !matches!(subject, "Any" | "Specific" | "One" | "Your" | "A")
-    {
-        return Some(ProficiencySubject::Lore {
-            name: value.to_owned(),
-        });
-    }
-    None
+    super::skills::is_named_lore(value).then(|| ProficiencySubject::Lore {
+        name: value.to_owned(),
+    })
 }
 
 fn rank_requirement(minimum: ProficiencyRank, subject: ProficiencySubject) -> Expression {
