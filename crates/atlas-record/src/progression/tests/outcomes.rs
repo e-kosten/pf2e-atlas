@@ -563,6 +563,68 @@ fn pin() -> std::path::PathBuf {
 
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_pactbinder_requires_and_improves_diplomacy_and_one_other_skill() {
+    let mut source: Value = serde_json::from_slice(
+        &std::fs::read(pin().join("feats/archetype/pactbinder/pactbinder-dedication.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let provider = record("feats-srd", source.clone());
+    let requirements = progression(
+        &provider,
+        &ProgressionIndex::new().unwrap(),
+        &SourceReferenceIndex::default(),
+    )
+    .unwrap()
+    .requirements;
+    let choices = ["Arcana", "Nature", "Occultism", "Religion"];
+    let trained = |name| PrerequisiteExpression::Proficiency {
+        subject: skill(name),
+        minimum: Trained,
+    };
+    assert_eq!(requirements.len(), 1);
+    assert_eq!(
+        requirements[0].expression,
+        PrerequisiteExpression::AllOf {
+            children: vec![
+                trained("Diplomacy"),
+                PrerequisiteExpression::AnyOf {
+                    children: choices.map(trained).to_vec()
+                }
+            ]
+        }
+    );
+
+    let evidence = proficiency_evidence(&provider);
+    assert_eq!(evidence.grants.len(), 1);
+    assert_eq!(evidence.grants[0].alternatives[0].picks, 1);
+    let awards = evidence.bindings();
+    assert_eq!(awards.len(), 5);
+    for (award, name) in awards.iter().zip(choices.into_iter().chain(["Diplomacy"])) {
+        assert_eq!(award.subject, skill(name));
+        assert_eq!(
+            award.eligibility,
+            Some(eligible(name, GrantComparison::Exact, Some(Trained)))
+        );
+        assert_eq!(award.rank, Expert);
+        assert_eq!(
+            award.selection,
+            if name == "Diplomacy" {
+                OutcomeSelection::Fixed
+            } else {
+                OutcomeSelection::Named
+            }
+        );
+    }
+    source["system"]["prerequisites"]["value"][0]["value"] = json!("changed prerequisite");
+    assert_eq!(
+        proficiency_evidence(&record("feats-srd", source)).bindings(),
+        awards
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof() {
     let mut input: Value = serde_json::from_slice(
         &std::fs::read(pin().join("class-features/thaumaturge/initiate-benefit-tome.json"))

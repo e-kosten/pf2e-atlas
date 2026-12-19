@@ -82,7 +82,13 @@ clause = "trained in Hunting Lore"
 require = { kind = "skill", skill = "Hunting Lore", minimum = "trained" }
 "#;
     compile("feats-srd", clause).unwrap();
-    assert!(compile("feats-srd", &clause.replace("Hunting", "Any")).is_err());
+    compile("feats-srd", &clause.replace("Hunting", "Plane of Air")).unwrap();
+    for qualifier in ["Any", " ", "Any ", " Hunting", "Hunting "] {
+        assert!(
+            compile("feats-srd", &clause.replace("Hunting", qualifier)).is_err(),
+            "{qualifier:?}"
+        );
+    }
 }
 
 // Exercise the same compiler and canonical products as the build. Hold the

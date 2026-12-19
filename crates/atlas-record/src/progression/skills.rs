@@ -25,6 +25,7 @@ pub fn is_named_lore(value: &str) -> bool {
         return false;
     };
     !subject.is_empty()
+        && subject.trim() == subject
         && subject.split_whitespace().count() <= 4
         && subject.split_whitespace().enumerate().all(|(i, word)| {
             // Named subjects can contain a connecting “of” (e.g. Plane of Air).
