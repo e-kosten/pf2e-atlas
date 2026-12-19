@@ -545,6 +545,53 @@ struct Neighbor<'a> {
 }
 
 impl<'a> Neighbor<'a> {
+    /// The normal-entry offer already prints these exact clauses. Only the
+    /// service can decide whether the witnessed provider can be omitted.
+    fn offer_covers_tree(&self) -> bool {
+        let ([route], [entry]) = (self.routes.as_slice(), self.records.as_slice()) else {
+            return false;
+        };
+        let (Some(matched), Some(qualification)) = (
+            entry.condensable_match.as_deref(),
+            route.qualification.as_deref(),
+        ) else {
+            return false;
+        };
+        if route.kind != atlas_app_model::ProgressionAccessRole::Offer
+            || route.target != entry.navigation.record_key
+            || qualification.prerequisite_policy != ProgressionRoutePrerequisitePolicy::Applies
+            || !qualification.waived_requirements.is_empty()
+        {
+            return false;
+        }
+        let atlas_app_model::ProgressionResidualView::Required { requirements } =
+            qualification.at_normal_entry()
+        else {
+            return false;
+        };
+        let leaves = witnessed_leaves(&entry.requirements);
+        let Some(provider) = leaves.iter().find(|leaf| leaf.path == matched) else {
+            return false;
+        };
+        if !matches!(
+            &provider.body,
+            ProgressionRequirementBody::Record { record_key, qualification }
+                if record_key == &route.provider && qualification.is_identity()
+        ) {
+            return false;
+        }
+        let others = leaves.iter().filter(|leaf| leaf.path != matched);
+        !requirements.is_empty()
+            && others.clone().count() == requirements.len()
+            && others.zip(requirements).all(|(other, required)| {
+                other.path == required.path
+                    && other.body == required.body
+                    && other.subject_key == required.subject_key
+                    && other.source_location == required.source_location
+                    && other.navigation == required.navigation
+            })
+    }
+
     fn add_route(&mut self, route: &'a ProgressionAccessOccurrenceView) {
         if !self.routes.iter().any(|other| other.id == route.id) {
             self.routes.push(route);
@@ -726,6 +773,7 @@ fn connection_rows(
         if !title.is_some_and(|t| t.label == neighbor.label) {
             line(2, neighbor.label);
         }
+        let covered = !incoming && neighbor.offer_covers_tree();
         print_routes(neighbor.routes.into_iter(), context, followup);
         for relation in neighbor.relations {
             if let Some(view) = relation.outcome().map(|o| &o.presentation)
@@ -745,7 +793,9 @@ fn connection_rows(
             if connection.routes.is_empty() && incoming {
                 line(4, "Named prerequisite");
             }
-            requirements(&connection.requirements, None, 4);
+            if !covered {
+                requirements(&connection.requirements, None, 4);
+            }
         }
         for dependent in neighbor.dependents {
             requirements(
@@ -844,19 +894,24 @@ fn requirement(node: &ProgressionRequirementView, indent: usize) {
     }
 }
 
+fn witnessed_leaves(tree: &[ProgressionRequirementView]) -> &[ProgressionRequirementView] {
+    match tree {
+        [group] if matches!(group.body, ProgressionRequirementBody::AllOf { .. }) => {
+            group.children()
+        }
+        nodes => nodes,
+    }
+}
+
 fn requirements(
     tree: &[ProgressionRequirementView],
     condensable_match: Option<&str>,
     indent: usize,
 ) {
     if let Some(matched) = condensable_match {
-        let other = match tree {
-            [group] if matches!(group.body, ProgressionRequirementBody::AllOf { .. }) => {
-                group.children()
-            }
-            nodes => nodes,
-        };
-        let other = other.iter().filter(|node| node.path != matched);
+        let other = witnessed_leaves(tree)
+            .iter()
+            .filter(|node| node.path != matched);
         if other.clone().next().is_some() {
             line(indent, "Also requires");
         }
@@ -1228,6 +1283,69 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_offer_can_supply_the_exact_witness_remainder() {
+        let skill = json!({"label":"Trained in Survival","path":"/0","body":{
+            "kind":"proficiency","subject":{"kind":"skill","name":"Survival"},
+            "minimum":"trained","rank_label":"Trained"
+        }});
+        let page: ProgressionGraphPageView = serde_json::from_value(json!({
+            "links":[], "dependents":[], "record_routes":[{
+                "navigation":{"record_key":"steel","embedded_path":[]}, "title":"Steel Skin",
+                "requirements":[{"label":"All of","path":"/","body":{"kind":"all_of","children":[
+                    skill, {"path":"/1","label":"Sentinel","body":{
+                        "kind":"record","record_key":"sentinel","qualification":"plain"
+                    }}
+                ]}}],
+                "witnesses":[{"alternative":false,"path":"/1"}],"condensable_match":"/1",
+                "routes":[{"id":"route","target":"steel","provider":"sentinel","kind":"offer",
+                    "label":"Skill feat","mechanism":{"kind":"archetype_feat","skill_feat":true},
+                    "qualification":{"prerequisite_policy":"applies","route_requirements":{
+                        "kind":"required","requirements":[skill]
+                    }}
+                }]
+            }]
+        }))
+        .unwrap();
+        let covered = |page: &ProgressionGraphPageView| {
+            Connections::collect(page, false, 3).neighbors[0].offer_covers_tree()
+        };
+        assert!(covered(&page));
+        let mut changed = page.clone();
+        changed.record_routes[0].condensable_match = None;
+        assert!(!covered(&changed));
+        let mut changed = page.clone();
+        let routes = &mut changed.record_routes[0].routes;
+        let mut other = routes[0].clone();
+        other.id = "different".into();
+        routes.push(other);
+        assert!(!covered(&changed));
+        let mut changed = page.clone();
+        changed.record_routes[0].routes[0]
+            .qualification
+            .as_mut()
+            .unwrap()
+            .prerequisite_policy = ProgressionRoutePrerequisitePolicy::Adjusted;
+        assert!(!covered(&changed));
+        let mut changed = page.clone();
+        changed.record_routes[0].routes[0].provider = "another".into();
+        assert!(!covered(&changed));
+        let mut changed = page.clone();
+        let root = &mut changed.record_routes[0].requirements[0];
+        let ProgressionRequirementBody::AllOf { children } = &mut root.body else {
+            unreachable!()
+        };
+        children[0].subject_key = Some("different".into());
+        assert!(!covered(&changed), "identical labels on different subjects");
+        let mut changed = page.clone();
+        let root = &mut changed.record_routes[0].requirements[0];
+        let ProgressionRequirementBody::AllOf { children } = &mut root.body else {
+            unreachable!()
+        };
+        children[0].path = "/2".into();
+        assert!(!covered(&changed), "identical labels at different paths");
+    }
 
     #[test]
     fn connections_budget_atomic_grants_then_neighbors_by_identity() {
