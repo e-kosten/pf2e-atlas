@@ -516,15 +516,16 @@ fn rank_step(
 ) -> Option<(ProficiencyRank, Option<u8>)> {
     use ProficiencyRank::{Expert, Legendary, Master, Trained};
     use ProgressionPathDirection::{Incoming, Outgoing};
-    match (rank, direction) {
-        (Expert, Incoming) => Some((Trained, None)),
-        (Master, Incoming) => Some((Expert, Some(7))),
-        (Legendary, Incoming) => Some((Master, Some(15))),
-        (Trained, Outgoing) => Some((Expert, None)),
-        (Expert, Outgoing) => Some((Master, Some(7))),
-        (Master, Outgoing) => Some((Legendary, Some(15))),
-        (Trained, Incoming) | (Legendary, Outgoing) => None,
-    }
+    let (from, to) = match (rank, direction) {
+        (Expert, Incoming) | (Trained, Outgoing) => (Trained, Expert),
+        (Master, Incoming) | (Expert, Outgoing) => (Expert, Master),
+        (Legendary, Incoming) | (Master, Outgoing) => (Master, Legendary),
+        (Trained, Incoming) | (Legendary, Outgoing) => return None,
+    };
+    Some((
+        if direction == Incoming { from } else { to },
+        to.skill_increase_minimum(),
+    ))
 }
 
 pub(super) fn rank_node(

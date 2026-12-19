@@ -18,5 +18,3 @@ target = { kind = "restricted_lore", distinct = true, picks = ["Lore about a pro
 trigger = "event"
 expires = { kind = "unknown" }
 ranks = { kind = "floors", branches = [{ rank = "trained" }] }
-
-# Animist Dedication

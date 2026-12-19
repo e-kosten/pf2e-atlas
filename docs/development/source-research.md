@@ -259,9 +259,12 @@ aliases."counterspell" = { target = "feats-srd:EpBG4CFMNSZQx7vI", title = "Count
 
 Copy the complete authored clause verbatim. It must occur once among the
 prepared root prerequisites. Other fields keep their own interpretation.
-Use each normalized alias once per owner. The
-[available operands](../../crates/atlas-record/src/progression/mappings.rs)
-support explicit grouping when an alias alone cannot convey the rule.
+Use each normalized alias once per owner. An alias can stand alone for a
+whole feat or class feature title, or for the spell name in “ability to cast …”.
+For a compound requirement, declare the whole group using the
+[available operands](../../crates/atlas-record/src/progression/mappings.rs).
+[Gremlin Scuttle](../../crates/atlas-record/src/progression/records/feats-srd/T4fzPM7BHasKlI6P.toml)
+pairs an explicit feat reference with an alias.
 [Reflect Spell](../../crates/atlas-record/src/progression/records/feats-srd/k72W0qMXsX5ekJTF.toml)
 accepts either variant. [Pactbinder Dedication](../../crates/atlas-record/src/progression/records/feats-srd/uD8J9wAE3KB2w0Cf.toml)
 combines a skill minimum with a choice and separately grants increases.
@@ -365,7 +368,10 @@ remain independent.
    [award fields](../../crates/atlas-record/src/progression/outcomes/evidence/types.rs).
    Use `fallback` for a substitute and specify whether it replaces
    the entire award or only affected subjects. Keep independent checks
-   in separate awards.
+   in separate awards. For example, [Hellknight Signifer Preferment](../../crates/atlas-record/src/progression/records/feats-srd/62hpJOuvYYSa4X7u.toml)
+   replaces Intimidation alone. [Provocator Dedication](../../crates/atlas-record/src/progression/records/feats-srd/VJ3wIsfmabK02SNg.toml)
+   replaces Performance and the named choice together. Use a specific name
+   like `Warfare Lore` for a named subject and `any_lore` for an open pick.
 4. For a new declaration, start with a digest of 64 zeros. Run the source
    audit below. It reports the computed digest on the left of a mismatch.
    Before accepting it, review the full passage, adjacent conditions, action,
@@ -424,12 +430,8 @@ A rule number locates the evidence. Check the prompt binding and the
 actual operation, rank and predicates before replacing it. Change one option at a time
 and keep an unrelated award in the fixture. Remove and restore the linked
 feat to check that duplicate automation cannot restore independent floors.
-A compound sentence with a separate benefit can use an `independent_clause`
-entry. Quote the full sentence and supply its proficiency prefix in `award`.
-The shared parser must still accept the prefix.
 
-Inspect the provider,
-field and original clause when it fails. If the source now agrees, remove
+Inspect the provider, field and original clause when a check fails. If the source now agrees, remove
 the stale correction. Where a shared interpretation cannot resolve an
 exception, use a `named_lore` rule in the provider’s `[evidence]` section with the
 expected original subject in `replaces`. Verify the written destination

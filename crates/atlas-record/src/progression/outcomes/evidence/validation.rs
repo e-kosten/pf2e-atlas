@@ -44,7 +44,7 @@ impl Review {
                 nonempty(title) && nonempty(repeat) && owner.pack().as_str() == "feats-srd"
             }
             Rule::NamedLore { name, replaces } => {
-                name.ends_with(" Lore")
+                super::is_named_lore(name)
                     && self.clause.contains(name)
                     && replaces.as_ref().is_none_or(|source| {
                         source.ends_with(" Lore") && source != name && !self.clause.contains(source)
@@ -120,7 +120,7 @@ impl Review {
                     )
                     && digest.len() == 64
                     && digest.bytes().all(|c| c.is_ascii_hexdigit())
-                    && lore.ends_with(" Lore")
+                    && super::is_named_lore(lore)
                     && self.clause.contains(lore)
                     && nonempty(formula)
             }
@@ -173,7 +173,7 @@ impl super::types::Training {
         let mut claims = std::collections::BTreeSet::new();
         let subject = |s: &String| {
             STANDARD_SKILLS.contains(&s.as_str())
-                || (s.trim() == s && s.ends_with(" Lore") && s.len() > 5)
+                || super::is_named_lore(s)
                 || matches!(s.as_str(), "any_skill" | "any_lore" | "undead_lore")
         };
         let lessons = |rows: &[super::types::Lesson], picks: u8, rules: &[usize]| {

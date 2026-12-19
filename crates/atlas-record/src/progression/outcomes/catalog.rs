@@ -1,6 +1,8 @@
 //! Scoped source facts that cannot be recovered from recurring declarations.
 //! Catalog membership alone never proves a grant.
 use super::*;
+#[cfg(test)]
+use crate::progression::skills::is_named_lore;
 use atlas_domain::{
     GrantLifetime, ProficiencyChange, ProficiencyState, ScopedPermission, SelectionPool, SkillGroup,
 };

@@ -99,16 +99,7 @@ impl ClauseParser<'_> {
             } else if let Some(alias) = self.alias(fragment.text) {
                 self.aliased_record(fragment, alias)
             } else {
-                let group = split_group(fragment);
-                if claim
-                    .aliases
-                    .values()
-                    .any(|a| a.target.pack().as_str() == "spells-srd")
-                {
-                    self.casting(fragment, group.as_ref())
-                } else {
-                    group.and_then(|(op, parts)| self.group(op, &parts))
-                }
+                self.casting(fragment, None)
             };
             return result.unwrap_or_else(|| self.unresolved());
         }
@@ -367,9 +358,6 @@ impl ClauseParser<'_> {
             return None;
         }
 
-        if let Some(alias) = self.alias(fragment.text) {
-            return self.aliased_record(fragment, alias);
-        }
         if let Some((rank, subject)) = proficiency_parts(fragment.text)
             && let Some(subject) = proficiency_subject(subject)
         {

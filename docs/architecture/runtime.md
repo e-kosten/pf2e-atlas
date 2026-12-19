@@ -245,6 +245,14 @@ retains earlier required selections for the same benefit alongside the
 current selector. This keeps the explicit threshold available even if the
 earliest opportunity is unknown.
 
+When a temporary benefit requires a positive rank in another proficiency,
+the interpreter checks this provider’s validated fixed permanent awards.
+A unique unconditional schedule can supply the first supported level,
+including through an inherited grant. A later stage closes an exact rank’s
+window. Missing or ambiguous support leaves the upgrade level unknown.
+The original eligibility condition still applies. This local check does
+not infer a character’s prior selections or trace other providers.
+
 Lifetime
 describes retention and expiry. A daily frequency alone says nothing about
 the trigger. A temporary benefit can have explicit prohibitions and a
@@ -1253,7 +1261,7 @@ ancestry access, with bounded pages of neighbors and their witnesses.
 The standalone finder also supports typed roots and three grouped record
 directories. The selected standalone List can load separately projected family
 facts from the same admitted reference generation. Journals supply published
-evidence and exact reading links. Catalog 25 includes verified outcome
+evidence and exact reading links. Catalog 26 includes verified outcome
 participants in `has_progression`. The two outcome collections match a single
 row per existential clause before ranking. Search reads no detailed outcome
 witnesses. Progression supplies those when the user opens a connection.

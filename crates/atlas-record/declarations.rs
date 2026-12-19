@@ -1,5 +1,5 @@
 //! The only authoring boundary for record-specific progression declarations.
-use super::{STANDARD_SKILLS, types as grants};
+use super::{STANDARD_SKILLS, is_named_lore, types as grants};
 use atlas_domain::RecordKey;
 use serde::Deserialize;
 use std::{
@@ -160,6 +160,23 @@ pub fn validate(catalog: &super::PrerequisiteMappings) -> Result<(), Box<dyn Err
                     )
                 {
                     return Err(format!("invalid or duplicate alias on {owner}: {phrase:?}").into());
+                }
+            }
+            // A bare alias can only name the whole reference or the one
+            // operand of the shared casting prefix. Groups own their tree.
+            if row.require.is_none() {
+                let (phrase, alias) = row.aliases.first_key_value().unwrap();
+                let normalized = normalize_title(body);
+                let operand = if alias.target.pack().as_str() == "spells-srd" {
+                    normalized.strip_prefix(super::title::CAST_PREFIX)
+                } else {
+                    Some(normalized.as_str())
+                };
+                if row.aliases.len() != 1 || operand != Some(phrase.as_str()) {
+                    return Err(format!(
+                        "compound prerequisite needs an explicit expression on {owner}: {s:?}"
+                    )
+                    .into());
                 }
             }
             if let Some(expr) = &row.require {

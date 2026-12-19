@@ -11,6 +11,15 @@ pub enum ProficiencyState {
 }
 
 impl ProficiencyRank {
+    /// Applies to a standard skill increase, independent of the level of a feat.
+    pub const fn skill_increase_minimum(self) -> Option<u8> {
+        match self {
+            Self::Trained | Self::Expert => None,
+            Self::Master => Some(7),
+            Self::Legendary => Some(15),
+        }
+    }
+
     pub const fn value(self) -> u8 {
         use ProficiencyRank::*;
         match self {

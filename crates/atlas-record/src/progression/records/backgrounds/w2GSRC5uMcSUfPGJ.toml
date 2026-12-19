@@ -8,5 +8,3 @@ field = "/system/rules/1"
 clause = "You're trained in one skill related to the prophecy"
 restrictions = ["Choose a skill related to the prophecy you and the GM decide on."]
 effect = { kind = "qualify_choice", flag = "skill", producer = 0 }
-
-# Mechanical Symbiosis

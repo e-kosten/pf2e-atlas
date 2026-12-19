@@ -12,7 +12,7 @@ mod types;
 #[path = "../src/progression/outcomes/catalog/validation.rs"]
 mod validation;
 use mappings::PrerequisiteMappings;
-use skills::STANDARD_SKILLS;
+use skills::{STANDARD_SKILLS, is_named_lore};
 use std::{error::Error, fs};
 
 fn compile(pack: &str, section: &str) -> Result<(), Box<dyn Error>> {
@@ -89,6 +89,40 @@ require = { kind = "skill", skill = "Hunting Lore", minimum = "trained" }
             "{qualifier:?}"
         );
     }
+}
+
+#[test]
+fn grants_and_requirements_accept_the_same_named_lore() {
+    let award = include_str!("../src/progression/records/classfeatures/ZvsiPWL9mVZk5Tz1.toml");
+    let section = &award[award.find("[training]").unwrap()..];
+    compile("classfeatures", &section.replace("Warfare", "Plane of Air")).unwrap();
+    for invalid in ["Any", " ", " Warfare", "Warfare ", "one of these"] {
+        assert!(compile("classfeatures", &section.replace("Warfare", invalid)).is_err());
+    }
+}
+
+#[test]
+fn partial_aliases_need_an_explicit_operand() {
+    let bare = r#"
+[[prerequisite]]
+clause = "Connections"
+aliases.connections = { target = "feats-srd:iCv8KTZ5PcF4GqeV", title = "Leverage Connections" }
+"#;
+    compile("feats-srd", bare).unwrap();
+    assert!(
+        compile(
+            "feats-srd",
+            &bare.replacen("Connections\"", "Connections or Pet\"", 1)
+        )
+        .is_err()
+    );
+    let spell = bare.replace("feats-srd:iCv8KTZ5PcF4GqeV", "spells-srd:iCv8KTZ5PcF4GqeV");
+    assert!(compile("feats-srd", &spell).is_err());
+    compile(
+        "feats-srd",
+        &spell.replacen("Connections\"", "ability to cast Connections\"", 1),
+    )
+    .unwrap();
 }
 
 // Exercise the same compiler and canonical products as the build. Hold the

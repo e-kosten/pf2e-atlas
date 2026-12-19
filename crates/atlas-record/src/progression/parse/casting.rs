@@ -4,7 +4,7 @@ use super::super::{CastingRequirement, NamedSpellAccess, SpellQualification};
 use super::{ClauseParser, Expression, Fragment, Operator, normalize_title};
 use std::collections::BTreeSet;
 
-const CAST_PREFIX: &str = "ability to cast ";
+use super::super::title::CAST_PREFIX;
 
 impl ClauseParser<'_> {
     pub(super) fn casting(

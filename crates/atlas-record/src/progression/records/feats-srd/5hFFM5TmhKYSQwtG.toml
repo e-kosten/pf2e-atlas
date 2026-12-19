@@ -18,5 +18,3 @@ ranks = { kind = "floors", branches = [
     { rank = "expert", level = 8 },
     { rank = "master", level = 16 },
 ] }
-
-# Borrowed Ability

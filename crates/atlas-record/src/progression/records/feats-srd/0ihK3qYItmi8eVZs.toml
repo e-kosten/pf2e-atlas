@@ -15,5 +15,3 @@ trigger = "event"
 expires = { kind = "unknown" }
 prohibited = ["skill_increase", "permanent_option"]
 ranks = { kind = "floors", branches = [{ rank = "trained" }] }
-
-# Consult the Stars

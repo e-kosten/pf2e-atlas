@@ -213,9 +213,10 @@ atlas record progression 'Golden League Xun Dedication' --direction outgoing-con
 under its stated conditions. **When acquired** uses the acquisition trigger.
 **At level**, **By level** and **After level** compare the earliest supported
 character level with `==`, `<=` and `>`. A missing level fails these comparisons.
-For instance, an upgrade during daily preparations can first be available at
-level 9 and last until the next preparations. **Duration** filters that last
-part. Existing `g.level` filters still test the explicit stage printed in the
+For example, Twilight Talon Dedication is level 4. Its daily Lore choice
+can reach Expert when Espionage Lore reaches Master at level 7, then Master
+when Espionage Lore reaches Legendary at level 15. The daily benefit lasts
+until the next preparations. **Duration** filters that last part. Existing `g.level` filters still test the explicit stage printed in the
 rule, shown as **Explicit stage level**.
 
 Use one `exists` clause to require a subject, rank and duration on the same

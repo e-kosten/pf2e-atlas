@@ -14,5 +14,3 @@ target = { kind = "one_skill" }
 trigger = "event"
 expires = { kind = "minutes", minutes = 1 }
 ranks = { kind = "increase", cap = "master" }
-
-# Haunting Memories

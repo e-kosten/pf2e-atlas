@@ -19,5 +19,3 @@ ranks = { kind = "floors", branches = [
     { rank = "expert", prior = { lore = "Espionage Lore", comparison = "exact", rank = 3 } },
     { rank = "master", prior = { lore = "Espionage Lore", comparison = "exact", rank = 4 } },
 ] }
-
-# Inherit the Dreaming Heirloom

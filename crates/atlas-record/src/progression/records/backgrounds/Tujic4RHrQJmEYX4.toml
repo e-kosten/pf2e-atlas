@@ -8,5 +8,3 @@ field = "/system/rules/1"
 clause = "You're trained in either Arcana or Occultism, depending on your innate magical trait, and the Academia Lore skill."
 restrictions = ["Your innate magical trait determines the skill. Arcane gives Arcana and occult gives Occultism."]
 effect = { kind = "qualify_choice", flag = "skill", eligible = ["Arcana", "Occultism"], producer = 0 }
-
-# Ley Seeker

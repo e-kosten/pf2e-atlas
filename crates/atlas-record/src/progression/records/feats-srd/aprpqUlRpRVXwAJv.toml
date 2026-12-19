@@ -19,5 +19,3 @@ ranks = { kind = "floors", branches = [
     { rank = "expert", prior = { comparison = "exact", rank = 0 } },
     { rank = "master", prior = { comparison = "at_least", rank = 1 } },
 ] }
-
-# Eclectic Obsession

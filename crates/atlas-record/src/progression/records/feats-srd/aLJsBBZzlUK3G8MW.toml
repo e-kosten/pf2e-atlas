@@ -15,5 +15,3 @@ trigger = "daily_preparations"
 expires = { kind = "next_daily_preparations" }
 prohibited = ["skill_increase", "permanent_option"]
 ranks = { kind = "floors", branches = [{ rank = "trained" }] }
-
-# Pact of Eldritch Eyes

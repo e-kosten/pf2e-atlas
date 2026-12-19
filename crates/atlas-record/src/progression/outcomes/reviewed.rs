@@ -1,6 +1,8 @@
 //! Typed exceptions qualify a specific source effect or supply a missing
 //! written branch. No rule is inferred from the provider's display name.
 use super::*;
+#[cfg(test)]
+use crate::progression::skills::is_named_lore;
 use ProficiencyIssue::*;
 use ProficiencyRank::*;
 use atlas_domain::{GrantOption, ProficiencyState};

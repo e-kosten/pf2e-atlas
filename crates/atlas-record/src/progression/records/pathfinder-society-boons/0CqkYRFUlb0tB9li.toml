@@ -17,5 +17,3 @@ ranks = { kind = "floors", branches = [
     { rank = "trained", prior = { comparison = "exact", rank = 0 } },
     { rank = "expert", prior = { comparison = "exact", rank = 1 } },
 ] }
-
-# S1-Q11 - Amateur Genealogist

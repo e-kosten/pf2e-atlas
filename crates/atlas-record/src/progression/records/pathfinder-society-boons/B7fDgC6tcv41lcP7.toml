@@ -17,5 +17,3 @@ target = { kind = "named_lore", alternatives = ["Genealogy Lore", "Heraldry Lore
 trigger = "event"
 expires = { kind = "unknown" }
 ranks = { kind = "increase", cap = "master" }
-
-# Mystic Tutor

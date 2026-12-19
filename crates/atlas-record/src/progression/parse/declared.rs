@@ -119,7 +119,8 @@ impl ClauseParser<'_> {
                 } else {
                     part(phrase)?
                 };
-                self.atom(name).unwrap_or_else(|| name.unresolved())
+                self.aliased_record(name, self.alias(name.text)?)
+                    .unwrap_or_else(|| name.unresolved())
             }
             Companion { companion, phrase } => Expression::Companion {
                 capability: *companion,

@@ -14,5 +14,3 @@ target = { kind = "one_lore", gm = true }
 trigger = "event"
 expires = { kind = "unknown" }
 ranks = { kind = "floors", branches = [{ rank = "trained" }] }
-
-# Twilight Talon Dedication

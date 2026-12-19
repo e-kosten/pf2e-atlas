@@ -20,5 +20,3 @@ ranks = { kind = "floors", branches = [
     { rank = "trained" },
     { rank = "expert", level = 12, restriction = "You can become an expert only if the target is also an expert in the skill." },
 ] }
-
-# S1-23 - Seasoned Diplomat

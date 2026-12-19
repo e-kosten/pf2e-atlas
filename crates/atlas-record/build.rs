@@ -7,7 +7,7 @@ mod skills;
 mod types;
 #[path = "src/progression/outcomes/catalog/validation.rs"]
 mod validation;
-use skills::STANDARD_SKILLS;
+use skills::{STANDARD_SKILLS, is_named_lore};
 #[path = "src/progression/mappings.rs"]
 mod mappings;
 #[path = "src/progression/title.rs"]

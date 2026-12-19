@@ -5,9 +5,7 @@ fn text(s: &str) -> bool {
     !s.is_empty() && s == s.trim()
 }
 
-fn lore(s: &str) -> bool {
-    s.strip_suffix(" Lore").is_some_and(text)
-}
+use super::is_named_lore as lore;
 
 fn distinct<T: PartialEq>(values: &[T]) -> bool {
     values

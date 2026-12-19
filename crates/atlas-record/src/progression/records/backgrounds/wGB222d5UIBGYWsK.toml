@@ -8,5 +8,3 @@ field = "/system/rules/1"
 clause = "an additional skill in which the clockwork entity is well-versed, determined by the GM."
 restrictions = ["The GM chooses a skill the clockwork entity knows well."]
 effect = { kind = "qualify_choice", flag = "entitySkill", eligible = ["Acrobatics", "Athletics", "Crafting", "Deception", "Diplomacy", "Intimidation", "Medicine", "Nature", "Occultism", "Performance", "Religion", "Society", "Stealth", "Survival", "Thievery"], producer = 0, gm = true, open = true }
-
-# Memory of Skill

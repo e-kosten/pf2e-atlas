@@ -126,12 +126,7 @@ pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTim
                 }
         )
     {
-        let minimum = match row.rank {
-            atlas_domain::ProficiencyRank::Master => Some(7),
-            atlas_domain::ProficiencyRank::Legendary => Some(15),
-            _ => None,
-        };
-        return direct(provider.max(minimum), row.level);
+        return direct(provider.max(row.rank.skill_increase_minimum()), row.level);
     }
     direct(provider, row.level)
 }
