@@ -385,26 +385,22 @@ records.
 
 Workspace migration 58 rebuilds `progression_edges` under its original name
 and preserves prerequisite and feat-access IDs and witnesses. The released
-migration 56 stays unchanged. Fixed skill rows lack the source conditions
-needed for the new relation. The reference refresh at `record-progression/v24`
-derives them again alongside conditional grants. Schema admission alone
-cannot make an unprepared generation usable. Saved work, valid canonical subject links, archive format and compatible
-numerical embeddings survive the refresh. The corrected Gladiatorial Lore
-subject can change the results of literal searches and links using the
-misspelling. Setup does not rewrite those inputs or create aliases.
+migration 56 stays unchanged. Fixed skill rows lack the conditions needed
+for the new `progression_outcomes` table.
 
-Recipe v27 reserved reviewed clauses ahead of whole-title lookup.
-The additional skill substitutions, open Lore training and timing of
-dependent temporary ranks require a reference refresh from
-`record-progression/v27` to `record-progression/v28` on workspace schema 58.
-The contextual skill and Lore choices, conditional armor training and
-combined feat and skill substitutions advance the recipe to
-`record-progression/v29` on the same schema. Refresh to
-`record-progression/v30` for resolved feat substitutions, daily skill
-choices and reviewed armor schedules. Recipe `record-progression/v31` checks
-links for inherited proficiency benefits, reconciles repeated scheduled skill
-effects and separates the source of armor training from later increases.
-Refresh reference data on the existing workspace schema 58.
+Run `atlas setup` with compatible PF2e sources to upgrade from schema 57
+and refresh the reference from `record-progression/v12` to
+`record-progression/v13`. The refresh derives fixed and conditional grants,
+including skill and Lore choices, substitutions and temporary benefits.
+It checks inherited links, reconciles repeated scheduled skill effects and
+distinguishes initial armor training from later increases. Reviewed clauses
+take precedence over whole-title lookup.
+
+The upgraded schema needs a prepared reference before it can serve reads.
+Setup preserves saved work, valid canonical subject links, the archive format
+and compatible embeddings. The corrected Gladiatorial Lore subject can
+change the results of literal searches and links using the misspelling.
+Setup does not rewrite those inputs or create aliases.
 
 Publication, validation and replay check the same root grant rule and
 both written links against their recorded resolutions. The original
@@ -454,12 +450,12 @@ verified source key during replay. Effective rank ranges are derived for
 display, so a threshold before acquisition still has its own indexed
 occurrence and reverse route. See the [storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
 
-The draft migration 58 authenticates timing and the 1–4 increase constraint. A
+Migration 58 authenticates timing and the 1–4 increase constraint. A
 database prepared with an earlier draft checksum needs a separate preparation
 from compatible inputs. Export saved work before retiring that preview and
 compare the new export before switching. Never rewrite the migration ledger.
 
-Catalog v26 adds `proficiency_grants` and `progression_effects`. Each occurrence
+Catalog v25 adds `proficiency_grants` and `progression_effects`. Each occurrence
 has a trigger (acquisition, level, daily preparations, event or unknown) and
 a nullable earliest supported level. Both are independent of duration and
 the existing explicit stage. A negative clause means no indexed occurrence matched. Unknown or disputed evidence

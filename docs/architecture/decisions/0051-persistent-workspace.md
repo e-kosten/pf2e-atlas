@@ -192,13 +192,13 @@ comparison of 1,933 outcomes on the same source, the dedicated table used
 paging was slower. The separate table keeps a compact `WITHOUT ROWID`
 owner sequence. These measurements describe the comparison corpus.
 
-With progression recipe v18 on PF2e 8.7.0 the table and its two indexes
+In an earlier PF2e 8.7.0 benchmark, the table and its two indexes
 used 1,304 KiB for 3,734 occurrences across 1,379 providers. SQLite used the primary key for
 provider reads, the subject and rank index for exact filters, and the target
 index for reverse navigation. A fresh build and a schema 57 upgrade agreed
 on the occurrences and the 7,585 retained relationship witnesses.
 
-Recipe v19 keeps those finite lookup rows. Direct index probes serve exact
+The index keeps those finite lookup rows. Direct index probes serve exact
 filters, facet counts and reverse reads without decoding sets or combining
 overlapping membership predicates. The source grant owns the decision.
 Forward paging replays one provider, checks its ordered witnesses and
@@ -209,7 +209,7 @@ Schema 58 accepts destination ranks 1 through 4 for both floors and
 increases. The operation determines whether a prior state is implied.
 This lets a temporary increase start at Untrained without adding a
 zero-rank grant or a separate policy table. Detailed permitted uses are
-checked on replay. The draft checksum includes this constraint.
+checked on replay. The migration checksum includes this constraint.
 
 Source preparation owns these facts. A choice in an individual build would
 need its own occurrence identity and the facts applicable at that point.

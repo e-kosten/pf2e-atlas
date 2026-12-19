@@ -11,7 +11,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 26;
+pub const QUERY_CAPABILITY_VERSION: u32 = 25;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",

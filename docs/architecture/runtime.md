@@ -1272,7 +1272,7 @@ ancestry access, with bounded pages of neighbors and their witnesses.
 The standalone finder also supports typed roots and three grouped record
 directories. The selected standalone List can load separately projected family
 facts from the same admitted reference generation. Journals supply published
-evidence and exact reading links. Catalog 26 includes verified outcome
+evidence and exact reading links. Catalog 25 includes verified outcome
 participants in `has_progression`. The two outcome collections match a single
 row per existential clause before ranking. Search reads no detailed outcome
 witnesses. Progression supplies those when the user opens a connection.
