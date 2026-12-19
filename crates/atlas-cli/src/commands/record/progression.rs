@@ -527,6 +527,40 @@ fn connection_heading(direction: ProgressionPathDirection) -> &'static str {
     }
 }
 
+// A neighbor may have several routes. Keep all its evidence together even
+// when another subject occurs between two of those routes.
+fn connection_links(
+    page: &ProgressionGraphPageView,
+    incoming: bool,
+    mut remaining: usize,
+) -> (Vec<&atlas_app_model::ProgressionGraphLinkView>, usize) {
+    use atlas_app_model::ProgressionPathAccessView::Relation;
+    let mut neighbors = Vec::new();
+    let links = page
+        .links
+        .iter()
+        .filter(|link| {
+            if !incoming
+                && let Relation(r) = &link.route
+                && r.outcome().is_some_and(|o| o.grant_id.is_some())
+            {
+                return false;
+            }
+            let subject = &link.neighbor.subject;
+            if neighbors.contains(&subject) {
+                return true;
+            }
+            if remaining == 0 {
+                return false;
+            }
+            neighbors.push(subject);
+            remaining -= 1;
+            true
+        })
+        .collect();
+    (links, remaining)
+}
+
 fn connection_rows(
     page: &ProgressionGraphPageView,
     direction: ProgressionPathDirection,
@@ -536,7 +570,7 @@ fn connection_rows(
     use atlas_app_model::{ProgressionOutcomeLayout as Layout, ProgressionPathAccessView as Route};
     let incoming = direction == ProgressionPathDirection::Incoming;
     let mut grant_heading = None;
-    for grant in &page.grants {
+    for grant in page.grants.iter().take(limit) {
         if grant_heading != Some(grant.heading.kind) {
             line(2, &grant.heading.label);
             grant_heading = Some(grant.heading.kind);
@@ -587,19 +621,6 @@ fn connection_rows(
             line(6, &shell_command(&args));
         }
     }
-    let links = page
-        .links
-        .iter()
-        .filter(|link| {
-            if let Route::Relation(r) = &link.route
-                && let Some(outcome) = r.outcome()
-            {
-                incoming || outcome.grant_id.is_none()
-            } else {
-                true
-            }
-        })
-        .collect::<Vec<_>>();
     let mut seen_notes = std::collections::BTreeSet::new();
     for note in &page.source_notes {
         if !seen_notes.insert((note.heading.kind, &note.text)) {
@@ -609,14 +630,10 @@ fn connection_rows(
         line(4, &note.text);
     }
     let mut heading = None;
-    let records = page
-        .record_routes
-        .iter()
-        .take(limit.saturating_sub(links.len()));
-    let dependents = page
-        .dependents
-        .iter()
-        .take(limit.saturating_sub(links.len() + records.len()));
+    let (links, remaining) =
+        connection_links(page, incoming, limit.saturating_sub(page.grants.len()));
+    let records = page.record_routes.iter().take(remaining);
+    let dependents = page.dependents.iter().take(remaining - records.len());
     let context = match direction {
         ProgressionPathDirection::Incoming => RouteContext::Independent,
         ProgressionPathDirection::Outgoing => RouteContext::NormalEntry,
@@ -1146,6 +1163,30 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connection_preview_counts_neighbors_and_retains_all_their_routes() {
+        let links = ["a", "b", "c", "d", "a"].map(|key| {
+            serde_json::json!({
+                "neighbor":{"subject":{"kind":"record","record_key":key},"label":"Same name"},
+                "route":{"provider":"class","target":key,"id":key,"label":"Scheduled grant",
+                    "kind":"grant","mechanism":{"kind":"scheduled_grant"},"notes":[]}
+            })
+        });
+        let page: ProgressionGraphPageView =
+            serde_json::from_value(serde_json::json!({"links":links,"dependents":[]})).unwrap();
+        let preview = |limit| {
+            let (shown, left) = connection_links(&page, false, limit);
+            (
+                shown.into_iter().map(|l| l.route.id()).collect::<Vec<_>>(),
+                left,
+            )
+        };
+        assert_eq!(preview(0), (vec![], 0));
+        assert_eq!(preview(2), (vec!["a", "b", "a"], 0));
+        assert_eq!(preview(3), (vec!["a", "b", "c", "a"], 0));
+        assert_eq!(preview(5), (vec!["a", "b", "c", "d", "a"], 1));
+    }
 
     #[test]
     fn route_text_distinguishes_grant_offer_and_target_levels_and_keeps_choices() {
