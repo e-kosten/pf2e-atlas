@@ -417,7 +417,10 @@ Silence about prerequisites does not grant permission.
 
 For armor ranks that depend on a written condition, use `armor_ranks`.
 Check which categories supply the rank, which receive it, and where
-the increases stop. Each target cites its own rule digest. Use
+the increases stop. Each target cites its own rule digest. Set
+`rule.training.kind` to `shared` if the main clause grants training,
+`separate` with `rule.training.clause` for another passage, `subfeature`
+for independently recorded training, or `none` for upgrades alone. Use
 [Avenger](../../crates/atlas-record/src/progression/records/classfeatures/ONKUKCdsbGwhVoUb.toml)
 for a class feature trigger and written training, or
 [Invulnerable Rager](../../crates/atlas-record/src/progression/records/feats-srd/FGtiEx0yYHu16mN1.toml)

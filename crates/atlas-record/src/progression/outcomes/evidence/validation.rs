@@ -19,10 +19,9 @@ impl Review {
                 from,
                 through,
                 trigger,
-                training_clause,
-                independent_training,
+                training,
             } => {
-                use super::types::ArmorTrigger;
+                use super::types::{ArmorTrainingSource, ArmorTrigger};
                 use atlas_domain::ClassProficiency::{Heavy, Light, Medium, Unarmored};
                 distinct(from)
                     && from
@@ -36,16 +35,17 @@ impl Review {
                             && t.digest.bytes().all(|b| b.is_ascii_hexdigit())
                     })
                     && *through != Trained
+                    && match training {
+                        ArmorTrainingSource::Separate { clause } => {
+                            nonempty(clause) && clause != &self.clause
+                        }
+                        _ => true,
+                    }
                     && match trigger {
                         ArmorTrigger::ClassFeature { class } => {
                             class.as_deref().is_none_or(nonempty)
-                                && training_clause
-                                    .as_deref()
-                                    .is_none_or(|s| !independent_training && nonempty(s))
                         }
-                        ArmorTrigger::PriorRank => {
-                            training_clause.is_none() && !independent_training
-                        }
+                        ArmorTrigger::PriorRank => matches!(training, ArmorTrainingSource::None),
                     }
             }
             Rule::ArmorTraining {

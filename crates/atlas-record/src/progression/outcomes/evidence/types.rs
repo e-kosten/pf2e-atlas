@@ -21,9 +21,7 @@ pub enum Rule {
         from: Vec<atlas_domain::ClassProficiency>,
         through: ProficiencyRank,
         trigger: ArmorTrigger,
-        training_clause: Option<String>,
-        #[serde(default)]
-        independent_training: bool,
+        training: ArmorTrainingSource,
     },
     ArmorTraining {
         base: Vec<Armor>,
@@ -102,6 +100,15 @@ pub struct ArmorTarget {
     pub category: atlas_domain::ClassProficiency,
     /// One complete ActiveEffectLike input, independent of its source ordinal.
     pub digest: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ArmorTrainingSource {
+    Shared,
+    Separate { clause: String },
+    Subfeature,
+    None,
 }
 
 #[derive(Deserialize, Serialize)]

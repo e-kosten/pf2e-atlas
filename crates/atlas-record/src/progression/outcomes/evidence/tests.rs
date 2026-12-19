@@ -641,6 +641,18 @@ fn pinned_armor_schedules() {
         for (row, &rank) in rows.iter().zip(ranks) {
             assert_eq!(row.rank, rank);
             assert_eq!(row.field, format!("/system/rules/{index}"));
+            if source_path == "class-features/avenger" {
+                let expected = if rank == Trained {
+                    "You're trained in your deity's divine skill and medium armor"
+                } else {
+                    "When you gain light armor expertise"
+                };
+                assert!(
+                    row.written.as_deref().unwrap().starts_with(expected),
+                    "{rank:?}"
+                );
+            }
+
             assert!(row.level.is_none());
             if rank == Trained {
                 assert_eq!(row.activation, None);

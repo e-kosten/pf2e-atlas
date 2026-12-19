@@ -8,7 +8,7 @@ use atlas_domain::{
     ClassProficiency::{self, *},
     ProficiencyState,
 };
-use reviewed::evidence::{Armor, ArmorTrigger, Review, Rule};
+use reviewed::evidence::{Armor, ArmorTrainingSource, ArmorTrigger, Review, Rule};
 use sha2::{Digest, Sha256};
 
 #[cfg(test)]
@@ -73,15 +73,16 @@ impl Schedule<'_> {
         field: &str,
         clause: &str,
         target: ClassProficiency,
-        training: bool,
+        training: Option<&str>,
         eligibility: Option<&Condition>,
     ) -> Vec<ProficiencyOutcome> {
         [Trained, Expert, Master, Legendary]
             .into_iter()
-            .filter(|&rank| (training || rank != Trained) && rank <= self.through)
-            .map(|rank| {
+            .filter(|&rank| rank <= self.through)
+            .filter_map(|rank| {
+                let written = if rank == Trained { training? } else { clause };
                 let mut row = ProficiencyOutcome::fixed(field.into(), subject(target), rank);
-                row.written = Some(clause.to_owned());
+                row.written = Some(written.to_owned());
                 row.eligibility = eligibility.cloned();
                 if rank != Trained || eligibility.is_some() {
                     row.selection = OutcomeSelection::Automatic;
@@ -89,7 +90,7 @@ impl Schedule<'_> {
                 if rank != Trained {
                     row.activation = Some(self.activation(target, rank));
                 }
-                row
+                Some(row)
             })
             .collect()
     }
@@ -209,8 +210,7 @@ pub(super) fn reviewed_ranks(
                 from,
                 through,
                 trigger,
-                training_clause,
-                independent_training,
+                training,
             },
         ..
     }) = context.review()
@@ -229,7 +229,12 @@ pub(super) fn reviewed_ranks(
             .and_then(|text| reviewed::sentence(text, s))
             .is_some()
     };
-    let verified = written(clause) && training_clause.as_deref().is_none_or(written);
+    let initial = match training {
+        ArmorTrainingSource::Shared => Some(clause.as_str()),
+        ArmorTrainingSource::Separate { clause } => Some(clause.as_str()),
+        ArmorTrainingSource::Subfeature | ArmorTrainingSource::None => None,
+    };
+    let verified = written(clause) && initial.is_none_or(written);
     for target in targets {
         let mut matches = context.rules.iter().enumerate().filter_map(|(i, r)| {
             let RuleSource::ActiveEffectLike(effect) = r.as_ref()? else {
@@ -241,7 +246,7 @@ pub(super) fn reviewed_ranks(
         let checked = index.filter(|&i| {
             verified
                 && matches.next().is_none()
-                && (!independent_training
+                && (!matches!(training, ArmorTrainingSource::Subfeature)
                     || trained_by_subfeature(context, target.category) == Some(true))
                 && context
                     .item
@@ -256,11 +261,9 @@ pub(super) fn reviewed_ranks(
             |i| format!("/system/rules/{i}"),
         );
         if let Some(i) = checked {
-            let training =
-                !independent_training && matches!(trigger, ArmorTrigger::ClassFeature { .. });
             rows.insert(
                 i,
-                schedule.expand(&field, clause, target.category, training, None),
+                schedule.expand(&field, clause, target.category, initial, None),
             );
         } else {
             evidence.diagnostics.push(ProficiencyDiagnostic {
@@ -326,7 +329,7 @@ pub(super) fn training(
                         field,
                         &review.clause,
                         *category,
-                        true,
+                        Some(&review.clause),
                         eligibility.as_ref(),
                     ));
                 }

@@ -5,9 +5,9 @@ owner = "feats-srd:FGtiEx0yYHu16mN1"
 reason = "The formula bounds the upgrades. A barbarian class feature must grant the corresponding medium armor rank."
 clause = "You are trained in heavy armor. Whenever you gain a barbarian class feature that grants you expert or greater proficiency in medium armor, you also gain that proficiency in heavy armor."
 rule.kind = "armor_ranks"
+rule.training.kind = "subfeature"
 rule.targets = [{ category = "heavy", digest = "6a0e67bec7acb1c6f619a67e67246d62c12a4989049c858218b5cebd0cc65f2e" }]
 rule.from = ["medium"]
 rule.through = "master"
 rule.trigger.kind = "class_feature"
 rule.trigger.class = "barbarian"
-rule.independent_training = true

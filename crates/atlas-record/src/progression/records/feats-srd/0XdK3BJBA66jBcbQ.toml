@@ -5,6 +5,7 @@ owner = "feats-srd:0XdK3BJBA66jBcbQ"
 reason = "The copied rank follows a class feature, not any increase in medium armor proficiency."
 clause = "You are trained in heavy armor. Whenever you gain a class feature that grants you expert or greater proficiency in medium armor, you also gain that proficiency in heavy armor."
 rule.kind = "armor_ranks"
+rule.training.kind = "shared"
 rule.targets = [{ category = "heavy", digest = "19f75c1e6b16eb4c3b5b702482a1acba2e0cd346c70e915d36dc691e002dc2b8" }]
 rule.from = ["medium"]
 rule.through = "legendary"

@@ -461,7 +461,7 @@ fn audit_proficiency_sources() {
         ),
         (
             "classfeatures",
-            "23d2f92b7efc9b6d492b84fbcc5e082804363bed0b9b8b29fdb99d1c55ad5aef",
+            "ddb5ba972cfd6ae2beb521ef7eb29a9d96ecce0dce22df799146760b157c206a",
         ),
         (
             "feats-srd",
