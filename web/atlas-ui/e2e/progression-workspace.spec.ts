@@ -71,6 +71,7 @@ test("stacks skill directions with outline jumps and one link per read destinati
   await expect(
     available.getByRole("heading", { name: "Available through" }),
   ).toBeFocused();
+  await available.getByRole("button", { name: /^Feats ·/ }).click();
   const read = available.getByRole("link", {
     name: "Read Alter Ego Dedication",
     exact: true,
@@ -92,7 +93,12 @@ test("stacks skill directions with outline jumps and one link per read destinati
     name: "Available through a skill choice",
     exact: true,
   });
-  const natureRows = available.or(broad).getByRole("listitem");
+  const natureRows = available
+    .or(broad)
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link") });
+  for (const name of [/^Feats ·/, /^Class features ·/, /^Backgrounds ·/])
+    await available.getByRole("button", { name, expanded: false }).click();
   await expect(natureRows).toHaveCount(100);
   const draconic = available
     .getByRole("listitem")
@@ -105,9 +111,11 @@ test("stacks skill directions with outline jumps and one link per read destinati
     exact: true,
   });
   await more.click();
+  await broad.getByRole("button", { name: /^Feats ·/, expanded: false }).click();
   await expect(natureRows).toHaveCount(200);
   await more.click();
-  await expect(natureRows.nth(200)).toBeVisible();
+  await broad.getByRole("button", { name: /^Heritages ·/, expanded: false }).click();
+  await expect(natureRows).toHaveCount(269);
   await expect(draconic).toHaveCount(1);
   const providerLinks = await natureRows.evaluateAll((rows) =>
     rows.map((row) => row.querySelector("a")?.href),

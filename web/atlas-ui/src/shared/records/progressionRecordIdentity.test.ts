@@ -26,14 +26,23 @@ const feature = {
 
 it("adds publication only when the loaded records still collide by kind", () => {
   expect(recordCaptions([player, player])(player)).toBeUndefined();
-  expect(recordCaptions([player], feature)(player)).toBe("Action");
+  expect(recordCaptions([player], feature)(player)).toEqual({
+    text: "Action",
+    disambiguates: true,
+  });
   const mixed = recordCaptions([player, feature, monster]);
-  expect(mixed(player)).toBe("Action · Player Core");
-  expect(mixed(monster)).toBe("Action · Monster Core");
-  expect(mixed(feature)).toBe("Class Feature");
+  expect(mixed(player)).toEqual({ text: "Action · Player Core", disambiguates: true });
+  expect(mixed(monster)).toEqual({
+    text: "Action · Monster Core",
+    disambiguates: true,
+  });
+  expect(mixed(feature)).toEqual({ text: "Class Feature", disambiguates: true });
 });
 it("leaves homogeneous rows alone and distinguishes a mixed group with different names", () => {
   const second = { ...monster, label: "Aid" };
   expect(recordCaptions([player, second])(second)).toBeUndefined();
-  expect(recordCaptions([feature, second])(second)).toBe("Action");
+  expect(recordCaptions([feature, second])(second)).toEqual({
+    text: "Action",
+    disambiguates: false,
+  });
 });

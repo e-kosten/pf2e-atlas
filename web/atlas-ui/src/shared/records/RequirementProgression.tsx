@@ -1,5 +1,5 @@
 import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
-import { recordCaptions } from "./progressionRecordIdentity";
+import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
 import { progressionScroller } from "./progressionScroller";
 import {
   ProgressionListContinuation,
@@ -500,7 +500,7 @@ function ConnectionRecord({
   routes = [],
 }: {
   node: ProgressionSubjectView;
-  caption?: string;
+  caption?: RecordCaption;
   onFocus?: () => void;
   routes?: ProgressionPathAccessView[];
 }) {
@@ -531,7 +531,9 @@ function ConnectionRecord({
           <ProgressionSubjectLink
             subject={node.subject}
             label={node.label}
-            accessibleLabel={caption ? node.label + " · " + caption : undefined}
+            accessibleLabel={
+              caption?.disambiguates ? node.label + " · " + caption.text : undefined
+            }
           >
             {node.label}
           </ProgressionSubjectLink>
@@ -540,12 +542,12 @@ function ConnectionRecord({
           node.navigation && (
             <ReadRecord
               navigation={node.navigation}
-              label={`Read ${node.label}${caption ? " · " + caption : ""}`}
+              label={`Read ${node.label}${caption?.disambiguates ? " · " + caption.text : ""}`}
             />
           )
         }
         level={node.level}
-        facts={[...new Set(caption ? [caption, ...facts] : facts)]}
+        facts={[...new Set(caption ? [caption.text, ...facts] : facts)]}
         metadata={[...shared].join(" · ")}
       >
         {routes.map(
@@ -564,7 +566,7 @@ function DependentRecord({
   caption,
 }: {
   entry: ProgressionEntryView;
-  caption?: string;
+  caption?: RecordCaption;
 }) {
   const others = entry.condensable_match
     ? flatPrerequisites(entry.requirements)?.filter(
@@ -591,7 +593,9 @@ function DependentRecord({
           <ProgressionSubjectLink
             subject={{ kind: "record", record_key: entry.navigation.record_key }}
             label={entry.title}
-            accessibleLabel={caption ? entry.title + " · " + caption : undefined}
+            accessibleLabel={
+              caption?.disambiguates ? entry.title + " · " + caption.text : undefined
+            }
           >
             {entry.title}
           </ProgressionSubjectLink>
@@ -599,11 +603,11 @@ function DependentRecord({
         actions={
           <ReadRecord
             navigation={entry.navigation}
-            label={`Read ${entry.title}${caption ? " · " + caption : ""}`}
+            label={`Read ${entry.title}${caption?.disambiguates ? " · " + caption.text : ""}`}
           />
         }
         level={entry.level}
-        facts={caption ? [caption] : undefined}
+        facts={caption ? [caption.text] : undefined}
       >
         {remaining ? (
           <div className="record-progression__meta">

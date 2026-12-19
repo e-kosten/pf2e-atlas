@@ -9,6 +9,8 @@ type NamedRecord = {
   identity?: ProgressionRecordIdentityView;
 };
 
+export type RecordCaption = { text: string; disambiguates: boolean };
+
 // Compare captions to decide where readers need help. Only keys establish identity.
 export function recordCaptions(rows: readonly NamedRecord[], parent?: NamedRecord) {
   const kinds = new Set<string>();
@@ -30,11 +32,14 @@ export function recordCaptions(rows: readonly NamedRecord[], parent?: NamedRecor
     if (row.identity) kinds.add(row.identity.kind);
     remember(row);
   }
-  return ({ label, identity }: NamedRecord, mixedKinds = kinds.size > 1) => {
+  return (
+    { label, identity }: NamedRecord,
+    mixedKinds = kinds.size > 1,
+  ): RecordCaption | undefined => {
     if (!identity) return;
     if ((byKind.get(JSON.stringify([label, identity.kind]))?.size ?? 0) > 1)
-      return `${identity.kind} · ${identity.source}`;
-    if (mixedKinds || label === parent?.label || (names.get(label)?.size ?? 0) > 1)
-      return identity.kind;
+      return { text: `${identity.kind} · ${identity.source}`, disambiguates: true };
+    const disambiguates = label === parent?.label || (names.get(label)?.size ?? 0) > 1;
+    if (mixedKinds || disambiguates) return { text: identity.kind, disambiguates };
   };
 }

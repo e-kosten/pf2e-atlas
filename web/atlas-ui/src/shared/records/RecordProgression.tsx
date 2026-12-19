@@ -1,6 +1,6 @@
 import { Button } from "antd";
 import { ProgressionAccessRows } from "./ProgressionAccessRows";
-import { recordCaptions } from "./progressionRecordIdentity";
+import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
 import type { AccessGroup } from "./progressionAccessGroups";
 import { ProgressionEntryEvidence } from "./ProgressionEntryEvidence";
 import { progressionScroller } from "./progressionScroller";
@@ -1284,7 +1284,9 @@ function RecordConnections({
                           subject={neighbor.subject}
                           label={neighbor.label}
                           accessibleLabel={
-                            caption ? neighbor.label + " · " + caption : undefined
+                            caption?.disambiguates
+                              ? neighbor.label + " · " + caption.text
+                              : undefined
                           }
                         >
                           {neighbor.label}
@@ -1292,7 +1294,7 @@ function RecordConnections({
                       }
                       level={neighborLevel}
                       facts={[
-                        ...(caption ? [caption] : []),
+                        ...(caption ? [caption.text] : []),
                         ...(multiple ? [] : facts),
                       ]}
                       metadata={multiple ? undefined : metadata}
@@ -1301,7 +1303,7 @@ function RecordConnections({
                           <ProgressionRecordLink
                             navigation={read}
                             context={rowContext}
-                            iconLabel={`Read ${neighbor.label}${caption ? " · " + caption : ""}`}
+                            iconLabel={`Read ${neighbor.label}${caption?.disambiguates ? " · " + caption.text : ""}`}
                           />
                         )
                       }
@@ -1548,7 +1550,7 @@ function AccessEntry({
   caption,
 }: {
   group?: AccessGroup<ProgressionAccessEntryView>;
-  caption?: string;
+  caption?: RecordCaption;
   onFocus?: () => void;
   entry: ProgressionAccessEntryView;
   context: ProgressionContext;
@@ -1742,14 +1744,22 @@ function MulticlassOffers({
           <div key={s.selector_level}>
             <strong>Level {s.selector_level}</strong>
             {s.maximum_feat_level != null && (
-              <span>Choose a feat of level {s.maximum_feat_level} or lower.</span>
+              <span>
+                Take the listed archetype feat to choose a class feat of level{" "}
+                {s.maximum_feat_level} or lower.
+              </span>
             )}
             {s.prerequisite_level && (
               <span>
-                Use half your character level as your class level for prerequisites.
+                For the chosen class feat’s prerequisites, your level in that class is
+                half your character level.
               </span>
             )}
-            {s.repeatable && <span>Repeatable.</span>}
+            {s.repeatable && (
+              <span>
+                You can take the archetype feat again to choose another class feat.
+              </span>
+            )}
           </div>
         ))}
       </div>
@@ -2310,7 +2320,7 @@ function ProgressionReference({
 }: {
   context: ProgressionContext;
   label: string;
-  caption?: string;
+  caption?: RecordCaption;
   linkSuffix?: string;
   navigation: RecordNavigationView;
   subjectKey?: string;
@@ -2353,7 +2363,9 @@ function ProgressionReference({
                   : { kind: "record", record_key: navigation.record_key }
               }
               label={label + (linkSuffix ?? "")}
-              accessibleLabel={caption ? label + " · " + caption : undefined}
+              accessibleLabel={
+                caption?.disambiguates ? label + " · " + caption.text : undefined
+              }
             >
               {label}
               {linkSuffix}
@@ -2363,11 +2375,11 @@ function ProgressionReference({
             <ProgressionRecordLink
               navigation={navigation}
               context={context}
-              iconLabel={`Read ${label}${caption ? " · " + caption : ""}`}
+              iconLabel={`Read ${label}${caption?.disambiguates ? " · " + caption.text : ""}`}
             />
           }
           level={level}
-          facts={caption ? [caption, ...(facts ?? [])] : facts}
+          facts={caption ? [caption.text, ...(facts ?? [])] : facts}
           metadata={metadata}
         >
           {visibleRequirements.length > 0 && (

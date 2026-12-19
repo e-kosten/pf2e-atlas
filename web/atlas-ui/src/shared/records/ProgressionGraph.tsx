@@ -1838,7 +1838,9 @@ function InspectionRows({
                   : []),
               ]
             : facts;
-        const actionLabel = caption ? label + " (" + caption + ")" : label;
+        const actionLabel = caption?.disambiguates
+          ? label + " (" + caption.text + ")"
+          : label;
         const connection = row.connector;
         const node = connection ? inspectableNode(row, direction) : undefined;
         const operation = choice && operationFor(choice);
@@ -1905,7 +1907,7 @@ function InspectionRows({
                   )
                 }
                 level={level}
-                facts={caption ? [caption, ...summary] : summary}
+                facts={caption ? [caption.text, ...summary] : summary}
                 metadata={description}
               />
               {((connection && !node) || hasDetails) && (

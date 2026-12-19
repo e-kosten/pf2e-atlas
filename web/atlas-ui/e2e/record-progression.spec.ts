@@ -5179,7 +5179,12 @@ test("compares Enhanced Familiar offers and jumps to the downstream feats", asyn
   const wizard = table.getByRole("row", { name: /Wizard Dedication/ });
   await expect(wizard).toContainText("Basic Arcana");
   await expect(wizard).toContainText("Advanced Arcana");
-  await expect(list.getByText(/half your character level/)).toBeVisible();
+  const rules = list.locator(".multiclass-rules");
+  await expect(rules).toContainText("choose a class feat of level 2 or lower");
+  await expect(rules).toContainText(
+    "your level in that class is half your character level",
+  );
+  await expect(rules).toContainText("take the archetype feat again");
   expect(await rect()).toEqual(before);
   await expect(
     list.getByRole("link", { name: "Basic Arcana", exact: true }),
