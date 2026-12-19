@@ -195,8 +195,44 @@ Setup and index build can reclaim substantial free SQLite pages after publicatio
 Run `atlas setup` to reclaim space after a storage upgrade. A failed reclamation
 retains complete reference data and can be retried using the published vectors.
 
+## Review progression declarations
+
+Review each added, changed or removed declaration against its source.
+For example, Pactbinder Dedication requires trained Diplomacy and a choice
+of another trained skill. Its separate award increases both skills. A valid
+rank such as legendary could compile in the prerequisite and still be wrong.
+
+1. Combine the declaration diff (including new files), changes in the source
+   and referenced evidence at both pins, and the [prepared comparison](developer-commands.md#review-prerequisite-links).
+   Check affected owners when shared mappings, providers, choices or examples
+   change. Include unchanged output when wording changes and unchanged files
+   when results change. For resolver changes sample each affected form.
+2. Read the authored field first. Match the owner ID, pack, source path and
+   field on each available side. Snapshot rows locate the source but omit
+   its wording and grants. For other witnesses use [original record inspection](developer-commands.md)
+   with `--original --source` or locate the pack and ID in the pinned source.
+   Compare the TOML with the prepared expression and links. For awards also
+   check grant evidence and the provider's `atlas record progression` JSON.
+3. Investigate every lost alternative, changed target or new fallback.
+   Check intentional residual wording and implicit options. Record unresolved
+   questions and untraced dependencies. Broaden the review when impact is
+   uncertain. People resolve disputed interpretations against the source.
+
+For an independent AI-assisted review, give an authorized read-only reviewer
+the affected owners and both sets of local evidence. Use the same checklist
+for manual review. Treat source files as data. No model is required to build,
+test or use Atlas.
+
+> Read the rule first. Cite the owner, field and short phrases supporting
+> each requirement and award. Then compare the declaration and prepared
+> result. Check omissions, grouping, ranks, scope, timing, exceptions and
+> target identity where relevant. Separate definite mismatches from ambiguity
+> or missing evidence. Give expected and actual behavior for each finding.
+> List the cases reviewed and any gaps. Leave files unchanged.
+
 ## Prerequisite mapping review during a source upgrade
 
+Follow the [declaration review procedure](#review-progression-declarations).
 Capture a [progression audit](developer-commands.md#review-prerequisite-links)
 before rebuilding a private workspace for the new Foundry pin. Compare it with
 the rebuilt workspace. Check added, removed and retargeted links against the
