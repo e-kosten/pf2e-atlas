@@ -9,11 +9,12 @@ use crate::{
 use atlas_app_model::{
     AppError, AppErrorCode, ProgressionAccessEntryView, ProgressionAccessMechanismView,
     ProgressionAccessOccurrenceView, ProgressionAccessPageView, ProgressionAccessPoolKind,
-    ProgressionAvailableThroughView, ProgressionGraphPageView, ProgressionPageView,
+    ProgressionAvailableThroughView, ProgressionEntryView, ProgressionGrantView,
+    ProgressionGraphPageView, ProgressionOutcomeSection, ProgressionPageView,
     ProgressionPathDirection, ProgressionPoolId, ProgressionPoolPageView, ProgressionRead,
-    ProgressionRequirementBody, ProgressionRequirementView, ProgressionResult,
-    ProgressionRouteLevelView, ProgressionRoutePrerequisitePolicy, ProgressionSelectorView,
-    ProgressionView,
+    ProgressionRelatedSubjectView, ProgressionRequirementBody, ProgressionRequirementView,
+    ProgressionResult, ProgressionRouteLevelView, ProgressionRoutePrerequisitePolicy,
+    ProgressionSelectorView, ProgressionSubject, ProgressionView,
 };
 use atlas_app_service::{ProgressionRecordInput, ReadExecutionContext};
 use atlas_cli_support::{CliPathMode, write_json_data};
@@ -527,38 +528,108 @@ fn connection_heading(direction: ProgressionPathDirection) -> &'static str {
     }
 }
 
-// A neighbor may have several routes. Keep all its evidence together even
-// when another subject occurs between two of those routes.
-fn connection_links(
-    page: &ProgressionGraphPageView,
-    incoming: bool,
-    mut remaining: usize,
-) -> (Vec<&atlas_app_model::ProgressionGraphLinkView>, usize) {
-    use atlas_app_model::ProgressionPathAccessView::Relation;
-    let mut neighbors = Vec::new();
-    let links = page
-        .links
-        .iter()
-        .filter(|link| {
+// A page can carry one neighbor through multiple route families. Keep their
+// first-seen order and collect later evidence even when the preview is full.
+struct Connections<'a> {
+    grants: Vec<&'a ProgressionGrantView>,
+    neighbors: Vec<Neighbor<'a>>,
+}
+
+struct Neighbor<'a> {
+    subject: ProgressionSubject,
+    label: &'a str,
+    routes: Vec<&'a ProgressionAccessOccurrenceView>,
+    relations: Vec<&'a ProgressionRelatedSubjectView>,
+    records: Vec<&'a ProgressionEntryView>,
+    dependents: Vec<&'a ProgressionEntryView>,
+}
+
+impl<'a> Neighbor<'a> {
+    fn add_route(&mut self, route: &'a ProgressionAccessOccurrenceView) {
+        if !self.routes.iter().any(|other| other.id == route.id) {
+            self.routes.push(route);
+        }
+    }
+}
+
+impl<'a> Connections<'a> {
+    fn neighbor(
+        &mut self,
+        subject: &ProgressionSubject,
+        label: &'a str,
+        limit: usize,
+    ) -> Option<&mut Neighbor<'a>> {
+        if let Some(i) = self.neighbors.iter().position(|n| &n.subject == subject) {
+            return Some(&mut self.neighbors[i]);
+        }
+        if self.grants.len() + self.neighbors.len() >= limit {
+            return None;
+        }
+        self.neighbors.push(Neighbor {
+            subject: subject.clone(),
+            label,
+            routes: Vec::new(),
+            relations: Vec::new(),
+            records: Vec::new(),
+            dependents: Vec::new(),
+        });
+        self.neighbors.last_mut()
+    }
+
+    fn collect(page: &'a ProgressionGraphPageView, incoming: bool, limit: usize) -> Self {
+        use atlas_app_model::ProgressionPathAccessView::{Access, Relation};
+        let mut seen = std::collections::BTreeSet::new();
+        let grants = page
+            .grants
+            .iter()
+            .filter(|g| seen.insert(&g.id))
+            .take(limit)
+            .collect();
+        let mut rows = Self {
+            grants,
+            neighbors: Vec::new(),
+        };
+        for link in &page.links {
+            // A grant owns all its rank destinations, including cells in its table.
             if !incoming
                 && let Relation(r) = &link.route
                 && r.outcome().is_some_and(|o| o.grant_id.is_some())
             {
-                return false;
+                continue;
             }
-            let subject = &link.neighbor.subject;
-            if neighbors.contains(&subject) {
-                return true;
+            let Some(row) = rows.neighbor(&link.neighbor.subject, &link.neighbor.label, limit)
+            else {
+                continue;
+            };
+            match &link.route {
+                Access(route) => row.add_route(route),
+                Relation(r) => {
+                    if !row.relations.iter().any(|other| other.id == r.id) {
+                        row.relations.push(r);
+                    }
+                }
             }
-            if remaining == 0 {
-                return false;
+        }
+        for (entries, dependent) in [(&page.record_routes, false), (&page.dependents, true)] {
+            for entry in entries {
+                let subject = ProgressionSubject::Record {
+                    record_key: entry.navigation.record_key.clone(),
+                };
+                let Some(row) = rows.neighbor(&subject, &entry.title, limit) else {
+                    continue;
+                };
+                for route in &entry.routes {
+                    row.add_route(route);
+                }
+                if dependent {
+                    row.dependents.push(entry);
+                } else if entry.routes.is_empty() || !entry.witnesses.is_empty() {
+                    row.records.push(entry);
+                }
             }
-            neighbors.push(subject);
-            remaining -= 1;
-            true
-        })
-        .collect();
-    (links, remaining)
+        }
+        rows
+    }
 }
 
 fn connection_rows(
@@ -567,14 +638,20 @@ fn connection_rows(
     limit: usize,
     followup: &Followup<'_>,
 ) {
-    use atlas_app_model::{ProgressionOutcomeLayout as Layout, ProgressionPathAccessView as Route};
+    use atlas_app_model::ProgressionOutcomeLayout as Layout;
     let incoming = direction == ProgressionPathDirection::Incoming;
-    let mut grant_heading = None;
-    for grant in page.grants.iter().take(limit) {
-        if grant_heading != Some(grant.heading.kind) {
-            line(2, &grant.heading.label);
-            grant_heading = Some(grant.heading.kind);
+    let rows = Connections::collect(page, incoming, limit);
+    let mut current = None;
+    let mut section = |heading: Option<&ProgressionOutcomeSection>| {
+        if let Some(title) = heading
+            && current != Some(title.kind)
+        {
+            line(2, &title.label);
         }
+        current = heading.map(|title| title.kind);
+    };
+    for grant in rows.grants {
+        section(Some(&grant.heading));
         if let Some(summary) = &grant.summary {
             line(4, summary);
         }
@@ -626,70 +703,57 @@ fn connection_rows(
         if !seen_notes.insert((note.heading.kind, &note.text)) {
             continue;
         }
-        line(2, &note.heading.label);
+        section(Some(&note.heading));
         line(4, &note.text);
     }
-    let mut heading = None;
-    let (links, remaining) =
-        connection_links(page, incoming, limit.saturating_sub(page.grants.len()));
-    let records = page.record_routes.iter().take(remaining);
-    let dependents = page.dependents.iter().take(remaining - records.len());
     let context = match direction {
         ProgressionPathDirection::Incoming => RouteContext::Independent,
         ProgressionPathDirection::Outgoing => RouteContext::NormalEntry,
     };
-    for link in links {
-        if let Route::Relation(r) = &link.route
-            && let Some(view) = r.outcome().map(|o| &o.presentation)
-        {
-            let title = if incoming {
-                &view.reverse_heading
-            } else {
-                &view.heading
-            };
-            if heading != Some(title.kind) {
-                line(2, &title.label);
-                heading = Some(title.kind);
-            }
-        }
-        line(2, &link.neighbor.label);
-        match &link.route {
-            atlas_app_model::ProgressionPathAccessView::Access(route) => {
-                print_routes(std::slice::from_ref(route.as_ref()), context, followup)
-            }
-            atlas_app_model::ProgressionPathAccessView::Relation(relation) => {
-                if let Some(view) = relation.outcome().map(|o| &o.presentation)
-                    && let Layout::Schedule { stage } = &view.layout
-                {
-                    line(4, stage);
-                } else if relation.outcome().is_none() {
-                    line(4, &title_at_level(&relation.label, relation.level));
-                } else if let Some(level) = relation.level {
-                    line(4, &format!("Level {level}"));
+    for neighbor in rows.neighbors {
+        let title = neighbor
+            .relations
+            .iter()
+            .find_map(|r| r.outcome())
+            .map(|o| {
+                if incoming {
+                    &o.presentation.reverse_heading
+                } else {
+                    &o.presentation.heading
                 }
-                for note in &relation.notes {
-                    line(4, note);
-                }
+            });
+        section(title);
+        if !title.is_some_and(|t| t.label == neighbor.label) {
+            line(2, neighbor.label);
+        }
+        print_routes(neighbor.routes.into_iter(), context, followup);
+        for relation in neighbor.relations {
+            if let Some(view) = relation.outcome().map(|o| &o.presentation)
+                && let Layout::Schedule { stage } = &view.layout
+            {
+                line(4, stage);
+            } else if relation.outcome().is_none() {
+                line(4, &title_at_level(&relation.label, relation.level));
+            } else if let Some(level) = relation.level {
+                line(4, &format!("Level {level}"));
+            }
+            for note in &relation.notes {
+                line(4, note);
             }
         }
-    }
-    for connection in records {
-        line(2, &connection.title);
-        if connection.routes.is_empty() && direction == ProgressionPathDirection::Incoming {
-            line(4, "Named prerequisite");
-        }
-        print_routes(&connection.routes, context, followup);
-        if connection.routes.is_empty() || !connection.witnesses.is_empty() {
+        for connection in neighbor.records {
+            if connection.routes.is_empty() && incoming {
+                line(4, "Named prerequisite");
+            }
             requirements(&connection.requirements, None, 4);
         }
-    }
-    for dependent in dependents {
-        line(2, &dependent.title);
-        requirements(
-            &dependent.requirements,
-            dependent.condensable_match.as_deref(),
-            4,
-        );
+        for dependent in neighbor.dependents {
+            requirements(
+                &dependent.requirements,
+                dependent.condensable_match.as_deref(),
+                4,
+            );
+        }
     }
 }
 
@@ -715,14 +779,15 @@ fn route_summary(
     }
 }
 
-fn print_routes(
-    routes: &[ProgressionAccessOccurrenceView],
+fn print_routes<'a>(
+    routes: impl ExactSizeIterator<Item = &'a ProgressionAccessOccurrenceView>,
     context: RouteContext,
     followup: &Followup<'_>,
 ) {
+    let mut routes = routes.peekable();
     let grouped = routes.len() > 1;
     let indent = if grouped { 6 } else { 4 };
-    if grouped && let Some(level) = routes[0].printed_level {
+    if grouped && let Some(level) = routes.peek().and_then(|r| r.printed_level) {
         line(4, &format!("Printed level {level}"));
     }
     for route in routes {
@@ -958,7 +1023,7 @@ fn access_entry(row: &ProgressionAccessEntryView, context: RouteContext, followu
     if let Some(selector) = row.selector.as_deref() {
         print_selector(selector, 4);
     }
-    print_routes(&row.routes, context, followup);
+    print_routes(row.routes.iter(), context, followup);
 }
 
 fn access_page(
@@ -1165,27 +1230,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn connection_preview_counts_neighbors_and_retains_all_their_routes() {
-        let links = ["a", "b", "c", "d", "a"].map(|key| {
-            serde_json::json!({
+    fn connections_budget_atomic_grants_then_neighbors_by_identity() {
+        let links = [
+            ("a", "first"),
+            ("b", "second"),
+            ("c", "third"),
+            ("a", "fourth"),
+            ("a", "first"),
+        ]
+        .map(|(key, id)| {
+            json!({
                 "neighbor":{"subject":{"kind":"record","record_key":key},"label":"Same name"},
-                "route":{"provider":"class","target":key,"id":key,"label":"Scheduled grant",
+                "route":{"provider":"class","target":key,"id":id,"label":"Scheduled grant",
                     "kind":"grant","mechanism":{"kind":"scheduled_grant"},"notes":[]}
             })
         });
-        let page: ProgressionGraphPageView =
-            serde_json::from_value(serde_json::json!({"links":links,"dependents":[]})).unwrap();
-        let preview = |limit| {
-            let (shown, left) = connection_links(&page, false, limit);
-            (
-                shown.into_iter().map(|l| l.route.id()).collect::<Vec<_>>(),
-                left,
-            )
+        let grant = |id: &str| {
+            json!({
+                "id":id,"grant":{"key":id,"alternatives":[]},
+                "heading":{"kind":"proficiencies","label":"Proficiencies"},
+                "notes":[],"destinations":[],"browse_skills":false,"summary":"One choice"
+            })
         };
-        assert_eq!(preview(0), (vec![], 0));
-        assert_eq!(preview(2), (vec!["a", "b", "a"], 0));
-        assert_eq!(preview(3), (vec!["a", "b", "c", "a"], 0));
-        assert_eq!(preview(5), (vec!["a", "b", "c", "d", "a"], 1));
+        let page: ProgressionGraphPageView = serde_json::from_value(json!({
+            "grants":[grant("one"),grant("two")],
+            "links": links,
+            "dependents":[{"navigation":{"record_key":"a","embedded_path":[]},
+                "title":"Same name","requirements":[],"witnesses":[]}],
+            "next_offset": 12
+        }))
+        .unwrap();
+        let preview = |limit| Connections::collect(&page, false, limit);
+        assert!(preview(0).grants.is_empty());
+        assert_eq!(preview(1).grants.len(), 1);
+        assert!(preview(1).neighbors.is_empty());
+        let rows = preview(3);
+        assert_eq!(rows.grants.len(), 2);
+        assert_eq!(rows.neighbors.len(), 1);
+        assert_eq!(rows.neighbors[0].dependents.len(), 1);
+        assert_eq!(
+            rows.neighbors[0]
+                .routes
+                .iter()
+                .map(|r| r.id.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "fourth"]
+        );
+        assert_eq!(preview(usize::MAX).neighbors.len(), 3);
     }
 
     #[test]

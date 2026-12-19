@@ -70,6 +70,23 @@ impl Fixture {
             let name = format!("Dependent {n:02}");
             write_feat(&key, &name, 4, &["Battle Medicine"]);
         }
+        // One record is both a named prerequisite and a source of a grant.
+        fs::write(root.join("packs/feats/mentor.json"), json!({
+            "_id":"mentor0000000001", "name":"Mentor", "type":"feat",
+            "system": {
+                "category":"general", "level":{"value":1},
+                "rules":[{"key":"GrantItem","uuid":"Compendium.pf2e.feats.Item.apprentice000001"}]
+            }
+        }).to_string()).unwrap();
+        write_feat(
+            "apprentice000001",
+            "Apprentice",
+            2,
+            &["Mentor", "trained in Religion"],
+        );
+        write_feat("journeyman000001", "Journeyman", 4, &["Mentor"]);
+        write_feat("master0000000001", "Master Artisan", 6, &["Mentor"]);
+        write_feat("teacher000000001", "Teacher", 8, &["Mentor"]);
         let index = directory.path().join("workspace.sqlite");
         let output = command()
             .args(["index", "build", "--no-embeddings", "--json", "--source"])
@@ -400,4 +417,44 @@ fn entry_evidence_is_an_explicit_access_json_option() {
         .as_array()
         .unwrap();
     assert!(!continuation.contains(&json!("--include-entry-requirements")));
+}
+
+#[test]
+fn text_counts_each_neighbor_once_across_grants_and_named_prerequisites() {
+    let fixture = Fixture::new();
+    let read = |record: &str, direction: &str| {
+        let output = fixture.run(&["record", "progression", record, "--direction", direction]);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for direction in ["overview", "outgoing-connections"] {
+        let rendered = read("Mentor", direction);
+        let (_, rows) = rendered.split_once("Outgoing connections").unwrap();
+        assert_eq!(
+            rows.lines().filter(|l| l.trim() == "Apprentice").count(),
+            1,
+            "{rows}"
+        );
+        assert!(rows.contains("Declared grant"), "{rows}");
+        assert!(rows.contains("Trained in Religion"), "{rows}");
+        assert!(
+            rows.contains("Journeyman") && rows.contains("Master Artisan"),
+            "{rows}"
+        );
+        assert_eq!(
+            rows.contains("Teacher"),
+            direction == "outgoing-connections",
+            "{rows}"
+        );
+    }
+    let incoming = read("Apprentice", "incoming-connections");
+    assert_eq!(
+        incoming.lines().filter(|l| l.trim() == "Mentor").count(),
+        1,
+        "{incoming}"
+    );
+    assert!(
+        incoming.contains("Declared grant") && incoming.contains("Named prerequisite"),
+        "{incoming}"
+    );
 }
