@@ -14,6 +14,43 @@ impl Review {
         let nonempty = |s: &str| !s.trim().is_empty() && s.trim() == s;
         let skill = |s: &String| STANDARD_SKILLS.contains(&s.as_str());
         let valid = match &self.rule {
+            Rule::ArmorTraining {
+                base,
+                additional,
+                requires,
+                unarmored_expert_level,
+            } => {
+                use super::types::Armor;
+                use atlas_domain::ClassProficiency::{Heavy, Light, Medium};
+                let mut categories = Vec::new();
+                let mut pieces = Vec::new();
+                owner.pack().as_str() == "feats-srd"
+                    && (1..=20).contains(unarmored_expert_level)
+                    && distinct(requires)
+                    && requires.iter().all(|c| matches!(c, Light | Medium | Heavy))
+                    && base.iter().any(|a| matches!(a, Armor::Category(_)))
+                    && !additional.is_empty()
+                    && base.iter().chain(additional).all(|a| match a {
+                        Armor::Category(c) => {
+                            categories.push(*c);
+                            matches!(c, Light | Medium | Heavy)
+                        }
+                        Armor::Piece { record, name } => {
+                            pieces.push(record);
+                            record.pack().as_str() == "equipment-srd"
+                                && nonempty(name)
+                                && self
+                                    .clause
+                                    .matches(&format!(
+                                        "@UUID[Compendium.pf2e.equipment-srd.Item.{name}]"
+                                    ))
+                                    .count()
+                                    == 1
+                        }
+                    })
+                    && distinct(&categories)
+                    && (pieces.is_empty() || distinct(&pieces))
+            }
             Rule::MiskeyedOption {
                 options,
                 flag,
@@ -66,15 +103,6 @@ impl Review {
                         .iter()
                         .all(|key| key != owner && key.pack().as_str() == "classfeatures")
             }
-            Rule::TrainedOrExpert {
-                skill: base,
-                alternatives,
-            } => {
-                skill(base)
-                    && distinct(alternatives)
-                    && alternatives.iter().all(skill)
-                    && alternatives.contains(base)
-            }
             Rule::GuardedSkill {
                 effects,
                 enhancement,
@@ -99,11 +127,29 @@ impl Review {
                             })
                     })
             }
-            Rule::DailyParent { parent, name } => {
-                parent != owner
-                    && parent.pack().as_str() == "feats-srd"
-                    && nonempty(name)
-                    && self.clause.contains(name)
+            Rule::DailyChoice {
+                option,
+                expiry,
+                prohibited,
+                parent,
+                name,
+                ..
+            } => {
+                nonempty(option)
+                    && nonempty(expiry)
+                    && self.clause.contains(expiry)
+                    && (prohibited.is_empty() || distinct(prohibited))
+                    && match (parent, name) {
+                        (None, None) => true,
+                        (Some(key), Some(name)) => {
+                            key != owner
+                                && key.pack().as_str() == "feats-srd"
+                                && nonempty(name)
+                                && expiry.contains(name)
+                                && self.clause.contains(name)
+                        }
+                        _ => false,
+                    }
             }
             Rule::ActionSkills {
                 action,
@@ -171,10 +217,27 @@ impl super::types::Training {
     pub(crate) fn valid(&self) -> bool {
         let mut keys = std::collections::BTreeSet::new();
         let mut claims = std::collections::BTreeSet::new();
+        let mut coawards = std::collections::BTreeSet::new();
         let subject = |s: &String| {
             STANDARD_SKILLS.contains(&s.as_str())
                 || super::is_named_lore(s)
                 || matches!(s.as_str(), "any_skill" | "any_lore" | "undead_lore")
+        };
+        let written_choice = |a: &super::types::Award| {
+            a.when.is_none()
+                && a.fallback.is_none()
+                && a.restriction.is_none()
+                && a.with_replacement.is_none()
+                && a.options.len() >= 2
+                && a.options.iter().enumerate().all(|(i, b)| {
+                    let [name] = b.subjects.as_slice() else {
+                        return false;
+                    };
+                    (STANDARD_SKILLS.contains(&name.as_str()) || super::is_named_lore(name))
+                        && !a.options[..i]
+                            .iter()
+                            .any(|p| p.label == b.label || p.subjects == b.subjects)
+                })
         };
         let lessons = |rows: &[super::types::Lesson], picks: u8, rules: &[usize]| {
             rows.iter().all(|row| {
@@ -210,7 +273,11 @@ impl super::types::Training {
                     && row.active.is_some() == row.comparison.is_some()
                     && (!row.structured || row.rule.is_some() && row.clause.is_none())
                     && row.also_trained.as_ref().is_none_or(|s| {
-                        subject(s) && (row.requires.is_some() || row.upgrade_if_trained)
+                        subject(s)
+                            && (row.requires.is_some()
+                                || row.upgrade_if_trained
+                                || row.selection == Some(atlas_domain::OutcomeSelection::Named)
+                                    && row.active.is_none())
                     })
                     && row.except.as_ref().is_none_or(|v| {
                         row.subjects == ["any_skill"]
@@ -223,7 +290,19 @@ impl super::types::Training {
             && self.digest.bytes().all(|c| c.is_ascii_hexdigit())
             && !self.award.is_empty()
             && self.award.iter().all(|a| {
-                !a.key.trim().is_empty()
+                a.with_replacement.as_ref().is_none_or(|pair| {
+                    pair.original != pair.replacement
+                        && pair.original.pack().as_str() == "feats-srd"
+                        && pair.replacement.pack().as_str() == "feats-srd"
+                        && !pair.condition.trim().is_empty()
+                        && a.clause.contains(&pair.condition)
+                        && self
+                            .award
+                            .iter()
+                            .filter(|other| other.with_replacement.is_some())
+                            .count()
+                            == 1
+                }) && !a.key.trim().is_empty()
                     && (!a.key.starts_with('/')
                         || a.prompts
                             .iter()
@@ -255,14 +334,19 @@ impl super::types::Training {
                         })
                     && (a.options.is_empty()
                         || (a.picks == 1
-                            && !a.claim.is_empty()
                             && a.grant.is_empty()
+                            && (!a.written_choice() || written_choice(a))
                             && a.options.iter().all(|b| {
                                 !b.label.is_empty()
                                     && b.subjects.len() >= a.claim.len()
                                     && distinct(&b.subjects)
                                     && b.subjects.iter().all(subject)
                             })))
+                    && a.coaward.as_ref().is_none_or(|target| {
+                        target.pack().as_str() == "feats-srd"
+                            && a.written_choice()
+                            && coawards.insert(target)
+                    })
                     && a.claim.iter().all(|i| claims.insert(i))
                     && a.paths.iter().all(|s| {
                         if s.contains('{') {
@@ -271,7 +355,7 @@ impl super::types::Training {
                             s.starts_with("system.skills.") && s.ends_with(".rank")
                         }
                     })
-                    && (!a.grant.is_empty() || !a.claim.is_empty())
+                    && (!a.grant.is_empty() || !a.claim.is_empty() || !a.options.is_empty())
                     && a.picks <= 2
                     && lessons(&a.grant, a.picks, &a.claim)
                     && a.when.is_some() != a.test.is_empty()

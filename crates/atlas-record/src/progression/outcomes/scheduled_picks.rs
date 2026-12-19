@@ -156,7 +156,7 @@ impl Context<'_> {
                 allowed
             });
             row.activation = activation.clone();
-            row.lifetime = super::temporary::daily(&review.clause, None);
+            row.lifetime = super::temporary::daily(&review.clause);
             row.stage = Some(stage);
             row.restrictions.push(restriction.clone());
             row.written = Some(review.clause.clone());

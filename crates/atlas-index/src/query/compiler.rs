@@ -563,7 +563,8 @@ pub(crate) fn query_field(
 ) -> Result<BoundField, crate::IndexError> {
     let mut field = bound_field(descriptor, scope);
     if matches!(descriptor.binding, Binding::HasProgression) {
-        field.value = crate::progression_availability::compile_has_progression(reader, parameters)?;
+        field.value =
+            crate::progression_availability::compile_has_progression(reader, parameters, None)?;
     }
     Ok(field)
 }

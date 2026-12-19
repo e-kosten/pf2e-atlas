@@ -80,7 +80,7 @@ pub fn skill_grants_at_award(
             grant.condition.as_ref(),
         )
     };
-    skill_grants(
+    let mut training = skill_grants(
         record,
         Award {
             before: grant.rule_index,
@@ -88,7 +88,15 @@ pub fn skill_grants_at_award(
             rechecked,
             prose,
         },
-    )
+    );
+    if !rechecked
+        && grant.plain_award
+        && grant.condition.is_none()
+        && let Some(choice) = super::outcomes::written_coaward(record, field, target, name)
+    {
+        training.choices.push(choice);
+    }
+    training
 }
 
 struct Award<'a> {

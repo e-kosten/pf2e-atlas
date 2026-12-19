@@ -30,6 +30,8 @@ pub fn restricts_increases(record: &SourceBackedRecord, name: &str) -> bool {
 
 enum Witness<'a> {
     Daily(&'a str),
+    Armor(&'a str),
+    Feat,
     Digest(&'a str),
     Clause(&'a str),
 }
@@ -64,6 +66,15 @@ impl Witness<'_> {
                             )
                     })
             }
+            Self::Feat => matches!(
+                SourceNodeView::from(record.source()),
+                SourceNodeView::Item(ItemSourceView::FeatSource(_))
+            ),
+            Self::Armor(name) => {
+                let source = SourceNodeView::from(record.source());
+                matches!(source, SourceNodeView::Item(ItemSourceView::ArmorSource(_)))
+                    && source.name().value().is_some_and(|n| n == *name)
+            }
             Self::Digest(expected) => description(record)
                 .is_some_and(|text| format!("{:x}", Sha256::digest(text.as_bytes())) == *expected),
             Self::Clause(clause) => description(record)
@@ -83,9 +94,6 @@ struct Links {
 static LINKS: LazyLock<Links> = LazyLock::new(|| {
     let mut links = Links::default();
     for (owner, entry) in CATALOG.iter().flatten() {
-        let Some(review) = entry.review.as_ref() else {
-            continue;
-        };
         let mut link = |target: &'static RecordKey, witness: Witness<'static>| {
             links
                 .targets
@@ -94,12 +102,37 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
                 .push((owner, witness));
             links.dependencies.entry(owner).or_default().push(target);
         };
+        for pair in entry
+            .training
+            .iter()
+            .flat_map(|t| &t.award)
+            .filter_map(|a| a.with_replacement.as_ref())
+        {
+            link(&pair.original, Witness::Feat);
+            link(&pair.replacement, Witness::Feat);
+        }
+        let Some(review) = entry.review.as_ref() else {
+            continue;
+        };
         match &review.rule {
+            Rule::ArmorTraining {
+                base, additional, ..
+            } => {
+                for target in base.iter().chain(additional) {
+                    if let reviewed::evidence::Armor::Piece { record, name } = target {
+                        link(record, Witness::Armor(name));
+                    }
+                }
+            }
             Rule::LoreIncreases { title, .. } => {
                 let reference = format!("Compendium.pf2e.{}.Item.{title}", owner.pack().as_str());
                 links.grants.insert(reference, owner);
             }
-            Rule::DailyParent { parent, name } => link(parent, Witness::Daily(name)),
+            Rule::DailyChoice {
+                parent: Some(parent),
+                name: Some(name),
+                ..
+            } => link(parent, Witness::Daily(name)),
             Rule::ActionSkills { action, digest, .. } => link(action, Witness::Digest(digest)),
             Rule::DailyPicks { gates, .. } => {
                 for gate in gates {
@@ -116,6 +149,7 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
 
 #[derive(Default)]
 pub struct ProficiencySupport {
+    feat_links: BTreeMap<&'static RecordKey, String>,
     schedules: BTreeMap<&'static RecordKey, lore::Schedule>,
     verified: BTreeMap<(&'static RecordKey, &'static RecordKey), Option<u8>>,
 }
@@ -148,6 +182,19 @@ impl ProficiencySupport {
         }
         if let Some((key, witnesses)) = LINKS.targets.get_key_value(record.key()) {
             for (owner, witness) in witnesses {
+                if matches!(witness, Witness::Feat) {
+                    self.feat_links.remove(key);
+                    let node = SourceNodeView::from(record.source());
+                    if witness.verified(record)
+                        && let Some(name) = node.name().value()
+                    {
+                        self.feat_links.insert(
+                            key,
+                            format!("Compendium.pf2e.{}.Item.{name}", key.pack().as_str()),
+                        );
+                    }
+                    continue;
+                }
                 if witness.verified(record) {
                     self.verified.insert(
                         (owner, key),
@@ -187,6 +234,34 @@ impl ProficiencySupport {
             }
         };
 
+        // Both named links and the original automation must still identify
+        // the reviewed feats before training can enter any discovery index.
+        if let Some(pair) = lookup
+            .and_then(|(_, entry)| entry.training.as_ref())
+            .and_then(|t| t.award.iter().find_map(|a| a.with_replacement.as_ref()))
+        {
+            let linked = |key: &RecordKey| {
+                self.feat_links.get(key).filter(|uuid| {
+                    context
+                        .description()
+                        .is_some_and(|text| text.matches(&format!("@UUID[{uuid}]")).count() == 1)
+                })
+            };
+            let valid = linked(&pair.replacement).is_some()
+                && linked(&pair.original).is_some_and(|uuid| {
+                    context.rules.iter().flatten().filter(|rule| {
+                        matches!(rule, RuleSource::GrantItem(grant) if grant.uuid.as_value() == Some(uuid))
+                    }).count() == 1
+                });
+            if !valid {
+                evidence.grants.retain(|e| e.with_replacement.is_none());
+                diagnostic(
+                    super::super::access::description(),
+                    ProficiencyIssue::MissingWitness,
+                );
+            }
+        }
+
         // A reference to another benefit can establish expiry without proving
         // the parent's selection time. This also applies to unreviewed links.
         for row in evidence.grants.iter_mut() {
@@ -199,7 +274,7 @@ impl ProficiencySupport {
                 continue;
             };
             let valid = review.is_some_and(|r| {
-                matches!(&r.rule, Rule::DailyParent { parent, name }
+                matches!(&r.rule, Rule::DailyChoice { parent: Some(parent), name: Some(name), .. }
                     if source == name && written(&r.clause) && supported(parent))
             });
             if !valid {
@@ -210,6 +285,16 @@ impl ProficiencySupport {
 
         let Some(review) = review else { return };
         match &review.rule {
+            Rule::ArmorTraining { .. } => {
+                if !written(&review.clause)
+                    || !defense::training(review, &mut evidence.grants, supported)
+                {
+                    diagnostic(
+                        super::super::access::description(),
+                        ProficiencyIssue::MissingWitness,
+                    );
+                }
+            }
             Rule::ActionSkills {
                 action,
                 group,

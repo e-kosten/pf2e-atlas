@@ -249,12 +249,16 @@ pub(super) fn record_paths(
                         let fields = std::iter::once(path.field.clone())
                             .chain(merged.map(|(_, item)| item.field.clone()))
                             .collect::<Vec<_>>();
-                        let identity = format!("declared-grant:{}", fields.join("|"));
+                        let mut identity = format!("declared-grant:{}", fields.join("|"));
+                        let occurrence = path.substitution.as_ref().and(path.occurrence.as_deref());
+                        if let Some(at) = occurrence {
+                            identity.push_str(at);
+                        }
                         let witnesses = fields.into_iter().map(|field| {
                             occurrence::evidence_view(
                                 ProgressionRouteEvidenceKind::Grant,
                                 &evidence(path.owner.clone(), field),
-                                None,
+                                occurrence,
                             )
                         });
                         let route = occurrence::occurrence(
@@ -266,6 +270,12 @@ pub(super) fn record_paths(
                             None,
                             witnesses,
                         );
+                        if let Some(award) = &path.substitution {
+                            selection
+                                .grants
+                                .substitutions
+                                .insert(route.id.clone(), award.clone());
+                        }
                         response.links.push(ProgressionGraphLinkView {
                             neighbor: record_node(retrieval, record),
                             route: ProgressionPathAccessView::Access(Box::new(route)),
@@ -313,6 +323,7 @@ pub(super) fn record_paths(
         let mut keys = outcome_keys(&page.entries)?;
         for grant in &page.grants {
             keys.extend(grant.inherited_from.iter().cloned());
+            keys.extend(grant.equipment.iter().map(|e| e.record.clone()));
             for (_, branch) in grant.branches() {
                 effect_keys(&branch.effect, &mut keys)?;
             }
@@ -587,6 +598,9 @@ fn effect_keys(
     keys: &mut BTreeSet<RecordKey>,
 ) -> AppServiceResult<()> {
     use atlas_domain::OutcomeCondition as Condition;
+    if let Some(pair) = &p.with_replacement {
+        keys.insert(pair.replacement.clone());
+    }
     fn collect(guard: &Condition, keys: &mut BTreeSet<RecordKey>) -> AppServiceResult<()> {
         match guard {
             Condition::PriorSelection { providers, .. } => {

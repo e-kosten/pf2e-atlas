@@ -105,20 +105,27 @@ fn alternative(s: &str) -> Option<&str> {
 #[cfg(test)]
 #[test]
 fn open_lore_requires_a_complete_slot() {
-    assert!(open_lore("a lore skill of your choice"));
-    assert!(!open_lore("a lore skill of your choice while in town"));
-    assert!(!open_lore("a lore skill of your choice or Diplomacy"));
+    assert_eq!(open_lore("a lore skill of your choice"), Some(Picks::One));
+    assert_eq!(
+        open_lore("two Lore skills of your choice"),
+        Some(Picks::DistinctPair)
+    );
+    assert!(open_lore("a lore skill of your choice while in town").is_none());
+    assert!(open_lore("a lore skill of your choice or Diplomacy").is_none());
 }
 
-fn open_lore(s: &str) -> bool {
+fn open_lore(s: &str) -> Option<Picks> {
+    if s.eq_ignore_ascii_case("two Lore skills of your choice") {
+        return Some(Picks::DistinctPair);
+    }
     [
-        "two Lore skills of your choice",
         "a Lore skill of your choice",
         "one Lore skill of your choice",
         "any one Lore skill of your choice",
     ]
     .iter()
     .any(|phrase| s.eq_ignore_ascii_case(phrase))
+    .then_some(Picks::One)
 }
 
 pub(in crate::progression) fn parse<'a>(clause: &'a str, body: &'a str) -> Option<Training<'a>> {
@@ -154,18 +161,12 @@ pub(in crate::progression) fn parse<'a>(clause: &'a str, body: &'a str) -> Optio
         if printed_choice || list.is_some() {
             return None;
         }
-        let (subjects, picks) = if open_lore(body) {
+        let (subjects, picks) = if let Some(picks) = open_lore(body) {
             let lore = Subject::SkillGroup {
                 group: atlas_domain::SkillGroup::AnyLore,
             };
-            if body
-                .get(..4)
-                .is_some_and(|s| s.eq_ignore_ascii_case("two "))
-            {
-                (vec![lore.clone(), lore], Picks::DistinctPair)
-            } else {
-                (vec![lore], Picks::One)
-            }
+            let count = if picks == Picks::DistinctPair { 2 } else { 1 };
+            (vec![lore; count], picks)
         } else {
             (vec![subject(body)?], Picks::Fixed)
         };
@@ -242,7 +243,7 @@ pub(in crate::progression) fn parts(body: &str) -> impl Iterator<Item = &str> {
             // another predicate. Never split a finite list on its commas.
             let pair = s
                 .split_once(", ")
-                .filter(|(first, tail)| subject(first).is_some() && open_lore(tail));
+                .filter(|(first, tail)| subject(first).is_some() && open_lore(tail).is_some());
             std::iter::once(pair.map_or(s, |(head, _)| head)).chain(pair.map(|(_, tail)| tail))
         })
         .filter(move |_| !bundled)

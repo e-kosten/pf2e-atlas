@@ -342,6 +342,7 @@ fn entry_deductions_require_one_compatible_provider_branch() {
                 allow_duplicate: None,
                 mechanism: Mechanism::DeclaredGrant {
                     declaration: Some(Box::new(Declaration {
+                        substitution: None,
                         timing: Timing::OnGrant,
                         in_memory_only: None,
                         reevaluate_on_update: None,
@@ -394,6 +395,7 @@ fn a_later_grant_rechecks_the_providers_old_requirements() {
         allow_duplicate: None,
         mechanism: Mechanism::DeclaredGrant {
             declaration: Some(Box::new(Declaration {
+                substitution: None,
                 timing: Timing::Rechecked,
                 in_memory_only: Some(true),
                 reevaluate_on_update: None,

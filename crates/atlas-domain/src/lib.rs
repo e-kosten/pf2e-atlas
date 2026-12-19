@@ -13,10 +13,10 @@ pub use proficiency::{
 };
 mod outcomes;
 pub use outcomes::{
-    OutcomeCondition, OutcomeDuration, OutcomeSelection, OutcomeTiming, OutcomeTrigger,
-    ProficiencyAlternative, ProficiencyBranch, ProficiencyDecision, ProficiencyGate,
-    ProficiencyGrant, ProficiencyOutcome, ProficiencyReplacement, ProficiencyStage,
-    ReplacementScope, SkillBinding,
+    FeatSubstitution, OutcomeCondition, OutcomeDuration, OutcomeSelection, OutcomeTiming,
+    OutcomeTrigger, ProficiencyAlternative, ProficiencyBranch, ProficiencyDecision,
+    ProficiencyEquipment, ProficiencyGate, ProficiencyGrant, ProficiencyOutcome,
+    ProficiencyReplacement, ProficiencyStage, ReplacementScope, SkillBinding,
 };
 mod progression;
 pub use progression::{

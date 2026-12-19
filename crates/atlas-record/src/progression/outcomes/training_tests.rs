@@ -802,3 +802,70 @@ fn pinned_background_open_lore_keeps_performance() {
             }
         )));
 }
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn written_choice_proves_only_its_simultaneous_grant() {
+    use crate::progression::{declared_grant_condition, skill_grants_at_award};
+    let mut doc = pinned("ancestry/orc/level-1/orc-warmask");
+    let facts = read(doc.clone());
+    let [grant] = facts.grants.as_slice() else {
+        panic!("expected one decision")
+    };
+    let [choice] = grant.alternatives.as_slice() else {
+        panic!("expected one choice")
+    };
+    assert_eq!(choice.picks, 1);
+    let pairs = [
+        ("The Gods", "Religion"),
+        ("The Land", "Nature"),
+        ("Magic", "Arcana"),
+        ("The Unknown", "Occultism"),
+    ];
+    assert_eq!(choice.effects.len(), pairs.len());
+    for (branch, (label, name)) in choice.effects.iter().zip(pairs) {
+        let row = &branch.effect;
+        assert_eq!(row.selection, Named);
+        assert_eq!(row.producer, None);
+        assert_eq!(row.subject, subject(name).unwrap());
+        assert_eq!(
+            row.decision,
+            Some(atlas_domain::ProficiencyDecision::OptionLabel {
+                token: label.into(),
+                tradition: None
+            })
+        );
+    }
+    let proof = |doc: &serde_json::Value, field: &str| {
+        let provider = record("feats-srd", doc.clone());
+        let grant = declared_grant_condition(&provider, field).unwrap();
+        skill_grants_at_award(
+            &provider,
+            &grant,
+            field,
+            &atlas_domain::RecordKey::parse("feats-srd:1Bt7uCW2WI4sM84P").unwrap(),
+            "Dubious Knowledge",
+        )
+    };
+    let field = "/system/rules/0/uuid";
+    let skills = proof(&doc, field);
+    assert_eq!(skills.choices.len(), 1);
+    assert_eq!(
+        skills.choices[0].options,
+        pairs.map(|(_, s)| subject(s).unwrap())
+    );
+    assert!(proof(&doc, "/system/rules/1/uuid").choices.is_empty());
+    let text = doc["system"]["description"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for edited in [
+        text.replace("Occultism", "Athletics"),
+        text.replace("Occultism", ""),
+        text.replace("trained in", "temporarily trained in"),
+        text.replace("You become trained", "If you are trained"),
+    ] {
+        doc["system"]["description"]["value"] = json!(edited);
+        assert!(proof(&doc, field).choices.is_empty());
+    }
+}

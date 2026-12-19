@@ -148,11 +148,7 @@ fn pinned_background_lists_preserve_the_complete_set_and_independent_sibling() {
             1
         );
     }
-    for path in [
-        "concordance-researcher",
-        "elementally-infused",
-        "animal-whisperer",
-    ] {
+    for path in ["concordance-researcher", "animal-whisperer"] {
         assert!(
             !proficiency_evidence(&record("backgrounds", load(path)))
                 .bindings()
@@ -425,4 +421,51 @@ fn open_lore_is_an_independent_symbolic_pick() {
             }]
         );
     }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn each_plane_determines_one_lore_without_a_second_pick() {
+    let mut doc = load("elementally-infused");
+    let facts = proficiency_evidence(&record("backgrounds", doc.clone()));
+    let [grant] = facts.grants.as_slice() else {
+        panic!("expected one plane decision")
+    };
+    let [choice] = grant.alternatives.as_slice() else {
+        panic!("expected one set of options")
+    };
+    assert_eq!(choice.picks, 1);
+    assert_eq!(choice.effects.len(), 6);
+    for (branch, plane) in choice
+        .effects
+        .iter()
+        .zip(["Air", "Earth", "Fire", "Metal", "Water", "Wood"])
+    {
+        let p = &branch.effect;
+        assert_eq!(p.rank, ProficiencyRank::Trained);
+        assert_eq!(p.producer, None);
+        assert_eq!(p.selection, OutcomeSelection::Named);
+        assert_eq!(
+            p.decision,
+            Some(ProficiencyDecision::OptionLabel {
+                token: plane.into(),
+                tradition: None
+            })
+        );
+        assert_eq!(
+            p.subject,
+            ProficiencySubject::Lore {
+                name: format!("Plane of {plane} Lore")
+            }
+        );
+    }
+    doc["system"]["trainedSkills"]["lore"] = json!(["Plane of Air Lore"]);
+    let changed = proficiency_evidence(&record("backgrounds", doc));
+    assert!(changed.bindings().len() <= 1);
+    assert!(
+        changed
+            .diagnostics
+            .iter()
+            .any(|d| d.reason == ProficiencyIssue::MissingWitness)
+    );
 }

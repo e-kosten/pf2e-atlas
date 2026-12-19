@@ -5517,6 +5517,17 @@ export const FacetUnavailableReason = {
 } as const;
 
 /**
+ * One acquisition alternative. The replacement feat and the training
+ * carrying this identity are awarded together. The condition is source text,
+ * not a predicate over a character.
+ */
+export interface FeatSubstitution {
+  condition: string;
+  original: RecordKey;
+  replacement: RecordKey;
+}
+
+/**
  * One proposed change and the saved value observed when editing began.
  */
 export interface FieldEditOptionString {
@@ -6759,6 +6770,7 @@ export interface ProficiencyOutcome {
   selection: OutcomeSelection;
   stage?: ProficiencyStage;
   subject: ProficiencySubject;
+  with_replacement?: FeatSubstitution;
   /** @nullable */
   written: string | null;
 }
@@ -6781,10 +6793,19 @@ export interface ProficiencyAlternative {
 }
 
 /**
+ * A specific item covered by a grant without awarding proficiency in its entire category.
+ */
+export interface ProficiencyEquipment {
+  eligibility: OutcomeCondition | null;
+  record: RecordKey;
+}
+
+/**
  * One source decision. Each alternative describes the awards taken together.
  */
 export interface ProficiencyGrant {
   alternatives: ProficiencyAlternative[];
+  equipment?: ProficiencyEquipment[];
   /** The verified source of this decision’s inherited rank schedule. */
   inherited_from?: RecordKey;
   key: string;
@@ -7341,6 +7362,7 @@ export interface ProgressionGrantDeclarationView {
   /** Authored automation flags. Omission differs from an explicit false. */
   in_memory_only?: boolean;
   reevaluate_on_update?: boolean;
+  substitution?: FeatSubstitution;
   timing: ProgressionGrantTriggerTiming;
 }
 

@@ -386,11 +386,10 @@ impl Context<'_> {
                 _ => return None,
             }
         } else if key.is_none() {
-            let text = self.description()?;
             let option = crate::source_record::foundry_slug(flag);
             let (producer, config) = self.temporary_prompt(index, &option)?;
             rows = self.configured(config, producer, field, value)?;
-            super::temporary::daily_choice(text, &mut rows)?;
+            self.daily_choice(&option, &mut rows)?;
         }
         for row in &mut rows {
             row.activation = activation.clone();

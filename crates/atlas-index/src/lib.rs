@@ -88,6 +88,7 @@ pub use progression_families::{
     NativeAncestryConnection, NativeAncestryFeat, ProgressionHeritage, ProgressionJournalLink,
 };
 mod progression_grants;
+mod progression_substitutions;
 pub use progression_grants::CheckedProgressionGrant;
 mod progression_outcomes;
 mod progression_paths;

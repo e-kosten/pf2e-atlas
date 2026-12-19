@@ -250,6 +250,9 @@ pub(super) fn append_rules(context: &Context<'_>, evidence: &mut SourceDecisions
         {
             continue;
         }
+        if super::defense::reserved(context, path) {
+            continue;
+        }
         let field = format!("/system/rules/{index}");
         let rows = (|| {
             if !supported_upgrade(effect)

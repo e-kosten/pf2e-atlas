@@ -372,6 +372,20 @@ remain independent.
    replaces Intimidation alone. [Provocator Dedication](../../crates/atlas-record/src/progression/records/feats-srd/VJ3wIsfmabK02SNg.toml)
    replaces Performance and the named choice together. Use a specific name
    like `Warfare Lore` for a named subject and `any_lore` for an open pick.
+   For a choice whose label determines the skill, use `options` as in
+   [Orc Warmask](../../crates/atlas-record/src/progression/records/feats-srd/1HsH8hE79MDsi8kK.toml).
+   Check the entire option set before using it to prove a simultaneous
+   feat prerequisite. For a skill substitute tied to one selected option,
+   `selected = true` excludes that option. List only additional exclusions
+   in `except`.
+
+   When a feat replaces another feat and awards training at the same time,
+   use `[training.award.with_replacement]` as in
+   [Cataphract Fleshwarp](../../crates/atlas-record/src/progression/records/heritages/PQuJEYI0UFl8W7fH.toml).
+   Check the original grant rule, both linked feats, and the exact condition
+   in the replacement clause. The condition describes the branch to readers.
+   Keep a duplicate-training fallback inside that branch. Verify both
+   directions and confirm the original feat no longer appears unconditional.
 4. For a new declaration, start with a digest of 64 zeros. Run the source
    audit below. It reports the computed digest on the left of a mismatch.
    Before accepting it, review the full passage, adjacent conditions, action,
@@ -383,6 +397,12 @@ remain independent.
 Start the coverage check from source declarations, including providers
 with no current outcomes. For a skill selector, follow the flag to its
 consumer and check each path, option predicate and resulting rank.
+For daily RollOption training, use `daily_choice` in `[evidence]` as in
+[Ancestral Longevity](../../crates/atlas-record/src/progression/records/feats-srd/WoLh16gyDp8y9WOZ.toml).
+Check the option identifier, prior rank, written expiry and any explicit
+restrictions. If expiry depends on another source, check that parent too.
+Silence about prerequisites does not grant permission.
+
 For a replacement, verify which picks it replaces, which subjects remain
 eligible and whether the condition refers to automatic or prior training.
 For conflicting evidence, test a corrected clause, a moved declaration

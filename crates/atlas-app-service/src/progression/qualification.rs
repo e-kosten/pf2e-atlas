@@ -41,6 +41,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// One selected page owns the checked inputs for both resolution and qualification.
 #[derive(Default)]
 pub(super) struct Grants {
+    pub(super) substitutions: BTreeMap<String, atlas_record::progression::CheckedSubstitution>,
     sources: BTreeMap<RecordKey, std::sync::Arc<SourceBackedRecord>>,
     checked: BTreeMap<(RecordKey, String), CheckedDeclaredGrant>,
 }
@@ -173,6 +174,9 @@ pub(super) fn project<'a, 'r>(
             Some((provider, target, grant_field(route, provider)?))
         }),
     )?;
+    for award in grants.substitutions.values() {
+        grant_targets.insert(award.pair.original.clone());
+    }
     let page = SelectedPage::load(
         retrieval,
         selection,
@@ -258,7 +262,39 @@ impl RouteProjection<'_, '_> {
         let context = context.or(rule_field.map(|_| ProofContext::Rule));
         let tree = page.requirements(&target);
         let empty = AwardSkills::default();
-        let skills = if !tree.is_empty()
+        let mut simultaneous = AwardSkills::default();
+        let skills = if let Some(award) = self.grants.substitutions.get(&route.id) {
+            let replacement = target == award.pair.replacement;
+            let condition = &award.pair.condition;
+            let description = if replacement {
+                let original = page
+                    .summaries
+                    .get(&award.pair.original)
+                    .map(super::record_title)
+                    .unwrap_or_else(|| "the original feat".into());
+                format!("If {condition}, you gain this feat instead of {original}.")
+            } else {
+                format!("You gain this feat unless {condition}.")
+            };
+            if let Mechanism::DeclaredGrant { declaration } = &mut route.mechanism {
+                let facts = declaration.get_or_insert_with(|| {
+                    Box::new(Declaration {
+                        substitution: None,
+                        expression: None,
+                        description: None,
+                        timing: Timing::OnGrant,
+                        in_memory_only: None,
+                        reevaluate_on_update: None,
+                    })
+                });
+                facts.substitution = Some(Box::new(award.pair.clone()));
+                facts.description = Some(description);
+            }
+            if replacement && let Some(training) = &award.training {
+                simultaneous.fixed.push(training.clone());
+            }
+            &simultaneous
+        } else if !tree.is_empty()
             && target.pack().as_str() == "feats-srd"
             && matches!(
                 route.mechanism,
@@ -647,6 +683,7 @@ fn declaration(checked: &CheckedDeclaredGrant) -> Declaration {
     };
     let expression = checked.condition.clone().map(predicate::project);
     Declaration {
+        substitution: None,
         in_memory_only: checked.in_memory_only,
         reevaluate_on_update: checked.reevaluate_on_update,
         description: expression

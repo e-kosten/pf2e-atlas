@@ -8,8 +8,9 @@ pub use catalog::symbolic_providers;
 mod choices;
 mod conditions;
 mod defense;
+pub use defense::armor_training_level;
 mod grants;
-pub(super) use grants::{Decisions, Picks};
+pub(super) use grants::{Decisions, Picks, written_coaward};
 mod increases;
 pub(super) mod lore;
 mod proficiencies;
@@ -183,6 +184,9 @@ fn members() -> impl Iterator<Item = atlas_domain::SkillBinding> {
             option: Some(i),
         })
 }
+mod substitutions;
+pub use substitutions::{CheckedSubstitution, checked_substitution, feat_substitutions};
+
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
     ProficiencySupport::default().interpret(record)
 }

@@ -24,6 +24,7 @@ pub(in crate::progression) struct Decisions(Vec<Pending>);
 
 #[derive(Clone)]
 struct Pending {
+    equipment: Vec<atlas_domain::ProficiencyEquipment>,
     inherited_from: Option<atlas_domain::RecordKey>,
     key: String,
     picks: Picks,
@@ -46,6 +47,7 @@ impl std::ops::Index<Location> for Decisions {
     }
 }
 mod binding;
+pub(in crate::progression) use binding::written_coaward;
 impl Decisions {
     pub(in crate::progression) fn declare(
         &mut self,
@@ -53,12 +55,21 @@ impl Decisions {
         picks: Picks,
         rows: impl IntoIterator<Item = ProficiencyOutcome>,
     ) {
-        let base = rows.into_iter().collect::<Vec<_>>();
+        self.with_equipment(key, picks, rows.into_iter().collect(), vec![]);
+    }
+    pub(super) fn with_equipment(
+        &mut self,
+        key: String,
+        picks: Picks,
+        base: Vec<ProficiencyOutcome>,
+        equipment: Vec<atlas_domain::ProficiencyEquipment>,
+    ) {
         if !base.is_empty() {
             self.0.push(Pending {
                 key,
                 picks,
                 base,
+                equipment,
                 inherited_from: None,
                 substitute: None,
             })
@@ -77,6 +88,7 @@ impl Decisions {
                 picks,
                 base: rows,
                 inherited_from: Some(source.clone()),
+                equipment: vec![],
                 substitute: None,
             });
         }
@@ -317,7 +329,7 @@ impl SourceDecisions {
             let effects = rows
                 .into_iter()
                 .map(|effect| ProficiencyBranch {
-                    timing: super::super::timing::proficiency(provider, &effect),
+                    timing: super::super::timing::initial_proficiency(provider, &effect),
                     effect,
                 })
                 .collect();
@@ -335,6 +347,7 @@ impl SourceDecisions {
             .filter_map(|pending| {
                 let field = pending.base.first()?.field.clone();
                 let mut grant = ProficiencyGrant {
+                    equipment: pending.equipment,
                     inherited_from: pending.inherited_from,
                     key: pending.key,
                     alternatives: vec![resolve(pending.picks, None, pending.base)],

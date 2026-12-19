@@ -397,6 +397,16 @@ Recipe v27 reserved reviewed clauses ahead of whole-title lookup.
 The additional skill substitutions, open Lore training and timing of
 dependent temporary ranks require a reference refresh from
 `record-progression/v27` to `record-progression/v28` on workspace schema 58.
+The contextual skill and Lore choices, conditional armor training and
+combined feat and skill substitutions advance the recipe to
+`record-progression/v29` on the same schema. A reviewed substitution
+links its training to the original and replacement feat keys. The reader
+verifies the provider and resolves the exact relationship occurrences
+before paging or testing availability. A stale substitution cannot fall
+back to the unconditional grant it claimed. Raw source relationships
+remain unchanged. Individual equipment references remain details on the
+provider and do not create category-wide proficiency rows.
+
 Setup includes the compiled prerequisites, aliases, training, linked evidence
 and reviewed grants in the reference input identity. A change to any of these
 inputs can require fresh preparation even when the PF2e checkout is unchanged.

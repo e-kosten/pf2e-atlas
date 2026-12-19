@@ -3,23 +3,14 @@
 use super::*;
 use atlas_domain::{Expiration, GrantLifetime, OutcomeTrigger, ProhibitedUse};
 
-pub(super) fn daily(text: &str, parent: Option<&str>) -> GrantLifetime {
+pub(super) fn daily(text: &str) -> GrantLifetime {
     let mut prohibited = vec![];
     if text.contains("you can't use it as a prerequisite for a skill increase or a permanent character option")
         || text.contains("you can't use them as a prerequisite for a skill increase or a permanent character option")
         || text.contains("you can't use it as a prerequisite for a permanent character option like a skill increase or a feat") {
         prohibited.extend([ProhibitedUse::SkillIncrease,ProhibitedUse::PermanentOption]);
     }
-    GrantLifetime::Temporary {
-        trigger: OutcomeTrigger::DailyPreparations,
-        expires: parent.map_or(Expiration::NextDailyPreparations, |source| {
-            Expiration::WithSource {
-                source: source.into(),
-            }
-        }),
-        prohibited,
-        permission: None,
-    }
+    GrantLifetime::daily(prohibited)
 }
 
 /// A rank rule can look unconditional even when the text limits the
@@ -68,7 +59,7 @@ pub(in crate::progression) fn declaration(
         if !end.starts_with("This proficiency lasts until you prepare again.") {
             return Some(GrantLifetime::Unknown);
         }
-        let mut lifetime = daily(end.split("</p>").next().unwrap_or(end), None);
+        let mut lifetime = daily(end.split("</p>").next().unwrap_or(end));
         if !sentence.starts_with("During your daily preparations, ")
             && let GrantLifetime::Temporary { trigger, .. } = &mut lifetime
         {
@@ -79,82 +70,47 @@ pub(in crate::progression) fn declaration(
     result
 }
 
-/// A RollOption supplies the choice, not its timing. For a dependent
-/// choice, the referenced source must independently establish the trigger.
-pub(super) fn daily_choice(text: &str, rows: &mut [ProficiencyOutcome]) -> Option<()> {
-    let prefix = "When you choose a skill in which to become trained with @UUID[Compendium.pf2e.feats-srd.Item.";
-    let (parent, statement, expected) = if let Some((_, tail)) = text.split_once(prefix) {
-        let (parent, tail) = tail.split_once("], you can also choose a skill in which ")?;
-        let statement = format!("This lasts until your {parent} expires.");
-        let tail = tail
-            .strip_prefix("you're ")
-            .or_else(|| tail.strip_prefix("you are "))?;
-        if !tail.starts_with(&format!(
-            "already trained and become an expert in that skill. {statement}"
-        )) {
+/// RollOption establishes the prompt and its eligible ranks. Its lifetime is
+/// supplied by the checked passage. Linked triggers still need parent evidence.
+impl Context<'_> {
+    pub(super) fn daily_choice(&self, option: &str, rows: &mut [ProficiencyOutcome]) -> Option<()> {
+        let review = self.review()?;
+        let reviewed::evidence::Rule::DailyChoice {
+            option: expected,
+            rank,
+            expiry,
+            prohibited,
+            name,
+            ..
+        } = &review.rule
+        else {
+            return None;
+        };
+        let text = self.description()?;
+        if expected != option || text.matches(&review.clause).count() != 1 {
             return None;
         }
-        (Some(parent), statement, ProficiencyRank::Expert)
-    } else {
-        let statement = "This proficiency lasts until you prepare again.";
-        let (_, tail) = text.split_once("During your daily preparations, you can ")?;
-        let (grant, _) = tail.split_once(&format!(" in one skill of your choice. {statement}"))?;
-        // The lead-in describes the activity, not a different rank.
-        // Admit a single purpose clause ending in a complete training verb.
-        let (activity, action) = grant.split_once(" to ").unwrap_or(("", grant));
-        if activity.split_whitespace().any(|word| {
-            matches!(
-                word,
-                "ally"
-                    | "allies"
-                    | "someone"
-                    | "another"
-                    | "target"
-                    | "creature"
-                    | "companion"
-                    | "they"
-                    | "them"
-            )
-        }) {
-            return None;
+        reviewed::sentence(text, &review.clause)?;
+        for row in rows {
+            if row.rank != *rank
+                || !matches!(&row.eligibility,Some(OutcomeCondition::PriorRank{subject,comparison:GrantComparison::Exact,rank: prior}) if subject==&row.subject && *prior==rank.preceding())
+            {
+                return None;
+            }
+            row.lifetime = GrantLifetime::Temporary {
+                trigger: OutcomeTrigger::DailyPreparations,
+                expires: name
+                    .as_ref()
+                    .map_or(Expiration::NextDailyPreparations, |source| {
+                        Expiration::WithSource {
+                            source: source.clone(),
+                        }
+                    }),
+                prohibited: prohibited.clone(),
+                permission: None,
+            };
+            row.written = Some(expiry.clone());
         }
-        if !matches!(
-            action,
-            "gain the trained proficiency rank" | "become trained" | "become temporarily trained"
-        ) || grant.contains(['.', ';', ',', '<', '>'])
-            || grant.split_whitespace().any(|word| {
-                matches!(
-                    word,
-                    "if" | "unless" | "only" | "without" | "not" | "otherwise"
-                )
-            })
-        {
-            return None;
-        }
-        (None, statement.to_owned(), ProficiencyRank::Trained)
-    };
-    for row in rows {
-        if row.rank != expected
-            || !matches!(&row.eligibility,Some(OutcomeCondition::PriorRank{subject,comparison:GrantComparison::Exact,rank}) if subject==&row.subject && *rank==expected.preceding())
-        {
-            return None;
-        }
-        row.lifetime = daily(text, parent);
-        row.written = Some(statement.clone());
+        Some(())
     }
-    Some(())
-}
-
-#[test]
-fn daily_choice_checks_the_purpose_and_expiry_independently_of_the_activity() {
-    let admitted = |action: &str| {
-        let text = format!(
-            "During your daily preparations, you can {action} in one skill of your choice. This proficiency lasts until you prepare again."
-        );
-        daily_choice(&text, &mut []).is_some()
-    };
-    assert!(admitted("review last night's notes to become trained"));
-    assert!(!admitted("instruct an ally to become trained"));
-    assert!(!admitted("practice only if rested to become trained"));
-    assert!(!admitted("become an expert"));
 }

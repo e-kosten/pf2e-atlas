@@ -213,9 +213,15 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         "feats/archetype/game-hunter/game-hunter-dedication",
         "feats/archetype/gladiator/gladiator-dedication",
         "feats/ancestry/shared-ancestry-feats/level-9/fey-ascension",
-        "feats/archetype/rose-warden/level-2/rose-warden-dedication",
+        "feats/class/investigator/level-1/flexible-studies",
+        "feats/ancestry/leshy/level-1/ageless-spirit",
         "feats/ancestry/versatile-heritages/naari/molten-wit",
         "feats/ancestry/elf/level-1/ancestral-longevity",
+        "feats/archetype/sentinel/sentinel-dedication",
+        "feats/archetype/hellknight/level-4/armigers-protection",
+        "equipment/hellknight-breastplate",
+        "equipment/hellknight-half-plate",
+        "equipment/hellknight-plate",
         "feats/ancestry/skeleton/level-5/past-life",
         "feats/ancestry/ghoran/level-9/endless-memories",
         "feats/archetype/shared-archetype-feats/level-8/skill-mastery",
@@ -226,6 +232,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         "heritages/shisk/lorekeeper-shisk",
     ] {
         let pack = match path.split_once('/').unwrap().0 {
+            "equipment" => "equipment-srd",
             "class-features" => "classfeatures",
             "actions" => "actionspf2e",
             "backgrounds" => "backgrounds",
@@ -240,7 +247,9 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         let Some(review) = &entry.review else {
             continue;
         };
-        let record = &sources[key];
+        let record = sources
+            .get(key)
+            .unwrap_or_else(|| panic!("missing evidence fixture for {key}"));
         let evidence = support.interpret(record);
         assert!(
             sentence(support::description(record).unwrap(), &review.clause).is_some(),
@@ -259,6 +268,23 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
             assert!(sources.contains_key(dependency));
         }
         match &review.rule {
+            Rule::ArmorTraining {
+                base, additional, ..
+            } => {
+                assert!(
+                    evidence.diagnostics.is_empty(),
+                    "{key}: {:?}",
+                    evidence.diagnostics
+                );
+                let [grant] = evidence.grants.as_slice() else {
+                    panic!("expected one armor award")
+                };
+                assert_eq!(dependencies.len(), grant.equipment.len());
+                assert_eq!(
+                    grant.branches().count(),
+                    4 * (base.len() + additional.len() - grant.equipment.len())
+                );
+            }
             Rule::GuardedSkill { effects, .. } => {
                 for e in effects {
                     let field = format!("/system/rules/{}", e.effect);
@@ -302,9 +328,9 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     assert_eq!(branch.effect.members.len(), STANDARD_SKILLS.len());
                 }
             }
-            Rule::DailyParent { .. } => {
+            Rule::DailyChoice { parent, .. } => {
                 assert_eq!(evidence.bindings().len(), 16);
-                assert_eq!(dependencies.len(), 1);
+                assert_eq!(dependencies.len(), usize::from(parent.is_some()));
                 assert!(evidence.bindings().iter().all(|r| matches!(
                     r.lifetime,
                     atlas_domain::GrantLifetime::Temporary {
@@ -410,7 +436,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 assert_eq!(choices[7].option, Some(8));
                 assert_eq!(choices[7].name, "Nature");
             }
-            Rule::TrainedOrExpert { .. } => assert_eq!(evidence.bindings().len(), 3),
             Rule::NamedLore {
                 name,
                 replaces: Some(replaces),
@@ -470,9 +495,8 @@ fn malformed_reviews_do_not_create_or_retarget_grants() {
             Rule::DailyPicks { .. } => {
                 doc["rule"]["gates"][0]["feature"]["record"] = json!(key);
             }
-            Rule::DailyParent { .. } => doc["rule"]["parent"] = json!(key),
+            Rule::DailyChoice { .. } => doc["rule"]["option"] = json!(""),
             Rule::ActionSkills { .. } => doc["rule"]["group"] = json!("any_skill"),
-            Rule::TrainedOrExpert { .. } => doc["rule"]["alternatives"][0] = json!("Stealth"),
             Rule::ExactIncreases { .. } => doc["rule"]["flags"] = json!(["same", "same"]),
             _ => doc["clause"] = json!(""),
         }

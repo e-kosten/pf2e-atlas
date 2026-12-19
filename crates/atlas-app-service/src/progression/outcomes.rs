@@ -294,6 +294,22 @@ enum EligibilityView {
     Schedule,
 }
 
+/// A single acquisition test can require several existing proficiencies.
+fn prior_training(test: &Condition) -> Option<String> {
+    let Condition::All(terms) = test else {
+        return None;
+    };
+    let names = terms.iter().map(|term| {
+        let Condition::PriorRank {
+            subject,
+            comparison: GrantComparison::AtLeast,
+            rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Trained),
+        } = term else { return None };
+        Some(proficiency_subject_label(subject))
+    }).collect::<Option<Vec<_>>>()?;
+    (!names.is_empty()).then(|| names.join(" and "))
+}
+
 /// A permanent option determined by prior training is resolved once. Later
 /// ranks inherit that decision, even after the first rank changes the answer.
 fn initial_eligibility(
@@ -321,8 +337,8 @@ fn initial_eligibility(
         guard => (std::slice::from_ref(guard), ""),
     };
     let automatic = effect.selection == OutcomeSelection::Automatic
-        && effect.producer.is_some()
-        && effect.option.is_some();
+        && ((effect.producer.is_some() && effect.option.is_some())
+            || matches!(effect.subject, ProficiencySubject::ClassCategory { .. }));
     let lore = effect.selection == OutcomeSelection::Open
         && matches!(
             effect.subject,
@@ -335,6 +351,15 @@ fn initial_eligibility(
         && effect.rank == atlas_domain::ProficiencyRank::Trained;
     if tests.is_empty() || !(automatic || lore) {
         return None;
+    }
+    if automatic
+        && negation.is_empty()
+        && view == EligibilityView::Focused
+        && let Some(names) = prior_training(test)
+    {
+        return Some(format!(
+            "Applies if you were already trained in {names} {when}."
+        ));
     }
     let requirements = tests
         .iter()
@@ -407,14 +432,22 @@ fn selected_training(availability: &Condition) -> Option<String> {
     let [Condition::All(guards)] = options.as_slice() else {
         return None;
     };
-    let [
-        Condition::Grant(choice @ GrantExpression::Choice { .. }),
-        Condition::PriorRank {
-            subject,
-            comparison: GrantComparison::AtLeast,
-            rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Trained),
-        },
-    ] = guards.as_slice()
+    let (choice, prior) = match guards.as_slice() {
+        [
+            Condition::Grant(choice @ GrantExpression::Choice { .. }),
+            prior,
+        ]
+        | [
+            prior,
+            Condition::Grant(choice @ GrantExpression::Choice { .. }),
+        ] => (choice, prior),
+        _ => return None,
+    };
+    let Condition::PriorRank {
+        subject,
+        comparison: GrantComparison::AtLeast,
+        rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Trained),
+    } = prior
     else {
         return None;
     };
@@ -480,12 +513,26 @@ fn replacement_note(
     format!("If {when}, become {rank} in {skill}{qualifier} instead.")
 }
 
+fn substitution_note(pair: &atlas_domain::FeatSubstitution, records: &Records) -> String {
+    let feat = records
+        .get(&pair.replacement)
+        .map(super::record_title)
+        .unwrap_or_else(|| "the replacement feat".into());
+    format!(
+        "If {}, you gain this training along with {feat}.",
+        pair.condition
+    )
+}
+
 pub(super) fn notes(
     owner: &RecordKey,
     outcome: &ProficiencyOutcome,
     records: &Records,
 ) -> Vec<String> {
     let mut notes = outcome.restrictions.clone();
+    if let Some(pair) = &outcome.with_replacement {
+        notes.push(substitution_note(pair, records));
+    }
     let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
     if let Some(replacement) = &outcome.replacement {
@@ -850,6 +897,13 @@ mod tests {
                 "If you choose Divine and you’re already trained in Religion, you can choose Arcana instead."
             ]
         );
+        let expected = show(&p);
+        let Condition::All(mut guards) = branch("PF2E.TraitDivine") else {
+            unreachable!()
+        };
+        guards.reverse();
+        p.availability = Some(Condition::Any(vec![Condition::All(guards)]));
+        assert_eq!(show(&p), expected);
         let general =
             ["If you’re already trained in the selected skill, you can choose Arcana instead."];
         p.availability = Some(Condition::Any(vec![branch("PF2E.Unknown")]));

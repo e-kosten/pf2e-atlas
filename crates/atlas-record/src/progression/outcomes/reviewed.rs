@@ -215,42 +215,6 @@ impl Context<'_> {
         let field = super::super::access::description();
         let valid = sentence(self.description().unwrap_or_default(), &review.clause).is_some();
         match &review.rule {
-            Rule::TrainedOrExpert {
-                skill,
-                alternatives,
-            } => {
-                let overlaps = |s: &ProficiencySubject| {
-                    alternatives
-                        .iter()
-                        .any(|n| named_skill(n).as_ref() == Some(s))
-                };
-                if valid
-                    && !evidence.grants.iter().any(|p| overlaps(&p.subject))
-                    && !self.disputed_target(evidence, false, overlaps)
-                    && let Some(subject) = named_skill(skill)
-                {
-                    let mut base = ProficiencyOutcome::fixed(field.into(), subject, Trained);
-                    base.written = Some(review.clause.clone());
-                    evidence
-                        .grants
-                        .declare("training".into(), Picks::Fixed, [base]);
-                    for (i, option) in alternatives.iter().enumerate() {
-                        let Some(subject) = named_skill(option) else {
-                            continue;
-                        };
-                        let mut row = ProficiencyOutcome::fixed(field.into(), subject, Expert);
-                        row.written = Some(review.clause.clone());
-
-                        row.option = Some(i);
-                        row.selection = OutcomeSelection::Named;
-                        row.eligibility = Some(trained(skill));
-                        evidence
-                            .grants
-                            .contribute("expert-choice".into(), Picks::One, row);
-                    }
-                    return;
-                }
-            }
             Rule::ExactIncreases { flags } => {
                 // The two prompts form one award. Match the rule paths first,
                 // so a moved or incomplete pair cannot claim an unrelated row.
@@ -329,43 +293,6 @@ use evidence as types;
 #[cfg(test)]
 #[path = "evidence/validation.rs"]
 mod validation;
-
-impl Context<'_> {
-    /// An unsupported rule matters only when it can address the same
-    /// subject. A dynamic target remains ambiguous for a written choice.
-    pub(super) fn disputed_target(
-        &self,
-        evidence: &SourceDecisions,
-        dynamic: bool,
-        matches: impl Fn(&ProficiencySubject) -> bool,
-    ) -> bool {
-        evidence.diagnostics.iter().any(|d| {
-            let Some(index) = d
-                .field
-                .strip_prefix("/system/rules/")
-                .and_then(|index| index.parse::<usize>().ok())
-            else {
-                return false;
-            };
-            let Some(Some(RuleSource::ActiveEffectLike(rule))) = self.rules.get(index) else {
-                return false;
-            };
-            let Some(path) = rule
-                .path
-                .as_value()
-                .and_then(|p| p.strip_prefix("system.skills."))
-            else {
-                return false;
-            };
-            let binding = path.strip_suffix(".rank").unwrap_or(path);
-            named_skill(binding)
-                .or_else(|| lore::lore(binding))
-                .as_ref()
-                .is_some_and(&matches)
-                || dynamic && binding.contains("{item|")
-        })
-    }
-}
 
 pub(super) fn review_for(record: &SourceBackedRecord) -> Option<&'static Review> {
     CATALOG.as_ref().ok()?.get(record.key())?.review.as_ref()

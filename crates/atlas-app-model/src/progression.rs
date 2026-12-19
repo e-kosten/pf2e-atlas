@@ -492,6 +492,9 @@ pub enum ProgressionRoutePrerequisitePolicy {
 pub struct ProgressionGrantDeclarationView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub substitution: Option<Box<atlas_domain::FeatSubstitution>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub expression: Option<Box<atlas_domain::GrantExpression>>,
     /// Display text only for a fully interpreted trigger.
     #[serde(default, skip_serializing_if = "Option::is_none")]

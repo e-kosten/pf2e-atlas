@@ -16,6 +16,12 @@ pub struct Review {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Rule {
+    ArmorTraining {
+        base: Vec<Armor>,
+        additional: Vec<Armor>,
+        requires: Vec<atlas_domain::ClassProficiency>,
+        unarmored_expert_level: u8,
+    },
     MiskeyedOption {
         options: Vec<String>,
         skill: String,
@@ -47,17 +53,17 @@ pub enum Rule {
         exclude: bool,
         providers: Vec<RecordKey>,
     },
-    TrainedOrExpert {
-        skill: String,
-        alternatives: [String; 2],
-    },
     GuardedSkill {
         effects: Vec<GuardedSkill>,
         enhancement: Option<String>,
     },
-    DailyParent {
-        parent: RecordKey,
-        name: String,
+    DailyChoice {
+        option: String,
+        rank: ProficiencyRank,
+        expiry: String,
+        prohibited: Vec<atlas_domain::ProhibitedUse>,
+        parent: Option<RecordKey>,
+        name: Option<String>,
     },
     ActionSkills {
         action: RecordKey,
@@ -71,6 +77,13 @@ pub enum Rule {
         picks: [Pick; 2],
         gates: Vec<Gate>,
     },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Armor {
+    Category(atlas_domain::ClassProficiency),
+    Piece { record: RecordKey, name: String },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -147,6 +160,7 @@ impl Prompt {
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Award {
+    pub with_replacement: Option<atlas_domain::FeatSubstitution>,
     pub key: String,
     pub clause: String,
     #[serde(default)]
@@ -166,7 +180,16 @@ pub struct Award {
     pub fallback: Option<Fallback>,
     #[serde(default)]
     pub options: Vec<Bundle>,
+    /// A simultaneous grant whose prerequisite can use this entire choice.
+    pub coaward: Option<RecordKey>,
     pub restriction: Option<String>,
+}
+
+impl Award {
+    /// The written option itself determines one named skill or Lore.
+    pub fn written_choice(&self) -> bool {
+        self.claim.is_empty() && !self.options.is_empty()
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone)]

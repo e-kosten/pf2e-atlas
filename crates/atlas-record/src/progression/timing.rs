@@ -84,7 +84,8 @@ fn prompt_guard(g: &GrantExpression) -> bool {
     }
 }
 
-pub fn proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTiming {
+/// Before resolving same-provider dependencies. Consumers use the finalized branch timing.
+pub(super) fn initial_proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTiming {
     if let Some(stage) = &row.stage
         && stage.selector.is_some()
         && let atlas_domain::GrantLifetime::Temporary { trigger, .. } = &row.lifetime
@@ -298,6 +299,7 @@ mod tests {
             timing: direct(Some(4), Some(level)),
         };
         let mut source = ProficiencyGrant {
+            equipment: vec![],
             key: "schedule".into(),
             inherited_from: None,
             alternatives: vec![ProficiencyAlternative {
@@ -332,7 +334,7 @@ mod tests {
             },
             atlas_domain::ProficiencyRank::Trained,
         );
-        assert_eq!(proficiency(Some(1), &row), direct(Some(1), None));
+        assert_eq!(initial_proficiency(Some(1), &row), direct(Some(1), None));
         row.rank = atlas_domain::ProficiencyRank::Expert;
         row.activation = Some(Condition::PriorRank {
             subject: atlas_domain::ProficiencySubject::Skill {
@@ -341,7 +343,7 @@ mod tests {
             comparison: atlas_domain::GrantComparison::AtLeast,
             rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Legendary),
         });
-        assert_eq!(proficiency(Some(1), &row), unknown());
+        assert_eq!(initial_proficiency(Some(1), &row), unknown());
     }
     #[test]
     fn distinguish_provider_stage_and_unknown_conditions() {
@@ -360,7 +362,7 @@ mod tests {
             atlas_domain::ProficiencyRank::Expert,
         );
         assert_eq!(
-            proficiency(Some(2), &row),
+            initial_proficiency(Some(2), &row),
             OutcomeTiming {
                 trigger: Trigger::Acquisition,
                 earliest_level: Some(2)
@@ -384,14 +386,14 @@ mod tests {
                     .into(),
             })),
         }));
-        assert_eq!(proficiency(Some(2), &row), direct(Some(2), None));
+        assert_eq!(initial_proficiency(Some(2), &row), direct(Some(2), None));
         row.lifetime = atlas_domain::GrantLifetime::Temporary {
             trigger: Trigger::Unknown,
             expires: atlas_domain::Expiration::Unknown,
             prohibited: vec![],
             permission: None,
         };
-        assert_eq!(proficiency(Some(2), &row), unknown());
+        assert_eq!(initial_proficiency(Some(2), &row), unknown());
         row.lifetime = atlas_domain::GrantLifetime::event(atlas_domain::Expiration::Unknown);
         row.activation = Some(Condition::Grant(GrantExpression::Option {
             family: GrantOption::Feature,
@@ -400,7 +402,7 @@ mod tests {
             label_token: None,
         }));
         assert_eq!(
-            proficiency(Some(2), &row),
+            initial_proficiency(Some(2), &row),
             OutcomeTiming {
                 trigger: Trigger::Event,
                 earliest_level: None

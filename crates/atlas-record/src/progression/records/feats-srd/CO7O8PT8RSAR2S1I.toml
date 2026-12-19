@@ -18,4 +18,4 @@ claim = [4]
 paths = ["system.skills.{item|flags.system.rulesSelections.dragonscaledSkill}.rank"]
 prompts = [{ rule = 3, flag = "dragonscaledSkill" }]
 picks = 1
-fallback = { condition = "you’re already trained in the skill you chose", selected = true, grant = [{ subjects = ["any_skill"], selection = "open", except = ["Arcana", "Intimidation", "Nature", "Occultism", "Religion"] }] }
+fallback = { condition = "you’re already trained in the skill you chose", selected = true, grant = [{ subjects = ["any_skill"], selection = "open", except = ["Intimidation"] }] }

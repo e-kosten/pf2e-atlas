@@ -1085,6 +1085,46 @@ fn describe_conditions(
     notes
 }
 
+fn armor_training(
+    grant: &Grant,
+    routes: &Routes,
+    retrieval: &AtlasRetrievalService,
+    records: &super::Records,
+) -> crate::AppServiceResult<Table> {
+    use atlas_domain::ProficiencyRank::Trained;
+    let mut rows = vec![];
+    let mut add = |armor: Cell, eligibility: Option<&Guard>| {
+        let when = match eligibility {
+            None => "When acquired".into(),
+            Some(test) => super::prior_training(test)
+                .map(|s| format!("If already trained in {s} when acquired"))
+                .unwrap_or_else(|| restriction(test, records)),
+        };
+        rows.push(Row {
+            cells: vec![armor, cell(when)],
+        });
+    };
+    for (_, branch) in grant.branches().filter(|(_, b)| b.effect.rank == Trained) {
+        let p = &branch.effect;
+        let mut armor = routes.destination(p);
+        armor.text = subject(&p.subject).into_owned();
+        add(armor, p.eligibility.as_ref());
+    }
+    for piece in &grant.equipment {
+        let record = records.get(&piece.record).ok_or_else(|| {
+            graph::invalid_artifact(format!("Missing armor reference {}", piece.record))
+        })?;
+        let mut armor = cell(record_title(record));
+        armor.feature = Some(navigation(&piece.record, retrieval));
+        add(armor, piece.eligibility.as_ref());
+    }
+    Ok(Table {
+        label: "Armor training".into(),
+        columns: vec!["Armor".into(), "When you become trained".into()],
+        rows,
+    })
+}
+
 pub(in crate::progression) fn grant_view(
     key: &RecordKey,
     grant: Grant,
@@ -1127,7 +1167,10 @@ pub(in crate::progression) fn grant_view(
     } else {
         None
     };
-    let table = if let Some(t) = rank_table.or_else(|| options(choice, &routes)) {
+    let armor_level = atlas_record::progression::armor_training_level(&grant);
+    let table = if armor_level.is_some() {
+        Some(armor_training(&grant, &routes, retrieval, records)?)
+    } else if let Some(t) = rank_table.or_else(|| options(choice, &routes)) {
         Some(t)
     } else if let Some(source) = &mut inheritance
         && grant.alternatives.len() == 1
@@ -1140,14 +1183,28 @@ pub(in crate::progression) fn grant_view(
         schedule(choice, &routes, retrieval, records)?
     };
     let summary = assignment.or_else(|| summary(choice, table.is_some()));
-    let mut notes = describe_conditions(
-        key,
-        choice,
-        table.is_some(),
-        prior_in_table,
-        summary.is_some(),
-        records,
-    );
+    let mut notes = if let Some(level) = armor_level {
+        vec![
+            "When a class feature grants you expert or higher proficiency in any armor, you gain that rank in the armor granted by this feat.".into(),
+            format!("From level {level}, you also become an expert in that armor if a class feature grants you expert proficiency in unarmored defense."),
+        ]
+    } else {
+        describe_conditions(
+            key,
+            choice,
+            table.is_some(),
+            prior_in_table,
+            summary.is_some(),
+            records,
+        )
+    };
+    if let Some(pair) = choice
+        .effects
+        .first()
+        .and_then(|b| b.effect.with_replacement.as_ref())
+    {
+        notes.insert(0, super::substitution_note(pair, records));
+    }
     notes.extend(grant.alternatives.iter().filter_map(replacement_summary));
     let mut seen = Vec::new();
     let destinations = routes
@@ -1741,6 +1798,44 @@ mod tests {
             [
                 "You become trained in Society if you were untrained in it when you took the feat.",
                 "You become an expert in Society if you were already trained in it when you took the feat."
+            ]
+        );
+    }
+
+    #[test]
+    fn class_feature_training_keeps_the_acquisition_test_and_later_trigger_separate() {
+        use atlas_domain::ClassProficiency::{Heavy, Light, Medium};
+        let category = |category| Subject::ClassCategory { category };
+        let mut p = Effect::fixed(
+            "/system/description/value".into(),
+            category(Heavy),
+            ProficiencyRank::Expert,
+        );
+        p.selection = OutcomeSelection::Automatic;
+        let prior = Guard::All(
+            [Light, Medium]
+                .map(|category| Guard::PriorRank {
+                    subject: Subject::ClassCategory { category },
+                    comparison: GrantComparison::AtLeast,
+                    rank: ProficiencyState::Ranked(ProficiencyRank::Trained),
+                })
+                .into(),
+        );
+        assert_eq!(
+            super::super::prior_training(&prior).as_deref(),
+            Some("light armor and medium armor")
+        );
+        p.eligibility = Some(prior);
+        p.activation = Some(Guard::ClassFeatureRank {
+            class: None,
+            subject: category(Light),
+            rank: ProficiencyRank::Expert,
+        });
+        assert_eq!(
+            super::super::notes(&feat(), &p, &Default::default()),
+            [
+                "Applies if you were already trained in light armor and medium armor when you took the feat.",
+                "Applies if a class feature grants you expert proficiency in light armor."
             ]
         );
     }

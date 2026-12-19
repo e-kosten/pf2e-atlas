@@ -396,7 +396,7 @@ impl crate::SqliteIndexReader {
         Ok(SpellAdvancementPreparation::default())
     }
 
-    fn proficiency_support<'a>(
+    pub(super) fn proficiency_support<'a>(
         &self,
         sources: impl IntoIterator<Item = &'a SourceBackedRecord>,
     ) -> Result<progression::ProficiencySupport, IndexError> {

@@ -9,6 +9,169 @@ use atlas_domain::{
     ProficiencyState,
 };
 use atlas_foundry_model::generated::StringOrNumber;
+use reviewed::evidence::{Armor, Review, Rule};
+
+#[cfg(test)]
+mod tests;
+
+fn class_rank(category: ClassProficiency, rank: ProficiencyRank, class: Option<&str>) -> Condition {
+    Condition::ClassFeatureRank {
+        class: class.map(str::to_owned),
+        subject: subject(category),
+        rank,
+    }
+}
+
+fn propagation(
+    target: ClassProficiency,
+    rank: ProficiencyRank,
+    unarmored_expert_level: u8,
+) -> Condition {
+    let mut triggers = [Light, Medium, Heavy]
+        .into_iter()
+        .filter(|&category| category != target)
+        .map(|category| class_rank(category, rank, None))
+        .collect::<Vec<_>>();
+    if rank == Expert {
+        triggers.push(Condition::All(vec![
+            class_rank(Unarmored, Expert, None),
+            Condition::Grant(GrantExpression::Level {
+                comparison: GrantComparison::AtLeast,
+                level: unarmored_expert_level,
+            }),
+        ]));
+    }
+    Condition::Any(triggers)
+}
+
+/// A single summary can describe all upgrades only when each category follows
+/// the same class features. Reuse the activation builder to check the whole
+/// schedule, including the alternative level gate for unarmored expertise.
+pub fn armor_training_level(grant: &atlas_domain::ProficiencyGrant) -> Option<u8> {
+    let [choice] = grant.alternatives.as_slice() else {
+        return None;
+    };
+    let (groups, remainder) = choice.effects.as_chunks::<4>();
+    if choice.picks != 0 || !remainder.is_empty() {
+        return None;
+    }
+    let Condition::Any(conditions) = groups.first()?[1].effect.activation.as_ref()? else {
+        return None;
+    };
+    let level = conditions.iter().find_map(|c| {
+        let Condition::All(guards) = c else {
+            return None;
+        };
+        guards.iter().find_map(|g| match g {
+            Condition::Grant(GrantExpression::Level { level, .. }) => Some(*level),
+            _ => None,
+        })
+    })?;
+    for group in groups {
+        let first = &group[0].effect;
+        let ProficiencySubject::ClassCategory {
+            category: target @ (Light | Medium | Heavy),
+        } = first.subject
+        else {
+            return None;
+        };
+        for (stage, rank) in group.iter().zip([Trained, Expert, Master, Legendary]) {
+            let p = &stage.effect;
+            if p.subject != first.subject
+                || p.rank != rank
+                || p.eligibility != first.eligibility
+                || p.level.is_some()
+                || p.availability.is_some()
+                || !p.restrictions.is_empty()
+                || p.activation != (rank != Trained).then(|| propagation(target, rank, level))
+            {
+                return None;
+            }
+        }
+    }
+    Some(level)
+}
+
+/// A reviewed schedule owns only the category paths that it supplies. Do
+/// not also report the corresponding automation as an unsupported effect.
+pub(super) fn reserved(context: &Context<'_>, path: &str) -> bool {
+    let category = match path {
+        "system.proficiencies.defenses.light.rank" => Light,
+        "system.proficiencies.defenses.medium.rank" => Medium,
+        "system.proficiencies.defenses.heavy.rank" => Heavy,
+        _ => return false,
+    };
+    matches!(context.review().map(|r| &r.rule),
+        Some(Rule::ArmorTraining { base, additional, .. })
+            if base.iter().chain(additional).any(|target|
+                matches!(target, Armor::Category(c) if *c == category)))
+}
+
+/// Keep the qualifying armor at acquisition separate from later class features.
+/// Specific suits are linked details of this award, never category-wide ranks.
+pub(super) fn training(
+    review: &'static Review,
+    grants: &mut Decisions,
+    supported: impl Fn(&'static atlas_domain::RecordKey) -> bool,
+) -> bool {
+    let Rule::ArmorTraining {
+        base,
+        additional,
+        requires,
+        unarmored_expert_level,
+    } = &review.rule
+    else {
+        return false;
+    };
+    let prior = Condition::All(
+        requires
+            .iter()
+            .map(|&category| Condition::PriorRank {
+                subject: subject(category),
+                rank: ProficiencyState::Ranked(Trained),
+                comparison: GrantComparison::AtLeast,
+            })
+            .collect(),
+    );
+    let mut rows = Vec::new();
+    let mut equipment = Vec::new();
+    let mut verified = true;
+    let field = super::super::access::description();
+    for (targets, eligibility) in [(base, None), (additional, Some(prior))] {
+        for armor in targets {
+            match armor {
+                Armor::Piece { record, .. } => {
+                    if supported(record) {
+                        equipment.push(atlas_domain::ProficiencyEquipment {
+                            record: record.clone(),
+                            eligibility: eligibility.clone(),
+                        });
+                    } else {
+                        verified = false;
+                    }
+                }
+                Armor::Category(category) => {
+                    for rank in [Trained, Expert, Master, Legendary] {
+                        let mut row =
+                            ProficiencyOutcome::fixed(field.into(), subject(*category), rank);
+                        row.written = Some(review.clause.clone());
+                        row.eligibility.clone_from(&eligibility);
+                        if rank != Trained || eligibility.is_some() {
+                            row.selection = OutcomeSelection::Automatic;
+                        }
+                        if rank != Trained {
+                            row.activation =
+                                Some(propagation(*category, rank, *unarmored_expert_level));
+                        }
+                        rows.push(row);
+                    }
+                }
+            }
+        }
+    }
+    grants.with_equipment(format!("{field}:armor"), Picks::Fixed, rows, equipment);
+    verified
+}
 
 // The automation either copies the rank or schedules its upper bound.
 // Only the written clause identifies the class-feature trigger.
@@ -143,11 +306,7 @@ pub(super) fn inherited(
                         rank: ProficiencyState::Ranked(rank),
                         comparison: GrantComparison::AtLeast,
                     },
-                    Trigger::Feature(class) => Condition::ClassFeatureRank {
-                        class: class.map(str::to_owned),
-                        subject: subject(base),
-                        rank,
-                    },
+                    Trigger::Feature(class) => class_rank(base, rank, class),
                 })
                 .collect::<Vec<_>>();
             row.selection = OutcomeSelection::Automatic;

@@ -115,24 +115,27 @@ fn expand(terms: &[Lesson], clause: &str, excluded: &[Subject]) -> Option<Vec<Pr
             if let Some(rank) = term.active {
                 row.activation = Some(prior(&s, term.comparison?, rank));
             }
-            if let Some(rank) = term.requires {
-                let first = prior(&s, GrantComparison::Exact, rank);
-                let second = if let Some(name) = &term.also_trained {
-                    Some(prior(
-                        &subject(name)?,
-                        GrantComparison::AtLeast,
-                        Threshold::Trained,
-                    ))
+            let also = match &term.also_trained {
+                Some(name) => Some(prior(
+                    &subject(name)?,
+                    GrantComparison::AtLeast,
+                    Threshold::Trained,
+                )),
+                None => term
+                    .different
+                    .map(|producer| OutcomeCondition::DifferentPick { producer }),
+            };
+            if !term.upgrade_if_trained {
+                row.eligibility = if let Some(rank) = term.requires {
+                    let first = prior(&s, GrantComparison::Exact, rank);
+                    Some(match also {
+                        Some(next) => OutcomeCondition::All(vec![first, next]),
+                        None => first,
+                    })
                 } else {
-                    term.different
-                        .map(|producer| OutcomeCondition::DifferentPick { producer })
+                    also
                 };
-                row.eligibility = Some(match second {
-                    Some(next) => OutcomeCondition::All(vec![first, next]),
-                    None => first,
-                });
-            }
-            if term.upgrade_if_trained {
+            } else {
                 for (rank, required) in [
                     (Rank::Trained, Threshold::Untrained),
                     (Rank::Expert, Threshold::Trained),
@@ -142,15 +145,8 @@ fn expand(terms: &[Lesson], clause: &str, excluded: &[Subject]) -> Option<Vec<Pr
                     let mut guard = prior(&s, GrantComparison::Exact, required);
                     if rank == Rank::Expert {
                         stage.field = access::description().into();
-                        if let Some(other) = &term.also_trained {
-                            guard = OutcomeCondition::All(vec![
-                                guard,
-                                prior(
-                                    &subject(other)?,
-                                    GrantComparison::AtLeast,
-                                    Threshold::Trained,
-                                ),
-                            ]);
+                        if let Some(other) = &also {
+                            guard = OutcomeCondition::All(vec![guard, other.clone()]);
                         }
                     }
                     if row.selection == OutcomeSelection::Automatic {
@@ -160,13 +156,13 @@ fn expand(terms: &[Lesson], clause: &str, excluded: &[Subject]) -> Option<Vec<Pr
                     }
                     rows.push(stage);
                 }
-            } else {
+                continue;
+            }
+            rows.push(row.clone());
+            for stage in &term.then {
+                row.level = Some(stage.level);
+                row.rank = stage.rank;
                 rows.push(row.clone());
-                for stage in &term.then {
-                    row.level = Some(stage.level);
-                    row.rank = stage.rank;
-                    rows.push(row.clone());
-                }
             }
         }
     }
@@ -182,8 +178,12 @@ fn selected_fallback(
 ) -> Option<()> {
     let [pool] = rows.as_slice() else { return None };
     let mut choices = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
     for entry in base {
-        if !matches!(entry.subject, Subject::Skill { .. }) {
+        let Subject::Skill { name } = &entry.subject else {
+            return None;
+        };
+        if !names.insert(name) {
             return None;
         }
         let producer = entry.producer?;
@@ -214,13 +214,18 @@ fn selected_fallback(
         ]));
     }
     let mut result = pool.clone();
+    // The general pool is disjoint from the per-option substitutes below.
+    result.members.retain(|m| !names.contains(&m.name));
     result.availability = Some(OutcomeCondition::Any(choices.clone()));
     let mut extra = Vec::new();
     for (index, entry) in base.iter().enumerate() {
         let mut other = pool.clone();
-        other.members = members()
-            .filter(|m| matches!(&entry.subject,Subject::Skill{name} if name==&m.name))
-            .collect();
+        other
+            .members
+            .retain(|m| matches!(&entry.subject,Subject::Skill{name} if name==&m.name));
+        if other.members.is_empty() {
+            continue;
+        }
         let mut remaining = choices.clone();
         remaining.remove(index);
         other.availability = Some(OutcomeCondition::Any(remaining));
@@ -250,6 +255,7 @@ impl Fallback {
                 result
             }
         };
+        let excluded = if self.selected { &[][..] } else { &affected };
         let mut rows = if self.grant.is_empty() {
             let mut row = ProficiencyOutcome::fixed(
                 access::description().into(),
@@ -258,10 +264,10 @@ impl Fallback {
             );
             row.selection = OutcomeSelection::Open;
             row.written = Some(clause.into());
-            restrict(&mut row, &affected);
+            restrict(&mut row, excluded);
             vec![row]
         } else {
-            expand(&self.grant, clause, &affected)?
+            expand(&self.grant, clause, excluded)?
         };
         if self.selected {
             selected_fallback(context, base, &mut rows)?;
@@ -301,6 +307,16 @@ impl Award {
                 tradition: None,
             };
             for (slot, s) in subjects(&bundle.subjects)?.into_iter().enumerate() {
+                if self.claim.is_empty() {
+                    let mut row =
+                        ProficiencyOutcome::fixed(access::description().into(), s, Rank::Trained);
+                    row.selection = OutcomeSelection::Named;
+                    row.decision = Some(label.clone());
+                    row.written = Some(self.clause.clone());
+                    row.option = Some(option);
+                    rows.push(row);
+                    continue;
+                }
                 let id = self.claim.get(slot).unwrap_or(self.claim.first()?);
                 let witness = original.iter().find(|r| {
                     r.option == Some(option)
@@ -359,11 +375,20 @@ impl Award {
                 row.availability = Some(guard.clone());
             }
         }
-        let substitute = match &self.fallback {
+        let mut substitute = match &self.fallback {
             Some(f) => Some(f.bind(context, &base, &self.clause)?),
             None => None,
         };
+        if let Some(pair) = &self.with_replacement {
+            for row in base
+                .iter_mut()
+                .chain(substitute.iter_mut().flat_map(|(_, _, rows)| rows))
+            {
+                row.with_replacement = Some(Box::new(pair.clone()));
+            }
+        }
         Some(Pending {
+            equipment: vec![],
             key,
             inherited_from: None,
             picks: arity(self.picks)?,
@@ -420,6 +445,13 @@ impl Training {
                 return None;
             }
             let bound = award.bind(context, original)?;
+            if award.written_choice()
+                && source
+                    .iter()
+                    .any(|existing| bound.base.iter().any(|row| row.subject == existing.subject))
+            {
+                return None;
+            }
             if let Some(i) = first {
                 slots.insert(i, bound);
             } else {
@@ -534,6 +566,60 @@ impl Training {
             reason: ProficiencyIssue::MissingWitness,
         });
     }
+}
+
+/// The exact linked grant can use this choice only if the whole reviewed
+/// decision survived binding, with no prior or temporary qualifications.
+pub(in crate::progression) fn written_coaward(
+    record: &SourceBackedRecord,
+    field: &str,
+    target: &atlas_domain::RecordKey,
+    name: &str,
+) -> Option<crate::progression::subjects::SkillChoiceGrant> {
+    let input = reviewed::CATALOG
+        .as_ref()
+        .ok()?
+        .get(record.key())?
+        .training
+        .as_ref()?;
+    let award = input
+        .award
+        .iter()
+        .find(|a| a.coaward.as_ref() == Some(target))?;
+    if !access::qualification::unique_declaration(record, Some(target), name, field) {
+        return None;
+    }
+    let key = award.grant_key();
+    let grants = proficiency_evidence(record).grants;
+    let grant = grants.into_iter().find(|g| g.key == key)?;
+    let [choice] = grant.alternatives.as_slice() else {
+        return None;
+    };
+    if choice.picks != 1
+        || choice.effects.len() != award.options.len()
+        || !choice.effects.iter().all(|b| {
+            let row = &b.effect;
+            row.lifetime.supports_permanent_training()
+                && row.availability.is_none()
+                && row.activation.is_none()
+                && row.eligibility.is_none()
+                && row.level.is_none()
+                && row.rank == Rank::Trained
+                && row.with_replacement.is_none()
+        })
+    {
+        return None;
+    }
+    Some(crate::progression::subjects::SkillChoiceGrant {
+        producer: None,
+        options: choice
+            .effects
+            .iter()
+            .map(|b| b.effect.subject.clone())
+            .collect(),
+        rank: Rank::Trained,
+        field: access::description().into(),
+    })
 }
 
 #[cfg(test)]

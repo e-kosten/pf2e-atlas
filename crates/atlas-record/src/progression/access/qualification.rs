@@ -308,7 +308,7 @@ pub(crate) fn written_selection(
 
 /// Prose names are scoped to a single literal grant for this record. The
 /// declaration has already resolved to the supplied target on this occurrence.
-fn unique_declaration(
+pub(in crate::progression) fn unique_declaration(
     record: &SourceBackedRecord,
     target: Option<&RecordKey>,
     name: &str,

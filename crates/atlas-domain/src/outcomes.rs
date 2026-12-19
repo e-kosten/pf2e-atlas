@@ -102,9 +102,24 @@ pub struct ProficiencyStage {
     pub selector: Option<String>,
 }
 
+/// One acquisition alternative. The replacement feat and the training
+/// carrying this identity are awarded together. The condition is source text,
+/// not a predicate over a character.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FeatSubstitution {
+    pub original: crate::RecordKey,
+    pub replacement: crate::RecordKey,
+    pub condition: String,
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyOutcome {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub with_replacement: Option<Box<FeatSubstitution>>,
     /// Present on the unbound branch, never on an individual lookup result.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<SkillBinding>,
@@ -183,6 +198,7 @@ impl ProficiencyOutcome {
             grant_key: None,
             members: Vec::new(),
             alternative: None,
+            with_replacement: None,
             replacement: None,
             stage: None,
             written: None,
@@ -224,10 +240,21 @@ impl OutcomeCondition {
     }
 }
 
+/// A specific item covered by a grant without awarding proficiency in its entire category.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
+pub struct ProficiencyEquipment {
+    pub record: crate::RecordKey,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub eligibility: Option<OutcomeCondition>,
+}
+
 /// One source decision. Each alternative describes the awards taken together.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyGrant {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equipment: Vec<ProficiencyEquipment>,
     pub key: String,
     /// The verified source of this decision’s inherited rank schedule.
     #[serde(default, skip_serializing_if = "Option::is_none")]

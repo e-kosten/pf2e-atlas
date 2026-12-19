@@ -36,6 +36,8 @@ pub struct OutcomePath {
 }
 
 pub struct DeclaredGrantPath {
+    pub substitution: Option<atlas_record::progression::CheckedSubstitution>,
+    pub occurrence: Option<String>,
     pub record: RecordKey,
     pub owner: RecordKey,
     pub field: String,
@@ -371,6 +373,7 @@ impl SqliteIndexReader {
             SourceRelationshipDirection::Incoming => ("t", "s"),
             SourceRelationshipDirection::Outgoing => ("s", "t"),
         };
+        let reviewed = self.reviewed_substitutions(Some(std::slice::from_ref(anchor)))?;
         let grants = declared_grant_relation("?4");
         let checked = serde_json::to_string(
             &checked
@@ -382,28 +385,43 @@ impl SqliteIndexReader {
         let mut statement = self.native()?.prepare_cached(&format!(
             "WITH edges AS MATERIALIZED (
                  SELECT {far}.key AS neighbor,s.key AS owner,o.field_path AS field,
-                        {far}.level,{far}.name_lookup_key,o.ordinal
-                 {grants} AND {near}.key=?1 AND NOT EXISTS (
+                        {far}.level,{far}.name_lookup_key,o.ordinal,o.occurrence_id,o.occurrence_path
+                 {grants} AND o.occurrence_id NOT IN (SELECT value FROM json_each(?6)) AND {near}.key=?1 AND NOT EXISTS (
                    SELECT 1 FROM json_each(?5) checked
                    WHERE json_extract(checked.value,'$[0]')=s.key
                      AND json_extract(checked.value,'$[1]')=o.field_path
                      AND json_extract(checked.value,'$[2]')=t.key
                  )
+                 UNION ALL
+                 SELECT {far}.key,s.key,o.field_path,{far}.level,{far}.name_lookup_key,o.ordinal,o.occurrence_id,o.occurrence_path
+                 FROM relationship_occurrences o JOIN records s ON s.record_id=o.record_id
+                 JOIN records t ON t.record_id=o.target_record_id
+                 WHERE o.occurrence_id IN (SELECT value FROM json_each(?7)) AND o.origin='content' AND {near}.key=?1
              ),
              neighbors AS (
                  SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
                  ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
              )
-             SELECT e.neighbor,e.owner,e.field FROM neighbors p JOIN edges e USING(neighbor)
+             SELECT e.neighbor,e.owner,e.field,e.occurrence_id,e.occurrence_path FROM neighbors p JOIN edges e USING(neighbor)
              ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
         ))?;
         let rows = statement.query_map(
-            params![anchor.to_string(), requested, offset, pack_systems, checked],
+            params![
+                anchor.to_string(),
+                requested,
+                offset,
+                pack_systems,
+                checked,
+                serde_json::to_string(&reviewed.excluded())?,
+                serde_json::to_string(&reviewed.occurrences())?
+            ],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             },
         )?;
@@ -413,8 +431,10 @@ impl SqliteIndexReader {
         let entries = grouped
             .take(limit)
             .flatten()
-            .map(|(record, owner, field)| {
+            .map(|(record, owner, field, id, path)| {
                 Ok(DeclaredGrantPath {
+                    substitution: reviewed.admitted.get(id).cloned(),
+                    occurrence: path.clone(),
                     record: indexed_key(record.clone())?,
                     owner: indexed_key(owner.clone())?,
                     field: field.clone(),

@@ -93,13 +93,18 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                     return Err(format!("invalid progression evidence for {owner}").into());
                 }
             }
-            if let Some(awards) = &training
-                && (!matches!(
-                    owner.pack().as_str(),
-                    "feats-srd" | "classfeatures" | "heritages" | "boons-and-curses"
-                ) || !awards.valid())
-            {
-                return Err(format!("invalid training evidence for {owner}").into());
+            if let Some(awards) = &training {
+                let admitted = match owner.pack().as_str() {
+                    "feats-srd" | "classfeatures" | "heritages" | "boons-and-curses" => true,
+                    "backgrounds" => awards
+                        .award
+                        .iter()
+                        .all(|a| a.written_choice() && a.coaward.is_none()),
+                    _ => false,
+                };
+                if !admitted || !awards.valid() {
+                    return Err(format!("invalid training evidence for {owner}").into());
+                }
             }
             if has_evidence {
                 result.evidence.insert(

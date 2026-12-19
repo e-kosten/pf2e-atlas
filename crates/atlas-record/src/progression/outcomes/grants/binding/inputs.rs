@@ -90,6 +90,22 @@ impl Training {
     pub(super) fn digest(&self, context: &Context<'_>) -> Option<String> {
         use sha2::{Digest, Sha256};
         let prompts = || self.award.iter().flat_map(|a| &a.prompts);
+        // No structured slot can independently anchor a purely written grant.
+        // Include competing ranks, but leave unrelated training independent.
+        let written = self.award.iter().any(Award::written_choice);
+        let overlaps = |path: &str| {
+            self.award.iter().all(|a| a.claim.is_empty())
+                && path.strip_prefix("system.skills.").is_some_and(|slot| {
+                    let name = slot.split('.').next().unwrap_or_default();
+                    name.starts_with('{')
+                        || self
+                            .award
+                            .iter()
+                            .flat_map(|a| &a.grant)
+                            .flat_map(|lesson| &lesson.subjects)
+                            .any(|s| s.eq_ignore_ascii_case(name))
+                })
+        };
         let mut input = Vec::new();
         for (i, raw) in context
             .item
@@ -100,16 +116,20 @@ impl Training {
             .enumerate()
         {
             let include = match context.rules.get(i)?.as_ref() {
+                Some(RuleSource::GrantItem(_)) => {
+                    self.award.iter().any(|a| a.with_replacement.is_some())
+                }
                 Some(RuleSource::ChoiceSet(c)) => c
                     .flag
                     .as_value()
                     .is_some_and(|flag| prompts().any(|p| p.flag == *flag)),
-                Some(RuleSource::ActiveEffectLike(e)) => {
-                    e.path.as_value().is_some_and(|path| self.reserved(path))
-                }
+                Some(RuleSource::ActiveEffectLike(e)) => e
+                    .path
+                    .as_value()
+                    .is_some_and(|path| self.reserved(path) || overlaps(path)),
                 _ => false,
             };
-            if include {
+            if include || written {
                 input.push(raw);
             }
         }
@@ -125,6 +145,10 @@ impl Training {
                     &s.subfeatures,
                     input,
                 ))
+            }
+            ItemSourceView::BackgroundSource(b) => {
+                let s = b.system.as_value()?;
+                serde_json::to_vec(&(&s.description, &s.trained_skills, input))
             }
             ItemSourceView::HeritageSource(h) => {
                 serde_json::to_vec(&(&h.system.as_value()?.description, input))

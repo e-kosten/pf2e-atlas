@@ -154,3 +154,50 @@ fn repeated_and_unbound_claims_are_invalid() {
         assert!(!declaration(json!([{"key":"test","clause":"Learn.","grant":[bad]}])).valid());
     }
 }
+
+#[test]
+fn a_written_option_is_one_unique_pair_without_a_producer() {
+    let choice = json!({
+        "key":"source","clause":"Choose a source.","picks":1,
+        "options":[
+            {"label":"Trees","subjects":["Nature"]},
+            {"label":"Stars","subjects":["Astronomy Lore"]}
+        ]
+    });
+    let e = resolve(json!([choice]));
+    let branch = &e.grants[0].alternatives[0];
+    assert_eq!(branch.picks, 1);
+    assert_eq!(branch.effects.len(), 2);
+    assert!(branch.effects.iter().all(|b| b.effect.producer.is_none()));
+    for invalid in [
+        json!({"label":"Trees","subjects":["Arcana"]}),
+        json!({"label":"Stars","subjects":["Nature"]}),
+        json!({"label":"Stars","subjects":["any_skill"]}),
+        json!({"label":"Stars","subjects":["Arcana","Athletics"]}),
+    ] {
+        let mut changed = choice.clone();
+        changed["options"][1] = invalid;
+        assert!(!declaration(json!([changed])).valid());
+    }
+}
+
+#[test]
+fn a_named_choice_can_require_prior_training_in_a_different_skill() {
+    let e = resolve(json!([{
+        "key":"upgrade","clause":"Learn.","picks":1,
+        "grant":[{"subjects":["Nature","Arcana"],"selection":"named","rank":"expert","option":0,"also_trained":"Nature"}]
+    }]));
+    let rows = e.bindings();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert!(row.availability.is_none());
+        assert_eq!(
+            row.eligibility,
+            Some(prior(
+                &subject("Nature").unwrap(),
+                GrantComparison::AtLeast,
+                Threshold::Trained
+            ))
+        );
+    }
+}

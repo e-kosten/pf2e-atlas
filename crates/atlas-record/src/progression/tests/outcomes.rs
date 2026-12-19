@@ -64,7 +64,7 @@ fn captivator_and_guerrilla_preserve_entry_eligibility_independently_of_prompt_a
             assert_eq!(row.option, Some(i));
             assert_eq!(row.field, format!("/system/rules/{}", i + 1));
             assert_eq!(
-                timing::proficiency(Some(2), row),
+                timing::initial_proficiency(Some(2), row),
                 atlas_domain::OutcomeTiming {
                     trigger: atlas_domain::OutcomeTrigger::Acquisition,
                     earliest_level: Some(2)
@@ -138,12 +138,24 @@ fn dandy_automatically_resolves_two_independent_ranks() {
 
 #[test]
 fn longevity_requires_exact_expiration_and_bound_selection() {
-    for (flag, slug, parent) in [
-        ("expertLongevity", "expert-longevity", "Ancestral Longevity"),
-        ("endlessMemories", "endless-memories", "Ancient Memories"),
+    for (id, flag, slug, parent, verb) in [
+        (
+            "vfuHVSuExvtyajkW",
+            "expertLongevity",
+            "expert-longevity",
+            "Ancestral Longevity",
+            "you are",
+        ),
+        (
+            "aSgLhr8mM53DWbFc",
+            "endlessMemories",
+            "endless-memories",
+            "Ancient Memories",
+            "you're",
+        ),
     ] {
-        let mut doc = json!({"_id":"LongevityExample","name":"Long memory","type":"feat","system":{
-            "description":{"value":format!("<p>When you choose a skill in which to become trained with @UUID[Compendium.pf2e.feats-srd.Item.{parent}], you can also choose a skill in which you are already trained and become an expert in that skill. This lasts until your {parent} expires.</p>")},
+        let mut doc = json!({"_id":id,"name":"Long memory","type":"feat","system":{
+            "description":{"value":format!("<p>When you choose a skill in which to become trained with @UUID[Compendium.pf2e.feats-srd.Item.{parent}], you can also choose a skill in which {verb} already trained and become an expert in that skill. This lasts until your {parent} expires.</p>")},
             "rules":[
                 {"key":"RollOption","option":slug,"alwaysActive":true,"toggleable":true,"phase":"beforeDerived",
                  "suboptions":{"config":"skills","predicate":["skill:{choice|value}:rank:1"]}},
@@ -165,6 +177,18 @@ fn longevity_requires_exact_expiration_and_bound_selection() {
             assert_eq!(row.lifetime.duration(), OutcomeDuration::Temporary);
             assert_eq!(row.lifetime.parent(), Some(parent));
         }
+        let rules = doc["system"]["rules"].as_array_mut().unwrap();
+        rules.insert(0, json!({"key":"Note"}));
+        let moved = proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
+        assert_eq!(moved.len(), 16);
+        assert_eq!(moved[0].producer, Some(1));
+        let mut other = doc.clone();
+        other["_id"] = json!("LongevityExample");
+        assert!(
+            proficiency_evidence(&record("feats-srd", other))
+                .bindings()
+                .is_empty()
+        );
         doc["system"]["description"]["value"] = json!("expired witness");
         assert!(
             proficiency_evidence(&record("feats-srd", doc))
@@ -425,20 +449,22 @@ fn withdraw_disputed_nature_and_preserve_survival_in_discovery_and_award_proof()
 }
 
 #[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn written_expert_choice_depends_on_deception_for_both_targets() {
-    let read = |text: &str| {
-        proficiency_evidence(&record(
-            "feats-srd",
-            json!({
-                "_id":"LlV0KHIebzdczgyD","name":"Rose Warden Dedication","type":"feat",
-                "system":{"description":{"value":text},"rules":[]}
-            }),
-        ))
-        .bindings()
-    };
+    let mut doc: Value = serde_json::from_slice(
+        &std::fs::read(
+            pin().join("feats/archetype/rose-warden/level-2/rose-warden-dedication.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let read = |doc: &Value| proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
     let span = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth.";
-    let rows = read(span);
+    let rows = read(&doc);
     assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].rank, Trained);
+    assert_eq!(rows[0].subject, skill("Deception"));
+    assert!(rows[0].eligibility.is_none());
     for (i, name) in ["Deception", "Stealth"].iter().enumerate() {
         let row = &rows[i + 1];
         assert_eq!(row.subject, skill(name));
@@ -453,7 +479,11 @@ fn written_expert_choice_depends_on_deception_for_both_targets() {
         );
         assert_eq!(row.written.as_deref(), Some(span));
     }
-    assert!(read(&span.replace("Stealth", "Thievery")).is_empty());
+    doc["system"]["rules"] = json!([upgrade("stealth", json!(1))]);
+    assert!(read(&doc).iter().all(|r| r.rank != Expert));
+    doc["system"]["rules"] = json!([]);
+    doc["system"]["description"]["value"] = json!(span.replace("Stealth", "Thievery"));
+    assert!(read(&doc).is_empty());
 }
 
 #[test]
@@ -1080,7 +1110,10 @@ fn selected_untrained_branch_does_not_hide_acquisition_timing() {
     for row in rows {
         assert!(row.availability.is_some() && row.eligibility.is_some());
         assert_eq!(row.activation, None);
-        assert_eq!(timing::proficiency(Some(1), &row).earliest_level, Some(1));
+        assert_eq!(
+            timing::initial_proficiency(Some(1), &row).earliest_level,
+            Some(1)
+        );
     }
 }
 
@@ -1140,7 +1173,7 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
             (Some(1), Some(i), Master)
         );
         assert_eq!(
-            timing::proficiency(timing::provider_level(&provider), row).earliest_level,
+            timing::initial_proficiency(timing::provider_level(&provider), row).earliest_level,
             Some(12)
         );
         assert!(
@@ -1362,11 +1395,11 @@ fn broad_increases_have_the_same_timing_as_each_binding() {
         );
         effect.change = atlas_domain::ProficiencyChange::IncreaseOne;
         effect.selection = OutcomeSelection::Open;
-        let when = timing::proficiency(None, &effect);
+        let when = timing::initial_proficiency(None, &effect);
         assert_eq!(when.earliest_level, Some(level));
         for name in STANDARD_SKILLS {
             effect.subject = skill(name);
-            assert_eq!(when, timing::proficiency(None, &effect));
+            assert_eq!(when, timing::initial_proficiency(None, &effect));
         }
     }
 }

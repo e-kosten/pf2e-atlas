@@ -12607,6 +12607,27 @@
         ],
         "type": "object"
       },
+      "FeatSubstitution": {
+        "additionalProperties": false,
+        "description": "One acquisition alternative. The replacement feat and the training\ncarrying this identity are awarded together. The condition is source text,\nnot a predicate over a character.",
+        "properties": {
+          "condition": {
+            "type": "string"
+          },
+          "original": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "replacement": {
+            "$ref": "#/components/schemas/RecordKey"
+          }
+        },
+        "required": [
+          "original",
+          "replacement",
+          "condition"
+        ],
+        "type": "object"
+      },
       "FieldEdit_Option_String": {
         "additionalProperties": false,
         "description": "One proposed change and the saved value observed when editing began.",
@@ -17447,6 +17468,29 @@
           }
         ]
       },
+      "ProficiencyEquipment": {
+        "description": "A specific item covered by a grant without awarding proficiency in its entire category.",
+        "properties": {
+          "eligibility": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutcomeCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record": {
+            "$ref": "#/components/schemas/RecordKey"
+          }
+        },
+        "required": [
+          "record",
+          "eligibility"
+        ],
+        "type": "object"
+      },
       "ProficiencyGate": {
         "properties": {
           "feature": {
@@ -17481,6 +17525,12 @@
           "alternatives": {
             "items": {
               "$ref": "#/components/schemas/ProficiencyAlternative"
+            },
+            "type": "array"
+          },
+          "equipment": {
+            "items": {
+              "$ref": "#/components/schemas/ProficiencyEquipment"
             },
             "type": "array"
           },
@@ -17609,6 +17659,9 @@
           },
           "subject": {
             "$ref": "#/components/schemas/ProficiencySubject"
+          },
+          "with_replacement": {
+            "$ref": "#/components/schemas/FeatSubstitution"
           },
           "written": {
             "type": [
@@ -19535,6 +19588,9 @@
           },
           "reevaluate_on_update": {
             "type": "boolean"
+          },
+          "substitution": {
+            "$ref": "#/components/schemas/FeatSubstitution"
           },
           "timing": {
             "$ref": "#/components/schemas/ProgressionGrantTriggerTiming"

@@ -1,0 +1,17 @@
+# Orc Warmask
+owner = "feats-srd:1HsH8hE79MDsi8kK"
+
+[training]
+digest = "0bc9c16d0f8dbdc08bfb6c2b3dd5f52f89b2445d19c636993e26edc0932e2bfa"
+
+[[training.award]]
+key = "source"
+clause = "You become trained in the associated skill, and you gain the @UUID[Compendium.pf2e.feats-srd.Item.Dubious Knowledge] skill feat as a bonus feat."
+coaward = "feats-srd:1Bt7uCW2WI4sM84P"
+picks = 1
+options = [
+    { label = "The Gods", subjects = ["Religion"] },
+    { label = "The Land", subjects = ["Nature"] },
+    { label = "Magic", subjects = ["Arcana"] },
+    { label = "The Unknown", subjects = ["Occultism"] },
+]
