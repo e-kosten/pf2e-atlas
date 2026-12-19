@@ -40,6 +40,7 @@ fn selector(
     Some(Box::new(ProgressionSelectorView {
         class: class.to_string(),
         dedication: dedication.to_string(),
+        dedication_title: None,
         selector_level: *selector_level,
         maximum_feat_level: *maximum_feat_level,
         excluded_traits: excluded_traits.clone(),

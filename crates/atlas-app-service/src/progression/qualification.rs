@@ -143,6 +143,7 @@ pub(super) fn project<'a, 'r>(
 
     let mut keys = BTreeSet::new();
     let mut grant_targets = BTreeSet::new();
+    let mut dedications = BTreeSet::new();
     let mut journal_fields = Vec::new();
     let mut listings = BTreeSet::new();
     let endpoints = occurrences
@@ -150,6 +151,10 @@ pub(super) fn project<'a, 'r>(
             let provider = RecordKey::parse(&route.provider).map_err(invalid_artifact)?;
             let target = RecordKey::parse(&route.target).map_err(invalid_artifact)?;
             keys.extend([provider.clone(), target.clone()]);
+            if let Mechanism::MulticlassFeat { selector } = &route.mechanism {
+                dedications
+                    .insert(RecordKey::parse(&selector.dedication).map_err(invalid_artifact)?);
+            }
             if matches!(
                 route.mechanism,
                 Mechanism::DeclaredGrant { .. }
@@ -182,7 +187,7 @@ pub(super) fn project<'a, 'r>(
         retrieval,
         selection,
         keys,
-        grant_targets.clone(),
+        grant_targets.union(&dedications).cloned().collect(),
         &journal_fields,
         &listings,
     )?;
@@ -208,6 +213,10 @@ pub(super) fn project<'a, 'r>(
     let mut passages = Vec::new();
     let mut passage_routes = Vec::new();
     for (route, provider, target) in endpoints {
+        if let Mechanism::MulticlassFeat { selector } = &mut route.mechanism {
+            let key = RecordKey::parse(&selector.dedication).map_err(invalid_artifact)?;
+            selector.dedication_title = page.summaries.get(&key).map(super::record_title);
+        }
         if let Some(locator) = projection.resolve(route, provider, target) {
             if !passages.contains(&locator) {
                 passages.push(locator);

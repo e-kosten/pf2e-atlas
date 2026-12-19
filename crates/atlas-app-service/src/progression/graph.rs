@@ -261,7 +261,7 @@ pub(super) fn record_paths(
                                 occurrence,
                             )
                         });
-                        let route = occurrence::occurrence(
+                        let mut route = occurrence::occurrence(
                             provider,
                             target,
                             &identity,
@@ -270,6 +270,15 @@ pub(super) fn record_paths(
                             None,
                             witnesses,
                         );
+                        if paths.len() > 1 && merged.is_none() {
+                            route.label = if path.field.starts_with("/system/items/") {
+                                "Listed item".into()
+                            } else if path.field.starts_with("/system/rules/") {
+                                "Grant rule".into()
+                            } else {
+                                route.label
+                            };
+                        }
                         if let Some(award) = &path.substitution {
                             selection
                                 .grants

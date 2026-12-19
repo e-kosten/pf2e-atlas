@@ -7365,6 +7365,8 @@ export interface ProgressionSelectorView {
   authored_notes: string[];
   class: string;
   dedication: string;
+  /** Caption for the exact dedication when projected on a route. */
+  dedication_title?: string;
   evidence: ProgressionRouteEvidenceView;
   excluded_traits: string[];
   /**

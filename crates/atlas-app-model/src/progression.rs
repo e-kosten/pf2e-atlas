@@ -648,6 +648,10 @@ pub enum ProgressionSelectionView {
 pub struct ProgressionSelectorView {
     pub class: String,
     pub dedication: String,
+    /// Caption for the exact dedication when projected on a route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub dedication_title: Option<String>,
     pub selector_level: u8,
     pub maximum_feat_level: Option<u8>,
     pub excluded_traits: Vec<String>,

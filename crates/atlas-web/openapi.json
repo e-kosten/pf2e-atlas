@@ -22918,6 +22918,10 @@
           "dedication": {
             "type": "string"
           },
+          "dedication_title": {
+            "description": "Caption for the exact dedication when projected on a route.",
+            "type": "string"
+          },
           "evidence": {
             "$ref": "#/components/schemas/ProgressionRouteEvidenceView"
           },
