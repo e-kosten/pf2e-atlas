@@ -236,6 +236,7 @@ use super::{
 use ClassProficiency::{Heavy, Light, Medium};
 
 pub(super) fn append_rules(context: &Context<'_>, evidence: &mut SourceDecisions) {
+    let mut armor_ranks = super::defense::reviewed_ranks(context, evidence);
     for (index, rule) in context.rules.iter().enumerate() {
         let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
             continue;
@@ -250,6 +251,12 @@ pub(super) fn append_rules(context: &Context<'_>, evidence: &mut SourceDecisions
         {
             continue;
         }
+        if let Some(rows) = armor_ranks.remove(&index) {
+            for row in rows {
+                context.bind_rule(row, &[], evidence);
+            }
+            continue;
+        }
         if super::defense::reserved(context, path) {
             continue;
         }
@@ -262,11 +269,6 @@ pub(super) fn append_rules(context: &Context<'_>, evidence: &mut SourceDecisions
                 return None;
             }
             let value = effect.value.as_value()?;
-            if let Some(rows) =
-                super::defense::inherited(context, &field, path, value, &effect.predicate)
-            {
-                return Some(rows);
-            }
             let activation = context.condition(&effect.predicate, None)?;
             if let Some(key) = path
                 .strip_prefix("system.saves.")

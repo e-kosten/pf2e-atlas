@@ -310,6 +310,40 @@ fn prior_training(test: &Condition) -> Option<String> {
     (!names.is_empty()).then(|| names.join(" and "))
 }
 
+/// A named award can test one skill before the choice, even when it awards
+/// a different skill. Keep the tested subject separate from the destination.
+fn prior_skill_choice(p: &ProficiencyOutcome) -> Option<(&str, atlas_domain::ProficiencyRank)> {
+    let Condition::PriorRank {
+        subject: ProficiencySubject::Skill { name },
+        comparison: GrantComparison::AtLeast,
+        rank: atlas_domain::ProficiencyState::Ranked(rank),
+    } = p.eligibility.as_ref()?
+    else {
+        return None;
+    };
+    (p.selection == OutcomeSelection::Named
+        && matches!(p.subject, ProficiencySubject::Skill { .. })
+        && matches!(p.lifetime, atlas_domain::GrantLifetime::Permanent)
+        && p.level.is_none()
+        && p.stage.is_none()
+        && p.decision.is_none()
+        && p.replacement.is_none()
+        && p.increase_from().is_none())
+    .then_some((name, *rank))
+}
+
+fn prior_choice_condition(
+    owner: &RecordKey,
+    (name, rank): (&str, atlas_domain::ProficiencyRank),
+) -> String {
+    let when = match owner.pack().as_str() {
+        "feats-srd" => "when you took this feat",
+        _ => "when you gained this benefit",
+    };
+    let prior = grants::standing(atlas_domain::ProficiencyState::Ranked(rank));
+    format!("If you were already {prior} in {name} {when}")
+}
+
 /// A permanent option determined by prior training is resolved once. Later
 /// ranks inherit that decision, even after the first rank changes the answer.
 fn initial_eligibility(
@@ -650,7 +684,10 @@ pub(super) fn notes(
         (_, Some(guard), selected) => notes.push(
             initial_eligibility(owner, outcome, guard, EligibilityView::Focused).unwrap_or_else(
                 || {
-                    if selected {
+                    if let Some(test) = prior_skill_choice(outcome) {
+                        let when = prior_choice_condition(owner, test);
+                        format!("{when}, you can choose {name}.")
+                    } else if selected {
                         condition(guard, records)
                             .map(|text| format!("You can choose {name} if {text}."))
                             .unwrap_or_else(|| CHECK_CONDITION.into())

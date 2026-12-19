@@ -6,6 +6,7 @@ digest = "6d3be3e65a65df0e237936f9a09c6c8a1237262a1533d5f3202d1da875399bf0"
 
 [[training.award]]
 key = "athletics"
+original_uuid = "Compendium.pf2e.feats-srd.Item.Armor Proficiency"
 clause = "If your class makes you trained in all types of armor, you instead become trained in Athletics (or a skill of your choice if you're already trained in Athletics) and gain the @UUID[Compendium.pf2e.feats-srd.Item.Armor Assist] skill feat."
 grant = [{ subjects = ["Athletics"] }]
 fallback = { condition = "you’re already trained in Athletics", when = "trained" }

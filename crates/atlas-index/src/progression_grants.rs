@@ -73,7 +73,7 @@ pub(crate) type SelectionPools = Vec<(
 #[derive(Default)]
 pub(crate) struct ProgressionGrantCache {
     pub(super) substitutions:
-        RefCell<BTreeMap<RecordKey, crate::progression_substitutions::Substitutions>>,
+        RefCell<BTreeMap<RecordKey, crate::progression_substitutions::SubstitutionReview>>,
     pub(crate) ambition_members: std::cell::OnceCell<String>,
     pub(crate) paragon_members: std::cell::OnceCell<String>,
     pub(crate) selections: std::cell::OnceCell<SelectionPools>,
@@ -92,10 +92,9 @@ struct GrantCandidate {
 
 impl GrantCandidate {
     fn check(self, source: &SourceBackedRecord) -> Option<CheckedProgressionGrant> {
-        if atlas_record::progression::feat_substitutions().any(|(owner, pair)| {
-            owner == source.key()
-                && (self.target == pair.original || self.target == pair.replacement)
-        }) {
+        if atlas_record::progression::feat_substitutions()
+            .any(|claim| claim.reserves_rule(source, &self.field, &self.target))
+        {
             return None;
         }
         let (kind, level) = if source.key().pack().as_str() == "classes" {

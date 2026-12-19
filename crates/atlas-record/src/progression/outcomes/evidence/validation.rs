@@ -14,6 +14,40 @@ impl Review {
         let nonempty = |s: &str| !s.trim().is_empty() && s.trim() == s;
         let skill = |s: &String| STANDARD_SKILLS.contains(&s.as_str());
         let valid = match &self.rule {
+            Rule::ArmorRanks {
+                targets,
+                from,
+                through,
+                trigger,
+                training_clause,
+                independent_training,
+            } => {
+                use super::types::ArmorTrigger;
+                use atlas_domain::ClassProficiency::{Heavy, Light, Medium, Unarmored};
+                distinct(from)
+                    && from
+                        .iter()
+                        .all(|c| matches!(c, Light | Medium | Heavy | Unarmored))
+                    && distinct(&targets.iter().map(|t| t.category).collect::<Vec<_>>())
+                    && targets.iter().all(|t| {
+                        matches!(t.category, Light | Medium | Heavy)
+                            && from.iter().any(|c| *c != t.category)
+                            && t.digest.len() == 64
+                            && t.digest.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+                    && *through != Trained
+                    && match trigger {
+                        ArmorTrigger::ClassFeature { class } => {
+                            class.as_deref().is_none_or(nonempty)
+                                && training_clause
+                                    .as_deref()
+                                    .is_none_or(|s| !independent_training && nonempty(s))
+                        }
+                        ArmorTrigger::PriorRank => {
+                            training_clause.is_none() && !independent_training
+                        }
+                    }
+            }
             Rule::ArmorTraining {
                 base,
                 additional,
@@ -290,19 +324,24 @@ impl super::types::Training {
             && self.digest.bytes().all(|c| c.is_ascii_hexdigit())
             && !self.award.is_empty()
             && self.award.iter().all(|a| {
-                a.with_replacement.as_ref().is_none_or(|pair| {
-                    pair.original != pair.replacement
-                        && pair.original.pack().as_str() == "feats-srd"
-                        && pair.replacement.pack().as_str() == "feats-srd"
-                        && !pair.condition.trim().is_empty()
-                        && a.clause.contains(&pair.condition)
-                        && self
-                            .award
-                            .iter()
-                            .filter(|other| other.with_replacement.is_some())
-                            .count()
-                            == 1
-                }) && !a.key.trim().is_empty()
+                a.original_uuid.is_some() == a.with_replacement.is_some()
+                    && a.with_replacement.as_ref().is_none_or(|pair| {
+                        a.original_uuid
+                            .as_deref()
+                            .is_some_and(|uuid| !uuid.trim().is_empty())
+                            && pair.original != pair.replacement
+                            && pair.original.pack().as_str() == "feats-srd"
+                            && pair.replacement.pack().as_str() == "feats-srd"
+                            && !pair.condition.trim().is_empty()
+                            && a.clause.contains(&pair.condition)
+                            && self
+                                .award
+                                .iter()
+                                .filter(|other| other.with_replacement.is_some())
+                                .count()
+                                == 1
+                    })
+                    && !a.key.trim().is_empty()
                     && (!a.key.starts_with('/')
                         || a.prompts
                             .iter()

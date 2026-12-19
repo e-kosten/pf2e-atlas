@@ -24,10 +24,11 @@ mod outcomes;
 mod parse;
 pub mod timing;
 pub use outcomes::{
-    CheckedSubstitution, OutcomeCondition, OutcomeDuration, OutcomeSelection,
-    ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue, ProficiencyOutcome,
-    ProficiencySupport, armor_training_level, checked_substitution, feat_substitutions,
-    proficiency_evidence, restricts_increases, symbolic_providers,
+    ArmorTrainingSchedule, CheckedSubstitution, OutcomeCondition, OutcomeDuration,
+    OutcomeSelection, ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue,
+    ProficiencyOutcome, ProficiencySupport, SubstitutionClaim, SubstitutionDecision,
+    SubstitutionLink, armor_training_schedule, feat_substitutions, proficiency_evidence,
+    restricts_increases, symbolic_providers,
 };
 mod spell_advancement;
 pub use spell_advancement::SpellAdvancementPreparation;

@@ -382,8 +382,11 @@ remain independent.
    When a feat replaces another feat and awards training at the same time,
    use `[training.award.with_replacement]` as in
    [Cataphract Fleshwarp](../../crates/atlas-record/src/progression/records/heritages/PQuJEYI0UFl8W7fH.toml).
-   Check the original grant rule, both linked feats, and the exact condition
-   in the replacement clause. The condition describes the branch to readers.
+   Copy the original GrantItem UUID into `original_uuid` on the parent
+   `[[training.award]]`. Keep its authored spelling even if it uses the feat
+   name. Put the two record keys and the exact condition in the nested
+   table. Check both written links and the original rule in the same corpus.
+   The condition describes the branch to readers.
    Keep a duplicate-training fallback inside that branch. Verify both
    directions and confirm the original feat no longer appears unconditional.
 4. For a new declaration, start with a digest of 64 zeros. Run the source
@@ -401,7 +404,20 @@ For daily RollOption training, use `daily_choice` in `[evidence]` as in
 [Ancestral Longevity](../../crates/atlas-record/src/progression/records/feats-srd/WoLh16gyDp8y9WOZ.toml).
 Check the option identifier, prior rank, written expiry and any explicit
 restrictions. If expiry depends on another source, check that parent too.
+Compare all rules that consume the same daily choice. Identical effects
+share the first witness. Conflicting effects withhold the choice for review.
 Silence about prerequisites does not grant permission.
+
+For armor ranks that depend on a written condition, use `armor_ranks`.
+Check which categories supply the rank, which receive it, and where
+the increases stop. Each target cites its own rule digest. Use
+[Avenger](../../crates/atlas-record/src/progression/records/classfeatures/ONKUKCdsbGwhVoUb.toml)
+for a class feature trigger and written training, or
+[Invulnerable Rager](../../crates/atlas-record/src/progression/records/feats-srd/FGtiEx0yYHu16mN1.toml)
+when a subfeature establishes training independently.
+[Signifer Armor Expertise](../../crates/atlas-record/src/progression/records/feats-srd/wDo5dsSmyJqfmPgj.toml)
+checks a rank the character already has. Keep ordinary structured
+proficiencies on the shared interpreter.
 
 For a replacement, verify which picks it replaces, which subjects remain
 eligible and whether the condition refers to automatic or prior training.

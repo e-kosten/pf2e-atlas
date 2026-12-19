@@ -311,8 +311,12 @@ follow in declaration order. If verification fails, withhold affected
 decisions, including dependent choices, and retain independent awards.
 Do not fall back to interpreting the passage.
 
-A prior-rank replacement checks
-the original subject. Two simultaneous awards can have separate tests.
+A daily choice owns one rank change. Equivalent rules for that choice
+share a witness before expansion. A reviewed armor schedule supplies
+the conditions for individual ranks and the order of its summary through
+the owner and grant identity. Reverse paths retain each rank’s conditions.
+
+A prior-rank replacement checks the original subject. Two simultaneous awards can have separate tests.
 A selectable award also requires the matching option to have been chosen.
 An eligible substitute does not establish permanent training in that skill.
 

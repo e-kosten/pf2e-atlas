@@ -291,9 +291,20 @@ effect_operations! {
 }
 
 impl Prepared<'_> {
-    pub(crate) fn project(&self, record: &SourceBackedRecord) -> Result<Vec<Row>, IndexError> {
+    pub(crate) fn project(
+        &self,
+        record: &SourceBackedRecord,
+        content: &[atlas_record::source_record::SourceContentOutcome],
+        relationships: &[atlas_record::source_record::SourceRelationshipOccurrence],
+    ) -> Result<Vec<Row>, IndexError> {
         let provider = timing::provider_level(record);
-        let mut rows = proficiency_rows(&self.support.interpret(record).grants)?;
+        let links = if progression::feat_substitutions().any(|claim| claim.owner == record.key()) {
+            progression::SubstitutionLink::prepared(content, relationships)
+        } else {
+            vec![]
+        };
+        let mut rows =
+            proficiency_rows(&self.support.interpret_with_links(record, &links).0.grants)?;
         for effect in local_effects(record, self.spells) {
             let target = effect.target();
             let selection = selection_name(effect.selection());
@@ -426,12 +437,18 @@ impl crate::SqliteIndexReader {
         if !self.progression_pack_applies(key) {
             return Ok(page);
         }
-        let Some(source) = self.read_source_record(key)? else {
+        let keys = std::slice::from_ref(key);
+        let mut checked = self.substitution_evidence(keys)?;
+        let Some(source) = self.progression_grant_sources(keys)?.remove(key) else {
             return Ok(page);
         };
         let provider = timing::provider_level(&source);
-        let support = self.proficiency_support([&source])?;
-        let evidence = support.interpret(&source);
+        let evidence = match checked.remove(key) {
+            Some(e) => e,
+            None => self
+                .proficiency_support([source.as_ref()])?
+                .interpret(&source),
+        };
         let grants = evidence.grants;
         let diagnostics = evidence.diagnostics;
         if offset == 0 {
@@ -554,13 +571,22 @@ impl crate::SqliteIndexReader {
         }
         let mut resolved = BTreeMap::new();
         for chunk in requested.keys().cloned().collect::<Vec<_>>().chunks(256) {
-            let records = self.read_source_records(chunk)?;
-            let support = self.proficiency_support(&records)?;
-            for record in records {
+            let mut checked = self.substitution_evidence(chunk)?;
+            let records = self.progression_grant_sources(chunk)?;
+            let support = self.proficiency_support(
+                records
+                    .values()
+                    .filter(|s| !checked.contains_key(s.key()))
+                    .map(|s| s.as_ref()),
+            )?;
+            for record in records.into_values() {
                 let key = record.key();
                 let provider = timing::provider_level(&record);
                 let ordinals = &requested[key];
-                let grants = support.interpret(&record).grants;
+                let grants = checked
+                    .remove(key)
+                    .unwrap_or_else(|| support.interpret(&record))
+                    .grants;
                 let mut ordinal = 0;
                 for grant in grants {
                     for (alternative, branch) in grant.branches() {

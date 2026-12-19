@@ -1,3 +1,6 @@
+#[path = "progression/substitution.rs"]
+mod substitution;
+
 use serde_json::{Value, json};
 use std::{
     fs,

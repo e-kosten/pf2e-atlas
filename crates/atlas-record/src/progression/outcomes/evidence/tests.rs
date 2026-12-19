@@ -182,6 +182,11 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
     let mut sources = BTreeMap::new();
     let mut support = ProficiencySupport::default();
     for path in [
+        "class-features/avenger",
+        "feats/class/cleric/level-2/warpriests-armor",
+        "feats/class/barbarian/level-8/invulnerable-rager",
+        "feats/archetype/stalwart-defender/mountain-skin",
+        "feats/archetype/hellknight-signifer/signifer-armor-expertise",
         "feats/archetype/prophet-of-kalistrade/prophet-of-kalistrade-dedication",
         "feats/archetype/captain/level-2/captain-dedication",
         "feats/archetype/vehicle-mechanic/vehicle-mechanic-dedication",
@@ -268,6 +273,20 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
             assert!(sources.contains_key(dependency));
         }
         match &review.rule {
+            Rule::ArmorRanks { targets, .. } => {
+                let rows = evidence.bindings();
+                for target in targets {
+                    assert!(
+                        rows.iter()
+                            .any(|r| r.written.as_ref() == Some(&review.clause)
+                                && r.subject
+                                    == (ProficiencySubject::ClassCategory {
+                                        category: target.category
+                                    })),
+                        "{key}"
+                    );
+                }
+            }
             Rule::ArmorTraining {
                 base, additional, ..
             } => {
@@ -535,4 +554,177 @@ fn independent_training_preserves_the_written_prior_rank_choice() {
             .count(),
         2
     );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_armor_schedules() {
+    use OutcomeCondition as Condition;
+    use atlas_domain::ClassProficiency::{Heavy, Light, Medium, Unarmored};
+    use atlas_domain::ProficiencyState;
+    let subject = |category| ProficiencySubject::ClassCategory { category };
+    for (source_path, index, target, ranks, bases, class, independent) in [
+        (
+            "class-features/avenger",
+            7,
+            Medium,
+            &[Trained, Expert, Master][..],
+            &[Light][..],
+            None,
+            false,
+        ),
+        (
+            "feats/class/cleric/level-2/warpriests-armor",
+            0,
+            Heavy,
+            &[Trained, Expert, Master, Legendary],
+            &[Medium],
+            None,
+            false,
+        ),
+        (
+            "feats/class/barbarian/level-8/invulnerable-rager",
+            0,
+            Heavy,
+            &[Expert, Master],
+            &[Medium],
+            Some("barbarian"),
+            true,
+        ),
+        (
+            "feats/archetype/stalwart-defender/mountain-skin",
+            1,
+            Heavy,
+            &[Expert, Master, Legendary],
+            &[Light, Medium],
+            None,
+            true,
+        ),
+        (
+            "feats/archetype/hellknight-signifer/signifer-armor-expertise",
+            0,
+            Medium,
+            &[Expert],
+            &[Light, Heavy, Unarmored],
+            None,
+            false,
+        ),
+    ] {
+        let pack = if source_path.starts_with("class-") {
+            "classfeatures"
+        } else {
+            "feats-srd"
+        };
+        let doc = source(source_path);
+        let check = |doc: &Value| {
+            let evidence = proficiency_evidence(&record(pack, doc.clone()));
+            let rows = evidence
+                .bindings()
+                .into_iter()
+                .filter(|r| r.subject == subject(target))
+                .collect::<Vec<_>>();
+            (
+                rows,
+                evidence
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.reason == MissingWitness),
+            )
+        };
+        let (rows, missing) = check(&doc);
+        assert!(!missing, "{source_path}");
+        assert_eq!(
+            rows.len(),
+            ranks.len() + usize::from(independent),
+            "{source_path}"
+        );
+        for (row, &rank) in rows.iter().zip(ranks) {
+            assert_eq!(row.rank, rank);
+            assert_eq!(row.field, format!("/system/rules/{index}"));
+            assert!(row.level.is_none());
+            if rank == Trained {
+                assert_eq!(row.activation, None);
+                continue;
+            }
+            let triggers = bases
+                .iter()
+                .map(|&category| {
+                    if ranks == [Expert] {
+                        Condition::PriorRank {
+                            subject: subject(category),
+                            comparison: GrantComparison::AtLeast,
+                            rank: ProficiencyState::Ranked(rank),
+                        }
+                    } else {
+                        Condition::ClassFeatureRank {
+                            class: class.map(str::to_owned),
+                            subject: subject(category),
+                            rank,
+                        }
+                    }
+                })
+                .collect::<Vec<_>>();
+            let expected = if triggers.len() == 1 {
+                triggers[0].clone()
+            } else {
+                Condition::Any(triggers)
+            };
+            assert_eq!(row.activation.as_ref(), Some(&expected));
+            assert_eq!(row.selection, OutcomeSelection::Automatic);
+        }
+        if independent {
+            assert_eq!(rows.last().unwrap().rank, Trained);
+            let mut stale = doc.clone();
+            stale["system"]["subfeatures"]["proficiencies"]["heavy"]["rank"] = json!(2);
+            let (remaining, missing) = check(&stale);
+            assert!(
+                missing
+                    && remaining.len() == 1
+                    && remaining[0].field.starts_with("/system/subfeatures/")
+            );
+        }
+        let mut moved = doc.clone();
+        moved["system"]["rules"].as_array_mut().unwrap().insert(
+            0,
+            json!({"key":"RollOption","domain":"all","option":"other"}),
+        );
+        let (shifted, missing) = check(&moved);
+        assert!(!missing);
+        assert_eq!(shifted.len(), rows.len());
+        for (old, new) in rows.iter().zip(&shifted).take(ranks.len()) {
+            assert_eq!(new.field, format!("/system/rules/{}", index + 1));
+            assert_eq!(new.rank, old.rank);
+            assert_eq!(new.activation, old.activation);
+        }
+        let mut duplicate = doc.clone();
+        duplicate["system"]["rules"]
+            .as_array_mut()
+            .unwrap()
+            .push(doc["system"]["rules"][index].clone());
+        let mut rewritten = doc.clone();
+        rewritten["system"]["description"]["value"] = json!("Changed");
+        let mut predicate = doc.clone();
+        predicate["system"]["rules"][index]["predicate"] = json!([]);
+        let mut value = doc.clone();
+        value["system"]["rules"][index]["value"] = json!(4);
+        let mut removed = doc;
+        removed["system"]["rules"]
+            .as_array_mut()
+            .unwrap()
+            .remove(index);
+        for stale in [duplicate, rewritten, predicate, value, removed] {
+            let (remaining, missing) = check(&stale);
+            assert!(missing, "{source_path}");
+            assert_eq!(remaining.len(), usize::from(independent), "{source_path}");
+        }
+    }
+    let ruffian = record("classfeatures", source("class-features/ruffian"));
+    let rows = proficiency_evidence(&ruffian).bindings();
+    let medium = rows
+        .iter()
+        .filter(|r| r.subject == subject(Medium))
+        .collect::<Vec<_>>();
+    assert_eq!(medium.len(), 3);
+    assert_eq!(medium.iter().filter(|r| r.activation.is_some()).count(), 2);
+    assert!(medium.iter().all(|r| r.written.is_none()));
 }

@@ -335,6 +335,7 @@ fn audit_proficiency_sources() {
     let root =
         std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
     let mut support = ProficiencySupport::default();
+    let mut index = crate::source_record::SourceReferenceIndex::default();
     // Actions can supply verified subjects to other providers (for example
     // Decipher Writing). They are witnesses, not passive training owners.
     visit(&root.join("actions"), &mut |_, doc| {
@@ -363,6 +364,9 @@ fn audit_proficiency_sources() {
             let leads = inventory(&doc["system"]);
             let owner = record(pack, doc);
             support.observe(&owner);
+            if pack == "feats-srd" {
+                index.insert_source(owner.key(), owner.source());
+            }
             if declared.remove(owner.key()) || !leads.is_empty() {
                 candidates.push((pack, owner, leads))
             }
@@ -375,7 +379,11 @@ fn audit_proficiency_sources() {
     let mut report = Report::new();
     let mut errors = vec![];
     for (pack, owner, leads) in candidates {
-        let facts = support.interpret(&owner);
+        let facts = if super::feat_substitutions().any(|claim| claim.owner == owner.key()) {
+            super::substitutions::resolve(&support, &owner, &index).0
+        } else {
+            support.interpret(&owner)
+        };
         let key = owner.key().to_string();
         if let Some(input) = reviewed::CATALOG
             .as_ref()

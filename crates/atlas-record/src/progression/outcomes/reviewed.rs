@@ -52,7 +52,7 @@ pub(super) fn token(family: GrantOption, value: &str) -> OutcomeCondition {
     })
 }
 
-fn skill_flag(path: &str) -> Option<&str> {
+pub(super) fn skill_flag(path: &str) -> Option<&str> {
     awards::binding_flag(path.strip_prefix("system.skills.")?.strip_suffix(".rank")?)
 }
 

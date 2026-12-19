@@ -16,6 +16,15 @@ pub struct Review {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Rule {
+    ArmorRanks {
+        targets: Vec<ArmorTarget>,
+        from: Vec<atlas_domain::ClassProficiency>,
+        through: ProficiencyRank,
+        trigger: ArmorTrigger,
+        training_clause: Option<String>,
+        #[serde(default)]
+        independent_training: bool,
+    },
     ArmorTraining {
         base: Vec<Armor>,
         additional: Vec<Armor>,
@@ -84,6 +93,21 @@ pub enum Rule {
 pub enum Armor {
     Category(atlas_domain::ClassProficiency),
     Piece { record: RecordKey, name: String },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArmorTarget {
+    pub category: atlas_domain::ClassProficiency,
+    /// One complete ActiveEffectLike input, independent of its source ordinal.
+    pub digest: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ArmorTrigger {
+    ClassFeature { class: Option<String> },
+    PriorRank,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -160,6 +184,7 @@ impl Prompt {
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Award {
+    pub original_uuid: Option<String>,
     pub with_replacement: Option<atlas_domain::FeatSubstitution>,
     pub key: String,
     pub clause: String,

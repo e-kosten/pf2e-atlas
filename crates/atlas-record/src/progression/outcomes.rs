@@ -8,7 +8,7 @@ pub use catalog::symbolic_providers;
 mod choices;
 mod conditions;
 mod defense;
-pub use defense::armor_training_level;
+pub use defense::{ArmorTrainingSchedule, armor_training_schedule};
 mod grants;
 pub(super) use grants::{Decisions, Picks, written_coaward};
 mod increases;
@@ -142,7 +142,7 @@ pub struct ProficiencyDiagnostic {
 
 use atlas_domain::ProficiencyDecision;
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct ProficiencyEvidence {
     pub grants: Vec<atlas_domain::ProficiencyGrant>,
     pub diagnostics: Vec<ProficiencyDiagnostic>,
@@ -185,7 +185,10 @@ fn members() -> impl Iterator<Item = atlas_domain::SkillBinding> {
         })
 }
 mod substitutions;
-pub use substitutions::{CheckedSubstitution, checked_substitution, feat_substitutions};
+pub use substitutions::{
+    CheckedSubstitution, SubstitutionClaim, SubstitutionDecision, SubstitutionLink,
+    feat_substitutions,
+};
 
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
     ProficiencySupport::default().interpret(record)
@@ -248,6 +251,7 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
     };
     let mut candidates = Vec::new();
     let mut schedule = scheduled_picks::Schedule::default();
+    let mut daily = None;
     for (index, rule) in rules.iter().enumerate() {
         let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
             continue;
@@ -256,6 +260,11 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             continue;
         };
         if !path.starts_with("system.skills.") && awards::binding_flag(path).is_none() {
+            continue;
+        }
+        if context.daily_consumer(path) {
+            let (_, consumers) = daily.get_or_insert_with(|| (candidates.len(), Vec::new()));
+            consumers.push((index, effect.as_ref(), path.as_str()));
             continue;
         }
         match context.rows(index, effect, path, &mut evidence.diagnostics) {
@@ -276,6 +285,11 @@ fn interpret(record: &SourceBackedRecord, support: &ProficiencySupport) -> Profi
             }
             Err(_) => {}
         }
+    }
+    if let Some((position, consumers)) = daily
+        && let Some(row) = context.daily_effect(consumers, &mut evidence.diagnostics)
+    {
+        candidates.insert(position, row);
     }
     schedule.publish(&mut evidence);
     let pairs = context.linked_prompts(&candidates);

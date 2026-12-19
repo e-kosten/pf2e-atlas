@@ -149,9 +149,8 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
 
 #[derive(Default)]
 pub struct ProficiencySupport {
-    feat_links: BTreeMap<&'static RecordKey, String>,
     schedules: BTreeMap<&'static RecordKey, lore::Schedule>,
-    verified: BTreeMap<(&'static RecordKey, &'static RecordKey), Option<u8>>,
+    pub(super) verified: BTreeMap<(&'static RecordKey, &'static RecordKey), Option<u8>>,
 }
 
 impl ProficiencySupport {
@@ -182,19 +181,6 @@ impl ProficiencySupport {
         }
         if let Some((key, witnesses)) = LINKS.targets.get_key_value(record.key()) {
             for (owner, witness) in witnesses {
-                if matches!(witness, Witness::Feat) {
-                    self.feat_links.remove(key);
-                    let node = SourceNodeView::from(record.source());
-                    if witness.verified(record)
-                        && let Some(name) = node.name().value()
-                    {
-                        self.feat_links.insert(
-                            key,
-                            format!("Compendium.pf2e.{}.Item.{name}", key.pack().as_str()),
-                        );
-                    }
-                    continue;
-                }
                 if witness.verified(record) {
                     self.verified.insert(
                         (owner, key),
@@ -207,7 +193,7 @@ impl ProficiencySupport {
         }
     }
     pub fn interpret(&self, record: &SourceBackedRecord) -> ProficiencyEvidence {
-        super::interpret(record, self)
+        self.interpret_with_links(record, &[]).0
     }
     pub(super) fn reconcile(&self, context: &Context<'_>, evidence: &mut SourceDecisions) {
         use atlas_domain::{Expiration, GrantLifetime, OutcomeTrigger};
@@ -233,34 +219,6 @@ impl ProficiencySupport {
                 });
             }
         };
-
-        // Both named links and the original automation must still identify
-        // the reviewed feats before training can enter any discovery index.
-        if let Some(pair) = lookup
-            .and_then(|(_, entry)| entry.training.as_ref())
-            .and_then(|t| t.award.iter().find_map(|a| a.with_replacement.as_ref()))
-        {
-            let linked = |key: &RecordKey| {
-                self.feat_links.get(key).filter(|uuid| {
-                    context
-                        .description()
-                        .is_some_and(|text| text.matches(&format!("@UUID[{uuid}]")).count() == 1)
-                })
-            };
-            let valid = linked(&pair.replacement).is_some()
-                && linked(&pair.original).is_some_and(|uuid| {
-                    context.rules.iter().flatten().filter(|rule| {
-                        matches!(rule, RuleSource::GrantItem(grant) if grant.uuid.as_value() == Some(uuid))
-                    }).count() == 1
-                });
-            if !valid {
-                evidence.grants.retain(|e| e.with_replacement.is_none());
-                diagnostic(
-                    super::super::access::description(),
-                    ProficiencyIssue::MissingWitness,
-                );
-            }
-        }
 
         // A reference to another benefit can establish expiry without proving
         // the parent's selection time. This also applies to unreviewed links.

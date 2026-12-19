@@ -1,0 +1,12 @@
+# Mountain Skin
+owner = "feats-srd:6sbuDCFHt89Uqykn"
+
+[evidence]
+reason = "The automation copies light armor. The written benefit includes class features granting any armored rank."
+clause = "You become trained in medium and heavy armor. Whenever you gain a class feature that grants you expert or greater proficiency in any armor (but not unarmored defense), you also gain that proficiency rank in the armor types granted to you by this feat."
+rule.kind = "armor_ranks"
+rule.targets = [{ category = "medium", digest = "4253be7ae75ff33d38d03624cf7bd14d310d66f9c62c8ee13c254eb9cc8df9db" }, { category = "heavy", digest = "ac05d0779fee6da5088af0d406f8454a2c960eb8de945bd01c292dd222f06119" }]
+rule.from = ["light", "medium", "heavy"]
+rule.through = "legendary"
+rule.trigger.kind = "class_feature"
+rule.independent_training = true

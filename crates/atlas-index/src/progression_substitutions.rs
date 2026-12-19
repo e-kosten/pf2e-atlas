@@ -1,8 +1,12 @@
 //! Resolve only reviewed feat substitutions, before pagination and existence checks.
 //! The raw relationship graph still describes the source as imported.
 use crate::{IndexError, SqliteIndexReader};
-use atlas_domain::{FeatSubstitution, RecordKey};
-use atlas_record::progression::{CheckedSubstitution, checked_substitution, feat_substitutions};
+use atlas_domain::RecordKey;
+use atlas_record::progression::{
+    CheckedSubstitution, ProficiencyEvidence, ProficiencySupport, SubstitutionLink,
+    feat_substitutions,
+};
+use atlas_record::source_record::SourceBackedRecord;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -32,87 +36,123 @@ impl SqliteIndexReader {
         keys: Option<&[RecordKey]>,
     ) -> Result<Substitutions, IndexError> {
         let mut selected = Substitutions::default();
-        for (owner, pair) in feat_substitutions() {
-            if keys.is_some_and(|keys| {
-                !keys.contains(owner)
-                    && !keys.contains(&pair.original)
-                    && !keys.contains(&pair.replacement)
-            }) || !self.progression_pack_applies(owner)
+        for claim in feat_substitutions() {
+            let owner = claim.owner;
+            if !self.progression_pack_applies(owner)
+                || keys.is_some_and(|keys| {
+                    !keys
+                        .iter()
+                        .any(|k| k == owner || k.pack() == claim.pair.original.pack())
+                })
             {
                 continue;
             }
             let mut cache = self.progression_grants.substitutions.borrow_mut();
-            let checked = match cache.entry(owner.clone()) {
+            let entry = match cache.entry(owner.clone()) {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::btree_map::Entry::Vacant(e) => {
-                    e.insert(self.check_substitution(owner, pair)?)
+                    e.insert(self.substitution_links(owner)?)
                 }
             };
-            selected.reserved.extend(&checked.reserved);
-            selected.admitted.extend(checked.admitted.clone());
+            // A moved ID can be incident even when neither reviewed key was requested.
+            if keys.is_some_and(|keys| {
+                !keys.contains(owner)
+                    && !keys.contains(&claim.pair.original)
+                    && !keys.contains(&claim.pair.replacement)
+                    && !entry.links.iter().any(|link| {
+                        link.occurrence.is_none()
+                            && link.authored == claim.original_uuid
+                            && link.target.as_ref().is_some_and(|t| keys.contains(t))
+                    })
+            }) {
+                continue;
+            }
+            if entry.evidence.is_none()
+                && let Some(source) = self
+                    .progression_grant_sources(std::slice::from_ref(owner))?
+                    .remove(owner)
+            {
+                entry.check(&source, &self.proficiency_support([source.as_ref()])?);
+                self.progression_grants
+                    .provider_sources
+                    .borrow_mut()
+                    .insert(owner.clone(), source);
+            }
+            selected.reserved.extend(&entry.checked.reserved);
+            selected.admitted.extend(entry.checked.admitted.clone());
         }
         Ok(selected)
     }
 
-    fn check_substitution(
+    // When a substitution also owns proficiency outcomes, use the same
+    // admitted evidence in either traversal order and omit it from batch replay.
+    pub(super) fn substitution_evidence(
         &self,
-        owner: &RecordKey,
-        pair: &'static FeatSubstitution,
-    ) -> Result<Substitutions, IndexError> {
-        let mut result = Substitutions::default();
-        let mut statement = self.native()?.prepare_cached(
-            "SELECT o.occurrence_id, t.key=?2, o.origin, o.field_path
+        keys: &[RecordKey],
+    ) -> Result<BTreeMap<RecordKey, ProficiencyEvidence>, IndexError> {
+        let mut evidence = BTreeMap::new();
+        for claim in feat_substitutions().filter(|c| keys.contains(c.owner)) {
+            self.reviewed_substitutions(Some(std::slice::from_ref(claim.owner)))?;
+            if let Some(facts) = self
+                .progression_grants
+                .substitutions
+                .borrow()
+                .get(claim.owner)
+                .and_then(|entry| entry.evidence.as_ref())
+            {
+                evidence.insert(claim.owner.clone(), facts.clone());
+            }
+        }
+        Ok(evidence)
+    }
+
+    fn substitution_links(&self, owner: &RecordKey) -> Result<SubstitutionReview, IndexError> {
+        let mut review = SubstitutionReview::default();
+        let mut statement=self.native()?.prepare_cached(
+            "SELECT o.occurrence_id,o.field_path,o.occurrence_path,o.authored_target,
+                    CASE WHEN o.resolution='resolved_record' THEN t.key END
              FROM records s JOIN relationship_occurrences o ON o.record_id=s.record_id
-             JOIN records t ON t.record_id=o.target_record_id
-             WHERE s.key=?1 AND t.key IN (?2,?3) AND t.source_type='feat'
-               AND s.record_id<>t.record_id AND s.document_kind='Item' AND t.document_kind='Item'
-               AND o.owners_json='[]' AND o.resolution='resolved_record'
+             LEFT JOIN records t ON t.record_id=o.target_record_id
+             WHERE s.key=?1 AND o.owners_json='[]' AND o.authored_target IS NOT NULL
                AND ((o.kind='DeclaredGrant' AND o.origin='structured')
                  OR (o.origin='content' AND o.kind='uuid' AND o.field_path='/system/description/value'))")?;
         self.count_statement();
-        let mut rows = statement.query([
-            owner.to_string(),
-            pair.original.to_string(),
-            pair.replacement.to_string(),
-        ])?;
-        let mut original = Vec::new();
-        let mut replacement = Vec::new();
-        let mut rules = Vec::new();
+        let mut rows = statement.query([owner.to_string()])?;
         while let Some(row) = rows.next()? {
-            let id = row.get::<_, i64>(0)?;
-            let first = row.get::<_, bool>(1)?;
-            if row.get::<_, String>(2)? == "structured" {
-                result.reserved.push(id);
-                if first && row.get::<_, String>(3)?.starts_with("/system/rules/") {
-                    rules.push(id);
-                }
-            } else if first {
-                original.push(id);
-            } else {
-                replacement.push(id);
-            }
+            review.ids.push(row.get(0)?);
+            review.links.push(SubstitutionLink {
+                field: row.get(1)?,
+                occurrence: row.get(2)?,
+                authored: row.get(3)?,
+                target: row
+                    .get::<_, Option<String>>(4)?
+                    .map(crate::progression::indexed_key)
+                    .transpose()?,
+            });
         }
-        if let ([_], [written], [rule], [_]) = (
-            original.as_slice(),
-            replacement.as_slice(),
-            rules.as_slice(),
-            result.reserved.as_slice(),
-        ) && self.progression_pack_applies(&pair.original)
-            && self.progression_pack_applies(&pair.replacement)
-            && let Some(source) = self
-                .progression_grant_sources(std::slice::from_ref(owner))?
-                .remove(owner)
-            && let Some(award) =
-                checked_substitution(&self.proficiency_support([source.as_ref()])?, &source, pair)
-        {
-            result.admitted.insert(*rule, award.clone());
-            result.admitted.insert(*written, award);
-            self.progression_grants
-                .provider_sources
-                .borrow_mut()
-                .insert(owner.clone(), source);
+        Ok(review)
+    }
+}
+
+// Scope to this reader snapshot. Looking up an unrelated feat needs no body decodes.
+#[derive(Default)]
+pub(super) struct SubstitutionReview {
+    ids: Vec<i64>,
+    links: Vec<SubstitutionLink>,
+    evidence: Option<ProficiencyEvidence>,
+    checked: Substitutions,
+}
+impl SubstitutionReview {
+    fn check(&mut self, source: &SourceBackedRecord, support: &ProficiencySupport) {
+        let (evidence, decision) = support.interpret_with_links(source, &self.links);
+        self.checked.reserved = decision.reserved.into_iter().map(|i| self.ids[i]).collect();
+        if let Some((original, replacement, award)) = decision.admitted {
+            self.checked
+                .admitted
+                .insert(self.ids[original], award.clone());
+            self.checked.admitted.insert(self.ids[replacement], award);
         }
-        Ok(result)
+        self.evidence = Some(evidence);
     }
 }
 
@@ -145,6 +185,17 @@ mod tests {
                 .contains(&unrelated)
         );
         assert!(reader.progression_grants.substitutions.borrow().is_empty());
+        let missing = RecordKey::parse("feats-srd:NotPresent000001").unwrap();
+        reader.reset_read_metrics();
+        assert!(!reader.record_has_progression(&missing).unwrap());
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
+        let negative = reader.read_metrics();
+        assert!(!reader.record_has_progression(&missing).unwrap());
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
+        eprintln!(
+            "Missing feat {negative:?}, repeated {:?}",
+            reader.read_metrics()
+        );
         let before = reader.read_metrics();
         let first = read(&owner, Outgoing, 0, 1);
         let second = read(&owner, Outgoing, 1, 1);
@@ -152,6 +203,10 @@ mod tests {
         assert_eq!(first.entries.len(), 1);
         assert_eq!(second.entries.len(), 1);
         assert_ne!(first.entries[0].record, second.entries[0].record);
+        assert_eq!(
+            reader.provider_outcomes(&owner, 0, 1).unwrap().grants.len(),
+            1
+        );
         let both = reader.reviewed_substitutions(None).unwrap();
         assert_eq!(both.admitted.len(), 2);
         assert!(both.excluded().is_empty());
@@ -169,5 +224,29 @@ mod tests {
             reader.read_metrics().source_body_decodes - before.source_body_decodes,
             3
         );
+        eprintln!("Mixed reads {:?}", reader.read_metrics());
+        let reverse = open_reader(&path).unwrap();
+        let before = reverse.read_metrics();
+        assert_eq!(
+            reverse
+                .provider_outcomes(&owner, 0, 1)
+                .unwrap()
+                .grants
+                .len(),
+            1
+        );
+        assert_eq!(
+            reverse
+                .reviewed_substitutions(Some(&[owner]))
+                .unwrap()
+                .admitted
+                .len(),
+            2
+        );
+        assert_eq!(
+            reverse.read_metrics().source_body_decodes - before.source_body_decodes,
+            3
+        );
+        eprintln!("Provider then declared {:?}", reverse.read_metrics());
     }
 }

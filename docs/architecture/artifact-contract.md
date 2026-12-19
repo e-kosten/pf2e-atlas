@@ -399,11 +399,15 @@ dependent temporary ranks require a reference refresh from
 `record-progression/v27` to `record-progression/v28` on workspace schema 58.
 The contextual skill and Lore choices, conditional armor training and
 combined feat and skill substitutions advance the recipe to
-`record-progression/v29` on the same schema. A reviewed substitution
-links its training to the original and replacement feat keys. The reader
-verifies the provider and resolves the exact relationship occurrences
-before paging or testing availability. A stale substitution cannot fall
-back to the unconditional grant it claimed. Raw source relationships
+`record-progression/v29` on the same schema. Refresh to
+`record-progression/v30` for resolved feat substitutions, daily skill
+choices and reviewed armor schedules. Workspace schema 58 still applies.
+
+Publication, validation and replay check the same root grant rule and
+both written links against their recorded resolutions. The original
+rule stays reserved if its target changes or a link becomes ambiguous.
+Only a complete pair admits the dependent training. The reader applies
+this decision before paging or testing availability. Raw source relationships
 remain unchanged. Individual equipment references remain details on the
 provider and do not create category-wide proficiency rows.
 

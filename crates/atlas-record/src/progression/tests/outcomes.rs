@@ -137,6 +137,90 @@ fn dandy_automatically_resolves_two_independent_ranks() {
 }
 
 #[test]
+fn daily_consumers_must_agree_on_one_effect_and_preserve_the_first_witness() {
+    let prompt = json!({"key":"RollOption","option":"ancestral-longevity","alwaysActive":true,
+        "toggleable":true,"phase":"beforeDerived",
+        "suboptions":{"config":"skills","predicate":["skill:{choice|value}:rank:0"]}});
+    let rank = upgrade(
+        "{item|flags.system.rulesSelections.ancestralLongevity}",
+        json!(1),
+    );
+    let provider = |rules: Value| {
+        record(
+            "feats-srd",
+            json!({
+                "_id":"WoLh16gyDp8y9WOZ","name":"Ancestral Longevity","type":"feat",
+                "system":{"description":{"value":"<p>During your daily preparations, you can reflect upon your life experiences to gain the trained proficiency rank in one skill of your choice. This proficiency lasts until you prepare again. Since this proficiency is temporary, you can't use it as a prerequisite for a skill increase or a permanent character option like a feat.</p>"},"rules":rules}
+            }),
+        )
+    };
+    let shifted = json!({"key":"Note"});
+    let single = proficiency_evidence(&provider(json!([shifted, prompt, rank])));
+    let duplicate = proficiency_evidence(&provider(json!([shifted, prompt, rank, rank])));
+    assert!(
+        duplicate.diagnostics.is_empty(),
+        "{:?}",
+        duplicate.diagnostics
+    );
+    assert_eq!(single.grants, duplicate.grants);
+    let [grant] = duplicate.grants.as_slice() else {
+        panic!()
+    };
+    let [choice] = grant.alternatives.as_slice() else {
+        panic!()
+    };
+    assert_eq!(choice.picks, 1);
+    let [branch] = choice.effects.as_slice() else {
+        panic!()
+    };
+    assert_eq!(branch.effect.field, "/system/rules/2");
+    assert_eq!(branch.effect.producer, Some(1));
+    let bindings = duplicate.bindings();
+    assert_eq!(bindings.len(), 16);
+    for name in STANDARD_SKILLS {
+        assert!(
+            bindings
+                .iter()
+                .any(|row| row.subject == skill(name) && row.rank == Trained)
+        );
+    }
+
+    let mixed = proficiency_evidence(&provider(json!([
+        prompt,
+        rank,
+        upgrade("athletics", json!(1)),
+        rank
+    ])));
+    let [daily, fixed] = mixed.grants.as_slice() else {
+        panic!()
+    };
+    assert_eq!(daily.alternatives[0].effects[0].effect.producer, Some(0));
+    assert_eq!(
+        fixed.alternatives[0].effects[0].effect.subject,
+        skill("Athletics")
+    );
+
+    let mut wrong_rank = rank.clone();
+    wrong_rank["value"] = json!(2);
+    let mut conditional = rank.clone();
+    conditional["predicate"] = json!(["skill:athletics:rank:1"]);
+    for conflict in [wrong_rank, conditional, prompt.clone()] {
+        let mixed = provider(json!([
+            prompt,
+            rank,
+            conflict,
+            rank,
+            upgrade("athletics", json!(1))
+        ]));
+        let evidence = proficiency_evidence(&mixed);
+        assert!(!evidence.diagnostics.is_empty());
+        let rows = evidence.bindings();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].subject, skill("Athletics"));
+    }
+}
+
+#[test]
 fn longevity_requires_exact_expiration_and_bound_selection() {
     for (id, flag, slug, parent, verb) in [
         (
@@ -1301,14 +1385,11 @@ fn darkvision_flags_are_disjunctive_and_incomplete_evidence_is_not_a_grant() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
     use atlas_domain::{GrantLifetime, OutcomeTrigger, ProhibitedUse};
-    let load = |name: &str| {
-        record(
-            "feats-srd",
-            serde_json::from_slice(
-                &std::fs::read(pin().join(format!("feats/ancestry/{name}.json"))).unwrap(),
-            )
-            .unwrap(),
+    let load = |name: &str| -> Value {
+        serde_json::from_slice(
+            &std::fs::read(pin().join(format!("feats/ancestry/{name}.json"))).unwrap(),
         )
+        .unwrap()
     };
     for (parent, child) in [
         (
@@ -1321,18 +1402,30 @@ fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
         ),
     ] {
         let parent = load(parent);
-        let child = load(child);
-        let mut support = ProficiencySupport::default();
-        let grants = proficiency_evidence(&parent).bindings();
+        let child = record("feats-srd", load(child));
+        let grants = proficiency_evidence(&record("feats-srd", parent.clone())).bindings();
         assert_eq!(grants.len(), 16);
         assert!(
             matches!(&grants[0].lifetime,GrantLifetime::Temporary{prohibited,..} if prohibited==&[ProhibitedUse::SkillIncrease,ProhibitedUse::PermanentOption])
         );
-        for expected in [OutcomeTrigger::Unknown, OutcomeTrigger::DailyPreparations] {
+        let mut duplicate = parent.clone();
+        let rules = duplicate["system"]["rules"].as_array_mut().unwrap();
+        rules.push(rules[1].clone());
+        let mut stale = duplicate.clone();
+        stale["system"]["rules"][2]["value"] = json!(2);
+        for (source, expected) in [
+            (None, OutcomeTrigger::Unknown),
+            (Some(parent), OutcomeTrigger::DailyPreparations),
+            (Some(duplicate), OutcomeTrigger::DailyPreparations),
+            (Some(stale), OutcomeTrigger::Unknown),
+        ] {
+            let mut support = ProficiencySupport::default();
+            if let Some(source) = source {
+                support.observe(&record("feats-srd", source));
+            }
             let rows = support.interpret(&child).bindings();
             assert_eq!(rows.len(), 16);
             assert!(rows.iter().all(|r|r.lifetime.parent().is_some() && matches!(&r.lifetime,GrantLifetime::Temporary{trigger,prohibited,..} if *trigger==expected && prohibited.is_empty())));
-            support.observe(&parent);
         }
     }
 }

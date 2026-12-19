@@ -256,9 +256,13 @@ fn pinned_defense_triggers_preserve_their_source_and_exclusions() {
     let mut rager = fixture("feats/class/barbarian/level-8/invulnerable-rager");
     let mut signifer = fixture("feats/archetype/hellknight-signifer/signifer-armor-expertise");
     let check = |doc: &Value| proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
-    // Changing identity does not change the meaning of these rules.
-    for doc in [&mut mountain, &mut rager, &mut signifer] {
-        doc["_id"] = json!("DefenseOrigin001");
+    // An unrelated owner retains independent structured training only.
+    for (doc, expected) in [(&mountain, 2), (&rager, 1), (&signifer, 0)] {
+        let mut copy = doc.clone();
+        copy["_id"] = json!("DefenseOrigin001");
+        let rows = check(&copy);
+        assert_eq!(rows.len(), expected);
+        assert!(rows.iter().all(|r| r.rank == Trained));
     }
     let rows = check(&mountain);
     assert_eq!(rows.len(), 8);

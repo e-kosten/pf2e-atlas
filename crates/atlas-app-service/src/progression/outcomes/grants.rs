@@ -759,6 +759,30 @@ fn replacement_summary(choice: &Alternative) -> Option<String> {
     ))
 }
 
+fn prior_choice_summary(owner: &RecordKey, choice: &Alternative) -> Option<String> {
+    let first = &choice.effects.first()?.effect;
+    let test = super::prior_skill_choice(first)?;
+    if choice.picks != 1 || choice.replacement.is_some() {
+        return None;
+    }
+    let mut names = Vec::new();
+    for branch in &choice.effects {
+        let p = &branch.effect;
+        if super::prior_skill_choice(p)? != test || p.rank != first.rank {
+            return None;
+        }
+        names.push(subject(&p.subject));
+    }
+    let options = match names.as_slice() {
+        [a, b] => format!("{a} or {b}"),
+        [rest @ .., last] if !rest.is_empty() => format!("{}, or {last}", rest.join(", ")),
+        _ => return None,
+    };
+    let when = super::prior_choice_condition(owner, test);
+    let rank = standing(ProficiencyState::Ranked(first.rank));
+    Some(format!("{when}, choose {options} to become {rank} in."))
+}
+
 fn summary(choice: &Alternative, table: bool) -> Option<String> {
     use atlas_domain::OutcomeSelection::{Fixed, Named};
     if choice.picks == 2 && choice.effects.iter().any(|b| b.effect.selection == Fixed) {
@@ -955,7 +979,7 @@ fn describe_conditions(
     owner: &RecordKey,
     choice: &Alternative,
     has_table: bool,
-    prior_in_table: bool,
+    prior_shown: bool,
     summary: bool,
     records: &super::Records,
 ) -> Vec<String> {
@@ -967,7 +991,7 @@ fn describe_conditions(
     let by_effect = choice
         .effects
         .iter()
-        .map(|b| branch_conditions(&b.effect, prior_in_table || shared))
+        .map(|b| branch_conditions(&b.effect, prior_shown || shared))
         .collect::<Vec<_>>();
     for (i, b) in choice.effects.iter().enumerate() {
         let p = &b.effect;
@@ -1086,12 +1110,11 @@ fn describe_conditions(
 }
 
 fn armor_training(
-    grant: &Grant,
+    schedule: &atlas_record::progression::ArmorTrainingSchedule<'_>,
     routes: &Routes,
     retrieval: &AtlasRetrievalService,
     records: &super::Records,
 ) -> crate::AppServiceResult<Table> {
-    use atlas_domain::ProficiencyRank::Trained;
     let mut rows = vec![];
     let mut add = |armor: Cell, eligibility: Option<&Guard>| {
         let when = match eligibility {
@@ -1104,13 +1127,12 @@ fn armor_training(
             cells: vec![armor, cell(when)],
         });
     };
-    for (_, branch) in grant.branches().filter(|(_, b)| b.effect.rank == Trained) {
-        let p = &branch.effect;
+    for &p in &schedule.categories {
         let mut armor = routes.destination(p);
         armor.text = subject(&p.subject).into_owned();
         add(armor, p.eligibility.as_ref());
     }
-    for piece in &grant.equipment {
+    for piece in schedule.equipment {
         let record = records.get(&piece.record).ok_or_else(|| {
             graph::invalid_artifact(format!("Missing armor reference {}", piece.record))
         })?;
@@ -1167,9 +1189,9 @@ pub(in crate::progression) fn grant_view(
     } else {
         None
     };
-    let armor_level = atlas_record::progression::armor_training_level(&grant);
-    let table = if armor_level.is_some() {
-        Some(armor_training(&grant, &routes, retrieval, records)?)
+    let armor = atlas_record::progression::armor_training_schedule(key, &grant);
+    let table = if let Some(schedule) = &armor {
+        Some(armor_training(schedule, &routes, retrieval, records)?)
     } else if let Some(t) = rank_table.or_else(|| options(choice, &routes)) {
         Some(t)
     } else if let Some(source) = &mut inheritance
@@ -1182,8 +1204,17 @@ pub(in crate::progression) fn grant_view(
     } else {
         schedule(choice, &routes, retrieval, records)?
     };
-    let summary = assignment.or_else(|| summary(choice, table.is_some()));
-    let mut notes = if let Some(level) = armor_level {
+    let prior_choice = if table.is_none() && !assigned {
+        prior_choice_summary(key, choice)
+    } else {
+        None
+    };
+    let prior_shown = prior_in_table || prior_choice.is_some();
+    let summary = assignment
+        .or(prior_choice)
+        .or_else(|| summary(choice, table.is_some()));
+    let mut notes = if let Some(schedule) = armor {
+        let level = schedule.unarmored_expert_level;
         vec![
             "When a class feature grants you expert or higher proficiency in any armor, you gain that rank in the armor granted by this feat.".into(),
             format!("From level {level}, you also become an expert in that armor if a class feature grants you expert proficiency in unarmored defense."),
@@ -1193,7 +1224,7 @@ pub(in crate::progression) fn grant_view(
             key,
             choice,
             table.is_some(),
-            prior_in_table,
+            prior_shown,
             summary.is_some(),
             records,
         )
@@ -1560,6 +1591,42 @@ mod tests {
         let ranges = project_ranges(&group).unwrap();
         assert_eq!(ranges.folded_routes, ["0", "2"]);
         assert_eq!(ranges.table.rows[0].cells[0].text, "4–6");
+    }
+
+    #[test]
+    fn named_choices_share_an_acquisition_test_on_the_original_skill() {
+        let effects = ["Deception", "Stealth"].map(|name| {
+            let mut branch = award(name, OutcomeSelection::Named);
+            branch.effect.rank = ProficiencyRank::Expert;
+            branch.effect.eligibility = Some(Guard::PriorRank {
+                subject: Subject::Skill {
+                    name: "Deception".into(),
+                },
+                comparison: GrantComparison::AtLeast,
+                rank: ProficiencyState::Ranked(ProficiencyRank::Trained),
+            });
+            branch
+        });
+        let mut group = choice(1, effects.into());
+        let when = "If you were already trained in Deception when you took this feat";
+        assert_eq!(
+            prior_choice_summary(&feat(), &group).unwrap(),
+            format!("{when}, choose Deception or Stealth to become an expert in.")
+        );
+        assert!(
+            describe_conditions(&feat(), &group, false, true, true, &Default::default()).is_empty()
+        );
+        for branch in &group.effects {
+            let focused = super::super::notes(&feat(), &branch.effect, &Default::default());
+            let name = subject(&branch.effect.subject);
+            assert_eq!(focused, [format!("{when}, you can choose {name}.")]);
+        }
+
+        let mut temporary = group.clone();
+        temporary.effects[1].effect.lifetime = atlas_domain::GrantLifetime::daily(vec![]);
+        assert!(prior_choice_summary(&feat(), &temporary).is_none());
+        group.effects[1].effect.eligibility = None;
+        assert!(prior_choice_summary(&feat(), &group).is_none());
     }
 
     #[test]

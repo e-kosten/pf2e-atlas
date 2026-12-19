@@ -129,7 +129,7 @@ pub(crate) fn write(
         let outcomes = if products.contains_key(source.record.key()) && crate::reference_pack_applies(
             input.context.reference_preparation.as_ref(), "pf2e", source.record.key().pack().as_str(),
         ) {
-            prepared_outcomes.project(&source.record)?
+            prepared_outcomes.project(&source.record,&source.content,&source.relationships)?
         } else {
             Vec::new()
         };

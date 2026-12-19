@@ -116,9 +116,11 @@ impl Training {
             .enumerate()
         {
             let include = match context.rules.get(i)?.as_ref() {
-                Some(RuleSource::GrantItem(_)) => {
-                    self.award.iter().any(|a| a.with_replacement.is_some())
-                }
+                Some(rule @ RuleSource::GrantItem(_)) => self.award.iter().any(|a| {
+                    a.original_uuid
+                        .as_deref()
+                        .is_some_and(|uuid| substitutions::claimed_rule(rule, uuid))
+                }),
                 Some(RuleSource::ChoiceSet(c)) => c
                     .flag
                     .as_value()

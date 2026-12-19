@@ -73,6 +73,53 @@ pub(in crate::progression) fn declaration(
 /// RollOption establishes the prompt and its eligible ranks. Its lifetime is
 /// supplied by the checked passage. Linked triggers still need parent evidence.
 impl Context<'_> {
+    pub(super) fn daily_consumer(&self, path: &str) -> bool {
+        let Some(flag) = reviewed::skill_flag(path) else {
+            return false;
+        };
+        matches!(self.review().map(|r| &r.rule), Some(reviewed::evidence::Rule::DailyChoice { option, .. }) if crate::source_record::foundry_slug(flag) == *option)
+    }
+
+    /// The reviewed daily option names a single pick and a single rank change.
+    /// Keep the first consumer as the witness only if every claim agrees.
+    pub(super) fn daily_effect(
+        &self,
+        consumers: Vec<(usize, &ActiveEffectLikeRule, &str)>,
+        diagnostics: &mut Vec<ProficiencyDiagnostic>,
+    ) -> Option<ProficiencyOutcome> {
+        let mut first: Option<ProficiencyOutcome> = None;
+        for (index, rule, path) in consumers {
+            let result = self.rows(index, rule, path, diagnostics);
+            let mut reject = |reason| {
+                diagnostics.push(ProficiencyDiagnostic {
+                    field: format!("/system/rules/{index}"),
+                    reason,
+                });
+                None
+            };
+            let mut rows = match result {
+                Ok(rows) => rows,
+                Err(reason) => return reject(reason),
+            };
+            let [row] = rows.as_mut_slice() else {
+                return reject(ProficiencyIssue::Conflict);
+            };
+            if !matches!(row.lifetime, GrantLifetime::Temporary { .. }) {
+                return reject(ProficiencyIssue::Conflict);
+            }
+            if let Some(witness) = &first {
+                // Only the redundant consumer's source coordinate may differ.
+                row.field.clone_from(&witness.field);
+                if row != witness {
+                    return reject(ProficiencyIssue::Conflict);
+                }
+            } else {
+                first = rows.pop();
+            }
+        }
+        first
+    }
+
     pub(super) fn daily_choice(&self, option: &str, rows: &mut [ProficiencyOutcome]) -> Option<()> {
         let review = self.review()?;
         let reviewed::evidence::Rule::DailyChoice {

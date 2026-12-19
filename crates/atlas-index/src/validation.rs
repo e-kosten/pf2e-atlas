@@ -269,7 +269,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
             None
         };
         let outcomes = if applies {
-            prepared_outcomes.project(&input.record)?
+            prepared_outcomes.project(&input.record, &input.content, &declared_grants)?
         } else {
             Vec::new()
         };
@@ -640,7 +640,8 @@ fn validate_relationships(
         crate::read_content::RELATIONSHIP_SELECT
     ))?;
     let mut n = 0;
-    let collect_grants = matches!(record.key().pack().as_str(), "classes" | "classfeatures");
+    let collect_grants = matches!(record.key().pack().as_str(), "classes" | "classfeatures")
+        || atlas_record::progression::feat_substitutions().any(|claim| claim.owner == record.key());
     let mut declared_grants = Vec::new();
     for stored in statement.query_map([id], crate::read_content::relationship_row)? {
         let stored = stored?;
