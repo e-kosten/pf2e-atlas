@@ -843,13 +843,8 @@ fn connection_rows(
         if !title.is_some_and(|t| t.label == neighbor.label) {
             match &neighbor.subject {
                 ProgressionSubject::Record { record_key } => {
-                    // Outgoing routes already show the target's printed level.
-                    // Incoming rows identify the provider instead.
-                    let printed = neighbor
-                        .routes
-                        .first()
-                        .and_then(|route| route.printed_level);
-                    let level = neighbor.level.filter(|n| incoming || Some(*n) != printed);
+                    let level =
+                        heading_level(record_key, neighbor.level, neighbor.routes.first().copied());
                     line(
                         2,
                         &record_label(neighbor.label, level, neighbor.identity, record_key),
@@ -898,6 +893,18 @@ fn connection_rows(
             );
         }
     }
+}
+
+// Routes always describe the target's printed level, including on reverse
+// reads. Keep the provider's own level even if it happens to be the same.
+fn heading_level(
+    key: &str,
+    level: Option<u8>,
+    first: Option<&ProgressionAccessOccurrenceView>,
+) -> Option<u8> {
+    level.filter(|n| {
+        first.is_none_or(|route| route.target != key || route.printed_level != Some(*n))
+    })
 }
 
 fn route_summary(
@@ -1195,7 +1202,7 @@ fn access_entry(row: &ProgressionAccessEntryView, context: RouteContext, followu
         2,
         &record_label(
             &row.title,
-            row.level,
+            heading_level(&row.navigation.record_key, row.level, row.routes.first()),
             row.identity.as_ref(),
             &row.navigation.record_key,
         ),
@@ -1598,6 +1605,9 @@ mod tests {
                 "route_level":{"kind":"offered", "level":level}, "printed_level":6
             }))
             .unwrap();
+            assert_eq!(heading_level("feat", Some(6), Some(&offer)), None);
+            assert_eq!(heading_level("dedication", Some(6), Some(&offer)), Some(6));
+            assert_eq!(heading_level("feat", Some(6), None), Some(6));
             let heading = format!("Offered level {level} · Archetype feat");
             assert_eq!(lines(&offer, false), [heading.as_str(), "Printed level 6"]);
             assert_eq!(lines(&offer, true), [heading]);
