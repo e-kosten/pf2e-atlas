@@ -316,13 +316,17 @@ fn reviewed_group_resolves_each_member_even_when_the_whole_title_exists() {
     );
     let ordinary = feat("feats-srd", "OrdinaryFeat0001", "Other", &[clause]);
     let decoy = feat("feats-srd", "UnrelatedFeat001", clause, &[]);
-    let first = feat("feats-srd", "OrdinaryFeat0002", "Scampering Sabotage", &[]);
+    let first = feat("feats-srd", "RNnqhhMLPBFVeIyx", "Scampering Sabotage", &[]);
     let second = feat("feats-srd", "mzSKb12YVNN8U0NC", "Scurry! (Gremlin)", &[]);
     let mut index = ProgressionIndex::new().unwrap();
     index.insert(&decoy, "decoy.json");
     index.insert(&first, "first.json");
+    let PrerequisiteExpression::AnyOf { children } = expression(&owner, &index) else {
+        panic!()
+    };
+    assert_eq!(children[0].linked_record().unwrap().0, first.key());
     assert!(matches!(
-        expression(&owner, &index),
+        children[1],
         PrerequisiteExpression::Unresolved { .. }
     ));
     index.insert(&second, "second.json");
