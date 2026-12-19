@@ -94,6 +94,7 @@ import {
   routeRequirements,
   qualificationSource,
   selectorFacts,
+  selectorRestrictions,
   selectorSummary,
 } from "./progressionAccessPresentation";
 import { ClassAdvancement } from "./ReferenceProfiles";
@@ -1806,12 +1807,9 @@ function MulticlassOffers({
                       navigation={entry.navigation}
                       details={
                         <>
-                          {selector.excluded_traits.map((trait) => (
-                            <div key={trait}>Excludes {trait} feats</div>
+                          {selectorRestrictions(selector).map((note) => (
+                            <div key={note}>{note}</div>
                           ))}
-                          {selector.requires_bard_muse && (
-                            <div>Requires a muse through Bard Dedication</div>
-                          )}
                           {route.notes?.map((note, index) => (
                             <div key={index}>{note}</div>
                           ))}

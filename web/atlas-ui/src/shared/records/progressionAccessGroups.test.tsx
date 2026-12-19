@@ -38,6 +38,8 @@ it("keeps level roles and exact dedication keys separate even with identical cap
       selector: {
         dedication: "dedication" + (i % 7),
         selector_level: i < 7 ? 4 : 6,
+        excluded_traits: i % 7 === 1 ? ["wandering"] : [],
+        requires_bard_muse: i % 7 === 2,
         repeatable: i >= 7,
         occurrence_id: String(i),
       } as Extract<Occurrence["mechanism"], { kind: "multiclass_feat" }>["selector"],
@@ -51,6 +53,10 @@ it("keeps level roles and exact dedication keys separate even with identical cap
   expect(groups[0].mixedKinds).toBe(false);
   expect(groups.flatMap((g) => g.items)).toEqual(rows);
   expect(groups[4].dedications?.get("dedication1")).toEqual([multi[1], multi[8]]);
+  expect([...groups[4].restrictions!]).toEqual([
+    "Excludes feats with the wandering trait",
+    "Choose a muse through Bard Dedication to access its feats.",
+  ]);
   expect(groupLabel(groups[4], false)).toBe(
     "Multiclass · 14 options from 7 dedications",
   );

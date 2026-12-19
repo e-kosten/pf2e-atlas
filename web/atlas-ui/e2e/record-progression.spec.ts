@@ -92,6 +92,13 @@ function graphEntry(page: Page) {
   return page.getByRole("complementary", { name: "Selected graph entry" });
 }
 
+async function expandProviderGroup(section: Locator, name: RegExp) {
+  const group = section.getByRole("button", { name });
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+  await group.press("Enter");
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+}
+
 async function showGraphRoute(
   scope: Locator,
   name: string,
@@ -511,6 +518,7 @@ test("restores an expanded Graph through preview history, a full record and Sear
     name: "Available through",
     exact: true,
   });
+  await expandProviderGroup(providers, /^Backgrounds ·/);
   await showGraphRoute(providers, "Field Medic");
   const edges = canvas.locator(".x6-edge");
   const count = await edges.count();
@@ -588,10 +596,12 @@ test("keeps separate graph visits to the same record URL independent", async ({
       exact: true,
     })
     .press("Enter");
-  await showGraphRoute(
-    graphEntry(page).getByRole("region", { name: "Available through", exact: true }),
-    "Field Medic",
-  );
+  const providers = graphEntry(page).getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  await expandProviderGroup(providers, /^Backgrounds ·/);
+  await showGraphRoute(providers, "Field Medic");
   await expect(drawn).toBeVisible();
 
   await page.getByRole("link", { name: "Search", exact: true }).click();
@@ -994,6 +1004,7 @@ test("closes an unrelated line without losing the card's reading position", asyn
     .press("Enter");
   const entry = graphEntry(page);
   const grants = entry.getByRole("region", { name: "Available through", exact: true });
+  await expandProviderGroup(grants, /^Backgrounds ·/);
   await expect(
     grants.getByRole("link", { name: "Field Medic", exact: true }),
   ).toBeVisible();
@@ -1928,11 +1939,20 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
     name: "Available through a skill choice",
     exact: true,
   });
+  for (const section of [providers, broad])
+    await expandProviderGroup(section, /^Feats ·/);
+  await expandProviderGroup(providers, /^Backgrounds ·/);
+  await expandProviderGroup(broad, /^Heritages ·/);
   await expect(broad).toContainText("Natural Skill");
-  for (const section of [providers, broad]) {
-    const names = await section
-      .getByRole("listitem")
-      .evaluateAll((rows) => rows.map((row) => row.querySelector("a")?.href));
+  for (const [section, total] of [
+    [providers, 37],
+    [broad, 192],
+  ] as const) {
+    const rows = section.getByRole("listitem").filter({ has: page.getByRole("link") });
+    await expect(rows).toHaveCount(total);
+    const names = await rows.evaluateAll((rows) =>
+      rows.map((row) => row.querySelector("a")?.href),
+    );
     expect(new Set(names).size).toBe(names.length);
     await expect(
       section.getByRole("heading", { name: new RegExp("\\(" + names.length + "\\)") }),
@@ -2082,7 +2102,9 @@ test("keeps the first grant page visible and retries a failed continuation", asy
     name: "Available through",
     exact: true,
   });
-  await expect(providers.getByRole("listitem")).toHaveCount(firstPageSize);
+  const rows = providers.getByRole("listitem").filter({ has: page.getByRole("link") });
+  await expandProviderGroup(providers, /^Feats ·/);
+  await expect(rows).toHaveCount(firstPageSize);
   const retry = providers.getByRole("button", {
     name: "Retry access providers",
     exact: true,
@@ -2094,10 +2116,17 @@ test("keeps the first grant page visible and retries a failed continuation", asy
   await expect(bulk).toHaveCount(0);
   fail = false;
   await retry.press("Enter");
-  await expect(
-    graphEntry(page).getByRole("region", { name: "Available through a skill choice" }),
-  ).toContainText("Natural Skill");
-  await expect(providers.getByRole("listitem").nth(firstPageSize)).toBeVisible();
+  const broad = graphEntry(page).getByRole("region", {
+    name: "Available through a skill choice",
+  });
+  await expandProviderGroup(broad, /^Feats ·/);
+  await expect(broad).toContainText("Natural Skill");
+  await expect(providers.getByRole("button", { name: /^Feats ·/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expandProviderGroup(providers, /^Backgrounds ·/);
+  await expect(rows).toHaveCount(37);
   await expect(bulk).toBeVisible();
   await expect(edges).toHaveCount(3);
 });
@@ -5172,7 +5201,7 @@ test("compares Enhanced Familiar offers and jumps to the downstream feats", asyn
   const rect = () =>
     heading.evaluate((node) => [node.getBoundingClientRect().x, node.clientWidth]);
   const before = await rect();
-  await expect(list.getByText(/Excludes wandering feats/)).toBeVisible();
+  await expect(list.getByText(/Excludes feats with the wandering trait/)).toBeVisible();
   await more.press("Enter");
   const table = list.getByRole("table", { name: "Multiclass options by dedication" });
   await expect(table.getByRole("row")).toHaveCount(8);

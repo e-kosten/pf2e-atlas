@@ -58,17 +58,23 @@ export function progressionLevelFacts(
   return facts;
 }
 
+export function selectorRestrictions(selector: ProgressionSelectorView): string[] {
+  const restrictions = selector.excluded_traits.map(
+    (trait) => `Excludes feats with the ${trait} trait`,
+  );
+  if (selector.requires_bard_muse)
+    restrictions.push("Choose a muse through Bard Dedication to access its feats.");
+  return restrictions;
+}
+
 export function selectorFacts(selector: ProgressionSelectorView): string[] {
   const facts = [];
   if (selector.maximum_feat_level != null)
     facts.push(`Choose a feat of level ${selector.maximum_feat_level} or lower`);
-  for (const trait of selector.excluded_traits)
-    facts.push(`Excludes feats with the ${trait} trait`);
+  facts.push(...selectorRestrictions(selector));
   if (selector.prerequisite_level)
     facts.push(selector.prerequisite_level.authored_text);
   if (selector.repeatable) facts.push("Can be selected more than once");
-  if (selector.requires_bard_muse)
-    facts.push("Choose a muse through Bard Dedication to access its feats.");
   return facts;
 }
 

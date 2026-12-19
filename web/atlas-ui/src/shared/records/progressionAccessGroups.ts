@@ -4,7 +4,7 @@ import type {
   ProgressionRecordIdentityView as Identity,
 } from "../../generated/atlas";
 import { accessSection } from "./progressionSections";
-import { routeLevel } from "./progressionAccessPresentation";
+import { routeLevel, selectorRestrictions } from "./progressionAccessPresentation";
 
 export type AccessItem = {
   route?: Route;
@@ -107,15 +107,9 @@ export function accessGroups<T>(
     const route = item.route;
     if (route && "mechanism" in route && route.mechanism.kind === "multiclass_feat") {
       const selector = route.mechanism.selector;
-      const exceptions =
-        selector.excluded_traits?.length || selector.requires_bard_muse;
-      if (exceptions) {
+      for (const note of selectorRestrictions(selector)) {
         const restrictions = (group.restrictions ??= new Set());
-        const label = item.label ? item.label + " · " : "";
-        for (const trait of selector.excluded_traits)
-          restrictions.add(label + "Excludes " + trait + " feats");
-        if (selector.requires_bard_muse)
-          restrictions.add(label + "Requires a muse through Bard Dedication");
+        restrictions.add(item.label ? item.label + " · " + note : note);
       }
     }
     if (bucket.key.startsWith("skill:") && route) {
