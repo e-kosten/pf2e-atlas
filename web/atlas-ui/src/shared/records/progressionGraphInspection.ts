@@ -183,7 +183,20 @@ export function inspectorRowPresentation(
         group?.grants?.some((g) => g.inheritance?.folded_routes.includes(route.id))
       )
         return [];
-      const notes = renderedInOverview ? [] : route.notes;
+      // A reverse witness has no block reference. When following it back to
+      // its provider, omit only notes already visible for this exact choice.
+      const focusedKey =
+        direction === "down" &&
+        !outcome.grant_id &&
+        outcome.effect.kind === "proficiency"
+          ? outcome.effect.value.grant_key
+          : undefined;
+      const shared = focusedKey
+        ? group?.grants?.find((g) => g.grant.key === focusedKey && grantHasOverview(g))
+        : undefined;
+      const notes = renderedInOverview
+        ? []
+        : route.notes?.filter((note) => !shared?.notes.includes(note));
       return [
         ...(outcome.timing.trigger === "acquisition" && notes?.length
           ? ["When acquired"]

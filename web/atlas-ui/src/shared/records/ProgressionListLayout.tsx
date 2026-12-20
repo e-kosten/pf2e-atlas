@@ -182,6 +182,8 @@ export function ProgressionListContinuation({
       {error == null && more && (
         <Button
           className="record-progression__more"
+          aria-label={more.label}
+          aria-busy={more.loading}
           size="small"
           loading={more.loading}
           onClick={more.activate}

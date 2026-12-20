@@ -507,6 +507,7 @@ describe("Progression graph relationships", () => {
         effect: {
           kind: "proficiency",
           value: {
+            grant_key: "choice",
             field: "skill",
             subject: { kind: "skill", name: "Deception" },
             rank: "expert",
@@ -635,6 +636,28 @@ describe("Progression graph relationships", () => {
     const owner = contents.items.get(id)!;
     const details = inspectorRowPresentation(focused.rows[0], owner, "down", focused);
     expect(details.facts).toContain("If already trained.");
+    const displayed = {
+      ...focused,
+      grants: [{ ...page.grants![0], notes: ["If already trained."] }],
+    };
+    expect(
+      inspectorRowPresentation(focused.rows[0], owner, "down", displayed).facts,
+    ).not.toContain("If already trained.");
+    expect(
+      inspectorRowPresentation(focused.rows[0], owner, "up", displayed).facts,
+    ).toContain("If already trained.");
+    const anotherChoice = {
+      ...focused,
+      grants: [
+        {
+          ...displayed.grants[0],
+          grant: { ...displayed.grants[0].grant, key: "another" },
+        },
+      ],
+    };
+    expect(
+      inspectorRowPresentation(focused.rows[0], owner, "down", anotherChoice).facts,
+    ).toContain("If already trained.");
     const scoped = {
       ...focused,
       grants: [

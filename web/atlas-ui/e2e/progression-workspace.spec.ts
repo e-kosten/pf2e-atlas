@@ -106,6 +106,7 @@ test("stacks skill directions with outline jumps and one link per read destinati
   });
   await more.click();
   await expect(natureRows).toHaveCount(200);
+  await expect(more).toHaveAttribute("aria-busy", "false");
   await more.click();
   await expect(natureRows.nth(200)).toBeVisible();
   await expect(draconic).toHaveCount(1);
