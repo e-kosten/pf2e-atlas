@@ -21,8 +21,16 @@ pub struct DeferredGrant {
     /// GrantItem UUID on the provider.
     pub field: String,
     pub target: RecordKey,
-    #[cfg_attr(feature = "openapi", schema(required))]
-    pub level: Option<u8>,
+    pub timing: crate::OutcomeTiming,
+    #[serde(flatten)]
+    pub input: EarlierChoice,
+}
+
+/// Exact earlier prompt consumed by a receipt. Provider, target, trigger and
+/// occurrence belong to the enclosing grant.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EarlierChoice {
     pub producer: RecordKey,
     pub producer_field: String,
     pub scope: DeferredGrantScope,

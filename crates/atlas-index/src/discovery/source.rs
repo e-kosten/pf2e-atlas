@@ -104,10 +104,14 @@ fn compile_eligibility(
     query: &ValidatedQuery,
     context: &QueryFacetContext,
 ) -> Result<CompiledPredicate, IndexError> {
-    let (eligible, parameters) =
-        crate::read_units::eligible_sql(query, context.eligible_keys.as_deref(), reader)?;
+    let (expression, parameters) = crate::read_units::eligible_record_predicate_sql(
+        query,
+        context.eligible_keys.as_deref(),
+        reader,
+        crate::query::RootScope::Broad,
+    )?;
     Ok(CompiledPredicate {
-        expression: format!("r.record_id IN ({eligible})"),
+        expression,
         parameters,
         proofs: Vec::new(),
     })
@@ -148,9 +152,12 @@ fn occurrences(d: &crate::query::catalog::Descriptor) -> Result<(String, String)
         Some(scope) => {
             let collection = descriptor(None, scope)?
                 .ok_or_else(|| IndexError::Invalid("missing catalog collection".into()))?;
+            let applicable = crate::query::compiler::family_applicability(collection, None)
+                .map(|guard| format!("({guard}) AND "))
+                .unwrap_or_default();
             Ok((
                 format!(
-                    "records r, {} AND ",
+                    "records r, {} AND {applicable}",
                     member_relation(collection, None, "c")?
                 ),
                 scope.to_owned(),
@@ -770,13 +777,6 @@ fn count_options(
             })?
             .collect::<Result<BTreeMap<_, _>, _>>()?;
         return Ok(string_count_options(values, selected, &counts));
-    }
-    if matches!(d.binding, Binding::HasProgression)
-        && values.len() > 1
-        && context.eligible_keys.is_none()
-        && let Some(reader) = reader
-    {
-        reader.reuse_full_progression_membership()?;
     }
     let mut options = Vec::new();
     for value in values {

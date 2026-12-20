@@ -29,7 +29,9 @@ fn fixtures(records: Vec<(&str, Value)>) -> Connection {
             params![id, input.record.key().to_string()],
         )
         .unwrap();
-        for row in crate::projections::root_rows(&input, "Test", id, &mut ids).unwrap() {
+        let creation = atlas_record::progression::CreationInput::read(&input.record);
+        let prepared = creation.project(creation.authored(&input.record, false).as_ref(), &[]);
+        for row in crate::projections::root_rows(&input, "Test", id, &mut ids, &prepared).unwrap() {
             row.insert(&db).unwrap();
         }
     }

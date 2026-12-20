@@ -1,0 +1,7 @@
+# Savior of Air
+owner = "backgrounds:locc0cjOmOQHe3j7"
+
+[lore.alternative]
+clause = "You're trained in the Acrobatics skill, plus either Elemental Lords Lore or a Lore skill related either to one of the Elemental Planes (such as Plane of Air Lore)."
+name = "Elemental Lords Lore"
+restriction = "a Lore skill related either to one of the Elemental Planes (such as Plane of Air Lore)"

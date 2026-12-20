@@ -3,9 +3,14 @@
 use super::{
     Decisions, ItemSourceView, ProficiencyOutcome, ProficiencySubject as Subject, numeric_rank,
 };
+use atlas_domain::GuardTest;
 use atlas_domain::{ActorSave, ClassProficiency};
 
-pub(super) fn append(item: ItemSourceView<'_>, results: &mut Decisions) {
+pub(super) fn append(
+    item: ItemSourceView<'_>,
+    creation: &super::CreationInput<'_>,
+    results: &mut Decisions,
+) {
     let mut add = |field: &str, subject: Subject, rank: Option<u64>| {
         if let Some(rank) = numeric_rank(rank) {
             results.fixed(ProficiencyOutcome::fixed(
@@ -164,63 +169,17 @@ pub(super) fn append(item: ItemSourceView<'_>, results: &mut Decisions) {
                 }
             }
         }
-        ItemSourceView::ClassSource(class) => {
-            let Some(s) = class.system.as_value() else {
-                return;
-            };
-            add(
-                "perception",
-                Subject::Perception,
-                s.perception.as_value().and_then(|n| n.as_u64()),
-            );
-            add(
-                "spellcasting",
-                Subject::Spellcasting,
-                s.spellcasting.as_value().and_then(|n| n.as_u64()),
-            );
-            if let Some(p) = s.saving_throws.as_value() {
-                for (field, save, n) in [
-                    ("savingThrows/fortitude", ActorSave::Fortitude, &p.fortitude),
-                    ("savingThrows/reflex", ActorSave::Reflex, &p.reflex),
-                    ("savingThrows/will", ActorSave::Will, &p.will),
-                ] {
-                    add(
-                        field,
-                        Subject::SavingThrow { save },
-                        n.as_value().and_then(|n| n.as_u64()),
-                    );
-                }
-            }
-            if let Some(p) = s.attacks.as_value() {
-                for (field, category, n) in [
-                    ("attacks/simple", ClassProficiency::Simple, &p.simple),
-                    ("attacks/martial", ClassProficiency::Martial, &p.martial),
-                    ("attacks/unarmed", ClassProficiency::Unarmed, &p.unarmed),
-                    ("attacks/advanced", ClassProficiency::Advanced, &p.advanced),
-                ] {
-                    add(
-                        field,
-                        Subject::ClassCategory { category },
-                        n.as_value().and_then(|n| n.as_u64()),
-                    );
-                }
-            }
-            if let Some(p) = s.defenses.as_value() {
-                for (field, category, n) in [
-                    (
-                        "defenses/unarmored",
-                        ClassProficiency::Unarmored,
-                        &p.unarmored,
-                    ),
-                    ("defenses/light", ClassProficiency::Light, &p.light),
-                    ("defenses/medium", ClassProficiency::Medium, &p.medium),
-                    ("defenses/heavy", ClassProficiency::Heavy, &p.heavy),
-                ] {
-                    add(
-                        field,
-                        Subject::ClassCategory { category },
-                        n.as_value().and_then(|n| n.as_u64()),
-                    );
+        ItemSourceView::ClassSource(_) => {
+            for (field, subject, state) in &creation.class_ranks {
+                if let Some(rank) = state
+                    .value()
+                    .and_then(atlas_domain::ProficiencyState::earned)
+                {
+                    results.fixed(ProficiencyOutcome::fixed(
+                        format!("/system/{field}"),
+                        subject.clone(),
+                        rank,
+                    ));
                 }
             }
         }
@@ -229,9 +188,9 @@ pub(super) fn append(item: ItemSourceView<'_>, results: &mut Decisions) {
 }
 
 use super::{
-    Choices, Context, GrantComparison, JSONValue, OutcomeCondition as Condition, OutcomeSelection,
-    PredicateInput, ProficiencyDiagnostic, ProficiencyIssue, ProficiencyRank, RuleSource,
-    SourceDecisions, SourcePresence, Statement, Value, supported_upgrade,
+    ActivationCondition as Condition, Choices, Context, GrantComparison, JSONValue,
+    OutcomeSelection, PredicateInput, ProficiencyDiagnostic, ProficiencyIssue, ProficiencyRank,
+    RuleSource, SourceDecisions, SourcePresence, Statement, Value, supported_upgrade,
 };
 use ClassProficiency::{Heavy, Light, Medium};
 
@@ -390,11 +349,11 @@ fn selected_save(
                 row.selection = OutcomeSelection::Named;
                 row.availability = available.clone();
                 row.activation = activation.clone();
-                row.eligibility = Some(Condition::PriorRank {
+                row.eligibility = Some(Condition::Test(GuardTest::PriorRank {
                     subject,
                     comparison: GrantComparison::Exact,
                     rank: atlas_domain::ProficiencyState::Ranked(prior),
-                });
+                }));
                 Some(row)
             })
             .collect();
@@ -439,7 +398,12 @@ fn armor(context: &Context<'_>, index: usize, field: &str) -> Option<Vec<Profici
     let Choices::Array(options) = prompt.choices.as_value()? else {
         return None;
     };
-    let mut rows = Vec::new();
+    let availability = context.condition(&prompt.predicate, None)?;
+    let mut rows = Vec::with_capacity(6);
+    let mut categories = std::collections::BTreeSet::new();
+    if options.len() != 3 {
+        return None;
+    }
     for (option, entry) in options.iter().enumerate() {
         let Value::String(value) = entry.value.as_value()? else {
             return None;
@@ -447,15 +411,19 @@ fn armor(context: &Context<'_>, index: usize, field: &str) -> Option<Vec<Profici
         let PredicateInput::Array(atoms) = entry.predicate.as_value()? else {
             return None;
         };
-        let untrained = |category| Condition::PriorRank {
-            subject: Subject::ClassCategory { category },
-            comparison: GrantComparison::Exact,
-            rank: atlas_domain::ProficiencyState::Untrained,
+        let untrained = |category| {
+            Condition::Test(GuardTest::PriorRank {
+                subject: Subject::ClassCategory { category },
+                comparison: GrantComparison::Exact,
+                rank: atlas_domain::ProficiencyState::Untrained,
+            })
         };
-        let trained = |category| Condition::PriorRank {
-            subject: Subject::ClassCategory { category },
-            comparison: GrantComparison::AtLeast,
-            rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
+        let trained = |category| {
+            Condition::Test(GuardTest::PriorRank {
+                subject: Subject::ClassCategory { category },
+                comparison: GrantComparison::AtLeast,
+                rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
+            })
         };
         let light = "defense:light:rank:0";
         let medium = "defense:medium:rank:0";
@@ -479,6 +447,9 @@ fn armor(context: &Context<'_>, index: usize, field: &str) -> Option<Vec<Profici
             }
             _ => return None,
         };
+        if !categories.insert(value) {
+            return None;
+        }
         for (rank, level) in [
             (ProficiencyRank::Trained, None),
             (ProficiencyRank::Expert, Some(13)),
@@ -489,7 +460,7 @@ fn armor(context: &Context<'_>, index: usize, field: &str) -> Option<Vec<Profici
             row.selection = OutcomeSelection::Automatic;
             row.producer = Some(producer);
             row.option = Some(option);
-            row.availability = context.condition(&prompt.predicate, None)?;
+            row.availability = availability.clone();
             row.eligibility = Some(guard.clone());
             rows.push(row)
         }
@@ -573,11 +544,11 @@ mod tests {
         for r in &rows[1..] {
             assert_eq!(
                 r.activation,
-                Some(Condition::ClassFeatureRank {
+                Some(Condition::Test(GuardTest::ClassFeatureRank {
                     class: None,
                     subject: Subject::ClassCategory { category: Medium },
                     rank: r.rank
-                })
+                }))
             );
         }
     }
@@ -610,11 +581,11 @@ fn prior_selection(
         (false, Statement::String(t)) if t == &expected => {}
         _ => return None,
     }
-    let prior = Condition::PriorSelection {
+    let prior = Condition::Test(GuardTest::PriorSelection {
         providers: providers.iter().map(ToString::to_string).collect(),
         flag: flag.into(),
         value: value.into(),
-    };
+    });
     Some(if *exclude {
         Condition::Not(Box::new(prior))
     } else {
@@ -639,7 +610,7 @@ fn prior_selection_binds_the_configured_prompt_value_and_clause() {
     let atom = Statement::String("self:ward:will".into());
     let resolve = |text, flag, value| prior_selection(&review, text, flag, value, &atom);
     assert!(
-        matches!(resolve(text,"defense","will"),Some(Condition::PriorSelection{flag,..}) if flag=="defense")
+        matches!(resolve(text,"defense","will"),Some(Condition::Test(GuardTest::PriorSelection{flag,..})) if flag=="defense")
     );
     assert_eq!(resolve(text, "ward", "will"), None);
     assert_eq!(resolve(text, "defense", "reflex"), None);

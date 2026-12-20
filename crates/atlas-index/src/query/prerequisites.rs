@@ -1,5 +1,11 @@
-use atlas_record::progression::STANDARD_SKILLS;
-use std::sync::OnceLock;
+//! Searchable facts on an individual checked prerequisite occurrence. The
+//! requirement itself (including alternatives) stays on the owning clause.
+use atlas_record::progression::{
+    BuildCondition, CastingCriterion, CastingRequirement, CompanionKind, EntryCondition, EntryTest,
+    NamedSpellAccess, ProficiencySubject, QualifiedCompanionRequirement, STANDARD_SKILLS,
+    SkillGroup,
+};
+use serde_json::json;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum PrerequisiteKind {
@@ -9,100 +15,93 @@ pub(crate) enum PrerequisiteKind {
     Companion,
 }
 
-pub(super) fn member_relation(kind: PrerequisiteKind, alias: &str) -> String {
-    let projection = match kind {
-        PrerequisiteKind::Skill => skill_projection(),
-        PrerequisiteKind::Attribute => {
-            "SELECT json_group_array(json_object(
-                'attribute', json_extract(node, '$.attribute'),
-                'minimum', json_extract(node, '$.minimum')
-            ))
-            FROM requirements WHERE json_extract(node, '$.kind')='attribute_minimum'"
+impl PrerequisiteKind {
+    pub(super) fn family(self) -> &'static str {
+        match self {
+            Self::Skill => "skill",
+            Self::Attribute => "attribute",
+            Self::Casting => "casting",
+            Self::Companion => "companion",
         }
-        PrerequisiteKind::Casting => {
-            "SELECT json_group_array(json_object(
-                'requirement', kind,
-                'spell', json_extract(requirement, '$.record_key'),
-                'access', json_extract(requirement, '$.access.kind'),
-                'spell_slots', CASE
-                    WHEN kind='spell_slots' THEN 1
-                    WHEN kind='named_spell'
-                        AND json_extract(requirement, '$.access.kind')='from_spell_slot' THEN 1
-                    WHEN kind='qualified'
-                        AND json_extract(requirement, '$.criterion.kind')='cast_rank'
-                        AND json_extract(requirement, '$.criterion.from_slots')=1 THEN 1
-                    ELSE 0
-                END
-            ))
-            FROM (
-                SELECT json_extract(node, '$.requirement') AS requirement,
-                       json_extract(node, '$.requirement.kind') AS kind
-                FROM requirements WHERE json_extract(node, '$.kind')='casting'
-            )"
-        }
-        PrerequisiteKind::Companion => {
-            "SELECT json_group_array(json_object('category', category))
-            FROM (
-                SELECT json_extract(node, '$.capability') AS category
-                FROM requirements WHERE json_extract(node, '$.kind')='companion'
-                UNION ALL
-                SELECT CASE json_extract(node, '$.condition.requirement.companion')
-                    WHEN 'animal' THEN 'animal_companion'
-                    WHEN 'dragon_animal' THEN 'animal_companion'
-                    WHEN 'construct' THEN 'construct_companion'
-                    WHEN 'eidolon' THEN 'eidolon'
-                    WHEN 'phantom_eidolon' THEN 'eidolon'
-                    WHEN 'pet' THEN 'pet'
-                END
-                FROM requirements
-                WHERE json_extract(node, '$.kind')='build_condition'
-                    AND json_extract(node, '$.condition.kind')='qualified_companion'
-                    AND json_extract(node, '$.condition.requirement.kind') IN ('has','count')
-            )"
-        }
-    };
-    // The outer json_each can reference the current root both in EXISTS and in
-    // discovery's FROM list. Only stored prerequisite nodes provide members.
-    format!(
-        "json_each((
-            WITH RECURSIVE requirements(node) AS (
-                SELECT json_extract(clause.value, '$.expression')
-                FROM record_progression p, json_each(p.requirements_json) clause
-                WHERE p.record_id=r.record_id
-                UNION ALL
-                SELECT child.value
-                FROM requirements, json_each(requirements.node, '$.children') child
-                WHERE json_extract(requirements.node, '$.kind') IN ('all_of','any_of')
-            )
-            {projection}
-        )) {alias} WHERE 1"
-    )
+    }
 }
 
-fn skill_projection() -> &'static str {
-    static PROJECTION: OnceLock<String> = OnceLock::new();
-    PROJECTION.get_or_init(|| {
-        let standard_skills = STANDARD_SKILLS
-            .iter()
-            .map(|name| format!("('{}')", name.to_ascii_lowercase()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!(
-            ", standard_skills(skill) AS (VALUES {standard_skills}),
-            proficiency(subject, skill, skill_group, rank) AS (
-                SELECT json_extract(node, '$.subject.kind'),
-                       lower(json_extract(node, '$.subject.name')),
-                       json_extract(node, '$.subject.group'),
-                       json_extract(node, '$.minimum')
-                FROM requirements WHERE json_extract(node, '$.kind')='proficiency'
+pub(crate) fn prerequisite_members(leaf: &EntryCondition) -> Option<(&'static str, String)> {
+    let (family, members) = match leaf {
+        EntryCondition::Test(EntryTest::Proficiency { subject, minimum }) => {
+            let skill = |name: &str| json!({"skill": name.to_ascii_lowercase(), "rank": minimum});
+            let members = match subject {
+                ProficiencySubject::Skill { name } => vec![skill(name)],
+                ProficiencySubject::SkillGroup {
+                    group: SkillGroup::AnySkill,
+                } => STANDARD_SKILLS.iter().map(|name| skill(name)).collect(),
+                _ => return None,
+            };
+            (PrerequisiteKind::Skill, members)
+        }
+        EntryCondition::Test(EntryTest::AttributeMinimum { attribute, minimum }) => (
+            PrerequisiteKind::Attribute,
+            vec![json!({"attribute": attribute, "minimum": minimum})],
+        ),
+        EntryCondition::Test(EntryTest::Casting { requirement }) => {
+            let slots = matches!(
+                requirement,
+                CastingRequirement::SpellSlots
+                    | CastingRequirement::NamedSpell {
+                        access: Some(NamedSpellAccess::FromSpellSlot),
+                        ..
+                    }
+                    | CastingRequirement::Qualified {
+                        criterion: CastingCriterion::CastRank {
+                            from_slots: true,
+                            ..
+                        },
+                        ..
+                    }
+            );
+            // The tagged enum owns both the catalog spelling and optional
+            // named spell fields. Omit absent operands from the projection.
+            let fact = json!(requirement);
+            let mut member = json!({"requirement": fact["kind"], "spell_slots": slots});
+            if let Some(key) = fact.get("record_key") {
+                member["spell"] = key.clone();
+            }
+            if let Some(access) = fact.get("access") {
+                member["access"] = access["kind"].clone();
+            }
+            (PrerequisiteKind::Casting, vec![member])
+        }
+        EntryCondition::Test(EntryTest::Companion { capability, .. }) => (
+            PrerequisiteKind::Companion,
+            vec![json!({"category": capability})],
+        ),
+        EntryCondition::Test(EntryTest::BuildCondition {
+            condition:
+                BuildCondition::QualifiedCompanion(
+                    QualifiedCompanionRequirement::Has { companion, .. }
+                    | QualifiedCompanionRequirement::Count { companion, .. },
+                ),
+            ..
+        }) => {
+            let category = match companion {
+                CompanionKind::Animal | CompanionKind::DragonAnimal => "animal_companion",
+                CompanionKind::Construct => "construct_companion",
+                CompanionKind::Eidolon | CompanionKind::PhantomEidolon => "eidolon",
+                CompanionKind::Pet => "pet",
+                // Preserve a real member with an unknown category.
+                CompanionKind::United => {
+                    return Some((PrerequisiteKind::Companion.family(), "[{}]".into()));
+                }
+            };
+            (
+                PrerequisiteKind::Companion,
+                vec![json!({"category": category})],
             )
-            SELECT json_group_array(json_object('skill', skill, 'rank', rank))
-            FROM (
-                SELECT skill, rank FROM proficiency WHERE subject='skill'
-                UNION ALL
-                SELECT standard_skills.skill, rank FROM proficiency CROSS JOIN standard_skills
-                WHERE subject='skill_group' AND skill_group='any_skill'
-            )"
-        )
-    })
+        }
+        _ => return None,
+    };
+    Some((
+        family.family(),
+        serde_json::Value::Array(members).to_string(),
+    ))
 }

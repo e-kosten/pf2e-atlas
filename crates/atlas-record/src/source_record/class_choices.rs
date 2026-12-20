@@ -34,16 +34,19 @@ pub(crate) fn pending_on_branch(choice: &ChoiceSetRule) -> bool {
 /// publishes it on the actor. Observing the local binding is sufficient for
 /// discovery, while established award proof keeps its stricter scope.
 pub(crate) fn pending_item_selection(choice: &ChoiceSetRule) -> bool {
+    pending_selection(choice) && !matches!(choice.allow_no_selection, SourcePresence::Value(true))
+}
+
+pub(crate) fn pending_selection(choice: &ChoiceSetRule) -> bool {
     unconditional(
         &choice.ignored,
         &SourcePresence::Missing,
         &choice.requires_equipped,
         &choice.requires_investment,
-    ) && !matches!(choice.allow_no_selection, SourcePresence::Value(true))
-        && matches!(
-            choice.selection,
-            SourcePresence::Missing | SourcePresence::Null
-        )
+    ) && matches!(
+        choice.selection,
+        SourcePresence::Missing | SourcePresence::Null
+    )
 }
 
 pub(crate) fn rules(item: ItemSourceView<'_>) -> Option<Vec<RuleSource>> {

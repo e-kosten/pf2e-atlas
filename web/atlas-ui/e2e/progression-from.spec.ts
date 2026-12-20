@@ -5,7 +5,13 @@ import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 const battleMedicine = "feats-srd:wYerMk6F1RZb0Fwt";
 const wrestlerDedication = "feats-srd:5npovgLMUlvtot2J";
 const warriorOfLegend = "classfeatures:HssOCNIpcsmoeQ8T";
-const connectionTypes = ["Prerequisites", "Offers", "Grants", "Required dedications"];
+const connectionTypes = [
+  "Prerequisites",
+  "Offers",
+  "Automatic grants",
+  "Conditional grants",
+  "Required dedications",
+];
 
 async function openAdvanced(page: Page) {
   const advanced = page.getByRole("button", { name: "Advanced filters", exact: true });
@@ -72,12 +78,17 @@ test("one progression condition edits all three depths and restores the exact re
   await addCondition(drawer, "Progression from");
   const choose = drawer.getByRole("button", { name: "Choose starting record" });
   await expect(choose).toBeFocused();
-  await expect(drawer.getByText("All connection types", { exact: true })).toBeVisible();
+  await expect(drawer.getByTitle("Automatic grants", { exact: true })).toBeVisible();
   await expect(drawer.getByTitle("Direct only", { exact: true })).toBeVisible();
-  const all = await openConnectionTypes(page, drawer);
+  const initial = await openConnectionTypes(page, drawer);
   for (const type of connectionTypes)
-    await expect(all.option(type)).toHaveAttribute("aria-selected", "true");
-  await all.field.press("Escape");
+    await expect(initial.option(type)).toHaveAttribute(
+      "aria-selected",
+      String(type === "Automatic grants"),
+    );
+  await initial.field.press("Escape");
+  await setConnectionTypes(page, drawer, ...connectionTypes);
+  await expect(drawer.getByText("All connection types", { exact: true })).toBeVisible();
   await setConnectionTypes(page, drawer, "Prerequisites");
   const one = await openConnectionTypes(page, drawer);
   await expect(one.option("Prerequisites")).toBeDisabled();
@@ -235,7 +246,7 @@ test("offers use the selected starting record and keep its identity when the con
   await setConnectionTypes(page, drawer, "Prerequisites");
   await expect(combatGrab).toHaveCount(0);
   await expect(selected).toBeVisible();
-  await setConnectionTypes(page, drawer, "Offers", "Grants");
+  await setConnectionTypes(page, drawer, "Offers", "Automatic grants");
   await expect(combatGrab).toBeVisible();
   await expect(selected).toBeVisible();
 });
@@ -283,6 +294,43 @@ test("List uses native class membership and preserves multiclass level caps", as
     printed_level: 6,
   });
   expect(high.map(({ provider }) => provider)).not.toContain(basicManeuver);
+});
+
+test("a conditional grant stays opt-in when opening an earlier four-type search", async ({
+  page,
+}) => {
+  const key = "classfeatures:3JLW5vPshsJf3nCY";
+  const filter = encodeFilterUrl({
+    kind: "progression_from",
+    record_key: key,
+    mode: "direct",
+    link_types: ["prerequisites", "offers", "grants", "required_dedications"],
+  });
+  await page.goto("/search?filter=" + filter);
+  const drawer = await openAdvanced(page);
+  await expect(drawer.getByText("All connection types", { exact: true })).toHaveCount(
+    0,
+  );
+  const previous = await openConnectionTypes(page, drawer);
+  for (const type of connectionTypes)
+    await expect(previous.option(type)).toHaveAttribute(
+      "aria-selected",
+      String(type !== "Conditional grants"),
+    );
+  await previous.field.press("Escape");
+  const results = page.getByRole("region", { name: "Search results" });
+  const action = results.getByRole("link", { name: /^Finish The Job\b/i });
+  await expect(action).toHaveCount(0);
+  await setConnectionTypes(page, drawer, "Conditional grants");
+  await expect(action).toBeVisible();
+  await page.reload();
+  await expect(action).toBeVisible();
+  const restored = await openAdvanced(page);
+  await expect(
+    restored.getByTitle("Conditional grants", { exact: true }),
+  ).toBeVisible();
+  await setConnectionTypes(page, restored, "Automatic grants");
+  await expect(action).toHaveCount(0);
 });
 
 test("the selected connection types distinguish offers, grants and required dedications", async ({
@@ -374,7 +422,7 @@ test("Saved Lists restores combined connection types beside a Level limit", asyn
     await page.goto(`/lists/${slug}`);
     const drawer = await openAdvanced(page);
     await addCondition(drawer, "Progression from");
-    await setConnectionTypes(page, drawer, "Offers", "Grants");
+    await setConnectionTypes(page, drawer, "Offers", "Automatic grants");
     await drawer.getByRole("button", { name: "Choose starting record" }).click();
     await chooseStartingRecord(page, wrestlerDedication, "Wrestler Dedication");
     const combatGrab = page.getByRole("link", { name: /^Combat Grab\b/ });
@@ -403,7 +451,7 @@ test("Saved Lists restores combined connection types beside a Level limit", asyn
     for (const type of connectionTypes)
       await expect(option(type)).toHaveAttribute(
         "aria-selected",
-        String(type === "Offers" || type === "Grants"),
+        String(type === "Offers" || type === "Automatic grants"),
       );
     await field.press("Escape");
     await restored.getByRole("button", { name: "Close", exact: true }).click();

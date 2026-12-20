@@ -1,0 +1,21 @@
+# Sea Gremlin
+owner = "feats-srd:Xr4JQO9vPvTcyR1X"
+
+[capability]
+kind = "speed"
+movement = "swim"
+
+[[capability.floors]]
+feet = 15
+heritage = "fuath gremlin"
+clause = "If you have the fuath gremlin heritage, you gain a swim Speed of 15 feet."
+
+[[capability.floors]]
+feet = 25
+heritage = "haniver gremlin"
+clause = "If you have the haniver gremlin heritage, your swim Speed increases to 25 feet."
+
+[capability.floors.repeat]
+heritage = "fuath gremlin"
+predicate = ["heritage:haniver-gremlin", "feat:sea-gremlin:2"]
+clause = "If you're a fuath, you can take this feat a second time to increase your swim Speed to 25 feet."

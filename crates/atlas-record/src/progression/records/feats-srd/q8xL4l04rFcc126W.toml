@@ -19,3 +19,9 @@ ranks = { kind = "floors", branches = [
     { rank = "expert", prior = { lore = "Espionage Lore", comparison = "exact", rank = 3 } },
     { rank = "master", prior = { lore = "Espionage Lore", comparison = "exact", rank = 4 } },
 ] }
+
+[lore.inherit]
+clause = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Espionage Lore."
+via = "grant"
+topics = ["Espionage Lore"]
+extra = { when = "If you were already trained in Espionage Lore", recipient = "you also become", object = "trained in a Lore skill of your choice" }

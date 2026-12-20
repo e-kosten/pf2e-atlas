@@ -9,13 +9,14 @@ use atlas_app_model::{
     ProgressionPathAccessView, ProgressionPathDirection, ProgressionRelatedSubjectView,
     ProgressionRouteEvidenceKind, ProgressionSubject, ProgressionSubjectView,
 };
+use atlas_domain::GuardTest;
 use atlas_domain::{
     Capability, CompanionCapability, ProgressionOutcome as Effect, RecordKey, SourceRecordSummary,
 };
 use atlas_record::{
     progression::{
         ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability,
-        companion_subject_key, companions::catalogs, skill_rank, skill_rank_subject_key,
+        companion_subject_key, skill_rank, skill_rank_subject_key,
     },
     source_content::SourceContentLocator,
 };
@@ -192,9 +193,7 @@ pub(super) fn record_paths(
         selection.summaries.extend(records);
     }
     if scope.is_none_or(|scope| scope == Scope::DeclaredGrants) {
-        let checked = retrieval.checked_progression_grants(key, source_direction)?;
-        let declared =
-            retrieval.read_declared_grant_paths(key, source_direction, &checked, offset, limit)?;
+        let declared = retrieval.read_declared_grant_paths(key, source_direction, offset, limit)?;
         if declared.has_more {
             response.next_offset = Some(offset + limit);
         }
@@ -204,84 +203,59 @@ pub(super) fn record_paths(
                 declared
                     .entries
                     .iter()
-                    .map(|path| &path.record)
+                    .map(|p| &p.record)
                     .chain((direction == ProgressionPathDirection::Incoming).then_some(key)),
             )?;
-            selection.grants.load(
-                retrieval,
-                declared.entries.iter().map(|path| {
-                    let target = if direction == ProgressionPathDirection::Incoming {
-                        key
-                    } else {
-                        &path.record
-                    };
-                    (&path.owner, target, path.field.as_str())
-                }),
-            )?;
-            // A page contains all declarations for every selected neighbor.
-            // Keep their existing order unless an item and a rule corroborate one award.
-            for paths in declared
-                .entries
-                .chunk_by(|a, b| a.record == b.record && a.owner == b.owner)
-            {
-                let merged = match paths {
-                    [a, b] if selection.grants.corroborates(&a.owner, &a.field, &b.field) => {
-                        Some((a, b))
-                    }
-                    [a, b] if selection.grants.corroborates(&a.owner, &b.field, &a.field) => {
-                        Some((b, a))
-                    }
-                    _ => None,
+            for path in declared.entries {
+                let Some(record) = records.get(&path.record) else {
+                    continue;
                 };
-                for path in paths {
-                    if merged.is_some_and(|(_, item)| item.field == path.field) {
-                        continue;
-                    }
-                    if let Some(record) = records.get(&path.record) {
-                        let (provider, target, printed_level) = match direction {
-                            ProgressionPathDirection::Incoming => {
-                                (&path.owner, key, records.get(key).and_then(display_level))
-                            }
-                            ProgressionPathDirection::Outgoing => {
-                                (key, &path.record, display_level(record))
-                            }
-                        };
-                        let fields = std::iter::once(path.field.clone())
-                            .chain(merged.map(|(_, item)| item.field.clone()))
-                            .collect::<Vec<_>>();
-                        let mut identity = format!("declared-grant:{}", fields.join("|"));
-                        let occurrence = path.substitution.as_ref().and(path.occurrence.as_deref());
-                        if let Some(at) = occurrence {
-                            identity.push_str(at);
-                        }
-                        let witnesses = fields.into_iter().map(|field| {
-                            occurrence::evidence_view(
-                                ProgressionRouteEvidenceKind::Grant,
-                                &evidence(path.owner.clone(), field),
-                                occurrence,
-                            )
-                        });
-                        let route = occurrence::occurrence(
-                            provider,
-                            target,
-                            &identity,
-                            printed_level,
-                            Mechanism::DeclaredGrant { declaration: None },
-                            None,
-                            witnesses,
-                        );
-                        if let Some(award) = &path.substitution {
-                            selection
-                                .grants
-                                .substitutions
-                                .insert(route.id.clone(), award.clone());
-                        }
-                        response.links.push(ProgressionGraphLinkView {
-                            neighbor: record_node(retrieval, record),
-                            route: ProgressionPathAccessView::Access(Box::new(route)),
-                        });
-                    }
+                let receipt = path.receipt;
+                let printed_level = records.get(&receipt.target).and_then(display_level);
+                let mut fields = vec![receipt.field.clone()];
+                fields.extend(receipt.supporting.iter().cloned());
+                let mut identity = format!("declared-grant:{}", fields.join("|"));
+                if let Some(at) = &receipt.occurrence {
+                    identity.push_str(at);
                 }
+                let witnesses = fields.into_iter().map(|field| {
+                    let occurrence = (field == atlas_record::progression::access::description())
+                        .then_some(receipt.occurrence.as_deref())
+                        .flatten();
+                    occurrence::evidence_view(
+                        ProgressionRouteEvidenceKind::Grant,
+                        &evidence(path.owner.clone(), field),
+                        occurrence,
+                    )
+                });
+                let offered = receipt.role == atlas_record::progression::awards::ReceiptRole::Offer;
+                let mut route = occurrence::occurrence(
+                    &path.owner,
+                    &receipt.target,
+                    &identity,
+                    printed_level,
+                    Mechanism::DeclaredGrant { declaration: None },
+                    receipt.level.map(|level| {
+                        if offered {
+                            atlas_app_model::ProgressionRouteLevelView::Offered { level }
+                        } else {
+                            atlas_app_model::ProgressionRouteLevelView::Granted { level }
+                        }
+                    }),
+                    witnesses,
+                );
+                if offered {
+                    route.kind = atlas_app_model::ProgressionAccessRole::Offer;
+                    route.label = "Choice".into();
+                }
+                selection.terms.insert(
+                    route.id.clone(),
+                    super::page::Terms::Award(Box::new(receipt), path.earlier.map(Box::new)),
+                );
+                response.links.push(ProgressionGraphLinkView {
+                    neighbor: record_node(retrieval, record),
+                    route: ProgressionPathAccessView::Access(Box::new(route)),
+                });
             }
             selection.summaries.extend(records);
         }
@@ -321,6 +295,7 @@ pub(super) fn record_paths(
             ));
         }
         let mut keys = outcome_keys(&page.entries)?;
+        keys.extend(page.paired.values().cloned());
         for grant in &page.grants {
             keys.extend(grant.inherited_from.iter().cloned());
             keys.extend(grant.equipment.iter().map(|e| e.record.clone()));
@@ -330,7 +305,7 @@ pub(super) fn record_paths(
         }
         for p in &page.entries {
             if let Effect::Deferred(g) = &p.outcome {
-                keys.insert(g.producer.clone());
+                keys.insert(g.input.producer.clone());
                 keys.insert(if incoming {
                     g.provider.clone()
                 } else {
@@ -346,8 +321,14 @@ pub(super) fn record_paths(
                 &page.entries,
                 retrieval,
                 &records,
+                &page.paired,
             )?);
         }
+        let covered = response
+            .grants
+            .iter()
+            .map(|grant| grant.id.as_str())
+            .collect::<BTreeSet<_>>();
         for path in page.entries {
             let neighbor = match &path.outcome {
                 Effect::Proficiency(g) => rank_node(&path.subject, &g.subject, g.rank),
@@ -362,7 +343,7 @@ pub(super) fn record_paths(
             };
             response
                 .links
-                .push(outcome_link(neighbor, path, &records, retrieval));
+                .push(outcome_link(neighbor, path, &records, retrieval, &covered));
         }
     }
     if direction == ProgressionPathDirection::Outgoing
@@ -370,7 +351,8 @@ pub(super) fn record_paths(
         && scope.is_none_or(|scope| scope == Scope::CompanionAccess)
     {
         let owner_key = key.to_string();
-        for acquisition in companion_acquisition(retrieval, capabilities_for(key)?)? {
+        for acquisition in companion_acquisition(retrieval, retrieval.companion_capabilities(key)?)?
+        {
             if let Some(provider) = acquisition
                 .providers
                 .iter()
@@ -497,6 +479,7 @@ pub(super) fn subject_paths(
                         path,
                         &records,
                         retrieval,
+                        &BTreeSet::new(),
                     ));
                 }
             }
@@ -597,13 +580,13 @@ fn effect_keys(
     p: &atlas_domain::ProficiencyOutcome,
     keys: &mut BTreeSet<RecordKey>,
 ) -> AppServiceResult<()> {
-    use atlas_domain::OutcomeCondition as Condition;
+    use atlas_domain::ActivationCondition as Condition;
     if let Some(pair) = &p.with_replacement {
         keys.insert(pair.replacement.clone());
     }
     fn collect(guard: &Condition, keys: &mut BTreeSet<RecordKey>) -> AppServiceResult<()> {
         match guard {
-            Condition::PriorSelection { providers, .. } => {
+            Condition::Test(GuardTest::PriorSelection { providers, .. }) => {
                 for key in providers {
                     keys.insert(RecordKey::parse(key).map_err(invalid_artifact)?);
                 }
@@ -635,6 +618,7 @@ fn outcome_link(
     path: atlas_search::OutcomePath,
     records: &BTreeMap<RecordKey, SourceRecordSummary>,
     retrieval: &AtlasRetrievalService,
+    covered: &BTreeSet<&str>,
 ) -> ProgressionGraphLinkView {
     let (label, level, field, notes) = match &path.outcome {
         Effect::Proficiency(p) => (
@@ -653,10 +637,10 @@ fn outcome_link(
             (verb, a.level(), a.field().to_owned(), notes)
         }
         Effect::Deferred(g) => {
-            let producer = records.get(&g.producer).map(record_title);
+            let producer = records.get(&g.input.producer).map(record_title);
             (
                 "Grants",
-                g.level,
+                g.timing.earliest_level,
                 g.field.clone(),
                 super::outcomes::deferred_notes(g, producer.as_deref()),
             )
@@ -668,7 +652,8 @@ fn outcome_link(
             Effect::Proficiency(p) => p
                 .grant_key
                 .as_ref()
-                .map(|key| format!("{}:{key}", path.record)),
+                .map(|key| format!("{}:{key}", path.record))
+                .filter(|id| covered.contains(id.as_str())),
             _ => None,
         },
         presentation: super::outcomes::presentation(&path, &id),
@@ -685,19 +670,6 @@ fn outcome_link(
         notes,
         retrieval,
     )
-}
-
-fn capabilities_for(key: &RecordKey) -> AppServiceResult<BTreeSet<CompanionCapability>> {
-    Ok(catalogs()
-        .map_err(invalid_artifact)?
-        .iter()
-        .filter_map(|(capability, catalog)| {
-            catalog
-                .keys()
-                .any(|candidate| candidate == key)
-                .then_some(*capability)
-        })
-        .collect())
 }
 
 pub(super) fn companion_node(
@@ -877,7 +849,7 @@ mod tests {
     #[test]
     fn earlier_selection_notes_resolve_the_referenced_providers_in_declared_order() {
         use atlas_domain::{
-            OutcomeCondition as Guard, ProficiencyOutcome, ProficiencyRank, ProficiencySubject,
+            ActivationCondition as Guard, ProficiencyOutcome, ProficiencyRank, ProficiencySubject,
         };
         let data = input(["Woodland Training", "Coastal Training"].into_iter().enumerate().map(|(i,name)| {
             record("feats-srd","Item",json!({"_id":format!("PriorChoice0000{i}"),"type":"feat","name":name,"system":{}}))
@@ -896,11 +868,11 @@ mod tests {
             ProficiencyRank::Expert,
         );
         let owner = RecordKey::parse("feats-srd:0123456789ABCDEF").unwrap();
-        let previous = Guard::PriorSelection {
+        let previous = Guard::Test(GuardTest::PriorSelection {
             providers,
             flag: "training".into(),
             value: "survival".into(),
-        };
+        });
         effect.eligibility = Some(Guard::Not(Box::new(previous.clone())));
         let mut keys = BTreeSet::new();
         effect_keys(&effect, &mut keys).unwrap();
@@ -918,6 +890,87 @@ mod tests {
             super::super::outcomes::notes(&owner, &effect, &BTreeMap::new()),
             ["Check the original description for when this proficiency applies."]
         );
+    }
+
+    #[test]
+    fn declared_routes_preserve_distinct_levels_and_repeat_identity_in_both_directions() {
+        use atlas_app_model::ProgressionRouteLevelView as Level;
+        let grant =
+            json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Quickened Casting"});
+        let mut data = input(
+            vec![
+                record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":"udGP9jMEOyipkA7n","name":"Spell Acceleration","type":"feat","system":{
+                            "category":"class","level":{"value":12},"rules":[grant],
+                            "prerequisites":{"value":[{"value":"Time Mage Dedication"}]}
+                        }
+                    }),
+                ),
+                record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":"z2ptq23nNBOeEI7H","name":"Quickened Casting","type":"feat",
+                        "system":{"category":"class","level":{"value":10},"rules":[]}
+                    }),
+                ),
+                record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":"RepeatProvider01","name":"Another source","type":"feat",
+                        "system":{"category":"class","level":{"value":8},"rules":[grant,grant]}
+                    }),
+                ),
+            ],
+            false,
+        );
+        data.context.reference_preparation = Some(graph_preparation());
+        let hash = data.context.preparation_sha256().unwrap();
+        let mut index = ProgressionIndex::new().unwrap();
+        for entry in &data.records {
+            index.insert(&entry.record, &entry.source_path);
+        }
+        for entry in &mut data.records {
+            entry.preparation_context_hash.clone_from(&hash);
+            entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+        }
+        let provider = data.records[0].record.key().clone();
+        let target = data.records[1].record.key().clone();
+        let (reader, _artifact) = open_input_fixture(data).unwrap();
+        reader.reset_read_metrics();
+        let read = |key, direction, offset| {
+            record_paths(
+                &reader,
+                key,
+                direction,
+                offset,
+                Some(Scope::DeclaredGrants),
+                1,
+            )
+            .unwrap()
+        };
+        let forward = read(&provider, ProgressionPathDirection::Outgoing, 0);
+        let occurrence = forward.links[0].route.occurrence().unwrap();
+        assert_eq!(occurrence.printed_level, Some(10));
+        assert_eq!(occurrence.distinct_printed_level(), Some(10));
+        assert_eq!(occurrence.route_level, Some(Level::Granted { level: 12 }));
+        assert_eq!(
+            occurrence.evidence[0].location.field,
+            "/system/rules/0/uuid"
+        );
+        let reverse = read(&target, ProgressionPathDirection::Incoming, 0);
+        assert_eq!(reverse.links.len(), 2);
+        assert_ne!(reverse.links[0].route.id(), reverse.links[1].route.id());
+        assert_eq!(reverse.next_offset, Some(1));
+        let second = read(&target, ProgressionPathDirection::Incoming, 1);
+        assert_eq!(second.links.len(), 1);
+        assert_eq!(second.links[0].route.occurrence().unwrap(), occurrence);
+        assert_eq!(second.next_offset, None);
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
     }
 
     #[test]
@@ -1024,7 +1077,8 @@ mod tests {
                         "match(when(gte(@actor.level, 15), 4), when(gte(@actor.level, 7), 3),when(gte(@actor.level, 3), 2),1)"
                     };
                     record("feats-srd", "Item", json!({
-                        "_id": format!("LoreSource{index:06}"), "type":"feat", "name":format!("{skill} Training"),
+                        "_id": if restricted { "uVXEZblPRuCyPRua".to_owned() } else { format!("LoreSource{index:06}") },
+                        "type":"feat", "name":if restricted { "Bardic Lore".to_owned() } else { format!("{skill} Training") },
                         "system":{
                             "description":{"value":description},
                             "rules":[{"key":"ActiveEffectLike","mode":"override",
@@ -1060,7 +1114,7 @@ mod tests {
                     expected
                 );
             }
-            assert_eq!(reader.read_metrics().source_body_decodes, 1);
+            assert_eq!(reader.read_metrics().source_body_decodes, 0);
         }
         assert!(
             subject_visit(&reader, &key("Bardic Lore", Master), None)
@@ -1397,6 +1451,17 @@ mod tests {
             .find(|link| link.neighbor.label == "Medic Dedication")
             .unwrap();
         assert_eq!(incoming_grant.route.id(), granted.links[0].route.id());
+        let ProgressionPathAccessView::Relation(incoming) = &incoming_grant.route else {
+            panic!("expected a focused effect")
+        };
+        let ProgressionPathAccessView::Relation(outgoing) = &granted.links[0].route else {
+            panic!("expected a granted effect")
+        };
+        assert_eq!(incoming.outcome().unwrap().grant_id, None);
+        assert_eq!(
+            outgoing.outcome().unwrap().grant_id.as_deref(),
+            Some(granted.grants[0].id.as_str())
+        );
         let from_trained = forward
             .links
             .iter()
@@ -1464,7 +1529,7 @@ mod tests {
                 panic!("missing grant declaration")
             };
             assert!(
-                matches!(rule.expression.as_deref(), Some(atlas_domain::GrantExpression::SkillRank {skill, rank:atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Master), comparison:atlas_domain::GrantComparison::AtLeast}) if skill=="Athletics")
+                matches!(rule.expression.as_deref(), Some(atlas_domain::ActivationCondition::Test(GuardTest::PriorRank{subject:atlas_domain::ProficiencySubject::Skill{name:skill}, rank:atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Master), comparison:atlas_domain::GrantComparison::AtLeast})) if skill=="Athletics")
             );
             assert!(grant.route.id().ends_with("/system/rules/0/uuid"));
         }

@@ -2,8 +2,9 @@
 //! The source rule identifies the affected armor. Its text supplies the
 //! breadth of the trigger, which is sometimes only partially automated.
 use super::*;
-use OutcomeCondition as Condition;
+use ActivationCondition as Condition;
 use ProficiencyRank::*;
+use atlas_domain::GuardTest;
 use atlas_domain::{
     ClassProficiency::{self, *},
     ProficiencyState,
@@ -15,11 +16,11 @@ use sha2::{Digest, Sha256};
 mod tests;
 
 fn class_rank(category: ClassProficiency, rank: ProficiencyRank, class: Option<&str>) -> Condition {
-    Condition::ClassFeatureRank {
+    Condition::Test(GuardTest::ClassFeatureRank {
         class: class.map(str::to_owned),
         subject: subject(category),
         rank,
-    }
+    })
 }
 
 fn subject(category: ClassProficiency) -> ProficiencySubject {
@@ -43,11 +44,11 @@ impl Schedule<'_> {
             .filter(|&base| base != target)
             .map(|base| match self.trigger {
                 ArmorTrigger::ClassFeature { class } => class_rank(base, rank, class.as_deref()),
-                ArmorTrigger::PriorRank => Condition::PriorRank {
+                ArmorTrigger::PriorRank => Condition::Test(GuardTest::PriorRank {
                     subject: subject(base),
                     rank: ProficiencyState::Ranked(rank),
                     comparison: GrantComparison::AtLeast,
-                },
+                }),
             })
             .collect::<Vec<_>>();
         if rank == Expert
@@ -55,7 +56,7 @@ impl Schedule<'_> {
         {
             triggers.push(Condition::All(vec![
                 class_rank(Unarmored, Expert, None),
-                Condition::Grant(GrantExpression::Level {
+                ActivationCondition::Test(GuardTest::Level {
                     comparison: GrantComparison::AtLeast,
                     level,
                 }),
@@ -300,10 +301,12 @@ pub(super) fn training(
     let prior = Condition::All(
         requires
             .iter()
-            .map(|&category| Condition::PriorRank {
-                subject: subject(category),
-                rank: ProficiencyState::Ranked(Trained),
-                comparison: GrantComparison::AtLeast,
+            .map(|&category| {
+                Condition::Test(GuardTest::PriorRank {
+                    subject: subject(category),
+                    rank: ProficiencyState::Ranked(Trained),
+                    comparison: GrantComparison::AtLeast,
+                })
             })
             .collect(),
     );

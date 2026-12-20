@@ -9,6 +9,6 @@ key = "1:0:0"
 clause = "Regardless of whether you choose an arcane or primal cantrip, you also either become trained in Arcana or Nature, or an expert in one of those skills in which you were already trained."
 picks = 1
 grant = [
-    { subjects = ["Arcana"], selection = "named", option = 0, upgrade_if_trained = true },
-    { subjects = ["Nature"], selection = "named", option = 1, upgrade_if_trained = true },
+    { subjects = ["Arcana"], selection = "named", option = 0, rank = "trained_or_expert" },
+    { subjects = ["Nature"], selection = "named", option = 1, rank = "trained_or_expert" },
 ]

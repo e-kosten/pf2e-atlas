@@ -756,18 +756,18 @@ impl<'a> LoadedRecordDetail<'a> {
         };
         let full = matches!(projection, ReadingProjection::Full);
         let whole_reference = full || matches!(projection, ReadingProjection::Standard { .. });
-        if whole_reference && request.address.owners.is_empty() {
-            presentation.class_feature_class =
-                crate::presentation::class_reader::class_for_feature(&key, node, r)?;
+        if whole_reference
+            && request.address.owners.is_empty()
+            && matches!(
+                node,
+                SourceNodeView::Item(atlas_record::source_record::ItemSourceView::FeatSource(_))
+            )
+        {
+            presentation.class_feature_class = crate::presentation::class_reader::origin(r, &key)?;
         }
         if whole_document && whole_reference && include_content && request.address.owners.is_empty()
         {
-            crate::presentation::class_reader::attach(
-                detail,
-                &mut presentation,
-                &relationships,
-                r,
-            )?;
+            crate::presentation::class_reader::omit_chapter_link(&mut presentation, &relationships);
         }
         if matches!(
             projection,

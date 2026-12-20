@@ -64,12 +64,18 @@ fn advanced_vials_resolves_each_earlier_field_and_withholds_ambiguous_or_inactiv
     let rows = read(&[&target, &other, &bomber, &other_target]);
     assert_eq!(rows, read(&[&other_target, &bomber, &other, &target]));
     assert_eq!(rows.len(), 2);
-    let grant = rows.iter().find(|r| &r.producer == bomber.key()).unwrap();
+    let grant = rows
+        .iter()
+        .find(|r| &r.input.producer == bomber.key())
+        .unwrap();
     assert_eq!(&grant.target, target.key());
     assert_eq!(grant.field, "/system/rules/0/uuid");
-    assert_eq!(grant.producer_field, "/system/rules/0/value/advancedVials");
-    assert_eq!(grant.scope, DeferredGrantScope::ResearchField);
-    assert_eq!(grant.level, Some(11));
+    assert_eq!(
+        grant.input.producer_field,
+        "/system/rules/0/value/advancedVials"
+    );
+    assert_eq!(grant.input.scope, DeferredGrantScope::ResearchField);
+    assert_eq!(grant.timing.earliest_level, Some(11));
     let duplicate = feature(
         "VialNameClash001",
         "Advanced Vials (Bomber)",
@@ -148,11 +154,8 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
     let grants = |provider: &str| rows.get(&RecordKey::parse(provider).unwrap()).unwrap();
     let vials = grants("classfeatures:X9oHc6wtyJB7gFzK");
     assert_eq!(vials.len(), 4);
-    assert!(
-        vials
-            .iter()
-            .all(|r| r.level == Some(11) && r.scope == DeferredGrantScope::ResearchField)
-    );
+    assert!(vials.iter().all(|r| r.timing.earliest_level == Some(11)
+        && r.input.scope == DeferredGrantScope::ResearchField));
     assert_eq!(
         vials
             .iter()
@@ -177,11 +180,11 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
     assert!(
         grants("classfeatures:Obm4ItMIIr0whYeO")
             .iter()
-            .all(|r| r.selector == Some(1) && r.excludes.is_some())
+            .all(|r| r.input.selector == Some(1) && r.input.excludes.is_some())
     );
     assert!(
         grants("classfeatures:QEtgbY8N2V4wTbsI")
             .iter()
-            .all(|r| r.selector == Some(0) && r.excludes.is_none())
+            .all(|r| r.input.selector == Some(0) && r.input.excludes.is_none())
     );
 }

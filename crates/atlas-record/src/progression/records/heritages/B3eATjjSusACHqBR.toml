@@ -1,0 +1,6 @@
+# Newly Minted Automaton
+owner = "heritages:B3eATjjSusACHqBR"
+
+[lore.inherit]
+clause = "You gain the Additional Lore skill feat in one lore of your choice."
+via = "grant"

@@ -4,10 +4,8 @@ use super::{
     SourceContentStatus, SourceFieldView, SourceNodeView,
 };
 use crate::source_content::{ContentInteractionKind, ContentVisibilityRule};
-use atlas_domain::{ClassProficiency, RecordKey};
-use atlas_foundry_model::{
-    ActorSourcePF2e, RuleSource, SourceContext, SourcePresence, SourceValue, generated::*,
-};
+
+use atlas_foundry_model::{ActorSourcePF2e, SourceValue, generated::*};
 use serde::{Deserialize, de::value::StrDeserializer};
 use serde_json::Number;
 
@@ -69,25 +67,10 @@ fn skill_slug(value: &str) -> Option<SkillSlug> {
     SkillSlug::deserialize(StrDeserializer::<serde::de::value::Error>::new(value)).ok()
 }
 
-fn active(ignored: &SourcePresence<bool>) -> bool {
-    matches!(
-        ignored,
-        SourcePresence::Value(false) | SourcePresence::Missing
-    )
-}
-
 pub(super) fn skill_binding(path: &str) -> Option<(&str, bool)> {
-    let selection = path
-        .strip_prefix("system.skills.{item|flags.")?
-        .strip_suffix("}.rank")?;
-    let binding = selection
-        .strip_prefix("system.rulesSelections.")
-        .or_else(|| selection.strip_prefix("pf2e.rulesSelections."))?;
-    let (flag, nested) = binding
-        .strip_suffix(".skill")
-        .map_or((binding, false), |flag| (flag, true));
-    (!flag.is_empty() && flag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
-        .then_some((flag, nested))
+    let reference = crate::progression::PromptRef::skill_path(path)?;
+    matches!(reference.member, None | Some("skill"))
+        .then_some((reference.flag, reference.member.is_some()))
 }
 
 pub(super) fn choice_skill(value: &StringOrNumberOrObject, nested: bool) -> Option<SkillSlug> {
@@ -101,81 +84,6 @@ pub(super) fn choice_skill(value: &StringOrNumberOrObject, nested: bool) -> Opti
             }
         }
         _ => None,
-    }
-}
-
-pub struct BackgroundSkillChoice {
-    pub skills: Vec<SkillSlug>,
-    pub conditional: bool,
-}
-
-fn visit_skill_choices(
-    rules: &[RuleElementSource],
-    key: &RecordKey,
-    mut visit: impl FnMut(
-        &SourceFromSchemaAELikeSchema,
-        &SourceFromSchemaChoiceSetSchema,
-        &[SourceFromSchemaChoiceSetSchemaChoicesAlternative1EntryPickableThing],
-        Vec<SkillSlug>,
-    ),
-) {
-    let interpreted = rules
-        .iter()
-        .enumerate()
-        .filter_map(|(index, rule)| {
-            if !matches!(
-                rule.key.as_value().map(String::as_str),
-                Some("ChoiceSet" | "ActiveEffectLike")
-            ) {
-                return None;
-            }
-            rule.interpret(SourceContext::new(
-                key.to_string(),
-                "checked source",
-                format!("$.system.rules[{index}]"),
-            ))
-            .ok()
-        })
-        .collect::<Vec<_>>();
-    for rule in &interpreted {
-        let RuleSource::ActiveEffectLike(upgrade) = rule else {
-            continue;
-        };
-        if !active(&upgrade.ignored)
-            || upgrade.mode.as_value() != Some(&SourceFromSchemaAELikeSchemaMode::Upgrade)
-            || !matches!(upgrade.value.as_value(), Some(JSONValue::Number(rank)) if rank.as_u64() == Some(1))
-        {
-            continue;
-        }
-        let Some((flag, nested)) = upgrade.path.as_value().and_then(|path| skill_binding(path))
-        else {
-            continue;
-        };
-        let mut candidates = interpreted.iter().filter_map(|rule| match rule {
-            RuleSource::ChoiceSet(choice)
-                if active(&choice.ignored)
-                    && active(&choice.actor_flag)
-                    && choice.flag.as_value().is_some_and(|value| value == flag) =>
-            {
-                Some(choice)
-            }
-            _ => None,
-        });
-        let (Some(choice), None) = (candidates.next(), candidates.next()) else {
-            continue;
-        };
-        let Some(SourceFromSchemaChoiceSetSchemaChoices::Array(options)) =
-            choice.choices.as_value()
-        else {
-            continue;
-        };
-        let skills = options
-            .iter()
-            .map(|option| choice_skill(option.value.as_value()?, nested))
-            .collect::<Option<Vec<_>>>();
-        if let Some(skills) = skills {
-            visit(upgrade, choice, options, skills);
-        }
     }
 }
 
@@ -244,78 +152,6 @@ impl<'a> ItemSourceView<'a> {
         slot_facts(slots)
     }
 
-    pub fn background_skill_options(self, key: &RecordKey) -> SourceFieldView<'a, Vec<SkillSlug>> {
-        let Self::BackgroundSource(source) = self else {
-            return SourceFieldView::NotApplicable;
-        };
-        SourceFieldView::from(&source.system).and_then(|system| {
-            SourceFieldView::from(&system.trained_skills)
-                .and_then(|skills| (&skills.value).into())
-                .map(|skills| {
-                    let mut options = skills.clone();
-                    if let Some(rules) = system.rules.as_value() {
-                        visit_skill_choices(rules, key, |_, _, _, skills| {
-                            options.extend(skills);
-                        });
-                    }
-                    options
-                })
-        })
-    }
-
-    /// Authored grants tied to a fixed ChoiceSet of named skills.
-    pub fn background_skill_choices(self, key: &RecordKey) -> Vec<BackgroundSkillChoice> {
-        let Self::BackgroundSource(source) = self else {
-            return Vec::new();
-        };
-        let mut result = Vec::new();
-        if let Some(rules) = source
-            .system
-            .as_value()
-            .and_then(|system| system.rules.as_value())
-        {
-            visit_skill_choices(rules, key, |upgrade, choice, options, skills| {
-                if skills.is_empty() {
-                    return;
-                }
-                let conditional =
-                    [&upgrade.predicate, &choice.predicate]
-                        .into_iter()
-                        .any(|predicate| match predicate {
-                            SourcePresence::Missing => false,
-                            SourcePresence::Value(value) => !value.is_empty(),
-                            _ => true,
-                        })
-                        || [
-                            &choice.allow_no_selection,
-                            &choice.requires_equipped,
-                            &choice.requires_investment,
-                            &upgrade.requires_equipped,
-                            &upgrade.requires_investment,
-                        ]
-                        .into_iter()
-                        .any(|condition| {
-                            !matches!(
-                                condition,
-                                SourcePresence::Missing | SourcePresence::Value(false)
-                            )
-                        })
-                        || options.iter().any(|option| match &option.predicate {
-                            SourcePresence::Missing => false,
-                            SourcePresence::Value(PredicateInput::Array(values)) => {
-                                !values.is_empty()
-                            }
-                            _ => true,
-                        });
-                result.push(BackgroundSkillChoice {
-                    skills,
-                    conditional,
-                });
-            });
-        }
-        result
-    }
-
     item_fact!(ancestry_vision, AncestrySource, &'a AncestryVision, system => (&system.vision).into());
     item_fact!(ancestry_land_speed, AncestrySource, &'a Number, system => (&system.speed).into());
     item_fact!(ancestry_starting_hp, AncestrySource, &'a Number, system => (&system.hp).into());
@@ -334,57 +170,6 @@ impl<'a> ItemSourceView<'a> {
             })
             .map(|slots| slots.entries.as_slice());
         slot_facts(slots).restricted
-    }
-
-    item_fact!(class_key_attributes, ClassSource, &'a Vec<Attribute>, system =>
-        SourceFieldView::from(&system.key_ability).and_then(|key| (&key.value).into())
-    );
-
-    pub fn class_starting_proficiency(
-        self,
-        proficiency: ClassProficiency,
-    ) -> SourceFieldView<'a, &'static str> {
-        let Self::ClassSource(source) = self else {
-            return SourceFieldView::NotApplicable;
-        };
-        SourceFieldView::from(&source.system).and_then(|system| {
-            use ClassProficiency::*;
-            let rank = match proficiency {
-                Simple | Martial | Advanced | Unarmed => SourceFieldView::from(&system.attacks)
-                    .and_then(|ranks| {
-                        match proficiency {
-                            Simple => &ranks.simple,
-                            Martial => &ranks.martial,
-                            Advanced => &ranks.advanced,
-                            _ => &ranks.unarmed,
-                        }
-                        .into()
-                    }),
-                Unarmored | Light | Medium | Heavy => SourceFieldView::from(&system.defenses)
-                    .and_then(|ranks| {
-                        match proficiency {
-                            Unarmored => &ranks.unarmored,
-                            Light => &ranks.light,
-                            Medium => &ranks.medium,
-                            _ => &ranks.heavy,
-                        }
-                        .into()
-                    }),
-            };
-            rank.and_then(|rank| {
-                match rank
-                    .as_u64()
-                    .and_then(|rank| usize::try_from(rank).ok())
-                    .and_then(|rank| PROFICIENCY_RANKS.get(rank))
-                {
-                    Some(&rank) => SourceFieldView::Value(rank),
-                    None => SourceFieldView::ProjectionInvalid {
-                        source_path: "/system",
-                        reason: "Starting proficiency must be an integer from 0 through 4",
-                    },
-                }
-            })
-        })
     }
 
     item_fact!(deity_category, DeitySource, &'a DeityCategory, system => (&system.category).into());

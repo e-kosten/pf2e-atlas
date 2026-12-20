@@ -503,7 +503,7 @@ describe("Progression graph relationships", () => {
       level: null,
       notes: ["If already trained."],
       outcome: {
-        grant_id: "choice",
+        // A reverse witness has no visible provider block.
         effect: {
           kind: "proficiency",
           value: {

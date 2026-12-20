@@ -4,7 +4,6 @@ owner = "backgrounds:wGB222d5UIBGYWsK"
 [grant]
 digest = "1612e53eca7af1eadb0cd5911dabfd151d374439c32da3726c158d6791653d61"
 reason = "The choice list omits who makes the choice."
-field = "/system/rules/1"
 clause = "an additional skill in which the clockwork entity is well-versed, determined by the GM."
 restrictions = ["The GM chooses a skill the clockwork entity knows well."]
-effect = { kind = "qualify_choice", flag = "entitySkill", eligible = ["Acrobatics", "Athletics", "Crafting", "Deception", "Diplomacy", "Intimidation", "Medicine", "Nature", "Occultism", "Performance", "Religion", "Society", "Stealth", "Survival", "Thievery"], producer = 0, gm = true, open = true }
+effect = { kind = "qualify_choice", flag = "entitySkill", eligible = ["Acrobatics", "Athletics", "Crafting", "Deception", "Diplomacy", "Intimidation", "Medicine", "Nature", "Occultism", "Performance", "Religion", "Society", "Stealth", "Survival", "Thievery"], gm = true, open = true }

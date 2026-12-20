@@ -7,6 +7,5 @@ digest = "03f4ee781a67083197a1a79e45e1df4a37ffef142a3e90620961ed0f0ad4c29b"
 [[training.award]]
 key = "1:0"
 clause = "You are trained in Intimidation. If you were already trained in Intimidation (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0]
-paths = ["system.skills.intimidation.rank"]
+claim = ["system.skills.intimidation.rank"]
 fallback = { condition = "you’re already trained in Intimidation", when = "trained" }

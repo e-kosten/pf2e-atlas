@@ -3,7 +3,7 @@ use crate::AppServiceResult;
 use crate::presentation::{class_reader, reference_profiles};
 use atlas_app_model::{
     ProgressionBrowseCategory, ProgressionDirectoryEntryView, ProgressionDirectoryGroupView,
-    ProgressionFamilyView, RecordBodyView, RecordNavigationView,
+    ProgressionFamilyView,
 };
 use atlas_app_model::{
     ProgressionFamilyDetails as Details, ProgressionFeatGroupPool as Pool,
@@ -12,10 +12,7 @@ use atlas_app_model::{
 use atlas_domain::{
     QueryExpression, QueryLiteral, QueryPredicate, QuerySetMatch, RecordKey, SourceRecordSummary,
 };
-use atlas_record::{
-    progression::access::{ARCHETYPES_JOURNAL, AccessMechanism},
-    source_record::SourceNodeView,
-};
+use atlas_record::progression::access::{ARCHETYPES_JOURNAL, AccessMechanism};
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest, ListRecordsRequest, SearchPage};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -358,32 +355,16 @@ fn class_family(
     record: &SourceRecordSummary,
 ) -> AppServiceResult<ProgressionFamilyView> {
     let key = &record.key;
-    let sources = retrieval.read_source_records(std::slice::from_ref(key))?;
-    let Some(SourceNodeView::Item(item)) = sources.first().and_then(|source| source.node_at(&[]))
-    else {
+    let Some(schedule) = retrieval.class_schedule(key)? else {
         return Ok(other_family());
     };
-    let Some(mut body) = reference_profiles::item(item) else {
-        return Ok(other_family());
-    };
-    reference_profiles::resolve_links(&mut body, retrieval)?;
-    let RecordBodyView::Class(mut profile) = body else {
-        return Ok(other_family());
-    };
-    class_reader::attach_advancement_choices(&mut profile.advancement, record);
-    let journal: Option<RecordNavigationView> = retrieval
-        .progression_journal_links(std::slice::from_ref(key), None)?
-        .remove(key)
-        .map(|linked| {
-            crate::definitions::record_navigation(
-                linked.journal,
-                vec![linked.page],
-                retrieval.source_fingerprint(),
-            )
-        });
+    let advancement = class_reader::advancement(&schedule, retrieval)?;
+    let journal = schedule
+        .chapter
+        .as_ref()
+        .map(|chapter| class_reader::chapter_link(retrieval, chapter));
     let feat_levels = retrieval.class_feat_pool_levels(key)?;
-    let feature_keys = profile
-        .advancement
+    let feature_keys = advancement
         .features()
         .filter_map(|feature| feature.grant.navigation.as_ref())
         .filter_map(|destination| RecordKey::parse(&destination.record_key).ok())
@@ -395,7 +376,7 @@ fn class_family(
         .collect();
     Ok(ProgressionFamilyView {
         details: Details::Class {
-            advancement: Box::new(profile.advancement),
+            advancement: Box::new(advancement),
             journal: journal.map(Box::new),
             explorable_features,
         },
@@ -473,5 +454,148 @@ mod tests {
             offered.selections,
             [Selection::Any {}, Selection::Level { level: 4 }]
         );
+    }
+    #[test]
+    fn class_read_and_family_share_the_checked_roster_and_chapter() {
+        use atlas_app_model::{ClassFeatureKind, RecordBodyView};
+        use atlas_record::progression::class_sources::{CLASSES, JOURNAL_SHA256};
+        use atlas_search::test_support::{input, open_input_fixture, record};
+        use serde_json::json;
+
+        let sources = ["cleric", "kineticist", "witch"]
+            .map(|slug| CLASSES.iter().find(|c| c.slug == slug).unwrap());
+        let pages = sources
+            .iter()
+            .map(|c| {
+                json!({"_id":c.page,"name":c.slug,"type":"text","text":{
+            "format":1,"content":"<h2>Class Features</h2><p>Chapter text</p>"}})
+            })
+            .collect::<Vec<_>>();
+        let mut journal = record(
+            "journals",
+            "JournalEntry",
+            json!({"_id":"kzxu2dI7tFxv6Ix6","name":"Classes","pages":pages}),
+        );
+        journal.content_hash = JOURNAL_SHA256.into();
+        let mut records = vec![journal];
+        let feature = |name: &str, level| json!({"name":name,"level":level,"uuid":"Compendium.pf2e.classfeatures.Item.TestDoctrine0001"});
+        for source in sources {
+            let items = match source.slug {
+                "cleric" => {
+                    json!({"base":feature("Doctrine",1),"later":feature("First Doctrine",7),"again":feature("First Doctrine",13),
+                    "unplaced":{"name":"Unplaced","uuid":"Compendium.pf2e.classfeatures.Item.TestMissing00001"}})
+                }
+                _ => json!({}),
+            };
+            let mut class = record(
+                "classes",
+                "Item",
+                json!({"_id":source.id,"name":source.slug,"type":"class","system":{
+                    "description":{"value":format!("<p>@UUID[Compendium.pf2e.journals.JournalEntry.kzxu2dI7tFxv6Ix6.JournalEntryPage.{}]</p>",source.page)},
+                    "items":items,"keyAbility":{"value":["wis","dex"]},"classFeatLevels":{"value":[1,2,10]},
+                    "perception":2,"savingThrows":{"fortitude":0,"reflex":1,"will":2},
+                    "defenses":{"unarmored":1,"light":0,"medium":0,"heavy":0},"attacks":{"simple":1,"martial":0}
+                }}),
+            );
+            // Synthetic source identities select reviewed policies for this fixture.
+            class.content_hash = source.sha256.into();
+            records.push(class);
+        }
+        records.push(record("classes","Item",json!({"_id":"TestCustom000001","name":"Custom","type":"class","system":{"classFeatLevels":{"value":[1]}}})));
+        records.push(record("classfeatures","Item",json!({"_id":"TestDoctrine0001","name":"Doctrine","type":"feat","system":{"category":"classfeature","level":{"value":2}}})));
+        let mut data = input(records, false);
+        data.context.reference_preparation = Some(super::super::graph_preparation());
+        let hash = data.context.preparation_sha256().unwrap();
+        for entry in &mut data.records {
+            entry.preparation_context_hash.clone_from(&hash);
+        }
+        let (retrieval, _artifact) = open_input_fixture(data).unwrap();
+        let custom = "classes:TestCustom000001".parse().unwrap();
+        assert!(!retrieval.record_has_progression(&custom).unwrap());
+        assert!(
+            retrieval
+                .progression_class_feat_levels(&custom)
+                .unwrap()
+                .is_empty()
+        );
+        for source in sources {
+            let key = RecordKey::parse(&format!("classes:{}", source.id)).unwrap();
+            let summary = retrieval
+                .get_records(GetRecordsRequest {
+                    record_keys: std::slice::from_ref(&key),
+                })
+                .unwrap()
+                .records
+                .remove(0);
+            let Some(RecordBodyView::Class(read)) =
+                class_reader::profile(&retrieval, &key).unwrap()
+            else {
+                panic!("class")
+            };
+            retrieval.reset_read_metrics();
+            let Details::Class {
+                advancement,
+                journal,
+                ..
+            } = class_family(&retrieval, &summary).unwrap().details
+            else {
+                panic!("class family")
+            };
+            assert_eq!(retrieval.read_metrics().source_body_decodes, 0);
+            assert_eq!(*advancement, read.advancement);
+            assert_eq!(*journal.unwrap(), read.journal.unwrap().navigation);
+            assert_eq!(read.perception.value.as_deref(), Some("Expert"));
+            assert_eq!(read.fortitude.value.as_deref(), Some("Untrained"));
+            assert_eq!(read.heavy_armor.value.as_deref(), Some("Untrained"));
+            assert_eq!(
+                read.key_attributes
+                    .value
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.value.as_str())
+                    .collect::<Vec<_>>(),
+                ["wis", "dex"]
+            );
+            assert_eq!(
+                retrieval.progression_class_feat_levels(&key).unwrap(),
+                [1, 2, 10]
+            );
+            match source.slug {
+                "cleric" => {
+                    assert_eq!(advancement.unplaced_features.len(), 1);
+                    let placed = advancement
+                        .levels
+                        .iter()
+                        .flat_map(|row| row.features.iter().map(move |f| (row.level, f.kind)))
+                        .collect::<Vec<_>>();
+                    assert_eq!(
+                        placed,
+                        [
+                            (1, ClassFeatureKind::Choice),
+                            (7, ClassFeatureKind::ChoiceBenefit),
+                            (13, ClassFeatureKind::ChoiceBenefit)
+                        ]
+                    );
+                    let slots = retrieval
+                        .class_schedule(&key)
+                        .unwrap()
+                        .unwrap()
+                        .features
+                        .value
+                        .unwrap();
+                    assert_eq!(
+                        slots.iter().filter(|slot| slot.receipt.is_some()).count(),
+                        3
+                    );
+                    assert_ne!(slots[0].receipt, slots[1].receipt);
+                }
+                "witch" => assert_eq!(
+                    read.casting_choice.unwrap().label,
+                    "Tradition determined by your patron"
+                ),
+                "kineticist" => assert_eq!(read.class_dc.as_deref(), Some("Trained")),
+                _ => unreachable!(),
+            }
+        }
     }
 }

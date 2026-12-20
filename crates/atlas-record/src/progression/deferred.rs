@@ -214,19 +214,28 @@ impl DeferredGrantPreparation {
                         provider: read.key.clone(),
                         field: read.field.clone(),
                         target,
-                        level: Some(read.level),
-                        producer: write.key.clone(),
-                        producer_field: write.field.clone(),
-                        scope: write.scope,
-                        option: read.option.clone(),
-                        selector: read.selector,
-                        excludes: write.excludes.clone(),
+                        timing: atlas_domain::OutcomeTiming {
+                            trigger: atlas_domain::OutcomeTrigger::Acquisition,
+                            earliest_level: Some(read.level),
+                        },
+                        input: atlas_domain::EarlierChoice {
+                            producer: write.key.clone(),
+                            producer_field: write.field.clone(),
+                            scope: write.scope,
+                            option: read.option.clone(),
+                            selector: read.selector,
+                            excludes: write.excludes.clone(),
+                        },
                     });
             }
         }
         for rows in result.values_mut() {
             rows.sort_by(|a, b| {
-                (&a.field, &a.producer, &a.target).cmp(&(&b.field, &b.producer, &b.target))
+                (&a.field, &a.input.producer, &a.target).cmp(&(
+                    &b.field,
+                    &b.input.producer,
+                    &b.target,
+                ))
             });
         }
         result

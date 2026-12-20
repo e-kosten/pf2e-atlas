@@ -1,6 +1,7 @@
 import type { RuleGroupType } from "react-querybuilder";
 import { editorFixture, fieldFixture } from "../../test/fixtures";
 import { normalizeBuilderEdit } from "./builderEdits";
+import { PROGRESSION_FROM_CONDITION } from "./queryBuilder";
 
 const kind = fieldFixture("kind");
 const collection = fieldFixture("embedded.equipment", "collection");
@@ -8,6 +9,27 @@ const child = { ...fieldFixture("item.name"), scope: collection.path };
 const fields = editorFixture([kind, collection, child]).groups[0].fields;
 
 describe("atomic builder edits", () => {
+  it("defaults to automatic grants only when switching into a new Progression from condition", () => {
+    const previous: RuleGroupType = {
+      combinator: "and",
+      rules: [{ id: "start", field: kind.id, operator: "eq", value: "feat" }],
+    };
+    const condition = {
+      id: "start",
+      field: PROGRESSION_FROM_CONDITION,
+      operator: "direct",
+      value: {
+        recordKey: "feats-srd:WHplmUTHN8L6q1b2",
+        linkTypes: ["conditional_grants"],
+      },
+    };
+    const next = { ...previous, rules: [condition] };
+    expect(normalizeBuilderEdit(previous, next, fields, null).rules[0]).toMatchObject({
+      value: { recordKey: "", linkTypes: ["grants"] },
+    });
+    const indirect = { ...next, rules: [{ ...condition, operator: "indirect" }] };
+    expect(normalizeBuilderEdit(next, indirect, fields, null)).toEqual(indirect);
+  });
   it("preserves the first value supplied with a new condition", () => {
     const previous: RuleGroupType = { combinator: "and", rules: [] };
     const next: RuleGroupType = {

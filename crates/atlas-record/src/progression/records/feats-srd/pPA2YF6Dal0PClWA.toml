@@ -9,6 +9,6 @@ key = "selection"
 clause = "You become trained in two Lore skills, each about a specific type of undead, or become an expert if you were already trained."
 picks = 2
 grant = [
-    { subjects = ["undead_lore"], selection = "open", position = 1, upgrade_if_trained = true },
-    { subjects = ["undead_lore"], selection = "open", position = 2, upgrade_if_trained = true },
+    { subjects = ["undead_lore"], selection = "open", position = 1, rank = "trained_or_expert" },
+    { subjects = ["undead_lore"], selection = "open", position = 2, rank = "trained_or_expert" },
 ]

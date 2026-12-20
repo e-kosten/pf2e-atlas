@@ -3,8 +3,9 @@
 use super::ProficiencyLink;
 use super::{ProficiencySupport, reviewed};
 use crate::{progression::FixedSkillGrant, source_record::SourceBackedRecord};
+use atlas_domain::GuardTest;
 use atlas_domain::{
-    FeatSubstitution, GrantComparison, GrantLifetime, OutcomeCondition, OutcomeSelection,
+    ActivationCondition, FeatSubstitution, GrantComparison, GrantLifetime, OutcomeSelection,
     ProficiencyChange, ProficiencyGrant, ProficiencyState, RecordKey,
 };
 use std::sync::LazyLock;
@@ -63,8 +64,9 @@ impl ProficiencySupport {
         &self,
         source: &SourceBackedRecord,
         links: &[ProficiencyLink],
+        creation: &super::CreationInput<'_>,
     ) -> (super::ProficiencyEvidence, SubstitutionDecision) {
-        let mut evidence = super::interpret(source, self, links);
+        let mut evidence = super::interpret(source, self, links, creation);
         let mut decision = SubstitutionDecision::default();
         let Some(claim) = feat_substitutions().find(|c| c.owner == source.key()) else {
             return (evidence, decision);
@@ -196,11 +198,11 @@ fn guaranteed_training(grant: &ProficiencyGrant) -> Option<FixedSkillGrant> {
             return None;
         }
         for branch in &alternative.effects {
-            let Some(OutcomeCondition::PriorRank {
+            let Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject,
                 comparison: GrantComparison::AtLeast,
                 rank: ProficiencyState::Ranked(rank),
-            }) = &branch.effect.availability
+            })) = &branch.effect.availability
             else {
                 return None;
             };
@@ -252,7 +254,11 @@ mod tests {
         support.observe(&other);
         assert!(
             support
-                .interpret_with_links(&source, &[])
+                .interpret_with_links(
+                    &source,
+                    &[],
+                    &crate::progression::CreationInput::read(&source)
+                )
                 .0
                 .grants
                 .is_empty()

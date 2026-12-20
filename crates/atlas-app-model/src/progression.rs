@@ -492,10 +492,13 @@ pub enum ProgressionRoutePrerequisitePolicy {
 pub struct ProgressionGrantDeclarationView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub earlier: Option<atlas_domain::DeferredGrant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub substitution: Option<Box<atlas_domain::FeatSubstitution>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub expression: Option<Box<atlas_domain::GrantExpression>>,
+    pub expression: Option<Box<atlas_domain::ActivationCondition>>,
     /// Display text only for a fully interpreted trigger.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -716,7 +719,7 @@ impl From<atlas_domain::ProgressionOutcome> for ProgressionEffectView {
                 value,
             },
             Deferred(value) => Self::Deferred {
-                selection: value.selection(),
+                selection: value.input.selection(),
                 value,
             },
         }
@@ -726,6 +729,8 @@ impl From<atlas_domain::ProgressionOutcome> for ProgressionEffectView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOutcomeView {
+    /// References a proficiency block included in this response that presents
+    /// this exact rank. Shared decision identity alone never hides an effect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub grant_id: Option<String>,

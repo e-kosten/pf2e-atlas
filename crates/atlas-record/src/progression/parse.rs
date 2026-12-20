@@ -1,3 +1,4 @@
+use crate::progression::EntryTest;
 mod build_conditions;
 mod build_selections;
 mod casting;
@@ -8,9 +9,9 @@ mod remaining_build_facts;
 mod skill_groups;
 
 use super::{
-    Attribute, ClassChoice, PrerequisiteEvidence, PrerequisiteExpression as Expression,
-    ProficiencyRank, ProficiencySubject, ProgressionIndex, Qualification, TextRange,
-    is_prerequisite_family, is_standalone_casting_operand, normalize_title,
+    Attribute, ClassChoice, EntryCondition as Expression, PrerequisiteEvidence, ProficiencyRank,
+    ProficiencySubject, ProgressionIndex, Qualification, TextRange, is_prerequisite_family,
+    is_standalone_casting_operand, normalize_title,
 };
 use crate::source_content::{
     ContentReferenceKind, ContentReferenceOccurrence, ContentReferenceResolution,
@@ -63,9 +64,9 @@ impl<'a> Fragment<'a> {
     }
 
     fn unresolved(self) -> Expression {
-        Expression::Unresolved {
+        Expression::Test(EntryTest::Unresolved {
             text: self.text.to_owned(),
-        }
+        })
     }
 }
 
@@ -78,8 +79,8 @@ enum Operator {
 impl Operator {
     fn group(self, children: Vec<Expression>) -> Expression {
         match self {
-            Self::And => Expression::AllOf { children },
-            Self::Or => Expression::AnyOf { children },
+            Self::And => Expression::All(children),
+            Self::Or => Expression::Any(children),
         }
     }
 }
@@ -136,7 +137,7 @@ impl ClauseParser<'_> {
         if let Some((operator, parts)) = &group
             && let Some(expression) = self.group(*operator, parts)
         {
-            if matches!(&expression, Expression::AnyOf { children } if standalone_casting_alternative(children))
+            if matches!(&expression, Expression::Any(children) if standalone_casting_alternative(children))
                 && let Some(casting) = self.casting(fragment, group.as_ref())
             {
                 return casting;
@@ -179,7 +180,7 @@ impl ClauseParser<'_> {
             .collect();
         let known_count = children
             .iter()
-            .filter(|child| !matches!(child, Expression::Unresolved { .. }))
+            .filter(|child| !matches!(child, Expression::Test(EntryTest::Unresolved { .. })))
             .count();
         // An unmatched operand can carry a shared qualifier, as in
         // "Medium or Small size". Only preserve partial parsing for a known
@@ -203,10 +204,10 @@ impl ClauseParser<'_> {
             record_key: option.key.clone(),
             name_range: name.range(),
         };
-        Expression::BuildCondition {
+        Expression::Test(EntryTest::BuildCondition {
             condition: super::BuildCondition::Selection(selector.selection(reference)),
             label: label.to_owned(),
-        }
+        })
     }
 
     fn class_choice(
@@ -323,9 +324,9 @@ impl ClauseParser<'_> {
 
     fn unresolved(&self) -> Expression {
         // The canonical visible text is retained for unsupported markup too.
-        Expression::Unresolved {
+        Expression::Test(EntryTest::Unresolved {
             text: self.visible.trim().to_owned(),
-        }
+        })
     }
 
     fn aliased_record(
@@ -338,12 +339,12 @@ impl ClauseParser<'_> {
                 && matches!(candidate.key.pack().as_str(), "feats-srd" | "classfeatures")
                 && (candidate.key.pack().as_str() != "classfeatures" || candidate.class_feature)
         })?;
-        Some(Expression::Record {
+        Some(Expression::Test(EntryTest::Record {
             record_key: candidate.key.clone(),
             label: fragment.text.to_owned(),
             evidence: PrerequisiteEvidence::qualified(&candidate.key),
             text_range: Some(fragment.range()),
-        })
+        }))
     }
 
     fn atom(&self, fragment: Fragment<'_>) -> Option<Expression> {
@@ -361,10 +362,10 @@ impl ClauseParser<'_> {
         if let Some((rank, subject)) = proficiency_parts(fragment.text)
             && let Some(subject) = proficiency_subject(subject)
         {
-            return Some(Expression::Proficiency {
+            return Some(Expression::Test(EntryTest::Proficiency {
                 subject,
                 minimum: rank,
-            });
+            }));
         }
         if let Some(attribute) = attribute_minimum(fragment.text) {
             return Some(attribute);
@@ -379,10 +380,10 @@ impl ClauseParser<'_> {
                 ));
             }
             if let Some(capability) = companion_capability(fragment.text) {
-                return Some(Expression::Companion {
+                return Some(Expression::Test(EntryTest::Companion {
                     capability,
                     label: fragment.text.to_owned(),
-                });
+                }));
             }
         }
         self.named_reference(fragment)
@@ -416,7 +417,7 @@ impl ClauseParser<'_> {
         if key == self.owner {
             return None;
         }
-        Some(Expression::Record {
+        Some(Expression::Test(EntryTest::Record {
             record_key: key.clone(),
             label: label
                 .or(reference.label.target_name.as_deref())
@@ -424,7 +425,7 @@ impl ClauseParser<'_> {
                 .to_owned(),
             evidence: PrerequisiteEvidence::AuthoredReference,
             text_range: None,
-        })
+        }))
     }
 
     fn named_reference(&self, fragment: Fragment<'_>) -> Option<Expression> {
@@ -445,11 +446,13 @@ impl ClauseParser<'_> {
                             is_prerequisite_family(candidate.family)
                         }
                 })?;
-            return (&candidate.key != self.owner).then(|| Expression::Record {
-                record_key: candidate.key.clone(),
-                label: fragment.text.to_owned(),
-                evidence: PrerequisiteEvidence::ReviewedMapping,
-                text_range: Some(fragment.range()),
+            return (&candidate.key != self.owner).then(|| {
+                Expression::Test(EntryTest::Record {
+                    record_key: candidate.key.clone(),
+                    label: fragment.text.to_owned(),
+                    evidence: PrerequisiteEvidence::ReviewedMapping,
+                    text_range: Some(fragment.range()),
+                })
             });
         }
         if ambiguous_record_title(&normalized) {
@@ -460,7 +463,7 @@ impl ClauseParser<'_> {
             .resolve(fragment.text, Qualification::Unqualified)
             && &candidate.key != self.owner
         {
-            return Some(Expression::Record {
+            return Some(Expression::Test(EntryTest::Record {
                 record_key: candidate.key.clone(),
                 label: fragment.text.to_owned(),
                 evidence: if candidate.dedication
@@ -472,7 +475,7 @@ impl ClauseParser<'_> {
                     PrerequisiteEvidence::ExactTitle
                 },
                 text_range: Some(fragment.range()),
-            });
+            }));
         }
 
         for (suffix, qualification) in [
@@ -490,12 +493,12 @@ impl ClauseParser<'_> {
             if &candidate.key == self.owner {
                 return None;
             }
-            return Some(Expression::Record {
+            return Some(Expression::Test(EntryTest::Record {
                 record_key: candidate.key.clone(),
                 label: fragment.text.to_owned(),
                 evidence: PrerequisiteEvidence::qualified(&candidate.key),
                 text_range: Some(fragment.range()),
-            });
+            }));
         }
         None
     }
@@ -509,15 +512,17 @@ impl ClauseParser<'_> {
             title + " dedication"
         };
         let candidate = self.index.resolve(&title, Qualification::Family("feat"))?;
-        (candidate.dedication && &candidate.key != self.owner).then(|| Expression::Record {
-            record_key: candidate.key.clone(),
-            label: fragment.text.to_owned(),
-            evidence: if written {
-                PrerequisiteEvidence::ExactTitle
-            } else {
-                PrerequisiteEvidence::qualified(&candidate.key)
-            },
-            text_range: Some(fragment.range()),
+        (candidate.dedication && &candidate.key != self.owner).then(|| {
+            Expression::Test(EntryTest::Record {
+                record_key: candidate.key.clone(),
+                label: fragment.text.to_owned(),
+                evidence: if written {
+                    PrerequisiteEvidence::ExactTitle
+                } else {
+                    PrerequisiteEvidence::qualified(&candidate.key)
+                },
+                text_range: Some(fragment.range()),
+            })
         })
     }
 }
@@ -574,12 +579,12 @@ fn strip_either(text: &str) -> &str {
 
 fn standalone_casting_alternative(children: &[Expression]) -> bool {
     let ([
-        Expression::AttributeMinimum { .. },
-        Expression::Unresolved { text },
+        Expression::Test(EntryTest::AttributeMinimum { .. }),
+        Expression::Test(EntryTest::Unresolved { text }),
     ]
     | [
-        Expression::Unresolved { text },
-        Expression::AttributeMinimum { .. },
+        Expression::Test(EntryTest::Unresolved { text }),
+        Expression::Test(EntryTest::AttributeMinimum { .. }),
     ]) = children
     else {
         return false;
@@ -662,10 +667,10 @@ fn shared_rank(operator: Operator, parts: &[Fragment<'_>]) -> Option<Vec<Express
         .chain(parts.iter().skip(1).map(|part| part.text))
         .map(proficiency_subject)
         .map(|subject| {
-            Some(Expression::Proficiency {
+            Some(Expression::Test(EntryTest::Proficiency {
                 subject: subject?,
                 minimum: rank,
-            })
+            }))
         })
         .collect()
 }
@@ -716,7 +721,7 @@ pub(super) fn proficiency_subject(value: &str) -> Option<ProficiencySubject> {
 }
 
 fn rank_requirement(minimum: ProficiencyRank, subject: ProficiencySubject) -> Expression {
-    Expression::Proficiency { subject, minimum }
+    Expression::Test(EntryTest::Proficiency { subject, minimum })
 }
 
 fn extended_rank_atom(text: &str) -> Option<Expression> {
@@ -824,16 +829,16 @@ fn category_subject(subject: &str) -> Option<ProficiencySubject> {
 fn shared_attribute(parts: &[Fragment<'_>]) -> Option<Vec<Expression>> {
     let (last, leading) = parts.split_last()?;
     let last = attribute_minimum(last.text)?;
-    let Expression::AttributeMinimum { minimum, .. } = last else {
+    let Expression::Test(EntryTest::AttributeMinimum { minimum, .. }) = last else {
         return None;
     };
     let mut requirements = leading
         .iter()
         .map(|part| {
-            Some(Expression::AttributeMinimum {
+            Some(Expression::Test(EntryTest::AttributeMinimum {
                 attribute: attribute_name(part.text)?,
                 minimum,
-            })
+            }))
         })
         .collect::<Option<Vec<_>>>()?;
     requirements.push(last);
@@ -846,10 +851,10 @@ fn attribute_minimum(text: &str) -> Option<Expression> {
     if modifier.is_empty() || !modifier.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    Some(Expression::AttributeMinimum {
+    Some(Expression::Test(EntryTest::AttributeMinimum {
         attribute: attribute_name(name)?,
         minimum: modifier.parse().ok()?,
-    })
+    }))
 }
 
 fn attribute_name(name: &str) -> Option<Attribute> {

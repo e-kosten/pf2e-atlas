@@ -1,0 +1,10 @@
+# Conservator
+owner = "backgrounds:Ods1qOZ8CTCru8XQ"
+
+[paired]
+flag = "conservator"
+clause = "You're trained in either the Crafting skill or the Thievery skill, and you're trained in either the Accounting Lore or the Underworld Lore skill. If you selected Crafting, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Quick Repair] skill feat. If you chose Thievery, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Assurance]{Assurance (Thievery)} skill feat."
+options = [
+    { skill = "Crafting", target = "feats-srd:ASy9AKEIRxPYUi5o", uuid = "Compendium.pf2e.feats-srd.Item.Quick Repair" },
+    { skill = "Thievery", target = "feats-srd:W6Gl9ePmItfDHji0", uuid = "Compendium.pf2e.feats-srd.Item.Assurance" },
+]

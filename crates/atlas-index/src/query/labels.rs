@@ -56,7 +56,7 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
         (_, "has_progression") => "Has progression",
         (_, "background.restricted_attribute_boosts") => "Restricted attribute boost",
         (_, "background.has_free_attribute_boost") => "Has a free attribute boost",
-        (_, "background.skill_training") => "Skill training option",
+        (_, "background.skill_training") => "Starting skill",
         (_, "ancestry.vision") => "Base vision",
         (_, "ancestry.land_speed") => "Base land Speed",
         (_, "ancestry.starting_hp") => "Starting ancestry HP",

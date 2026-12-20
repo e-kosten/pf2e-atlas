@@ -58,21 +58,99 @@ pub struct CompanionCatalog {
     notes: BTreeMap<RecordKey, String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum RouteKind {
     Grant,
     Choice,
     SpecialChoice,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct RouteStep {
     pub source: RecordKey,
     pub target: RecordKey,
     pub kind: RouteKind,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct ProviderContext {
+    pub label: String,
+    pub owner: Option<RecordKey>,
+}
+
+#[derive(Default)]
+pub struct CompanionOwners(BTreeMap<(String, String), Option<RecordKey>>);
+
+impl CompanionOwners {
+    pub fn observe(&mut self, record: &SourceBackedRecord) {
+        let item = SourceNodeView::from(record.source());
+        let (Some(kind), Some(name)) = (item.source_type().value(), item.name().value()) else {
+            return;
+        };
+        if matches!(
+            (record.key().pack().as_str(), kind),
+            ("ancestries", "ancestry") | ("classes", "class")
+        ) {
+            self.0
+                .entry((kind.into(), atlas_domain::normalize_record_name(name)))
+                .and_modify(|key| *key = None)
+                .or_insert_with(|| Some(record.key().clone()));
+        }
+    }
+
+    pub fn contexts(
+        &self,
+        record: &SourceBackedRecord,
+        path: &str,
+        labels: &BTreeMap<String, String>,
+    ) -> Vec<ProviderContext> {
+        let Some((category, folder)) = path
+            .split_once("/feats/")
+            .and_then(|(_, path)| path.split_once('/'))
+            .and_then(|(category, tail)| {
+                tail.split_once('/').map(|(folder, _)| (category, folder))
+            })
+        else {
+            return vec![];
+        };
+        let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
+            return vec![];
+        };
+        if !matches!(category, "ancestry" | "class") {
+            return vec![];
+        }
+        let shared = category == "class" && folder == "shared-class-feats";
+        item.traits()
+            .value()
+            .into_iter()
+            .flatten()
+            .filter_map(|key| {
+                if !shared && key != folder {
+                    return None;
+                }
+                let label = labels.get(key)?;
+                let target = self.0.get(&(
+                    category.to_owned(),
+                    atlas_domain::normalize_record_name(label),
+                ));
+                if shared && target.is_none() {
+                    return None;
+                }
+                Some(ProviderContext {
+                    label: label.clone(),
+                    owner: target.cloned().flatten(),
+                })
+            })
+            .collect()
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct CompanionProvider {
+    pub contexts: Vec<ProviderContext>,
+    pub notes: BTreeMap<RecordKey, String>,
     pub key: RecordKey,
     pub special: bool,
     pub paths: Vec<Vec<RouteStep>>,
@@ -113,6 +191,19 @@ impl CompanionCatalog {
                 paths.sort_unstable();
                 paths.dedup();
                 CompanionProvider {
+                    contexts: vec![],
+                    notes: self
+                        .notes
+                        .iter()
+                        .filter(|(k, _)| {
+                            *k == key
+                                || paths
+                                    .iter()
+                                    .flatten()
+                                    .any(|edge| **k == edge.source || **k == edge.target)
+                        })
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect(),
                     key: key.clone(),
                     special,
                     paths,

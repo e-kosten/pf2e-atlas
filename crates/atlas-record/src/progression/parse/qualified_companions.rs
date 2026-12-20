@@ -4,6 +4,7 @@ use super::super::{
 };
 use super::build_conditions::leaf;
 use super::{ClauseParser, Expression, Fragment, Operator, normalize_title, split_group};
+use crate::progression::EntryTest;
 use atlas_domain::{CompanionCapability, TraitKey};
 use atlas_foundry_model::generated::PhysicalSystemSourceSize as Size;
 
@@ -22,10 +23,10 @@ pub(super) fn has(
 }
 
 fn capability(capability: CompanionCapability, fragment: Fragment<'_>) -> Expression {
-    Expression::Companion {
+    Expression::Test(EntryTest::Companion {
         capability,
         label: fragment.text.to_owned(),
-    }
+    })
 }
 
 impl ClauseParser<'_> {

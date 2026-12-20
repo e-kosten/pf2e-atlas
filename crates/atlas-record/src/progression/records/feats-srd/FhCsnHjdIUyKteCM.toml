@@ -1,19 +1,24 @@
 # Lizardfolk Lore
 owner = "feats-srd:FhCsnHjdIUyKteCM"
 
-evidence = { reason = "Only the fixed Nature rule conflicts with the written alternatives. Survival is independent.", clause = "You gain the trained proficiency rank in Survival and either Nature or Occultism. If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice.", rule = { kind = "corrected_choice", conflict = 0, skills = ["Nature", "Occultism"] } }
-
 [training]
 digest = "129cd4f734ff508561de0d23990236d0a169088a8b241917c379f2a35b5603ae"
 
 [[training.award]]
 key = "0:152"
 clause = "You gain the trained proficiency rank in Survival and either Nature or Occultism. If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [1]
-paths = ["system.skills.survival.rank"]
+claim = ["system.skills.survival.rank"]
+# The fixed Nature rule conflicts with this choice. Survival is independent.
+conflict = { skill = "Nature", clause = "You gain the trained proficiency rank in Survival and either Nature or Occultism." }
 picks = 1
 grant = [
-    { subjects = ["Survival"], rule = 1, structured = true },
+    { subjects = ["Survival"], source = 0, structured = true },
     { subjects = ["Nature", "Occultism"], selection = "named", option = 0 },
 ]
 fallback = { condition = "you would automatically become trained in Survival or the skill you chose (Nature or Occultism)", affected = true, grant = [{ subjects = ["any_skill"], selection = "open", clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice.", except = ["Survival"] }] }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for either Astrology Lore or Lizardfolk Lore."
+via = "schedule"
+topics = ["Astrology Lore", "Lizardfolk Lore"]
+either = true

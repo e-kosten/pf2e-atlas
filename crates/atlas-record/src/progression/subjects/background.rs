@@ -7,7 +7,7 @@ use crate::progression::{
     access::description,
     outcomes::{
         SourceDecisions,
-        background::{parse, parts, subject, training_body},
+        background::{mixed, parse, parts, subject, training_body},
         clauses, lore,
     },
     parse::proficiency_subject,
@@ -49,22 +49,6 @@ fn statements(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
     })
 }
 
-pub(in crate::progression) fn confirms_skill_choice(
-    text: &str,
-    choices: &[ProficiencySubject],
-) -> bool {
-    statements(text)
-        .filter(|(_, _, after)| clauses::independent_tail(after))
-        .flat_map(|(clause, body, _)| parts(body).filter_map(move |s| parse(clause, s)))
-        .filter(|award| {
-            award.is_choice()
-                && award.subjects.len() == choices.len()
-                && award.subjects.iter().all(|s| choices.contains(s))
-        })
-        .count()
-        == 1
-}
-
 fn conflict(result: &mut SourceDecisions, field: &str) {
     result.diagnostics.push(ProficiencyDiagnostic {
         field: field.to_owned(),
@@ -79,15 +63,9 @@ pub(super) fn reconcile(
     skills: Vec<ProficiencyOutcome>,
 ) -> SourceDecisions {
     let mut result = SourceDecisions::default();
-    let text = record
-        .authored_content_at(&SourceContentLocator {
-            record: record.key().clone(),
-            owners: vec![],
-            field: description().into(),
-        })
-        .value()
-        .unwrap_or_default();
-    let linked = lore::linked_background_slot(text, lore_slots);
+    let text = crate::progression::access::description_text(record).unwrap_or_default();
+    let reviewed = lore::binding(record);
+    let alternative = reviewed.and_then(|b| b.alternative.as_ref());
     let only_skill = match skills.as_slice() {
         [s] => match &s.subject {
             Skill { name } => Some(name.as_str()),
@@ -102,7 +80,14 @@ pub(super) fn reconcile(
     // disputed. Its structured mirrors must not become permanent proof.
     let (mut parsed, mut limited) = (Vec::new(), Vec::new());
     for &(clause, body, after) in &statements {
-        if let Some(claim) = parse(clause, body) {
+        let claim = if let Some(a) = alternative.filter(|a| {
+            a.clause == clause && body.contains(&a.name) && body.contains(&a.restriction)
+        }) {
+            mixed(clause, &a.name, &a.restriction)
+        } else {
+            parse(clause, body)
+        };
+        if let Some(claim) = claim {
             if clauses::independent_tail(after) {
                 parsed.push(claim);
             } else if claim.is_choice() || qualifies_training(after) {
@@ -112,14 +97,30 @@ pub(super) fn reconcile(
     }
     let mut slots = Vec::new();
     for (index, name) in lore_slots.iter().enumerate() {
-        if Some(index) == linked {
-            continue;
-        }
         let field = format!("/system/trainedSkills/lore/{index}");
         let Some(subject @ Lore { .. }) = subject(name) else {
             conflict(&mut result, &field);
             continue;
         };
+        // A typed slot can mirror an inherited award or a named alternative.
+        // Require independent training before using such a slot as fixed proof.
+        if !parsed.iter().any(|p| p.subjects.contains(&subject)) {
+            if alternative.is_some_and(|a| a.name == *name) {
+                conflict(&mut result, &field);
+                continue;
+            }
+            let inherited = reviewed.and_then(|b| b.inherit.as_ref());
+            if inherited.is_some_and(|b| b.topics.contains(name))
+                || (text.contains("Additional Lore")
+                    && !inherited.is_some_and(|b| {
+                        text.matches("Additional Lore").count() == 1
+                            && text.contains(&b.clause)
+                            && b.topics.iter().any(|topic| lore_slots.contains(topic))
+                    }))
+            {
+                continue;
+            }
+        }
         let mut row = ProficiencyOutcome::fixed(field, subject, ProficiencyRank::Trained);
         let mut relevant = statements
             .iter()

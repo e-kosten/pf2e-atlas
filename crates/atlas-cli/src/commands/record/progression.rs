@@ -661,7 +661,9 @@ impl<'a> Connections<'a> {
             // A grant owns all its rank destinations, including cells in its table.
             if !incoming
                 && let Relation(r) = &link.route
-                && r.outcome().is_some_and(|o| o.grant_id.is_some())
+                && r.outcome()
+                    .and_then(|o| o.grant_id.as_ref())
+                    .is_some_and(|id| seen.contains(id))
             {
                 continue;
             }

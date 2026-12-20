@@ -31,6 +31,10 @@ struct Declaration {
     grant: Option<grants::Review>,
     evidence: Option<Review>,
     training: Option<types::Training>,
+    lore: Option<types::lore::Binding>,
+    paired: Option<types::admission::PairedTraining>,
+    capability: Option<types::admission::Capability>,
+    selection: Option<types::admission::Selection>,
 }
 
 fn children(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
@@ -47,7 +51,8 @@ fn children(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
 
 pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
     let mut result = Catalogs::default();
-    let mut titles = BTreeSet::new();
+    let mut pools = BTreeSet::new();
+    let mut schedule = false;
     for pack in children(root)? {
         for path in children(&pack)? {
             let Declaration {
@@ -55,6 +60,10 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                 grant,
                 evidence,
                 training,
+                paired,
+                lore,
+                capability,
+                selection,
                 prerequisite,
             } = toml_edit::de::from_str(&fs::read_to_string(&path)?)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -65,14 +74,54 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
             {
                 return Err(format!("{}: expected path for {owner}", path.display()).into());
             }
-            let has_evidence = evidence.is_some() || training.is_some();
+            let has_evidence = evidence.is_some()
+                || training.is_some()
+                || paired.is_some()
+                || lore.is_some()
+                || capability.is_some()
+                || selection.is_some();
+            if let Some(binding) = &paired
+                && (owner.pack().as_str() != "backgrounds"
+                    || training.is_some()
+                    || grant.is_some()
+                    || binding.flag.is_empty()
+                    || binding.options.len() < 2
+                    || binding.options.iter().enumerate().any(|(index, option)| {
+                        !STANDARD_SKILLS.contains(&option.skill.as_str())
+                            || !binding.clause.contains(&option.skill)
+                            || !binding.clause.contains(&format!("@UUID[{}]", option.uuid))
+                            || option.target.pack().as_str() != "feats-srd"
+                            || !option.uuid.starts_with("Compendium.pf2e.feats-srd.Item.")
+                            || option
+                                .lore
+                                .as_ref()
+                                .is_some_and(|s| !is_named_lore(s) || !binding.clause.contains(s))
+                            || binding.options[..index]
+                                .iter()
+                                .any(|other| other.skill == option.skill)
+                    }))
+            {
+                return Err(format!("invalid paired training for {owner}").into());
+            }
+            if lore.as_ref().is_some_and(|binding| !binding.valid(&owner)) {
+                return Err(format!("invalid Lore binding for {owner}").into());
+            }
+            if capability.as_ref().is_some_and(|c| !c.valid(&owner)) {
+                return Err(format!("invalid capability for {owner}").into());
+            }
+            if let Some(entry) = &selection
+                && (!entry.valid(&owner) || !pools.insert(entry.pool))
+            {
+                return Err(format!("invalid or duplicate selection pool for {owner}").into());
+            }
             if !prerequisite.is_empty() {
                 result.records.insert(owner.clone(), prerequisite);
             } else if !has_evidence && grant.is_none() {
                 return Err(format!("empty declaration for {owner}").into());
             }
             if let Some(grant) = grant {
-                if has_evidence
+                if evidence.is_some()
+                    || training.is_some()
                     || !matches!(
                         owner.pack().as_str(),
                         "feats-srd" | "backgrounds" | "pathfinder-society-boons"
@@ -85,7 +134,8 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
             }
             if let Some(review) = &evidence {
                 if let Rule::LoreIncreases { title, .. } = &review.rule
-                    && !titles.insert(title.clone())
+                    && (lore.as_ref().is_some_and(|l| l.inherit.is_some())
+                        || std::mem::replace(&mut schedule, true))
                 {
                     return Err(format!("ambiguous grant reference: {title}").into());
                 }
@@ -112,6 +162,10 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                     types::Entry {
                         review: evidence,
                         training,
+                        paired,
+                        lore,
+                        capability,
+                        selection,
                     },
                 );
             }
@@ -302,5 +356,80 @@ fn valid_operand(
         }
         Font { phrase, .. } | Companion { phrase, .. } => unique(phrase),
         Tradition { .. } | CompanionStage { .. } => true,
+    }
+}
+
+impl types::admission::Selection {
+    fn valid(&self, owner: &RecordKey) -> bool {
+        use types::admission::Pool::*;
+        let pack = match self.pool {
+            ImprovedFlexibilitySecond => return false,
+            CombatFlexibility | ImprovedFlexibilityFirst => "classfeatures",
+            _ => "feats-srd",
+        };
+        owner.pack().as_str() == pack
+            && (1..=20).contains(&self.level)
+            && self.description.len() == 64
+            && self.description.bytes().all(|c| c.is_ascii_hexdigit())
+    }
+}
+
+impl types::admission::Capability {
+    fn valid(&self, owner: &RecordKey) -> bool {
+        use atlas_domain::{CapabilityGuard::*, ClassProficiency::*};
+        use types::admission::Capability::*;
+        let text = |s: &str| !s.is_empty() && s.trim() == s;
+        let pack = if matches!(self, Replacement { .. }) {
+            "classfeatures"
+        } else {
+            "feats-srd"
+        };
+        if owner.pack().as_str() != pack {
+            return false;
+        }
+        match self {
+            Replacement {
+                feature,
+                with,
+                clause,
+            } => text(feature) && text(with) && text(clause),
+            Weapon {
+                weapon,
+                category,
+                clause,
+            } => matches!(category, Simple | Martial) && text(weapon) && text(clause),
+            Sense {
+                sense,
+                clause,
+                condition,
+            } => {
+                text(sense)
+                    && text(clause)
+                    && match condition {
+                        PriorVision { .. } => true,
+                        Restriction { text: wording } => text(wording),
+                        _ => false,
+                    }
+            }
+            DailyLanguage {
+                restriction,
+                clause,
+            } => text(restriction) && text(clause),
+            Speed { movement, floors } => {
+                text(movement)
+                    && !floors.is_empty()
+                    && floors.windows(2).all(|p| p[0].feet < p[1].feet)
+                    && floors.iter().all(|f| {
+                        f.feet > 0
+                            && text(&f.heritage)
+                            && text(&f.clause)
+                            && f.repeat.as_ref().is_none_or(|r| {
+                                text(&r.heritage)
+                                    && text(&r.clause)
+                                    && r.predicate.iter().all(|s| text(s))
+                            })
+                    })
+            }
+        }
     }
 }

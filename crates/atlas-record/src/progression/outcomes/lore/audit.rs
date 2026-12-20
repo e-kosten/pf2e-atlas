@@ -102,7 +102,7 @@ fn comparable_slots(owner: &SourceBackedRecord) -> Result<Vec<(usize, String)>, 
 
 // Start from overlapping *raw* claims, even if either reader declines
 // them. A source change that defeats recognition must not silence the audit.
-fn raw_overlap(system: &Value) -> Result<(), String> {
+fn raw_overlap(system: &Value, clause: Option<&str>) -> Result<(), String> {
     let Some(text) = system["description"]["value"].as_str() else {
         return Ok(());
     };
@@ -145,15 +145,9 @@ fn raw_overlap(system: &Value) -> Result<(), String> {
     }
     if structured
         && (text
-            .match_indices("Additional Lore")
-            .filter(|(i, _)| {
-                text[*i..]
-                    .split_once(" feat for ")
-                    .is_some_and(|(before, _)| !before.contains(['.', '<']))
-            })
-            .count()
-            != 1
-            || named_award(text).is_none())
+            .split("</p>")
+            .any(|p| p.matches("Additional Lore").count() > 1)
+            || clause.is_none_or(|c| text.matches(c).count() != 1))
     {
         return Err("review overlapping Lore declarations and the complete written award".into());
     }
@@ -164,14 +158,32 @@ fn raw_overlap(system: &Value) -> Result<(), String> {
 fn a_failed_reader_cannot_hide_a_disputed_raw_witness() {
     let mut system = serde_json::json!({"description":{"value":"You gain the Additional Lore feat for Sun Lore."},
         "rules":[{"path":"system.skills.sun-lore","value":{"label":"PF2E.SpecificLore.Sun"}}]});
-    assert_eq!(raw_overlap(&system), Ok(()));
+    assert_eq!(
+        raw_overlap(
+            &system,
+            Some("You gain the Additional Lore feat for Sun Lore.")
+        ),
+        Ok(())
+    );
     system["description"]["value"] =
         Value::from("You gain the Additional Lore feat for Sun Lore while outdoors.");
-    assert!(raw_overlap(&system).is_err());
+    assert!(
+        raw_overlap(
+            &system,
+            Some("You gain the Additional Lore feat for Sun Lore.")
+        )
+        .is_err()
+    );
     system["description"]["value"] = Value::from(
         "You gain the Additional Lore feat for Sun Lore. You gain the Additional Lore feat for Rain Lore.",
     );
-    assert!(raw_overlap(&system).is_err());
+    assert!(
+        raw_overlap(
+            &system,
+            Some("You gain the Additional Lore feat for Sun Lore.")
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -225,15 +237,7 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
         .unwrap()
         .iter()
         .filter_map(|(k, e)| Some((k, e.review.as_ref()?)))
-        .filter(|(_, entry)| {
-            matches!(
-                entry.rule,
-                reviewed::evidence::Rule::NamedLore {
-                    replaces: Some(_),
-                    ..
-                }
-            )
-        })
+        .filter(|(_, entry)| matches!(entry.rule, reviewed::evidence::Rule::NamedLore { .. }))
         .map(|(key, _)| key.clone())
         .collect::<BTreeSet<_>>();
     let mut problems = vec![];
@@ -251,7 +255,8 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
                 return;
             };
             let owner = record(pack, doc.clone());
-            if let Err(reason) = raw_overlap(system) {
+            if let Err(reason) = raw_overlap(system, inheritance(&owner).map(|b| b.clause.as_str()))
+            {
                 problems.push(format!("{} {reason}", owner.key()));
             }
             let mut check = |clause: &str, original: &str, written: &str, field: &str| {
@@ -267,20 +272,14 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
                 }
             };
             if pack == "backgrounds" {
-                if let Some((span, _, names)) = named_award(text)
-                    && let [written] = names.as_slice()
-                    && let Some(slots) = system["trainedSkills"]["lore"].as_array().and_then(|v| {
-                        v.iter()
-                            .map(|s| s.as_str().map(str::to_owned))
-                            .collect::<Option<Vec<_>>>()
-                    })
-                    && let Some(i) = linked_background_slot(text, &slots)
-                {
+                if let Some(b) = inheritance(&owner).filter(|b| b.via == Source::Background) {
+                    let slots = system["trainedSkills"]["lore"].as_array().unwrap();
+                    assert_eq!(slots.len(), 1);
                     check(
-                        span,
-                        &slots[i],
-                        written,
-                        &format!("/system/trainedSkills/lore/{i}"),
+                        &b.clause,
+                        slots[0].as_str().unwrap(),
+                        &b.topics[0],
+                        "/system/trainedSkills/lore/0",
                     );
                 }
                 if let Some([slot]) = system["trainedSkills"]["lore"]
@@ -301,7 +300,9 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
                 }
                 return;
             }
-            if let Some((clause, _, names)) = named_award(text) {
+            if let Some(b) = inheritance(&owner) {
+                let clause = &b.clause;
+                let names = b.topics.iter().map(String::as_str).collect::<Vec<_>>();
                 let fields = match comparable_slots(&owner) {
                     Ok(fields) => fields,
                     Err(reason) => {
@@ -365,9 +366,12 @@ fn changing_a_lore_option_does_not_publish_the_wrong_schedule() {
     let mut support = GrantFixture::default();
     support.observe(&target);
     doc["system"]["rules"][3]["choices"][0]["value"]["lore"] = serde_json::json!("sailing-lore");
-    assert!(raw_overlap(&doc["system"]).is_err());
+
     let owner = record("feats-srd", doc.clone());
-    let (span, _, names) = named_award(support::description(&owner).unwrap()).unwrap();
+    let b = inheritance(&owner).unwrap();
+    let span = &b.clause;
+    assert!(raw_overlap(&doc["system"], Some(span)).is_err());
+    let names = b.topics.iter().map(String::as_str).collect::<Vec<_>>();
     let fields = comparable_slots(&owner).unwrap();
     assert_eq!(
         comparable(&owner, span, &names, &fields).unwrap(),
@@ -390,4 +394,104 @@ fn changing_a_lore_option_does_not_publish_the_wrong_schedule() {
     }
     doc["system"]["rules"][4]["predicate"] = serde_json::json!(["class:rogue"]);
     assert!(comparable_slots(&record("feats-srd", doc)).is_err());
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_lore_providers_and_withheld_mentions() {
+    let root =
+        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
+    let mut support = GrantFixture::default();
+    let target = record(
+        "feats-srd",
+        serde_json::from_slice(
+            &fs::read(root.join("feats/skill/level-1/additional-lore.json")).unwrap(),
+        )
+        .unwrap(),
+    );
+    support.observe(&target);
+    let mut excluded = BTreeSet::from([
+        "backgrounds:2nt2nsQMBXgQRlOu",
+        "backgrounds:IoBhge83aYpq0pPV",
+        "backgrounds:npn3oYZtmkPTtlBn",
+        "feats-srd:JbE823xBNt12IAD5",
+        "feats-srd:R7BO8br4BjCmpjit",
+        "feats-srd:U6rhukKZTA3TLWvf",
+        "feats-srd:XphnZlPp7jEqeyeo",
+        "feats-srd:Z30nSkai5UmZCyKu",
+        "feats-srd:e2tvXcAf6cOXkw3A",
+        "feats-srd:hkMQGiTJCLVAWHy0",
+        "feats-srd:l1eCHNahsBb7rUkT",
+        "feats-srd:mxhGH4FVYXJwb0BC",
+        "feats-srd:sKDCoxMz2yKWLGRJ",
+    ]);
+    let (mut providers, mut fixed, mut open, mut named, mut tracks, mut extras, mut mixed) =
+        (0, 0, 0, 0, 0, 0, 0);
+    for (pack, dir) in [
+        ("backgrounds", "backgrounds"),
+        ("feats-srd", "feats"),
+        ("heritages", "heritages"),
+    ] {
+        visit(&root.join(dir), &mut |_, doc| {
+            let lead = doc["system"]["description"]["value"]
+                .as_str()
+                .is_some_and(|s| s.contains("Additional Lore"));
+            let owner = record(pack, doc);
+            let key = owner.key();
+            let declaration = binding(&owner);
+            if !lead && declaration.is_none() {
+                return;
+            }
+            let evidence = support.interpret(&owner);
+            if let Some(b) = declaration {
+                assert!(b.valid(key), "{key}");
+                if let Some(a) = &b.alternative {
+                    let expected = atlas_domain::ProficiencyDecision::LoreAlternative {
+                        restriction: a.restriction.clone(),
+                    };
+                    assert!(
+                        evidence
+                            .bindings()
+                            .iter()
+                            .any(|r| r.selection == OutcomeSelection::Named
+                                && r.decision.as_ref() == Some(&expected)),
+                        "{key}"
+                    );
+                    mixed += 1;
+                }
+            }
+            let mut found = false;
+            for grant in &evidence.grants {
+                if grant.key == "additional-lore:extra" {
+                    extras += 1;
+                }
+                let Some(via) = &grant.inherited_from else {
+                    continue;
+                };
+                assert_eq!(via, target.key(), "{key}");
+                found = true;
+                let effects = &grant.alternatives[0].effects;
+                match effects[0].effect.selection {
+                    OutcomeSelection::Fixed => fixed += 1,
+                    OutcomeSelection::Open => open += 1,
+                    OutcomeSelection::Named => named += 1,
+                    OutcomeSelection::Automatic => panic!("{key}"),
+                }
+                tracks += effects.iter().filter(|e| e.effect.rank == Trained).count();
+            }
+            if found {
+                providers += 1;
+            }
+            assert_eq!(
+                found,
+                lead && !excluded.remove(key.to_string().as_str()),
+                "{key}"
+            );
+        });
+    }
+    assert!(excluded.is_empty(), "{excluded:?}");
+    assert_eq!(
+        (providers, fixed, open, named, tracks, extras, mixed),
+        (64, 58, 7, 1, 67, 13, 12)
+    );
 }

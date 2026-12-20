@@ -1,31 +1,37 @@
 //! Only admitted linked records may supply evidence for a claim.
 //! Publication, deep validation and page replay use the same interpreter.
 use super::*;
+use atlas_domain::GuardTest;
 use atlas_domain::RecordKey;
 use reviewed::{CATALOG, evidence::Rule, sentence};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::LazyLock};
 
-pub(super) fn description(record: &SourceBackedRecord) -> Option<&str> {
-    record
-        .authored_content_at(&crate::source_content::SourceContentLocator {
-            record: record.key().clone(),
-            owners: vec![],
-            field: "/system/description/value".into(),
-        })
-        .value()
-}
+pub(super) use crate::progression::access::description_text as description;
 
-/// Check the actual granted subject. Ordinary Lore can have the same kind
-/// of proficiency definition without prohibiting standard increases.
-pub fn restricts_increases(record: &SourceBackedRecord, name: &str) -> bool {
-    description(record).is_some_and(|text| {
-        ["rank in", "in"].iter().any(|prefix| {
-            text.contains(&format!(
-                "you can't increase your proficiency {prefix} {name} by any other means."
-            ))
-        })
-    })
+/// Wording drift is a declaration audit finding. The restriction survives it
+/// only for the original owner and its actual, accepted Trained witness.
+pub fn restricted_lore(record: &SourceBackedRecord, evidence: &ProficiencyEvidence) -> Vec<String> {
+    let Some(review) = CATALOG
+        .as_ref()
+        .ok()
+        .and_then(|c| c.get(record.key()))
+        .and_then(|e| e.lore.as_ref())
+        .and_then(|b| b.restricted.as_ref())
+    else {
+        return Vec::new();
+    };
+    let present = evidence.grants.iter().any(|g| {
+        g.inherited_from.is_none()
+            && g.branches().any(|(_, b)| {
+                let row = &b.effect;
+                row.rank == ProficiencyRank::Trained
+                    && row.selection == OutcomeSelection::Fixed
+                    && row.lifetime.supports_permanent_training()
+                    && matches!(&row.subject,ProficiencySubject::Lore{name} if name==&review.name)
+            })
+    });
+    present.then(|| review.name.clone()).into_iter().collect()
 }
 
 enum Witness<'a> {
@@ -89,7 +95,7 @@ struct Links {
     targets: BTreeMap<&'static RecordKey, Vec<(&'static RecordKey, Witness<'static>)>>,
     linked_owners: std::collections::BTreeSet<&'static RecordKey>,
     dependencies: BTreeMap<&'static RecordKey, Vec<&'static RecordKey>>,
-    grants: BTreeMap<&'static str, &'static RecordKey>,
+    additional_lore: Option<&'static RecordKey>,
 }
 
 static LINKS: LazyLock<Links> = LazyLock::new(|| {
@@ -106,6 +112,9 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
                 .push((owner, witness));
             links.dependencies.entry(owner).or_default().push(target);
         };
+        for paired in entry.paired.iter().flat_map(|p| &p.options) {
+            link(&paired.target, Witness::Feat);
+        }
         for pair in entry
             .training
             .iter()
@@ -128,9 +137,7 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
                     }
                 }
             }
-            Rule::LoreIncreases { title, .. } => {
-                links.grants.insert(title, owner);
-            }
+            Rule::LoreIncreases { .. } => links.additional_lore = Some(owner),
             Rule::DailyChoice {
                 parent: Some(parent),
                 name: Some(name),
@@ -152,13 +159,13 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
 
 #[derive(Default)]
 pub struct ProficiencySupport {
-    schedules: BTreeMap<&'static RecordKey, lore::Schedule>,
+    pub(super) additional_lore: Option<&'static RecordKey>,
     pub(super) verified: BTreeMap<(&'static RecordKey, &'static RecordKey), Option<u8>>,
 }
 
 impl ProficiencySupport {
     pub fn needs_links(record: &SourceBackedRecord) -> bool {
-        LINKS.linked_owners.contains(record.key()) || lore::may_inherit(record)
+        LINKS.linked_owners.contains(record.key()) || lore::inheritance(record).is_some()
     }
 
     pub fn dependencies(record: &SourceBackedRecord) -> Vec<&'static RecordKey> {
@@ -167,24 +174,19 @@ impl ProficiencySupport {
             .get(record.key())
             .cloned()
             .unwrap_or_default();
-        if let Some(reference) = lore::linked_grant(record)
-            && let Some(target) = LINKS.grants.get(reference)
+        if lore::inheritance(record).is_some()
+            && let Some(target) = LINKS.additional_lore
         {
-            deps.push(*target);
+            deps.push(target);
         }
         deps
     }
 
-    pub(super) fn schedule(&self, reference: &str) -> Option<(&RecordKey, &lore::Schedule)> {
-        let key = *LINKS.grants.get(reference)?;
-        Some((key, self.schedules.get(key)?))
-    }
     pub fn observe(&mut self, record: &SourceBackedRecord) {
-        if let Some(&key) = LINKS.grants.values().find(|k| **k == record.key()) {
-            self.schedules.remove(key);
-            if let Some(schedule) = lore::verified_schedule(record) {
-                self.schedules.insert(key, schedule);
-            }
+        if let Some(key) = LINKS.additional_lore
+            && key == record.key()
+        {
+            self.additional_lore = lore::schedule_base(record).map(|_| key);
         }
         if let Some((key, witnesses)) = LINKS.targets.get_key_value(record.key()) {
             for (owner, witness) in witnesses {
@@ -298,7 +300,7 @@ impl ProficiencySupport {
                     row.subject == subject
                         && row.producer.is_none()
                         && row.rank == ProficiencyRank::Expert
-                        && matches!(row.activation, Some(OutcomeCondition::Any(_)))
+                        && matches!(row.activation, Some(ActivationCondition::Any(_)))
                 };
                 let valid = written(&review.clause)
                     && linked(action, None)
@@ -311,11 +313,11 @@ impl ProficiencySupport {
                     if !valid {
                         return false;
                     }
-                    row.activation = Some(OutcomeCondition::PriorRank {
+                    row.activation = Some(ActivationCondition::Test(GuardTest::PriorRank {
                         subject: ProficiencySubject::SkillGroup { group: *group },
                         comparison: GrantComparison::AtLeast,
                         rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Legendary),
-                    });
+                    }));
                     row.written = Some(review.clause.clone());
                     true
                 });

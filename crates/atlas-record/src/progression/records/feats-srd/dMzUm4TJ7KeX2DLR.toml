@@ -7,7 +7,7 @@ digest = "e5afb1f9dbd393700c315f626c6a072e458d92ba1db5d3d7c89bda957dcea351"
 [[training.award]]
 key = "0:201:0"
 clause = "You become trained in Intimidation and Religion. If you are already trained in one or both of these skills, you become an expert in that skill. If you are already an expert in both skills, you become trained in a skill of your choice."
-grant = [{ subjects = ["Intimidation"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Intimidation"], selection = "automatic", rank = "trained_or_expert" }]
 
 [[training.award]]
 key = "0:201:1"
@@ -20,4 +20,4 @@ grant = [{ subjects = ["any_skill"], selection = "open", except = ["Intimidation
 [[training.award]]
 key = "0:201:2"
 clause = "You become trained in Intimidation and Religion. If you are already trained in one or both of these skills, you become an expert in that skill. If you are already an expert in both skills, you become trained in a skill of your choice."
-grant = [{ subjects = ["Religion"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Religion"], selection = "automatic", rank = "trained_or_expert" }]

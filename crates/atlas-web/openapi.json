@@ -2124,16 +2124,23 @@
             "type": "object"
           },
           {
-            "enum": [
-              "raging"
+            "properties": {
+              "restriction": {
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "restriction"
             ],
-            "type": "string"
-          },
-          {
-            "enum": [
-              "raging_with_low_light_vision"
-            ],
-            "type": "string"
+            "type": "object"
           },
           {
             "properties": {
@@ -2183,18 +2190,6 @@
               "feat"
             ],
             "type": "object"
-          },
-          {
-            "enum": [
-              "witch"
-            ],
-            "type": "string"
-          },
-          {
-            "enum": [
-              "common_or_accessible_language"
-            ],
-            "type": "string"
           }
         ]
       },
@@ -3486,6 +3481,89 @@
           "api_contract"
         ],
         "type": "object"
+      },
+      "Condition": {
+        "description": "Logical structure is independent of the role of a test. The leaf type\nlimits which facts can participate at a particular point in progression.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "all"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "items": {
+                  "$ref": "#/components/schemas/Condition"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "any"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "items": {
+                  "$ref": "#/components/schemas/Condition"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "not"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/Condition"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "test"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/GuardTest"
+              }
+            },
+            "required": [
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ConditionActionView": {
         "enum": [
@@ -6061,67 +6139,35 @@
         "type": "string"
       },
       "DeferredGrant": {
-        "properties": {
-          "excludes": {
-            "description": "An option cannot be selected if this feature is already present.",
-            "type": [
-              "string",
-              "null"
-            ]
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EarlierChoice"
           },
-          "field": {
-            "description": "GrantItem UUID on the provider.",
-            "type": "string"
-          },
-          "level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "option": {
-            "description": "Authored actor property or exact feature token consumed by this provider.",
-            "type": "string"
-          },
-          "producer": {
-            "$ref": "#/components/schemas/RecordKey"
-          },
-          "producer_field": {
-            "type": "string"
-          },
-          "provider": {
-            "$ref": "#/components/schemas/RecordKey"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/DeferredGrantScope"
-          },
-          "selector": {
-            "description": "Local ChoiceSet supplying this grant from a pool of earlier contributions.",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "target": {
-            "$ref": "#/components/schemas/RecordKey"
+          {
+            "properties": {
+              "field": {
+                "description": "GrantItem UUID on the provider.",
+                "type": "string"
+              },
+              "provider": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "target": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "timing": {
+                "$ref": "#/components/schemas/OutcomeTiming"
+              }
+            },
+            "required": [
+              "provider",
+              "field",
+              "target",
+              "timing"
+            ],
+            "type": "object"
           }
-        },
-        "required": [
-          "provider",
-          "field",
-          "target",
-          "level",
-          "producer",
-          "producer_field",
-          "scope",
-          "option",
-          "selector",
-          "excludes"
-        ],
-        "type": "object"
+        ]
       },
       "DeferredGrantScope": {
         "enum": [
@@ -6585,6 +6631,48 @@
           "artifact_generation",
           "current",
           "projected"
+        ],
+        "type": "object"
+      },
+      "EarlierChoice": {
+        "description": "Exact earlier prompt consumed by a receipt. Provider, target, trigger and\noccurrence belong to the enclosing grant.",
+        "properties": {
+          "excludes": {
+            "description": "An option cannot be selected if this feature is already present.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "option": {
+            "description": "Authored actor property or exact feature token consumed by this provider.",
+            "type": "string"
+          },
+          "producer": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "producer_field": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/DeferredGrantScope"
+          },
+          "selector": {
+            "description": "Local ChoiceSet supplying this grant from a pool of earlier contributions.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "producer",
+          "producer_field",
+          "scope",
+          "option",
+          "selector",
+          "excludes"
         ],
         "type": "object"
       },
@@ -13566,209 +13654,6 @@
         ],
         "type": "string"
       },
-      "GrantExpression": {
-        "oneOf": [
-          {
-            "properties": {
-              "comparison": {
-                "$ref": "#/components/schemas/GrantComparison"
-              },
-              "kind": {
-                "enum": [
-                  "skill_rank"
-                ],
-                "type": "string"
-              },
-              "rank": {
-                "$ref": "#/components/schemas/ProficiencyState"
-              },
-              "skill": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "skill",
-              "comparison",
-              "rank",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "comparison": {
-                "$ref": "#/components/schemas/GrantComparison"
-              },
-              "kind": {
-                "enum": [
-                  "level"
-                ],
-                "type": "string"
-              },
-              "level": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "comparison",
-              "level",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "family": {
-                "$ref": "#/components/schemas/GrantOption"
-              },
-              "kind": {
-                "enum": [
-                  "option"
-                ],
-                "type": "string"
-              },
-              "label_token": {
-                "type": "string"
-              },
-              "producer": {
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "family",
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "description": "A literal selection, scoped to its ChoiceSet. The parent constrains\nwhich prompt is shown, not the prerequisite proof of the GrantItem.",
-            "properties": {
-              "kind": {
-                "enum": [
-                  "choice"
-                ],
-                "type": "string"
-              },
-              "label": {
-                "description": "Optional caption added for display. Compare choices by producer and option.",
-                "type": "string"
-              },
-              "label_token": {
-                "type": "string"
-              },
-              "option": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "parent": {
-                "$ref": "#/components/schemas/GrantExpression"
-              },
-              "producer": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "producer",
-              "option",
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "children": {
-                "items": {
-                  "$ref": "#/components/schemas/GrantExpression"
-                },
-                "type": "array"
-              },
-              "kind": {
-                "enum": [
-                  "all"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "children",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "children": {
-                "items": {
-                  "$ref": "#/components/schemas/GrantExpression"
-                },
-                "type": "array"
-              },
-              "kind": {
-                "enum": [
-                  "any"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "children",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "child": {
-                "$ref": "#/components/schemas/GrantExpression"
-              },
-              "kind": {
-                "enum": [
-                  "not"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "child",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "unsupported"
-                ],
-                "type": "string"
-              },
-              "reason": {
-                "$ref": "#/components/schemas/UnsupportedGrantReason"
-              }
-            },
-            "required": [
-              "reason",
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
-      },
       "GrantLifetime": {
         "oneOf": [
           {
@@ -13855,6 +13740,228 @@
           "runtime"
         ],
         "type": "string"
+      },
+      "GuardTest": {
+        "oneOf": [
+          {
+            "description": "An absent condition makes no rank assertion.",
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/GrantComparison"
+              },
+              "kind": {
+                "enum": [
+                  "prior_rank"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "$ref": "#/components/schemas/ProficiencyState"
+              },
+              "subject": {
+                "$ref": "#/components/schemas/ProficiencySubject"
+              }
+            },
+            "required": [
+              "subject",
+              "comparison",
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The current pick must differ from an earlier choice in this grant.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "different_pick"
+                ],
+                "type": "string"
+              },
+              "producer": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "producer",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "flag": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "prior_selection"
+                ],
+                "type": "string"
+              },
+              "providers": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "providers",
+              "flag",
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "class": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "class_feature_rank"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "$ref": "#/components/schemas/ProficiencyRank"
+              },
+              "subject": {
+                "$ref": "#/components/schemas/ProficiencySubject"
+              }
+            },
+            "required": [
+              "class",
+              "subject",
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "comparison": {
+                "$ref": "#/components/schemas/GrantComparison"
+              },
+              "kind": {
+                "enum": [
+                  "level"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "comparison",
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "family": {
+                "$ref": "#/components/schemas/GrantOption"
+              },
+              "kind": {
+                "enum": [
+                  "option"
+                ],
+                "type": "string"
+              },
+              "label_token": {
+                "type": "string"
+              },
+              "producer": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "family",
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A literal selection, scoped to its ChoiceSet. The parent constrains\nwhich prompt is shown, not the prerequisite proof of the GrantItem.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "choice"
+                ],
+                "type": "string"
+              },
+              "label": {
+                "description": "Optional caption added for display. Compare choices by producer and option.",
+                "type": "string"
+              },
+              "label_token": {
+                "type": "string"
+              },
+              "option": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "parent": {
+                "$ref": "#/components/schemas/Condition"
+              },
+              "producer": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "producer",
+              "option",
+              "value",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unsupported"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/UnsupportedGrantReason"
+              }
+            },
+            "required": [
+              "reason",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "HazardPresentationView": {
         "properties": {
@@ -15048,227 +15155,6 @@
           "resistances"
         ],
         "type": "object"
-      },
-      "OutcomeCondition": {
-        "oneOf": [
-          {
-            "description": "An absent condition makes no rank assertion.",
-            "properties": {
-              "kind": {
-                "enum": [
-                  "prior_rank"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "description": "An absent condition makes no rank assertion.",
-                "properties": {
-                  "comparison": {
-                    "$ref": "#/components/schemas/GrantComparison"
-                  },
-                  "rank": {
-                    "$ref": "#/components/schemas/ProficiencyState"
-                  },
-                  "subject": {
-                    "$ref": "#/components/schemas/ProficiencySubject"
-                  }
-                },
-                "required": [
-                  "subject",
-                  "comparison",
-                  "rank"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "description": "The current pick must differ from an earlier choice in this grant.",
-            "properties": {
-              "kind": {
-                "enum": [
-                  "different_pick"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "description": "The current pick must differ from an earlier choice in this grant.",
-                "properties": {
-                  "producer": {
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "producer"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "prior_selection"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "properties": {
-                  "flag": {
-                    "type": "string"
-                  },
-                  "providers": {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "providers",
-                  "flag",
-                  "value"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "class_feature_rank"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "properties": {
-                  "class": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "rank": {
-                    "$ref": "#/components/schemas/ProficiencyRank"
-                  },
-                  "subject": {
-                    "$ref": "#/components/schemas/ProficiencySubject"
-                  }
-                },
-                "required": [
-                  "class",
-                  "subject",
-                  "rank"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "all"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "items": {
-                  "$ref": "#/components/schemas/OutcomeCondition"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "any"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "items": {
-                  "$ref": "#/components/schemas/OutcomeCondition"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "not"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "$ref": "#/components/schemas/OutcomeCondition"
-              }
-            },
-            "required": [
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "grant"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "$ref": "#/components/schemas/GrantExpression"
-              }
-            },
-            "required": [
-              "value",
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
       },
       "OutcomeSelection": {
         "enum": [
@@ -17474,7 +17360,7 @@
           "eligibility": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/OutcomeCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
@@ -17553,7 +17439,7 @@
           "activation": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/OutcomeCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
@@ -17568,7 +17454,7 @@
           "availability": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/OutcomeCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
@@ -17588,10 +17474,13 @@
               }
             ]
           },
+          "earlier_pick": {
+            "$ref": "#/components/schemas/SkillPickRef"
+          },
           "eligibility": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/OutcomeCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
@@ -17629,6 +17518,10 @@
               "integer",
               "null"
             ]
+          },
+          "optional_choice": {
+            "description": "Declining this source prompt is a valid alternative.",
+            "type": "boolean"
           },
           "producer": {
             "description": "Rule ordinal and option ordinal within this provider. Configured skills use\nSTANDARD_SKILLS order, independent of the character's current eligibility.",
@@ -19579,8 +19472,11 @@
             "description": "Display text only for a fully interpreted trigger.",
             "type": "string"
           },
+          "earlier": {
+            "$ref": "#/components/schemas/DeferredGrant"
+          },
           "expression": {
-            "$ref": "#/components/schemas/GrantExpression"
+            "$ref": "#/components/schemas/Condition"
           },
           "in_memory_only": {
             "description": "Authored automation flags. Omission differs from an explicit false.",
@@ -19806,6 +19702,7 @@
           "prerequisites",
           "offers",
           "grants",
+          "conditional_grants",
           "required_dedications"
         ],
         "type": "string"
@@ -20001,6 +19898,7 @@
             "$ref": "#/components/schemas/ProgressionEffectView"
           },
           "grant_id": {
+            "description": "References a proficiency block included in this response that presents\nthis exact rank. Shared decision identity alone never hides an effect.",
             "type": "string"
           },
           "presentation": {
@@ -28298,23 +28196,16 @@
                 },
                 "type": "array"
               },
-              "skill_choices": {
+              "skill_groups": {
                 "items": {
-                  "$ref": "#/components/schemas/SearchTableSkillChoice"
-                },
-                "type": "array"
-              },
-              "trained_skills": {
-                "items": {
-                  "$ref": "#/components/schemas/ReferenceValueView"
+                  "$ref": "#/components/schemas/SearchTableSkillGroup"
                 },
                 "type": "array"
               }
             },
             "required": [
               "boosts",
-              "trained_skills",
-              "skill_choices",
+              "skill_groups",
               "lore",
               "kind"
             ],
@@ -28565,21 +28456,75 @@
           }
         ]
       },
-      "SearchTableSkillChoice": {
+      "SearchTableSkillGroup": {
         "properties": {
-          "conditional": {
+          "distinct": {
             "type": "boolean"
           },
-          "skills": {
+          "gm": {
+            "type": "boolean"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "optional": {
+            "type": "boolean"
+          },
+          "options": {
             "items": {
-              "$ref": "#/components/schemas/ReferenceValueView"
+              "$ref": "#/components/schemas/SearchTableSkillOption"
             },
             "type": "array"
+          },
+          "picks": {
+            "description": "Zero means a fixed award. Open choices keep their eligible members\nfor structured clients and one concise description for the table.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "restrictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
           }
         },
         "required": [
-          "skills",
-          "conditional"
+          "picks",
+          "open",
+          "optional",
+          "distinct",
+          "gm",
+          "options",
+          "restrictions",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "SearchTableSkillOption": {
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "eligibility": {
+            "type": "string"
+          },
+          "lore": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "skill": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill",
+          "lore"
         ],
         "type": "object"
       },
@@ -30075,6 +30020,27 @@
           "decipher_writing"
         ],
         "type": "string"
+      },
+      "SkillPickRef": {
+        "description": "An earlier choice that can select this same skill. Its domain can\nhave a different order or contain a different subset of skills.",
+        "properties": {
+          "option": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "producer": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "producer",
+          "option"
+        ],
+        "type": "object"
       },
       "SortDirection": {
         "enum": [

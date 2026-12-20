@@ -176,9 +176,11 @@ export function inspectorRowPresentation(
           ));
       // The schedule already describes the effective level. The edge inspector
       // still owns the underlying threshold and individual timing facts.
+      // A reverse route arrives without a provider block ID. The schedule
+      // names its folded routes explicitly on the outgoing page.
       if (
-        grant?.inheritance &&
-        (renderedInOverview || grant.inheritance.folded_routes.includes(route.id))
+        (grant?.inheritance && renderedInOverview) ||
+        group?.grants?.some((g) => g.inheritance?.folded_routes.includes(route.id))
       )
         return [];
       const notes = renderedInOverview ? [] : route.notes;
@@ -685,11 +687,7 @@ function optionKey(choice: Offer, direction: GraphDirection) {
     accessSection(route, direction === "up", undefined, choice.fromLink).key,
     mechanism?.kind,
     mechanism?.kind === "ancestry_feat" ? mechanism.trait_key : undefined,
-    route.kind === "effect" && route.outcome.grant_id
-      ? undefined
-      : featLevel(route) === undefined
-        ? routeLevel(route)
-        : featLevel(route),
+    featLevel(route) ?? routeLevel(route),
   ]);
 }
 

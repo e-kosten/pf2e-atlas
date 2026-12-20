@@ -167,9 +167,13 @@ fn reverse_provider_fixture(
     else {
         unreachable!();
     };
-    *option_tag = Some("bard-muse".into());
-    *effective_level =
-        Some("For prerequisites, your bard level is half your character level.".into());
+    *option_tag = Some(atlas_domain::SelectedClassOption::BardMuse);
+    *effective_level = Some(
+        atlas_record::progression::access::PrerequisiteLevel::HalfCharacterLevel {
+            authored_text: "For prerequisites, your bard level is half your character level."
+                .into(),
+        },
+    );
     let mut alternate = offers[10].clone();
     alternate.source.field = "/system/rules/1/choices/filter".into();
     offers.extend([
@@ -300,7 +304,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
     );
     assert_eq!(
         reader.read_metrics().source_body_decodes,
-        1,
+        0,
         "checked fixed grant"
     );
     let levels = first.entries[..3]
@@ -328,7 +332,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
     assert_eq!(second.next_offset, None);
     assert_eq!(
         reader.read_metrics().source_body_decodes,
-        1,
+        0,
         "typed muse context needs no source reload"
     );
 
@@ -633,6 +637,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
             source: source.clone(),
             target: selector(0),
             mechanism: AccessMechanism::ArchetypeFeat {
+                listing: Default::default(),
                 level: 4,
                 skill: false,
                 notes: vec![note.into()],
@@ -715,6 +720,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
         source: source.clone(),
         target: key(MEMBER),
         mechanism: AccessMechanism::ArchetypeFeat {
+            listing: Default::default(),
             level,
             skill,
             evidence: JournalEvidence {

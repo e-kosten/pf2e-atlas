@@ -1,5 +1,6 @@
 use super::*;
 use crate::progression::tests::{GrantFixture, record};
+use atlas_domain::GuardTest;
 use atlas_domain::{OutcomeTrigger, ProficiencyGrant};
 use serde_json::json;
 
@@ -98,10 +99,12 @@ fn the_training_passage_is_required_even_if_the_equipment_is_mentioned_elsewhere
 fn prior_training_only_controls_additional_armor_and_stays_with_every_rank() {
     let prior = Condition::All(
         [Light, Medium]
-            .map(|c| Condition::PriorRank {
-                subject: subject(c),
-                comparison: GrantComparison::AtLeast,
-                rank: ProficiencyState::Ranked(Trained),
+            .map(|c| {
+                Condition::Test(GuardTest::PriorRank {
+                    subject: subject(c),
+                    comparison: GrantComparison::AtLeast,
+                    rank: ProficiencyState::Ranked(Trained),
+                })
             })
             .into(),
     );
@@ -165,7 +168,7 @@ fn class_proficiency_is_a_trigger_not_an_automatic_increase_at_thirteen() {
             }
             let unarmored = Condition::All(vec![
                 class_rank(Unarmored, Expert, None),
-                Condition::Grant(GrantExpression::Level {
+                ActivationCondition::Test(GuardTest::Level {
                     comparison: GrantComparison::AtLeast,
                     level: 13,
                 }),

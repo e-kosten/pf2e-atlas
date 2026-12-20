@@ -1,0 +1,8 @@
+# Eagle Knight Dedication
+owner = "feats-srd:2shqQYK6l3RUEqiQ"
+
+[lore.inherit]
+clause = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] skill feat for Politics Lore."
+via = "grant"
+topics = ["Politics Lore"]
+extra = { when = "If you were already trained in Politics Lore", recipient = "you also become", object = "trained in a Lore skill of your choice" }

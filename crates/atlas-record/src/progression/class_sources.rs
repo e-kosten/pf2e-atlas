@@ -1,5 +1,12 @@
 //! Exact class source identities and reviewed chapter links.
-use atlas_domain::SourceRecordSummary;
+mod annotations;
+mod reading;
+
+pub use annotations::{
+    Chapter, ClassChoice, ClassChoiceKind, ClassPreparation, JOURNAL_KEY, JOURNAL_SHA256,
+    SpellLists, Tradition, TraditionSource,
+};
+pub use reading::{ClassAddress, ClassFeature, ClassFeatureRole, ClassField, ClassSchedule};
 
 pub struct ClassSource {
     pub id: &'static str,
@@ -41,10 +48,25 @@ pub const CLASSES: &[ClassSource] = &[
     ClassSource { id: "RwjIZzIxzPpUglnK", slug: "wizard", page: "wDukeO3euLEGn6FA", sha256: "e3aa77c2325950e9a9325abdb2f16bb6795afe36074017b1e26e08500124c273" },
 ];
 
-pub fn verified_class(summary: &SourceRecordSummary) -> Option<&'static ClassSource> {
-    CLASSES.iter().find(|class| {
-        summary.key.pack().as_str() == "classes"
-            && summary.key.id().as_str() == class.id
-            && summary.content_hash == class.sha256
-    })
+/// Navigation by trait applies only when a class feature has one class scope.
+pub fn feature_trait(record: &crate::source_record::SourceBackedRecord) -> Option<String> {
+    use crate::source_record::{ItemSourceView, SourceNodeView};
+    use atlas_foundry_model::generated::FeatSystemSourceCategory::Classfeature;
+    let SourceNodeView::Item(item @ ItemSourceView::FeatSource(_)) =
+        SourceNodeView::from(record.source())
+    else {
+        return None;
+    };
+    if item.feat_category().value() != Some(&Classfeature) {
+        return None;
+    }
+    let traits = item.traits().value()?;
+    if traits.iter().any(|value| value == "archetype") {
+        return None;
+    }
+    let mut classes = traits.iter().filter(|value| {
+        atlas_foundry_model::generated::trait_definition(value)
+            .is_some_and(|definition| definition.catalogs.contains(&"classTraits"))
+    });
+    classes.next().filter(|_| classes.next().is_none()).cloned()
 }

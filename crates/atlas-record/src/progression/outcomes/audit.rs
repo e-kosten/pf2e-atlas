@@ -2,6 +2,7 @@
 //! This screen deliberately does not call the production sentence/list readers.
 use super::*;
 use crate::progression::tests::{record, visit};
+use atlas_domain::GuardTest;
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs};
@@ -124,11 +125,11 @@ fn inline_gaps(clause: &str, evidence: &ProficiencyEvidence) -> Vec<String> {
                 .iter()
                 .map(|m| m.name.as_str())
                 .collect::<std::collections::BTreeSet<_>>();
-            let Some(OutcomeCondition::PriorRank {
+            let Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject,
                 comparison: GrantComparison::AtLeast,
                 rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
-            }) = &effect.availability
+            })) = &effect.availability
             else {
                 return false;
             };
@@ -353,7 +354,11 @@ fn audit_proficiency_sources() {
         .as_ref()
         .unwrap()
         .iter()
-        .filter(|(_, entry)| entry.training.is_some())
+        .filter(|(_, entry)| {
+            entry.training.is_some()
+                || entry.paired.is_some()
+                || entry.lore.as_ref().is_some_and(|b| b.restricted.is_some())
+        })
         .map(|(k, _)| k.clone())
         .collect();
     for (pack, dir) in [
@@ -385,13 +390,104 @@ fn audit_proficiency_sources() {
     );
     let mut report = Report::new();
     let mut errors = vec![];
+    let mut pairs = 0;
+    let mut restrictions = 0;
+    let mut dynamic_owners = 0;
+    let mut unlisted = 0;
+    let mut reviewed_inputs = 0;
     for (pack, owner, leads) in candidates {
+        let review = reviewed::CATALOG.as_ref().unwrap().get(owner.key());
+        let training = review.and_then(|r| r.training.as_ref());
+        let flags = match review.and_then(|r| r.review.as_ref()).map(|r| &r.rule) {
+            Some(reviewed::evidence::Rule::ExactIncreases { flags }) => Some(flags),
+            _ => None,
+        };
+        let qualified = catalog::qualified_flag(owner.key());
+        if training.is_some() || qualified.is_some() || flags.is_some() {
+            reviewed_inputs += 1;
+            let SourceNodeView::Item(item) = SourceNodeView::from(owner.source()) else {
+                panic!()
+            };
+            let rules = evidence_rules(&owner, item);
+            let mut paths = rules
+                .iter()
+                .filter_map(|rule| {
+                    let RuleSource::ActiveEffectLike(effect) = rule.as_ref()? else {
+                        return None;
+                    };
+                    prompt_flag(effect.path.as_value()?)
+                })
+                .peekable();
+            dynamic_owners += usize::from(paths.peek().is_some());
+            for flag in paths {
+                if qualified == Some(flag)
+                    || flags.is_some_and(|flags| flags.iter().any(|f| f == flag))
+                {
+                    continue;
+                }
+                let Some(training) = training else {
+                    panic!("unexpected prompt on {}", owner.key());
+                };
+                if !training
+                    .award
+                    .iter()
+                    .flat_map(|a| &a.prompts)
+                    .any(|f| f == flag)
+                {
+                    unlisted += 1;
+                    assert!(
+                        training.award.iter().all(|a| a.prompts.is_empty())
+                            || training.independent.iter().any(|i| i.flag == flag),
+                        "unclaimed prompt {flag} on {}",
+                        owner.key()
+                    );
+                }
+            }
+        }
+        let paired = review.and_then(|entry| entry.paired.as_ref());
         let facts = if ProficiencySupport::needs_links(&owner) {
             super::links::resolve(&support, &owner, &index).0
         } else {
-            support.interpret_with_links(&owner, &[]).0
+            support
+                .interpret_with_links(
+                    &owner,
+                    &[],
+                    &crate::progression::CreationInput::read(&owner),
+                )
+                .0
         };
         let key = owner.key().to_string();
+        if let Some(binding) = paired {
+            let checked = &facts.paired_awards;
+            assert_eq!(
+                checked.len(),
+                binding.options.len(),
+                "{key}: review paired awards {checked:?}"
+            );
+            for award in checked {
+                let fact = &binding.options[award.option];
+                assert_eq!(fact.target, award.target);
+                assert!(award.value.eq_ignore_ascii_case(&fact.skill));
+                assert!(award.occurrence.is_some());
+                pairs += 1;
+            }
+        }
+        if let Some(rule) = review.and_then(|entry| entry.lore.as_ref()?.restricted.as_ref()) {
+            assert_eq!(
+                support::description(&owner)
+                    .unwrap()
+                    .matches(&rule.clause)
+                    .count(),
+                1,
+                "{key} review Lore restriction"
+            );
+            assert_eq!(
+                restricted_lore(&owner, &facts),
+                std::slice::from_ref(&rule.name),
+                "{key}"
+            );
+            restrictions += 1;
+        }
         if let Some(input) = reviewed::CATALOG
             .as_ref()
             .unwrap()
@@ -432,6 +528,8 @@ fn audit_proficiency_sources() {
             .insert(key.clone(), json!({"sources":leads,"grants":facts.grants}));
         assert!(previous.is_none(), "duplicate source {key}");
     }
+    assert_eq!((pairs, restrictions), (18, 5));
+    assert_eq!((reviewed_inputs, dynamic_owners, unlisted), (248, 26, 4));
     if let Some(path) = std::env::var_os("ATLAS_TRAINING_REPORT") {
         fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
     }
@@ -449,31 +547,31 @@ fn audit_proficiency_sources() {
         ),
         (
             "backgrounds",
-            "e6102645b1d821c9f9430b7ec54eb12b053ae4c51d3aaf671d49185e9bf0cf18",
+            "8776a244c30e8f8446be9b78a210b4e5ddc6c0c245ba4694de2b8cefad3b00e7",
         ),
         (
             "boons-and-curses",
-            "6cc4a0030c714adb14d1480b3d08dac2b59cb3f630443a8523d84cbeb922d23c",
+            "f7c63bd1f821db03f7a6a6515be4c04664c174f5adc59b42df854a439d5e5653",
         ),
         (
             "classes",
-            "dec495c79f5c22770dfaf82af249ce6d8bb1a5a54daf8f2d51220abc8b07791d",
+            "38171fe56c9c424d857fd89600286d5ade2f20860e6fc274b411e36d9104e451",
         ),
         (
             "classfeatures",
-            "ddb5ba972cfd6ae2beb521ef7eb29a9d96ecce0dce22df799146760b157c206a",
+            "f9959fb8db7a0b0f76afad03f68955978ec84aff4b6b72e8124f2b78085d8888",
         ),
         (
             "feats-srd",
-            "5f7f7c4330c31732ec02de80ff2a06cba417e59562f8b34e1300b25007fa56d8",
+            "811f623c47d406e993641df77175e6032f88ad0bb37cf67a219c5993ecaf8ce4",
         ),
         (
             "heritages",
-            "adbf0bcea93e3dd964f4f29097db3d4a808b6aaf92450757fdd42844219943b3",
+            "d64de73c08e73aba5d6f68ba74f6b7f479ec098054eb19656e3f476559133d64",
         ),
         (
             "pathfinder-society-boons",
-            "11cfb475d9767295fef7a57257cfa9b0cd41ddb0b82ddc13e0fc7e00987d102c",
+            "b0dce5c2723fda678c708c3bfaa723adee792f00e085e2c5c3bafe60b2ff4c11",
         ),
     ]);
     for (pack, entries) in &report {

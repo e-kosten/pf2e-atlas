@@ -2,8 +2,10 @@
 //! test is evidence about the grant check, never evidence that it passed.
 use super::{ProficiencySubject, subjects::named_skill};
 use crate::source_record::{ItemSourceView, SourceBackedRecord, class_choices};
+use atlas_domain::GuardTest;
 use atlas_domain::{
-    GrantComparison, GrantExpression as Condition, GrantOption, UnsupportedGrantReason as Reason,
+    ActivationCondition as Condition, GrantComparison, GrantOption,
+    UnsupportedGrantReason as Reason,
 };
 use atlas_foundry_model::{
     RuleSource, SourceContext, SourcePresence,
@@ -59,7 +61,7 @@ pub(super) fn interpret(
     );
     // Only positive, standalone branch tests can inherit an authored grant
     // passage. A negation or an unrelated runtime effect is left intact.
-    if let Condition::Unsupported { reason } = &condition
+    if let Condition::Test(GuardTest::Unsupported { reason }) = &condition
         && let [Statement::String(option)] = statements
         && let Some(title) =
             target.and_then(|uuid| uuid.strip_prefix("Compendium.pf2e.actionspf2e.Item."))
@@ -82,12 +84,12 @@ pub(super) enum Selection<'a> {
 }
 
 pub(super) fn selection(mut guard: &Condition, mut before: usize) -> Option<Selection<'_>> {
-    if let Condition::Option {
+    if let Condition::Test(GuardTest::Option {
         family,
         value,
         producer: None,
         ..
-    } = guard
+    }) = guard
     {
         return match family {
             GrantOption::Class => Some(Selection::Class(value)),
@@ -96,13 +98,13 @@ pub(super) fn selection(mut guard: &Condition, mut before: usize) -> Option<Sele
         };
     }
     let mut bindings = Vec::new();
-    while let Condition::Choice {
+    while let Condition::Test(GuardTest::Choice {
         producer,
         option,
         value,
         parent,
         ..
-    } = guard
+    }) = guard
     {
         if *producer >= before {
             return None;
@@ -187,12 +189,12 @@ fn branch_option(
         }
     }
     let (producer, label) = matching?;
-    Some(Condition::Option {
+    Some(Condition::Test(GuardTest::Option {
         family,
         value: slug.to_owned(),
         producer: Some(producer),
         label_token: Some(label.clone()),
-    })
+    }))
 }
 
 struct Predicate<'a> {
@@ -213,27 +215,27 @@ impl Predicate<'_> {
         if let [statement] = statements {
             return self.parse(statement, depth, walk);
         }
-        Condition::All {
-            children: statements
+        Condition::All(
+            statements
                 .iter()
                 .map(|s| self.parse(s, depth, walk))
                 .collect(),
-        }
+        )
     }
 
     fn parse(&self, statement: &Statement, depth: usize, walk: &mut Walk) -> Condition {
         if depth > 24 || walk.remaining == 0 {
-            return Condition::Unsupported {
+            return Condition::Test(GuardTest::Unsupported {
                 reason: Reason::PredicateLimit,
-            };
+            });
         }
         walk.remaining -= 1;
         let mut nested = |s| self.parse(s, depth + 1, walk);
         let comparison = |value: Option<&(String, StringOrNumber)>, op| {
             let Some((key, StringOrNumber::Number(number))) = value else {
-                return Condition::Unsupported {
+                return Condition::Test(GuardTest::Unsupported {
                     reason: Reason::DynamicOperand,
-                };
+                });
             };
             numeric(key, number.as_u64(), op)
         };
@@ -244,35 +246,27 @@ impl Predicate<'_> {
                 if group.additional_fields.fields().is_empty()
                     && let Some(children) = group.and.as_value() =>
             {
-                Condition::All {
-                    children: children.iter().map(nested).collect(),
-                }
+                Condition::All(children.iter().map(nested).collect())
             }
             Statement::Disjunction(group)
                 if group.additional_fields.fields().is_empty()
                     && let Some(children) = group.or.as_value() =>
             {
-                Condition::Any {
-                    children: children.iter().map(nested).collect(),
-                }
+                Condition::Any(children.iter().map(nested).collect())
             }
             Statement::Negation(group)
                 if group.additional_fields.fields().is_empty()
                     && let Some(child) = group.not.as_value() =>
             {
-                Condition::Not {
-                    child: Box::new(nested(child)),
-                }
+                Condition::Not(Box::new(nested(child)))
             }
             Statement::JointDenial(group)
                 if group.additional_fields.fields().is_empty()
                     && let Some(children) = group.nor.as_value() =>
             {
-                Condition::Not {
-                    child: Box::new(Condition::Any {
-                        children: children.iter().map(nested).collect(),
-                    }),
-                }
+                Condition::Not(Box::new(Condition::Any(
+                    children.iter().map(nested).collect(),
+                )))
             }
             Statement::GreaterThanEqualTo(c) if c.additional_fields.fields().is_empty() => {
                 comparison(c.gte.as_value(), AtLeast)
@@ -289,9 +283,9 @@ impl Predicate<'_> {
             Statement::EqualTo(c) if c.additional_fields.fields().is_empty() => {
                 comparison(c.eq.as_value(), Exact)
             }
-            _ => Condition::Unsupported {
+            _ => Condition::Test(GuardTest::Unsupported {
                 reason: Reason::PredicateOperator,
-            },
+            }),
         }
     }
 
@@ -308,25 +302,25 @@ impl Predicate<'_> {
         match self.choice(option) {
             Ok(Some(binding)) => {
                 if walk.path.contains(&binding.producer) {
-                    return Condition::Unsupported {
+                    return Condition::Test(GuardTest::Unsupported {
                         reason: Reason::CyclicChoice,
-                    };
+                    });
                 }
                 walk.path.push(binding.producer);
                 let parent = binding
                     .parent
                     .map(|predicate| Box::new(self.group(predicate, depth + 1, walk)));
                 walk.path.pop();
-                return Condition::Choice {
+                return Condition::Test(GuardTest::Choice {
                     producer: binding.producer,
                     option: binding.option,
                     value: binding.value.to_owned(),
                     label_token: binding.label.map(str::to_owned),
                     label: None,
                     parent,
-                };
+                });
             }
-            Err(reason) => return Condition::Unsupported { reason },
+            Err(reason) => return Condition::Test(GuardTest::Unsupported { reason }),
             Ok(None) => {}
         }
         let family = match prefix {
@@ -359,33 +353,33 @@ impl Predicate<'_> {
             _ => valid_slug(slug),
         };
         if family != GrantOption::Runtime && scoped {
-            return Condition::Option {
+            return Condition::Test(GuardTest::Option {
                 label_token: None,
                 family,
                 value: slug.into(),
                 producer: None,
-            };
+            });
         }
         if matches!(prefix, "evolution" | "enhancement") && valid_slug(slug) {
-            return Condition::Unsupported {
+            return Condition::Test(GuardTest::Unsupported {
                 reason: if prefix == "evolution" {
                     Reason::EvolutionBranch
                 } else {
                     Reason::EnhancementBranch
                 },
-            };
+            });
         }
         if let Some(producer) = self.roll_option(option) {
-            return Condition::Option {
+            return Condition::Test(GuardTest::Option {
                 label_token: None,
                 family: GrantOption::Runtime,
                 value: option.into(),
                 producer: Some(producer),
-            };
+            });
         }
-        Condition::Unsupported {
+        Condition::Test(GuardTest::Unsupported {
             reason: Reason::RollOption,
-        }
+        })
     }
 
     /// Direct roll options name a prompt even when nested prompts share a flag.
@@ -507,7 +501,7 @@ fn numeric(key: &str, value: Option<u64>, comparison: GrantComparison) -> Condit
     if key == "self:level"
         && let Some(level) = value.and_then(|n| u8::try_from(n).ok())
     {
-        return Condition::Level { comparison, level };
+        return Condition::Test(GuardTest::Level { comparison, level });
     }
     if let Some(slug) = key
         .strip_prefix("skill:")
@@ -516,15 +510,15 @@ fn numeric(key: &str, value: Option<u64>, comparison: GrantComparison) -> Condit
         && name.to_ascii_lowercase() == slug
         && let Some(rank) = value.and_then(atlas_domain::ProficiencyState::from_value)
     {
-        return Condition::SkillRank {
-            skill: name,
+        return Condition::Test(GuardTest::PriorRank {
+            subject: ProficiencySubject::Skill { name },
             comparison,
             rank,
-        };
+        });
     }
-    Condition::Unsupported {
+    Condition::Test(GuardTest::Unsupported {
         reason: Reason::NumericOperand,
-    }
+    })
 }
 
 /// A variant can explicitly count as a member of the producer's selection.

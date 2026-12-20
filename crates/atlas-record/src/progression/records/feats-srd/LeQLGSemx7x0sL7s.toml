@@ -7,6 +7,10 @@ digest = "f031e2e3474c177733327c6bd47940bf301f75582f639e225e7d308920950c0d"
 [[training.award]]
 key = "0:176"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [1, 2]
-paths = ["system.skills.religion.rank", "system.skills.nature.rank"]
+claim = ["system.skills.religion.rank", "system.skills.nature.rank"]
 fallback = { condition = "you would automatically become trained in Nature or Religion", affected = true, subjects = ["Nature", "Religion"] }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Yaksha Lore."
+via = "grant"
+topics = ["Yaksha Lore"]

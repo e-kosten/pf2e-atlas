@@ -27,6 +27,11 @@ pub const ARCHETYPES_JOURNAL: &str = "journals:vx5FGEG34AxI2dow";
 const DESCRIPTION: &str = "/system/description/value";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PrerequisiteLevel {
+    HalfCharacterLevel { authored_text: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeatAccess {
     pub source: SourceContentLocator,
     pub target: RecordKey,
@@ -39,11 +44,13 @@ pub enum AccessMechanism {
     Selectable {
         level: u8,
         pool: selectable::Pool,
+        terms: selectable::SelectionTerms,
     },
     ArchetypeFeat {
         level: u8,
         skill: bool,
         evidence: JournalEvidence,
+        listing: ListingTerms,
         notes: Vec<String>,
     },
     ClassOption {
@@ -64,9 +71,9 @@ pub enum AccessMechanism {
         selector_level: u8,
         maximum_feat_level: Option<u8>,
         excluded_traits: Vec<String>,
-        effective_level: Option<String>,
+        effective_level: Option<PrerequisiteLevel>,
         repeatable: bool,
-        option_tag: Option<String>,
+        option_tag: Option<atlas_domain::SelectedClassOption>,
         notes: Vec<String>,
     },
 }
@@ -89,6 +96,16 @@ pub struct JournalEvidence {
     pub field: SourceContentLocator,
     pub path: String,
     pub authored_target: String,
+}
+
+/// The membership and matching exception are checked together, before grouping citations.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListingTerms {
+    pub additional: bool,
+    pub exception: Option<qualification::AuthoredPrerequisiteRule>,
+    pub uncertain: bool,
+    pub exceptions: Vec<String>,
+    pub supporting: Vec<JournalEvidence>,
 }
 
 pub struct JournalMember {
@@ -159,9 +176,12 @@ impl JournalOffers {
                 let follows_heading = block.value().name() == "p"
                     && matches!(&reference.resolution, ContentReferenceResolution::Resolved(ContentReferenceTarget::Record { key })
                         if result.members.last().is_some_and(|member| !member.additional && member.level.is_some() && &member.target == key));
-                if !follows_heading {
-                    result.add(reference, level, Vec::new(), false);
-                }
+                let level = if follows_heading {
+                    result.members.last().and_then(|member| member.level)
+                } else {
+                    level
+                };
+                result.add(reference, level, Vec::new(), false);
             }
         }
         Ok(result)
@@ -507,7 +527,7 @@ impl ClassSelector {
 pub fn option_permission(
     item: ItemSourceView<'_>,
     content: &PreparedSourceContent,
-) -> Option<String> {
+) -> Option<atlas_domain::SelectedClassOption> {
     use crate::source_record::class_choices::{pending_choice, rules, selected_grant};
     // This prose and the matching named rule explicitly grant access to a muse's feats.
     let text = normalize_title(&content.text);
@@ -528,13 +548,27 @@ pub fn option_permission(
             && matches!(denied.not.as_value(), Some(PredicateStatement::String(value)) if value == "item:tag:class-archetype")
             && query.slugs_as_values.as_value() == Some(&true)
         {
-            Some("bard-muse".to_owned())
+            Some(atlas_domain::SelectedClassOption::BardMuse)
         } else {
             None
         }
     });
     let permission = permissions.next()?;
     permissions.next().is_none().then_some(permission)
+}
+
+fn description_locator(record: &SourceBackedRecord) -> SourceContentLocator {
+    SourceContentLocator {
+        record: record.key().clone(),
+        owners: vec![],
+        field: DESCRIPTION.into(),
+    }
+}
+
+pub(super) fn description_text(record: &SourceBackedRecord) -> Option<&str> {
+    record
+        .authored_content_at(&description_locator(record))
+        .value()
 }
 
 pub fn description() -> &'static str {
@@ -551,13 +585,15 @@ pub(super) fn feat_level(system: &atlas_foundry_model::generated::FeatSystemSour
         .and_then(|value| u8::try_from(value).ok())
 }
 
+fn feat_source(source: &SourceBackedRecord) -> Option<&atlas_foundry_model::generated::FeatSource> {
+    match SourceNodeView::from(source.source()) {
+        SourceNodeView::Item(ItemSourceView::FeatSource(feat)) => Some(feat),
+        _ => None,
+    }
+}
+
 pub fn feat_facts(source: &SourceBackedRecord) -> Option<(u8, bool, bool, bool)> {
-    let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
-        SourceNodeView::from(source.source())
-    else {
-        return None;
-    };
-    let system = feat.system.as_value()?;
+    let system = feat_source(source)?.system.as_value()?;
     let level = feat_level(system)?;
     let traits = system.traits.as_value()?.value.as_value()?;
     Some((
@@ -570,12 +606,7 @@ pub fn feat_facts(source: &SourceBackedRecord) -> Option<(u8, bool, bool, bool)>
 
 pub fn native_option(source: &SourceBackedRecord) -> Option<(Vec<String>, Vec<String>)> {
     use atlas_foundry_model::generated::FeatSystemSourceCategory::Classfeature;
-    let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
-        SourceNodeView::from(source.source())
-    else {
-        return None;
-    };
-    let system = feat.system.as_value()?;
+    let system = feat_source(source)?.system.as_value()?;
     if system.category.as_value() != Some(&Classfeature) {
         return None;
     }
@@ -641,9 +672,7 @@ pub fn grants_fixed_feat(source: &SourceBackedRecord, field: &str, authored_targ
     check(source, field, authored_target) == Some(true)
 }
 
-pub fn class_grant_level(source: &SourceBackedRecord, field: &str) -> Option<u8> {
-    class_schedule_slot(source, field)?.1
-}
+pub use super::class_sources::ClassSchedule;
 
 /// A missing level does not invalidate an otherwise verified scheduled grant.
 pub fn checked_class_grant_level(

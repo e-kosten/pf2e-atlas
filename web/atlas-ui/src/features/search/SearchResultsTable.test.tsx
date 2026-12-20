@@ -146,14 +146,49 @@ it("omits Background Traits with distinct boost slots and named skill choices", 
             },
             { attributes: [], free: true },
           ],
-          trained_skills: [{ label: "Society", value: "society" }],
-          skill_choices: [
+          skill_groups: [
             {
-              skills: [
-                { label: "Nature", value: "nature" },
-                { label: "Occultism", value: "occultism" },
+              picks: 0,
+              open: false,
+              optional: false,
+              distinct: false,
+              gm: false,
+              restrictions: [],
+              options: [{ skill: "Society", lore: [] }],
+              summary: "Society",
+            },
+            {
+              picks: 1,
+              open: false,
+              optional: false,
+              distinct: false,
+              gm: false,
+              restrictions: [],
+              options: [
+                { skill: "Nature", lore: [] },
+                {
+                  skill: "Occultism",
+                  lore: [],
+                  eligibility: "you’re untrained in Occultism",
+                },
               ],
-              conditional: true,
+              summary: "Choose Nature or Occultism if you’re untrained in Occultism",
+            },
+            {
+              picks: 1,
+              open: true,
+              optional: false,
+              distinct: false,
+              gm: false,
+              restrictions: [
+                "Choose one skill related to the prophecy you and the GM decide on.",
+              ],
+              options: [
+                { skill: "Arcana", lore: [] },
+                { skill: "Thievery", lore: [] },
+              ],
+              summary:
+                "Choose one skill related to the prophecy you and the GM decide on.",
             },
           ],
           lore: ["Academia Lore"],
@@ -165,7 +200,15 @@ it("omits Background Traits with distinct boost slots and named skill choices", 
   expect(screen.queryByRole("columnheader", { name: "Traits" })).toBeNull();
   expect(screen.getByText("Intelligence or Wisdom, Free")).toBeVisible();
   expect(screen.getByText("Society")).toBeVisible();
-  expect(screen.getByText("Conditional choice: Nature or Occultism")).toBeVisible();
+  expect(
+    screen.getByText("Choose Nature or Occultism if you’re untrained in Occultism"),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      "Choose one skill related to the prophecy you and the GM decide on.",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText(/Thievery/)).toBeNull();
   expect(screen.getByText("Academia Lore")).toBeVisible();
   expect(screen.getByText("You spent years studying.")).toBeVisible();
 });

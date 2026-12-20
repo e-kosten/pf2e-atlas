@@ -2,11 +2,12 @@
 //! choices need decoding. Other identities are resolved against indexed edges.
 use super::{
     Attribute, BuildCondition, BuildFact, CastingCriterion, CastingRequirement,
-    CompanionQualification, CountedBuildFacts, DistinctSkillSet, DivineRequirement,
-    ItemChoiceRequirement, NamedSpellAccess, NecromancerSelector, PrerequisiteExpression,
-    ProficiencyRank, ProficiencySubject, QualifiedCompanionRequirement,
-    QualifiedProficiencySubject, SelectedClassOption, SelectionRequirement, SpellQualification,
+    CompanionQualification, CountedBuildFacts, DistinctSkillSet, DivineRequirement, EntryCondition,
+    ItemChoiceRequirement, NamedSpellAccess, NecromancerSelector, ProficiencyRank,
+    ProficiencySubject, QualifiedCompanionRequirement, QualifiedProficiencySubject,
+    SelectedClassOption, SelectionRequirement, SpellQualification,
 };
+use crate::progression::EntryTest;
 use atlas_domain::{CompanionCapability, RecordKey};
 use serde::{Deserialize, Serialize};
 
@@ -244,12 +245,33 @@ pub fn selected_class_option(key: &str) -> Option<RecordKey> {
     }
 }
 
-impl PrerequisiteExpression {
+impl super::EntryConditionExt for EntryCondition {
+    /// The exact destination and, for inline navigation, the written name.
+    fn linked_record(&self) -> Option<(&RecordKey, Option<super::TextRange>)> {
+        match self {
+            Self::Test(EntryTest::Record {
+                record_key,
+                text_range,
+                ..
+            }) => Some((record_key, *text_range)),
+            Self::Test(EntryTest::Casting {
+                requirement:
+                    CastingRequirement::NamedSpell {
+                        record_key,
+                        text_range,
+                        ..
+                    },
+            }) => Some((record_key, Some(*text_range))),
+            Self::Test(EntryTest::BuildCondition { condition, .. }) => condition.linked_record(),
+            _ => None,
+        }
+    }
+
     /// Owner-dependent facts cannot be combined across records by Graph or Finder.
-    pub fn subject_context<'a>(&self, owner: &'a RecordKey) -> Option<&'a RecordKey> {
+    fn subject_context<'a>(&self, owner: &'a RecordKey) -> Option<&'a RecordKey> {
         matches!(
             self,
-            Self::BuildCondition {
+            Self::Test(EntryTest::BuildCondition {
                 condition: BuildCondition::Selection(
                     SelectionRequirement::KineticElementCount { .. }
                 ) | BuildCondition::Fact(BuildFact::Count {
@@ -257,41 +279,46 @@ impl PrerequisiteExpression {
                     ..
                 }),
                 ..
-            }
+            })
         )
         .then_some(owner)
     }
 
-    pub fn progression_subject(
+    fn progression_subject(
         &self,
         owner: &RecordKey,
     ) -> Result<Option<ProgressionSubject<'_>>, serde_json::Error> {
         let identity = match self {
-            Self::AllOf { .. } | Self::AnyOf { .. } | Self::Unresolved { .. } => return Ok(None),
-            Self::Record { record_key, .. } => {
+            Self::Not(_)
+            | Self::All(_)
+            | Self::Any(_)
+            | Self::Test(EntryTest::Unresolved { .. }) => return Ok(None),
+            Self::Test(EntryTest::Record { record_key, .. }) => {
                 return Ok(Some(ProgressionSubject::Record(record_key)));
             }
-            Self::Proficiency { subject, minimum } => Identity::Proficiency {
+            Self::Test(EntryTest::Proficiency { subject, minimum }) => Identity::Proficiency {
                 subject: subject.clone(),
                 minimum: *minimum,
             },
-            Self::DistinctSkillProficiencies { skills, minimums } => {
+            Self::Test(EntryTest::DistinctSkillProficiencies { skills, minimums }) => {
                 Identity::DistinctSkillProficiencies {
                     skills: *skills,
                     minimums: *minimums,
                 }
             }
-            Self::AttributeMinimum { attribute, minimum } => Identity::AttributeMinimum {
-                attribute: *attribute,
-                minimum: *minimum,
-            },
-            Self::Companion { capability, .. } => Identity::Companion {
+            Self::Test(EntryTest::AttributeMinimum { attribute, minimum }) => {
+                Identity::AttributeMinimum {
+                    attribute: *attribute,
+                    minimum: *minimum,
+                }
+            }
+            Self::Test(EntryTest::Companion { capability, .. }) => Identity::Companion {
                 capability: *capability,
             },
-            Self::Casting { requirement } => Identity::Casting {
+            Self::Test(EntryTest::Casting { requirement }) => Identity::Casting {
                 requirement: casting_key(requirement.clone())?,
             },
-            Self::BuildCondition { condition, .. } => Identity::BuildCondition {
+            Self::Test(EntryTest::BuildCondition { condition, .. }) => Identity::BuildCondition {
                 condition: build_key(condition.clone())?,
                 context_owner: self.subject_context(owner).cloned(),
             },
@@ -459,10 +486,11 @@ fn set<T: Serialize + Clone + PartialEq>(values: &mut Vec<T>) -> Result<(), serd
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::progression::EntryConditionExt;
     use crate::progression::{ConditionReference, SpellTradition, TextRange};
     use atlas_domain::ProficiencyRank::{Expert, Trained};
 
-    fn subject(expression: PrerequisiteExpression) -> String {
+    fn subject(expression: EntryCondition) -> String {
         let owner = "feats-srd:MappedRank000001".parse().unwrap();
         let Some(ProgressionSubject::Requirement(key)) =
             expression.progression_subject(&owner).unwrap()
@@ -480,10 +508,10 @@ mod tests {
             name_range: TextRange { start: 0, end: 5 },
         };
         let expression = |condition| {
-            subject(PrerequisiteExpression::BuildCondition {
+            subject(EntryCondition::Test(EntryTest::BuildCondition {
                 condition,
                 label: "display".into(),
-            })
+            }))
         };
         let class = expression(BuildCondition::Selection(
             SelectionRequirement::ClassOption {
@@ -520,7 +548,7 @@ mod tests {
                 name_range: None,
             },
         ));
-        let spell = subject(PrerequisiteExpression::Casting {
+        let spell = subject(EntryCondition::Test(EntryTest::Casting {
             requirement: CastingRequirement::NamedSpell {
                 record_key,
                 name: "title".into(),
@@ -530,7 +558,7 @@ mod tests {
                 access: None,
                 label: Some("display".into()),
             },
-        });
+        }));
         for key in [worship, choice, spell] {
             assert_eq!(selected_class_option(&key), None);
             assert!(!key.contains("range") && !key.contains("display") && !key.contains("title"));
@@ -541,22 +569,24 @@ mod tests {
     fn set_operands_are_canonical_but_ordered_operands_remain_distinct() {
         use SpellTradition::{Divine, Primal};
         let traditions = |traditions| {
-            subject(PrerequisiteExpression::Casting {
+            subject(EntryCondition::Test(EntryTest::Casting {
                 requirement: CastingRequirement::Qualified {
                     criterion: CastingCriterion::CastTradition { traditions },
                     label: String::new(),
                 },
-            })
+            }))
         };
         assert_eq!(
             traditions(vec![Divine, Primal]),
             traditions(vec![Primal, Divine, Primal])
         );
         let ranks = |minimums| {
-            subject(PrerequisiteExpression::DistinctSkillProficiencies {
-                skills: DistinctSkillSet::ArcanaOrNature,
-                minimums,
-            })
+            subject(EntryCondition::Test(
+                EntryTest::DistinctSkillProficiencies {
+                    skills: DistinctSkillSet::ArcanaOrNature,
+                    minimums,
+                },
+            ))
         };
         assert_ne!(ranks([Trained, Expert]), ranks([Expert, Trained]));
     }

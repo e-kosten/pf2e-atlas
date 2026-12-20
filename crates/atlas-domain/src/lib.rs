@@ -13,10 +13,10 @@ pub use proficiency::{
 };
 mod outcomes;
 pub use outcomes::{
-    FeatSubstitution, OutcomeCondition, OutcomeDuration, OutcomeSelection, OutcomeTiming,
-    OutcomeTrigger, ProficiencyAlternative, ProficiencyBranch, ProficiencyDecision,
-    ProficiencyEquipment, ProficiencyGate, ProficiencyGrant, ProficiencyOutcome,
-    ProficiencyReplacement, ProficiencyStage, ReplacementScope, SkillBinding,
+    FeatSubstitution, OutcomeDuration, OutcomeSelection, OutcomeTiming, OutcomeTrigger,
+    ProficiencyAlternative, ProficiencyBranch, ProficiencyDecision, ProficiencyEquipment,
+    ProficiencyGate, ProficiencyGrant, ProficiencyOutcome, ProficiencyReplacement,
+    ProficiencyStage, ReplacementScope, SkillBinding, SkillPickRef,
 };
 mod progression;
 pub use progression::{
@@ -34,10 +34,11 @@ pub use casting::{
     SpellQualification, SpellTradition,
 };
 mod deferred;
-pub use deferred::{DeferredGrant, DeferredGrantScope};
+pub use deferred::{DeferredGrant, DeferredGrantScope, EarlierChoice};
 mod grant;
 pub use grant::{
-    GrantChoice, GrantComparison, GrantExpression, GrantOption, UnsupportedGrantReason,
+    ActivationCondition, Condition, GrantChoice, GrantComparison, GrantOption, GuardTest,
+    UnsupportedGrantReason,
 };
 
 mod name_lookup;

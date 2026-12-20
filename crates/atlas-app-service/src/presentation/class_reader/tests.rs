@@ -1,6 +1,6 @@
-use super::sources::CLASSES;
 use atlas_app_model::{RecordAddress, RecordBodyView, RecordDetailView, RecordSelection};
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_record::progression::class_sources::CLASSES;
+use atlas_search::test_support::{input, open_input_fixture, record};
 use atlas_search::{AtlasRetrievalService, ListRecordsRequest, SearchPage};
 use serde_json::json;
 
@@ -60,7 +60,7 @@ fn class_feature_links_prefer_exact_lists_and_require_a_unique_class() {
         }),
     );
     barbarian_class.content_hash = barbarian.sha256.into();
-    let (retrieval, _artifact) = open_source_fixture(
+    let mut data = input(
         vec![
             barbarian_class,
             class(
@@ -127,8 +127,13 @@ fn class_feature_links_prefer_exact_lists_and_require_a_unique_class() {
             ),
         ],
         false,
-    )
-    .unwrap();
+    );
+    data.context.reference_preparation = Some(crate::progression::graph_preparation());
+    let hash = data.context.preparation_sha256().unwrap();
+    for entry in &mut data.records {
+        entry.preparation_context_hash.clone_from(&hash);
+    }
+    let (retrieval, _artifact) = open_input_fixture(data).unwrap();
 
     for id in ["directFeature001", "traitFeature0001"] {
         let presentation = detail(&retrieval, &format!("classfeatures:{id}")).presentation;
@@ -208,7 +213,7 @@ fn class_spell_searches_apply_the_projected_filters_and_verify_feature_provenanc
         ["arcane"].as_slice(),
     );
     ritual["system"]["ritual"] = json!({"primary":{"check":"Arcana (expert)"}});
-    let (retrieval, _artifact) = open_source_fixture(
+    let mut data = input(
         vec![
             class("wizard", "Wizard", "S6WW4Yyg4XonXGHD"),
             wizard_feature,
@@ -293,8 +298,13 @@ fn class_spell_searches_apply_the_projected_filters_and_verify_feature_provenanc
             record("spells", "Item", ritual),
         ],
         false,
-    )
-    .unwrap();
+    );
+    data.context.reference_preparation = Some(crate::progression::graph_preparation());
+    let hash = data.context.preparation_sha256().unwrap();
+    for entry in &mut data.records {
+        entry.preparation_context_hash.clone_from(&hash);
+    }
+    let (retrieval, _artifact) = open_input_fixture(data).unwrap();
     let search = |id| {
         let RecordBodyView::Class(view) = detail(&retrieval, &format!("classes:{id}"))
             .presentation

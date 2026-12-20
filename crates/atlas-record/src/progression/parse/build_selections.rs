@@ -3,6 +3,7 @@ use super::{
     build_conditions::{leaf, name_fragment},
     normalize_title,
 };
+use crate::progression::EntryTest;
 use crate::progression::{
     BuildCondition, ItemChoiceRequirement, KitsuneForm, SelectedClassOption, SelectionRequirement,
     SpellTradition, TraditionSelector,
@@ -292,11 +293,13 @@ impl ClauseParser<'_> {
                 _ => self.index.resolve(title, Qualification::Family(family))?,
             };
             let name = name_fragment(clause, written)?;
-            (&candidate.key != self.owner).then(|| Expression::Record {
-                record_key: candidate.key.clone(),
-                label: candidate.name.clone(),
-                evidence: PrerequisiteEvidence::qualified(&candidate.key),
-                text_range: Some(name.range()),
+            (&candidate.key != self.owner).then(|| {
+                Expression::Test(EntryTest::Record {
+                    record_key: candidate.key.clone(),
+                    label: candidate.name.clone(),
+                    evidence: PrerequisiteEvidence::qualified(&candidate.key),
+                    text_range: Some(name.range()),
+                })
             })
         })();
         clause.resolved_operand(written, resolved)

@@ -7,9 +7,9 @@ digest = "49b25c02be9c4d8f0dd9b1ecbf37a0dcb70a1793ce9be682299bc6ed2557bd5f"
 [[training.award]]
 key = "1:0:0"
 clause = "You become trained in Deception and Stealth; if you were already trained, you become an expert instead."
-grant = [{ subjects = ["Deception"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Deception"], selection = "automatic", rank = "trained_or_expert" }]
 
 [[training.award]]
 key = "1:0:1"
 clause = "You become trained in Deception and Stealth; if you were already trained, you become an expert instead."
-grant = [{ subjects = ["Stealth"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Stealth"], selection = "automatic", rank = "trained_or_expert" }]

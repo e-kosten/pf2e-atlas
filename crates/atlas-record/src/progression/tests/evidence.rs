@@ -1,4 +1,5 @@
 use super::*;
+use atlas_domain::GuardTest;
 use atlas_domain::{ClassProficiency::*, ProficiencyDecision};
 
 fn background(description: &str, lore: &[&str]) -> SourceBackedRecord {
@@ -15,7 +16,20 @@ fn background(description: &str, lore: &[&str]) -> SourceBackedRecord {
 #[test]
 fn initial_lore_alternatives_prove_only_shared_training() {
     let clause = "You're also trained in the Politics Lore skill or a Lore skill associated with your school.";
-    let provider = background(clause, &["Politics Lore"]);
+    let unreviewed = background(clause, &["Politics Lore"]);
+    assert_eq!(award_skills(&unreviewed, 0).fixed.len(), 1);
+    assert!(award_skills(&unreviewed, 0).choices.is_empty());
+    let reviewed = |text: &str| {
+        record(
+            "backgrounds",
+            json!({
+                "_id":"gyqIA8jb50AnYCvw","type":"background","name":"Convocation Scout",
+                "system":{"description":{"value":text},"trainedSkills":{"lore":["Politics Lore"],"value":["arcana"]},
+                          "rules":[{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}]}
+            }),
+        )
+    };
+    let provider = reviewed(clause);
     let results = proficiency_evidence(&provider).bindings();
     let row = results
         .iter()
@@ -52,19 +66,9 @@ fn initial_lore_alternatives_prove_only_shared_training() {
         &["Politics Lore"],
     );
     assert_eq!(award_skills(&fixed, 0).fixed.len(), 2);
-    for accepted in [
+    for changed in [
         clause.replace("school", "region"),
         clause.replace("skill or", "skill, or"),
-    ] {
-        let source = background(&accepted, &["Politics Lore"]);
-        let proof = award_skills(&source, 0);
-        assert_eq!(proof.fixed.len(), 1);
-        assert_eq!(proof.choices.len(), 1);
-        assert!(proficiency_evidence(&source).bindings().iter().any(|p| {
-            matches!(&p.decision, Some(ProficiencyDecision::LoreAlternative { restriction }) if accepted.contains(restriction))
-        }));
-    }
-    for changed in [
         clause.replace("school", "school for 1 day"),
         clause.replace(
             "a Lore skill associated with your school",
@@ -73,7 +77,9 @@ fn initial_lore_alternatives_prove_only_shared_training() {
         clause.replace("Politics", "Old"),
         format!("{clause} {clause}"),
     ] {
-        let evidence = proficiency_evidence(&background(&changed, &["Politics Lore"]));
+        let edited = reviewed(&changed);
+        let evidence = proficiency_evidence(&edited);
+        assert!(award_skills(&edited, 0).choices.is_empty());
         assert_eq!(evidence.bindings().len(), 1);
         assert_eq!(evidence.diagnostics.len(), 1);
     }
@@ -278,16 +284,18 @@ fn pinned_defense_triggers_preserve_their_source_and_exclusions() {
                 continue;
             }
             assert_eq!(row.selection, OutcomeSelection::Automatic);
-            let Some(OutcomeCondition::Any(terms)) = &row.activation else {
+            let Some(ActivationCondition::Any(terms)) = &row.activation else {
                 panic!()
             };
             assert_eq!(terms.len(), 2);
             for &base in [Light, Medium, Heavy].iter().filter(|&&b| b != category) {
-                assert!(terms.contains(&OutcomeCondition::ClassFeatureRank {
-                    class: None,
-                    subject: ProficiencySubject::ClassCategory { category: base },
-                    rank: row.rank
-                }));
+                assert!(
+                    terms.contains(&ActivationCondition::Test(GuardTest::ClassFeatureRank {
+                        class: None,
+                        subject: ProficiencySubject::ClassCategory { category: base },
+                        rank: row.rank
+                    }))
+                );
             }
         }
         ranks.sort();
@@ -303,11 +311,11 @@ fn pinned_defense_triggers_preserve_their_source_and_exclusions() {
         assert_eq!(row.level, None);
         assert_eq!(
             row.activation,
-            Some(OutcomeCondition::ClassFeatureRank {
+            Some(ActivationCondition::Test(GuardTest::ClassFeatureRank {
                 class: Some("barbarian".into()),
                 subject: ProficiencySubject::ClassCategory { category: Medium },
                 rank: row.rank
-            })
+            }))
         );
     }
     ranks.sort();
@@ -316,18 +324,18 @@ fn pinned_defense_triggers_preserve_their_source_and_exclusions() {
     assert_eq!(rows.len(), 2);
     for row in rows {
         assert_eq!(row.rank, Expert);
-        let Some(OutcomeCondition::Any(terms)) = &row.activation else {
+        let Some(ActivationCondition::Any(terms)) = &row.activation else {
             panic!()
         };
         assert_eq!(terms.len(), 3);
         for category in [Light, Medium, Heavy, Unarmored] {
             let subject = ProficiencySubject::ClassCategory { category };
             assert_eq!(
-                terms.contains(&OutcomeCondition::PriorRank {
+                terms.contains(&ActivationCondition::Test(GuardTest::PriorRank {
                     subject: subject.clone(),
                     comparison: atlas_domain::GrantComparison::AtLeast,
                     rank: atlas_domain::ProficiencyState::Ranked(Expert)
-                }),
+                })),
                 row.subject != subject
             );
         }
@@ -351,10 +359,9 @@ fn timed_initial_training_is_never_permanent_award_evidence() {
             &[],
         );
         assert!(award_skills(&provider, 0).fixed.is_empty());
-        assert!(
-            !proficiency_evidence(&provider).bindings()[0]
-                .lifetime
-                .supports_permanent_training()
+        assert_eq!(
+            proficiency_evidence(&provider).bindings()[0].lifetime,
+            atlas_domain::GrantLifetime::Unknown
         );
     }
 }

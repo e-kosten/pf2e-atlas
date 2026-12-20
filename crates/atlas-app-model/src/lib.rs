@@ -202,7 +202,8 @@ mod search;
 mod search_table;
 pub use search_table::{
     SearchTableBoost, SearchTableExcerpt, SearchTableFacts, SearchTableKind, SearchTablePage,
-    SearchTableRequest, SearchTableRow, SearchTableRulesText, SearchTableSkillChoice,
+    SearchTableRequest, SearchTableRow, SearchTableRulesText, SearchTableSkillGroup,
+    SearchTableSkillOption,
 };
 mod similarity;
 pub use similarity::{

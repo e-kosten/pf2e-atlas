@@ -7,6 +7,11 @@ digest = "36fcb991cf09ba8d4b95e9442fecf1b49f68bb108147fab7ef92e291dfae4d03"
 [[training.award]]
 key = "2:118:0"
 clause = "You become trained in Intimidation; if you were already trained, you become an expert instead."
-claim = [2]
-paths = ["system.skills.intimidation.rank"]
-grant = [{ subjects = ["Intimidation"], selection = "automatic", rule = 2, upgrade_if_trained = true }]
+claim = ["system.skills.intimidation.rank"]
+grant = [{ subjects = ["Intimidation"], selection = "automatic", source = 0, rank = "trained_or_expert" }]
+
+[lore.inherit]
+clause = "In addition, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Hell Lore;"
+via = "grant"
+topics = ["Hell Lore"]
+extra = { when = "if you were already trained in Hell Lore", recipient = "you also become", object = "trained in a Lore skill of your choice" }

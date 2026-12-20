@@ -1,0 +1,7 @@
+# Star Athlete
+owner = "backgrounds:Rme15tfbKstg8Kcy"
+
+[lore.alternative]
+clause = "You're also trained in the Games Lore skill or a Lore skill associated with your school."
+name = "Games Lore"
+restriction = "a Lore skill associated with your school"

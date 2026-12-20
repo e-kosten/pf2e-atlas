@@ -1,6 +1,7 @@
 use super::*;
-use OutcomeCondition as Condition;
+use ActivationCondition as Condition;
 use atlas_domain::GrantOption;
+use atlas_domain::GuardTest;
 use atlas_foundry_model::generated::StringOrNumber;
 
 impl Context<'_> {
@@ -64,11 +65,11 @@ impl Context<'_> {
             } else {
                 named_skill(value)?
             };
-            Some(Condition::PriorRank {
+            Some(Condition::Test(GuardTest::PriorRank {
                 subject,
                 comparison,
                 rank: atlas_domain::ProficiencyState::from_value(n)?,
-            })
+            }))
         };
         let numeric = |input: Option<&(String, StringOrNumber)>, comparison| {
             let (key, StringOrNumber::Number(n)) = input? else {
@@ -125,12 +126,12 @@ impl Context<'_> {
             None,
         );
         match &expression {
-            GrantExpression::Unsupported { .. } => None,
-            GrantExpression::Option {
+            ActivationCondition::Test(GuardTest::Unsupported { .. }) => None,
+            ActivationCondition::Test(GuardTest::Option {
                 family: GrantOption::Runtime,
                 ..
-            } => None,
-            _ => Some(Condition::Grant(expression)),
+            }) => None,
+            _ => Some(expression),
         }
     }
 }
@@ -138,26 +139,16 @@ impl Context<'_> {
 // The selected option already carries its prompt and eligibility. A redundant
 // activation can contain a less expressive copy of the same prompt predicate.
 pub(super) fn check_activation(row: &mut ProficiencyOutcome) -> bool {
-    fn valid_grant(g: &GrantExpression, before: usize) -> bool {
+    fn valid(g: &ActivationCondition, before: usize) -> bool {
         match g {
-            GrantExpression::Unsupported { .. } => false,
-            GrantExpression::Choice {
+            ActivationCondition::Test(GuardTest::Unsupported { .. }) => false,
+            ActivationCondition::Test(GuardTest::Choice {
                 producer, parent, ..
-            } => *producer < before && parent.as_deref().is_none_or(|p| valid_grant(p, *producer)),
-            GrantExpression::All { children } | GrantExpression::Any { children } => {
-                !children.is_empty() && children.iter().all(|c| valid_grant(c, before))
+            }) => *producer < before && parent.as_deref().is_none_or(|p| valid(p, *producer)),
+            ActivationCondition::All(children) | ActivationCondition::Any(children) => {
+                !children.is_empty() && children.iter().all(|c| valid(c, before))
             }
-            GrantExpression::Not { child } => valid_grant(child, before),
-            _ => true,
-        }
-    }
-    fn valid(c: &Condition, before: usize) -> bool {
-        match c {
-            Condition::Grant(g) => valid_grant(g, before),
-            Condition::All(parts) | Condition::Any(parts) => {
-                !parts.is_empty() && parts.iter().all(|part| valid(part, before))
-            }
-            Condition::Not(child) => valid(child, before),
+            ActivationCondition::Not(child) => valid(child, before),
             _ => true,
         }
     }

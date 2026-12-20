@@ -1,6 +1,6 @@
 //! Reviewed rules for when a specific route changes a feat's usual prerequisites.
-use super::DESCRIPTION;
 use crate::{source_content::SourceContentLocator, source_record::SourceBackedRecord};
+use atlas_domain::GuardTest;
 use atlas_domain::{RecordKey, UnsupportedGrantReason};
 
 use super::super::{FixedSkillGrant, ProficiencyRank, ProficiencySubject, subjects::named_skill};
@@ -8,7 +8,7 @@ use crate::source_content::{
     ContentReferenceOccurrence, ContentReferenceResolution, ContentReferenceTarget,
 };
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AuthoredPrerequisiteRule {
     Applies,
     Waived,
@@ -17,11 +17,11 @@ pub enum AuthoredPrerequisiteRule {
     AlternativeSkill {
         original: String,
         alternative: String,
-        class: &'static str,
+        class: String,
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Clause {
     Trained(String),
     Muse(RecordKey),
@@ -29,12 +29,14 @@ pub enum Clause {
 
 /// An archetype modifies its own listings, optionally limited to a single target
 /// or its verified additional-feats section. The marker labels are never keys.
+#[derive(Debug)]
 pub struct ListingRule {
     pub rule: AuthoredPrerequisiteRule,
     scope: ListingScope,
     pub occurrence: Option<String>,
 }
 
+#[derive(Debug)]
 enum ListingScope {
     Additional(SourceContentLocator),
     Exact(RecordKey),
@@ -189,7 +191,7 @@ fn listing_sentence(
     (original != alternative).then_some(ListingRule {
         scope: ListingScope::Archetype,
         rule: Rule::AlternativeSkill {
-            class,
+            class: class.to_owned(),
             original,
             alternative,
         },
@@ -202,7 +204,7 @@ pub fn grant_rule(
     target: &RecordKey,
     name: &str,
     declaration: &str,
-    condition: Option<&atlas_domain::GrantExpression>,
+    condition: Option<&atlas_domain::ActivationCondition>,
 ) -> Option<(AuthoredPrerequisiteRule, SourceContentLocator)> {
     if target.pack().as_str() != "feats-srd"
         || name.is_empty()
@@ -210,11 +212,7 @@ pub fn grant_rule(
     {
         return None;
     }
-    let locator = SourceContentLocator {
-        record: record.key().clone(),
-        owners: Vec::new(),
-        field: DESCRIPTION.into(),
-    };
+    let locator = super::description_locator(record);
     let text = record.authored_content_at(&locator).value()?;
     let html = scraper::Html::parse_fragment(text);
     let mut recognized = None;
@@ -231,12 +229,15 @@ pub fn grant_rule(
     recognized.map(|rule| (rule, locator))
 }
 
-fn at_grant_level<'a>(text: &'a str, condition: Option<&atlas_domain::GrantExpression>) -> &'a str {
-    use atlas_domain::{GrantComparison, GrantExpression};
-    let Some(GrantExpression::Level {
+fn at_grant_level<'a>(
+    text: &'a str,
+    condition: Option<&atlas_domain::ActivationCondition>,
+) -> &'a str {
+    use atlas_domain::{ActivationCondition, GrantComparison};
+    let Some(ActivationCondition::Test(GuardTest::Level {
         level,
         comparison: GrantComparison::AtLeast | GrantComparison::Exact,
-    }) = condition
+    })) = condition
     else {
         return text;
     };
@@ -269,12 +270,7 @@ pub(crate) fn written_selection(
     if !unique_declaration(record, None, name, field) {
         return None;
     }
-    let locator = SourceContentLocator {
-        record: record.key().clone(),
-        owners: Vec::new(),
-        field: DESCRIPTION.into(),
-    };
-    let html = scraper::Html::parse_fragment(record.authored_content_at(&locator).value()?);
+    let html = scraper::Html::parse_fragment(super::description_text(record)?);
     let link = format!("@UUID[Compendium.pf2e.feats-srd.Item.{name}]");
     let selector = scraper::Selector::parse("p, li").ok()?;
     let mut lines = html
@@ -459,6 +455,7 @@ fn grant_clause(text: &str, name: &str) -> Option<AuthoredPrerequisiteRule> {
     None
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AuthoredBranch {
     Evolution,
     Enhancement,
@@ -476,13 +473,7 @@ pub fn authored_branch(
         UnsupportedGrantReason::EnhancementBranch => ("Enhancement", AuthoredBranch::Enhancement),
         _ => return None,
     };
-    let locator = SourceContentLocator {
-        record: record.key().clone(),
-        owners: Vec::new(),
-        field: DESCRIPTION.into(),
-    };
-    let text = record.authored_content_at(&locator).value()?;
-    let html = scraper::Html::parse_fragment(text);
+    let html = scraper::Html::parse_fragment(super::description_text(record)?);
     let prefix = format!("You gain the @UUID[Compendium.pf2e.actionspf2e.Item.{target}]");
     let Ok(blocks) = scraper::Selector::parse("li, p") else {
         return None;
@@ -506,9 +497,9 @@ pub(in crate::progression) fn training_at_grant(
     field: &str,
     target: &RecordKey,
     name: &str,
-    condition: Option<&atlas_domain::GrantExpression>,
+    condition: Option<&atlas_domain::ActivationCondition>,
 ) -> Option<(FixedSkillGrant, SourceContentLocator)> {
-    use atlas_domain::{GrantExpression, GrantOption};
+    use atlas_domain::{ActivationCondition, GrantOption};
     if target.pack().as_str() != "feats-srd"
         || name.is_empty()
         || !unique_declaration(record, Some(target), name, field)
@@ -516,24 +507,20 @@ pub(in crate::progression) fn training_at_grant(
         return None;
     }
     let branch = match condition {
-        Some(GrantExpression::Choice {
+        Some(ActivationCondition::Test(GuardTest::Choice {
             value,
             parent: None,
             ..
-        }) => Some(value.as_str()),
+        })) => Some(value.as_str()),
         None
-        | Some(GrantExpression::Option {
+        | Some(ActivationCondition::Test(GuardTest::Option {
             family: GrantOption::Class,
             producer: None,
             ..
-        }) => None,
+        })) => None,
         _ => return None,
     };
-    let locator = SourceContentLocator {
-        record: record.key().clone(),
-        owners: vec![],
-        field: DESCRIPTION.into(),
-    };
+    let locator = super::description_locator(record);
     let subject = linked_training(record.authored_content_at(&locator).value()?, name, branch)?;
     Some((
         FixedSkillGrant {
@@ -627,10 +614,10 @@ mod tests {
             grant_clause(
                 at_grant_level(
                     text,
-                    Some(&atlas_domain::GrantExpression::Level {
+                    Some(&atlas_domain::ActivationCondition::Test(GuardTest::Level {
                         level,
                         comparison: atlas_domain::GrantComparison::AtLeast,
-                    }),
+                    })),
                 ),
                 "Example",
             )
@@ -817,7 +804,7 @@ mod tests {
             AuthoredPrerequisiteRule::AlternativeSkill {
                 original: "Crafting".into(),
                 alternative: "Survival".into(),
-                class: "ranger"
+                class: "ranger".into()
             }
         );
         for invalid in [

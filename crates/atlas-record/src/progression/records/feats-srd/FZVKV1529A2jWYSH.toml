@@ -1,0 +1,8 @@
+# Crescent Cross Training
+owner = "feats-srd:FZVKV1529A2jWYSH"
+
+[capability]
+kind = "weapon"
+weapon = "crescent-cross"
+category = "simple"
+clause = "For the purposes of proficiency, you treat both its configurations as simple weapons."

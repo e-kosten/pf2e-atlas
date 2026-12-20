@@ -125,8 +125,8 @@ fn substitution_tracks_resolution_even_when_only_a_target_changes() {
         [dir.path().join("fresh/workspace.sqlite").to_str().unwrap()],
     )
     .unwrap();
-    assert_eq!(conn.execute("INSERT INTO main.progression_outcomes(owner_record_id,ordinal,field_path,producer,option_index,target_subject,operation,subject,rank,selection,duration,level,timing,earliest_level,binding_json)
-        SELECT (SELECT record_id FROM main.records WHERE key=?1),ordinal,field_path,producer,option_index,target_subject,operation,subject,rank,selection,duration,level,timing,earliest_level,binding_json
+    assert_eq!(conn.execute("INSERT INTO main.progression_outcomes(owner_record_id,ordinal,field_path,producer,option_index,target_subject,operation,subject,rank,selection,duration,level,timing,earliest_level,grant_part,step_index,effect_index,member_index)
+        SELECT (SELECT record_id FROM main.records WHERE key=?1),ordinal,field_path,producer,option_index,target_subject,operation,subject,rank,selection,duration,level,timing,earliest_level,grant_part,step_index,effect_index,member_index
         FROM healthy.progression_outcomes WHERE owner_record_id=(SELECT record_id FROM healthy.records WHERE key=?1) LIMIT 1",[OWNER]).unwrap(),1);
     drop(conn);
     let invalid = command()

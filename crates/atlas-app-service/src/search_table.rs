@@ -75,6 +75,11 @@ impl AtlasAppService {
                 .map(|source| (source.key().clone(), source))
                 .collect();
             projection_execution.check()?;
+            let creation = if request.table_kind == SearchTableKind::Backgrounds {
+                retrieval.progression_creation(&keys)?
+            } else {
+                BTreeMap::new()
+            };
             let prices = if request.table_kind == SearchTableKind::Equipment {
                 retrieval
                     .read_unit_prices(&keys)?
@@ -112,6 +117,7 @@ impl AtlasAppService {
                         prices.get(&key).copied(),
                         &labels,
                         &bounded,
+                        creation.get(&key),
                     )?;
                     let excerpt = facts::table_excerpt(request.table_kind, &source);
                     Ok(SearchTableRow {

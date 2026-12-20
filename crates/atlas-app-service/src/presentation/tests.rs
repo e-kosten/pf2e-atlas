@@ -2358,6 +2358,11 @@ fn reference_profiles_keep_choices_and_unavailable_source_distinct() {
             "Item",
             json!({"_id":"aaaaaaaaaaaaaaaa","type":kind,"system":system}),
         );
+        if kind == "class" {
+            let key = input.record.key().clone();
+            let (retrieval, _artifact) = open_source_fixture(vec![input], false).unwrap();
+            return class_reader::profile(&retrieval, &key).unwrap().unwrap();
+        }
         let SourceNodeView::Item(item) =
             SourceQueryView::new(input.record.source(), "items", "").source
         else {
@@ -2441,10 +2446,10 @@ fn class_reference_combines_feature_levels_and_elective_schedules() {
             }
         }),
     );
-    let SourceNodeView::Item(item) = SourceNodeView::from(input.record.source()) else {
-        panic!("class")
-    };
-    let RecordBodyView::Class(view) = reference_profiles::item(item).unwrap() else {
+    let key = input.record.key().clone();
+    let (retrieval, _artifact) = open_source_fixture(vec![input], false).unwrap();
+    let RecordBodyView::Class(view) = class_reader::profile(&retrieval, &key).unwrap().unwrap()
+    else {
         panic!("class")
     };
     let advancement = view.advancement;

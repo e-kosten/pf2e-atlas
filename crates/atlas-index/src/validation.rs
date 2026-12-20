@@ -128,7 +128,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
     let mut trait_evidence = crate::traits::TraitEvidence::default();
     let mut progression_index = atlas_record::progression::ProgressionIndex::new()
         .map_err(|error| IndexError::Invalid(error.to_owned()))?;
-    let mut outcomes = crate::progression_outcomes::Preparation::default();
+    let mut outcomes = crate::prepared_progression::Preparation::default();
     let stored_progression = crate::progression::stored_roots(c)?;
     let total_roots = count(c, "records")?;
     {
@@ -142,7 +142,28 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                 "pf2e",
                 record.key().pack().as_str(),
             ) {
-                outcomes.observe(&record);
+                outcomes.observe(&record, &row.get::<_, String>(5)?);
+                if crate::prepared_progression::Preparation::needs_companion_links(&record)? {
+                    let mut links = Vec::new();
+                    let mut stmt = c.prepare_cached(&format!("{} WHERE o.record_id=? AND o.origin='structured' AND o.kind='DeclaredGrant' ORDER BY o.ordinal",crate::read_content::RELATIONSHIP_SELECT))?;
+                    for link in stmt.query_map(
+                        [row.get::<_, i64>(0)?],
+                        crate::read_content::relationship_row,
+                    )? {
+                        let link = link?;
+                        links.push(SourceRelationshipOccurrence {
+                            locator: link.locator,
+                            kind: SourceRelationshipKind::DeclaredGrant,
+                            availability: link
+                                .details
+                                .availability
+                                .ok_or_else(|| bad("missing grant availability"))?,
+                            authored_target: link.authored_target,
+                            resolution: link.resolution,
+                        });
+                    }
+                    outcomes.observe_companion(&record, &links);
+                }
                 progression_index.insert(&record, &row.get::<_, String>(4)?);
                 atlas_record::source_record::owned_action_localizations(&record, context.audience)
             } else {
@@ -161,7 +182,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
         }
     }
     trait_evidence.validate(c)?;
-    let prepared_outcomes = outcomes.finish();
+    let prepared_outcomes = outcomes.finish()?;
     let mut access = atlas_record::progression::access::AccessPreparation::default();
     let mut cursor = root_query.query([])?;
     while let Some(row) = cursor.next()? {
@@ -190,7 +211,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
         }
         let (field_count, content) = validate_content(c, id, &record, &context)?;
         prepared_fields += field_count;
-        let input = SourceArtifactRecordInput {
+        let mut input = SourceArtifactRecordInput {
             record,
             source_path: path,
             content_hash: hash,
@@ -200,6 +221,30 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
             progression: None,
             diagnostics: vec![],
         };
+        let (relationship_count, declared_grants) =
+            validate_relationships(c, id, &input.record, &reference_index)?;
+        input.relationships = declared_grants;
+        relationships += relationship_count;
+        let applies = crate::reference_pack_applies(
+            context.reference_preparation.as_ref(),
+            "pf2e",
+            input.record.key().pack().as_str(),
+        );
+        let expected_progression = if applies {
+            access
+                .observe(&input.record, &input.content, &input.relationships)
+                .map_err(IndexError::Invalid)?;
+            atlas_record::progression::prepare(
+                &input.record,
+                &input.source_path,
+                &progression_index,
+                &input.content,
+            )
+        } else {
+            None
+        };
+        let (outcomes, creation) =
+            prepared_outcomes.project(&input, applies, &context.used_trait_labels)?;
         let (seed, end): (i64, i64) = c
             .query_row(
                 "SELECT seed,end_id FROM projection_allocations WHERE record_id=?",
@@ -214,7 +259,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                 ))
             })?;
         let mut ids = ProjectionIds::seeded(seed);
-        for expected in root_rows(&input, &label, id, &mut ids)? {
+        for expected in root_rows(&input, &label, id, &mut ids, &creation)? {
             let sql = format!(
                 "SELECT count(*) FROM {} WHERE {}",
                 expected.table,
@@ -247,32 +292,6 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
             return Err(bad("projection allocation overflow"));
         }
         validate_admission_diagnostics(c, id)?;
-        let (relationship_count, declared_grants) =
-            validate_relationships(c, id, &input.record, &reference_index)?;
-        relationships += relationship_count;
-        let applies = crate::reference_pack_applies(
-            context.reference_preparation.as_ref(),
-            "pf2e",
-            input.record.key().pack().as_str(),
-        );
-        let expected_progression = if applies {
-            access
-                .observe(&input.record, &input.content, &declared_grants)
-                .map_err(IndexError::Invalid)?;
-            atlas_record::progression::prepare(
-                &input.record,
-                &input.source_path,
-                &progression_index,
-                &input.content,
-            )
-        } else {
-            None
-        };
-        let outcomes = if applies {
-            prepared_outcomes.project(&input.record, &input.content, &declared_grants)?
-        } else {
-            Vec::new()
-        };
         if expected_progression.is_some()
             || !outcomes.is_empty()
             || stored_progression.contains(&id)
@@ -636,12 +655,10 @@ fn validate_relationships(
         atlas_record::source_record::resolve_source_relationships(record, Some(reference_index));
     let mut seen = vec![false; expected.len()];
     let mut statement = c.prepare(&format!(
-        "{} WHERE o.record_id=?",
+        "{} WHERE o.record_id=? ORDER BY o.ordinal",
         crate::read_content::RELATIONSHIP_SELECT
     ))?;
     let mut n = 0;
-    let collect_grants = matches!(record.key().pack().as_str(), "classes" | "classfeatures")
-        || atlas_record::progression::ProficiencySupport::needs_links(record);
     let mut declared_grants = Vec::new();
     for stored in statement.query_map([id], crate::read_content::relationship_row)? {
         let stored = stored?;
@@ -679,9 +696,7 @@ fn validate_relationships(
             ));
         }
         seen[stored.ordinal] = true;
-        if collect_grants
-            && source.kind == SourceRelationshipKind::DeclaredGrant
-            && stored.locator.owners.is_empty()
+        if source.kind == SourceRelationshipKind::DeclaredGrant && stored.locator.owners.is_empty()
         {
             // Use the checked publication's resolution. Replaying resolution
             // against admitted roots can lose excluded-name ambiguity.

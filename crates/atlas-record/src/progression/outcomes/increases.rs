@@ -1,5 +1,6 @@
 //! Configured picks that depend on another pick or on an existing rank.
 use super::*;
+use atlas_domain::GuardTest;
 use atlas_foundry_model::generated::StringOrNumber;
 
 impl Context<'_> {
@@ -13,12 +14,18 @@ impl Context<'_> {
         if !config.additional_fields.fields().is_empty() {
             return None;
         }
-        let Some([rank, Statement::Negation(negated)]) =
-            config.predicate.as_value().map(Vec::as_slice)
-        else {
+        let Some([a, b]) = config.predicate.as_value().map(Vec::as_slice) else {
             return self.configured(config, producer, field, value);
         };
-        let Some(Statement::EqualTo(eq)) = negated.not.as_value() else {
+        let Some((rank, negated, eq)) = [(a, b), (b, a)].into_iter().find_map(|(rank, guard)| {
+            let Statement::Negation(negated) = guard else {
+                return None;
+            };
+            let Statement::EqualTo(eq) = negated.not.as_value()? else {
+                return None;
+            };
+            Some((rank, negated, eq))
+        }) else {
             return self.configured(config, producer, field, value);
         };
         if !negated.additional_fields.fields().is_empty()
@@ -46,9 +53,9 @@ impl Context<'_> {
         local.predicate = SourcePresence::Value(vec![rank.clone()]);
         let mut rows = self.configured(&local, producer, field, value)?;
         for row in &mut rows {
-            row.eligibility = Some(OutcomeCondition::All(vec![
+            row.eligibility = Some(ActivationCondition::All(vec![
                 row.eligibility.take()?,
-                OutcomeCondition::DifferentPick { producer: first },
+                ActivationCondition::Test(GuardTest::DifferentPick { producer: first }),
             ]));
         }
         Some(rows)
@@ -104,11 +111,11 @@ impl Context<'_> {
             row.change = atlas_domain::ProficiencyChange::IncreaseOne;
             row.availability = self.condition(&prompt.predicate, None)?;
             row.activation = self.condition(&rule.predicate, None)?;
-            row.eligibility = Some(OutcomeCondition::PriorRank {
+            row.eligibility = Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject,
                 comparison: GrantComparison::Exact,
                 rank: atlas_domain::ProficiencyState::Ranked(prior),
-            });
+            }));
             rows.push(row);
         }
         Some(rows)

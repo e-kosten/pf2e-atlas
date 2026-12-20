@@ -1,7 +1,8 @@
 //! Checked proficiency opportunities and the conditions on each source occurrence.
+use crate::GuardTest;
 use crate::{
-    GrantComparison, GrantExpression, GrantLifetime, ProficiencyChange, ProficiencyRank,
-    ProficiencyState, ProficiencySubject,
+    ActivationCondition, GrantLifetime, ProficiencyChange, ProficiencyRank, ProficiencyState,
+    ProficiencySubject,
 };
 use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -21,40 +22,6 @@ pub enum OutcomeDuration {
     Permanent,
     Temporary,
     Unknown,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
-pub enum OutcomeCondition {
-    /// An absent condition makes no rank assertion.
-    PriorRank {
-        subject: ProficiencySubject,
-        comparison: GrantComparison,
-        rank: ProficiencyState,
-    },
-    /// The current pick must differ from an earlier choice in this grant.
-    DifferentPick {
-        producer: usize,
-    },
-    PriorSelection {
-        providers: Vec<String>,
-        flag: String,
-        value: String,
-    },
-    ClassFeatureRank {
-        #[cfg_attr(feature = "openapi", schema(required))]
-        class: Option<String>,
-        subject: ProficiencySubject,
-        rank: ProficiencyRank,
-    },
-    #[cfg_attr(feature = "openapi", schema(no_recursion))]
-    All(Vec<Self>),
-    #[cfg_attr(feature = "openapi", schema(no_recursion))]
-    Any(Vec<Self>),
-    #[cfg_attr(feature = "openapi", schema(no_recursion))]
-    Not(Box<Self>),
-    Grant(GrantExpression),
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -114,9 +81,26 @@ pub struct FeatSubstitution {
     pub condition: String,
 }
 
+/// An earlier choice that can select this same skill. Its domain can
+/// have a different order or contain a different subset of skills.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SkillPickRef {
+    pub producer: usize,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub option: Option<usize>,
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyOutcome {
+    /// Declining this source prompt is a valid alternative.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub optional_choice: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub earlier_pick: Option<SkillPickRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub with_replacement: Option<Box<FeatSubstitution>>,
@@ -146,11 +130,11 @@ pub struct ProficiencyOutcome {
     #[cfg_attr(feature = "openapi", schema(required))]
     pub option: Option<usize>,
     #[cfg_attr(feature = "openapi", schema(required))]
-    pub availability: Option<OutcomeCondition>,
+    pub availability: Option<ActivationCondition>,
     #[cfg_attr(feature = "openapi", schema(required))]
-    pub eligibility: Option<OutcomeCondition>,
+    pub eligibility: Option<ActivationCondition>,
     #[cfg_attr(feature = "openapi", schema(required))]
-    pub activation: Option<OutcomeCondition>,
+    pub activation: Option<ActivationCondition>,
 
     #[cfg_attr(feature = "openapi", schema(required))]
     pub decision: Option<ProficiencyDecision>,
@@ -198,6 +182,8 @@ impl ProficiencyOutcome {
             grant_key: None,
             members: Vec::new(),
             alternative: None,
+            optional_choice: false,
+            earlier_pick: None,
             with_replacement: None,
             replacement: None,
             stage: None,
@@ -226,12 +212,12 @@ pub struct OutcomeTiming {
     pub earliest_level: Option<u8>,
 }
 
-impl OutcomeCondition {
+impl ActivationCondition {
     // A selected alternative already establishes an OR containing that exact
     // choice. Other guards and conjunctions still need their own explanation.
     pub fn implied_by(&self, outcome: &ProficiencyOutcome) -> bool {
         match self {
-            Self::Grant(GrantExpression::Choice {
+            ActivationCondition::Test(GuardTest::Choice {
                 producer, option, ..
             }) => Some(*producer) == outcome.producer && Some(*option) == outcome.option,
             Self::Any(parts) => parts.iter().any(|part| part.implied_by(outcome)),
@@ -246,7 +232,7 @@ impl OutcomeCondition {
 pub struct ProficiencyEquipment {
     pub record: crate::RecordKey,
     #[cfg_attr(feature = "openapi", schema(required))]
-    pub eligibility: Option<OutcomeCondition>,
+    pub eligibility: Option<ActivationCondition>,
 }
 
 /// One source decision. Each alternative describes the awards taken together.
@@ -307,6 +293,10 @@ impl ProficiencyGrant {
     ) -> ProficiencyOutcome {
         effect.grant_key = Some(self.key.clone());
         effect.alternative = Some(alternative);
+        let choice = &self.alternatives[alternative];
+        if choice.distinct && choice.picks == 2 {
+            effect.identify_first_pick(choice.effects.iter().map(|b| &b.effect));
+        }
         effect
             .replacement
             .clone_from(&self.alternatives[alternative].replacement);
@@ -345,27 +335,60 @@ impl ProficiencyBranch {
 
     /// Bind only the members admitted for this branch.
     pub fn outcomes(&self) -> impl Iterator<Item = ProficiencyOutcome> + '_ {
-        (0..self.width()).map(|i| {
-            let mut row = self.effect.clone();
-            if let Some(member) = self.effect.members.get(i) {
-                row.members = Vec::new();
-                row.bind_skill(member);
-            }
-            row
-        })
+        (0..self.width()).filter_map(|i| self.at(i))
+    }
+
+    pub fn at(&self, index: usize) -> Option<ProficiencyOutcome> {
+        if index >= self.width() {
+            return None;
+        }
+        let mut row = self.effect.clone();
+        if let Some(member) = self.effect.members.get(index) {
+            row.members.clear();
+            row.bind_skill(member);
+        }
+        Some(row)
     }
 }
 impl ProficiencyOutcome {
-    fn visit_guards(&mut self, mut visit: impl FnMut(&mut OutcomeCondition)) {
-        fn walk(c: &mut OutcomeCondition, visit: &mut impl FnMut(&mut OutcomeCondition)) {
+    pub fn identify_first_pick<'a>(
+        &mut self,
+        effects: impl Iterator<Item = &'a ProficiencyOutcome>,
+    ) {
+        if self.pick() != Some(2) {
+            return;
+        }
+        let ProficiencySubject::Skill { name } = &self.subject else {
+            return;
+        };
+        let mut refs = effects.filter(|p| p.pick() == Some(1)).filter_map(|p| {
+            let option = if p.subject == self.subject {
+                p.option
+            } else {
+                p.members.iter().find(|m| m.name == *name)?.option
+            };
+            Some(SkillPickRef {
+                producer: p.producer?,
+                option,
+            })
+        });
+        if let Some(first) = refs.next()
+            && refs.all(|r| r == first)
+        {
+            self.earlier_pick = Some(first);
+        }
+    }
+
+    fn visit_guards(&mut self, mut visit: impl FnMut(&mut ActivationCondition)) {
+        fn walk(c: &mut ActivationCondition, visit: &mut impl FnMut(&mut ActivationCondition)) {
             visit(c);
             match c {
-                OutcomeCondition::All(terms) | OutcomeCondition::Any(terms) => {
+                ActivationCondition::All(terms) | ActivationCondition::Any(terms) => {
                     for term in terms {
                         walk(term, visit)
                     }
                 }
-                OutcomeCondition::Not(inner) => walk(inner, visit),
+                ActivationCondition::Not(inner) => walk(inner, visit),
                 _ => {}
             }
         }
@@ -388,7 +411,7 @@ impl ProficiencyOutcome {
         self.option = member.option;
         let selected = self.subject.clone();
         self.visit_guards(|c| match c {
-            OutcomeCondition::PriorRank { subject, .. }
+            ActivationCondition::Test(GuardTest::PriorRank { subject, .. })
                 if matches!(
                     &*subject,
                     ProficiencySubject::SkillGroup {
@@ -398,9 +421,11 @@ impl ProficiencyOutcome {
             {
                 *subject = selected.clone()
             }
-            OutcomeCondition::DifferentPick { producer } if let Some(option) = member.option => {
-                *c = OutcomeCondition::Not(Box::new(OutcomeCondition::Grant(
-                    GrantExpression::Choice {
+            ActivationCondition::Test(GuardTest::DifferentPick { producer })
+                if let Some(option) = member.option =>
+            {
+                *c = ActivationCondition::Not(Box::new(ActivationCondition::Test(
+                    GuardTest::Choice {
                         producer: *producer,
                         option,
                         value: member.name.to_ascii_lowercase(),

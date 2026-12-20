@@ -282,7 +282,7 @@ impl PreparedRecordFrame {
 }
 
 pub struct PublicationSpool {
-    pub(crate) outcomes: crate::progression_outcomes::Preparation,
+    pub(crate) outcomes: crate::prepared_progression::Preparation,
     pub(crate) context: SourceArtifactBuildContext,
     pub(crate) packs: Vec<IndexBuildPack>,
     pub(crate) inventory: CompleteSourceInventory,
@@ -371,7 +371,11 @@ impl PublicationSpool {
             "pf2e",
             source.record.key().pack().as_str(),
         ) {
-            self.outcomes.observe(&source.record);
+            self.outcomes.observe(&source.record, &source.content_hash);
+            if crate::prepared_progression::Preparation::needs_companion_links(&source.record)? {
+                self.outcomes
+                    .observe_companion(&source.record, &source.relationships);
+            }
         }
         self.records.push(&PreparedRecordFrame {
             pack: source.record.key().pack().as_str().into(),

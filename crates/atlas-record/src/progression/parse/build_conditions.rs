@@ -5,6 +5,7 @@ use super::super::{
 use super::{
     ClassChoice, ClauseParser, Expression, Fragment, Operator, Qualification, normalize_title,
 };
+use crate::progression::EntryTest;
 use atlas_domain::TraitKey;
 use atlas_foundry_model::generated::{
     LabeledSpeedType as Speed, Language, PhysicalSystemSourceSize as Size, Sanctification,
@@ -406,10 +407,10 @@ impl ClauseParser<'_> {
 }
 
 pub(super) fn leaf(condition: BuildCondition, label: &str) -> Expression {
-    Expression::BuildCondition {
+    Expression::Test(EntryTest::BuildCondition {
         condition,
         label: label.to_owned(),
-    }
+    })
 }
 
 /// These spellings are ASCII and matched only inside a recognized full clause.

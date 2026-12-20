@@ -7,29 +7,30 @@ use atlas_app_model::{
 };
 use atlas_domain::{ProficiencyRank, ProficiencySubject, RankComparison};
 use atlas_foundry_model::generated::{FeatSystemSourceCategory, PhysicalSystemSourceSize};
+use atlas_record::progression::EntryTest;
 use atlas_record::progression::{
     BuildCondition, BuildFact, CastingRequirement, CompanionQualification, CountRequirement,
-    CountedBuildFacts, DivineRequirement, PrerequisiteExpression, QualifiedCompanionRequirement,
+    CountedBuildFacts, DivineRequirement, EntryCondition, QualifiedCompanionRequirement,
     SelectionRequirement,
 };
 
-pub(super) fn body(expression: &PrerequisiteExpression) -> ProgressionRequirementBody {
-    use PrerequisiteExpression as Source;
+pub(super) fn body(expression: &EntryCondition) -> ProgressionRequirementBody {
+    use EntryCondition as Source;
     use ProgressionRequirementBody as View;
     use atlas_app_model::ProgressionRecordQualification as Qualification;
     use atlas_record::progression::PrerequisiteEvidence::QualifiedTitle;
     match expression {
-        Source::AllOf { .. } => View::AllOf {
+        Source::All(_) => View::AllOf {
             children: Vec::new(),
         },
-        Source::AnyOf { .. } => View::AnyOf {
+        Source::Any(_) => View::AnyOf {
             children: Vec::new(),
         },
-        Source::Record {
+        Source::Test(EntryTest::Record {
             record_key,
             evidence,
             ..
-        } => View::Record {
+        }) => View::Record {
             qualification: match evidence {
                 atlas_record::progression::PrerequisiteEvidence::QualifiedIdentity => {
                     Qualification::QualifiedIdentity
@@ -39,36 +40,38 @@ pub(super) fn body(expression: &PrerequisiteExpression) -> ProgressionRequiremen
             },
             record_key: record_key.to_string(),
         },
-        Source::Proficiency { subject, minimum } => proficiency(subject, *minimum),
-        Source::DistinctSkillProficiencies { skills, minimums } => View::DistinctSkills {
-            skills: *skills,
-            minimums: *minimums,
-        },
-        Source::AttributeMinimum {
+        Source::Test(EntryTest::Proficiency { subject, minimum }) => proficiency(subject, *minimum),
+        Source::Test(EntryTest::DistinctSkillProficiencies { skills, minimums }) => {
+            View::DistinctSkills {
+                skills: *skills,
+                minimums: *minimums,
+            }
+        }
+        Source::Test(EntryTest::AttributeMinimum {
             attribute: value,
             minimum,
-        } => View::AttributeMinimum {
+        }) => View::AttributeMinimum {
             attribute: *value,
             minimum: *minimum,
         },
-        Source::Casting { requirement } => View::Casting {
+        Source::Test(EntryTest::Casting { requirement }) => View::Casting {
             requirement: casting(requirement),
         },
-        Source::Companion { capability, .. } => View::Companion {
+        Source::Test(EntryTest::Companion { capability, .. }) => View::Companion {
             capability: *capability,
         },
-        Source::BuildCondition {
+        Source::Test(EntryTest::BuildCondition {
             condition: value, ..
-        } => match condition(value) {
+        }) => match condition(value) {
             Some(condition) => View::Condition { condition },
             None => View::Unavailable {},
         },
-        Source::Unresolved { text }
+        Source::Test(EntryTest::Unresolved { text })
             if atlas_record::source_content::is_intact_prepared_text(text) =>
         {
             View::AuthoredText {}
         }
-        Source::Unresolved { .. } => View::Unavailable {},
+        Source::Test(EntryTest::Unresolved { .. }) | Source::Not(_) => View::Unavailable {},
     }
 }
 
@@ -430,12 +433,12 @@ mod tests {
                 comparison,
                 from_slots,
             };
-            let expression = PrerequisiteExpression::Casting {
+            let expression = EntryCondition::Test(EntryTest::Casting {
                 requirement: CastingRequirement::Qualified {
                     criterion: criterion.clone(),
                     label: "Can cast spells".into(),
                 },
-            };
+            });
             assert_eq!(
                 body(&expression),
                 ProgressionRequirementBody::Casting {
@@ -447,10 +450,10 @@ mod tests {
 
     #[test]
     fn distinct_skills_and_authored_text_keep_their_leaf_classes() {
-        let requirement = PrerequisiteExpression::DistinctSkillProficiencies {
+        let requirement = EntryCondition::Test(EntryTest::DistinctSkillProficiencies {
             skills: DistinctSkillSet::ArcanaOrNature,
             minimums: [ProficiencyRank::Master, ProficiencyRank::Expert],
-        };
+        });
         assert_eq!(
             body(&requirement),
             ProgressionRequirementBody::DistinctSkills {
@@ -469,7 +472,9 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                body(&PrerequisiteExpression::Unresolved { text: text.into() }),
+                body(&EntryCondition::Test(EntryTest::Unresolved {
+                    text: text.into()
+                })),
                 expected
             );
         }

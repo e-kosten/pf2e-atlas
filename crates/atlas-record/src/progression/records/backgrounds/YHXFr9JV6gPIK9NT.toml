@@ -1,0 +1,11 @@
+# Library Dweller
+owner = "backgrounds:YHXFr9JV6gPIK9NT"
+
+[lore.inherit]
+clause = "You gain the Additional Lore skill feat."
+via = "written"
+
+[lore.alternative]
+clause = "You're also trained in the Library Lore skill or a Lore skill associated with your school."
+name = "Library Lore"
+restriction = "a Lore skill associated with your school"

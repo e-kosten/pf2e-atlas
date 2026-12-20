@@ -3,6 +3,7 @@
 use super::*;
 #[cfg(test)]
 use crate::progression::skills::is_named_lore;
+use atlas_domain::GuardTest;
 use atlas_domain::{
     GrantLifetime, ProficiencyChange, ProficiencyState, ScopedPermission, SelectionPool, SkillGroup,
 };
@@ -18,6 +19,14 @@ use types::*;
 
 pub(super) static GRANTS: LazyLock<serde_json::Result<Catalog>> =
     LazyLock::new(|| serde_json::from_str(crate::progression::GRANT_REVIEWS));
+
+#[cfg(test)]
+pub(super) fn qualified_flag(key: &atlas_domain::RecordKey) -> Option<&'static str> {
+    match &GRANTS.as_ref().unwrap().get(key)?.effect {
+        Effect::QualifyChoice { flag, .. } => Some(flag),
+        Effect::Temporary { .. } => None,
+    }
+}
 
 /// Potential providers with no navigable target. Callers must verify the
 /// source before including them in progression availability.
@@ -77,100 +86,151 @@ fn matches_options(prompt: &ChoiceSetRule, eligible: Option<&[String]>) -> bool 
     }
 }
 
+/// Use the actual binding for ownership even when the surrounding evidence
+/// drifts. A missing producer/consumer pair leaves other dynamic replacements
+/// ambiguous. Fixed skills are independent.
+pub(super) struct QualifiedChoice {
+    review: &'static Review,
+    bound: Option<(usize, usize)>,
+    verified: bool,
+}
+
 impl Context<'_> {
-    pub(super) fn reviewed_domain(
+    pub(super) fn qualified_choice(
         &self,
-        field: &str,
-        producer: usize,
-        prompt: &ChoiceSetRule,
-    ) -> bool {
-        let Some(review) = GRANTS.as_ref().ok().and_then(|c| c.get(self.record.key())) else {
-            return false;
+        evidence: &mut SourceDecisions,
+    ) -> Option<QualifiedChoice> {
+        let review = GRANTS.as_ref().ok()?.get(self.record.key())?;
+        let Effect::QualifyChoice { flag, eligible, .. } = &review.effect else {
+            return None;
         };
-        matches!(&review.effect, Effect::QualifyChoice { flag, producer: index, eligible: Some(names), open: true, .. }
-            if field == review.field && producer == *index && prompt.flag.as_value() == Some(flag)
-            && matches_options(prompt, Some(names)))
+        let mut consumers = self.rules.iter().enumerate().filter_map(|(i, rule)| {
+            let RuleSource::ActiveEffectLike(effect) = rule.as_ref()? else {
+                return None;
+            };
+            let reference = PromptRef::skill_path(effect.path.as_value()?)?;
+            (reference.flag == flag && reference.member.is_none()).then_some(i)
+        });
+        let binding = match (consumers.next(), consumers.next()) {
+            (Some(index), None) => self
+                .prompt(index, flag)
+                .map(|(producer, prompt)| (index, producer, prompt)),
+            _ => None,
+        };
+        let verified = binding
+            .is_some_and(|(_, _, prompt)| matches_options(prompt, eligible.as_deref()))
+            && review.matches(self);
+        if !verified {
+            evidence.diagnostics.push(ProficiencyDiagnostic {
+                field: binding.map_or_else(
+                    || crate::progression::access::description().into(),
+                    |(index, ..)| format!("/system/rules/{index}"),
+                ),
+                reason: ProficiencyIssue::MissingWitness,
+            });
+        }
+        Some(QualifiedChoice {
+            review,
+            bound: binding.map(|(index, producer, _)| (index, producer)),
+            verified,
+        })
     }
 
     pub(super) fn reviewed_grants(&self, evidence: &mut SourceDecisions) {
-        let Some(review) = GRANTS.as_ref().ok().and_then(|c| c.get(self.record.key())) else {
+        let Some(review) = GRANTS.as_ref().ok().and_then(|m| m.get(self.record.key())) else {
             return;
         };
-        let matches = self
-            .description()
-            .is_some_and(|text| text.matches(&review.clause).count() == 1)
-            && witness(self.item).as_ref() == Some(&review.digest);
-        // A stale ordinal can now identify a different award. Locate the
-        // qualified prompt by its binding before touching any rows.
-        if let Effect::QualifyChoice { flag, eligible, .. } = &review.effect {
-            // Prefer the actual binding on drift. An equivalent list may be
-            // attached to a separate award under a different flag.
-            let has_binding = self.rules.iter().flatten().any(|rule|
-                matches!(rule, RuleSource::ChoiceSet(prompt) if prompt.flag.as_value() == Some(flag)));
-            let belongs = |row: &ProficiencyOutcome| {
-                let Some(RuleSource::ChoiceSet(prompt)) = row
-                    .producer
-                    .and_then(|i| self.rules.get(i))
-                    .and_then(Option::as_ref)
-                else {
+        let Some(field) = review.field.as_deref() else {
+            return;
+        };
+        if !review.matches(self) || !review.apply_temporary(&mut evidence.grants, field) {
+            evidence.diagnostics.push(ProficiencyDiagnostic {
+                field: field.into(),
+                reason: ProficiencyIssue::MissingWitness,
+            });
+        }
+    }
+}
+
+impl QualifiedChoice {
+    pub(super) fn excludes(&self, index: usize, path: &str) -> bool {
+        !self.verified
+            && self.bound.map_or_else(
+                || prompt_flag(path).is_some(),
+                |(consumer, _)| index == consumer,
+            )
+    }
+
+    pub(super) fn apply(&self, index: usize, rows: &mut Vec<ProficiencyOutcome>) -> bool {
+        let Some((consumer, producer)) = self.bound else {
+            return true;
+        };
+        if consumer != index {
+            return true;
+        }
+        let Effect::QualifyChoice { gm, open, .. } = &self.review.effect else {
+            return false;
+        };
+        if *open {
+            let Some(first) = rows.first() else {
+                return false;
+            };
+            let mut domain = first.clone();
+            domain.subject = selected_skill();
+            domain.selection = OutcomeSelection::Open;
+            domain.option = None;
+            domain.members.clear();
+            for row in rows.iter() {
+                let ProficiencySubject::Skill { name } = &row.subject else {
                     return false;
                 };
-                let same_flag = prompt.flag.as_value() == Some(flag);
-                let same_options = matches_options(prompt, eligible.as_deref());
-                // A changed binding can identify the disputed choice for
-                // withdrawal, but never for applying a reviewed restriction.
-                if matches {
-                    same_flag && same_options
-                } else {
-                    same_flag || (!has_binding && same_options)
+                if row.producer != Some(producer)
+                    || row.option.is_none()
+                    || row.eligibility.is_some()
+                    || row.activation.is_some()
+                    || row.rank != ProficiencyRank::Trained
+                    || row.level.is_some()
+                {
+                    return false;
                 }
-            };
-            if matches
-                && evidence
-                    .grants
-                    .iter()
-                    .any(|r| r.field == review.field && belongs(r))
-                && review.apply(&mut evidence.grants)
-            {
-                return;
+                domain.members.push(atlas_domain::SkillBinding {
+                    name: name.clone(),
+                    option: row.option,
+                });
             }
-            evidence.grants.retain(|row| !belongs(row));
-        } else if matches && review.apply(&mut evidence.grants) {
-            return;
+            rows.clear();
+            rows.push(domain);
         }
-        evidence.diagnostics.push(ProficiencyDiagnostic {
-            field: review.field.clone(),
-            reason: ProficiencyIssue::MissingWitness,
-        });
+        for row in rows {
+            if row.producer != Some(producer)
+                || (*open && row.members.is_empty())
+                || (row.subject != selected_skill()
+                    && (row.option.is_none()
+                        || !matches!(row.subject, ProficiencySubject::Skill { .. })))
+                || row.decision.is_some()
+            {
+                return false;
+            }
+            row.written = Some(self.review.clause.clone());
+            row.restrictions.clone_from(&self.review.restrictions);
+            if *gm {
+                row.decision = Some(ProficiencyDecision::GameMaster)
+            }
+        }
+        true
     }
 }
 
 impl Review {
-    fn apply(&self, rows: &mut Decisions) -> bool {
+    fn matches(&self, context: &Context) -> bool {
+        context
+            .description()
+            .is_some_and(|text| text.matches(&self.clause).count() == 1)
+            && witness(context.item).as_ref() == Some(&self.digest)
+    }
+    fn apply_temporary(&self, rows: &mut Decisions, field: &str) -> bool {
         match &self.effect {
-            Effect::QualifyChoice {
-                producer, gm, open, ..
-            } => {
-                let mut matched = false;
-                for row in rows.iter_mut().filter(|row| row.field == self.field) {
-                    if row.producer != Some(*producer)
-                        || (*open && row.members.is_empty())
-                        || (row.subject != selected_skill()
-                            && (row.option.is_none()
-                                || !matches!(row.subject, ProficiencySubject::Skill { .. })))
-                        || row.decision.is_some()
-                    {
-                        return false;
-                    }
-                    row.written = Some(self.clause.clone());
-                    row.restrictions.clone_from(&self.restrictions);
-                    if *gm {
-                        row.decision = Some(ProficiencyDecision::GameMaster);
-                    }
-                    matched = true;
-                }
-                matched
-            }
+            Effect::QualifyChoice { .. } => false,
             Effect::Temporary {
                 key,
                 target,
@@ -180,7 +240,7 @@ impl Review {
                 paired_skill_feat_divisor,
                 ranks,
             } => {
-                let Some(branches) = ranks.outcomes(target, &self.field, key) else {
+                let Some(branches) = ranks.outcomes(target, field, key) else {
                     return false;
                 };
                 for (key, mut row) in branches {
@@ -223,14 +283,15 @@ impl Ranks {
                         row.level = branch.level;
                         row.restrictions.extend(branch.restriction.iter().cloned());
                         if let Some(p) = &branch.prior {
-                            row.eligibility = Some(OutcomeCondition::PriorRank {
-                                subject: p.lore.as_ref().map_or_else(
-                                    || row.subject.clone(),
-                                    |name| ProficiencySubject::Lore { name: name.clone() },
-                                ),
-                                comparison: p.comparison,
-                                rank: ProficiencyState::from_value(p.rank.into())?,
-                            });
+                            row.eligibility =
+                                Some(ActivationCondition::Test(GuardTest::PriorRank {
+                                    subject: p.lore.as_ref().map_or_else(
+                                        || row.subject.clone(),
+                                        |name| ProficiencySubject::Lore { name: name.clone() },
+                                    ),
+                                    comparison: p.comparison,
+                                    rank: ProficiencyState::from_value(p.rank.into())?,
+                                }));
                         }
                         rows.push((key, row));
                     }
@@ -241,11 +302,11 @@ impl Ranks {
                 for rank in [Trained, Expert, Master, Legendary] {
                     for (key, mut row) in target.outcomes(field, key, rank) {
                         row.change = ProficiencyChange::IncreaseOne;
-                        row.eligibility = Some(OutcomeCondition::PriorRank {
+                        row.eligibility = Some(ActivationCondition::Test(GuardTest::PriorRank {
                             subject: row.subject.clone(),
                             comparison: GrantComparison::Exact,
                             rank: rank.preceding(),
-                        });
+                        }));
                         rows.push((key, row));
                     }
                     if rank == *cap {

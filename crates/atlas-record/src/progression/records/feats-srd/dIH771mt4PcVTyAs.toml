@@ -7,13 +7,11 @@ digest = "3d35942f2a49cc4971c565c9f84045186499b0f2e181a6d7cf2617801c44b439"
 [[training.award]]
 key = "0:376:award:1"
 clause = "You become trained in Occultism and Performance; for each of these skills in which you were already trained, you instead become trained in a skill of your choice."
-claim = [2]
-paths = ["system.skills.performance.rank"]
+claim = ["system.skills.performance.rank"]
 fallback = { condition = "you’re already trained in Performance", when = "trained", grant = [{ subjects = ["any_skill"], selection = "open", except = ["Occultism", "Performance"] }] }
 
 [[training.award]]
 key = "0:376:award:0"
 clause = "You become trained in Occultism and Performance; for each of these skills in which you were already trained, you instead become trained in a skill of your choice."
-claim = [3]
-paths = ["system.skills.occultism.rank"]
+claim = ["system.skills.occultism.rank"]
 fallback = { condition = "you’re already trained in Occultism", when = "trained", grant = [{ subjects = ["any_skill"], selection = "open", except = ["Occultism", "Performance"] }] }

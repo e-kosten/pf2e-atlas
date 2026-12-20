@@ -4,7 +4,6 @@ owner = "backgrounds:w2GSRC5uMcSUfPGJ"
 [grant]
 digest = "dab915743a56c68bdc333053eb5c01e00a29aeaf0a75926dea0b83740cba088e"
 reason = "The skill predicate checks rank but cannot identify the campaign prophecy."
-field = "/system/rules/1"
 clause = "You're trained in one skill related to the prophecy"
 restrictions = ["Choose a skill related to the prophecy you and the GM decide on."]
-effect = { kind = "qualify_choice", flag = "skill", producer = 0 }
+effect = { kind = "qualify_choice", flag = "skill" }

@@ -1,8 +1,10 @@
 //! Root character-building progression prepared against a complete source inventory.
 pub mod access;
-mod awards;
+pub mod awards;
 mod binding;
 pub mod capabilities;
+pub mod grants;
+pub mod qualification;
 pub use awards::GrantSelection;
 mod build_condition;
 mod build_facts;
@@ -21,21 +23,22 @@ pub use identity::{
 };
 mod mappings;
 mod outcomes;
+pub(crate) use outcomes::PromptRef;
 mod parse;
 pub mod timing;
 pub use outcomes::{
-    ArmorTrainingSchedule, CheckedSubstitution, OutcomeCondition, OutcomeDuration,
-    OutcomeSelection, ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue,
-    ProficiencyLink, ProficiencyOutcome, ProficiencySupport, SubstitutionClaim,
+    ActivationCondition, ArmorTrainingSchedule, CheckedSubstitution, CreationInput,
+    CreationProjection, CreationSupplement, OutcomeDuration, OutcomeSelection, PairedAward,
+    ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue, ProficiencyLink,
+    ProficiencyOutcome, ProficiencySupport, StartingGroup, StartingOption, SubstitutionClaim,
     SubstitutionDecision, armor_training_schedule, feat_substitutions, proficiency_evidence,
-    restricts_increases, symbolic_providers,
+    restricted_lore, symbolic_providers,
 };
 mod spell_advancement;
 pub use spell_advancement::SpellAdvancementPreparation;
 mod subjects;
 pub use subjects::{
-    AwardSkills, CheckedDeclaredGrant, FixedSkillGrant, SkillChoiceGrant, declared_grant_condition,
-    skill_grants_at_award,
+    AwardSkills, Declaration, FixedSkillGrant, SkillChoiceGrant, declared_grant_condition,
 };
 #[cfg(test)]
 mod tests;
@@ -110,18 +113,14 @@ pub struct ProgressionRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrerequisiteClause {
     pub locator: SourceContentLocator,
-    pub expression: PrerequisiteExpression,
+    pub expression: EntryCondition,
 }
+
+pub type EntryCondition = atlas_domain::Condition<EntryTest>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum PrerequisiteExpression {
-    AllOf {
-        children: Vec<Self>,
-    },
-    AnyOf {
-        children: Vec<Self>,
-    },
+pub enum EntryTest {
     Record {
         record_key: RecordKey,
         label: String,
@@ -186,27 +185,13 @@ pub struct TextRange {
     pub end: usize,
 }
 
-impl PrerequisiteExpression {
-    /// The exact destination and, for inline navigation, the written name.
-    pub fn linked_record(&self) -> Option<(&RecordKey, Option<TextRange>)> {
-        match self {
-            Self::Record {
-                record_key,
-                text_range,
-                ..
-            } => Some((record_key, *text_range)),
-            Self::Casting {
-                requirement:
-                    CastingRequirement::NamedSpell {
-                        record_key,
-                        text_range,
-                        ..
-                    },
-            } => Some((record_key, Some(*text_range))),
-            Self::BuildCondition { condition, .. } => condition.linked_record(),
-            _ => None,
-        }
-    }
+pub trait EntryConditionExt {
+    fn linked_record(&self) -> Option<(&RecordKey, Option<TextRange>)>;
+    fn subject_context<'a>(&self, owner: &'a RecordKey) -> Option<&'a RecordKey>;
+    fn progression_subject(
+        &self,
+        owner: &RecordKey,
+    ) -> Result<Option<ProgressionSubject<'_>>, serde_json::Error>;
 }
 
 mod skills;
@@ -230,33 +215,9 @@ impl PrerequisiteClause {
     pub fn visit_nodes<'a>(
         &'a self,
         clause_index: usize,
-        mut visit: impl FnMut(&'a PrerequisiteExpression, &str, usize, bool),
+        mut visit: impl FnMut(&'a EntryCondition, &str, usize, bool),
     ) {
-        fn walk<'a>(
-            expression: &'a PrerequisiteExpression,
-            path: &mut String,
-            depth: usize,
-            alternative: bool,
-            visit: &mut impl FnMut(&'a PrerequisiteExpression, &str, usize, bool),
-        ) {
-            visit(expression, path, depth, alternative);
-            let children = match expression {
-                PrerequisiteExpression::AllOf { children }
-                | PrerequisiteExpression::AnyOf { children } => children,
-                _ => return,
-            };
-            let alternative =
-                alternative || matches!(expression, PrerequisiteExpression::AnyOf { .. });
-            let parent_length = path.len();
-            for (index, child) in children.iter().enumerate() {
-                path.push_str(&format!("/children/{index}"));
-                walk(child, path, depth + 1, alternative, visit);
-                path.truncate(parent_length);
-            }
-        }
-
-        walk(
-            &self.expression,
+        self.expression.visit(
             &mut format!("/requirements/{clause_index}/expression"),
             0,
             false,
@@ -607,9 +568,9 @@ pub fn prepare(
             requirements.push(PrerequisiteClause {
                 locator: prepared.locator.clone(),
                 expression: if declaration.is_some_and(|d| !binding::verified(d, record, content)) {
-                    PrerequisiteExpression::Unresolved {
+                    EntryCondition::Test(EntryTest::Unresolved {
                         text: visible.trim().to_owned(),
-                    }
+                    })
                 } else {
                     parser.parse()
                 },

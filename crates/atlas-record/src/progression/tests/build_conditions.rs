@@ -1,16 +1,17 @@
 use super::*;
+use crate::progression::{EntryConditionExt, EntryTest};
 use BuildCondition::{Character, Divine, Selection};
 use CharacterRequirement as C;
 use DivineRequirement as D;
-use PrerequisiteExpression::{AllOf, AnyOf, BuildCondition as Fact, Unresolved};
+
 use SelectionRequirement as S;
 use atlas_foundry_model::generated::{LabeledSpeedType, Language, Sanctification};
 
-fn fact(condition: BuildCondition, label: &str) -> PrerequisiteExpression {
-    Fact {
+fn fact(condition: BuildCondition, label: &str) -> EntryCondition {
+    EntryCondition::Test(EntryTest::BuildCondition {
         condition,
         label: label.into(),
-    }
+    })
 }
 
 #[test]
@@ -80,22 +81,20 @@ fn character_facts_keep_subjects_counts_and_comparisons() {
         ),
         (
             "Ancient Osiriani and Sphinx languages",
-            AllOf {
-                children: vec![
-                    fact(
-                        Character(C::Language {
-                            language: Language::AncientOsiriani,
-                        }),
-                        "Ancient Osiriani language",
-                    ),
-                    fact(
-                        Character(C::Language {
-                            language: Language::Sphinx,
-                        }),
-                        "Sphinx language",
-                    ),
-                ],
-            },
+            EntryCondition::All(vec![
+                fact(
+                    Character(C::Language {
+                        language: Language::AncientOsiriani,
+                    }),
+                    "Ancient Osiriani language",
+                ),
+                fact(
+                    Character(C::Language {
+                        language: Language::Sphinx,
+                    }),
+                    "Sphinx language",
+                ),
+            ]),
         ),
         (
             "class granting no more Hit Points per level than 8 + your Constitution modifier",
@@ -106,9 +105,9 @@ fn character_facts_keep_subjects_counts_and_comparisons() {
         ),
         (
             "Your animal form has a swim Speed",
-            Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: "Your animal form has a swim Speed".into(),
-            },
+            }),
         ),
     ];
     verify_cases("packs/pf2e/feats/skill/example.json", &cases);
@@ -152,22 +151,20 @@ fn divine_conditions_keep_character_state_separate_from_deity_permission() {
         ),
         (
             "harmful font or healing font",
-            AnyOf {
-                children: vec![
-                    fact(
-                        Divine(D::HasFont {
-                            font: DivineFont::Harm,
-                        }),
-                        "harmful font",
-                    ),
-                    fact(
-                        Divine(D::HasFont {
-                            font: DivineFont::Heal,
-                        }),
-                        "healing font",
-                    ),
-                ],
-            },
+            EntryCondition::Any(vec![
+                fact(
+                    Divine(D::HasFont {
+                        font: DivineFont::Harm,
+                    }),
+                    "harmful font",
+                ),
+                fact(
+                    Divine(D::HasFont {
+                        font: DivineFont::Heal,
+                    }),
+                    "healing font",
+                ),
+            ]),
         ),
         (
             "must worship a deity that lists \"holy\" or \"unholy\" in their sanctification",
@@ -178,9 +175,9 @@ fn divine_conditions_keep_character_state_separate_from_deity_permission() {
         ),
         (
             "you follow a good-aligned deity",
-            Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: "you follow a good-aligned deity".into(),
-            },
+            }),
         ),
     ];
     verify_cases("packs/pf2e/feats/skill/example.json", &cases);
@@ -223,7 +220,7 @@ fn affiliations_name_the_dedication_choice_even_when_a_wizard_feature_matches() 
     let unrelated = progression(&owner, &index, &resolver).unwrap();
     assert!(matches!(
         unrelated.requirements[0].expression,
-        Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
 }
 
@@ -256,12 +253,10 @@ fn kinetic_element_counts_require_kineticist_context() {
         )
     );
     let unrelated = progression(&class_feat("druid", &clauses), &index, &resolver).unwrap();
-    assert!(
-        unrelated
-            .requirements
-            .iter()
-            .all(|clause| matches!(clause.expression, Unresolved { .. }))
-    );
+    assert!(unrelated.requirements.iter().all(|clause| matches!(
+        clause.expression,
+        EntryCondition::Test(EntryTest::Unresolved { .. })
+    )));
 }
 
 #[test]
@@ -280,7 +275,7 @@ fn necromancer_condition_links_to_the_exact_option_and_preserves_the_written_nam
     index.insert(&namesake, "fixture.json");
     assert!(matches!(
         progression(&owner, &index, &resolver).unwrap().requirements[0].expression,
-        Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     index.insert(&candidate, "fixture.json");
     let result = progression(&owner, &index, &resolver).unwrap();
@@ -301,7 +296,7 @@ fn necromancer_condition_links_to_the_exact_option_and_preserves_the_written_nam
     index.exclude_name("classfeatures", "Blood");
     assert!(matches!(
         progression(&owner, &index, &resolver).unwrap().requirements[0].expression,
-        Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
 }
 
@@ -335,11 +330,11 @@ fn worship_alternatives_link_but_exclusion_does_not() {
     let partial = progression(&owner, &index, &resolver).unwrap();
     assert_eq!(
         partial.requirements[0].expression,
-        Unresolved { text: raw.into() }
+        EntryCondition::Test(EntryTest::Unresolved { text: raw.into() })
     );
     index.insert(&angradd, "fixture.json");
     let result = progression(&owner, &index, &resolver).unwrap();
-    let AnyOf { children } = &result.requirements[0].expression else {
+    let EntryCondition::Any(children) = &result.requirements[0].expression else {
         panic!("expected alternatives");
     };
     let links: Vec<_> = children
@@ -363,7 +358,7 @@ fn worship_alternatives_link_but_exclusion_does_not() {
     assert_eq!(result.record_targets().len(), 2);
 }
 
-fn verify_cases(path: &str, cases: &[(&str, PrerequisiteExpression)]) {
+fn verify_cases(path: &str, cases: &[(&str, EntryCondition)]) {
     let clauses: Vec<_> = cases.iter().map(|(written, _)| *written).collect();
     let owner = feat(
         "feats-srd",

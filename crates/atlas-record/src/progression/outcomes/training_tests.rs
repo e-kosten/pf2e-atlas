@@ -1,11 +1,12 @@
+use atlas_domain::GuardTest;
 use atlas_domain::ProficiencyState::{self, Ranked};
 use clauses::subject;
-fn prior(s: &Subject, comparison: GrantComparison, rank: ProficiencyState) -> OutcomeCondition {
-    OutcomeCondition::PriorRank {
+fn prior(s: &Subject, comparison: GrantComparison, rank: ProficiencyState) -> ActivationCondition {
+    ActivationCondition::Test(GuardTest::PriorRank {
         subject: s.clone(),
         comparison,
         rank,
-    }
+    })
 }
 use super::*;
 use crate::progression::tests::record;
@@ -559,7 +560,7 @@ fn unchosen_skills_remain_available_as_substitutes() {
     let effects = &choice.alternatives[1].effects;
     let mut names = std::collections::BTreeSet::new();
     for b in effects {
-        let Some(OutcomeCondition::Any(guards)) = &b.effect.availability else {
+        let Some(ActivationCondition::Any(guards)) = &b.effect.availability else {
             panic!()
         };
         for member in &b.effect.members {
@@ -572,12 +573,12 @@ fn unchosen_skills_remain_available_as_substitutes() {
                 .map(|p| prior(&p.effect.subject, GrantComparison::AtLeast, Ranked(Trained)))
                 .collect::<Vec<_>>();
             for guard in guards {
-                let OutcomeCondition::All(tests) = guard else {
+                let ActivationCondition::All(tests) = guard else {
                     panic!()
                 };
                 assert!(matches!(
                     tests.first(),
-                    Some(OutcomeCondition::Grant(GrantExpression::Choice { .. }))
+                    Some(ActivationCondition::Test(GuardTest::Choice { .. }))
                 ));
                 expected.remove(expected.iter().position(|g| g == &tests[1]).unwrap());
             }
@@ -596,6 +597,28 @@ fn shifted_and_rewritten_prompt_inputs_cannot_retarget_a_choice() {
     let rows = read(deleted).bindings();
     assert_eq!(rows.len(), 16);
     assert!(rows.iter().all(|r| r.rank == Expert && r.pick().is_none()));
+    let mut missing_pair = v.clone();
+    missing_pair["system"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .drain(2..4);
+    let unpaired = read(missing_pair).bindings();
+    assert_eq!(unpaired.len(), 16);
+    assert!(
+        unpaired
+            .iter()
+            .all(|r| r.rank == Expert && r.pick().is_none())
+    );
+    let mut changed_expert = v.clone();
+    changed_expert["system"]["rules"][4]["choices"]["predicate"] =
+        json!(["skill:{choice|value}:rank:0"]);
+    let changed = read(changed_expert).bindings();
+    assert_eq!(changed.len(), 32);
+    assert!(
+        changed
+            .iter()
+            .all(|r| r.rank == Trained && r.pick().is_some())
+    );
     let mut shifted = v.clone();
     shifted["system"]["rules"].as_array_mut().unwrap().insert(
         0,
@@ -661,7 +684,7 @@ fn pinned_substitutions_preserve_the_whole_decision() {
     };
     assert_eq!(
         sub.effect.availability,
-        Some(OutcomeCondition::All(expected))
+        Some(ActivationCondition::All(expected))
     );
     assert_eq!(sub.effect.rank, Expert);
     assert_eq!(sub.effect.members.len(), 13);
@@ -741,7 +764,7 @@ fn pinned_substitution_uses_the_original_tradition() {
     let g = e.grants.iter().find(|g| g.alternatives.len() == 2).unwrap();
     let mut seen = std::collections::BTreeSet::new();
     for branch in &g.alternatives[1].effects {
-        let Some(OutcomeCondition::Any(guards)) = &branch.effect.availability else {
+        let Some(ActivationCondition::Any(guards)) = &branch.effect.availability else {
             panic!()
         };
         for member in &branch.effect.members {
@@ -756,11 +779,11 @@ fn pinned_substitution_uses_the_original_tradition() {
             .collect::<Vec<_>>();
             assert_eq!(guards.len(), expected.len());
             for (guard, (i, (name, token))) in guards.iter().zip(expected) {
-                let OutcomeCondition::All(parts) = guard else {
+                let ActivationCondition::All(parts) = guard else {
                     panic!()
                 };
                 assert!(
-                    matches!(&parts[0],OutcomeCondition::Grant(GrantExpression::Choice{producer:0,option,value,label_token:Some(t),..}) if *option==i && value==&name.to_ascii_lowercase() && t==token)
+                    matches!(&parts[0],ActivationCondition::Test(GuardTest::Choice{producer:0,option,value,label_token:Some(t),..}) if *option==i && value==&name.to_ascii_lowercase() && t==token)
                 );
                 assert_eq!(
                     parts[1],
@@ -806,7 +829,7 @@ fn pinned_background_open_lore_keeps_performance() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn written_choice_proves_only_its_simultaneous_grant() {
-    use crate::progression::{declared_grant_condition, skill_grants_at_award};
+    use crate::progression::{declared_grant_condition, subjects};
     let mut doc = pinned("ancestry/orc/level-1/orc-warmask");
     let facts = read(doc.clone());
     let [grant] = facts.grants.as_slice() else {
@@ -839,12 +862,14 @@ fn written_choice_proves_only_its_simultaneous_grant() {
     let proof = |doc: &serde_json::Value, field: &str| {
         let provider = record("feats-srd", doc.clone());
         let grant = declared_grant_condition(&provider, field).unwrap();
-        skill_grants_at_award(
+        subjects::coaward_training(
             &provider,
             &grant,
             field,
             &atlas_domain::RecordKey::parse("feats-srd:1Bt7uCW2WI4sM84P").unwrap(),
             "Dubious Knowledge",
+            &crate::progression::proficiency_evidence(&provider),
+            crate::progression::timing::provider_level(&provider),
         )
     };
     let field = "/system/rules/0/uuid";
@@ -867,5 +892,62 @@ fn written_choice_proves_only_its_simultaneous_grant() {
     ] {
         doc["system"]["description"]["value"] = json!(edited);
         assert!(proof(&doc, field).choices.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn automaton_training_survives_an_unrelated_insert_before_repeated_paths() {
+    let mut doc = pinned("ancestry/automaton/level-1/automaton-lore");
+    let read_base = |doc| {
+        read(doc)
+            .grants
+            .into_iter()
+            .find(|g| g.key.ends_with(":0:159"))
+            .unwrap()
+    };
+    let base = read_base(doc.clone());
+    doc["system"]["rules"].as_array_mut().unwrap().insert(0,json!({"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.medicine.rank","value":1}));
+    let moved = read_base(doc.clone());
+    assert_eq!(moved.alternatives.len(), base.alternatives.len());
+    for (i, effect) in moved.alternatives[0].effects.iter().enumerate() {
+        assert_eq!(effect.effect.field, format!("/system/rules/{}", i + 1));
+        assert_eq!(
+            effect.effect.subject,
+            base.alternatives[0].effects[i].effect.subject
+        );
+    }
+    let repeated = doc["system"]["rules"][1].clone();
+    doc["system"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .push(repeated);
+    let stale = read(doc);
+    assert!(!stale.grants.iter().any(|g| g.key == base.key));
+    assert!(
+        stale
+            .grants
+            .iter()
+            .any(|g| g.key == "enhancement/automaton-lore" && g.alternatives[0].effects.len() == 4)
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn training_conflict_reserves_only_the_fixed_rank_on_its_current_path() {
+    let mut doc = pinned("ancestry/lizardfolk/level-1/lizardfolk-lore");
+    for index in 0..=1 {
+        let evidence = read(doc.clone());
+        assert!(evidence.diagnostics.contains(&ProficiencyDiagnostic {
+            field: format!("/system/rules/{index}"),
+            reason: ProficiencyIssue::Conflict,
+        }));
+        let grant = evidence
+            .grants
+            .iter()
+            .find(|g| g.alternatives.len() == 2)
+            .unwrap();
+        assert_eq!(grant.alternatives[0].effects.len(), 3);
+        doc["system"]["rules"].as_array_mut().unwrap().swap(0, 1);
     }
 }

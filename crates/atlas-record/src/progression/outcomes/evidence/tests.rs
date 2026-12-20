@@ -1,5 +1,6 @@
 use super::*;
 use crate::progression::tests::{GrantFixture, record};
+use atlas_domain::GuardTest;
 use atlas_domain::SkillGroup;
 use serde_json::{Value, json};
 
@@ -70,11 +71,11 @@ fn pinned_named_lore_and_conditional_choices() {
         assert_eq!(choices.len(), 1, "{name}");
         assert_eq!(
             choices[0].eligibility,
-            Some(OutcomeCondition::PriorRank {
+            Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject,
                 comparison: GrantComparison::AtLeast,
                 rank: ProficiencyState::Ranked(Trained)
-            })
+            }))
         );
 
         let grants = evidence.grants;
@@ -92,7 +93,7 @@ fn pinned_named_lore_and_conditional_choices() {
         .bindings();
     let other = rows.iter().filter(|r| is_lore(r)).collect::<Vec<_>>();
     assert_eq!(other.len(), 1);
-    let Some(OutcomeCondition::Any(guards)) = &other[0].eligibility else {
+    let Some(ActivationCondition::Any(guards)) = &other[0].eligibility else {
         panic!()
     };
     assert_eq!(guards.len(), 2);
@@ -105,11 +106,13 @@ fn pinned_named_lore_and_conditional_choices() {
                 .collect::<Vec<_>>(),
             [Trained, Expert, Master, Legendary]
         );
-        assert!(guards.contains(&OutcomeCondition::PriorRank {
-            subject,
-            comparison: GrantComparison::AtLeast,
-            rank: ProficiencyState::Ranked(Trained)
-        }));
+        assert!(
+            guards.contains(&ActivationCondition::Test(GuardTest::PriorRank {
+                subject,
+                comparison: GrantComparison::AtLeast,
+                rank: ProficiencyState::Ranked(Trained)
+            }))
+        );
     }
     for field in [3, 4] {
         let mut partial = doc.clone();
@@ -194,7 +197,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         "feats/archetype/wild-hunter/level-8/wild-hunter-dedication",
         "feats/archetype/golden-league-xun/golden-league-xun-dedication",
         "feats/ancestry/versatile-heritages/talos/gildedsoul",
-        "feats/ancestry/lizardfolk/level-1/lizardfolk-lore",
         "feats/archetype/rogue/rogue-dedication",
         "feats/ancestry/shared-ancestry-feats/level-1/elemental-lore",
         "feats/ancestry/dwarf/level-1/dongun-education",
@@ -385,22 +387,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     "stale correction for {key}"
                 );
             }
-            Rule::CorrectedChoice { skills, conflict } => {
-                let field = format!("/system/rules/{conflict}");
-                assert!(
-                    evidence
-                        .diagnostics
-                        .iter()
-                        .any(|d| d.field == field && d.reason == ProficiencyIssue::Conflict),
-                    "stale correction for {key} at {field}"
-                );
-                let g = evidence
-                    .grants
-                    .iter()
-                    .find(|g| g.alternatives.len() == 2)
-                    .unwrap();
-                assert_eq!(g.alternatives[0].effects.len(), skills.len() + 1);
-            }
             Rule::PriorSelection {
                 providers,
                 exclude,
@@ -432,12 +418,12 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 assert_eq!(bindings.len(), 3);
                 for b in bindings {
                     let mut guard = b.eligibility.as_ref().unwrap();
-                    assert_eq!(matches!(guard, OutcomeCondition::Not(_)), *exclude);
-                    if let OutcomeCondition::Not(child) = guard {
+                    assert_eq!(matches!(guard, ActivationCondition::Not(_)), *exclude);
+                    if let ActivationCondition::Not(child) = guard {
                         guard = child;
                     }
                     assert!(
-                        matches!(guard,OutcomeCondition::PriorSelection {providers:keys,..} if *keys==providers.iter().map(ToString::to_string).collect::<Vec<_>>())
+                        matches!(guard,ActivationCondition::Test(GuardTest::PriorSelection{providers:keys,..}) if *keys==providers.iter().map(ToString::to_string).collect::<Vec<_>>())
                     );
                 }
             }
@@ -455,10 +441,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 assert_eq!(choices[7].option, Some(8));
                 assert_eq!(choices[7].name, "Nature");
             }
-            Rule::NamedLore {
-                name,
-                replaces: Some(replaces),
-            } => {
+            Rule::NamedLore { name, replaces } => {
                 let rows = evidence.bindings();
                 let corrected = rows.iter().filter(|r| matches!(&r.subject, ProficiencySubject::Lore { name: actual } if actual == name)).collect::<Vec<_>>();
                 assert_eq!(
@@ -478,14 +461,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 );
                 assert!(!rows.iter().any(|r| matches!(&r.subject, ProficiencySubject::Lore { name } if name == replaces)), "{key}");
             }
-            Rule::NamedLore { name, .. } => assert_eq!(
-                evidence
-                    .bindings()
-                    .iter()
-                    .filter(|p| matches!(&p.subject, ProficiencySubject::Lore{name:n} if n==name))
-                    .count(),
-                4
-            ),
             Rule::LoreIncreases { .. } => assert_eq!(evidence.bindings().len(), 4),
         }
     }
@@ -559,7 +534,7 @@ fn independent_training_preserves_the_written_prior_rank_choice() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_armor_schedules() {
-    use OutcomeCondition as Condition;
+    use ActivationCondition as Condition;
     use atlas_domain::ClassProficiency::{Heavy, Light, Medium, Unarmored};
     use atlas_domain::ProficiencyState;
     let subject = |category| ProficiencySubject::ClassCategory { category };
@@ -662,17 +637,17 @@ fn pinned_armor_schedules() {
                 .iter()
                 .map(|&category| {
                     if ranks == [Expert] {
-                        Condition::PriorRank {
+                        Condition::Test(GuardTest::PriorRank {
                             subject: subject(category),
                             comparison: GrantComparison::AtLeast,
                             rank: ProficiencyState::Ranked(rank),
-                        }
+                        })
                     } else {
-                        Condition::ClassFeatureRank {
+                        Condition::Test(GuardTest::ClassFeatureRank {
                             class: class.map(str::to_owned),
                             subject: subject(category),
                             rank,
-                        }
+                        })
                     }
                 })
                 .collect::<Vec<_>>();

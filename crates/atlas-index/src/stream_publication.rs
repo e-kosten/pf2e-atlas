@@ -27,8 +27,15 @@ pub(crate) fn write(
     let mut snapshot_root_replacements = 0u64;
     let mut content_root_replacements = 0u64;
     let mut relationship_root_replacements = 0u64;
-    c.execute("DELETE FROM progression_edges WHERE kind='feat_access'", [])?;
     let old_context = crate::read_stored_reference_context(c)?;
+    // Retained migration rows may contain an older expression encoding.
+    // Never decode them as evidence for the candidate generation.
+    if old_context
+        .as_ref()
+        .is_some_and(|old| old.progression_recipe != input.context.progression_recipe)
+    {
+        c.execute_batch("DELETE FROM progression_outcomes; DELETE FROM progression_edges; DELETE FROM record_progression;")?;
+    }
     let identities = input.identities();
     let mut prior = BTreeMap::new();
     for identity in identities {
@@ -87,14 +94,18 @@ pub(crate) fn write(
     let trait_vocabulary_changed = previous_traits != kept_traits;
     let mut next_roots = crate::BuildFrameStream::<RootUpdate>::new_in(scratch)?;
     let mut sections_to_prune = BTreeMap::<i64, BTreeSet<i64>>::new();
-    let prepared_outcomes = input.outcomes.finish();
+    let prepared_outcomes = input.outcomes.finish()?;
     let prior_progression = crate::progression::stored_roots(c)?;
     input.records(&mut |frame|{
         let source=frame.source;
         let id=crate::writer::product_id(&ids,source.record.key())?;
         let label=labels.get(source.record.key().pack().as_str()).copied().ok_or_else(||IndexError::Invalid("record pack is absent".into()))?;
         let old=prior.remove(source.record.key()).flatten();
-        let derived=crate::component_digests::DerivedComponents::project(PreparedRecordRef{source,snapshot:frame.snapshot,selection:frame.selection,lexical:frame.lexical},label,input.context.audience)?;
+        let admitted=products.contains_key(source.record.key()) && crate::reference_pack_applies(
+            input.context.reference_preparation.as_ref(), "pf2e", source.record.key().pack().as_str(),
+        );
+        let (outcomes,creation)=prepared_outcomes.project(source,admitted,&input.context.used_trait_labels)?;
+        let derived=crate::component_digests::DerivedComponents::project(PreparedRecordRef{source,snapshot:frame.snapshot,selection:frame.selection,lexical:frame.lexical},label,input.context.audience,&creation)?;
         let desired=derived.digests;
         let query_changed=old.as_ref().is_none_or(|old|old.query!=desired.query) || old_context.as_ref().is_some_and(|old|old.query_projection_version!=input.context.query_projection_version || old.query_catalog_version!=input.context.query_catalog_version);
         let snapshot_changed=old.as_ref().is_none_or(|old|old.snapshot!=desired.snapshot);
@@ -126,13 +137,6 @@ pub(crate) fn write(
             if relationship.locator.record!=*source.record.key() || source.record.node_at(&relationship.locator.owners).is_none(){return Err(IndexError::Invalid("structured relationship owner differs".into()));}
             crate::writer::write_relationship(c,id,&SourceStoredRelationship{locator:relationship.locator.clone(),ordinal,origin:"structured".into(),kind:serde_json::from_str(&serde_json::to_string(&relationship.kind)?)?,authored_target:relationship.authored_target.clone(),occurrence_path:None,resolution:relationship.resolution.clone(),details:SourceRelationshipDetails{availability:Some(relationship.availability.clone()),reference_kind:None,label:None,audiences:Vec::new()}},&ids)?;
         }}
-        let outcomes = if products.contains_key(source.record.key()) && crate::reference_pack_applies(
-            input.context.reference_preparation.as_ref(), "pf2e", source.record.key().pack().as_str(),
-        ) {
-            prepared_outcomes.project(&source.record,&source.content,&source.relationships)?
-        } else {
-            Vec::new()
-        };
         crate::progression::replace(c, &products, id, source.record.key(),
             prior_progression.contains(&id), source.progression.as_ref(), &outcomes)?;
         if sections_changed {

@@ -1,11 +1,12 @@
 use super::*;
+use crate::progression::{EntryConditionExt, EntryTest};
 
 fn requirements(owner: &SourceBackedRecord, index: &ProgressionIndex) -> ProgressionRecord {
     progression(owner, index, &SourceReferenceIndex::default()).unwrap()
 }
 
-fn source_text(text: &str) -> PrerequisiteExpression {
-    PrerequisiteExpression::Unresolved { text: text.into() }
+fn source_text(text: &str) -> EntryCondition {
+    EntryCondition::Test(EntryTest::Unresolved { text: text.into() })
 }
 
 #[test]
@@ -20,19 +21,16 @@ fn golem_grafter_keeps_both_actor_skills_in_one_alternative() {
     let result = requirements(&owner, &ProgressionIndex::new().unwrap());
     let skills = ["Arcana", "Crafting"]
         .into_iter()
-        .map(|name| PrerequisiteExpression::Proficiency {
-            subject: ProficiencySubject::Skill { name: name.into() },
-            minimum: ProficiencyRank::Expert,
+        .map(|name| {
+            EntryCondition::Test(EntryTest::Proficiency {
+                subject: ProficiencySubject::Skill { name: name.into() },
+                minimum: ProficiencyRank::Expert,
+            })
         })
         .collect();
     assert_eq!(
         result.requirements[0].expression,
-        PrerequisiteExpression::AnyOf {
-            children: vec![
-                PrerequisiteExpression::AllOf { children: skills },
-                source_text(ally),
-            ],
-        }
+        EntryCondition::Any(vec![EntryCondition::All(skills), source_text(ally),])
     );
     assert!(result.record_targets().is_empty());
 }
@@ -51,9 +49,9 @@ fn tattooed_historian_keeps_its_shared_training_threshold_and_other_clause() {
     let result = requirements(&owner, &ProgressionIndex::new().unwrap());
     assert!(matches!(
         result.requirements[0].expression,
-        PrerequisiteExpression::AttributeMinimum { minimum: 1, .. }
+        EntryCondition::Test(EntryTest::AttributeMinimum { minimum: 1, .. })
     ));
-    let PrerequisiteExpression::AnyOf { children } = &result.requirements[1].expression else {
+    let EntryCondition::Any(children) = &result.requirements[1].expression else {
         panic!("the qualifying Lore skills must be alternatives");
     };
     assert_eq!(children.len(), 4);
@@ -63,10 +61,10 @@ fn tattooed_historian_keeps_its_shared_training_threshold_and_other_clause() {
     {
         assert_eq!(
             branch,
-            &PrerequisiteExpression::Proficiency {
+            &EntryCondition::Test(EntryTest::Proficiency {
                 subject: ProficiencySubject::Lore { name: name.into() },
                 minimum: ProficiencyRank::Trained,
-            },
+            }),
         );
     }
     assert_eq!(
@@ -88,7 +86,7 @@ fn taste_blood_links_admitted_lineage_and_keeps_the_vampire_condition() {
     index.exclude_name("feats-srd", "Cel Rau");
     let prepared = requirements(&owner, &index);
     assert_eq!(prepared.requirements, replayed.requirements);
-    let PrerequisiteExpression::AnyOf { children } = &prepared.requirements[0].expression else {
+    let EntryCondition::Any(children) = &prepared.requirements[0].expression else {
         panic!("the lineage alternatives must stay open");
     };
     assert_eq!(
@@ -169,7 +167,7 @@ fn avowed_insight_requires_current_yaksha_edicts_and_leaves_the_authored_route_o
     );
     index.insert(&traitor, "traitor.json");
     let one_route = requirements(&owner, &index);
-    let PrerequisiteExpression::AnyOf { children } = &one_route.requirements[0].expression else {
+    let EntryCondition::Any(children) = &one_route.requirements[0].expression else {
         panic!("Traitor's Rebirth is still a verified option");
     };
     assert_eq!(children.len(), 2);
@@ -179,7 +177,7 @@ fn avowed_insight_requires_current_yaksha_edicts_and_leaves_the_authored_route_o
     index.insert(&fey, "firstborn.json");
     index.insert(&traitor, "traitor.json");
     let both_routes = requirements(&owner, &index);
-    let PrerequisiteExpression::AnyOf { children } = &both_routes.requirements[0].expression else {
+    let EntryCondition::Any(children) = &both_routes.requirements[0].expression else {
         panic!("both current confrontation edicts are verified options");
     };
     assert_eq!(children.len(), 3);

@@ -43,7 +43,7 @@ fn headings(effect: &Effect) -> (Kind, Kind) {
     use Kind::*;
 
     match effect {
-        Effect::Deferred(g) if g.selector.is_some() => (FeatureChoices, ConditionalChoices),
+        Effect::Deferred(g) if g.input.selector.is_some() => (FeatureChoices, ConditionalChoices),
         Effect::Deferred(_) => (GrantedFeatures, ConditionalGrants),
         Effect::Proficiency(_) => (Proficiencies, Providers),
         Effect::Advancement(Advancement::Spell(_)) => (Spellcasting, SpellcastingChanges),

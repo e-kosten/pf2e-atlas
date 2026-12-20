@@ -171,16 +171,19 @@ fn background_table_keeps_authored_slots_and_conditional_training_choices() {
         .unwrap()
         .model
         .unwrap();
-    let SourceNodeView::Item(item) = SourceNodeView::from(&source) else {
-        panic!("expected a background item");
+    let source =
+        atlas_record::source_record::SourceBackedRecord::new("backgrounds", source).unwrap();
+    let SourceNodeView::Item(item) = SourceNodeView::from(source.source()) else {
+        panic!("expected a background item")
     };
-    let key = RecordKey::parse("backgrounds:testBackground00").unwrap();
+    let creation = atlas_record::progression::CreationInput::read(&source);
+    let supplement = creation.authored(&source, false);
+    let prepared = (supplement, Vec::new());
     let SearchTableFacts::Backgrounds {
         boosts,
-        trained_skills,
-        skill_choices,
+        skill_groups,
         lore,
-    } = facts::item_facts(SearchTableKind::Backgrounds, item, &key, None).unwrap()
+    } = facts::item_facts(SearchTableKind::Backgrounds, item, Some(&prepared), None).unwrap()
     else {
         panic!("expected background facts");
     };
@@ -188,11 +191,20 @@ fn background_table_keeps_authored_slots_and_conditional_training_choices() {
     assert_eq!(boosts[0].attributes[0].label, "Intelligence");
     assert!(!boosts[0].free);
     assert!(boosts[1].free);
-    assert_eq!(trained_skills.len(), 1);
-    assert_eq!(trained_skills[0].label, "Arcana");
-    assert_eq!(skill_choices.len(), 1);
-    assert_eq!(skill_choices[0].skills.len(), 2);
-    assert!(skill_choices[0].conditional);
+    assert_eq!(skill_groups.len(), 2);
+    assert_eq!(skill_groups[0].summary, "Arcana");
+    assert_eq!(skill_groups[1].picks, 1);
+    assert_eq!(skill_groups[1].options.len(), 2);
+    assert!(skill_groups[1].options[0].eligibility.is_none());
+    assert!(skill_groups[1].options[1].eligibility.is_some());
+    assert!(
+        skill_groups[1]
+            .summary
+            .starts_with("Choose Performance or Society if ")
+    );
+    let wire = serde_json::to_value(&skill_groups).unwrap();
+    assert!(wire[1]["options"][0].get("eligibility").is_none());
+    assert!(wire[1]["options"][1]["eligibility"].is_string());
     assert_eq!(lore, ["Academia Lore"]);
 }
 

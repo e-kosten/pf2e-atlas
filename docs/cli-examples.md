@@ -230,6 +230,11 @@ proficiency effect puts `selection`, `change`, prior-rank conditions and
 An increase to Trained starts at Untrained. A rank floor can apply to
 several starting ranks.
 
+For a capability, show `condition.restriction.text` when present. For example,
+Nocturnal Senses requires low-light vision while raging. Structured conditions
+such as `prior_vision` still describe how the source selects a benefit.
+
+An unknown duration cannot establish permanent training.
 For a temporary proficiency, check `lifetime.expires`, `prohibited` and
 `permission` together. Haunting Memories bars use for permanent options
 while allowing the paired temporary skill feat. An empty prohibition list
@@ -402,12 +407,17 @@ atlas search --where 'feat.skill_prerequisites.exists(p, p.skill == "medicine" &
 atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)'
 # Find records at least two prerequisite steps downstream of Battle Medicine.
 atlas search --where 'progression_from("feats-srd:wYerMk6F1RZb0Fwt", ["prerequisites"], "indirect")'
+# Find the actions Advanced Deed grants depending on your gunslinger way.
+atlas search --where 'progression_from("classfeatures:3JLW5vPshsJf3nCY", ["conditional_grants"], "direct")'
 ```
 
 `progression_from` takes an exact starting record key, a nonempty list of
-connection types (`prerequisites`, `offers`, `grants`, `required_dedications`),
-and a depth (`direct`, `any_depth`, or `indirect`). Each step can use any
-of the selected types. The indirect mode matches records whose shortest path
+connection types (`prerequisites`, `offers`, `grants`, `conditional_grants`,
+`required_dedications`), and a depth (`direct`, `any_depth`, or `indirect`).
+Use `grants` for automatic awards, including scheduled features. Use
+`conditional_grants` for awards that depend on a condition or an earlier
+choice. Use `offers` for options you can choose, including choices unlocked
+by an earlier decision. Each step can use any of the selected types. The indirect mode matches records whose shortest path
 under those types takes at least two steps. Prerequisites includes a verified
 class selection as one step from the selected option.
 

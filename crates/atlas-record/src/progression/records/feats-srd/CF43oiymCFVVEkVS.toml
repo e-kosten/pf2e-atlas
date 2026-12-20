@@ -9,6 +9,10 @@ digest = "2b4208d6db6bf8431e9958a19d0dd7cf8f7dfc3e88b73a985f4cd17a6b5e728b"
 [[training.award]]
 key = "0:159"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.arcana.rank", "system.skills.crafting.rank"]
+claim = [{ path = "system.skills.arcana.rank", occurrence = 0 }, { path = "system.skills.crafting.rank", occurrence = 0 }]
 fallback = { condition = "you would automatically become trained in Arcana or Crafting", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Automaton Lore."
+via = "written"
+topics = ["Automaton Lore"]

@@ -1,5 +1,6 @@
 use super::*;
 use crate::progression::tests::record;
+use atlas_domain::GuardTest;
 use atlas_domain::{Expiration, OutcomeTrigger, ProficiencyRank::*, ProhibitedUse};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -93,9 +94,10 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
         let review = &GRANTS.as_ref().unwrap()[source.key()];
         let evidence = proficiency_evidence(&source);
         let qualified = matches!(review.effect, Effect::QualifyChoice { .. });
+        let source_field = review.field.as_deref().unwrap_or("/system/rules/1");
         let is_reviewed = |row: &&ProficiencyOutcome| {
             if qualified {
-                row.field == review.field
+                row.field == source_field
             } else {
                 row.grant_key.is_some() && row.lifetime.duration() == OutcomeDuration::Temporary
             }
@@ -118,7 +120,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             let field = format!("/system/rules/{}", rules.len() - 1);
             let retained = proficiency_evidence(&record(pack, sibling)).bindings();
             assert!(retained.iter().any(|p| p.field == field), "{path}");
-            assert!(!retained.iter().any(|p| p.field == review.field), "{path}");
+            assert!(!retained.iter().any(|p| p.field == source_field), "{path}");
             let mut renamed = doc.clone();
             let rules = &mut renamed["system"]["rules"];
             let flag = rules[0]["flag"].as_str().unwrap().to_owned();
@@ -138,7 +140,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             assert!(rows.iter().any(|r| r.field == "/system/rules/0"), "{path}");
             let renamed = proficiency_evidence(&record(pack, renamed));
             assert!(
-                !renamed.bindings().iter().any(|r| r.field == review.field),
+                !renamed.bindings().iter().any(|r| r.field == source_field),
                 "{path}"
             );
             let mut shifted = doc.clone();
@@ -226,7 +228,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             );
             assert!(
                 result.diagnostics.iter().any(
-                    |d| d.field == review.field && d.reason == ProficiencyIssue::MissingWitness
+                    |d| d.field == source_field && d.reason == ProficiencyIssue::MissingWitness
                 ),
                 "{path}"
             );
@@ -313,13 +315,13 @@ fn check_grant(name: &str, rows: &[&ProficiencyOutcome]) {
             ]) {
                 assert_eq!(
                     row.eligibility,
-                    Some(OutcomeCondition::PriorRank {
+                    Some(ActivationCondition::Test(GuardTest::PriorRank {
                         subject: ProficiencySubject::Lore {
                             name: "Espionage Lore".into()
                         },
                         comparison,
                         rank: ProficiencyState::Ranked(rank),
-                    })
+                    }))
                 );
             }
         }

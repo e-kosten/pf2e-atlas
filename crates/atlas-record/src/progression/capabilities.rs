@@ -1,4 +1,5 @@
 //! Permanent and temporary capability changes verified on the provider.
+use super::outcomes::{CATALOG, admission::Capability as Review};
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
 use atlas_domain::{
     Advancement, Capability as Target, CapabilityChange as Change, CapabilityGuard as Guard,
@@ -37,15 +38,13 @@ pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
         return vec![];
     };
     let mut changes = Vec::new();
-    let key = record.key().to_string();
-    let text = record
-        .authored_content_at(&crate::source_content::SourceContentLocator {
-            field: "/system/description/value".into(),
-            record: record.key().clone(),
-            owners: vec![],
-        })
-        .value()
-        .unwrap_or_default();
+    let Ok(catalog) = CATALOG.as_ref() else {
+        return vec![];
+    };
+    let review = catalog
+        .get(record.key())
+        .and_then(|e| e.capability.as_ref());
+    let text = super::access::description_text(record).unwrap_or_default();
     if let Some(features) = system.subfeatures.as_value() {
         if let Some(senses) = features.senses.as_value() {
             use atlas_foundry_model::generated::FeatSystemSourceSubfeaturesSourceFromSchemaSensesPartialBloodsenseSourceFromSchemaAcuity as Acuity;
@@ -121,19 +120,19 @@ pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
                             });
                         }
                     }
-                    if key == "feats-srd:8JyyB66LK0pOpnYv" && name == "low-light-vision" {
-                        let span = "You gain low-light vision, or you gain darkvision if your ancestry already grants you low-light vision.";
-                        if !text.contains(span) {
+                    if let Some(Review::Sense {
+                        sense,
+                        condition,
+                        clause,
+                    }) = review
+                        && name == sense
+                        && matches!(condition, Guard::PriorVision { .. })
+                    {
+                        if text.matches(clause).count() != 1 {
                             continue;
                         }
-                        row.condition = Some(Guard::PriorVision {
-                            exclude_darkvision: None,
-                            ancestry_low_light: true,
-                            prior_low_light: false,
-                            repeat: false,
-                            otherwise: true,
-                        });
-                        row.written = Some(span.into());
+                        row.condition = Some(condition.clone());
+                        row.written = Some(clause.clone());
                     }
                     changes.push(row);
                 }
@@ -178,34 +177,47 @@ pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
                 },
                 Operation::Suppress,
             );
-            let span = "Instead of an arcane thesis, you gain a personal rune";
-            if key == "classfeatures:HYTaibaCGE85rhbZ"
-                && reference.ends_with(".Arcane Thesis")
-                && text.contains(span)
+            if let Some(Review::Replacement {
+                feature,
+                with,
+                clause,
+            }) = review
+                && &reference == feature
+                && text.matches(clause).count() == 1
             {
-                row.operation = Operation::Replace {
-                    with: "a personal rune".into(),
-                };
-                row.written = Some(span.into());
+                row.operation = Operation::Replace { with: with.clone() };
+                row.written = Some(clause.clone());
             }
             changes.push(row)
         }
     }
-    let span = "During your daily preparations, you can recede into old memories to become fluent in one common language or one other language you have access to. You know this language until you prepare again. Since this knowledge is temporary, you can't use it as a prerequisite for a permanent character option.";
-    if text.contains(span) {
+    if let Some(Review::DailyLanguage {
+        clause,
+        restriction,
+    }) = review
+        && text.matches(clause).count() == 1
+    {
         let mut row = change(
             "/system/description/value".into(),
             Target::LanguageChoice,
             Operation::Choose { count: 1 },
         );
         row.lifetime = GrantLifetime::daily(vec![atlas_domain::ProhibitedUse::PermanentOption]);
-        row.condition = Some(Guard::CommonOrAccessibleLanguage);
-        row.written = Some(span.into());
+        row.condition = Some(Guard::Restriction {
+            text: restriction.clone(),
+        });
+        row.written = Some(clause.clone());
         changes.push(row)
     }
     if let Some(rules) = class_choices::rules(item) {
         for (i, rule) in rules.iter().enumerate() {
-            append_rule(&mut changes, format!("/system/rules/{i}"), &key, text, rule);
+            append_rule(
+                &mut changes,
+                format!("/system/rules/{i}"),
+                review,
+                text,
+                rule,
+            );
         }
     }
     changes.into_iter().map(Advancement::Capability).collect()
@@ -218,7 +230,13 @@ fn singleton(input: &SourcePresence<Vec<Atom>>) -> Option<&str> {
     }
 }
 
-fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rule: &RuleSource) {
+fn append_rule(
+    rows: &mut Vec<Change>,
+    field: String,
+    review: Option<&Review>,
+    text: &str,
+    rule: &RuleSource,
+) {
     match rule {
         RuleSource::MartialProficiency(p)
             if class_choices::unconditional(
@@ -248,36 +266,30 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
             if p.slug.as_value().is_some_and(|slug| slug != base) {
                 return;
             }
-            let (category, span) = match (key, base, p.same_as.as_value()) {
-                ("feats-srd:pI97a5xSg4LbBY1g", "aldori-dueling-sword", Some(SameAs::Martial)) => (
-                    atlas_domain::ClassProficiency::Martial,
-                    "You have familiarity with Aldori dueling swords, treating them as martial weapons for the purposes of proficiency.",
-                ),
-                (
-                    "feats-srd:NwMiszlcqNZWtezq",
-                    "repeating-hand-crossbow",
-                    Some(SameAs::Martial),
-                ) => (
-                    atlas_domain::ClassProficiency::Martial,
-                    "treating the repeating hand crossbow as a martial weapon for the purposes of proficiency",
-                ),
-                ("feats-srd:FZVKV1529A2jWYSH", "crescent-cross", Some(SameAs::Simple)) => (
-                    atlas_domain::ClassProficiency::Simple,
-                    "For the purposes of proficiency, you treat both its configurations as simple weapons.",
-                ),
+            let Some(Review::Weapon {
+                weapon,
+                category,
+                clause,
+            }) = review
+            else {
+                return;
+            };
+            let actual = match p.same_as.as_value() {
+                Some(SameAs::Martial) => atlas_domain::ClassProficiency::Martial,
+                Some(SameAs::Simple) => atlas_domain::ClassProficiency::Simple,
                 _ => return,
             };
-            if !text.contains(span) {
+            if weapon != base || *category != actual || text.matches(clause).count() != 1 {
                 return;
             }
             let mut row = change(
                 field,
                 Target::WeaponProficiency {
-                    weapon: base.into(),
+                    weapon: weapon.clone(),
                 },
-                Operation::InheritCategory { category },
+                Operation::InheritCategory { category: actual },
             );
-            row.written = Some(span.into());
+            row.written = Some(clause.clone());
             rows.push(row)
         }
         RuleSource::Sense(s)
@@ -297,7 +309,26 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
                 return;
             };
             let mut row = change(field, sense(&name), Operation::Grant);
-            match singleton(&s.predicate) {
+            let predicate = singleton(&s.predicate);
+            if let Some(Review::Sense {
+                sense,
+                condition: condition @ Guard::Restriction { .. },
+                clause,
+            }) = review
+                && (name == *sense || predicate == Some("self:effect:rage"))
+            {
+                // The printed condition is stricter than the predicate. A changed
+                // clause or predicate cannot fall back to an unrestricted sense.
+                if name != *sense
+                    || predicate != Some("self:effect:rage")
+                    || text.matches(clause).count() != 1
+                {
+                    return;
+                }
+                row.condition = Some(condition.clone());
+                row.written = Some(clause.clone());
+            }
+            match predicate {
                 Some("self:low-light-vision:from-ancestry") => {
                     row.condition = Some(Guard::PriorVision {
                         exclude_darkvision: None,
@@ -308,16 +339,9 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
                     })
                 }
                 Some("self:effect:rage") => {
-                    if key == "feats-srd:k0NNa5Ko4XhDdBYB" {
-                        let span = "While raging, if you have low-light vision you gain darkvision";
-                        if name != "darkvision" || !text.contains(span) {
-                            return;
-                        }
-                        row.condition = Some(Guard::RagingWithLowLightVision);
-                        row.written = Some(span.into());
-                    } else {
-                        row.condition = Some(Guard::Raging);
-                    }
+                    row.condition.get_or_insert_with(|| Guard::Restriction {
+                        text: "Only while raging.".into(),
+                    });
                     row.lifetime = GrantLifetime::event(atlas_domain::Expiration::WhileActive);
                 }
                 None if matches!(s.predicate, SourcePresence::Missing)
@@ -330,14 +354,12 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
             rows.push(row)
         }
         RuleSource::BaseSpeed(speed)
-            if speed.selector.as_value().is_some_and(|s| s == "swim")
-                && key == "feats-srd:Xr4JQO9vPvTcyR1X"
-                && class_choices::unconditional(
-                    &speed.ignored,
-                    &SourcePresence::Missing,
-                    &speed.requires_equipped,
-                    &speed.requires_investment,
-                ) =>
+            if class_choices::unconditional(
+                &speed.ignored,
+                &SourcePresence::Missing,
+                &speed.requires_equipped,
+                &speed.requires_investment,
+            ) =>
         {
             let Some(JSONValue::Number(n)) = speed.value.as_value() else {
                 return;
@@ -345,37 +367,42 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
             let Some(feet) = n.as_u64().and_then(|n| u16::try_from(n).ok()) else {
                 return;
             };
+            let Some(Review::Speed { movement, floors }) = review else {
+                return;
+            };
+            let Some(floor) = floors.iter().find(|f| f.feet == feet) else {
+                return;
+            };
+            if speed.selector.as_value() != Some(movement)
+                || !text.contains(&floor.clause)
+                || floor
+                    .repeat
+                    .as_ref()
+                    .is_some_and(|r| !text.contains(&r.clause))
+            {
+                return;
+            }
+            match (
+                floor.repeat.as_ref().map(|r| &r.predicate),
+                &speed.predicate,
+            ) {
+                (None, SourcePresence::Missing) => {}
+                (Some([first, second]), SourcePresence::Value(atoms)) if matches!(atoms.as_slice(),[Atom::Disjunction(or)] if or.additional_fields.fields().is_empty() && matches!(or.or.as_value().map(Vec::as_slice),Some([Atom::String(a),Atom::String(b)]) if a==first && b==second)) =>
+                    {}
+                _ => return,
+            }
             let mut row = change(
                 field,
                 Target::Speed {
-                    movement: "swim".into(),
+                    movement: movement.clone(),
                 },
                 Operation::SpeedFloor { feet },
             );
-            let (condition, span) = match (feet, speed.predicate.as_value().map(Vec::as_slice)) {
-                (15, None) => (
-                    Guard::Heritage {
-                        name: "fuath gremlin".into(),
-                        or_repeat_for: None,
-                    },
-                    "If you have the fuath gremlin heritage, you gain a swim Speed of 15 feet.",
-                ),
-                (25, Some([Atom::Disjunction(or)])) if matches!(or.or.as_value().map(Vec::as_slice),Some([Atom::String(h),Atom::String(s)]) if h=="heritage:haniver-gremlin"&&s=="feat:sea-gremlin:2") => {
-                    (
-                        Guard::Heritage {
-                            name: "haniver gremlin".into(),
-                            or_repeat_for: Some("fuath gremlin".into()),
-                        },
-                        "you can take this feat a second time to increase your swim Speed to 25 feet.",
-                    )
-                }
-                _ => return,
-            };
-            if !text.contains(span) {
-                return;
-            }
-            row.condition = Some(condition);
-            row.written = Some(span.into());
+            row.condition = Some(Guard::Heritage {
+                name: floor.heritage.clone(),
+                or_repeat_for: floor.repeat.as_ref().map(|r| r.heritage.clone()),
+            });
+            row.written = Some(floor.clause.clone());
             rows.push(row);
         }
         RuleSource::ActiveEffectLike(effect) if super::subjects::supported_upgrade(effect) => {
@@ -436,7 +463,9 @@ fn append_rule(rows: &mut Vec<Change>, field: String, key: &str, text: &str, rul
                     Operation::AdditionalCapacity { count },
                 );
                 row.level = level;
-                row.condition = Some(Guard::Witch);
+                row.condition = Some(Guard::Restriction {
+                    text: "For a witch’s familiar.".into(),
+                });
                 rows.push(row)
             }
         }

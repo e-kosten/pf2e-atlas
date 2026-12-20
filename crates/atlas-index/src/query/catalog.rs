@@ -11,7 +11,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 25;
+pub const QUERY_CAPABILITY_VERSION: u32 = 26;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -363,7 +363,7 @@ fn field(
                 p if p.starts_with("effect.duration.") => "authored duration in the selected fixed unit; other known units not applicable",
                 "background.restricted_attribute_boosts" => "attributes offered by authored fixed or limited-choice boost slots",
                 "background.has_free_attribute_boost" => "a standard authored boost slot listing all six attributes",
-                "background.skill_training" => "directly named skills and verified finite skill-training choices",
+                "background.skill_training" => "starting skills granted directly or available through a verified training choice",
                 PROGRESSION_EFFECTS => "verified non-proficiency changes. Target, operation, selection, duration, timing, earliest level and explicit stage level refer to the same outcome. Negation means no matching indexed outcome",
                 PROFICIENCY_GRANTS => "verified possible proficiency outcomes, including choices and temporary benefits. Negation means no matching indexed outcome",
                 SKILL_PREREQUISITES => "modeled named skill and unrestricted skill prerequisites, including alternatives",

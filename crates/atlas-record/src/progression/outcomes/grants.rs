@@ -1,7 +1,8 @@
 //! Finish source decisions once, before publishing any searchable occurrences.
 use super::*;
+use atlas_domain::GuardTest;
 use atlas_domain::{
-    OutcomeCondition as Guard, ProficiencyAlternative, ProficiencyBranch, ProficiencyGrant,
+    ActivationCondition as Guard, ProficiencyAlternative, ProficiencyBranch, ProficiencyGrant,
 };
 
 /// Arity and distinctness belong to the bound prompt or clause. Only use
@@ -36,18 +37,8 @@ struct Pending {
     )>,
 }
 
-/// A location is valid only until the next structural change.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) struct Location(usize, usize);
-
-impl std::ops::Index<Location> for Decisions {
-    type Output = ProficiencyOutcome;
-    fn index(&self, i: Location) -> &Self::Output {
-        &self.0[i.0].base[i.1]
-    }
-}
 mod binding;
-pub(in crate::progression) use binding::written_coaward;
+pub(super) use binding::coawards;
 impl Decisions {
     pub(in crate::progression) fn declare(
         &mut self,
@@ -110,14 +101,6 @@ impl Decisions {
     pub(in crate::progression) fn append(&mut self, other: Self) {
         self.0.extend(other.0)
     }
-    pub(super) fn located(&self) -> impl Iterator<Item = (Location, &ProficiencyOutcome)> {
-        self.0.iter().enumerate().flat_map(|(i, g)| {
-            g.base
-                .iter()
-                .enumerate()
-                .map(move |(j, r)| (Location(i, j), r))
-        })
-    }
     pub(in crate::progression) fn iter(&self) -> impl Iterator<Item = &ProficiencyOutcome> {
         self.0.iter().flat_map(|g| {
             g.base
@@ -143,13 +126,6 @@ impl Decisions {
             }
             !g.base.is_empty()
         });
-    }
-    pub(super) fn withdraw(&mut self, mut indices: Vec<Location>) {
-        indices.sort_by_key(|l| (l.0, l.1));
-        for i in indices.into_iter().rev() {
-            self.0[i.0].base.remove(i.1);
-        }
-        self.0.retain(|g| !g.base.is_empty());
     }
 }
 
@@ -206,11 +182,13 @@ fn valid(grant: &mut ProficiencyAlternative) -> bool {
         }
         fn checked(c: &Guard, effect: &ProficiencyOutcome, grant: &ProficiencyAlternative) -> bool {
             match c {
-                Guard::DifferentPick { producer } => grant.effects.iter().any(|b| {
-                    b.effect.producer == Some(*producer)
-                        && b.effect.pick().is_some()
-                        && b.effect.pick() < effect.pick()
-                }),
+                Guard::Test(GuardTest::DifferentPick { producer }) => {
+                    grant.effects.iter().any(|b| {
+                        b.effect.producer == Some(*producer)
+                            && b.effect.pick().is_some()
+                            && b.effect.pick() < effect.pick()
+                    })
+                }
                 Guard::All(v) | Guard::Any(v) => v.iter().all(|c| checked(c, effect, grant)),
                 Guard::Not(c) => checked(c, effect, grant),
                 _ => true,
@@ -370,6 +348,7 @@ impl SourceDecisions {
         ProficiencyEvidence {
             grants,
             diagnostics,
+            ..Default::default()
         }
     }
 }
@@ -395,7 +374,7 @@ mod tests {
         p.selection = OutcomeSelection::Open;
         p.option = Some(0);
         p.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
-        p.eligibility = previous.map(|producer| Guard::DifferentPick { producer });
+        p.eligibility = previous.map(|producer| Guard::Test(GuardTest::DifferentPick { producer }));
         p
     }
     #[test]
@@ -409,6 +388,7 @@ mod tests {
             let ProficiencyEvidence {
                 grants,
                 diagnostics,
+                ..
             } = decision(Picks::DistinctPair, rows).finish(None);
             assert!(grants.is_empty());
             assert_eq!(diagnostics[0].reason, ProficiencyIssue::Conflict);

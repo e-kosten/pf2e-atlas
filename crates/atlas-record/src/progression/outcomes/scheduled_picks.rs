@@ -1,33 +1,36 @@
 //! Daily choices preserve the identity of each pick through level and feature
 //! changes. Check the prompt's eligibility as well as each effect's guard.
 use super::*;
+use atlas_domain::GuardTest;
 use atlas_domain::{GrantOption, ProficiencyStage};
 use atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaPhase::BeforeDerived;
 use reviewed::evidence::{Gate, Rule};
 
-fn minimum_level(level: u8) -> OutcomeCondition {
-    OutcomeCondition::Grant(GrantExpression::Level {
+fn minimum_level(level: u8) -> ActivationCondition {
+    ActivationCondition::Test(GuardTest::Level {
         comparison: GrantComparison::AtLeast,
         level,
     })
 }
 
 fn gates_match(
-    allowed: &OutcomeCondition,
+    allowed: &ActivationCondition,
     subject: &ProficiencySubject,
     expert: u8,
     gates: &[Gate],
     second: bool,
 ) -> bool {
     use ProficiencyRank::*;
-    let prior = |comparison, rank: ProficiencyRank| OutcomeCondition::PriorRank {
-        subject: subject.clone(),
-        comparison,
-        rank: rank.preceding(),
+    let prior = |comparison, rank: ProficiencyRank| {
+        ActivationCondition::Test(GuardTest::PriorRank {
+            subject: subject.clone(),
+            comparison,
+            rank: rank.preceding(),
+        })
     };
     let mut expected = vec![
         prior(GrantComparison::Exact, Trained),
-        OutcomeCondition::All(vec![
+        ActivationCondition::All(vec![
             minimum_level(expert),
             prior(GrantComparison::AtMost, Expert),
         ]),
@@ -40,9 +43,9 @@ fn gates_match(
         if second && let Some(level) = gate.second_level {
             terms.push(minimum_level(level))
         }
-        expected.push(OutcomeCondition::All(terms));
+        expected.push(ActivationCondition::All(terms));
     }
-    allowed == &OutcomeCondition::Any(expected)
+    allowed == &ActivationCondition::Any(expected)
 }
 
 impl Context<'_> {
@@ -58,7 +61,7 @@ impl Context<'_> {
         flag: &str,
         value: &JSONValue,
         field: &str,
-        activation: Option<OutcomeCondition>,
+        activation: Option<ActivationCondition>,
     ) -> Option<Vec<ProficiencyOutcome>> {
         let review = self.review()?;
         let Rule::DailyPicks {
@@ -131,7 +134,7 @@ impl Context<'_> {
                     let feature = reviewed::token(GrantOption::Feature, &gate.option);
                     let expected = if second && let Some(level) = gate.second_level {
                         row.level = Some(level);
-                        OutcomeCondition::All(vec![feature, minimum_level(level)])
+                        ActivationCondition::All(vec![feature, minimum_level(level)])
                     } else {
                         feature
                     };
@@ -149,8 +152,8 @@ impl Context<'_> {
                 return None;
             }
             row.eligibility = Some(if second {
-                OutcomeCondition::All(vec![
-                    OutcomeCondition::DifferentPick { producer: first.0 },
+                ActivationCondition::All(vec![
+                    ActivationCondition::Test(GuardTest::DifferentPick { producer: first.0 }),
                     allowed,
                 ])
             } else {

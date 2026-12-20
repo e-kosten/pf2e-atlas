@@ -1,9 +1,10 @@
 //! User-facing restrictions shared by both directions and embedded routes.
 use super::{proficiency_rank_label, proficiency_subject_label, qualification};
+use atlas_domain::GuardTest;
 use atlas_domain::ProficiencyDecision;
 use atlas_domain::{
-    GrantComparison, GrantExpression, OutcomeCondition as Condition, OutcomeSelection,
-    ProficiencyOutcome, ProficiencySubject, RecordKey, SkillGroup,
+    ActivationCondition as Condition, GrantComparison, OutcomeSelection, ProficiencyOutcome,
+    ProficiencySubject, RecordKey, SkillGroup,
 };
 
 fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
@@ -63,7 +64,7 @@ fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
 
 fn class_name(guard: &Condition) -> Option<String> {
     match guard {
-        Condition::Grant(GrantExpression::Option {
+        Condition::Test(GuardTest::Option {
             family: atlas_domain::GrantOption::Class,
             value,
             ..
@@ -101,43 +102,42 @@ fn earlier_selection(
     ))
 }
 
-fn condition(value: &Condition, records: &Records) -> Option<String> {
+pub(super) fn condition(value: &Condition, records: &Records) -> Option<String> {
     Some(match value {
-        Condition::DifferentPick { .. } => "you chose a different skill first".into(),
-        Condition::ClassFeatureRank {
+        Condition::Test(GuardTest::DifferentPick { .. }) => {
+            "you chose a different skill first".into()
+        }
+        Condition::Test(GuardTest::ClassFeatureRank {
             subject,
             rank,
             class,
-        } => format!(
+        }) => format!(
             "a {}class feature grants you {} proficiency in {}",
             class.as_ref().map(|s| format!("{s} ")).unwrap_or_default(),
             proficiency_rank_label(*rank).to_lowercase(),
             proficiency_subject_label(subject)
         ),
-        Condition::PriorSelection {
+        Condition::Test(GuardTest::PriorSelection {
             providers, value, ..
-        } => earlier_selection(providers, value, true, records)?,
-        Condition::PriorRank {
+        }) => earlier_selection(providers, value, true, records)?,
+        Condition::Test(GuardTest::PriorRank {
             subject,
             comparison,
             rank,
-        } => {
+        }) => {
             let skill = proficiency_subject_label(subject);
-            let rank = rank
-                .earned()
-                .map(proficiency_rank_label)
-                .unwrap_or("Untrained")
-                .to_ascii_lowercase();
-            match (comparison, rank.as_str()) {
-                (GrantComparison::AtMost, "untrained") => format!("you’re untrained in {skill}"),
-                (GrantComparison::AtLeast, "legendary") => format!("you’re legendary in {skill}"),
-                (GrantComparison::Exact, "expert") => format!("you’re an expert in {skill}"),
-                (GrantComparison::Exact, "master") => format!("you’re a master in {skill}"),
-                (GrantComparison::Exact, _) => format!("you’re {rank} in {skill}"),
-                (GrantComparison::AtLeast, _) => format!("you’re at least {rank} in {skill}"),
-                (GrantComparison::AtMost, _) => format!("your rank in {skill} is {rank} or lower"),
-                (GrantComparison::Above, _) => format!("your rank in {skill} is above {rank}"),
-                (GrantComparison::Below, _) => format!("your rank in {skill} is below {rank}"),
+            use atlas_domain::{
+                GrantComparison::*, ProficiencyRank::Legendary, ProficiencyState::*,
+            };
+            let label = grants::state(*rank).to_lowercase();
+            match (comparison, rank) {
+                (Exact, _) | (AtMost, Untrained) | (AtLeast, Ranked(Legendary)) => {
+                    format!("you’re {} in {skill}", grants::standing(*rank))
+                }
+                (AtLeast, _) => format!("you’re at least {label} in {skill}"),
+                (AtMost, _) => format!("your rank in {skill} is {label} or lower"),
+                (Above, _) => format!("your rank in {skill} is above {label}"),
+                (Below, _) => format!("your rank in {skill} is below {label}"),
             }
         }
         Condition::All(children) | Condition::Any(children) => {
@@ -170,42 +170,40 @@ fn condition(value: &Condition, records: &Records) -> Option<String> {
             parts.join(sep)
         }
         Condition::Not(child) => {
-            let Condition::PriorSelection {
+            let Condition::Test(GuardTest::PriorSelection {
                 providers, value, ..
-            } = child.as_ref()
+            }) = child.as_ref()
             else {
                 return None;
             };
             earlier_selection(providers, value, false, records)?
         }
-        Condition::Grant(GrantExpression::Option {
+        Condition::Test(GuardTest::Option {
             family: atlas_domain::GrantOption::Runtime,
             value,
             ..
         }) if value == "parent:granter:slug:crossblooded-evolution" => {
             "you gained this bloodline through Crossblooded Evolution".into()
         }
-        Condition::Grant(GrantExpression::Option {
+        Condition::Test(GuardTest::Option {
             family: atlas_domain::GrantOption::Enhancement,
             value,
             ..
         }) if value == "automaton-lore" => "you have the Automaton Lore enhancement".into(),
-        Condition::Grant(GrantExpression::Option { value, .. }) if value == "grants-hunt-prey" => {
+        Condition::Test(GuardTest::Option { value, .. }) if value == "grants-hunt-prey" => {
             "you already have Hunt Prey".into()
         }
-        Condition::Grant(GrantExpression::Option { value, .. }) if value == "qi-spells" => {
+        Condition::Test(GuardTest::Option { value, .. }) if value == "qi-spells" => {
             "you have qi spells".into()
         }
-        Condition::Grant(GrantExpression::Option { value, .. })
-            if value == "fey-influence:unicorn" =>
-        {
+        Condition::Test(GuardTest::Option { value, .. }) if value == "fey-influence:unicorn" => {
             "you chose the unicorn influence".into()
         }
 
-        Condition::Grant(expr @ GrantExpression::Level { .. }) => {
+        expr @ Condition::Test(GuardTest::Level { .. }) => {
             format!("you’re {}", qualification::outcome_guard(expr)?)
         }
-        Condition::Grant(expr) => qualification::outcome_guard(expr)?,
+        expr => qualification::outcome_guard(expr)?,
     })
 }
 
@@ -213,7 +211,12 @@ const CHECK_CONDITION: &str = "Check the original description for when this prof
 
 fn restriction(guard: &Condition, records: &Records) -> String {
     match guard {
-        Condition::Not(child) if !matches!(child.as_ref(), Condition::PriorSelection { .. }) => {
+        Condition::Not(child)
+            if !matches!(
+                child.as_ref(),
+                Condition::Test(GuardTest::PriorSelection { .. })
+            ) =>
+        {
             condition(child, records).map(|text| format!("Doesn’t apply if {text}."))
         }
         _ => condition(guard, records).map(|text| format!("Applies if {text}.")),
@@ -234,53 +237,58 @@ fn option_label(token: &str, tradition: Option<&str>) -> Option<String> {
     })
 }
 
-// Only collapse a checked exclusion of this exact skill from the first
-// pick. Other negations keep their own wording or remain unresolved.
-fn second_pick_rank(outcome: &ProficiencyOutcome) -> Option<&Condition> {
-    let Some(Condition::All(terms)) = &outcome.eligibility else {
-        return None;
-    };
-    let [
-        rank @ Condition::PriorRank { subject, .. },
-        Condition::Not(first),
-    ] = terms.as_slice()
-    else {
-        return None;
-    };
-    let Condition::Grant(GrantExpression::Choice {
-        producer,
-        option,
-        parent: None,
-        ..
-    }) = first.as_ref()
-    else {
-        return None;
-    };
-    (outcome.pick() == Some(2)
-        && *producer < outcome.producer?
-        && *option == outcome.option?
-        && *subject == outcome.subject)
-        .then_some(rank)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GuardRole {
+    Availability,
+    Eligibility,
+    Activation,
 }
 
-/// A stage already states this minimum. Drop it only as a positive
-/// conjunct. Disjunctions and negations must retain the complete predicate.
-fn remaining_condition(guard: &Condition, effect: &ProficiencyOutcome) -> Option<Condition> {
+/// Drop only facts already expressed by the stage or pick. Never remove
+/// a child from a disjunction or from inside a negation.
+fn remaining_condition(
+    guard: &Condition,
+    effect: &ProficiencyOutcome,
+    role: GuardRole,
+    covered: &grants::Coverage<'_>,
+) -> Option<Condition> {
+    if covered.contains(role, guard) {
+        return None;
+    }
     match guard {
-        Condition::Grant(GrantExpression::Level {
+        Condition::Test(GuardTest::Level {
             comparison: GrantComparison::AtLeast,
             level,
         }) if Some(*level) == effect.level => None,
         Condition::All(terms) => {
             let mut remaining = terms
                 .iter()
-                .filter_map(|term| remaining_condition(term, effect))
+                .filter_map(|term| remaining_condition(term, effect, role, covered))
                 .collect::<Vec<_>>();
             match remaining.len() {
                 0 => None,
                 1 => remaining.pop(),
                 _ => Some(Condition::All(remaining)),
             }
+        }
+        // Binding a verified DifferentPick produces an exclusion of the
+        // same member from the earlier prompt. Only this positive conjunct
+        // is covered by the second pick's wording.
+        Condition::Not(first)
+            if role == GuardRole::Eligibility
+                && matches!(
+                    effect.decision,
+                    Some(ProficiencyDecision::Pick {
+                        position: 2,
+                        count: 2
+                    })
+                )
+                && matches!((&effect.subject, first.as_ref()),
+                    (ProficiencySubject::Skill {name}, Condition::Test(GuardTest::Choice{
+                        producer, option, value, parent: None, label: None, label_token: None,
+                    })) if effect.earlier_pick.is_some_and(|pick|pick.producer==*producer && pick.option==Some(*option)) && value.eq_ignore_ascii_case(name)) =>
+        {
+            None
         }
         _ if guard.implied_by(effect) => None,
         _ => Some(guard.clone()),
@@ -292,6 +300,7 @@ enum EligibilityView {
     Focused,
     Award,
     Schedule,
+    StartingRank,
 }
 
 /// A single acquisition test can require several existing proficiencies.
@@ -300,11 +309,11 @@ fn prior_training(test: &Condition) -> Option<String> {
         return None;
     };
     let names = terms.iter().map(|term| {
-        let Condition::PriorRank {
+        let Condition::Test(GuardTest::PriorRank{
             subject,
             comparison: GrantComparison::AtLeast,
             rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Trained),
-        } = term else { return None };
+        }) = term else { return None };
         Some(proficiency_subject_label(subject))
     }).collect::<Option<Vec<_>>>()?;
     (!names.is_empty()).then(|| names.join(" and "))
@@ -313,11 +322,11 @@ fn prior_training(test: &Condition) -> Option<String> {
 /// A named award can test one skill before the choice, even when it awards
 /// a different skill. Keep the tested subject separate from the destination.
 fn prior_skill_choice(p: &ProficiencyOutcome) -> Option<(&str, atlas_domain::ProficiencyRank)> {
-    let Condition::PriorRank {
+    let Condition::Test(GuardTest::PriorRank {
         subject: ProficiencySubject::Skill { name },
         comparison: GrantComparison::AtLeast,
         rank: atlas_domain::ProficiencyState::Ranked(rank),
-    } = p.eligibility.as_ref()?
+    }) = p.eligibility.as_ref()?
     else {
         return None;
     };
@@ -360,7 +369,7 @@ fn initial_eligibility(
         _ => "when you gained this benefit",
     };
     let (test, negation) = match test {
-        Condition::Not(term) if matches!(**term, Condition::PriorRank { .. }) => {
+        Condition::Not(term) if matches!(**term, Condition::Test(GuardTest::PriorRank { .. })) => {
             (term.as_ref(), "not ")
         }
         _ => (test, ""),
@@ -388,56 +397,56 @@ fn initial_eligibility(
     }
     if automatic
         && negation.is_empty()
-        && view == EligibilityView::Focused
+        && matches!(
+            view,
+            EligibilityView::Focused | EligibilityView::StartingRank
+        )
         && let Some(names) = prior_training(test)
     {
-        return Some(format!(
-            "Applies if you were already trained in {names} {when}."
-        ));
+        return Some(if view == EligibilityView::StartingRank {
+            format!("Trained in {names}")
+        } else {
+            format!("Applies if you were already trained in {names} {when}.")
+        });
     }
-    let requirements = tests
-        .iter()
-        .map(|term| {
-            let Condition::PriorRank {
-                subject,
-                comparison,
-                rank,
-            } = term
-            else {
-                return None;
-            };
-            if lore && !matches!(subject, ProficiencySubject::Lore { .. }) {
-                return None;
-            }
-            let name = if automatic
-                && view != EligibilityView::Focused
-                && subject == &effect.subject
-                && tests.len() == 1
-            {
-                "it".into()
-            } else {
-                proficiency_subject_label(subject)
-            };
-            let standing = grants::standing(*rank);
-            match comparison {
-                GrantComparison::Exact => Some(format!("{standing} in {name}")),
-                GrantComparison::AtMost if *rank == atlas_domain::ProficiencyState::Untrained => {
-                    Some(format!("untrained in {name}"))
-                }
-                GrantComparison::AtLeast
-                    if *rank
-                        == atlas_domain::ProficiencyState::Ranked(
-                            atlas_domain::ProficiencyRank::Trained,
-                        ) =>
-                {
-                    Some(format!("already trained in {name}"))
-                }
-                GrantComparison::AtLeast => Some(format!("at least {standing} in {name}")),
-                _ => None,
-            }
-        })
-        .collect::<Option<Vec<_>>>()?
-        .join(join);
+    use atlas_domain::{GrantComparison::*, ProficiencyRank::Trained, ProficiencyState::*};
+    let mut requirements = Vec::new();
+    for term in tests {
+        let Condition::Test(GuardTest::PriorRank {
+            subject,
+            comparison,
+            rank,
+        }) = term
+        else {
+            return None;
+        };
+        if lore && !matches!(subject, ProficiencySubject::Lore { .. }) {
+            return None;
+        }
+        let name = if automatic
+            && matches!(view, EligibilityView::Schedule | EligibilityView::Award)
+            && subject == &effect.subject
+            && tests.len() == 1
+        {
+            "it".into()
+        } else {
+            proficiency_subject_label(subject)
+        };
+        let prefix = match (comparison, rank) {
+            (Exact, _) | (AtMost, Untrained) => "",
+            (AtLeast, Ranked(Trained)) if view == EligibilityView::StartingRank => "",
+            (AtLeast, Ranked(Trained)) => "already ",
+            (AtLeast, _) => "at least ",
+            _ => return None,
+        };
+        requirements.push(format!("{prefix}{} in {name}", grants::standing(*rank)));
+    }
+    let requirements = requirements.join(join);
+    if view == EligibilityView::StartingRank {
+        let mut label = format!("{negation}{requirements}");
+        label.get_mut(..1)?.make_ascii_uppercase();
+        return Some(label);
+    }
     let test = format!("you were {negation}{requirements} {when}");
     Some(if lore {
         format!("If {test}, you also become trained in a Lore skill of your choice.")
@@ -446,7 +455,7 @@ fn initial_eligibility(
     } else if view == EligibilityView::Award {
         format!(
             "You become {} in {} if {test}.",
-            grants::standing(atlas_domain::ProficiencyState::Ranked(effect.rank)),
+            grants::standing(Ranked(effect.rank)),
             proficiency_subject_label(&effect.subject)
         )
     } else {
@@ -467,21 +476,15 @@ fn selected_training(availability: &Condition) -> Option<String> {
         return None;
     };
     let (choice, prior) = match guards.as_slice() {
-        [
-            Condition::Grant(choice @ GrantExpression::Choice { .. }),
-            prior,
-        ]
-        | [
-            prior,
-            Condition::Grant(choice @ GrantExpression::Choice { .. }),
-        ] => (choice, prior),
+        [choice @ Condition::Test(GuardTest::Choice { .. }), prior]
+        | [prior, choice @ Condition::Test(GuardTest::Choice { .. })] => (choice, prior),
         _ => return None,
     };
-    let Condition::PriorRank {
+    let Condition::Test(GuardTest::PriorRank {
         subject,
         comparison: GrantComparison::AtLeast,
         rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Trained),
-    } = prior
+    }) = prior
     else {
         return None;
     };
@@ -492,26 +495,34 @@ fn selected_training(availability: &Condition) -> Option<String> {
     ))
 }
 
-fn replacement_note(
-    replacement: &atlas_domain::ProficiencyReplacement,
-    effect: &ProficiencyOutcome,
-    count: u8,
-) -> String {
-    let when = &replacement.condition;
-    let prior = match &effect.eligibility {
-        Some(Condition::PriorRank {
+fn exact_standing(effect: &ProficiencyOutcome, guard: Option<&Condition>) -> Option<&'static str> {
+    match guard? {
+        Condition::Test(GuardTest::PriorRank {
             subject,
             comparison: GrantComparison::Exact,
             rank,
         }) if *subject == effect.subject => Some(grants::standing(*rank)),
         _ => None,
-    };
+    }
+}
+
+fn replacement_note<'a>(
+    replacement: &atlas_domain::ProficiencyReplacement,
+    effect: &'a ProficiencyOutcome,
+    count: u8,
+    covered: &mut grants::Coverage<'a>,
+) -> String {
+    let when = &replacement.condition;
+    let prior = exact_standing(effect, effect.eligibility.as_ref());
     if effect.selection == OutcomeSelection::Named {
         return format!(
             "If {when}, you can become {} in {} instead.",
             grants::standing(atlas_domain::ProficiencyState::Ranked(effect.rank)),
             proficiency_subject_label(&effect.subject)
         );
+    }
+    if let Some(test) = effect.eligibility.as_ref().filter(|_| prior.is_some()) {
+        covered.express(GuardRole::Eligibility, test);
     }
     if let atlas_domain::ProficiencySubject::Skill { name } = &effect.subject {
         let selected = effect.availability.as_ref().and_then(selected_training);
@@ -564,38 +575,33 @@ pub(super) fn notes(
     records: &Records,
 ) -> Vec<String> {
     let mut notes = outcome.restrictions.clone();
+    if outcome.optional_choice {
+        notes.push("You can decline this choice.".into());
+    }
     if let Some(pair) = &outcome.with_replacement {
         notes.push(substitution_note(pair, records));
     }
     let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
+    let mut covered = grants::Coverage::default();
     if let Some(replacement) = &outcome.replacement {
+        covered.replacement_trigger(outcome, replacement);
         let count = match choice {
             Some(ProficiencyDecision::Pick { count, .. }) => *count,
             _ => 1,
         };
-        notes.push(replacement_note(replacement, outcome, count));
-        notes.extend(lifetime_note(outcome));
-        return notes;
+        notes.push(replacement_note(replacement, outcome, count, &mut covered));
     }
-    if let Some(stage) = &outcome.stage {
-        let pick = match outcome.pick() {
-            Some(1) => "first",
-            Some(2) => "second",
-            _ => "chosen",
-        };
-        notes.push(format!("Choose {name} as the {pick} skill."));
-        if !stage.label.is_empty() {
-            let gates = stage
-                .requires
-                .iter()
-                .map(|g| g.label.as_str())
-                .chain([stage.label.as_str()])
-                .collect::<Vec<_>>();
-            notes.push(format!("Requires {}.", gates.join(" and ")));
-        }
-        notes.extend(lifetime_note(outcome));
-        return notes;
+    if let Some(stage) = &outcome.stage
+        && !stage.label.is_empty()
+    {
+        let gates = stage
+            .requires
+            .iter()
+            .map(|g| g.label.as_str())
+            .chain([stage.label.as_str()])
+            .collect::<Vec<_>>();
+        notes.push(format!("Requires {}.", gates.join(" and ")));
     }
     if let Some(parent) = outcome.lifetime.parent() {
         notes.push(format!("When you use {parent}."));
@@ -611,13 +617,69 @@ pub(super) fn notes(
         outcome.selection,
         OutcomeSelection::Named | OutcomeSelection::Open
     );
-    let second = second_pick_rank(outcome);
-    let eligibility = second
-        .or(outcome.eligibility.as_ref())
-        .and_then(|c| remaining_condition(c, outcome));
+    let eligibility = outcome
+        .eligibility
+        .as_ref()
+        .and_then(|c| remaining_condition(c, outcome, GuardRole::Eligibility, &covered));
     match (choice, eligibility.as_ref(), selected) {
-        (Some(ProficiencyDecision::LoreAlternative { restriction }), _, _) => {
-            notes.push(format!("Choose {name} or {restriction}."))
+        (Some(ProficiencyDecision::Pick { position, count: 2 }), guard, true)
+            if matches!(outcome.subject, ProficiencySubject::SkillGroup { .. }) =>
+        {
+            let kind = match outcome.subject {
+                ProficiencySubject::SkillGroup {
+                    group: SkillGroup::UndeadLore,
+                } => "type of undead",
+                ProficiencySubject::SkillGroup {
+                    group: SkillGroup::AnyLore,
+                } => "Lore skill",
+                _ => "skill",
+            };
+            let pick = if *position == 1 {
+                "your first"
+            } else {
+                "a different"
+            };
+            notes.push(format!("Choose {pick} {kind}."));
+            if let Some(guard) = guard {
+                notes.push(restriction(guard, records));
+            }
+        }
+        (Some(ProficiencyDecision::Pick { position, count: 2 }), guard, true) => {
+            let slot = if *position == 1 { "first" } else { "second" };
+            let mut action = if outcome.level.is_some() {
+                format!("Applies if you chose {name} as your {slot} skill")
+            } else {
+                format!("You can choose {name} as your {slot} skill")
+            };
+            let prior = exact_standing(outcome, guard);
+            if let Some(rank) = prior {
+                action.push_str(&format!(" if you’re {rank} in it"));
+            }
+            if *position == 2 {
+                action.push_str(if prior.is_some() || outcome.level.is_some() {
+                    " and chose a different skill first"
+                } else {
+                    " if you chose a different skill first"
+                });
+            }
+            notes.push(format!("{action}."));
+            if let Some(guard) = guard
+                && prior.is_none()
+            {
+                notes.push(restriction(guard, records));
+            }
+        }
+        (
+            Some(ProficiencyDecision::LoreAlternative {
+                restriction: alternative,
+            }),
+            guard,
+            _,
+        ) => {
+            notes.push(format!("Choose {name} or {alternative}."));
+            if let Some(test) = guard {
+                notes.push(restriction(test, records));
+            }
         }
         (Some(ProficiencyDecision::GameMaster), guard, _) => {
             if outcome.restrictions.is_empty() {
@@ -641,36 +703,23 @@ pub(super) fn notes(
         }
         (
             _,
-            Some(Condition::PriorRank {
+            Some(Condition::Test(GuardTest::PriorRank {
                 subject: atlas_domain::ProficiencySubject::Skill { name: skill },
                 comparison: GrantComparison::Exact,
                 rank,
-            }),
+            })),
             true,
         ) if skill.eq_ignore_ascii_case(&name) => {
-            let position = match choice {
-                Some(ProficiencyDecision::Pick { position: 1, .. }) => " as your first skill",
-                Some(ProficiencyDecision::Pick { position: 2, .. }) => " as your second skill",
-                _ => "",
-            };
             let prior = grants::standing(*rank);
-            if second.is_some() {
-                notes.push(format!(
-                    "You can choose {name} as your second skill if you’re {prior} in it and chose a different skill first."
-                ));
-            } else {
-                notes.push(format!(
-                    "You can choose {name}{position} if you’re {prior} in it."
-                ));
-            }
+            notes.push(format!("You can choose {name} if you’re {prior} in it."));
         }
         (
             _,
-            Some(Condition::PriorRank {
+            Some(Condition::Test(GuardTest::PriorRank {
                 subject,
                 comparison: GrantComparison::Exact,
                 rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Expert),
-            }),
+            })),
             true,
         ) if matches!(
             subject,
@@ -697,6 +746,7 @@ pub(super) fn notes(
                 },
             ),
         ),
+        (_, None, true) if outcome.replacement.is_some() => {}
         (_, None, true)
             if outcome.selection == OutcomeSelection::Named && !outcome.restrictions.is_empty() => {
         }
@@ -719,11 +769,14 @@ pub(super) fn notes(
         (_, None, true) => notes.push(format!("You can choose {name}.")),
         _ => {}
     }
-    for guard in [&outcome.availability, &outcome.activation]
-        .into_iter()
-        .flatten()
-    {
-        if let Some(other) = remaining_condition(guard, outcome) {
+    for (role, guard) in [
+        (GuardRole::Availability, &outcome.availability),
+        (GuardRole::Activation, &outcome.activation),
+    ] {
+        if let Some(other) = guard
+            .as_ref()
+            .and_then(|g| remaining_condition(g, outcome, role, &covered))
+        {
             notes.push(restriction(&other, records));
         }
     }
@@ -752,14 +805,14 @@ pub(super) fn target_label(target: &Capability) -> String {
 }
 
 pub(super) fn deferred_notes(grant: &DeferredGrant, producer: Option<&str>) -> Vec<String> {
-    let mut notes = vec![match (producer, grant.selector) {
+    let mut notes = vec![match (producer, grant.input.selector) {
         (Some(name), Some(_)) => {
             format!("You can choose this benefit if you previously gained {name}.")
         }
         (Some(name), None) => format!("Applies if you previously gained {name}."),
         _ => "Depends on an earlier selection.".to_owned(),
     }];
-    if grant.excludes.is_some() {
+    if grant.input.excludes.is_some() {
         notes.push("You can’t choose a benefit you already have.".into());
     }
     notes
@@ -790,14 +843,11 @@ pub(super) fn change_notes(effect: &Advancement) -> (&'static str, Vec<String>) 
                         };
                         format!("If {}.{exclusion}", tests.join(if *otherwise { " and " } else { " or " }))
                     }
-                    Guard::RagingWithLowLightVision=>"Only while raging and only if you have low-light vision.".into(),
-                    Guard::Raging=>"Only while raging.".into(),
+                    Guard::Restriction { text } => text.clone(),
                     Guard::Heritage{name,or_repeat_for:Some(prior)}=>format!("If you’re a {name} or you take this feat a second time as a {prior}."),
                     Guard::Heritage{name,or_repeat_for:None}=>format!("If you’re a {name}."),
                     Guard::Feat{name,present:true}=>format!("If you have {name}."),
                     Guard::Feat{name,present:false}=>format!("If you don’t have {name}."),
-                    Guard::Witch=>"For a witch’s familiar.".into(),
-                    Guard::CommonOrAccessibleLanguage=>"Choose a common language or one you have access to. You know it until your next daily preparations. It can’t qualify you for a permanent option.".into(),
                 });
             }
             if let Some(feet) = c.imprecise_range_feet {
@@ -890,138 +940,4 @@ mod grants;
 pub(super) use grants::grant_view;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use atlas_domain::{GrantOption, ProficiencyRank, ProficiencySubject};
-
-    #[test]
-    fn focused_substitute_names_the_only_qualifying_choice() {
-        let skill = |name: &str| ProficiencySubject::Skill { name: name.into() };
-        let mut p = ProficiencyOutcome::fixed(
-            "/system/rules/0".into(),
-            skill("Arcana"),
-            ProficiencyRank::Trained,
-        );
-        p.selection = OutcomeSelection::Open;
-        p.replacement = Some(atlas_domain::ProficiencyReplacement {
-            subjects: vec![skill("Arcana"), skill("Religion")],
-            scope: atlas_domain::ReplacementScope::Whole,
-            condition: "you’re already trained in the selected skill".into(),
-        });
-        let branch = |token: &str| {
-            Condition::All(vec![
-                Condition::Grant(GrantExpression::Choice {
-                    producer: 0,
-                    option: 1,
-                    value: "religion".into(),
-                    label_token: Some(token.into()),
-                    label: None,
-                    parent: None,
-                }),
-                Condition::PriorRank {
-                    subject: skill("Religion"),
-                    comparison: GrantComparison::AtLeast,
-                    rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
-                },
-            ])
-        };
-        let owner = RecordKey::parse("feats-srd:0123456789ABCDEF").unwrap();
-        let show = |p: &ProficiencyOutcome| notes(&owner, p, &Records::new());
-        p.availability = Some(Condition::Any(vec![branch("PF2E.TraitDivine")]));
-        assert_eq!(
-            show(&p),
-            [
-                "If you choose Divine and you’re already trained in Religion, you can choose Arcana instead."
-            ]
-        );
-        let expected = show(&p);
-        let Condition::All(mut guards) = branch("PF2E.TraitDivine") else {
-            unreachable!()
-        };
-        guards.reverse();
-        p.availability = Some(Condition::Any(vec![Condition::All(guards)]));
-        assert_eq!(show(&p), expected);
-        let general =
-            ["If you’re already trained in the selected skill, you can choose Arcana instead."];
-        p.availability = Some(Condition::Any(vec![branch("PF2E.Unknown")]));
-        assert_eq!(show(&p), general);
-        p.availability = Some(Condition::Any(vec![
-            branch("PF2E.TraitDivine"),
-            branch("PF2E.Unknown"),
-        ]));
-        assert_eq!(show(&p), general);
-    }
-
-    #[test]
-    fn gm_choice_does_not_offer_the_player_a_second_choice() {
-        let mut p = ProficiencyOutcome::fixed(
-            "/system/rules/1".into(),
-            ProficiencySubject::Skill {
-                name: "Nature".into(),
-            },
-            ProficiencyRank::Trained,
-        );
-        p.selection = OutcomeSelection::Open;
-        p.decision = Some(ProficiencyDecision::GameMaster);
-        p.restrictions = vec!["The GM chooses a skill.".into()];
-        assert_eq!(
-            notes(
-                &RecordKey::parse("backgrounds:0123456789ABCDEF").unwrap(),
-                &p,
-                &Records::new()
-            ),
-            p.restrictions
-        );
-    }
-
-    #[test]
-    fn names_the_bloodline_exception_and_preserves_unknown_negations() {
-        let exception = |slug: &str| {
-            Condition::Not(Box::new(Condition::Grant(GrantExpression::Option {
-                family: GrantOption::Runtime,
-                value: slug.into(),
-                producer: None,
-                label_token: None,
-            })))
-        };
-        assert_eq!(
-            restriction(
-                &exception("parent:granter:slug:crossblooded-evolution"),
-                &Records::new()
-            ),
-            "Doesn’t apply if you gained this bloodline through Crossblooded Evolution."
-        );
-        assert_eq!(
-            restriction(&exception("unknown"), &Records::new()),
-            CHECK_CONDITION
-        );
-    }
-
-    #[test]
-    fn only_suppress_an_activation_implied_by_the_exact_selection() {
-        let mut outcome = ProficiencyOutcome::fixed(
-            "/system/rules/2".into(),
-            ProficiencySubject::Skill {
-                name: "Arcana".into(),
-            },
-            ProficiencyRank::Trained,
-        );
-        outcome.producer = Some(0);
-        outcome.option = Some(1);
-        let choice = |producer, option| {
-            Condition::Grant(GrantExpression::Choice {
-                producer,
-                option,
-                value: "arcana".into(),
-                label_token: None,
-                label: None,
-                parent: None,
-            })
-        };
-        let alternatives = vec![choice(0, 0), choice(0, 1)];
-        assert!(Condition::Any(alternatives.clone()).implied_by(&outcome));
-        assert!(!Condition::All(alternatives).implied_by(&outcome));
-        assert!(!choice(1, 1).implied_by(&outcome));
-        assert!(!choice(0, 0).implied_by(&outcome));
-    }
-}
+mod tests;

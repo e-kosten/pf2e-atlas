@@ -7,6 +7,10 @@ digest = "6fbe15cab94762a5c5e1d5b96aad5dcd14ee9d64cd1b4f4d1c0f77deaf020179"
 [[training.award]]
 key = "0:139"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [1, 2]
-paths = ["system.skills.nature.rank", "system.skills.stealth.rank"]
+claim = ["system.skills.nature.rank", "system.skills.stealth.rank"]
 fallback = { condition = "you would automatically become trained in Nature or Stealth", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Leshy Lore."
+via = "schedule"
+topics = ["Leshy Lore"]

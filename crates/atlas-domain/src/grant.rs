@@ -1,4 +1,4 @@
-use crate::ProficiencyState;
+use crate::{ProficiencyRank, ProficiencyState, ProficiencySubject};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -47,14 +47,76 @@ pub enum GrantOption {
     Runtime,
 }
 
+/// Logical structure is independent of the role of a test. The leaf type
+/// limits which facts can participate at a particular point in progression.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum Condition<T> {
+    #[cfg_attr(feature = "openapi", schema(no_recursion))]
+    All(Vec<Self>),
+    #[cfg_attr(feature = "openapi", schema(no_recursion))]
+    Any(Vec<Self>),
+    #[cfg_attr(feature = "openapi", schema(no_recursion))]
+    Not(Box<Self>),
+    Test(T),
+}
+
+impl<T> Condition<T> {
+    /// Source order and multiplicity matter for exact occurrence addresses.
+    pub fn visit<'a>(
+        &'a self,
+        path: &mut String,
+        depth: usize,
+        alternative: bool,
+        visit: &mut impl FnMut(&'a Self, &str, usize, bool),
+    ) {
+        visit(self, path, depth, alternative);
+        let children = match self {
+            Self::Test(_) => return,
+            Self::Any(parts) | Self::All(parts) => parts.as_slice(),
+            Self::Not(child) => std::slice::from_ref(child.as_ref()),
+        };
+        let length = path.len();
+        for (index, child) in children.iter().enumerate() {
+            path.push_str(&format!("/children/{index}"));
+            child.visit(
+                path,
+                depth + 1,
+                alternative || matches!(self, Self::Any(_)),
+                visit,
+            );
+            path.truncate(length);
+        }
+    }
+}
+
+pub type ActivationCondition = Condition<GuardTest>;
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum GrantExpression {
-    SkillRank {
-        skill: String,
+pub enum GuardTest {
+    /// An absent condition makes no rank assertion.
+    PriorRank {
+        subject: ProficiencySubject,
         comparison: GrantComparison,
         rank: ProficiencyState,
+    },
+    /// The current pick must differ from an earlier choice in this grant.
+    DifferentPick {
+        producer: usize,
+    },
+    PriorSelection {
+        providers: Vec<String>,
+        flag: String,
+        value: String,
+    },
+    ClassFeatureRank {
+        #[cfg_attr(feature = "openapi", schema(required))]
+        class: Option<String>,
+        subject: ProficiencySubject,
+        rank: ProficiencyRank,
     },
     Level {
         comparison: GrantComparison,
@@ -83,19 +145,7 @@ pub enum GrantExpression {
         label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "openapi", schema(no_recursion, nullable = false))]
-        parent: Option<Box<Self>>,
-    },
-    All {
-        #[cfg_attr(feature = "openapi", schema(no_recursion))]
-        children: Vec<Self>,
-    },
-    Any {
-        #[cfg_attr(feature = "openapi", schema(no_recursion))]
-        children: Vec<Self>,
-    },
-    Not {
-        #[cfg_attr(feature = "openapi", schema(no_recursion))]
-        child: Box<Self>,
+        parent: Option<Box<ActivationCondition>>,
     },
     Unsupported {
         reason: UnsupportedGrantReason,

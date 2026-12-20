@@ -1,8 +1,9 @@
 //! The first supported opportunity, independent of actual character eligibility.
 use crate::source_record::SourceBackedRecord;
+use atlas_domain::GuardTest;
 use atlas_domain::{
-    Advancement, GrantExpression, GrantOption, OutcomeCondition as Condition, OutcomeDuration,
-    OutcomeTiming, OutcomeTrigger as Trigger, ProficiencyOutcome,
+    ActivationCondition as Condition, Advancement, GrantOption, OutcomeDuration, OutcomeTiming,
+    OutcomeTrigger as Trigger, ProficiencyOutcome,
 };
 
 pub fn provider_level(record: &SourceBackedRecord) -> Option<u8> {
@@ -14,6 +15,29 @@ pub fn provider_level(record: &SourceBackedRecord) -> Option<u8> {
     };
     // A boon may have a zero placeholder and no level of acquisition.
     super::access::feat_level(feat.system.as_value()?).filter(|level| *level > 0)
+}
+
+/// Compose a specific receipt with a benefit. The provider's printed level
+/// is not a stage and cannot constrain a granted earlier receipt.
+pub fn on_receipt(
+    received: Option<u8>,
+    stage: Option<u8>,
+    intrinsic: OutcomeTiming,
+) -> OutcomeTiming {
+    match intrinsic.trigger {
+        Trigger::Unknown => intrinsic,
+        Trigger::Event | Trigger::DailyPreparations => OutcomeTiming {
+            trigger: intrinsic.trigger,
+            earliest_level: received.map(|level| level.max(stage.unwrap_or_default())),
+        },
+        Trigger::Acquisition | Trigger::Level => match received {
+            Some(level) => direct(Some(level), stage),
+            None => OutcomeTiming {
+                trigger: intrinsic.trigger,
+                earliest_level: None,
+            },
+        },
+    }
 }
 
 fn opportunity(provider: Option<u8>, stage: Option<u8>, trigger: Trigger) -> OutcomeTiming {
@@ -40,44 +64,46 @@ fn direct(provider: Option<u8>, stage: Option<u8>) -> OutcomeTiming {
 // does not have a known upgrade date just because the feat has a level.
 fn local(condition: &Condition, subject: &atlas_domain::ProficiencySubject) -> bool {
     match condition {
-        Condition::Grant(GrantExpression::Choice { parent, .. }) => {
+        Condition::Test(GuardTest::Choice { parent, .. }) => {
             parent.as_deref().is_none_or(prompt_guard)
         }
-        Condition::Grant(GrantExpression::Level { .. }) => true,
-        Condition::Grant(GrantExpression::Option { family, .. }) => {
+        Condition::Test(GuardTest::Level { .. }) => true,
+        Condition::Test(GuardTest::Option { family, .. }) => {
             matches!(family, GrantOption::Class | GrantOption::Heritage)
         }
         Condition::All(terms) => terms.iter().all(|term| local(term, subject)),
         Condition::Any(terms) => {
             !terms.is_empty()
                 && terms.iter().all(|c| {
-                    matches!(c, Condition::Grant(GrantExpression::Choice { .. }))
-                        && local(c, subject)
+                    matches!(c, Condition::Test(GuardTest::Choice { .. })) && local(c, subject)
                 })
         }
-        Condition::PriorRank {
+        Condition::Test(GuardTest::PriorRank {
             subject: atlas_domain::ProficiencySubject::Skill { name: skill },
             comparison,
             ..
-        } => {
+        }) => {
             *comparison == atlas_domain::GrantComparison::Exact
                 && matches!(subject,atlas_domain::ProficiencySubject::Skill{name} if name.eq_ignore_ascii_case(skill))
         }
-        Condition::PriorRank {
+        Condition::Test(GuardTest::PriorRank {
             subject: atlas_domain::ProficiencySubject::SkillGroup { .. },
             ..
-        } => false,
-        Condition::PriorRank { .. }
-        | Condition::DifferentPick { .. }
-        | Condition::PriorSelection { .. } => true,
+        }) => false,
+        Condition::Test(GuardTest::PriorRank { .. })
+        | Condition::Test(GuardTest::DifferentPick { .. })
+        | Condition::Test(GuardTest::PriorSelection { .. }) => true,
         _ => false,
     }
 }
 
-fn prompt_guard(g: &GrantExpression) -> bool {
+fn prompt_guard(g: &Condition) -> bool {
     match g {
-        GrantExpression::SkillRank { .. } => true,
-        GrantExpression::Any { children } | GrantExpression::All { children } => {
+        Condition::Test(GuardTest::PriorRank {
+            subject: atlas_domain::ProficiencySubject::Skill { .. },
+            ..
+        }) => true,
+        Condition::Any(children) | Condition::All(children) => {
             !children.is_empty() && children.iter().all(prompt_guard)
         }
         _ => false,
@@ -142,11 +168,11 @@ pub(super) fn resolve_prior_ranks(grants: &mut [atlas_domain::ProficiencyGrant])
             for (position, branch) in group.effects.iter().enumerate() {
                 let row = &branch.effect;
                 let (
-                    Some(Condition::PriorRank {
+                    Some(Condition::Test(GuardTest::PriorRank {
                         subject,
                         comparison,
                         rank,
-                    }),
+                    })),
                     Some(start),
                 ) = (&row.eligibility, branch.timing.earliest_level)
                 else {
@@ -274,16 +300,29 @@ pub fn advancement(provider: Option<u8>, effect: &Advancement) -> OutcomeTiming 
     }
 }
 
-pub fn deferred(level: Option<u8>) -> OutcomeTiming {
-    if level.is_some() {
-        opportunity(None, level, Trigger::Level)
-    } else {
-        unknown()
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_an_independent_stage_constrains_a_receipt() {
+        let standalone = super::direct(Some(10), None);
+        for (receipt, stage, want, trigger) in [
+            (Some(12), None, Some(12), super::Trigger::Acquisition),
+            (Some(4), None, Some(4), super::Trigger::Acquisition),
+            (Some(4), Some(7), Some(7), super::Trigger::Level),
+            (Some(12), Some(7), Some(12), super::Trigger::Acquisition),
+            (None, Some(7), None, super::Trigger::Acquisition),
+        ] {
+            assert_eq!(
+                super::on_receipt(receipt, stage, standalone),
+                super::OutcomeTiming {
+                    trigger,
+                    earliest_level: want
+                }
+            );
+        }
+        assert_eq!(standalone.earliest_level, Some(10));
+    }
+
     use super::*;
     #[test]
     fn exact_rank_opportunities_need_a_unique_unconditional_window() {
@@ -321,7 +360,7 @@ mod tests {
         assert_eq!(get(&source, 4), None);
         source.alternatives[0].effects[1] = stage(Master, 7);
         source.alternatives[0].effects[1].effect.availability =
-            Some(Condition::DifferentPick { producer: 1 });
+            Some(Condition::Test(GuardTest::DifferentPick { producer: 1 }));
         assert_eq!(get(&source, 4), None);
     }
 
@@ -336,13 +375,13 @@ mod tests {
         );
         assert_eq!(initial_proficiency(Some(1), &row), direct(Some(1), None));
         row.rank = atlas_domain::ProficiencyRank::Expert;
-        row.activation = Some(Condition::PriorRank {
+        row.activation = Some(Condition::Test(GuardTest::PriorRank {
             subject: atlas_domain::ProficiencySubject::Skill {
                 name: "Occultism".into(),
             },
             comparison: atlas_domain::GrantComparison::AtLeast,
             rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Legendary),
-        });
+        }));
         assert_eq!(initial_proficiency(Some(1), &row), unknown());
     }
     #[test]
@@ -368,23 +407,25 @@ mod tests {
                 earliest_level: Some(2)
             }
         );
-        row.activation = Some(Condition::Grant(GrantExpression::Choice {
+        row.activation = Some(Condition::Test(GuardTest::Choice {
             producer: 0,
             option: 1,
             value: "deception-expert".into(),
             label_token: None,
             label: None,
-            parent: Some(Box::new(GrantExpression::Any {
-                children: ["Deception", "Diplomacy"]
-                    .map(|skill| GrantExpression::SkillRank {
-                        skill: skill.into(),
-                        comparison: atlas_domain::GrantComparison::AtMost,
-                        rank: atlas_domain::ProficiencyState::Ranked(
-                            atlas_domain::ProficiencyRank::Trained,
-                        ),
+            parent: Some(Box::new(Condition::Any(
+                ["Deception", "Diplomacy"]
+                    .map(|skill| {
+                        Condition::Test(GuardTest::PriorRank {
+                            subject: atlas_domain::ProficiencySubject::Skill { name: skill.into() },
+                            comparison: atlas_domain::GrantComparison::AtMost,
+                            rank: atlas_domain::ProficiencyState::Ranked(
+                                atlas_domain::ProficiencyRank::Trained,
+                            ),
+                        })
                     })
                     .into(),
-            })),
+            ))),
         }));
         assert_eq!(initial_proficiency(Some(2), &row), direct(Some(2), None));
         row.lifetime = atlas_domain::GrantLifetime::Temporary {
@@ -395,7 +436,7 @@ mod tests {
         };
         assert_eq!(initial_proficiency(Some(2), &row), unknown());
         row.lifetime = atlas_domain::GrantLifetime::event(atlas_domain::Expiration::Unknown);
-        row.activation = Some(Condition::Grant(GrantExpression::Option {
+        row.activation = Some(Condition::Test(GuardTest::Option {
             family: GrantOption::Feature,
             value: "adept".into(),
             producer: None,

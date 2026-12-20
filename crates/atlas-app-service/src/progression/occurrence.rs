@@ -43,15 +43,15 @@ fn selector(
         selector_level: *selector_level,
         maximum_feat_level: *maximum_feat_level,
         excluded_traits: excluded_traits.clone(),
-        // The checked selector reader populates this field only for its verified
-        // half-character-level prerequisite template.
-        prerequisite_level: effective_level.as_ref().map(|text| {
-            ProgressionPrerequisiteLevelView::HalfCharacterLevel {
-                authored_text: text.clone(),
-            }
+        prerequisite_level: effective_level.as_ref().map(|policy| match policy {
+            atlas_record::progression::access::PrerequisiteLevel::HalfCharacterLevel {
+                authored_text,
+            } => ProgressionPrerequisiteLevelView::HalfCharacterLevel {
+                authored_text: authored_text.clone(),
+            },
         }),
         repeatable: *repeatable,
-        requires_bard_muse: option_tag.as_deref() == Some("bard-muse"),
+        requires_bard_muse: *option_tag == Some(atlas_domain::SelectedClassOption::BardMuse),
         authored_notes: notes.clone(),
         occurrence_id: occurrence_id.to_owned(),
         evidence: evidence_view(EvidenceKind::MulticlassSelector, locator, None),
@@ -92,65 +92,59 @@ fn explicit_facts(
     occurrence_id: &str,
 ) -> Option<Facts> {
     let (mechanism, route_level, evidence) = match mechanism {
-        AccessMechanism::Selectable { level, pool } => {
+        AccessMechanism::Selectable { level, terms, .. } => {
             use atlas_app_model::ProgressionSelectionView as Selection;
-            use atlas_record::progression::access::selectable::Pool::*;
-            let selection = match pool {
-                GeneralTraining => Selection::GeneralFeat {
-                    level: pool.maximum_level()?,
-                    distinct_on_repeat: true,
+            use atlas_record::progression::access::selectable::SelectionRestrictions as R;
+            let selection = match terms.restrictions {
+                R::General { distinct_on_repeat } => Selection::GeneralFeat {
+                    level: terms.maximum?,
+                    distinct_on_repeat,
                 },
-                NaturalAmbition => Selection::OwnClassFeat {
-                    level: pool.maximum_level()?,
+                R::OwnClass => Selection::OwnClassFeat {
+                    level: terms.maximum?,
                 },
-                AncestralParagon => Selection::ApplicableAncestryFeat {
-                    level: pool.maximum_level()?,
+                R::Ancestry => Selection::ApplicableAncestryFeat {
+                    level: terms.maximum?,
                 },
-                AdoptedAncestry => Selection::AdoptedAncestryFeat {
-                    requires_gm_ruling: true,
-                },
-                ElfAtavism => Selection::ElfHeritage {
-                    requires_existing_features: true,
-                },
-                Multitalented => Selection::MulticlassDedication {
-                    level: pool.maximum_level()?,
-                    waive_prior_archetype_lock: true,
-                    waive_attributes_if_aiuvarin: true,
-                },
-                CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => {
-                    Selection::DailyFighterFeat {
-                        pick: if *pool == ImprovedFlexibilitySecond {
-                            2
-                        } else {
-                            1
-                        },
-                        maximum_level: pool.maximum_level()?,
-                        may_use_first_pick: *pool == ImprovedFlexibilitySecond,
-                        expires_at_next_daily_preparations: true,
-                    }
+                R::Adopted { requires_gm_ruling } => {
+                    Selection::AdoptedAncestryFeat { requires_gm_ruling }
                 }
+                R::Elf {
+                    requires_existing_features,
+                } => Selection::ElfHeritage {
+                    requires_existing_features,
+                },
+                R::Dedication {
+                    waive_prior_archetype_lock,
+                    waive_attributes_if_aiuvarin,
+                } => Selection::MulticlassDedication {
+                    level: terms.maximum?,
+                    waive_prior_archetype_lock,
+                    waive_attributes_if_aiuvarin,
+                },
+                R::Daily {
+                    pick,
+                    may_use_first_pick,
+                    expires_at_next_daily_preparations,
+                } => Selection::DailyFighterFeat {
+                    pick,
+                    maximum_level: terms.maximum?,
+                    may_use_first_pick,
+                    expires_at_next_daily_preparations,
+                },
             };
             let mut evidence = vec![evidence_view(EvidenceKind::Selection, locator, None)];
-            let mut add = |field: &str| {
+            for field in &terms.witnesses {
                 let mut source = locator.clone();
-                source.field = field.into();
+                source.field.clone_from(field);
                 evidence.push(evidence_view(EvidenceKind::Selection, &source, None));
-            };
-            if locator.field != "/system/description/value" {
-                add("/system/description/value");
-                if *pool == AdoptedAncestry {
-                    add("/system/rules/1");
-                    add("/system/rules/2");
-                } else {
-                    add("/system/rules/1/uuid");
-                }
             }
             return Some((
                 Mechanism::Selectable { selection },
-                Some(if *pool == AdoptedAncestry {
-                    Level::Printed {}
-                } else {
+                Some(if terms.offered {
                     Level::Offered { level: *level }
+                } else {
+                    Level::Printed {}
                 }),
                 evidence,
             ));
@@ -159,16 +153,25 @@ fn explicit_facts(
             level,
             skill,
             evidence,
+            listing,
             ..
-        } => (
-            Mechanism::ArchetypeFeat { skill_feat: *skill },
-            Some(Level::Offered { level: *level }),
-            evidence_view(
-                EvidenceKind::ArchetypeListing,
-                &evidence.field,
-                Some(&evidence.path),
-            ),
-        ),
+        } => {
+            let evidence = std::iter::once(evidence)
+                .chain(&listing.supporting)
+                .map(|citation| {
+                    evidence_view(
+                        EvidenceKind::ArchetypeListing,
+                        &citation.field,
+                        Some(&citation.path),
+                    )
+                })
+                .collect();
+            return Some((
+                Mechanism::ArchetypeFeat { skill_feat: *skill },
+                Some(Level::Offered { level: *level }),
+                evidence,
+            ));
+        }
         AccessMechanism::ClassOption { level } => (
             Mechanism::ClassChoice {},
             Some(Level::Offered { level: *level }),

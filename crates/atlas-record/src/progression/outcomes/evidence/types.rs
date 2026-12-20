@@ -3,6 +3,11 @@
 use atlas_domain::{ProficiencyRank, RecordKey};
 use serde::{Deserialize, Serialize};
 
+#[path = "admission.rs"]
+pub mod admission;
+#[path = "lore.rs"]
+pub mod lore;
+
 pub type Catalog = std::collections::BTreeMap<RecordKey, Entry>;
 
 #[derive(Deserialize, Serialize)]
@@ -35,10 +40,6 @@ pub enum Rule {
         flag: String,
         field: String,
     },
-    CorrectedChoice {
-        conflict: usize,
-        skills: [String; 2],
-    },
     LoreIncreases {
         title: String,
         repeat: String,
@@ -46,7 +47,7 @@ pub enum Rule {
     NamedLore {
         name: String,
         /// The authored Lore subject in the unique declaration this rule replaces.
-        replaces: Option<String>,
+        replaces: String,
     },
     ExactIncreases {
         flags: [String; 2],
@@ -163,6 +164,10 @@ pub struct Witness {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
+    pub paired: Option<admission::PairedTraining>,
+    pub lore: Option<lore::Binding>,
+    pub capability: Option<admission::Capability>,
+    pub selection: Option<admission::Selection>,
     pub review: Option<Review>,
     pub training: Option<Training>,
 }
@@ -170,38 +175,99 @@ pub struct Entry {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Training {
+    #[serde(default)]
+    pub independent: Vec<IndependentTraining>,
     pub digest: String,
     pub award: Vec<Award>,
 }
 
-#[derive(Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Prompt {
-    pub rule: usize,
+pub struct IndependentTraining {
     pub flag: String,
+    pub requires: ProficiencyRank,
+    pub rank: ProficiencyRank,
 }
 
-impl Prompt {
-    pub fn referenced_by(&self, path: &str) -> bool {
-        path.split_once("{item|flags.system.rulesSelections.")
-            .and_then(|(_, tail)| tail.split_once('}'))
-            .is_some_and(|(value, _)| value.split('.').next() == Some(self.flag.as_str()))
+#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum AwardKey {
+    Description(String),
+    Producer { prompt: String },
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Claim {
+    Unique(String),
+    Repeated { path: String, occurrence: usize },
+}
+
+impl Claim {
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Unique(path) | Self::Repeated { path, .. } => path,
+        }
     }
+}
+
+/// A reference names a producer and, for an object-valued choice, a member.
+/// Consumers still check which members are meaningful in their own domain.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct PromptRef<'a> {
+    pub flag: &'a str,
+    pub member: Option<&'a str>,
+}
+
+impl<'a> PromptRef<'a> {
+    pub fn parse(expression: &'a str) -> Option<Self> {
+        let path = expression.strip_prefix("{item|flags.")?.strip_suffix('}')?;
+        let path = path
+            .strip_prefix("system.rulesSelections.")
+            .or_else(|| path.strip_prefix("pf2e.rulesSelections."))?;
+        let (flag, member) = path
+            .split_once('.')
+            .map_or((path, None), |(f, m)| (f, Some(m)));
+        let valid = |s: &str| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        };
+        (valid(flag) && member.is_none_or(valid)).then_some(Self { flag, member })
+    }
+
+    pub fn skill_path(path: &'a str) -> Option<Self> {
+        Self::parse(path.strip_prefix("system.skills.")?.strip_suffix(".rank")?)
+    }
+}
+
+pub fn prompt_flag(path: &str) -> Option<&str> {
+    Some(
+        PromptRef::skill_path(path)
+            .or_else(|| PromptRef::parse(path.strip_prefix("system.skills.").unwrap_or(path)))?
+            .flag,
+    )
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct TrainingConflict {
+    pub skill: String,
+    pub clause: String,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Award {
+    pub conflict: Option<TrainingConflict>,
     pub original_uuid: Option<String>,
     pub with_replacement: Option<atlas_domain::FeatSubstitution>,
-    pub key: String,
+    pub key: AwardKey,
     pub clause: String,
     #[serde(default)]
-    pub claim: Vec<usize>,
+    pub claim: Vec<Claim>,
     #[serde(default)]
-    pub paths: Vec<String>,
-    #[serde(default)]
-    pub prompts: Vec<Prompt>,
+    pub prompts: Vec<String>,
     #[serde(default)]
     pub picks: u8,
     pub when: Option<Threshold>,
@@ -251,26 +317,47 @@ pub enum Threshold {
     Legendary,
 }
 
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LessonRank {
+    TrainedOrExpert,
+    #[serde(untagged)]
+    Fixed(ProficiencyRank),
+}
+
+impl Default for LessonRank {
+    fn default() -> Self {
+        Self::Fixed(ProficiencyRank::Trained)
+    }
+}
+impl LessonRank {
+    pub fn base(self) -> ProficiencyRank {
+        match self {
+            Self::TrainedOrExpert => ProficiencyRank::Trained,
+            Self::Fixed(rank) => rank,
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Lesson {
     pub subjects: Vec<String>,
-    pub rank: Option<ProficiencyRank>,
+    #[serde(default)]
+    pub rank: LessonRank,
     pub selection: Option<atlas_domain::OutcomeSelection>,
     pub level: Option<u8>,
     #[serde(default)]
     pub increase: bool,
     pub position: Option<u8>,
-    pub rule: Option<usize>,
-    pub prompt: Option<usize>,
+    pub source: Option<usize>,
+    pub prompt: Option<String>,
     pub option: Option<usize>,
-    #[serde(default)]
-    pub upgrade_if_trained: bool,
     #[serde(default)]
     pub then: Vec<Stage>,
     pub requires: Option<Threshold>,
     pub also_trained: Option<String>,
-    pub different: Option<usize>,
+    pub different: Option<String>,
     pub active: Option<Threshold>,
     pub comparison: Option<atlas_domain::GrantComparison>,
     pub except: Option<Vec<String>>,

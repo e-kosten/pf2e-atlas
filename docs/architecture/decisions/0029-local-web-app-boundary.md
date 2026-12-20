@@ -200,6 +200,12 @@ attachment exposes the history controls in the workspace header.
 
 ## Browser/backend compatibility
 
+Progression projects the same prepared decisions into browser and CLI JSON.
+Protocol revision 46 exposes earlier choice details on a declared receipt,
+ordered starting skill groups and the common condition tree. A grant block
+identifier describes coverage in the current response only. A client keeps
+a focused connection visible even if it has no matching block.
+
 The web transport owns a compatibility check independent of workspace readiness.
 `GET /api/compatibility` responds without opening a database or using an app-service
 worker. The browser completes this check before mounting feature components. Missing

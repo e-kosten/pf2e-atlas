@@ -403,7 +403,7 @@ function providerRows(links: readonly ProgressionGraphLinkView[]) {
   for (const { neighbor, route } of links) {
     const key =
       route.kind === "effect" &&
-      route.outcome.grant_id &&
+      route.outcome.effect.kind === "proficiency" &&
       neighbor.subject.kind === "record"
         ? neighbor.subject.record_key
         : undefined;

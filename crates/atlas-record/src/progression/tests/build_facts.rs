@@ -1,4 +1,5 @@
 use super::*;
+use crate::progression::EntryTest;
 use atlas_domain::BuildCapability;
 
 const IRUXI: &str = "VatkAzfBYjA6z6OP";
@@ -31,7 +32,7 @@ fn qualified_attack_choice_keeps_exact_selector_and_does_not_resolve_a_namesake(
     let expression = &result.requirements[0].expression;
     assert_eq!(
         expression,
-        &PrerequisiteExpression::BuildCondition {
+        &EntryCondition::Test(EntryTest::BuildCondition {
             label: text.into(),
             condition: BuildCondition::Selection(SelectionRequirement::ItemChoice {
                 source: option.key().clone(),
@@ -41,7 +42,7 @@ fn qualified_attack_choice_keeps_exact_selector_and_does_not_resolve_a_namesake(
                     end: "Iruxi Armaments".len()
                 }),
             })
-        }
+        })
     );
     assert_eq!(result.record_targets()[0].target_key, option.key());
 
@@ -51,7 +52,7 @@ fn qualified_attack_choice_keeps_exact_selector_and_does_not_resolve_a_namesake(
         let result = progression(&user, &index, &resolver).unwrap();
         assert_eq!(
             result.requirements[0].expression,
-            PrerequisiteExpression::Unresolved { text: text.into() }
+            EntryCondition::Test(EntryTest::Unresolved { text: text.into() })
         );
         assert!(result.record_targets().is_empty());
     }
@@ -79,10 +80,10 @@ fn permanent_grafts_and_animal_shape_label_keep_distinct_attack_scopes() {
     )
     .unwrap();
     let condition = |i: usize| {
-        let PrerequisiteExpression::BuildCondition {
+        let EntryCondition::Test(EntryTest::BuildCondition {
             condition: BuildCondition::Fact(fact),
             ..
-        } = &result.requirements[i].expression
+        }) = &result.requirements[i].expression
         else {
             panic!("expected build fact")
         };
@@ -143,18 +144,18 @@ fn threshold_keeps_distinct_owned_options_without_positive_edges() {
     let path = "packs/pf2e/feats/archetype/five-breath-vanguard/example.json";
     let result = progression_at(&owner, path, &index, &resolver).unwrap();
     assert!(matches!(&result.requirements[0].expression,
-        PrerequisiteExpression::BuildCondition {
+        EntryCondition::Test(EntryTest::BuildCondition{
             condition: BuildCondition::Fact(BuildFact::Count {
                 subjects: CountedBuildFacts::OwnedRecords { options: actual },
                 count: CountRequirement::AtLeast { count: 2 },
             }), ..
-        } if *actual == options));
+        }) if *actual == options));
     assert!(result.record_targets().is_empty());
     index.exclude_name("feats-srd", "Mountain Stance");
     let result = progression_at(&owner, path, &index, &resolver).unwrap();
     assert!(matches!(
         &result.requirements[0].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
 }
 
@@ -185,16 +186,16 @@ fn assurance_correlates_the_expert_recall_knowledge_skill_and_preserves_both_fie
     let result = progression(&owner, &index, &resolver).unwrap();
     assert_eq!(
         result.requirements[0].expression,
-        PrerequisiteExpression::Proficiency {
+        EntryCondition::Test(EntryTest::Proficiency {
             subject: ProficiencySubject::SkillGroup {
                 group: SkillGroup::RecallKnowledge
             },
             minimum: ProficiencyRank::Expert,
-        }
+        })
     );
     assert_eq!(
         result.requirements[1].expression,
-        PrerequisiteExpression::BuildCondition {
+        EntryCondition::Test(EntryTest::BuildCondition {
             label: "Assurance in that skill".into(),
             condition: BuildCondition::Fact(BuildFact::AssuranceInRecallKnowledgeSkill {
                 assurance: assurance.key().clone(),
@@ -204,7 +205,7 @@ fn assurance_correlates_the_expert_recall_knowledge_skill_and_preserves_both_fie
                     end: "Assurance".len()
                 },
             }),
-        }
+        })
     );
     assert_eq!(
         result.record_targets()[0].locator.field,
@@ -220,7 +221,7 @@ fn assurance_correlates_the_expert_recall_knowledge_skill_and_preserves_both_fie
     let result = progression(&owner, &index, &resolver).unwrap();
     assert!(matches!(
         result.requirements[1].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
 }
 
@@ -293,9 +294,9 @@ fn pinned_476_selectors_and_variants_match_authored_source() {
         );
         if let Some(choice) = choice {
             assert!(
-                matches!(&result.requirements[0].expression, PrerequisiteExpression::BuildCondition {
+                matches!(&result.requirements[0].expression, EntryCondition::Test(EntryTest::BuildCondition{
                 condition: BuildCondition::Selection(SelectionRequirement::ItemChoice { choice: actual, .. }), ..
-            } if *actual == choice)
+            }) if *actual == choice)
             );
         }
     }
@@ -306,14 +307,14 @@ fn pinned_476_selectors_and_variants_match_authored_source() {
     let result = progression(&record, &index, &resolver).unwrap();
     assert!(matches!(
         &result.requirements[1].expression,
-        PrerequisiteExpression::BuildCondition {
+        EntryCondition::Test(EntryTest::BuildCondition {
             condition: BuildCondition::Selection(SelectionRequirement::ItemChoice {
                 choice: ItemChoiceRequirement::TsukumogamiMetalOrCeramic,
                 name_range: None,
                 ..
             }),
             ..
-        }
+        })
     ));
 }
 
@@ -337,14 +338,14 @@ fn excluded_heritage_keeps_the_independent_skill_feat_branch() {
     index.exclude_name("heritages", "Leaf Leshy");
     let resolver = SourceReferenceIndex::default();
     let result = progression(&owner, &index, &resolver).unwrap();
-    let PrerequisiteExpression::AnyOf { children } = &result.requirements[0].expression else {
+    let EntryCondition::Any(children) = &result.requirements[0].expression else {
         panic!("expected two different routes retained under OR");
     };
     assert_eq!(
         children[0],
-        PrerequisiteExpression::Unresolved {
+        EntryCondition::Test(EntryTest::Unresolved {
             text: "leaf leshy".into()
-        }
+        })
     );
     assert_eq!(result.record_targets()[0].target_key, cat_fall.key());
 }

@@ -1,0 +1,8 @@
+# Runelord
+owner = "classfeatures:HYTaibaCGE85rhbZ"
+
+[capability]
+kind = "replacement"
+feature = "Compendium.pf2e.classfeatures.Item.Arcane Thesis"
+with = "a personal rune"
+clause = "Instead of an arcane thesis, you gain a personal rune"

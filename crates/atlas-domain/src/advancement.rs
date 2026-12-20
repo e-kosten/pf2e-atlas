@@ -40,8 +40,9 @@ pub enum CapabilityGuard {
         repeat: bool,
         otherwise: bool,
     },
-    Raging,
-    RagingWithLowLightVision,
+    Restriction {
+        text: String,
+    },
     Heritage {
         name: String,
         #[cfg_attr(feature = "openapi", schema(required))]
@@ -51,8 +52,6 @@ pub enum CapabilityGuard {
         name: String,
         present: bool,
     },
-    Witch,
-    CommonOrAccessibleLanguage,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -175,7 +174,7 @@ impl Advancement {
     }
 }
 
-impl crate::DeferredGrant {
+impl crate::EarlierChoice {
     pub fn selection(&self) -> crate::OutcomeSelection {
         if self.selector.is_some() {
             crate::OutcomeSelection::Named
@@ -189,7 +188,7 @@ impl ProgressionOutcome {
         match self {
             Self::Proficiency(p) => p.selection,
             Self::Advancement(a) => a.selection(),
-            Self::Deferred(g) => g.selection(),
+            Self::Deferred(g) => g.input.selection(),
         }
     }
 }

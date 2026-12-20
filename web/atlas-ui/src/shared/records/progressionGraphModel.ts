@@ -399,7 +399,8 @@ export function retainFocusedGrants(
     const item = graph.items.get(edge.target);
     if (!item) continue;
     for (const route of edge.access) {
-      if (route.kind !== "effect" || !route.outcome.grant_id) continue;
+      if (route.kind !== "effect" || route.outcome.effect.kind !== "proficiency")
+        continue;
       const id = JSON.stringify([source, edge.target, route.id]);
       if (!choices.has(id))
         choices.set(id, {

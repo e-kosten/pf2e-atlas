@@ -20,6 +20,7 @@ pub(super) fn database() -> Connection {
         include_str!("../spell_cast_actions.sql"),
         include_str!("../progression_edges.sql"),
         include_str!("../progression_outcomes.sql"),
+        include_str!("../prepared_progression.sql"),
     ))
     .unwrap();
     db.execute("INSERT INTO packs VALUES('test','Test')", [])
@@ -1824,8 +1825,14 @@ fn reference_numeric_filters_use_authored_root_and_embedded_values() {
             rusqlite::params![index as i64 + 1, input.record.key().to_string()],
         )
         .unwrap();
-        for row in
-            crate::projections::root_rows(&input, "Test", index as i64 + 1, &mut ids).unwrap()
+        for row in crate::projections::root_rows(
+            &input,
+            "Test",
+            index as i64 + 1,
+            &mut ids,
+            &atlas_record::progression::CreationInput::read(&input.record).project(None, &[]),
+        )
+        .unwrap()
         {
             row.insert(&db).unwrap();
         }
@@ -2168,7 +2175,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 25);
+    assert_eq!(catalog.version, 26);
     let kind = catalog
         .fields
         .iter()
@@ -2465,6 +2472,30 @@ fn kind_facet_uses_context_and_source_pack_id_for_nested_and_dynamic_options() {
     );
 }
 
+/// Keep query fixtures independent of source parsing. Only the checked
+/// projection feeds the SQL relation, including unsupported and repeated leaves.
+pub(super) fn prerequisite(db: &Connection, id: i64, expression: serde_json::Value) {
+    use atlas_record::progression::EntryCondition;
+    let expression: EntryCondition = serde_json::from_value(expression).unwrap();
+    db.execute(
+        "INSERT INTO record_progression(record_id, part, requirements_json) VALUES (?,0,?)",
+        rusqlite::params![id, json!([{"expression":expression}]).to_string()],
+    )
+    .unwrap();
+    let mut ordinal = 0;
+    expression.visit(&mut "0".to_string(),0,false,&mut |leaf,path,_,_|{
+        if let Some((family,members))=prerequisite_members(leaf){
+            db.execute(
+                "INSERT INTO progression_edges(kind,owner_record_id,source_subject,target_record_id,field_path,
+                    occurrence_path,ordinal,search_family,search_members_json)
+                 VALUES ('prerequisite',?1,'fixture',?1,'/system/prerequisites',?2,?3,?4,?5)",
+                rusqlite::params![id,path,ordinal,family,members],
+            ).unwrap();
+            ordinal+=1;
+        }
+    });
+}
+
 #[test]
 fn feat_skill_prerequisites_bind_the_skill_and_written_rank_to_one_modeled_leaf() {
     let db = database();
@@ -2472,25 +2503,21 @@ fn feat_skill_prerequisites_bind_the_skill_and_written_rank_to_one_modeled_leaf(
         root(&db, id, "feat", "common");
     }
     root(&db, 6, "action", "common");
-    let skill = |name, rank| json!({"kind":"proficiency","subject":{"kind":"skill","name":name},"minimum":rank});
-    let group = |name, rank| json!({"kind":"proficiency","subject":{"kind":"skill_group","group":name},"minimum":rank});
+    let skill = |name, rank| json!({"kind":"test","value":{"kind":"proficiency","subject":{"kind":"skill","name":name},"minimum":rank}});
+    let group = |name, rank| json!({"kind":"test","value":{"kind":"proficiency","subject":{"kind":"skill_group","group":name},"minimum":rank}});
     for (id, expression) in [
         (
             1,
-            json!({"kind":"any_of","children":[skill("Acrobatics", "trained"), skill("Athletics", "expert")]}),
+            json!({"kind":"any","value":[skill("Acrobatics", "trained"), skill("Athletics", "expert")]}),
         ),
         (
             2,
-            json!({"kind":"all_of","children":[group("any_skill", "expert"), group("any_skill", "trained"), {"kind":"unresolved", "text":"context"}]}),
+            json!({"kind":"all","value":[group("any_skill", "expert"), group("any_skill", "trained"), {"kind":"test","value":{"kind":"unresolved", "text":"context"}}]}),
         ),
         (3, group("recall_knowledge", "expert")),
         (4, skill("Acrobatics", "expert")),
     ] {
-        db.execute(
-            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
-            rusqlite::params![id, json!([{ "expression": expression }]).to_string()],
-        )
-        .unwrap();
+        prerequisite(&db, id, expression);
     }
     for (expression, expected) in [
         (
@@ -2577,24 +2604,19 @@ fn feat_attribute_prerequisites_match_the_written_modifier_for_one_attribute() {
         root(&db, id, "feat", "common");
     }
     root(&db, 5, "action", "common");
-    let attribute =
-        |name, minimum| json!({"kind":"attribute_minimum","attribute":name,"minimum":minimum});
-    let unresolved = json!({"kind":"unresolved","text":"Strength 16"});
-    let skill = json!({"kind":"proficiency","subject":{"kind":"skill","name":"Acrobatics"},"minimum":"trained"});
+    let attribute = |name, minimum| json!({"kind":"test","value":{"kind":"attribute_minimum","attribute":name,"minimum":minimum}});
+    let unresolved = json!({"kind":"test","value":{"kind":"unresolved","text":"Strength 16"}});
+    let skill = json!({"kind":"test","value":{"kind":"proficiency","subject":{"kind":"skill","name":"Acrobatics"},"minimum":"trained"}});
     for (id, expression) in [
         (
             1,
-            json!({"kind":"all_of","children":[skill, {"kind":"any_of","children":[attribute("strength", 2), attribute("dexterity", 3)]}]}),
+            json!({"kind":"all","value":[skill, {"kind":"any","value":[attribute("strength", 2), attribute("dexterity", 3)]}]}),
         ),
         (2, attribute("strength", 3)),
         (3, unresolved),
         (5, attribute("strength", 4)),
     ] {
-        db.execute(
-            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
-            rusqlite::params![id, json!([{ "expression": expression }]).to_string()],
-        )
-        .unwrap();
+        prerequisite(&db, id, expression);
     }
     for (expression, expected) in [
         (
@@ -2661,10 +2683,9 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
         field_values,
     };
     let db = database();
-    let skill = |name, rank| json!({"kind":"proficiency","subject":{"kind":"skill","name":name},"minimum":rank});
-    let any_skill = |rank| json!({"kind":"proficiency","subject":{"kind":"skill_group","group":"any_skill"},"minimum":rank});
-    let attribute =
-        |name, minimum| json!({"kind":"attribute_minimum","attribute":name,"minimum":minimum});
+    let skill = |name, rank| json!({"kind":"test","value":{"kind":"proficiency","subject":{"kind":"skill","name":name},"minimum":rank}});
+    let any_skill = |rank| json!({"kind":"test","value":{"kind":"proficiency","subject":{"kind":"skill_group","group":"any_skill"},"minimum":rank}});
+    let attribute = |name, minimum| json!({"kind":"test","value":{"kind":"attribute_minimum","attribute":name,"minimum":minimum}});
     for (id, members) in [
         (
             1,
@@ -2695,14 +2716,7 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
         ),
     ] {
         root(&db, id, "feat", "common");
-        db.execute(
-            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
-            rusqlite::params![
-                id,
-                json!([{ "expression": {"kind":"any_of","children":members} }]).to_string()
-            ],
-        )
-        .unwrap();
+        prerequisite(&db, id, json!({"kind":"any","value":members}));
     }
     db.execute("UPDATE records SET level=8 WHERE record_id=4", [])
         .unwrap();
@@ -2847,21 +2861,20 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
 fn companion_prerequisites_match_authored_categories_and_alternatives() {
     use crate::discovery::{QueryFacetContext, QueryValueCountsRequest, field_value_counts};
     let db = database();
-    let simple = |capability| json!({"kind":"companion","capability":capability});
+    let simple = |capability| json!({"kind":"test","value":{"kind":"companion","capability":capability,"label":"companion"}});
     let qualified = |requirement| {
         json!({
-            "kind":"build_condition","condition":{"kind":"qualified_companion","requirement":requirement}
+            "kind":"test","value":{"kind":"build_condition","condition":{"kind":"qualified_companion","requirement":requirement},"label":"companion"}
         })
     };
     let has = |companion| qualified(json!({"kind":"has","companion":companion}));
-    let alternatives =
-        |children: Vec<serde_json::Value>| json!({"kind":"any_of","children":children});
+    let alternatives = |children: Vec<serde_json::Value>| json!({"kind":"any","value":children});
     for (id, expression) in [
         (1, alternatives(vec![simple("familiar"), has("animal")])),
         (2, has("united")),
         (
             3,
-            json!({"kind":"all_of","children":[has("dragon_animal"),
+            json!({"kind":"all","value":[has("dragon_animal"),
                 alternatives(vec![simple("construct_companion"), simple("animal_companion")])
             ]}),
         ),
@@ -2879,19 +2892,15 @@ fn companion_prerequisites_match_authored_categories_and_alternatives() {
         (7, has("construct")),
         (
             8,
-            json!({"kind":"record","record_key":"test:0000000000000001"}),
+            json!({"kind":"test","value":{"kind":"record","record_key":"test:0000000000000001","label":"One","evidence":"exact_title"}}),
         ),
         (
             9,
-            json!({"kind":"build_condition","condition":{"kind":"character"}}),
+            json!({"kind":"test","value":{"kind":"build_condition","label":"Deity","condition":{"kind":"divine","requirement":{"kind":"follows_a_deity"}}}}),
         ),
     ] {
         root(&db, id, "feat", "common");
-        db.execute(
-            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
-            rusqlite::params![id, json!([{"expression":expression}]).to_string()],
-        )
-        .unwrap();
+        prerequisite(&db, id, expression);
     }
     root(&db, 10, "feat", "common");
 
@@ -2966,35 +2975,36 @@ fn casting_prerequisites_keep_spell_and_access_on_one_authored_leaf() {
         field_vocabulary,
     };
     let db = database();
-    let casting = |requirement| json!({"kind":"casting","requirement":requirement});
+    let casting =
+        |requirement| json!({"kind":"test","value":{"kind":"casting","requirement":requirement}});
     let alpha = "test:0000000000000010";
     let beta = "test:0000000000000011";
     let stale = "test:0000000000000012";
     let named = |key, access: Option<&str>| {
         casting(json!({
-            "kind":"named_spell","record_key":key,"access":access.map(|kind| json!({"kind":kind}))
+            "kind":"named_spell","record_key":key,"name":"Spell",
+            "operand_range":{"start":0,"end":5},"text_range":{"start":0,"end":5},
+            "access":access.map(|kind| json!({"kind":kind}))
         }))
     };
     for (id, expression) in [
         (
             1,
-            json!({"kind":"any_of","children":[named(alpha,Some("from_spell_slot")),named(beta,Some("in_repertoire"))]}),
+            json!({"kind":"any","value":[named(alpha,Some("from_spell_slot")),named(beta,Some("in_repertoire"))]}),
         ),
         (2, named(alpha, None)),
         (3, named(alpha, Some("in_repertoire"))),
         (4, casting(json!({"kind":"focus_pool"}))),
         (
             5,
-            casting(json!({"kind":"qualified","criterion":{"kind":"cast_rank","from_slots":true}})),
+            casting(
+                json!({"kind":"qualified","label":"Cast from slots","criterion":{"kind":"cast_rank","from_slots":true,"rank":1,"comparison":"at_least"}}),
+            ),
         ),
         (6, casting(json!({"kind":"spell_slots"}))),
     ] {
         root(&db, id, "feat", "common");
-        db.execute(
-            "INSERT INTO record_progression(record_id, requirements_json) VALUES (?,?)",
-            rusqlite::params![id, json!([{"expression":expression}]).to_string()],
-        )
-        .unwrap();
+        prerequisite(&db, id, expression);
     }
     for (id, name) in [(10, "Zeta Spell"), (11, "Alpha Spell")] {
         root(&db, id, "spell", "common");
@@ -3159,8 +3169,8 @@ fn proficiency_grants_match_one_stage_and_count_distinct_providers() {
         (6, 0, "deception", 1, "fixed", "permanent", None),
     ] {
         db.execute("INSERT INTO progression_outcomes
-            (owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration,level,timing,earliest_level)
-            VALUES(?,?,'/system/rules/0',?,'proficiency_floor',?,?,?,?,?,?,?)",
+            (owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration,level,timing,earliest_level,grant_part,step_index,effect_index,member_index)
+            VALUES(?,?,'/system/rules/0',?,'proficiency_floor',?,?,?,?,?,?,?,1,0,?2,-1)",
             rusqlite::params![id, ordinal, format!("{subject}:{rank}"), subject, rank, selection, duration, level,
                 match id {1=>"daily_preparations",2=>"acquisition", _ if level.is_some()=>"level",_=>"unknown"},
                 match id {1=>Some(9),2=>Some(2),_=>level}]).unwrap();
@@ -3370,14 +3380,15 @@ fn progression_effects_bind_operation_and_target_before_counting_distinct_roots(
         ),
     ] {
         db.execute("INSERT INTO progression_outcomes
-            (owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,level,binding_json,timing,earliest_level)
-            VALUES(?,?,'/system/rules/0',?,?,?,?,?,?,?,'unknown',?8)",
-            rusqlite::params![id, ordinal, subject, operation, subject, selection, duration, level,
-                (operation=="deferred_grant").then_some("{}")]).unwrap();
+            (owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,level,timing,earliest_level,grant_part,step_index,effect_index,member_index)
+            VALUES(?,?,'/system/rules/0',?,?,?,?,?,?8,?9,?10,1,0,?2,-1)",
+            rusqlite::params![id, ordinal, subject, operation, subject, selection, duration,
+                if operation=="deferred_grant" {None} else {level},
+                if operation=="deferred_grant" {"acquisition"} else {"unknown"}, level]).unwrap();
     }
     db.execute("INSERT INTO progression_outcomes
-        (owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration,timing)
-        VALUES(5,0,'/system/rules/0','deception:2','proficiency_floor','deception',2,'fixed','permanent','acquisition')",[]).unwrap();
+        (owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration,timing,grant_part,step_index,effect_index,member_index)
+        VALUES(5,0,'/system/rules/0','deception:2','proficiency_floor','deception',2,'fixed','permanent','acquisition',1,0,0,-1)",[]).unwrap();
 
     for (condition, expected) in [
         (
@@ -3407,13 +3418,14 @@ fn progression_effects_bind_operation_and_target_before_counting_distinct_roots(
         ),
         ("e.operation == 'spell_slot' && e.level >= 8", vec![]),
         (
-            "e.operation == 'deferred_grant' && e.target == 'classfeatures:Test123456789012' && e.level == 11",
+            "e.operation == 'deferred_grant' && e.target == 'classfeatures:Test123456789012' && e.earliest_level == 11 && e.timing == 'acquisition' && e.availability['level'] == 'missing'",
             vec![6],
         ),
         (
             "e.operation == 'deferred_grant' && e.target == 'classfeatures:test123456789012'",
             vec![],
         ),
+        ("e.operation == 'deferred_grant' && e.level == 11", vec![]),
         ("e.target == 'deception'", vec![]),
     ] {
         assert_eq!(
@@ -3532,9 +3544,9 @@ fn progression_target_discovery_searches_titles_and_returns_exact_operands() {
     for (i, target) in [action, feature, "darkvision"].into_iter().enumerate() {
         let deferred = target != "darkvision";
         db.execute("INSERT INTO progression_outcomes
-            (owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,binding_json,timing)
-            VALUES(1,?1,'/system/rules/0',?2,?3,?2,'fixed','permanent',?4,'unknown')",
-            rusqlite::params![i,target,if deferred {"deferred_grant"} else {"grant"},deferred.then_some("{}")]).unwrap();
+            (owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,timing,grant_part,step_index,effect_index,member_index)
+            VALUES(1,?1,'/system/rules/0',?2,?3,?2,'fixed','permanent',?4,1,0,?1,-1)",
+            rusqlite::params![i,target,if deferred {"deferred_grant"} else {"grant"},if deferred {"acquisition"} else {"unknown"}]).unwrap();
     }
     for (text, expected) in [
         ("viaLS", feature),

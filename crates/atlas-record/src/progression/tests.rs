@@ -1,3 +1,5 @@
+use crate::progression::{EntryConditionExt, EntryTest};
+use atlas_domain::GuardTest;
 mod backgrounds;
 mod build_conditions;
 mod build_facts;
@@ -101,7 +103,8 @@ fn indexed_requirements_preserve_storage_and_subject_keys() {
             r#"{"condition":{"kind":"selection","requirement":{"count":{"count":2,"kind":"at_least"},"kind":"kinetic_element_count"}},"context_owner":"feats-srd:MappedRank000001","kind":"build_condition"}"#,
         ),
     ] {
-        let expression: PrerequisiteExpression = serde_json::from_str(stored).unwrap();
+        let stored = format!(r#"{{"kind":"test","value":{stored}}}"#);
+        let expression: EntryCondition = serde_json::from_str(&stored).unwrap();
         assert_eq!(serde_json::to_string(&expression).unwrap(), stored);
         assert_eq!(
             expression.progression_subject(&owner).unwrap(),
@@ -255,13 +258,13 @@ fn shared_archetype_alternatives_resolve_the_written_dedication_qualifier() {
             .collect::<Vec<_>>(),
         [acrobat.key(), gladiator.key()]
     );
-    let PrerequisiteExpression::AnyOf { children } = &result.requirements[0].expression else {
+    let EntryCondition::Any(children) = &result.requirements[0].expression else {
         panic!("expected alternative dedications");
     };
-    let PrerequisiteExpression::Record {
+    let EntryCondition::Test(EntryTest::Record {
         text_range: Some(range),
         ..
-    } = children[0]
+    }) = children[0]
     else {
         panic!("expected exact shorthand span");
     };
@@ -286,9 +289,9 @@ fn shared_archetype_alternatives_resolve_the_written_dedication_qualifier() {
     let result = progression_at(&fight, path, &index, &resolver).unwrap();
     assert_eq!(
         result.requirements[0].expression,
-        PrerequisiteExpression::Unresolved {
+        EntryCondition::Test(EntryTest::Unresolved {
             text: raw.to_owned()
-        }
+        })
     );
 }
 
@@ -359,26 +362,26 @@ fn alternative_spans_keep_the_exact_record_and_rank_structure() {
         targets[1].leaf_path,
         "/requirements/0/expression/children/1"
     );
-    let PrerequisiteExpression::AnyOf { children } = &result.requirements[0].expression else {
+    let EntryCondition::Any(children) = &result.requirements[0].expression else {
         panic!("expected alternatives");
     };
-    let PrerequisiteExpression::Record {
+    let EntryCondition::Test(EntryTest::Record {
         text_range: Some(range),
         ..
-    } = children[1]
+    }) = children[1]
     else {
         panic!("expected exact source range");
     };
     assert_eq!(&raw[range.start..range.end], "Battle Medicine");
     assert!(matches!(
         result.requirements[1].expression,
-        PrerequisiteExpression::AllOf { ref children } if children.len() == 2
+        EntryCondition::All(ref children) if children.len() == 2
     ));
     assert!(matches!(
         result.requirements[2].expression,
-        PrerequisiteExpression::AnyOf { ref children }
-            if matches!(children[0], PrerequisiteExpression::AttributeMinimum { minimum: 2, .. })
-                && matches!(children[1], PrerequisiteExpression::Unresolved { .. })
+        EntryCondition::Any(ref children)
+            if matches!(children[0], EntryCondition::Test(EntryTest::AttributeMinimum{ minimum: 2, .. }))
+                && matches!(children[1], EntryCondition::Test(EntryTest::Unresolved{ .. }))
     ));
 }
 
@@ -443,11 +446,11 @@ fn explicit_foundry_reference_retains_identity_despite_title_collision() {
     assert_eq!(result.record_targets()[0].target_key, medicine.key());
     assert!(matches!(
         result.requirements[0].expression,
-        PrerequisiteExpression::Record {
+        EntryCondition::Test(EntryTest::Record {
             evidence: PrerequisiteEvidence::AuthoredReference,
             text_range: None,
             ..
-        }
+        })
     ));
 }
 
@@ -485,12 +488,12 @@ fn reviewed_mapping_resolves_whole_terms_and_preserves_authored_links() {
     let result = progression(&source, &index, &resolver).unwrap();
     assert_eq!(
         result.requirements[0].expression,
-        PrerequisiteExpression::Record {
+        EntryCondition::Test(EntryTest::Record {
             record_key: shield.key().clone(),
             label: "SHIELD   BLOCK".into(),
             evidence: PrerequisiteEvidence::ReviewedMapping,
             text_range: Some(TextRange { start: 2, end: 16 }),
-        }
+        })
     );
     let targets: Vec<_> = result
         .record_targets()
@@ -503,7 +506,7 @@ fn reviewed_mapping_resolves_whole_terms_and_preserves_authored_links() {
     );
     assert!(matches!(
         result.requirements[2].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
 }
 
@@ -564,22 +567,21 @@ fn reviewed_action_mapping_targets_the_action_without_overriding_authored_refere
     let result = progression(&source, &index, &resolver).unwrap();
     assert_eq!(
         result.requirements[0].expression,
-        PrerequisiteExpression::Record {
+        EntryCondition::Test(EntryTest::Record {
             record_key: action.key().clone(),
             label: "Spellstrike".into(),
             evidence: PrerequisiteEvidence::ReviewedMapping,
             text_range: Some(TextRange { start: 0, end: 11 }),
-        }
+        })
     );
     assert!(matches!(&result.requirements[1].expression,
-        PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::AuthoredReference, .. }
+        EntryCondition::Test(EntryTest::Record{ record_key, evidence: PrerequisiteEvidence::AuthoredReference, .. })
         if record_key == feature.key()
     ));
-    assert!(
-        result.requirements[2..]
-            .iter()
-            .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
-    );
+    assert!(result.requirements[2..].iter().all(|clause| matches!(
+        clause.expression,
+        EntryCondition::Test(EntryTest::Unresolved { .. })
+    )));
 
     let mut ordinary = ProgressionIndex::new().unwrap();
     ordinary.mappings = &EMPTY_MAPPINGS;
@@ -588,9 +590,9 @@ fn reviewed_action_mapping_targets_the_action_without_overriding_authored_refere
         let result = progression(&source, &ordinary, &resolver).unwrap();
         assert_eq!(
             result.requirements[0].expression,
-            PrerequisiteExpression::Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: "Spellstrike".into(),
-            }
+            })
         );
     }
 }
@@ -670,7 +672,7 @@ fn reviewed_action_and_feat_remain_separate_witnesses_in_an_alternative() {
         index.insert(target, "fixtures/item.json");
     }
     let prepared = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
-    let PrerequisiteExpression::AnyOf { children } = &prepared.requirements[0].expression else {
+    let EntryCondition::Any(children) = &prepared.requirements[0].expression else {
         panic!("expected two independent alternatives");
     };
     assert_eq!(children.len(), 2);
@@ -681,7 +683,7 @@ fn reviewed_action_and_feat_remain_separate_witnesses_in_an_alternative() {
         let start = raw.find(label).unwrap();
         assert_eq!(
             leaf,
-            &PrerequisiteExpression::Record {
+            &EntryCondition::Test(EntryTest::Record {
                 record_key: key.clone(),
                 label: label.into(),
                 evidence: PrerequisiteEvidence::ReviewedMapping,
@@ -689,7 +691,7 @@ fn reviewed_action_and_feat_remain_separate_witnesses_in_an_alternative() {
                     start,
                     end: start + label.len()
                 }),
-            }
+            })
         );
     }
 }
@@ -822,15 +824,17 @@ fn shared_attribute_minimum_applies_to_every_named_alternative() {
     ]) {
         assert_eq!(
             clause.expression,
-            PrerequisiteExpression::AnyOf {
-                children: [first, second]
+            EntryCondition::Any(
+                [first, second]
                     .into_iter()
-                    .map(|attribute| PrerequisiteExpression::AttributeMinimum {
-                        attribute,
-                        minimum: 2,
-                    })
-                    .collect(),
-            },
+                    .map(
+                        |attribute| EntryCondition::Test(EntryTest::AttributeMinimum {
+                            attribute,
+                            minimum: 2,
+                        })
+                    )
+                    .collect()
+            ),
         );
     }
 }
@@ -857,22 +861,24 @@ fn size_and_ambiguous_patron_requirements_do_not_create_record_edges() {
     assert!(result.record_targets().is_empty());
     assert_eq!(
         result.requirements[0].expression,
-        PrerequisiteExpression::AnyOf {
-            children: [
+        EntryCondition::Any(
+            [
                 (PhysicalSystemSourceSize::Med, "Medium size"),
                 (PhysicalSystemSourceSize::Sm, "Small size"),
             ]
             .into_iter()
-            .map(|(size, label)| PrerequisiteExpression::BuildCondition {
-                condition: BuildCondition::Character(CharacterRequirement::Size { size }),
-                label: label.into(),
-            })
-            .collect(),
-        }
+            .map(
+                |(size, label)| EntryCondition::Test(EntryTest::BuildCondition {
+                    condition: BuildCondition::Character(CharacterRequirement::Size { size }),
+                    label: label.into(),
+                })
+            )
+            .collect()
+        )
     );
     assert!(matches!(
         result.requirements[1].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
 }
 
@@ -887,7 +893,7 @@ fn class_choice_resolves_a_qualified_name_and_preserves_other_requirements() {
     assert_eq!(prepared.requirements.len(), 2);
     assert_eq!(
         prepared.requirements[0].expression,
-        PrerequisiteExpression::BuildCondition {
+        EntryCondition::Test(EntryTest::BuildCondition {
             label: "Mastermind   Racket".into(),
             condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
                 selector: SelectedClassOption::RogueRacket,
@@ -896,14 +902,14 @@ fn class_choice_resolves_a_qualified_name_and_preserves_other_requirements() {
                     name_range: TextRange { start: 2, end: 12 }
                 },
             }),
-        }
+        })
     );
     assert!(matches!(
         prepared.requirements[1].expression,
-        PrerequisiteExpression::Proficiency {
+        EntryCondition::Test(EntryTest::Proficiency {
             minimum: ProficiencyRank::Expert,
             ..
-        }
+        })
     ));
 }
 
@@ -999,18 +1005,17 @@ fn shared_class_choice_qualifiers_link_each_option_in_authored_order() {
         }
         let source = class_feat(class_trait, &[raw]);
         let prepared = progression(&source, &index, &SourceReferenceIndex::default()).unwrap();
-        let PrerequisiteExpression::AnyOf { children } = &prepared.requirements[0].expression
-        else {
+        let EntryCondition::Any(children) = &prepared.requirements[0].expression else {
             panic!("expected alternatives for {raw}");
         };
         assert_eq!(children.len(), titles.len());
         for ((child, (name, id)), span) in children.iter().zip(titles).zip(spans) {
             let start = raw.find(span).unwrap();
-            let PrerequisiteExpression::BuildCondition {
+            let EntryCondition::Test(EntryTest::BuildCondition {
                 label,
                 condition:
                     BuildCondition::Selection(SelectionRequirement::ClassOption { option, .. }),
-            } = child
+            }) = child
             else {
                 panic!("expected a selection")
             };
@@ -1050,20 +1055,20 @@ fn class_choice_abstains_for_ambiguous_excluded_and_reviewed_names() {
         index.insert(&maestro, "feature.json");
         assert!(matches!(
             check(&index),
-            PrerequisiteExpression::BuildCondition {
+            EntryCondition::Test(EntryTest::BuildCondition {
                 condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
                     selector: SelectedClassOption::BardMuse,
                     ..
                 }),
                 ..
-            }
+            })
         ));
         index.exclude_name("classfeatures", excluded);
         assert_eq!(
             check(&index),
-            PrerequisiteExpression::Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: "maestro muse".into()
-            }
+            })
         );
     }
     let mut index = ProgressionIndex::new().unwrap();
@@ -1071,7 +1076,7 @@ fn class_choice_abstains_for_ambiguous_excluded_and_reviewed_names() {
     index.insert(&namesake, "namesake.json");
     // An already resolvable literal title retains its existing precedence.
     assert!(
-        matches!(check(&index), PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::ExactTitle, .. } if &record_key == namesake.key())
+        matches!(check(&index), EntryCondition::Test(EntryTest::Record{ record_key, evidence: PrerequisiteEvidence::ExactTitle, .. }) if &record_key == namesake.key())
     );
     index.insert(
         &class_option("AnotherOption001", "Maestro Muse", "bard", "bard-muse"),
@@ -1079,19 +1084,19 @@ fn class_choice_abstains_for_ambiguous_excluded_and_reviewed_names() {
     );
     assert!(matches!(
         check(&index),
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     index.mappings = &REVIEWED;
     assert!(matches!(
         check(&index),
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     let mut index = ProgressionIndex::new().unwrap();
     index.insert(&maestro, "feature.json");
     index.mappings = &REVIEWED;
     assert!(matches!(
         check(&index),
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
 }
 
@@ -1121,7 +1126,10 @@ fn class_choice_requires_the_correct_owner_and_a_complete_list_of_matching_optio
         let result = progression(owner, &index, &resolver).unwrap();
         for clause in result.requirements {
             assert!(
-                matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }),
+                matches!(
+                    clause.expression,
+                    EntryCondition::Test(EntryTest::Unresolved { .. })
+                ),
                 "{clause:?}"
             );
         }
@@ -1204,7 +1212,7 @@ fn exact_proficiency_thresholds_keep_categories_distinct() {
     for (clause, (text, minimum, subject)) in result.requirements.into_iter().zip(cases) {
         assert_eq!(
             clause.expression,
-            PrerequisiteExpression::Proficiency { subject, minimum },
+            EntryCondition::Test(EntryTest::Proficiency { subject, minimum }),
             "{text}"
         );
     }
@@ -1212,13 +1220,10 @@ fn exact_proficiency_thresholds_keep_categories_distinct() {
 
 #[test]
 fn grouped_skill_thresholds_keep_their_scope_and_rank_floors() {
-    use PrerequisiteExpression::{
-        AllOf, AnyOf, DistinctSkillProficiencies, Proficiency, Unresolved,
-    };
     use ProficiencyRank::{Expert, Legendary, Master, Trained};
     use SkillGroup::{AnyLore, AnySkill, DecipherWriting, RecallKnowledge, TerrainLore};
 
-    let rank = |minimum, subject| Proficiency { subject, minimum };
+    let rank = |minimum, subject| EntryCondition::Test(EntryTest::Proficiency { subject, minimum });
     let group = |minimum, group| rank(minimum, ProficiencySubject::SkillGroup { group });
     let skill = |name: &str| ProficiencySubject::Skill { name: name.into() };
     let cases = [
@@ -1251,70 +1256,66 @@ fn grouped_skill_thresholds_keep_their_scope_and_rank_floors() {
         ("trained in at least one skill", group(Trained, AnySkill)),
         (
             "master in Crafting, Performance, or a Lore skill",
-            AnyOf {
-                children: vec![
-                    rank(Master, skill("Crafting")),
-                    rank(Master, skill("Performance")),
-                    group(Master, AnyLore),
-                ],
-            },
+            EntryCondition::Any(vec![
+                rank(Master, skill("Crafting")),
+                rank(Master, skill("Performance")),
+                group(Master, AnyLore),
+            ]),
         ),
         (
             "trained in at least one skill and expert in at least one skill",
-            AllOf {
-                children: vec![group(Trained, AnySkill), group(Expert, AnySkill)],
-            },
+            EntryCondition::All(vec![group(Trained, AnySkill), group(Expert, AnySkill)]),
         ),
         (
             "master in either Arcana or Nature and expert in the other",
-            DistinctSkillProficiencies {
+            EntryCondition::Test(EntryTest::DistinctSkillProficiencies {
                 skills: DistinctSkillSet::ArcanaOrNature,
                 minimums: [Master, Expert],
-            },
+            }),
         ),
         (
             "legendary in either Arcana or Nature and master in the other",
-            DistinctSkillProficiencies {
+            EntryCondition::Test(EntryTest::DistinctSkillProficiencies {
                 skills: DistinctSkillSet::ArcanaOrNature,
                 minimums: [Legendary, Master],
-            },
+            }),
         ),
         (
             "trained in at least one of Arcana, Nature, Occultism, or Religion and expert in at least one other",
-            DistinctSkillProficiencies {
+            EntryCondition::Test(EntryTest::DistinctSkillProficiencies {
                 skills: DistinctSkillSet::MagicalTraditions,
                 minimums: [Trained, Expert],
-            },
+            }),
         ),
         (
             "trained in one Lore of your choice",
-            Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: "trained in one Lore of your choice".into(),
-            },
+            }),
         ),
         (
             "expert in a weapon group",
-            Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: "expert in a weapon group".into(),
-            },
+            }),
         ),
         (
             "trained in your deity's divine skill",
-            Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: "trained in your deity's divine skill".into(),
-            },
+            }),
         ),
         (
             "at least expert in a Lore skill",
-            Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: "at least expert in a Lore skill".into(),
-            },
+            }),
         ),
         (
             "master in either Arcana or Nature and expert in both",
-            Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: "master in either Arcana or Nature and expert in both".into(),
-            },
+            }),
         ),
     ];
     let statements = cases.each_ref().map(|(text, _)| *text);
@@ -1387,16 +1388,16 @@ fn tradition_skills_bind_only_to_the_written_archetype_selector_even_in_a_partia
         let result = progression_at(&owner, &path, &index, &resolver).unwrap();
         assert_eq!(
             result.requirements[0].expression,
-            PrerequisiteExpression::Proficiency {
+            EntryCondition::Test(EntryTest::Proficiency {
                 subject: ProficiencySubject::TraditionSkill { source },
                 minimum: ProficiencyRank::Master,
-            }
+            })
         );
         assert!(result.record_targets().is_empty());
         let unrelated = progression(&owner, &index, &resolver).unwrap();
         assert_eq!(
             unrelated.requirements[0].expression,
-            PrerequisiteExpression::Unresolved { text: text.into() }
+            EntryCondition::Test(EntryTest::Unresolved { text: text.into() })
         );
     }
 }
@@ -1421,21 +1422,19 @@ fn grouped_skill_prose_respects_reviewed_mappings() {
     let resolver = SourceReferenceIndex::default();
     index.mappings = &MAPPINGS;
     let missing = progression(&owner, &index, &resolver).unwrap();
-    assert!(
-        missing
-            .requirements
-            .iter()
-            .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
-    );
+    assert!(missing.requirements.iter().all(|clause| matches!(
+        clause.expression,
+        EntryCondition::Test(EntryTest::Unresolved { .. })
+    )));
 
     index.insert(&target, "fixture.json");
     let result = progression(&owner, &index, &resolver).unwrap();
     assert!(
-        matches!(&result.requirements[0].expression, PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::ReviewedMapping, .. } if record_key == target.key())
+        matches!(&result.requirements[0].expression, EntryCondition::Test(EntryTest::Record{ record_key, evidence: PrerequisiteEvidence::ReviewedMapping, .. }) if record_key == target.key())
     );
     assert!(matches!(
         result.requirements[1].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
 }
 
@@ -1556,63 +1555,59 @@ fn pinned_grouped_skill_tradition_selectors_match_authored_source() {
 #[test]
 fn explicit_proficiency_lists_keep_their_rank_and_authored_operator() {
     use ClassProficiency as Category;
-    use PrerequisiteExpression::{AllOf, AnyOf, Proficiency};
+
     use ProficiencyRank::{Expert, Master, Trained};
     use ProficiencySubject::{ClassCategory, SavingThrow, Skill};
 
-    let rank = |minimum, subject| Proficiency { subject, minimum };
+    let rank = |minimum, subject| EntryCondition::Test(EntryTest::Proficiency { subject, minimum });
     let skill = |name: &str| Skill { name: name.into() };
     let class_category = |category| ClassCategory { category };
     let cases = [
         (
             "trained in light, medium, or heavy armor",
-            AnyOf {
-                children: [Category::Light, Category::Medium, Category::Heavy]
+            EntryCondition::Any(
+                [Category::Light, Category::Medium, Category::Heavy]
                     .map(|category| rank(Trained, class_category(category)))
                     .into(),
-            },
+            ),
         ),
         (
             "expert in light armor, medium armor, or unarmored defense",
-            AnyOf {
-                children: [Category::Light, Category::Medium, Category::Unarmored]
+            EntryCondition::Any(
+                [Category::Light, Category::Medium, Category::Unarmored]
                     .map(|category| rank(Expert, class_category(category)))
                     .into(),
-            },
+            ),
         ),
         (
             "master in Fortitude or Reflex saves",
-            AnyOf {
-                children: [ActorSave::Fortitude, ActorSave::Reflex]
+            EntryCondition::Any(
+                [ActorSave::Fortitude, ActorSave::Reflex]
                     .map(|save| rank(Master, SavingThrow { save }))
                     .into(),
-            },
+            ),
         ),
         (
             "trained in Acrobatics and medium armor",
-            AllOf {
-                children: vec![
-                    rank(Trained, skill("Acrobatics")),
-                    rank(Trained, class_category(Category::Medium)),
-                ],
-            },
+            EntryCondition::All(vec![
+                rank(Trained, skill("Acrobatics")),
+                rank(Trained, class_category(Category::Medium)),
+            ]),
         ),
         (
             "expert in one of Nature, Stealth, or Survival",
-            AnyOf {
-                children: ["Nature", "Stealth", "Survival"]
+            EntryCondition::Any(
+                ["Nature", "Stealth", "Survival"]
                     .map(|name| rank(Expert, skill(name)))
                     .into(),
-            },
+            ),
         ),
         (
             "master in Arcana or expert in Crafting",
-            AnyOf {
-                children: vec![
-                    rank(Master, skill("Arcana")),
-                    rank(Expert, skill("Crafting")),
-                ],
-            },
+            EntryCondition::Any(vec![
+                rank(Master, skill("Arcana")),
+                rank(Expert, skill("Crafting")),
+            ]),
         ),
     ];
     let statements = cases.iter().map(|(text, _)| *text).collect::<Vec<_>>();
@@ -1645,29 +1640,27 @@ fn a_rank_can_complete_an_alternative_with_an_exact_record_and_preserve_other_pr
     let result = progression(&source, &index, &resolver).unwrap();
     assert_eq!(
         result.requirements[0].expression,
-        PrerequisiteExpression::AnyOf {
-            children: vec![
-                PrerequisiteExpression::Record {
-                    record_key: choice.key().clone(),
-                    label: "powerful fist".into(),
-                    evidence: PrerequisiteEvidence::ExactTitle,
-                    text_range: Some(TextRange {
-                        start: 0,
-                        end: "powerful fist".len()
-                    }),
+        EntryCondition::Any(vec![
+            EntryCondition::Test(EntryTest::Record {
+                record_key: choice.key().clone(),
+                label: "powerful fist".into(),
+                evidence: PrerequisiteEvidence::ExactTitle,
+                text_range: Some(TextRange {
+                    start: 0,
+                    end: "powerful fist".len()
+                }),
+            }),
+            EntryCondition::Test(EntryTest::Proficiency {
+                subject: ProficiencySubject::ClassCategory {
+                    category: ClassProficiency::Unarmed
                 },
-                PrerequisiteExpression::Proficiency {
-                    subject: ProficiencySubject::ClassCategory {
-                        category: ClassProficiency::Unarmed
-                    },
-                    minimum: ProficiencyRank::Expert,
-                },
-            ]
-        }
+                minimum: ProficiencyRank::Expert,
+            }),
+        ])
     );
     assert_eq!(
         result.requirements[1].expression,
-        PrerequisiteExpression::Unresolved { text: house.into() }
+        EntryCondition::Test(EntryTest::Unresolved { text: house.into() })
     );
 
     index.insert(
@@ -1677,7 +1670,7 @@ fn a_rank_can_complete_an_alternative_with_an_exact_record_and_preserve_other_pr
     let ambiguous = progression(&source, &index, &resolver).unwrap();
     assert_eq!(
         ambiguous.requirements[0].expression,
-        PrerequisiteExpression::Unresolved { text: text.into() }
+        EntryCondition::Test(EntryTest::Unresolved { text: text.into() })
     );
 }
 
@@ -1704,7 +1697,7 @@ fn new_rank_parsing_respects_reviewed_phrases_and_requires_complete_lists() {
     for (clause, text) in result.requirements.into_iter().zip(statements) {
         assert_eq!(
             clause.expression,
-            PrerequisiteExpression::Unresolved { text: text.into() }
+            EntryCondition::Test(EntryTest::Unresolved { text: text.into() })
         );
     }
 
@@ -1712,7 +1705,7 @@ fn new_rank_parsing_respects_reviewed_phrases_and_requires_complete_lists() {
     index.insert(&mapped, "reviewed.json");
     let result = progression(&source, &index, &resolver).unwrap();
     assert!(matches!(&result.requirements[0].expression,
-        PrerequisiteExpression::Record { record_key, evidence: PrerequisiteEvidence::ReviewedMapping, .. }
+        EntryCondition::Test(EntryTest::Record{ record_key, evidence: PrerequisiteEvidence::ReviewedMapping, .. })
             if record_key == mapped.key()
     ));
 }
@@ -1752,29 +1745,27 @@ fn casting_capabilities_keep_separate_meanings_and_the_attribute_alternative() {
     for (clause, requirement) in result.requirements.iter().zip(expected) {
         assert_eq!(
             clause.expression,
-            PrerequisiteExpression::Casting { requirement }
+            EntryCondition::Test(EntryTest::Casting { requirement })
         );
     }
     assert_eq!(
         result.requirements[5].expression,
-        PrerequisiteExpression::AnyOf {
-            children: vec![
-                PrerequisiteExpression::AttributeMinimum {
-                    attribute: Attribute::Charisma,
-                    minimum: 2,
-                },
-                PrerequisiteExpression::Casting {
-                    requirement: SpellSlots
-                },
-            ],
-        }
+        EntryCondition::Any(vec![
+            EntryCondition::Test(EntryTest::AttributeMinimum {
+                attribute: Attribute::Charisma,
+                minimum: 2,
+            }),
+            EntryCondition::Test(EntryTest::Casting {
+                requirement: SpellSlots
+            }),
+        ])
     );
     assert!(result.record_targets().is_empty());
 }
 
 #[test]
 fn casting_groups_link_only_exact_spell_names_and_keep_written_spans() {
-    use PrerequisiteExpression as Expr;
+    use EntryCondition as Expr;
     let detect = spell(
         "DetectSpell00001",
         "Détect Magic",
@@ -1812,30 +1803,30 @@ fn casting_groups_link_only_exact_spell_names_and_keep_written_spans() {
         .collect();
     assert!(matches!(
         expressions[0],
-        Expr::Casting { requirement: CastingRequirement::NamedSpell {
+        Expr::Test(EntryTest::Casting{ requirement: CastingRequirement::NamedSpell {
             qualification: Some(SpellQualification::Cantrip), operand_range, ..
-        }} if &raw[0][operand_range.start..operand_range.end] == "ability to cast the détect magic cantrip"
+        }}) if &raw[0][operand_range.start..operand_range.end] == "ability to cast the détect magic cantrip"
     ));
-    assert!(matches!(expressions[1], Expr::AllOf { .. }));
-    assert!(matches!(expressions[2], Expr::AnyOf { .. }));
+    assert!(matches!(expressions[1], Expr::All(_)));
+    assert!(matches!(expressions[2], Expr::Any(_)));
     assert!(
-        matches!(expressions[3], Expr::AnyOf { children } if matches!(children[0], Expr::Record { .. }))
+        matches!(expressions[3], Expr::Any(children) if matches!(children[0], Expr::Test(EntryTest::Record{ .. })))
     );
     assert!(matches!(
         expressions[4],
-        Expr::Casting {
+        Expr::Test(EntryTest::Casting {
             requirement: CastingRequirement::NamedSpell {
                 qualification: Some(SpellQualification::Focus),
                 ..
             }
-        }
+        })
     ));
     let spans: Vec<_> = raw
         .iter()
         .zip(expressions)
         .flat_map(|(source, expression)| {
             let operands = match expression {
-                Expr::AnyOf { children } | Expr::AllOf { children } => children.as_slice(),
+                Expr::Any(children) | Expr::All(children) => children.as_slice(),
                 _ => std::slice::from_ref(expression),
             };
             operands.iter().map(move |operand| {
@@ -1909,7 +1900,10 @@ fn casting_abstains_on_ambiguous_ineligible_and_partial_spell_requirements() {
     assert!(result.record_targets().is_empty());
     for clause in &result.requirements {
         assert!(
-            matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }),
+            matches!(
+                clause.expression,
+                EntryCondition::Test(EntryTest::Unresolved { .. })
+            ),
             "{clause:?}"
         );
     }
@@ -1948,18 +1942,15 @@ fn casting_respects_unavailable_reviewed_whole_clauses_and_operands() {
     index.mappings = &REVIEWED;
     let reserved = progression(&owner, &index, &resolver).unwrap();
     assert!(reserved.record_targets().is_empty());
-    assert!(
-        reserved
-            .requirements
-            .iter()
-            .all(|clause| matches!(clause.expression, PrerequisiteExpression::Unresolved { .. }))
-    );
+    assert!(reserved.requirements.iter().all(|clause| matches!(
+        clause.expression,
+        EntryCondition::Test(EntryTest::Unresolved { .. })
+    )));
 }
 
 #[test]
 fn companion_possession_has_no_record_target_and_preserves_alternatives() {
     use CompanionCapability::{AnimalCompanion, ConstructCompanion, Familiar};
-    use PrerequisiteExpression::{AnyOf, Companion, Unresolved};
 
     let dependent = feat(
         "feats-srd",
@@ -1981,13 +1972,13 @@ fn companion_possession_has_no_record_target_and_preserves_alternatives() {
         .map(|item| &item.expression)
         .collect();
     assert!(matches!(expressions.as_slice(), [
-        AnyOf { children },
-        Companion { capability: ConstructCompanion, .. },
-        Unresolved { .. },
-        Unresolved { .. },
+        EntryCondition::Any(children),
+        EntryCondition::Test(EntryTest::Companion{ capability: ConstructCompanion, .. }),
+        EntryCondition::Test(EntryTest::Unresolved{ .. }),
+        EntryCondition::Test(EntryTest::Unresolved{ .. }),
     ] if matches!(children.as_slice(), [
-        Companion { capability: AnimalCompanion, .. },
-        Companion { capability: Familiar, .. },
+        EntryCondition::Test(EntryTest::Companion{ capability: AnimalCompanion, .. }),
+        EntryCondition::Test(EntryTest::Companion{ capability: Familiar, .. }),
     ]) && children.iter().all(|leaf| leaf.linked_record().is_none())));
 }
 
@@ -2015,7 +2006,7 @@ fn reviewed_companion_chain_does_not_retarget_to_a_namesake() {
     let before = progression(&dependent, &index, &resolver).unwrap();
     assert!(matches!(
         before.requirements[0].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     let renamed = feat(
         "feats-srd",
@@ -2039,26 +2030,20 @@ fn reviewed_companion_chain_does_not_retarget_to_a_namesake() {
 
 #[test]
 fn nested_requirement_nodes_share_the_published_paths_and_alternative_context() {
-    use PrerequisiteExpression::{AllOf, AnyOf, Record};
-
     let target = "feats-srd:DifferentFeat001".parse().unwrap();
-    let linked = Record {
+    let linked = EntryCondition::Test(EntryTest::Record {
         record_key: target,
         label: "Feat".into(),
         evidence: PrerequisiteEvidence::ExactTitle,
         text_range: None,
-    };
+    });
     let owner = feat("feats-srd", "ExampleOwner0001", "Owner", &["Feat", "Feat"]);
     let index = ProgressionIndex::new().unwrap();
     let mut record = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
-    record.requirements[0].expression = AnyOf {
-        children: vec![
-            linked.clone(),
-            AllOf {
-                children: vec![linked.clone()],
-            },
-        ],
-    };
+    record.requirements[0].expression = EntryCondition::Any(vec![
+        linked.clone(),
+        EntryCondition::All(vec![linked.clone()]),
+    ]);
     record.requirements[1].expression = linked;
 
     let mut visits = Vec::new();
@@ -2096,7 +2081,7 @@ fn nested_requirement_nodes_share_the_published_paths_and_alternative_context() 
 
 #[test]
 fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
-    use atlas_domain::{GrantComparison, GrantExpression as Gate};
+    use atlas_domain::{ActivationCondition as Gate, GrantComparison};
     let provider = record(
         "backgrounds",
         json!({
@@ -2120,14 +2105,14 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
     assert_eq!(selected.reevaluate_on_update, None);
     assert_eq!(
         selected.condition,
-        Some(Gate::Choice {
+        Some(Gate::Test(GuardTest::Choice {
             producer: 0,
             option: 0,
             value: "surtova".into(),
             label_token: Some("Surtova".into()),
             label: None,
             parent: None,
-        })
+        }))
     );
     let training = |branch: Option<&Gate>| {
         access::qualification::training_at_grant(
@@ -2146,35 +2131,41 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
     );
     assert!(training(check(2).condition.as_ref()).is_none());
     assert!(training(None).is_none());
-    assert!(matches!(check(2).condition, Some(Gate::Unsupported { .. })));
+    assert!(matches!(
+        check(2).condition,
+        Some(Gate::Test(GuardTest::Unsupported { .. }))
+    ));
     assert_eq!(check(3).reevaluate_on_update, Some(true));
     assert!(matches!(
         check(3).condition,
-        Some(Gate::SkillRank {
+        Some(Gate::Test(GuardTest::PriorRank {
             rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Legendary),
             comparison: GrantComparison::Exact,
             ..
-        })
+        }))
     ));
-    let Some(Gate::Any { children: arms }) = check(4).condition else {
+    let Some(Gate::Any(arms)) = check(4).condition else {
         panic!("lost alternative")
     };
     assert!(matches!(
         arms.as_slice(),
         [
-            Gate::SkillRank {
+            Gate::Test(GuardTest::PriorRank {
                 comparison: GrantComparison::AtLeast,
                 ..
-            },
-            Gate::Not { .. }
+            }),
+            Gate::Not(_)
         ]
     ));
-    assert!(matches!(check(5).condition, Some(Gate::Unsupported { .. })));
+    assert!(matches!(
+        check(5).condition,
+        Some(Gate::Test(GuardTest::Unsupported { .. }))
+    ));
 }
 
 #[test]
 fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
-    use atlas_domain::{GrantExpression as Gate, UnsupportedGrantReason as Reason};
+    use atlas_domain::{ActivationCondition as Gate, UnsupportedGrantReason as Reason};
     let check = |rules: serde_json::Value| {
         let provider = record(
             "backgrounds",
@@ -2194,57 +2185,60 @@ fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
         {"key":"ChoiceSet","rollOption":"variant:other","flag":"same","choices":[{"value":"typical","label":"Different"}]}
     ]);
     let parent = |rules| {
-        let Gate::Choice {
+        let Gate::Test(GuardTest::Choice {
             producer: 2,
             option: 0,
             parent: Some(parent),
             ..
-        } = check(rules)
+        }) = check(rules)
         else {
             panic!("wrong nested choice")
         };
         *parent
     };
     assert!(
-        matches!(parent(input.clone()), Gate::Choice {producer:1,option:1,label_token:Some(label), ..} if label=="Family")
+        matches!(parent(input.clone()), Gate::Test(GuardTest::Choice{producer:1,option:1,label_token:Some(label), ..}) if label=="Family")
     );
     input[2]["predicate"] = json!([{"or":["variant:family",{"not":"variant:none"}]}]);
     assert!(
-        matches!(parent(input.clone()), Gate::Any { children: branches } if matches!(branches.as_slice(), [Gate::Choice{..},Gate::Not {..}]))
+        matches!(parent(input.clone()), Gate::Any(branches) if matches!(branches.as_slice(), [Gate::Test(GuardTest::Choice{..}),Gate::Not(_)]))
     );
     input[2]["predicate"] = json!(["variant:family:typical"]);
     assert!(matches!(
         parent(input.clone()),
-        Gate::Unsupported {
+        Gate::Test(GuardTest::Unsupported {
             reason: Reason::CyclicChoice
-        }
+        })
     ));
     input[3]["rollOption"] = json!("variant:family");
     assert!(matches!(
         check(input.clone()),
-        Gate::Unsupported {
+        Gate::Test(GuardTest::Unsupported {
             reason: Reason::AmbiguousChoice
-        }
+        })
     ));
     input[3]["rollOption"] = json!("different");
     input[2]["ignored"] = json!(true);
     assert!(matches!(
         check(input.clone()),
-        Gate::Unsupported {
+        Gate::Test(GuardTest::Unsupported {
             reason: Reason::InactiveChoice
-        }
+        })
     ));
     input[2]["ignored"] = json!(false);
     input[2]["choices"] =
         json!([{"value":"typical","label":"One"},{"value":"typical","label":"Two"}]);
     assert!(matches!(
         check(input.clone()),
-        Gate::Unsupported {
+        Gate::Test(GuardTest::Unsupported {
             reason: Reason::AmbiguousChoice
-        }
+        })
     ));
     input[2]["choices"] = json!("skills");
-    assert!(matches!(check(input), Gate::Unsupported { .. }));
+    assert!(matches!(
+        check(input),
+        Gate::Test(GuardTest::Unsupported { .. })
+    ));
     assert!(matches!(
         check(json!([
             {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":["first"]},
@@ -2252,9 +2246,9 @@ fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
             {"key":"ChoiceSet","flag":"shared","choices":[{"value":"second","label":"Two"}]},
             {"key":"RollOption","option":"{item|flags.system.rulesSelections.shared}"}
         ])),
-        Gate::Unsupported {
+        Gate::Test(GuardTest::Unsupported {
             reason: Reason::AmbiguousFlag
-        }
+        })
     ));
 }
 
@@ -2340,7 +2334,7 @@ fn a_declared_literal_survives_a_failed_receiver_check_without_merging() {
         );
         let mut checked =
             declared_grant_condition(&owner, &format!("/system/rules/{idx}/uuid")).unwrap();
-        checked.check_receiver(&target);
+        checked.check_receiver(&awards::ReceiptReceiver::from_source(&target).unwrap());
         let merged = checked.corroborates(&owner, "/system/items/ref/uuid");
         (
             checked
@@ -2441,7 +2435,7 @@ fn written_selections_belong_only_to_the_linked_award() {
         let field = "/system/rules/0/uuid";
         let mut checked = declared_grant_condition(&owner, field).unwrap();
         let declared = checked.choices[0].output.clone();
-        checked.check_receiver(&target);
+        checked.check_receiver(&awards::ReceiptReceiver::from_source(&target).unwrap());
         assert_eq!(declared, checked.choices[0].output);
         let merged = checked.corroborates(&owner, "/system/items/ref/uuid");
         (checked.choices.remove(0), merged)
@@ -2496,7 +2490,7 @@ fn dynamic_selections_keep_their_own_producer_and_trigger() {
 
 #[test]
 fn an_offered_evolution_is_a_condition_only_on_its_exact_award() {
-    use atlas_domain::{GrantExpression as E, GrantOption};
+    use atlas_domain::{ActivationCondition as E, GrantOption};
     let option = json!({"key":"ActiveEffectLike","mode":"add","path":"flags.system.surki.evolutions","value":{"label":"Choice","value":"option"}});
     let check = |mut rules: Vec<Value>, predicate: Value, action: &str| {
         let index = rules.len();
@@ -2512,10 +2506,10 @@ fn an_offered_evolution_is_a_condition_only_on_its_exact_award() {
     };
     let on = json!("evolution:option");
     assert!(
-        matches!(check(vec![option.clone()],on.clone(),"Reaction"),E::Option{family:GrantOption::Evolution,producer:Some(0),value,..} if value=="option")
+        matches!(check(vec![option.clone()],on.clone(),"Reaction"),E::Test(GuardTest::Option{family:GrantOption::Evolution,producer:Some(0),value,..}) if value=="option")
     );
     assert!(
-        matches!(check(vec![option.clone()],json!({"not":"evolution:option"}),"Reaction"),E::Not{child} if matches!(*child,E::Unsupported{..}))
+        matches!(check(vec![option.clone()],json!({"not":"evolution:option"}),"Reaction"),E::Not(child) if matches!(*child,E::Test(GuardTest::Unsupported{..})))
     );
     for expr in [
         check(vec![], on.clone(), "Reaction"),
@@ -2523,19 +2517,21 @@ fn an_offered_evolution_is_a_condition_only_on_its_exact_award() {
         check(vec![option.clone()], json!("evolution:other"), "Reaction"),
         check(vec![option.clone(), option], on, "Reaction"),
     ] {
-        assert!(matches!(expr, E::Unsupported { .. }));
+        assert!(matches!(expr, E::Test(GuardTest::Unsupported { .. })));
     }
 }
 
 fn award_skills(provider: &SourceBackedRecord, index: usize) -> AwardSkills {
     let field = format!("/system/rules/{index}/uuid");
     let grant = declared_grant_condition(provider, &field).unwrap();
-    skill_grants_at_award(
+    subjects::coaward_training(
         provider,
         &grant,
         &field,
         &RecordKey::parse("feats-srd:exampletarget001").unwrap(),
         "Example",
+        &proficiency_evidence(provider),
+        timing::provider_level(provider),
     )
 }
 
