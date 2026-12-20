@@ -155,9 +155,7 @@ impl Prepared<'_> {
     ) -> Result<(Facts, CreationProjection<'s>), IndexError> {
         let record = &source.record;
         let creation = CreationInput::read(record);
-        let supplement = creation.authored(record, admitted);
         let mut facts = Facts::default();
-        facts.sections.creation = encode(supplement.as_ref())?;
         let links = progression::ProficiencyLink::prepared(&source.content, &source.relationships);
         let mut schedule = self.inputs.classes.schedule(
             record,
@@ -168,6 +166,8 @@ impl Prepared<'_> {
             admitted,
         );
         if !admitted {
+            let supplement = creation.authored(record, None);
+            facts.sections.creation = encode(supplement.as_ref())?;
             facts.sections.advancement = encode(schedule.as_ref())?;
             return Ok((facts, creation.project(supplement.as_ref(), &[])));
         }
@@ -176,6 +176,8 @@ impl Prepared<'_> {
         let (evidence, substitutions) = inputs
             .support
             .interpret_with_links(record, &links, &creation);
+        let supplement = creation.authored(record, Some(&evidence.grants));
+        facts.sections.creation = encode(supplement.as_ref())?;
         let start = creation.project(supplement.as_ref(), &evidence.grants);
         let receipts = awards::prepare_receipts(
             record,

@@ -214,13 +214,14 @@ fn valid(grant: &mut ProficiencyAlternative) -> bool {
 /// For two distinct picks an option has a partner unless the other
 /// position is forced to that same skill. No combinations need be stored.
 fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
-    for position in [1, 2] {
-        // A singleton can force the other slot only if it must be taken.
-        if alt
-            .effects
+    let optional = [1, 2].map(|position| {
+        alt.effects
             .iter()
             .any(|b| b.effect.pick() == Some(position) && b.effect.optional_choice)
-        {
+    });
+    for (position, skip) in [(1, optional[0]), (2, optional[1])] {
+        // A singleton can force the other slot only if it must be taken.
+        if skip {
             continue;
         }
         let mut names = std::collections::BTreeSet::new();
@@ -262,9 +263,33 @@ fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
             )
         });
     }
-    [1, 2]
-        .into_iter()
-        .all(|pos| alt.effects.iter().any(|b| b.effect.pick() == Some(pos)))
+    let present = [1, 2].map(|pos| alt.effects.iter().any(|b| b.effect.pick() == Some(pos)));
+    if present == [true, true] {
+        return true;
+    }
+    if !matches!(
+        (present, optional),
+        ([true, false], [false, true]) | ([false, true], [true, false])
+    ) {
+        return false;
+    }
+    // No distinct option remains for the skippable position. The only
+    // legal assignment is the mandatory pick by itself.
+    for branch in &mut alt.effects {
+        let p = &mut branch.effect;
+        if p.pick().is_some() {
+            p.decision = None;
+            if matches!(
+                p.eligibility,
+                Some(Guard::Test(GuardTest::DifferentPick { .. }))
+            ) {
+                p.eligibility = None;
+            }
+        }
+    }
+    alt.picks = 1;
+    alt.distinct = false;
+    true
 }
 
 fn valid_grant(grant: &mut ProficiencyGrant) -> bool {

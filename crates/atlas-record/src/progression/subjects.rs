@@ -283,7 +283,7 @@ fn distinct_training(
     }
     match slots {
         [Some(first), Some(second)] => result.pairs.push([first, second]),
-        [Some(first), None] => result.choices.push(first),
+        [Some(required), None] | [None, Some(required)] => result.choices.push(required),
         _ => {}
     }
 }
@@ -379,14 +379,33 @@ fn prepared_skills(
             if let Some(eligibility) = &row.eligibility {
                 // An Untrained -> Trained step and the corresponding upgrade
                 // retain a Trained floor. The later rank is never a guarantee.
-                if let ActivationCondition::Test(GuardTest::PriorRank{subject,comparison:atlas_domain::GrantComparison::Exact,rank})=eligibility
-                    && subject==&row.subject && alternative.picks==1
-                    && alternative.effects.iter().any(|other|other.effect.subject==row.subject && other.effect.option==row.option
-                        && other.effect.rank==ProficiencyRank::Trained
-                        && matches!(&other.effect.eligibility,Some(ActivationCondition::Test(GuardTest::PriorRank{subject:own,comparison:atlas_domain::GrantComparison::Exact,rank:atlas_domain::ProficiencyState::Untrained})) if own==subject))
-                {
-                    if *rank!=atlas_domain::ProficiencyState::Untrained {continue;}
-                } else {complete=false;continue;}
+                let ActivationCondition::Test(GuardTest::PriorRank {
+                    subject,
+                    comparison: atlas_domain::GrantComparison::Exact,
+                    rank,
+                }) = eligibility
+                else {
+                    complete = false;
+                    continue;
+                };
+                let base = GuardTest::PriorRank {
+                    subject: subject.clone(),
+                    comparison: atlas_domain::GrantComparison::Exact,
+                    rank: atlas_domain::ProficiencyState::Untrained,
+                };
+                if subject != &row.subject || alternative.picks != 1
+                    || !alternative.effects.iter().any(|other| {
+                        other.effect.subject == row.subject
+                            && other.effect.option == row.option
+                            && other.effect.rank == ProficiencyRank::Trained
+                            && matches!(&other.effect.eligibility, Some(ActivationCondition::Test(test)) if test == &base)
+                    }) {
+                    complete = false;
+                    continue;
+                }
+                if *rank != atlas_domain::ProficiencyState::Untrained {
+                    continue;
+                }
             }
             let conditional = match &row.activation {
                 None if !rechecked && row.availability.is_none() => false,

@@ -651,7 +651,7 @@ fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skill
             );
             row.selection = OutcomeSelection::Open;
             row.producer = Some(usize::from(position - 1));
-            row.optional_choice = position == 2 && optional;
+            row.optional_choice = Some(position) == optional;
             row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
             row.eligibility = (position == 2)
                 .then_some(Expression::Test(GuardTest::DifferentPick { producer: 0 }));
@@ -691,7 +691,7 @@ fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skill
     let either = ["Arcana", "Deception"];
     let only = ["Arcana"];
     let both = single(all(vec![skill("Arcana"), skill("Deception")]));
-    let (count, proved, witnesses) = prove(&either, &only, false, &both);
+    let (count, proved, witnesses) = prove(&either, &only, None, &both);
     assert_eq!((count, proved), (2, true));
     assert_eq!(
         witnesses,
@@ -701,21 +701,25 @@ fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skill
             "/system/rules/2".into()
         ])
     );
-    let (count, proved, _) = prove(&either, &only, true, &single(skill("Deception")));
+    let (count, proved, _) = prove(&either, &only, Some(2), &single(skill("Deception")));
     assert_eq!((count, proved), (3, false));
     assert!(
         prove(
             &either,
             &only,
-            true,
+            Some(2),
             &single(any(vec![skill("Arcana"), skill("Deception")]))
         )
         .1
     );
-    assert!(!prove(&either, &only, true, &both).1);
-    let (count, proved, _) = prove(&only, &only, false, &single(skill("Arcana")));
+    assert!(!prove(&either, &only, Some(2), &both).1);
+    let (count, proved, _) = prove(&only, &only, Some(2), &single(skill("Arcana")));
+    assert_eq!((count, proved), (1, true));
+    let (count, proved, _) = prove(&only, &only, Some(1), &single(skill("Arcana")));
+    assert_eq!((count, proved), (1, true));
+    let (count, proved, _) = prove(&only, &only, None, &single(skill("Arcana")));
     assert_eq!((count, proved), (0, false));
     // Neither slot alone guarantees either subject, but either legal order covers both.
-    assert!(prove(&either, &either, false, &both).1);
-    assert!(!prove(&either, &["Arcana", "Nature"], false, &both).1);
+    assert!(prove(&either, &either, None, &both).1);
+    assert!(!prove(&either, &["Arcana", "Nature"], None, &both).1);
 }

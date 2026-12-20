@@ -177,7 +177,7 @@ fn background_table_keeps_authored_slots_and_conditional_training_choices() {
         panic!("expected a background item")
     };
     let creation = atlas_record::progression::CreationInput::read(&source);
-    let supplement = creation.authored(&source, false);
+    let supplement = creation.authored(&source, None);
     let prepared = (supplement, Vec::new());
     let SearchTableFacts::Backgrounds {
         boosts,
@@ -289,4 +289,39 @@ fn hazard_table_defers_an_over_budget_field_in_one_content_batch() {
         assert_eq!(detection_dc.value, Some(expected_dc.into()));
         assert_eq!(disable.as_ref(), Some(&expected_disable));
     }
+}
+
+#[test]
+fn background_literals_keep_their_place_beside_admitted_training() {
+    use atlas_foundry_model::{SourceContext, admit_document_source};
+    let bytes = serde_json::to_vec(&json!({
+        "_id":"testBackground00", "type":"background", "name":"Craftsperson",
+        "system":{"trainedSkills":{"value":["crafting"],
+          "lore":["local trade","","Sailing Lore","regional customs"]}}
+    }))
+    .unwrap();
+    let source = admit_document_source("Item", SourceContext::new("test", "table", "$"), &bytes)
+        .unwrap()
+        .model
+        .unwrap();
+    let source =
+        atlas_record::source_record::SourceBackedRecord::new("backgrounds", source).unwrap();
+    let SourceNodeView::Item(item) = SourceNodeView::from(source.source()) else {
+        unreachable!()
+    };
+    let input = atlas_record::progression::CreationInput::read(&source);
+    let grants = atlas_record::progression::ProficiencySupport::default()
+        .interpret_with_links(&source, &[], &input)
+        .0
+        .grants;
+    let prepared = (input.authored(&source, Some(&grants)), grants);
+    let SearchTableFacts::Backgrounds {
+        skill_groups, lore, ..
+    } = facts::item_facts(SearchTableKind::Backgrounds, item, Some(&prepared), None).unwrap()
+    else {
+        unreachable!()
+    };
+    assert_eq!(skill_groups.len(), 1);
+    assert_eq!(skill_groups[0].summary, "Crafting");
+    assert_eq!(lore, ["local trade", "Sailing Lore", "regional customs"]);
 }

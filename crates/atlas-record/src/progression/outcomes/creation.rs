@@ -171,35 +171,39 @@ impl<'a> CreationInput<'a> {
         input
     }
 
-    /// Outside the reference preparation gate, admit only typed direct slots
-    /// and checked finite selectors. They never enter the progression graph.
+    /// Admitted backgrounds keep only literals not represented by a grant.
+    /// Outside the reference gate, preserve typed slots and finite selectors
+    /// for the table without admitting any progression evidence.
     pub fn authored(
         &self,
         record: &SourceBackedRecord,
-        admitted: bool,
+        grants: Option<&[ProficiencyGrant]>,
     ) -> Option<CreationSupplement> {
         let SourceNodeView::Item(item @ ItemSourceView::BackgroundSource(_)) =
             SourceNodeView::from(record.source())
         else {
             return None;
         };
-        if admitted {
-            // Preserve unmodelled source literals for display only. A checked
-            // correction or a Lore alternative belongs to its own grant.
-            let lore: Vec<_> = self
-                .lore
-                .value()
-                .unwrap_or_default()
-                .iter()
-                .filter(|name| {
-                    !name.trim().is_empty()
-                        && !matches!(
-                            super::background::subject(name),
-                            Some(ProficiencySubject::Lore { .. })
-                        )
+        let mut lore = Vec::new();
+        let mut position = 0;
+        for (slot, name) in self.lore.value().unwrap_or_default().iter().enumerate() {
+            if name.trim().is_empty() {
+                continue;
+            }
+            let field = format!("/system/trainedSkills/lore/{slot}");
+            let represented = grants.is_some_and(|awards| {
+                awards.iter().flat_map(|g| g.branches()).any(|(_, branch)| {
+                    let effect = &branch.effect;
+                    effect.field == field
+                        || matches!(&effect.subject, ProficiencySubject::Lore { name: topic } if topic == name)
                 })
-                .cloned()
-                .collect();
+            });
+            if !represented {
+                lore.push((position, name.clone()));
+            }
+            position += 1;
+        }
+        if grants.is_some() {
             return (!lore.is_empty()).then_some(CreationSupplement {
                 groups: vec![],
                 lore,
@@ -273,7 +277,6 @@ impl<'a> CreationInput<'a> {
                 });
             }
         }
-        let lore = self.lore.value().unwrap_or_default().to_vec();
         (!groups.is_empty() || !lore.is_empty()).then_some(CreationSupplement { groups, lore })
     }
 
@@ -333,7 +336,8 @@ pub(in crate::progression) fn skill_name(skill: &SkillSlug) -> Option<String> {
 #[serde(deny_unknown_fields)]
 pub struct CreationSupplement {
     pub groups: Vec<StartingGroup>,
-    pub lore: Vec<String>,
+    /// Nonblank authored position and the unbound literal.
+    pub lore: Vec<(usize, String)>,
 }
 
 #[derive(Default, Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

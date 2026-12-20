@@ -43,12 +43,12 @@ fn a_decline_is_distinct_from_a_required_choice_and_survives_projection() {
         ]}));
         let input = CreationInput::read(&owner);
         let grants = proficiency_evidence(&owner).grants;
-        assert!(input.authored(&owner, true).is_none());
+        assert!(input.authored(&owner, Some(&grants)).is_none());
         assert!(matches!(
             input.project(None, &[]).skill_training,
             Field::Missing
         ));
-        let authored = input.authored(&owner, false).unwrap();
+        let authored = input.authored(&owner, None).unwrap();
         let checked = StartingGroup::for_background(None, &grants);
         assert_eq!(checked, authored.groups);
         assert_eq!(checked.len(), 1);
@@ -92,8 +92,14 @@ fn unrecognized_lore_is_display_only_in_an_admitted_background() {
         json!({"trainedSkills":{"value":["crafting"],"lore":["local trade", "", "regional customs", "Sailing Lore"]}}),
     );
     let input = CreationInput::read(&source);
-    let extra = input.authored(&source, true).unwrap();
-    assert_eq!(extra.lore, ["local trade", "regional customs"]);
+    let grants = proficiency_evidence(&source).grants;
+    let extra = input.authored(&source, Some(&grants)).unwrap();
+    assert_eq!(
+        extra.lore,
+        [(0, "local trade".into()), (1, "regional customs".into())]
+    );
+    let withheld = input.authored(&source, Some(&[])).unwrap();
+    assert_eq!(withheld.lore[2], (2, "Sailing Lore".into()));
     assert!(extra.groups.is_empty());
     assert!(StartingGroup::for_background(Some(&extra), &[]).is_empty());
 }

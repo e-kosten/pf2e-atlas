@@ -149,7 +149,9 @@ pub(super) fn item_facts(
                 .collect();
             let mut lore = starting_lore(grants);
             if let Some(supplement) = supplement {
-                lore.extend(supplement.lore.iter().cloned());
+                for (position, literal) in &supplement.lore {
+                    lore.insert((*position).min(lore.len()), literal.clone());
+                }
             }
             Ok(SearchTableFacts::Backgrounds {
                 boosts,
