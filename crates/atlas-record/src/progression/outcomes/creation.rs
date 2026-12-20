@@ -184,7 +184,26 @@ impl<'a> CreationInput<'a> {
             return None;
         };
         if admitted {
-            return None;
+            // Preserve unmodelled source literals for display only. A checked
+            // correction or a Lore alternative belongs to its own grant.
+            let lore: Vec<_> = self
+                .lore
+                .value()
+                .unwrap_or_default()
+                .iter()
+                .filter(|name| {
+                    !name.trim().is_empty()
+                        && !matches!(
+                            super::background::subject(name),
+                            Some(ProficiencySubject::Lore { .. })
+                        )
+                })
+                .cloned()
+                .collect();
+            return (!lore.is_empty()).then_some(CreationSupplement {
+                groups: vec![],
+                lore,
+            });
         }
         let mut groups = Vec::new();
         for skill in self.skills.value().unwrap_or_default() {
@@ -308,7 +327,7 @@ pub(in crate::progression) fn skill_name(skill: &SkillSlug) -> Option<String> {
     Some(name)
 }
 
-/// Only authored training for a background outside the reference gate.
+/// Authored training outside the reference gate, or display-only Lore literals.
 /// Interpreted training is represented by the source grants themselves.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -429,7 +448,7 @@ impl StartingGroup {
         supplement: Option<&CreationSupplement>,
         grants: &[ProficiencyGrant],
     ) -> Vec<Self> {
-        if let Some(supplement) = supplement {
+        if let Some(supplement) = supplement.filter(|s| !s.groups.is_empty()) {
             return supplement.groups.clone();
         }
         let mut groups = Vec::new();

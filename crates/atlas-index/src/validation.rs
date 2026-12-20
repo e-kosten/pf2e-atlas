@@ -143,7 +143,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                 record.key().pack().as_str(),
             ) {
                 outcomes.observe(&record, &row.get::<_, String>(5)?);
-                if crate::prepared_progression::Preparation::needs_companion_links(&record)? {
+                if crate::prepared_progression::Preparation::needs_links(&record)? {
                     let mut links = Vec::new();
                     let mut stmt = c.prepare_cached(&format!("{} WHERE o.record_id=? AND o.origin='structured' AND o.kind='DeclaredGrant' ORDER BY o.ordinal",crate::read_content::RELATIONSHIP_SELECT))?;
                     for link in stmt.query_map(
@@ -162,7 +162,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                             resolution: link.resolution,
                         });
                     }
-                    outcomes.observe_companion(&record, &links);
+                    outcomes.observe_links(&record, &row.get::<_, String>(5)?, &links);
                 }
                 progression_index.insert(&record, &row.get::<_, String>(4)?);
                 atlas_record::source_record::owned_action_localizations(&record, context.audience)
@@ -232,7 +232,12 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
         );
         let expected_progression = if applies {
             access
-                .observe(&input.record, &input.content, &input.relationships)
+                .observe(
+                    &input.record,
+                    &input.content_hash,
+                    &input.content,
+                    &input.relationships,
+                )
                 .map_err(IndexError::Invalid)?;
             atlas_record::progression::prepare(
                 &input.record,

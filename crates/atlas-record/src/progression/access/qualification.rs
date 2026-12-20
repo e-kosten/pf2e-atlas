@@ -524,6 +524,7 @@ pub(in crate::progression) fn training_at_grant(
     let subject = linked_training(record.authored_content_at(&locator).value()?, name, branch)?;
     Some((
         FixedSkillGrant {
+            producer: None,
             field: locator.field.clone(),
             subject,
             rank: ProficiencyRank::Trained,

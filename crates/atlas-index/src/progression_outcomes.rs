@@ -186,6 +186,9 @@ pub(super) struct Projection {
     awards: Vec<Award>,
 }
 impl Projection {
+    pub fn awards(&self) -> usize {
+        self.awards.len()
+    }
     pub fn len(&self) -> usize {
         self.rows.len() + self.awards.len()
     }

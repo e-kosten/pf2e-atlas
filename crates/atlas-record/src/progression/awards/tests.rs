@@ -151,6 +151,70 @@ fn directed_receipts_match_the_source_choice_and_timing() {
                 .unwrap(),
         )
     };
+    use crate::progression::{
+        ProgressionIndex,
+        qualification::{self as proof, Route},
+    };
+    let index = ProgressionIndex::new().unwrap();
+    for (path, recipient, covered) in [
+        (
+            "feats/ancestry/versatile-heritages/nephilim/creative-prodigy",
+            "impressive-performance",
+            true,
+        ),
+        // This fallback does not require a known rank before the receipt.
+        (
+            "feats/ancestry/versatile-heritages/nephilim/idyllkin",
+            "natural-medicine",
+            false,
+        ),
+        ("backgrounds/mystic-tutor", "recognize-spell", true),
+        (
+            "backgrounds/adventure-paths/stolen-fate/keys-to-destiny",
+            "assurance",
+            true,
+        ),
+        (
+            "backgrounds/adventure-paths/extinction-curse/clown",
+            "virtuosic-performer",
+            false,
+        ),
+    ] {
+        let provider = read(path);
+        let target_path = format!("feats/skill/level-1/{recipient}");
+        let target = read(&target_path);
+        let receipts = prepare(&provider, std::slice::from_ref(&target));
+        let [receipt] = receipts.as_slice() else {
+            panic!("expected a unique award for {path}")
+        };
+        let clauses = crate::progression::prepare(
+            &target,
+            &format!("packs/pf2e/{target_path}.json"),
+            &index,
+            &prepare_record_content(
+                &target,
+                ContentAudience {
+                    include_gm: false,
+                    include_owner: false,
+                    implicit_check_dc: ContentVisibilityRule::None,
+                },
+                None,
+                Some(&SourceReferenceIndex::default()),
+            ),
+        )
+        .unwrap()
+        .requirements;
+        assert!(!clauses.is_empty());
+        let result = proof::qualify(
+            provider.key(),
+            target.key(),
+            Route::Award(receipt),
+            &[],
+            &proof::requirements(&clauses),
+        );
+        assert_eq!(result.residual.is_empty(), covered, "{path} {result:?}");
+        assert_eq!(!result.training_fields.is_empty(), covered);
+    }
     let mut targets = [
         "charming-liar",
         "assurance",

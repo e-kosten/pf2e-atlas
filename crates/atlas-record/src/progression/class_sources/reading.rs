@@ -65,6 +65,7 @@ pub struct ClassFeature {
     pub receipt: Option<ClassAddress>,
 }
 
+#[derive(Clone)]
 pub(crate) struct ClassSlot {
     pub target: RecordKey,
     pub field: String,
@@ -131,7 +132,66 @@ fn tokens(values: &[impl Serialize]) -> Vec<String> {
         .collect()
 }
 
+/// One verified class roster supplies the scheduled receipts, class options
+/// and downstream opportunities. An authored row can still be displayed when
+/// its source or resolution is insufficient to grant the feature.
+pub(crate) fn checked_slots(
+    source: &SourceBackedRecord,
+    hash: &str,
+    links: &[ProficiencyLink],
+) -> Vec<ClassSlot> {
+    if !CLASSES.iter().any(|c| {
+        source.key().pack().as_str() == "classes"
+            && c.id == source.key().id().as_str()
+            && c.sha256 == hash
+    }) {
+        return vec![];
+    }
+    links
+        .iter()
+        .filter(|l| l.occurrence.is_none())
+        .filter_map(|link| {
+            let level = checked_class_grant_level(source, &link.field, &link.authored)?;
+            if links
+                .iter()
+                .filter(|l| l.field == link.field && l.occurrence.is_none())
+                .count()
+                != 1
+            {
+                return None;
+            }
+            Some(ClassSlot {
+                target: link.target.clone()?,
+                field: link.field.clone(),
+                level,
+            })
+        })
+        .collect()
+}
+
 impl ClassPreparation {
+    pub fn observe_slots(
+        &mut self,
+        source: &SourceBackedRecord,
+        hash: &str,
+        links: &[ProficiencyLink],
+    ) {
+        let slots = checked_slots(source, hash, links);
+        self.slots.insert(source.key().clone(), slots);
+    }
+
+    /// A repeated slot does not establish a single route-independent date.
+    pub fn opportunities(&self) -> BTreeMap<RecordKey, Option<u8>> {
+        let mut dates = BTreeMap::new();
+        for slot in self.slots.values().flatten() {
+            dates
+                .entry(slot.target.clone())
+                .and_modify(|date| *date = None)
+                .or_insert(slot.level);
+        }
+        dates
+    }
+
     pub fn schedule(
         &self,
         source: &SourceBackedRecord,
@@ -152,7 +212,10 @@ impl ClassPreparation {
         let verified = origin.filter(|class| admitted && class.sha256 == hash);
         let slug = verified.map(|class| class.slug);
         let system = Field::from(&class.system);
-        let mut slots = Vec::new();
+        let slots = verified
+            .and_then(|_| self.slots.get(source.key()))
+            .cloned()
+            .unwrap_or_default();
         let features = system.and_then(|s| Field::from(&s.items)).map(|items| {
             items
                 .entries
@@ -172,16 +235,6 @@ impl ClassPreparation {
                         .next()
                         .filter(|_| candidates.next().is_none())
                         .and_then(|link| link.target.clone());
-                    if verified.is_some()
-                        && let (Some(key), Some(authored)) = (&target, uuid.value())
-                        && let Some(level) = checked_class_grant_level(source, &field, authored)
-                    {
-                        slots.push(ClassSlot {
-                            field: field.clone(),
-                            target: key.clone(),
-                            level,
-                        });
-                    }
                     ClassFeature {
                         field,
                         name: Field::from(&feature.name).map(Clone::clone).into(),

@@ -71,6 +71,7 @@ pub enum SpellLists {
 
 #[derive(Default)]
 pub struct ClassPreparation {
+    pub(super) slots: BTreeMap<RecordKey, Vec<super::reading::ClassSlot>>,
     journal: bool,
     casters: BTreeSet<String>,
     choosers: BTreeSet<String>,

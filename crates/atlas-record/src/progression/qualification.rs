@@ -566,7 +566,7 @@ fn training_evidence<'a>(
     skills: &'a AwardSkills,
     trigger: Option<&Expression>,
 ) -> Option<TrainingAddresses<'a>> {
-    if skills.fixed.is_empty() && skills.choices.is_empty() {
+    if skills.fixed.is_empty() && skills.choices.is_empty() && skills.pairs.is_empty() {
         return None;
     }
     let mut facts = skills
@@ -576,11 +576,46 @@ fn training_evidence<'a>(
             subject: &skill.subject,
             rank: skill.rank,
             field: &skill.field,
-            producer: None,
+            producer: skill.producer,
         })
         .collect::<Vec<_>>();
     if let Some(fixed) = assignment(node, &facts) {
         return Some(fixed);
+    }
+    for [first, second] in &skills.pairs {
+        // Both domains contain only checked standard skills. The maximum
+        // is 16 × 15 ordered assignments, with no stored Cartesian product.
+        let mut supported = false;
+        let mut evidence = BTreeSet::new();
+        let mut pairs = first.options.iter().flat_map(|a| {
+            second
+                .options
+                .iter()
+                .filter(move |b| *b != a)
+                .map(move |b| (a, b))
+        });
+        if pairs.all(|(a, b)| {
+            supported = true;
+            for (subject, slot) in [(a, first), (b, second)] {
+                facts.push(Training {
+                    subject,
+                    rank: slot.rank,
+                    field: &slot.field,
+                    producer: slot.producer,
+                });
+            }
+            let result = assignment(node, &facts);
+            facts.truncate(skills.fixed.len());
+            result.is_some_and(|addresses| {
+                evidence.extend(addresses);
+                true
+            })
+        }) && supported
+        {
+            // A singleton may be forced by its sibling. Keep both premises.
+            evidence.extend([first, second].map(|s| (s.field.as_str(), s.producer)));
+            return Some(evidence);
+        }
     }
     for choice in &skills.choices {
         let options = match trigger {

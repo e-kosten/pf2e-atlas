@@ -162,7 +162,10 @@ impl DeferredGrantPreparation {
         }
     }
 
-    pub fn finish(&self) -> BTreeMap<RecordKey, Vec<DeferredGrant>> {
+    pub fn finish(
+        &self,
+        slots: &BTreeMap<RecordKey, Option<u8>>,
+    ) -> BTreeMap<RecordKey, Vec<DeferredGrant>> {
         let mut result = BTreeMap::<RecordKey, Vec<DeferredGrant>>::new();
         for read in &self.consumers {
             let Some(writes) = self.producers.get(&read.option) else {
@@ -171,9 +174,23 @@ impl DeferredGrantPreparation {
             if self.duplicates.contains(&read.key) || read.target.is_some() && writes.len() != 1 {
                 continue;
             }
+            // A class feature's printed level does not prove the character
+            // receives it there. Feats have a standalone acquisition floor.
+            let opportunity = if self.features.contains(&read.key) {
+                slots.get(&read.key).copied().flatten()
+            } else {
+                Some(read.level)
+            };
             for write in writes {
-                if write.level > read.level
-                    || write.key == read.key
+                // Unscheduled options (such as a Way) supply a minimum.
+                // A conflicting schedule cannot prove the option came first.
+                let Some(prior) = slots.get(&write.key).copied().unwrap_or(Some(write.level))
+                else {
+                    continue;
+                };
+                if opportunity.is_none_or(|level| {
+                    prior > level || (prior == level && write.scope != Scope::Doctrine)
+                }) || write.key == read.key
                     || self.duplicates.contains(&write.key)
                 {
                     continue;
@@ -216,7 +233,7 @@ impl DeferredGrantPreparation {
                         target,
                         timing: atlas_domain::OutcomeTiming {
                             trigger: atlas_domain::OutcomeTrigger::Acquisition,
-                            earliest_level: Some(read.level),
+                            earliest_level: opportunity,
                         },
                         input: atlas_domain::EarlierChoice {
                             producer: write.key.clone(),

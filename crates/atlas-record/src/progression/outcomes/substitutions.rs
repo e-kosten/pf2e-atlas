@@ -3,10 +3,9 @@
 use super::ProficiencyLink;
 use super::{ProficiencySupport, reviewed};
 use crate::{progression::FixedSkillGrant, source_record::SourceBackedRecord};
-use atlas_domain::GuardTest;
 use atlas_domain::{
-    ActivationCondition, FeatSubstitution, GrantComparison, GrantLifetime, OutcomeSelection,
-    ProficiencyChange, ProficiencyGrant, ProficiencyState, RecordKey,
+    FeatSubstitution, GrantLifetime, OutcomeSelection, ProficiencyChange, ProficiencyGrant,
+    RecordKey,
 };
 use std::sync::LazyLock;
 
@@ -175,7 +174,7 @@ impl SubstitutionClaim {
 // A replacement for duplicate training preserves the floor only when
 // taking it already requires the same rank in the very same skill.
 fn guaranteed_training(grant: &ProficiencyGrant) -> Option<FixedSkillGrant> {
-    let (base, others) = grant.alternatives.split_first()?;
+    let base = crate::progression::subjects::guaranteed_alternative(grant)?;
     let [branch] = base.effects.as_slice() else {
         return None;
     };
@@ -193,25 +192,8 @@ fn guaranteed_training(grant: &ProficiencyGrant) -> Option<FixedSkillGrant> {
     {
         return None;
     }
-    for alternative in others {
-        if alternative.effects.is_empty() {
-            return None;
-        }
-        for branch in &alternative.effects {
-            let Some(ActivationCondition::Test(GuardTest::PriorRank {
-                subject,
-                comparison: GrantComparison::AtLeast,
-                rank: ProficiencyState::Ranked(rank),
-            })) = &branch.effect.availability
-            else {
-                return None;
-            };
-            if subject != &e.subject || *rank < e.rank {
-                return None;
-            }
-        }
-    }
     Some(FixedSkillGrant {
+        producer: None,
         field: e.field.clone(),
         subject: e.subject.clone(),
         rank: e.rank,

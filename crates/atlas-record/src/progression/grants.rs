@@ -88,8 +88,74 @@ pub struct Receipt {
     pub earlier: Option<atlas_domain::EarlierChoice>,
 }
 
+fn same_schedule(a: &Advancement, b: &Advancement) -> bool {
+    use atlas_domain::ChangeOperation::AdditionalCapacity;
+    match (a, b) {
+        (Advancement::Capability(a), Advancement::Capability(b)) => {
+            a.field == b.field
+                && a.target == b.target
+                && a.condition == b.condition
+                && a.lifetime == b.lifetime
+                && matches!(
+                    (&a.operation, &b.operation),
+                    (AdditionalCapacity { .. }, AdditionalCapacity { .. })
+                )
+        }
+        (Advancement::Spell(a), Advancement::Spell(b)) => {
+            a.journal.is_some()
+                && a.journal == b.journal
+                && a.archetype == b.archetype
+                && a.mode == b.mode
+                && a.tradition == b.tradition
+                && a.field == b.field
+        }
+        _ => false,
+    }
+}
+
 impl Grant {
-    pub fn single(key: String, timing: OutcomeTiming, effect: Effect) -> Self {
+    /// Keep a single formula or reviewed journal schedule together. The
+    /// description field by itself can contain several independent benefits.
+    pub fn advancements(provider: Option<u8>, changes: Vec<Advancement>) -> Vec<Self> {
+        let mut groups = vec![];
+        let mut remaining = changes.into_iter().peekable();
+        while let Some(first) = remaining.next() {
+            let mut schedule = vec![first];
+            while let Some(next) = remaining.next_if(|next| same_schedule(&schedule[0], next)) {
+                schedule.push(next);
+            }
+            schedule.sort_by_key(Advancement::level);
+            let key = schedule[0].field().to_owned();
+            let mut steps: Vec<Step> = Vec::new();
+            for change in schedule {
+                let timing = super::timing::advancement(provider, &change);
+                if let Some(step) = steps.last_mut()
+                    && step.timing == timing
+                    && matches!(step.effects.first(), Some(Effect::Advancement(a)) if a.level() == change.level())
+                {
+                    step.effects.push(Effect::Advancement(Box::new(change)));
+                } else {
+                    steps.push(Step {
+                        timing,
+                        option: None,
+                        slot: None,
+                        condition: None,
+                        effects: vec![Effect::Advancement(Box::new(change))],
+                    });
+                }
+            }
+            groups.push(Self {
+                key,
+                inherited_from: None,
+                equipment: vec![],
+                choice: None,
+                steps,
+            });
+        }
+        groups
+    }
+
+    fn single(key: String, timing: OutcomeTiming, effect: Effect) -> Self {
         Self {
             key,
             inherited_from: None,
@@ -178,7 +244,14 @@ impl Grant {
         value: &ProficiencyOutcome,
     ) -> Option<ProficiencyBranch> {
         let mut effect = value.clone();
-        effect.activation.clone_from(&step.condition);
+        // The option itself already supplies this guard on a mixed step.
+        // Do not repeat it as a second prerequisite in the rank view.
+        if !matches!(&step.condition,
+            Some(ActivationCondition::Test(atlas_domain::GuardTest::Choice { producer, option, .. }))
+            if effect.producer == Some(*producer) && effect.option == Some(*option))
+        {
+            effect.activation.clone_from(&step.condition);
+        }
         if let Some(key) = self.choice {
             let slot = choices
                 .get(key)?
@@ -272,9 +345,7 @@ impl Receipt {
     pub fn at(&self, step: &Step) -> PreparedReceipt {
         let mut award = self.award.clone();
         award.level = step.timing.earliest_level;
-        if let Some(declaration) = &mut award.terms.declaration
-            && declaration.condition.is_none()
-        {
+        if let Some(declaration) = &mut award.terms.declaration {
             declaration.condition.clone_from(&step.condition);
         }
         award
@@ -325,6 +396,12 @@ pub fn attach_receipts(
             receipt.award.timing()
         };
         receipt.award.level = None;
+        let condition = receipt
+            .award
+            .terms
+            .declaration
+            .as_mut()
+            .and_then(|d| d.condition.take());
         if let Some(pair) = paired.iter().find(|p| {
             p.target == receipt.award.target
                 && p.field == receipt.award.field
@@ -345,16 +422,11 @@ pub fn attach_receipts(
             let (Some(step), None) = (steps.next(), steps.next()) else {
                 return Err("paired receipt lacks a unique training step");
             };
+            step.condition = condition;
             step.effects.push(Effect::Receive(Box::new(receipt)));
             continue;
         }
         let key = receipt.award.field.clone();
-        let condition = receipt
-            .award
-            .terms
-            .declaration
-            .as_mut()
-            .and_then(|d| d.condition.take());
         let previous = if let Some(b) = &receipt.earlier {
             let address = (key.clone(), b.selector, b.scope as u8);
             *earlier_groups.entry(address).or_insert(grants.len())

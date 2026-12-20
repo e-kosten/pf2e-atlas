@@ -446,6 +446,7 @@ fn lore_can_prove_a_broad_requirement_but_not_an_arbitrary_named_lore() {
             .is_empty()
     );
     receipt.terms.training.fixed.push(FixedSkillGrant {
+        producer: None,
         field: "/system/trainedSkills/value/0".into(),
         subject: named("Arcana"),
         rank: Trained,
@@ -465,6 +466,7 @@ fn two_different_skills_are_required_for_a_distinct_pair() {
         minimums: [Expert, Trained],
     }));
     let fixed = |name, rank| FixedSkillGrant {
+        producer: None,
         field: format!("/system/{name}"),
         subject: named(name),
         rank,
@@ -570,6 +572,7 @@ fn skill_rank_proofs_use_the_same_threshold_and_group_at_all_three_origins() {
 fn joint_training_checks_each_complete_branch_and_cites_its_actual_members() {
     let mut receipt = award(None);
     let fixed = |name| FixedSkillGrant {
+        producer: None,
         subject: named(name),
         rank: Trained,
         field: format!("/{name}"),
@@ -622,4 +625,97 @@ fn provider_level_prunes_only_branches_ending_before_acquisition() {
     let mut viable = Activation::prepare(Some(&Expression::Any(vec![early, late])));
     viable.restrict_to_provider(Some(7));
     assert_eq!(viable.opportunity(Some(7)), Some(10));
+}
+
+#[test]
+fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skills() {
+    use crate::progression::{
+        outcomes::{Picks, SourceDecisions},
+        subjects::coaward_training,
+    };
+    use atlas_domain::{OutcomeSelection, ProficiencyDecision, ProficiencyOutcome, SkillBinding};
+    let source = crate::progression::tests::record(
+        "feats-srd",
+        serde_json::json!({
+            "_id":"exampleprovider1","type":"feat","name":"Tutor","system":{}
+        }),
+    );
+    let skill = |name| need(named(name), Trained);
+    let prove = |first: &[&str], second: &[&str], optional, requirements: &[PrerequisiteClause]| {
+        let mut decisions = SourceDecisions::default();
+        let slot = |position: u8, options: &[&str]| {
+            let mut row = ProficiencyOutcome::fixed(
+                "/system/rules/2".into(),
+                group(SkillGroup::AnySkill),
+                Trained,
+            );
+            row.selection = OutcomeSelection::Open;
+            row.producer = Some(usize::from(position - 1));
+            row.optional_choice = position == 2 && optional;
+            row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
+            row.eligibility = (position == 2)
+                .then_some(Expression::Test(GuardTest::DifferentPick { producer: 0 }));
+            row.members = options
+                .iter()
+                .enumerate()
+                .map(|(n, v)| SkillBinding {
+                    name: (*v).into(),
+                    option: Some(n),
+                })
+                .collect();
+            row
+        };
+        decisions.grants.declare(
+            "pair".into(),
+            Picks::DistinctPair,
+            [slot(1, first), slot(2, second)],
+        );
+        let evidence = decisions.finish(Some(1));
+        let mut receipt = award(None);
+        receipt.terms.training = coaward_training(
+            &source,
+            receipt.terms.declaration.as_ref().unwrap(),
+            &receipt.field,
+            &receipt.target,
+            "Recipient",
+            &evidence,
+            Some(1),
+        );
+        let proof = assess(&receipt, &[], requirements);
+        (
+            evidence.bindings().len(),
+            proof.residual.is_empty(),
+            proof.training_fields,
+        )
+    };
+    let either = ["Arcana", "Deception"];
+    let only = ["Arcana"];
+    let both = single(all(vec![skill("Arcana"), skill("Deception")]));
+    let (count, proved, witnesses) = prove(&either, &only, false, &both);
+    assert_eq!((count, proved), (2, true));
+    assert_eq!(
+        witnesses,
+        BTreeSet::from([
+            "/system/rules/0".into(),
+            "/system/rules/1".into(),
+            "/system/rules/2".into()
+        ])
+    );
+    let (count, proved, _) = prove(&either, &only, true, &single(skill("Deception")));
+    assert_eq!((count, proved), (3, false));
+    assert!(
+        prove(
+            &either,
+            &only,
+            true,
+            &single(any(vec![skill("Arcana"), skill("Deception")]))
+        )
+        .1
+    );
+    assert!(!prove(&either, &only, true, &both).1);
+    let (count, proved, _) = prove(&only, &only, false, &single(skill("Arcana")));
+    assert_eq!((count, proved), (0, false));
+    // Neither slot alone guarantees either subject, but either legal order covers both.
+    assert!(prove(&either, &either, false, &both).1);
+    assert!(!prove(&either, &["Arcana", "Nature"], false, &both).1);
 }

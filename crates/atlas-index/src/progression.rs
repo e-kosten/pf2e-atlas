@@ -604,6 +604,58 @@ fn write_parts(
     Ok(())
 }
 
+/// Compare owner counts after pruning and the final access writes. A late
+/// delete can otherwise invalidate a root that already passed its row check.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(crate) struct Published {
+    header: usize,
+    grants: usize,
+    requirements: usize,
+    awards: usize,
+    outcomes: usize,
+}
+
+pub(crate) fn verify_publication(
+    c: &Connection,
+    mut expected: BTreeMap<i64, Published>,
+) -> Result<(), IndexError> {
+    let mut query = c.prepare(
+        "WITH counts(owner,header,grants,requirements,awards,outcomes) AS (
+           SELECT record_id, SUM(part=0), SUM(part>0),0,0,0
+             FROM record_progression GROUP BY record_id
+           UNION ALL
+           SELECT owner_record_id,0,0,SUM(kind='prerequisite'),SUM(kind='award'),0
+             FROM progression_edges WHERE kind IN ('award','prerequisite') GROUP BY owner_record_id
+           UNION ALL
+           SELECT owner_record_id,0,0,0,0,COUNT(*)
+             FROM progression_outcomes GROUP BY owner_record_id)
+         SELECT owner,SUM(header),SUM(grants),SUM(requirements),SUM(awards),SUM(outcomes)
+           FROM counts GROUP BY owner",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let owner = row.get::<_, i64>(0)?;
+        let actual = Published {
+            header: row.get(1)?,
+            grants: row.get(2)?,
+            requirements: row.get(3)?,
+            awards: row.get(4)?,
+            outcomes: row.get(5)?,
+        };
+        if expected.remove(&owner) != Some(actual) {
+            return Err(IndexError::Invalid(format!(
+                "progression totals differ for record {owner}"
+            )));
+        }
+    }
+    if !expected.is_empty() {
+        return Err(IndexError::Invalid(
+            "missing published progression owners".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn replace(
     c: &Connection,
     ids: &BTreeMap<RecordKey, i64>,
@@ -612,9 +664,9 @@ pub(crate) fn replace(
     had_progression: bool,
     progression: Option<&ProgressionRecord>,
     facts: &Facts,
-) -> Result<(), IndexError> {
+) -> Result<Option<Published>, IndexError> {
     if progression.is_none() && facts.is_empty() && !had_progression {
-        return Ok(());
+        return Ok(None);
     }
     let expected = projected_edges(key, progression)?;
     let projection = Projection::from_facts(facts)?;
@@ -663,7 +715,15 @@ pub(crate) fn replace(
             "progression publication mismatch for {key}"
         )));
     }
-    Ok(())
+    Ok(
+        (progression.is_some() || !facts.is_empty()).then_some(Published {
+            header: 1,
+            grants: facts.grants.len(),
+            requirements: expected.len(),
+            awards: projection.awards(),
+            outcomes: projection.len() - projection.awards(),
+        }),
+    )
 }
 
 // The published resolver intentionally omits excluded source envelopes. An
@@ -2378,7 +2438,16 @@ mod tests {
         let error = crate::test_support::publish_input(&path, &update).unwrap_err();
         assert!(error.to_string().contains("interrupted refresh"), "{error}");
         assert_eq!(owners(), before);
-        db.execute_batch("DROP TRIGGER interrupt_refresh").unwrap();
+        db.execute_batch(
+            "DROP TRIGGER interrupt_refresh;
+             CREATE TRIGGER late_loss AFTER UPDATE ON reference_component_digests
+             BEGIN DELETE FROM progression_outcomes WHERE subject='deception'; END;",
+        )
+        .unwrap();
+        let error = crate::test_support::publish_input(&path, &update).unwrap_err();
+        assert!(error.to_string().contains("progression totals"), "{error}");
+        assert_eq!(owners(), before);
+        db.execute_batch("DROP TRIGGER late_loss").unwrap();
         crate::test_support::publish_input(&path, &update).unwrap();
         assert_eq!(owners(), ["feats-srd:trainingowner002"]);
     }
@@ -2433,6 +2502,37 @@ mod tests {
         }
         resolve_fixture_references(&mut input);
         let (_dir, path) = build(&input);
+        // Add edge types whose authentic fixtures need a class archetype
+        // journal or an entry tree. Test traversal independently of ingest.
+        let db = Connection::open(&path).unwrap();
+        db.execute(
+            "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,occurrence_path,ordinal)
+             SELECT 'prerequisite',t.record_id,s.record_id,t.record_id,'/system/prerequisites','/requirements/0',0
+             FROM records s, records t WHERE s.key=? AND t.key=?",
+            params![key(1).to_string(), key(7).to_string()],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,mechanism_json,ordinal)
+             SELECT 'feat_access',s.record_id,s.record_id,t.record_id,'/system/description/value',
+             json_object('kind','class_archetype_dedication'),0
+             FROM records s, records t WHERE s.key=? AND t.key=?",
+            params![key(7).to_string(), key(8).to_string()],
+        ).unwrap();
+        drop(db);
+        use ProgressionLinkType::{
+            ConditionalGrants, Grants, Offers, Prerequisites, RequiredDedications,
+        };
+        let edges = [
+            (0, 1, Grants),
+            (0, 2, ConditionalGrants),
+            (0, 3, Offers),
+            (0, 4, Offers),
+            (2, 0, Grants),
+            (2, 9, Grants),
+            (2, 1, Grants),
+            (1, 7, Prerequisites),
+            (7, 8, RequiredDedications),
+        ];
         let reader = crate::test_support::open_reader(&path).unwrap();
         let keys = |query: &crate::ValidatedQuery, scope: Option<&[RecordKey]>| {
             reader
@@ -2460,26 +2560,47 @@ mod tests {
                 .filter_map(|(index, &role)| (mask & (1 << index) != 0).then_some(role))
                 .collect::<Vec<_>>();
             let types = serde_json::to_string(&selected).unwrap();
-            let grants = selected.contains(&ProgressionLinkType::Grants);
-            let conditional = selected.contains(&ProgressionLinkType::ConditionalGrants);
-            let offers = selected.contains(&ProgressionLinkType::Offers);
+            let mut adjacency = BTreeMap::<_, BTreeSet<_>>::new();
+            for &(from, to, role) in &edges {
+                if selected.contains(&role) {
+                    adjacency.entry(from).or_default().insert(to);
+                }
+            }
+            let picker = crate::query::validate_query(&QueryPredicate::new(
+                QueryExpression::ProgressionFromAnchor {
+                    link_types: selected.iter().copied().collect(),
+                },
+            ))
+            .unwrap();
+            let scope = (0..=9).map(key).collect::<Vec<_>>();
+            assert_eq!(
+                keys(&picker, Some(&scope)),
+                adjacency.keys().copied().map(key).collect::<Vec<_>>(),
+                "{types}"
+            );
+            let direct = adjacency.get(&0).cloned().unwrap_or_default();
+            let mut seen = BTreeSet::from([0]);
+            let mut pending = vec![0];
+            while let Some(source) = pending.pop() {
+                for &next in adjacency.get(&source).into_iter().flatten() {
+                    if seen.insert(next) {
+                        pending.push(next);
+                    }
+                }
+            }
+            seen.remove(&0);
             for mode in ["direct", "indirect", "any_depth"] {
                 let query = query(&types, mode);
-                let mut expected = Vec::new();
-                if mode != "indirect" {
-                    if grants {
-                        expected.push(key(1));
-                    }
-                    if conditional {
-                        expected.push(key(2));
-                    }
-                    if offers {
-                        expected.extend([key(3), key(4)]);
-                    }
-                }
-                if mode != "direct" && conditional && grants {
-                    expected.push(key(9));
-                }
+                let mut expected = seen
+                    .iter()
+                    .copied()
+                    .filter(|n| match mode {
+                        "direct" => direct.contains(n),
+                        "indirect" => !direct.contains(n),
+                        _ => true,
+                    })
+                    .map(key)
+                    .collect::<Vec<_>>();
                 assert_eq!(keys(&query, None), expected, "{types} {mode}");
                 let subset = [key(2), key(4), key(8)];
                 expected.retain(|k| subset.contains(k));

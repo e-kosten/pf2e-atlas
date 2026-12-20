@@ -699,7 +699,7 @@ pub(crate) fn prepare(
                     &frame.pack,
                 ) {
                     access
-                        .observe(&record, &content, &relationships)
+                        .observe(&record, &frame.hash, &content, &relationships)
                         .map_err(atlas_index::IndexError::Invalid)?;
                     atlas_record::progression::prepare(
                         &record,

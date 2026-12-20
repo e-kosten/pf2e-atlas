@@ -372,9 +372,12 @@ impl PublicationSpool {
             source.record.key().pack().as_str(),
         ) {
             self.outcomes.observe(&source.record, &source.content_hash);
-            if crate::prepared_progression::Preparation::needs_companion_links(&source.record)? {
-                self.outcomes
-                    .observe_companion(&source.record, &source.relationships);
+            if crate::prepared_progression::Preparation::needs_links(&source.record)? {
+                self.outcomes.observe_links(
+                    &source.record,
+                    &source.content_hash,
+                    &source.relationships,
+                );
             }
         }
         self.records.push(&PreparedRecordFrame {

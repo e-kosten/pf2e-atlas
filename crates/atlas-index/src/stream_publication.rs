@@ -95,6 +95,7 @@ pub(crate) fn write(
     let mut next_roots = crate::BuildFrameStream::<RootUpdate>::new_in(scratch)?;
     let mut sections_to_prune = BTreeMap::<i64, BTreeSet<i64>>::new();
     let prepared_outcomes = input.outcomes.finish()?;
+    let mut counts = BTreeMap::new();
     let prior_progression = crate::progression::stored_roots(c)?;
     input.records(&mut |frame|{
         let source=frame.source;
@@ -137,8 +138,10 @@ pub(crate) fn write(
             if relationship.locator.record!=*source.record.key() || source.record.node_at(&relationship.locator.owners).is_none(){return Err(IndexError::Invalid("structured relationship owner differs".into()));}
             crate::writer::write_relationship(c,id,&SourceStoredRelationship{locator:relationship.locator.clone(),ordinal,origin:"structured".into(),kind:serde_json::from_str(&serde_json::to_string(&relationship.kind)?)?,authored_target:relationship.authored_target.clone(),occurrence_path:None,resolution:relationship.resolution.clone(),details:SourceRelationshipDetails{availability:Some(relationship.availability.clone()),reference_kind:None,label:None,audiences:Vec::new()}},&ids)?;
         }}
-        crate::progression::replace(c, &products, id, source.record.key(),
-            prior_progression.contains(&id), source.progression.as_ref(), &outcomes)?;
+        if let Some(published) = crate::progression::replace(c, &products, id, source.record.key(),
+            prior_progression.contains(&id), source.progression.as_ref(), &outcomes)? {
+            counts.insert(id, published);
+        }
         if sections_changed {
             let kept=sections_to_prune.entry(id).or_default();
             for section in derived.sections {kept.insert(crate::selected_sections::upsert(c,id,&section)?);}
@@ -197,6 +200,7 @@ pub(crate) fn write(
         "DELETE FROM packs WHERE pack_id NOT IN (SELECT pack_id FROM records)",
         [],
     )?;
+    crate::progression::verify_publication(c, counts)?;
     c.cache_flush()?;
     let usage = next_roots.file_usage()?;
     tracing::info!(target:"atlas_build_diagnostic",stage="reference_delta",elapsed_ms=started.elapsed().as_secs_f64()*1000.,sqlite_affected_rows=c.total_changes()-affected_before,query_root_replacements,snapshot_root_replacements,content_root_replacements,relationship_root_replacements,digest_spool_file_bytes=usage.file_bytes,digest_spool_allocated_bytes=usage.allocated_bytes.unwrap_or(0),allocated_bytes_known=usage.allocated_bytes.is_some(),"Observed reference reconciliation work");

@@ -8,7 +8,7 @@ use crate::source_content::{
 };
 use crate::source_record::{
     ItemSourceView, SourceBackedRecord, SourceContentOutcome, SourceContentStatus, SourceNodeView,
-    SourceRelationshipKind, SourceRelationshipOccurrence,
+    SourceRelationshipOccurrence,
 };
 use atlas_domain::RecordKey;
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +42,7 @@ impl AccessPreparation {
     pub fn observe(
         &mut self,
         record: &SourceBackedRecord,
+        hash: &str,
         outcomes: &[SourceContentOutcome],
         relationships: &[SourceRelationshipOccurrence],
     ) -> Result<(), String> {
@@ -68,20 +69,10 @@ impl AccessPreparation {
                     .or_default()
                     .push(key.clone());
             }
-            for occurrence in relationships {
-                if occurrence.kind == SourceRelationshipKind::DeclaredGrant
-                    && occurrence.locator.owners.is_empty()
-                    && let Some(authored) = occurrence.authored_target.as_deref()
-                    && let Some(Some(level)) = super::checked_class_grant_level(
-                        record,
-                        &occurrence.locator.field,
-                        authored,
-                    )
-                    && let ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
-                        key,
-                    }) = &occurrence.resolution
-                {
-                    self.scheduled.entry(key.clone()).or_default().insert(level);
+            let links = crate::progression::ProficiencyLink::prepared(&[], relationships);
+            for slot in crate::progression::class_sources::checked_slots(record, hash, &links) {
+                if let Some(level) = slot.level {
+                    self.scheduled.entry(slot.target).or_default().insert(level);
                 }
             }
         }

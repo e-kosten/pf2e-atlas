@@ -18,6 +18,9 @@ use atlas_foundry_model::{
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FixedSkillGrant {
+    /// The earlier choice that makes this skill certain on this receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub producer: Option<usize>,
     pub field: String,
     pub subject: ProficiencySubject,
     pub rank: ProficiencyRank,
@@ -37,6 +40,10 @@ pub struct SkillChoiceGrant {
 pub struct AwardSkills {
     pub fixed: Vec<FixedSkillGrant>,
     pub choices: Vec<SkillChoiceGrant>,
+    /// Two guaranteed positions of one distinct selection. A skipped optional
+    /// position supplies no premise and cannot force its sibling.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pairs: Vec<[SkillChoiceGrant; 2]>,
     pub passage: Option<SourceContentLocator>,
 }
 
@@ -107,6 +114,10 @@ pub(in crate::progression) fn coaward_training(
         rechecked,
         coaward,
         received,
+        matches!(
+            SourceNodeView::from(record.source()),
+            SourceNodeView::Item(ItemSourceView::BackgroundSource(_))
+        ),
     );
     if let Some((skill, passage)) = written {
         let found = training.fixed.iter().any(|g| g.subject == skill.subject);
@@ -139,6 +150,144 @@ fn rule_index(field: &str) -> Option<usize> {
     field.strip_prefix("/system/rules/")?.parse().ok()
 }
 
+/// Training is guaranteed under either branch if taking the replacement
+/// itself requires the exact original skill at or above that same rank.
+pub(super) fn guaranteed_alternative(
+    grant: &atlas_domain::ProficiencyGrant,
+) -> Option<&atlas_domain::ProficiencyAlternative> {
+    use atlas_domain::{GrantComparison, ProficiencyState};
+    if grant.inherited_from.is_some() {
+        return None;
+    }
+    let [base, rest @ ..] = grant.alternatives.as_slice() else {
+        return None;
+    };
+    if rest.is_empty() {
+        return Some(base);
+    }
+    let [original] = base.effects.as_slice() else {
+        return None;
+    };
+    let row = &original.effect;
+    if base.picks != 0 || row.selection != atlas_domain::OutcomeSelection::Fixed {
+        return None;
+    }
+    for alternative in rest {
+        let replacement = alternative.replacement.as_ref()?;
+        if replacement.subjects.as_slice() != std::slice::from_ref(&row.subject)
+            || alternative.effects.is_empty()
+        {
+            return None;
+        }
+        for branch in &alternative.effects {
+            let ActivationCondition::Test(GuardTest::PriorRank {
+                subject,
+                comparison: GrantComparison::AtLeast,
+                rank: ProficiencyState::Ranked(rank),
+            }) = branch.effect.availability.as_ref()?
+            else {
+                return None;
+            };
+            if subject != &row.subject || rank < &row.rank {
+                return None;
+            }
+        }
+    }
+    Some(base)
+}
+
+fn available_at_receipt(
+    branch: &atlas_domain::ProficiencyBranch,
+    evidence: &super::ProficiencyEvidence,
+    received: Option<u8>,
+    same_event: bool,
+) -> bool {
+    let row = &branch.effect;
+    row.lifetime.supports_permanent_training()
+        && row.change == atlas_domain::ProficiencyChange::GrantMinimum
+        && row.stage.is_none()
+        && row.with_replacement.is_none()
+        && (row.level.is_none() || received.is_some())
+        && (same_event
+            || super::timing::on_receipt(received, row.level, branch.timing).trigger
+                == atlas_domain::OutcomeTrigger::Acquisition)
+        && !evidence
+            .diagnostics
+            .iter()
+            .any(|d| d.field == row.field && d.reason == ProficiencyIssue::Conflict)
+}
+
+/// Keep the two admitted domains separate. They are finite standard skills,
+/// and each concrete assignment must respect the distinct-position constraint.
+fn distinct_training(
+    result: &mut AwardSkills,
+    alternative: &atlas_domain::ProficiencyAlternative,
+    before: Option<usize>,
+    received: Option<u8>,
+    evidence: &super::ProficiencyEvidence,
+) {
+    if alternative.picks != 2 {
+        return;
+    }
+    let mut slots: [Option<SkillChoiceGrant>; 2] = [None, None];
+    let first = alternative
+        .effects
+        .iter()
+        .find(|b| b.effect.pick() == Some(1))
+        .and_then(|b| b.effect.producer);
+    for branch in &alternative.effects {
+        let row = &branch.effect;
+        let Some(position @ 1..=2) = row.pick() else {
+            return;
+        };
+        if row.optional_choice {
+            continue;
+        }
+        let valid_guard = match &row.eligibility {
+            None => true,
+            Some(ActivationCondition::Test(GuardTest::DifferentPick { producer })) => {
+                position == 2 && Some(*producer) == first
+            }
+            _ => false,
+        };
+        if !valid_guard
+            || row.activation.is_some()
+            || row.availability.is_some()
+            || row.earlier_pick.is_some()
+            || !row.restrictions.is_empty()
+            || before.is_some_and(|end| rule_index(&row.field).is_none_or(|index| index >= end))
+            || !available_at_receipt(branch, evidence, received, false)
+        {
+            return;
+        }
+        let slot = slots[usize::from(position - 1)].get_or_insert_with(|| SkillChoiceGrant {
+            field: row.field.clone(),
+            producer: row.producer,
+            rank: row.rank,
+            options: vec![],
+        });
+        if slot.rank != row.rank || slot.producer != row.producer || slot.field != row.field {
+            return;
+        }
+        for outcome in branch.outcomes() {
+            if !matches!(&outcome.subject, ProficiencySubject::Skill{name} if STANDARD_SKILLS.contains(&name.as_str()))
+                || slot.options.contains(&outcome.subject)
+            {
+                return;
+            }
+            slot.options.push(outcome.subject);
+        }
+        if slot.options.is_empty() {
+            return;
+        }
+    }
+    match slots {
+        [Some(first), Some(second)] => result.pairs.push([first, second]),
+        [Some(first), None] => result.choices.push(first),
+        _ => {}
+    }
+}
+
 fn prepared_skills(
     evidence: &super::ProficiencyEvidence,
     before: Option<usize>,
@@ -146,14 +295,18 @@ fn prepared_skills(
     rechecked: bool,
     coaward: Option<&str>,
     received: Option<u8>,
+    background: bool,
 ) -> AwardSkills {
-    use atlas_domain::{ActivationCondition, ProficiencyChange, ProficiencyDecision};
+    use atlas_domain::{ActivationCondition, ProficiencyDecision};
     let mut result = AwardSkills::default();
     for grant in &evidence.grants {
-        let [alternative] = grant.alternatives.as_slice() else {
+        let Some(alternative) = guaranteed_alternative(grant) else {
             continue;
         };
-        if grant.inherited_from.is_some() {
+        if alternative.distinct {
+            if !rechecked {
+                distinct_training(&mut result, alternative, before, received, evidence);
+            }
             continue;
         }
         let mut options = Vec::new();
@@ -174,19 +327,18 @@ fn prepared_skills(
                     .as_ref()
                     .and_then(|expr| selection(expr, rule_index(&row.field)?))
                     == guard;
-            if !row.lifetime.supports_permanent_training()
-                || row.change != ProficiencyChange::GrantMinimum
-                || (!same_event
-                    && super::timing::on_receipt(received, row.level, branch.timing).trigger
-                        != atlas_domain::OutcomeTrigger::Acquisition)
-                || (row.level.is_some() && received.is_none())
-                || row.stage.is_some()
-                || row.with_replacement.is_some()
-                || !row.restrictions.is_empty()
-                || evidence
-                    .diagnostics
-                    .iter()
-                    .any(|d| d.field == row.field && d.reason == ProficiencyIssue::Conflict)
+            // Reviewed background qualifications narrow the possible
+            // members of a mandatory named choice. Check every member,
+            // even when a restriction would narrow the available set.
+            let qualified_choice = background
+                && guard.is_none()
+                && alternative.picks == 1
+                && row.selection == atlas_domain::OutcomeSelection::Named
+                && row.option.is_some()
+                && row.written.is_some()
+                && row.restrictions == first.restrictions;
+            if !available_at_receipt(branch, evidence, received, same_event)
+                || (!row.restrictions.is_empty() && !qualified_choice)
             {
                 complete = false;
                 continue;
@@ -211,6 +363,7 @@ fn prepared_skills(
                     || matches!(&row.eligibility, Some(ActivationCondition::Test(GuardTest::PriorRank{subject,..})) if subject==&row.subject))
             {
                 result.fixed.push(FixedSkillGrant {
+                    producer: row.producer,
                     field: row.field.clone(),
                     subject: row.subject.clone(),
                     rank: row.rank,
@@ -251,6 +404,7 @@ fn prepared_skills(
             };
             if conditional || alternative.picks == 0 {
                 result.fixed.push(FixedSkillGrant {
+                    producer: row.producer,
                     field: row.field.clone(),
                     subject: row.subject.clone(),
                     rank: row.rank,
@@ -537,7 +691,7 @@ mod tests {
                 grants: vec![grant],
                 ..Default::default()
             };
-            !prepared_skills(&evidence, Some(2), None, false, None, received)
+            !prepared_skills(&evidence, Some(2), None, false, None, received, false)
                 .fixed
                 .is_empty()
         };
@@ -589,6 +743,7 @@ mod tests {
                 false,
                 None,
                 Some(1),
+                true,
             );
             assert_eq!(
                 grants
@@ -630,6 +785,7 @@ mod tests {
                     false,
                     None,
                     None,
+                    false,
                 );
                 let rows = proficiency_evidence(&source).bindings();
                 assert_eq!(grants.fixed.len(), 2);

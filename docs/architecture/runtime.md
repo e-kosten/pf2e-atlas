@@ -167,9 +167,8 @@ the class reader's indexed class feat predicate for native and multiclass
 pool membership from typed class keys. Multiclass pool discovery and pagination
 use the same selector resolver. Discovery requires one supported selector and a
 matching first feat. A valid later page can be empty after the pool is exhausted.
-Scheduled and fixed grants share the same checked facts across Progression pages, record hints, and Search. The
-admitted reader reuses verified class snapshots for feat slots and grant
-checks, and binds checked facts to SQL only when the query needs them.
+Scheduled and fixed grants share the same checked facts across Progression pages, record hints, and Search. During preparation, verified class slots establish scheduled levels. Readers
+use the published class schedule and directed award rows.
 Progression pages keep the offered level, printed feat level and selector
 level distinct.
 
@@ -1256,9 +1255,9 @@ archetype to its required dedication. Class and ancestry pools use indexed membe
 levels and List and CLI page the same member definitions used by Graph and Search.
 A multiclass selector expands only to feats inside its checked class pool and
 level cap. Native ancestry offers use the same verified membership in the
-Search starting-record picker and Graph's native ancestry lane. The index checks declared grant candidates against retained
-source in the admitted read snapshot. Graph reads scope this work by endpoint.
-Search checks grant bodies only when Grants is among the selected types.
+Search starting-record picker and Graph's native ancestry lane. Preparation resolves declared grants and projects their Search roles.
+Graph reads the selected connections and their addressed effects. Search
+uses the roles on the edges without decoding the grant bodies.
 Qualified casting and build conditions retain their authored context in Graph.
 
 Search walks selected connections with a deduplicating recursive read.
@@ -1283,7 +1282,7 @@ ancestry access, with bounded pages of neighbors and their witnesses.
 The standalone finder also supports typed roots and three grouped record
 directories. The selected standalone List can load separately projected family
 facts from the same admitted reference generation. Journals supply published
-evidence and exact reading links. Catalog 25 includes verified outcome
+evidence and exact reading links. Catalog 26 includes verified outcome
 participants in `has_progression`. The two outcome collections match a single
 row per existential clause before ranking. Search reads no detailed outcome
 witnesses. Progression supplies those when the user opens a connection.

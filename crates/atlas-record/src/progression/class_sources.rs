@@ -1,6 +1,7 @@
 //! Exact class source identities and reviewed chapter links.
 mod annotations;
 mod reading;
+pub(crate) use reading::checked_slots;
 
 pub use annotations::{
     Chapter, ClassChoice, ClassChoiceKind, ClassPreparation, JOURNAL_KEY, JOURNAL_SHA256,

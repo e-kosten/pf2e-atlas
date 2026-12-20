@@ -147,7 +147,10 @@ pub(super) fn item_facts(
                 .into_iter()
                 .map(starting_skill_group)
                 .collect();
-            let lore = supplement.map_or_else(|| starting_lore(grants), |s| s.lore.clone());
+            let mut lore = starting_lore(grants);
+            if let Some(supplement) = supplement {
+                lore.extend(supplement.lore.iter().cloned());
+            }
             Ok(SearchTableFacts::Backgrounds {
                 boosts,
                 skill_groups,

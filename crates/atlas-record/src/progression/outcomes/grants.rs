@@ -215,6 +215,14 @@ fn valid(grant: &mut ProficiencyAlternative) -> bool {
 /// position is forced to that same skill. No combinations need be stored.
 fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
     for position in [1, 2] {
+        // A singleton can force the other slot only if it must be taken.
+        if alt
+            .effects
+            .iter()
+            .any(|b| b.effect.pick() == Some(position) && b.effect.optional_choice)
+        {
+            continue;
+        }
         let mut names = std::collections::BTreeSet::new();
         for b in &alt.effects {
             if b.effect.pick() != Some(position) {

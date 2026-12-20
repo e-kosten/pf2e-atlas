@@ -62,18 +62,28 @@ impl Preparation {
         }
     }
 
-    pub fn needs_companion_links(record: &SourceBackedRecord) -> Result<bool, IndexError> {
-        Ok(catalogs()
-            .map_err(|e| IndexError::Invalid(e.into()))?
-            .values()
-            .any(|catalog| catalog.keys().any(|key| key == record.key())))
+    pub fn needs_links(record: &SourceBackedRecord) -> Result<bool, IndexError> {
+        Ok(record.key().pack().as_str() == "classes"
+            || catalogs()
+                .map_err(|e| IndexError::Invalid(e.into()))?
+                .values()
+                .any(|catalog| catalog.keys().any(|key| key == record.key())))
     }
 
-    pub fn observe_companion(
+    pub fn observe_links(
         &mut self,
         record: &SourceBackedRecord,
+        hash: &str,
         links: &[SourceRelationshipOccurrence],
     ) {
+        if record.key().pack().as_str() == "classes" {
+            self.classes.observe_slots(
+                record,
+                hash,
+                &progression::ProficiencyLink::prepared(&[], links),
+            );
+            return;
+        }
         if let Some(evidence) = CompanionEvidence::from_record(
             record,
             links
@@ -99,7 +109,7 @@ impl Preparation {
         }
         Ok(Prepared {
             inputs: self,
-            deferred: self.deferred.finish(),
+            deferred: self.deferred.finish(&self.classes.opportunities()),
             companions,
         })
     }
@@ -205,14 +215,7 @@ impl Prepared<'_> {
             }
         }
         header.unresolved = array(&unresolved)?;
-        for change in changes {
-            let timing = timing::advancement(provider, &change);
-            facts.grants.push(Grant::single(
-                change.field().to_owned(),
-                timing,
-                Effect::Advancement(Box::new(change)),
-            ));
-        }
+        facts.grants.extend(Grant::advancements(provider, changes));
         let earlier = self
             .deferred
             .get(record.key())

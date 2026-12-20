@@ -85,3 +85,15 @@ fn prior_training_does_not_supply_the_initial_rank() {
     row.lifetime = atlas_domain::GrantLifetime::daily(vec![]);
     assert!(StartingOption::from_row(&row).is_none());
 }
+
+#[test]
+fn unrecognized_lore_is_display_only_in_an_admitted_background() {
+    let source = background(
+        json!({"trainedSkills":{"value":["crafting"],"lore":["local trade", "", "regional customs", "Sailing Lore"]}}),
+    );
+    let input = CreationInput::read(&source);
+    let extra = input.authored(&source, true).unwrap();
+    assert_eq!(extra.lore, ["local trade", "regional customs"]);
+    assert!(extra.groups.is_empty());
+    assert!(StartingGroup::for_background(Some(&extra), &[]).is_empty());
+}

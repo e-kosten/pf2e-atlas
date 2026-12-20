@@ -86,3 +86,72 @@ fn reverse_pages_resolve_every_witness_in_provider_order() {
         start.elapsed()
     );
 }
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn mixed_options_and_schedules_share_their_stored_decision() {
+    use atlas_domain::{ActivationCondition, GuardTest};
+    use atlas_record::progression::grants::{Effect, Grant};
+    let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    let db = reader.native().unwrap();
+    let grants = |key| {
+        db.prepare(
+            "SELECT p.grant_json FROM records r JOIN record_progression p USING(record_id)
+                    WHERE r.key=? AND p.part>0 ORDER BY p.part",
+        )
+        .unwrap()
+        .query_map([key], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|s| serde_json::from_str::<Grant>(&s.unwrap()).unwrap())
+        .collect::<Vec<_>>()
+    };
+    let background = grants("backgrounds:0tVUXurNRQEyXKfs");
+    assert_eq!(background.len(), 2); // Independent Lore stays separate.
+    let mixed = &background[0].steps;
+    assert_eq!(mixed.len(), 2);
+    for (index, step) in mixed.iter().enumerate() {
+        let Some(ActivationCondition::Test(GuardTest::Choice {
+            producer, option, ..
+        })) = &step.condition
+        else {
+            panic!("missing shared option");
+        };
+        let [Effect::Proficiency(skill), Effect::Receive(receipt)] = step.effects.as_slice() else {
+            panic!("a skill and its feat must be awarded together");
+        };
+        assert_eq!(*option, index);
+        assert_eq!(skill.producer.zip(skill.option), Some((*producer, *option)));
+        assert!(skill.activation.is_none());
+        assert!(
+            receipt
+                .award
+                .terms
+                .declaration
+                .as_ref()
+                .unwrap()
+                .condition
+                .is_none()
+        );
+        assert_eq!(
+            receipt.at(step).terms.declaration.unwrap().condition,
+            step.condition
+        );
+    }
+    let familiar = grants("classfeatures:yksPhweBZYVCsE1A");
+    let formula = familiar
+        .iter()
+        .filter(|g| g.key == "/system/rules/0")
+        .collect::<Vec<_>>();
+    assert_eq!(formula.len(), 1);
+    assert_eq!(formula[0].steps.len(), 4);
+    let bard = grants("feats-srd:NSyzjkDdQU2A75mX");
+    assert_eq!(bard.len(), 2); // Repertoire rule plus one sourced schedule.
+    assert_eq!(
+        bard[1]
+            .steps
+            .iter()
+            .map(|s| s.effects.len())
+            .collect::<Vec<_>>(),
+        [1, 2, 1]
+    );
+}
