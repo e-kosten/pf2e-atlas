@@ -56,13 +56,6 @@ impl ListingRule {
             ListingScope::Archetype => true,
         }
     }
-
-    pub fn required_journal(&self) -> Option<&SourceContentLocator> {
-        match &self.scope {
-            ListingScope::Additional(field) => Some(field),
-            ListingScope::Exact(_) | ListingScope::Archetype => None,
-        }
-    }
 }
 
 pub fn listing_rules(html: &str, references: &[ContentReferenceOccurrence]) -> Vec<ListingRule> {

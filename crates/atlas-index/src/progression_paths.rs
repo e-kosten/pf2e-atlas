@@ -21,7 +21,7 @@ use rusqlite::{
     types::{Value, ValueRef},
 };
 pub(crate) use selectable::SelectorPreparation;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,10 +40,6 @@ pub enum ProgressionAccessKind {
 
 impl ProgressionAccessKind {
     const REQUIRED_DEDICATION_KIND: &str = "class_archetype_dedication";
-
-    pub fn is_required_dedication(self) -> bool {
-        self == Self::ClassArchetypeDedication
-    }
 
     pub fn is_grant(self) -> bool {
         matches!(self, Self::ScheduledGrant | Self::FixedGrant)
@@ -78,9 +74,6 @@ pub enum ProgressionPathRoute {
     Access {
         id: String,
         kind: ProgressionAccessKind,
-        level: Option<u8>,
-        feat_level: Option<u8>,
-        selector_level: Option<u8>,
         evidence: Option<SourceContentLocator>,
         mechanism: Option<Box<AccessMechanism>>,
         ancestry_trait: Option<String>,
@@ -224,7 +217,7 @@ fn connection_sql(
     // leaves retain their separate subject even when they reference a record.
     let prerequisite = "SELECT e.source_record_id AS source,e.target_record_id AS target,
                 'prerequisite' AS kind,CAST(e.edge_id AS TEXT) AS witness,
-                NULL AS level,NULL AS feat_level,NULL AS selector_level,NULL AS evidence,
+                NULL AS evidence,
                 e.occurrence_path,NULL AS mechanism,NULL AS ancestry_trait,NULL AS authored_target
          FROM progression_edges e WHERE e.kind='prerequisite' AND e.source_record_id IS NOT NULL"
         .to_owned();
@@ -298,8 +291,7 @@ fn connection_sql(
             "explicit_access AS {materialized} (
              SELECT e.source_record_id AS source,e.target_record_id AS target,json_array(s.key,t.key,e.field_path) AS occurrence,
                     e.mechanism_json AS mechanism,
-                    json_object('record',s.key,'owners',json_array(),'field',e.field_path) locator,
-                    t.level AS printed_level
+                    json_object('record',s.key,'owners',json_array(),'field',e.field_path) locator
              FROM progression_edges e
              JOIN records s ON s.record_id=e.source_record_id
              JOIN eligible_packs sp ON sp.pack_id=s.pack_id
@@ -310,11 +302,7 @@ fn connection_sql(
         ));
         branches.push(
             "SELECT source,target,json_extract(mechanism,'$.kind') AS kind,
-                occurrence AS witness,json_extract(mechanism,'$.level') AS level,
-                CASE WHEN json_extract(mechanism,'$.kind')='archetype_feat'
-                       AND printed_level<>json_extract(mechanism,'$.level')
-                     THEN printed_level END AS feat_level,
-                NULL AS selector_level,coalesce(json_extract(mechanism,'$.evidence.field'),locator)
+                occurrence AS witness,coalesce(json_extract(mechanism,'$.evidence.field'),locator)
                 AS evidence,NULL AS occurrence_path,mechanism,NULL AS ancestry_trait,NULL AS authored_target
          FROM explicit_access WHERE json_extract(mechanism,'$.kind')<>'multiclass_pool'"
                 .to_owned(),
@@ -332,17 +320,16 @@ fn connection_sql(
         let selector = multiclass_selector_sql("a.mechanism", "a.source");
         let ancestry_feat = ancestry_feat_sql("r");
         branches.push(format!(
-            "SELECT class_id,feat_id,'class_feat','class',level,NULL,NULL,NULL,NULL,NULL,NULL,NULL
+            "SELECT class_id,feat_id,'class_feat','class',NULL,NULL,NULL,NULL,NULL
          FROM class_feats
          UNION ALL
-         SELECT a.source,f.feat_id,'multiclass_feat',a.occurrence,NULL,f.level,
-                json_extract(a.mechanism,'$.selector_level'),a.locator,NULL,a.mechanism,NULL,a.target
+         SELECT a.source,f.feat_id,'multiclass_feat',a.occurrence,a.locator,NULL,a.mechanism,NULL,a.target
          FROM explicit_access a JOIN class_feats f ON f.class_id=a.target
          WHERE json_extract(a.mechanism,'$.kind')='multiclass_pool'
            AND {selector}
          UNION ALL
          SELECT pool.record_id,r.record_id,'ancestry_feat',
-                'ancestry:' || json_extract(access.value,'$.trait_key'),r.level,NULL,NULL,
+                'ancestry:' || json_extract(access.value,'$.trait_key'),
                 json_extract(access.value,'$.locator'),NULL,
                 NULL,json_extract(access.value,'$.trait_key'),NULL
          FROM record_progression pool
@@ -362,7 +349,6 @@ fn connection_sql(
         branches.push(format!(
             "SELECT e.source_record_id AS source,e.target_record_id AS target,
                 e.lane || '_grant' AS kind,e.edge_id AS witness,
-                NULL AS level,NULL AS feat_level,NULL AS selector_level,
                 NULL AS evidence,NULL AS occurrence_path,
                 NULL AS mechanism,NULL AS ancestry_trait,NULL AS authored_target
              FROM progression_edges e WHERE e.kind='award' AND {awards}"
@@ -603,7 +589,7 @@ impl SqliteIndexReader {
                 WHERE r.document_kind<>'Macro'
                 ORDER BY r.level IS NULL,r.level,r.name_lookup_key,r.key LIMIT {limit} OFFSET {offset}
              )
-             SELECT n.key,e.kind,e.witness,e.level,e.feat_level,e.selector_level,e.evidence,e.occurrence_path,
+             SELECT n.key,e.kind,e.witness,e.evidence,e.occurrence_path,
                     e.mechanism,e.ancestry_trait,target.level,authored.key
              FROM neighbors n JOIN edges e ON e.{far}=n.record_id
              JOIN records target ON target.record_id=e.target
@@ -643,30 +629,21 @@ impl SqliteIndexReader {
         let routes = visible.entries.iter_mut().flat_map(|entry| &mut entry.routes)
             .filter(|route| matches!(route, ProgressionPathRoute::Access { kind, .. } if kind.is_grant()))
             .collect::<Vec<_>>();
-        if !routes.is_empty() {
-            award_ids.truncate(routes.len());
-            let mut grants = self
-                .progression_grants_by_id(&award_ids)?
-                .into_iter()
-                .map(|grant| (grant.occurrence_id(), grant))
-                .collect::<BTreeMap<_, _>>();
-            for (route, edge) in routes.into_iter().zip(award_ids) {
-                let grant = grants.remove(&edge).ok_or_else(|| {
-                    IndexError::Invalid(format!("missing progression award {edge}"))
-                })?;
-                if let ProgressionPathRoute::Access {
-                    id,
-                    level,
-                    evidence,
-                    receipt,
-                    ..
-                } = route
-                {
-                    *id = grant.public_id();
-                    *level = grant.level;
-                    *evidence = Some(grant.evidence);
-                    *receipt = Some(Box::new(grant.receipt));
-                }
+        award_ids.truncate(routes.len());
+        for (route, grant) in routes
+            .into_iter()
+            .zip(self.progression_grants_by_id(&award_ids)?)
+        {
+            if let ProgressionPathRoute::Access {
+                id,
+                evidence,
+                receipt,
+                ..
+            } = route
+            {
+                *id = grant.public_id();
+                *evidence = Some(grant.evidence());
+                *receipt = Some(Box::new(grant.receipt));
             }
         }
         Ok(visible)
@@ -681,12 +658,12 @@ fn path_route(
     let kind: String = row.get(1)?;
     if kind == "prerequisite" {
         return Ok(ProgressionPathRoute::Prerequisite {
-            occurrence_path: row.get(7)?,
+            occurrence_path: row.get(4)?,
         });
     }
-    let evidence = row.get::<_, Option<String>>(6)?;
+    let evidence = row.get::<_, Option<String>>(3)?;
     let mechanism = row
-        .get::<_, Option<String>>(8)?
+        .get::<_, Option<String>>(5)?
         .as_deref()
         .map(serde_json::from_str::<Box<AccessMechanism>>)
         .transpose()?;
@@ -706,15 +683,12 @@ fn path_route(
         id,
         kind,
         receipt: None,
-        level: route_level(row, 3)?,
-        feat_level: route_level(row, 4)?,
-        selector_level: route_level(row, 5)?,
         evidence: evidence.as_deref().map(serde_json::from_str).transpose()?,
         mechanism,
-        ancestry_trait: row.get(9)?,
-        target_level: route_level(row, 10)?,
+        ancestry_trait: row.get(6)?,
+        target_level: route_level(row, 7)?,
         authored_target: row
-            .get::<_, Option<String>>(11)?
+            .get::<_, Option<String>>(8)?
             .map(indexed_key)
             .transpose()?,
     })

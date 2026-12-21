@@ -1,8 +1,8 @@
 use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
 use atlas_index::{
-    CheckedProgressionGrant, ClassFeatProviders, ClassFeatSelection, FeatLevelSelection,
-    PrerequisiteDependent, ProgressionPage,
+    ClassFeatProviders, ClassFeatSelection, FeatLevelSelection, PrerequisiteDependent,
+    ProgressionAward, ProgressionPage,
 };
 use atlas_record::progression::ProgressionRecord;
 use std::collections::{BTreeMap, BTreeSet};
@@ -97,7 +97,7 @@ impl AtlasRetrievalService {
         &self,
         key: &RecordKey,
         direction: atlas_index::SourceRelationshipDirection,
-    ) -> Result<Vec<CheckedProgressionGrant>, SearchError> {
+    ) -> Result<Vec<ProgressionAward>, SearchError> {
         Ok(self.index.checked_progression_grants(key, direction)?)
     }
 
@@ -183,7 +183,7 @@ impl AtlasRetrievalService {
         direction: atlas_index::SourceRelationshipDirection,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<atlas_index::DeclaredGrantPath>, SearchError> {
+    ) -> Result<ProgressionPage<ProgressionAward>, SearchError> {
         Ok(self
             .index
             .read_declared_grant_paths(record, direction, offset, limit)?)

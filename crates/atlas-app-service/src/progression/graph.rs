@@ -204,7 +204,7 @@ pub(super) fn record_paths(
                     .entries
                     .iter()
                     .flat_map(|p| {
-                        std::iter::once(&p.record).chain(
+                        std::iter::once(p.neighbor(source_direction)).chain(
                             p.receipt
                                 .terms
                                 .substitution
@@ -215,7 +215,7 @@ pub(super) fn record_paths(
                     .chain((direction == ProgressionPathDirection::Incoming).then_some(key)),
             )?;
             for path in declared.entries {
-                let Some(record) = records.get(&path.record) else {
+                let Some(record) = records.get(path.neighbor(source_direction)) else {
                     continue;
                 };
                 let receipt = path.receipt;

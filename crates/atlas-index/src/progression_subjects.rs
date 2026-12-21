@@ -39,13 +39,6 @@ pub struct OutcomePath {
     pub outcome: atlas_domain::ProgressionOutcome,
 }
 
-pub struct DeclaredGrantPath {
-    pub receipt: atlas_record::progression::awards::PreparedReceipt,
-    pub earlier: Option<atlas_domain::DeferredGrant>,
-    pub record: RecordKey,
-    pub owner: RecordKey,
-}
-
 impl SqliteIndexReader {
     pub fn companion_providers(
         &self,
@@ -306,19 +299,10 @@ impl SqliteIndexReader {
         direction: SourceRelationshipDirection,
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<DeclaredGrantPath>, IndexError> {
+    ) -> Result<ProgressionPage<crate::ProgressionAward>, IndexError> {
         query_limit(limit)?;
-        let (awards, has_more) =
+        let (entries, has_more) =
             self.incident_awards(anchor, direction, "e.lane='declared'", offset, limit)?;
-        let entries = awards
-            .into_iter()
-            .map(|award| DeclaredGrantPath {
-                record: award.neighbor,
-                owner: award.owner,
-                receipt: award.receipt,
-                earlier: award.earlier,
-            })
-            .collect();
         Ok(ProgressionPage { entries, has_more })
     }
 }

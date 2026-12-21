@@ -2241,10 +2241,10 @@ mod tests {
                 found.routes.iter().any(|r| matches!(
                     r,
                     Access {
-                        level: None,
+                        mechanism: Some(mechanism),
                         target_level: Some(17),
                         ..
-                    }
+                    } if matches!(mechanism.as_ref(), atlas_record::progression::access::AccessMechanism::Selectable { terms, .. } if !terms.offered)
                 )),
                 "{:?}",
                 found.routes
@@ -2807,15 +2807,15 @@ mod tests {
         assert_eq!(
             facts
                 .iter()
-                .map(|grant| grant.evidence.field.as_str())
+                .map(|grant| grant.receipt.field.as_str())
                 .collect::<Vec<_>>(),
             ["/system/rules/0/uuid", "/system/rules/2/uuid"],
         );
         assert!(facts.iter().all(|grant| {
-            grant.target == target
-                && grant.kind == ProgressionAccessKind::FixedGrant
-                && grant.level == Some(2)
-                && grant.evidence.record == anchor
+            grant.receipt.target == target
+                && grant.access_kind() == Some(ProgressionAccessKind::FixedGrant)
+                && grant.receipt.level == Some(2)
+                && grant.owner == anchor
         }));
         assert_eq!(
             facts,
@@ -2845,13 +2845,13 @@ mod tests {
             ProgressionPathRoute::Access {
                 id: first,
                 kind: ProgressionAccessKind::FixedGrant,
-                level: Some(2),
+                receipt: Some(first_receipt),
                 ..
             },
             ProgressionPathRoute::Access {
                 id: second,
                 kind: ProgressionAccessKind::FixedGrant,
-                level: Some(2),
+                receipt: Some(second_receipt),
                 ..
             },
         ] = graph.entries[0].routes.as_slice()
@@ -2859,6 +2859,8 @@ mod tests {
             panic!("expected both authored fixed-grant witnesses");
         };
         assert_ne!(first, second);
+        assert_eq!(first_receipt.level, Some(2));
+        assert_eq!(second_receipt.level, Some(2));
         assert_eq!(reader.read_metrics().source_body_decodes, 0);
         assert_eq!(
             reader

@@ -426,7 +426,6 @@ fn path_page(
                 ProgressionPathRoute::Access {
                     id,
                     kind,
-                    level,
                     evidence,
                     mechanism,
                     ancestry_trait,
@@ -450,7 +449,7 @@ fn path_page(
                         mechanism.as_deref(),
                         evidence.as_ref(),
                         authored_target.as_ref().unwrap_or(target),
-                        level,
+                        receipt.as_ref().and_then(|r| r.level),
                         ancestry_trait.as_deref(),
                         &id,
                     )

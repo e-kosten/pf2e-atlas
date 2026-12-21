@@ -18,8 +18,8 @@ use atlas_record::progression::EntryTest;
 use atlas_record::progression::access::AccessMechanism;
 use atlas_record::source_content::SourceContentLocator;
 use atlas_search::{
-    AtlasRetrievalService, CheckedProgressionGrant, ClassFeatSelection, FeatLevelSelection,
-    GetRecordsRequest, IndexedFeatAccess, ProgressionAccessKind, SourceRelationshipDirection,
+    AtlasRetrievalService, ClassFeatSelection, FeatLevelSelection, GetRecordsRequest,
+    IndexedFeatAccess, ProgressionAccessKind, ProgressionAward, SourceRelationshipDirection,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -213,8 +213,10 @@ pub(super) fn from_pool(
         let direction = SourceRelationshipDirection::Outgoing;
         let grants = retrieval.checked_progression_grants(&record.key, direction)?;
         let grants = grants.iter().filter(|grant| match kind {
-            Pool::FixedGrants => grant.kind == ProgressionAccessKind::FixedGrant,
-            Pool::ClassFeatures => grant.kind == ProgressionAccessKind::ScheduledGrant,
+            Pool::FixedGrants => grant.access_kind() == Some(ProgressionAccessKind::FixedGrant),
+            Pool::ClassFeatures => {
+                grant.access_kind() == Some(ProgressionAccessKind::ScheduledGrant)
+            }
             _ => false,
         });
         return grant_page(projection, &record.key, grants, kind, offset, limit);
@@ -725,7 +727,7 @@ pub(super) fn reverse(
     rows.extend(
         grants
             .iter()
-            .filter_map(|grant| AccessRow::grant(grant, direction)),
+            .map(|grant| AccessRow::grant(grant, direction)),
     );
     for route in exact
         .iter()
@@ -904,7 +906,7 @@ struct AccessRow<'a> {
 enum Source<'a> {
     Class,
     Explicit(&'a IndexedFeatAccess),
-    Grant(&'a CheckedProgressionGrant),
+    Grant(&'a ProgressionAward),
 }
 
 impl<'a> AccessRow<'a> {
@@ -948,24 +950,13 @@ impl<'a> AccessRow<'a> {
         terms.insert(occurrence.id.clone(), term);
     }
 
-    fn grant(
-        grant: &'a CheckedProgressionGrant,
-        direction: SourceRelationshipDirection,
-    ) -> Option<Self> {
-        let record = match direction {
-            SourceRelationshipDirection::Incoming => &grant.evidence.record,
-            SourceRelationshipDirection::Outgoing => &grant.target,
-        };
-        matches!(
-            grant.kind,
-            ProgressionAccessKind::FixedGrant | ProgressionAccessKind::ScheduledGrant
-        )
-        .then(|| Self {
-            record,
+    fn grant(grant: &'a ProgressionAward, direction: SourceRelationshipDirection) -> Self {
+        Self {
+            record: grant.neighbor(direction),
             id: grant.public_id(),
-            level: grant.level,
+            level: grant.receipt.level,
             source: Source::Grant(grant),
-        })
+        }
     }
 
     fn occurrence(
@@ -980,17 +971,17 @@ impl<'a> AccessRow<'a> {
         if let Source::Grant(grant) = self.source {
             let witness = self.id.as_str();
             let (mechanism, route_level, evidence) = occurrence::indexed_facts(
-                grant.kind,
+                grant.access_kind()?,
                 None,
-                Some(&grant.evidence),
-                &grant.target,
-                grant.level,
+                Some(&grant.evidence()),
+                &grant.receipt.target,
+                grant.receipt.level,
                 None,
                 witness,
             )?;
             return Some(occurrence::occurrence(
-                &grant.evidence.record,
-                &grant.target,
+                &grant.owner,
+                &grant.receipt.target,
                 witness,
                 printed_level,
                 mechanism,
@@ -1036,7 +1027,7 @@ impl<'a> AccessRow<'a> {
 fn grant_page<'a>(
     projection: &mut Projection<'_>,
     owner: &RecordKey,
-    grants: impl Iterator<Item = &'a CheckedProgressionGrant>,
+    grants: impl Iterator<Item = &'a ProgressionAward>,
     kind: Pool,
     offset: usize,
     limit: usize,
@@ -1046,7 +1037,7 @@ fn grant_page<'a>(
     // A schedule can name a target several times in one slot. Group by
     // destination and level before paging, retaining every declaration.
     let mut rows = grants
-        .filter_map(|grant| AccessRow::grant(grant, direction))
+        .map(|grant| AccessRow::grant(grant, direction))
         .collect::<Vec<_>>();
     if rows.is_empty() {
         return Err(unavailable());

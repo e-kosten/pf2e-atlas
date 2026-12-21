@@ -114,9 +114,7 @@ impl SqliteIndexReader {
             let locator = parameter(parameters, serde_json::to_string(&terms.source)?.into());
             for fact in terms.slots {
                 let AccessMechanism::Selectable {
-                    level,
-                    pool,
-                    ref terms,
+                    pool, ref terms, ..
                 } = fact
                 else {
                     return Err(IndexError::Invalid(
@@ -147,22 +145,15 @@ impl SqliteIndexReader {
                          AND CAST(f.level AS INTEGER) BETWEEN 1 AND {maximum}"
                     )
                 });
-                // Adopted Ancestry unlocks a pool. Its own level is not an offer
-                // to take every member at that level.
-                let offer = if !terms.offered {
-                    "NULL".to_owned()
-                } else {
-                    level.to_string()
-                };
                 branches.push(format!(
-              "SELECT p.record_id AS source,f.record_id AS target,'selectable' AS kind,
-                  'choice:'||json_extract({mechanism},'$.pool') AS witness,{offer} AS level,f.level AS feat_level,
-                  NULL AS selector_level,{locator} AS evidence,NULL AS occurrence_path,
+                    "SELECT p.record_id AS source,f.record_id AS target,'selectable' AS kind,
+                  'choice:'||json_extract({mechanism},'$.pool') AS witness,
+                  {locator} AS evidence,NULL AS occurrence_path,
                   {mechanism} AS mechanism,NULL AS ancestry_trait,f.record_id AS authored_target
                FROM records p JOIN records f ON f.record_id<>p.record_id
                WHERE p.key={source} AND f.document_kind='Item' AND f.source_type='{kind}'
                  AND {admitted} {limit} AND ({condition})"
-            ));
+                ));
             }
         }
         Ok((!branches.is_empty()).then(|| branches.join(" UNION ALL ")))

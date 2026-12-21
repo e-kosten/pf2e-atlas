@@ -16,7 +16,7 @@ use atlas_record::{
         awards::{self, ReceiptReceiver},
         class_sources::ClassPreparation,
         companions::{CompanionEvidence, CompanionOwners, CompanionProvider, catalogs},
-        grants::{Choice, Effect, Grant},
+        grants::{Choice, Grant},
         timing,
     },
     source_record::{SourceBackedRecord, SourceRelationshipKind, SourceRelationshipOccurrence},
@@ -255,8 +255,6 @@ impl Prepared<'_> {
 
 pub type ProgressionCreation = (Option<CreationSupplement>, Vec<ProficiencyAlternative>);
 pub(crate) type Key = (RecordKey, usize);
-pub(crate) type Address = (RecordKey, usize, usize, usize);
-pub(crate) type Received = (awards::PreparedReceipt, Option<DeferredGrant>);
 
 /// Bounded by requested keys. Joining a grant by provider alone can both
 /// multiply a page and associate the wrong source with a repeated receipt.
@@ -355,30 +353,5 @@ impl SqliteIndexReader {
     ) -> Result<BTreeMap<RecordKey, ProgressionCreation>, IndexError> {
         self.count_statement();
         creation_groups(self.native()?, keys)
-    }
-    pub(crate) fn read_receipts(
-        &self,
-        requests: &[Address],
-    ) -> Result<BTreeMap<Address, Received>, IndexError> {
-        let keys = requests
-            .iter()
-            .map(|(owner, part, ..)| (owner.clone(), *part))
-            .collect();
-        let grants = bodies(self.native()?, &keys)?;
-        let mut result = BTreeMap::new();
-        for (key, part, step, effect) in requests {
-            let body = grants[&(key.clone(), *part)]
-                .steps
-                .get(*step)
-                .ok_or_else(invalid)?;
-            let Some(Effect::Receive(receipt)) = body.effects.get(*effect) else {
-                return Err(invalid());
-            };
-            result.insert(
-                (key.clone(), *part, *step, *effect),
-                (receipt.at(body), receipt.binding(key, body.timing)),
-            );
-        }
-        Ok(result)
     }
 }

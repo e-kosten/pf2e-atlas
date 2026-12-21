@@ -308,10 +308,6 @@ impl CompanionCatalog {
     pub fn note(&self, key: &RecordKey) -> Option<&str> {
         self.notes.get(key).map(String::as_str)
     }
-
-    pub fn declared_sources(&self) -> impl Iterator<Item = &RecordKey> {
-        self.declared.keys()
-    }
 }
 
 fn collect_paths(

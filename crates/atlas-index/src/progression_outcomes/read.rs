@@ -69,10 +69,7 @@ impl Witness {
                 let binding = receipt
                     .binding(&self.owner, step.timing)
                     .ok_or_else(stale)?;
-                if self.operation != DEFERRED_GRANT
-                    || binding.provider != self.owner
-                    || binding.target.to_string() != self.target
-                {
+                if self.operation != DEFERRED_GRANT || binding.target.to_string() != self.target {
                     return Err(stale());
                 }
                 ProgressionOutcome::Deferred(binding)
@@ -177,7 +174,8 @@ impl SqliteIndexReader {
         let grants = bodies(self.native()?, &keys)?;
         let owners = grants
             .iter()
-            .filter_map(|((key, _), grant)| grant.choice.map(|_| key))
+            .filter(|(_, grant)| grant.choice.is_some() && grant.has_proficiency())
+            .map(|((key, _), _)| key)
             .collect::<BTreeSet<_>>();
         let mut choices = BTreeMap::<RecordKey, Vec<Choice>>::new();
         if !owners.is_empty() {
