@@ -1385,7 +1385,13 @@ mod tests {
         });
         let grant = |id: &str| {
             json!({
-                "id":id,"grant":{"key":id,"alternatives":[]},
+                "id":id,"grant":{"key":id,"steps":[{
+                    "timing":{"trigger":"acquisition","earliest_level":null},
+                    "effects":[{"kind":"proficiency","value":{
+                        "field":id,"selection":"fixed","subject":{"kind":"perception"},
+                        "rank":"expert","change":"grant_minimum","lifetime":{"kind":"permanent"}
+                    }}]
+                }]},
                 "heading":{"kind":"proficiencies","label":"Proficiencies"},
                 "notes":[],"destinations":[],"browse_skills":false,"summary":"One choice"
             })
