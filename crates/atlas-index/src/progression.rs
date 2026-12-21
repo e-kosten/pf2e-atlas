@@ -2164,18 +2164,23 @@ mod tests {
         drop(reader);
         // A missing definition or an unrelated producer at the same array offset
         // must not satisfy a shared reference. Local Astronomy Lore still resolves.
-        for mutation in [
-            "json_insert(choices_json,'$[#]',json_extract(choices_json,'$[0]'))",
-            "json_set(choices_json,'$[0].producer',47)",
-            "NULL",
-        ] {
+        let original: String = db
+            .query_row(
+                "SELECT choices_json FROM record_progression JOIN records USING(record_id)
+                 WHERE part=0 AND key=?1",
+                [stargazer.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let mut prompts: serde_json::Value = serde_json::from_str(&original).unwrap();
+        let duplicate = serde_json::json!([prompts[0], prompts[0]]);
+        prompts[0]["producer"] = 47.into();
+        for mutation in [Some(duplicate.to_string()), Some(prompts.to_string()), None] {
             assert_eq!(
                 db.execute(
-                    &format!(
-                        "UPDATE record_progression SET choices_json={mutation} WHERE part=0
-                AND record_id=(SELECT record_id FROM records WHERE key=?1)"
-                    ),
-                    [stargazer.to_string()]
+                    "UPDATE record_progression SET choices_json=?2 WHERE part=0
+                     AND record_id=(SELECT record_id FROM records WHERE key=?1)",
+                    (stargazer.to_string(), mutation)
                 )
                 .unwrap(),
                 1
