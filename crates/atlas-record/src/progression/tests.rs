@@ -2123,9 +2123,10 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
             parent: None,
         }))
     );
-    let (locator, html) = access::qualification::declaration_text(&provider).unwrap();
+    let rules = RuleInputs::read(&provider);
+    let (locator, html) = rules.declaration_text().unwrap();
     let training = |branch: Option<&Gate>| {
-        access::qualification::training_at_grant(&html, locator.clone(), "Charming Liar", branch)
+        access::qualification::training_at_grant(html, locator.clone(), "Charming Liar", branch)
     };
     assert_eq!(
         training(selected.condition.as_ref()).unwrap().0.subject,

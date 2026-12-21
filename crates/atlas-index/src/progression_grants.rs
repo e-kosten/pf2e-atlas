@@ -52,7 +52,6 @@ impl ProgressionAward {
 }
 
 struct AwardWitness {
-    neighbor: RecordKey,
     target: RecordKey,
     lane: String,
     role: Option<String>,
@@ -64,19 +63,18 @@ struct AwardWitness {
 
 fn witness(row: &Row<'_>) -> Result<AwardWitness, IndexError> {
     Ok(AwardWitness {
-        neighbor: indexed_key(row.get(0)?)?,
         address: (
-            indexed_key(row.get(1)?)?,
+            indexed_key(row.get(0)?)?,
+            row.get(1)?,
             row.get(2)?,
             row.get(3)?,
-            row.get(4)?,
         ),
-        edge: row.get(5)?,
-        target: indexed_key(row.get(6)?)?,
-        lane: row.get(7)?,
-        role: row.get(8)?,
-        field: row.get(9)?,
-        occurrence: row.get(10)?,
+        edge: row.get(4)?,
+        target: indexed_key(row.get(5)?)?,
+        lane: row.get(6)?,
+        role: row.get(7)?,
+        field: row.get(8)?,
+        occurrence: row.get(9)?,
     })
 }
 
@@ -97,26 +95,28 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
     ) -> Result<(Vec<ProgressionAward>, bool), IndexError> {
-        let (near, far) = match direction {
-            SourceRelationshipDirection::Incoming => ("target_record_id", "source_record_id"),
-            SourceRelationshipDirection::Outgoing => ("source_record_id", "target_record_id"),
+        let (near, far, source, target) = match direction {
+            SourceRelationshipDirection::Incoming => {
+                ("target_record_id", "source_record_id", "v.neighbor", "?1")
+            }
+            SourceRelationshipDirection::Outgoing => {
+                ("source_record_id", "target_record_id", "?1", "v.neighbor")
+            }
         };
         let requested = limit.saturating_add(1).min(i64::MAX as usize);
         let sql=format!(
             "WITH edges AS MATERIALIZED (
-                SELECT other.key neighbor,source.key owner,e.grant_part,e.step_index,e.effect_index,e.edge_id,
-                       other.level,other.name_lookup_key,e.ordinal,destination.key AS target,
+                SELECT other.key neighbor,e.grant_part,e.step_index,e.effect_index,e.edge_id,
+                       other.level,other.name_lookup_key,e.ordinal,
                        e.lane,e.role,e.field_path,e.occurrence_path
                 FROM progression_edges e JOIN records other ON other.record_id=e.{far}
-                JOIN records source ON source.record_id=e.source_record_id
-                JOIN records destination ON destination.record_id=e.target_record_id
                 WHERE e.kind='award' AND e.{near}=(SELECT record_id FROM records WHERE key=?1) AND {lane}
             ), visible AS (
                 SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
                 ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
             )
-            SELECT e.neighbor,e.owner,e.grant_part,e.step_index,e.effect_index,e.edge_id,
-                   e.target,e.lane,e.role,e.field_path,e.occurrence_path
+            SELECT {source},e.grant_part,e.step_index,e.effect_index,e.edge_id,
+                   {target},e.lane,e.role,e.field_path,e.occurrence_path
             FROM visible v JOIN edges e ON e.neighbor=v.neighbor
             ORDER BY v.level IS NULL,v.level,v.name_lookup_key,v.neighbor,e.ordinal");
         self.count_statement();
@@ -126,10 +126,9 @@ impl SqliteIndexReader {
         let mut groups = 0;
         while let Some(row) = rows.next()? {
             let current = witness(row)?;
-            if selected
-                .last()
-                .is_none_or(|previous: &AwardWitness| previous.neighbor != current.neighbor)
-            {
+            if selected.last().is_none_or(|previous: &AwardWitness| {
+                previous.address.0 != current.address.0 || previous.target != current.target
+            }) {
                 groups += 1;
                 if groups > limit {
                     break;
@@ -229,9 +228,9 @@ impl SqliteIndexReader {
         }
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(
-            "SELECT t.key,s.key,e.grant_part,e.step_index,e.effect_index,e.edge_id,
+            "SELECT s.key,e.grant_part,e.step_index,e.effect_index,e.edge_id,
                     t.key,e.lane,e.role,e.field_path,e.occurrence_path
-             FROM json_each(?1) ids JOIN progression_edges e ON e.edge_id=ids.value
+             FROM json_each(?1) ids CROSS JOIN progression_edges e ON e.edge_id=ids.value
              JOIN records s ON s.record_id=e.source_record_id
              JOIN records t ON t.record_id=e.target_record_id
              WHERE e.kind='award' AND e.lane IN ('fixed','scheduled') ORDER BY ids.key",

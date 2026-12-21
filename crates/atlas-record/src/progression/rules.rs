@@ -16,7 +16,7 @@ pub struct RuleInputs<'a> {
     pub(super) record: &'a SourceBackedRecord,
     pub(super) slots: Vec<Option<RuleSource>>,
     prompts: BTreeMap<String, Option<usize>>,
-    pub(super) declaration_text:
+    declaration_text:
         std::cell::OnceCell<Option<(crate::source_content::SourceContentLocator, scraper::Html)>>,
 }
 
@@ -68,6 +68,18 @@ impl<'a> RuleInputs<'a> {
             inputs.prompts.clear();
         }
         inputs
+    }
+
+    pub(super) fn declaration_text(
+        &self,
+    ) -> Option<&(crate::source_content::SourceContentLocator, scraper::Html)> {
+        self.declaration_text
+            .get_or_init(|| {
+                let locator = super::access::description_locator(self.record);
+                let text = self.record.authored_content_at(&locator).value()?;
+                Some((locator, scraper::Html::parse_fragment(text)))
+            })
+            .as_ref()
     }
 
     pub fn record(&self) -> &'a SourceBackedRecord {

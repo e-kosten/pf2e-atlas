@@ -40,6 +40,12 @@ impl Witness {
         }
         let outcome = match step.effects.get(self.address.effect).ok_or_else(stale)? {
             Effect::Proficiency(p) => {
+                if matches!(
+                    p.subject,
+                    atlas_domain::ProficiencySubject::RestrictedLore { .. }
+                ) {
+                    return Err(stale());
+                }
                 let member = match self.address.member {
                     -1 => None,
                     n => Some(usize::try_from(n).map_err(|_| stale())?),
@@ -47,10 +53,7 @@ impl Witness {
                 let rank = grant
                     .rank_occurrence(choices, step, p, member)
                     .ok_or_else(stale)?;
-                if matches!(
-                    rank.subject,
-                    atlas_domain::ProficiencySubject::RestrictedLore { .. }
-                ) || proficiency_operation(&rank) != self.operation
+                if proficiency_operation(&rank) != self.operation
                     || skill_rank_subject_key(rank.subject.clone(), rank.rank)? != self.target
                 {
                     return Err(stale());
@@ -198,4 +201,37 @@ impl SqliteIndexReader {
             })
             .collect()
     }
+}
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn an_open_skill_address_cannot_bind_a_restricted_lore_effect() {
+    let reader =
+        crate::test_support::open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    let mut sql = reader
+        .native()
+        .unwrap()
+        .prepare(
+            "SELECT r.key,o.ordinal,o.target_subject,o.operation,1,o.timing,o.earliest_level,
+                o.grant_part,o.step_index,o.effect_index,o.member_index,g.grant_json,h.choices_json
+         FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
+         JOIN record_progression g ON g.record_id=r.record_id AND g.part=o.grant_part
+         JOIN record_progression h ON h.record_id=r.record_id AND h.part=0
+         WHERE o.rank IS NOT NULL AND o.member_index>=0 LIMIT 1",
+        )
+        .unwrap();
+    let mut rows = sql.query([]).unwrap();
+    let row = rows.next().unwrap().unwrap();
+    let witness = || Witness::read(row).unwrap();
+    let mut grant: Grant = serde_json::from_str(&row.get::<_, String>(11).unwrap()).unwrap();
+    let choices: Vec<Choice> = serde_json::from_str(&row.get::<_, String>(12).unwrap()).unwrap();
+    witness().resolve(&grant, &choices).unwrap();
+    let a = witness().address;
+    let Effect::Proficiency(p) = &mut grant.steps[a.step].effects[a.effect] else {
+        panic!("expected a rank")
+    };
+    p.subject = ProficiencySubject::RestrictedLore {
+        restriction: "A profession".into(),
+    };
+    assert!(witness().resolve(&grant, &choices).is_err());
 }

@@ -42,7 +42,7 @@ pub(super) fn interpret(
         && let [Statement::String(option)] = statements
         && let Some(title) =
             target.and_then(|uuid| uuid.strip_prefix("Compendium.pf2e.actionspf2e.Item."))
-        && let Some(branch) = super::access::qualification::authored_branch(record, reason, title)
+        && let Some(branch) = super::access::qualification::authored_branch(rules, reason, title)
         && let Some((_, value)) = option.split_once(':')
         && let Some(resolved) = branch_option(rules, branch, value)
     {

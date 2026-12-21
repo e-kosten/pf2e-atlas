@@ -1,5 +1,5 @@
 //! Reviewed rules for when a specific route changes a feat's usual prerequisites.
-use crate::{source_content::SourceContentLocator, source_record::SourceBackedRecord};
+use crate::source_content::SourceContentLocator;
 use atlas_domain::GuardTest;
 use atlas_domain::{RecordKey, UnsupportedGrantReason};
 
@@ -192,14 +192,6 @@ fn listing_sentence(
     })
 }
 
-pub(in crate::progression) fn declaration_text(
-    record: &SourceBackedRecord,
-) -> Option<(SourceContentLocator, scraper::Html)> {
-    let locator = super::description_locator(record);
-    let text = record.authored_content_at(&locator).value()?;
-    Some((locator, scraper::Html::parse_fragment(text)))
-}
-
 pub(in crate::progression) fn grant_rule(
     html: &scraper::Html,
     name: &str,
@@ -256,12 +248,11 @@ pub(crate) fn written_selection(
     uuid: &str,
     field: &str,
 ) -> Option<WrittenSelection> {
-    let record = rules.record;
     let name = uuid.strip_prefix("Compendium.pf2e.feats-srd.Item.")?;
     if !unique_declaration(rules, None, name, field) {
         return None;
     }
-    let html = scraper::Html::parse_fragment(super::description_text(record)?);
+    let (_, html) = rules.declaration_text()?;
     let link = format!("@UUID[Compendium.pf2e.feats-srd.Item.{name}]");
     let selector = scraper::Selector::parse("p, li").ok()?;
     let mut lines = html
@@ -440,8 +431,8 @@ pub enum AuthoredBranch {
 
 /// Verify that a grant is inside the authored branch, before resolving its
 /// reference to an exact passage in the selected generation.
-pub fn authored_branch(
-    record: &SourceBackedRecord,
+pub(in crate::progression) fn authored_branch(
+    rules: &crate::progression::RuleInputs<'_>,
     reason: &UnsupportedGrantReason,
     target: &str,
 ) -> Option<AuthoredBranch> {
@@ -450,7 +441,7 @@ pub fn authored_branch(
         UnsupportedGrantReason::EnhancementBranch => ("Enhancement", AuthoredBranch::Enhancement),
         _ => return None,
     };
-    let html = scraper::Html::parse_fragment(super::description_text(record)?);
+    let (_, html) = rules.declaration_text()?;
     let prefix = format!("You gain the @UUID[Compendium.pf2e.actionspf2e.Item.{target}]");
     let Ok(blocks) = scraper::Selector::parse("li, p") else {
         return None;
@@ -659,17 +650,33 @@ mod tests {
                 &serde_json::to_vec(&body).unwrap(),
             )
             .unwrap();
-            let record = SourceBackedRecord::new("classfeatures", source.model.unwrap()).unwrap();
+            let record = crate::source_record::SourceBackedRecord::new(
+                "classfeatures",
+                source.model.unwrap(),
+            )
+            .unwrap();
             let rules = crate::progression::RuleInputs::read(&record);
+            let grant =
+                crate::progression::declared_grant_condition(&rules, "/system/rules/0/uuid")
+                    .unwrap();
+            let evidence = crate::progression::proficiency_evidence(&record);
             let training = |field| {
-                unique_declaration(&rules, Some(&target), "Example", field).then_some(())?;
-                let (locator, html) = declaration_text(&record)?;
-                training_at_grant(&html, locator, "Example", None)
+                crate::progression::awards::ReceiptTerms::for_feat(
+                    &rules,
+                    &grant,
+                    field,
+                    &target,
+                    "Example",
+                    Some(&evidence),
+                    None,
+                )
+                .training
+                .passage
             };
             let result = training("/system/rules/0/uuid");
             assert_eq!(result.is_some(), count == 1);
             assert_eq!(
-                result.map(|(_, l)| l.record),
+                result.map(|l| l.record),
                 (count == 1).then(|| record.key().clone())
             );
             assert!(training("/system/rules/3/uuid").is_none());

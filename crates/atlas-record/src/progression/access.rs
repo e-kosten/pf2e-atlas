@@ -551,7 +551,7 @@ fn option_permission(
     permissions.next().is_none().then_some(permission)
 }
 
-fn description_locator(record: &SourceBackedRecord) -> SourceContentLocator {
+pub(super) fn description_locator(record: &SourceBackedRecord) -> SourceContentLocator {
     SourceContentLocator {
         record: record.key().clone(),
         owners: vec![],

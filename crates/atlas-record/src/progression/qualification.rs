@@ -37,15 +37,24 @@ pub struct Requirement<'a> {
     pub alternative: Option<Alternative>,
 }
 
-pub fn requirements(clauses: &[PrerequisiteClause]) -> Vec<Requirement<'_>> {
-    let mut roots = Vec::<Requirement<'_>>::with_capacity(clauses.len());
+pub fn requirements<'a>(clauses: &'a [PrerequisiteClause]) -> Vec<Requirement<'a>> {
+    let mut roots = Vec::with_capacity(clauses.len());
+    let mut open = Vec::<Requirement<'_>>::new();
+    let mut finish = |open: &mut Vec<Requirement<'a>>, depth: usize| {
+        while open.len() > depth
+            && let Some(child) = open.pop()
+        {
+            if let Some(parent) = open.last_mut() {
+                parent.children.push(child);
+            } else {
+                roots.push(child);
+            }
+        }
+    };
     for (index, clause) in clauses.iter().enumerate() {
         clause.visit_nodes(index, |body, path, depth, below_any| {
-            let mut siblings = &mut roots;
-            for _ in 0..depth {
-                siblings = &mut siblings.last_mut().expect("parent visited first").children;
-            }
-            siblings.push(Requirement {
+            finish(&mut open, depth);
+            open.push(Requirement {
                 body,
                 locator: &clause.locator,
                 path: path.into(),
@@ -55,6 +64,7 @@ pub fn requirements(clauses: &[PrerequisiteClause]) -> Vec<Requirement<'_>> {
             });
         });
     }
+    finish(&mut open, 0);
     roots
 }
 

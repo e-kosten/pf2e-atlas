@@ -379,10 +379,7 @@ impl ReceiptTerms {
     ) -> Self {
         let unique = qualification::unique_declaration(rules, Some(target), name, field);
         let passage = if unique && !name.is_empty() {
-            rules
-                .declaration_text
-                .get_or_init(|| qualification::declaration_text(rules.record))
-                .as_ref()
+            rules.declaration_text()
         } else {
             None
         };
@@ -683,8 +680,7 @@ pub fn prepare_receipts<'a>(
             }
             if let Some(expr) = &grant.condition {
                 if let ActivationCondition::Test(GuardTest::Unsupported { reason }) = expr {
-                    terms.branch =
-                        qualification::authored_branch(provider, reason, &recipient.name);
+                    terms.branch = qualification::authored_branch(rules, reason, &recipient.name);
                 }
                 let mut passages = links.iter().filter(|link| {
                     link.target.as_ref() == Some(target) && link.occurrence.is_some()
