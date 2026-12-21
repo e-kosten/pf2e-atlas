@@ -10,7 +10,7 @@ impl Context<'_> {
         producer: usize,
         field: &str,
         value: &JSONValue,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         if !config.additional_fields.fields().is_empty() {
             return None;
         }
@@ -53,8 +53,8 @@ impl Context<'_> {
         local.predicate = SourcePresence::Value(vec![rank.clone()]);
         let mut rows = self.configured(&local, producer, field, value)?;
         for row in &mut rows {
-            row.eligibility = Some(ActivationCondition::All(vec![
-                row.eligibility.take()?,
+            row.effect.eligibility = Some(ActivationCondition::All(vec![
+                row.effect.eligibility.take()?,
                 ActivationCondition::Test(GuardTest::DifferentPick { producer: first }),
             ]));
         }
@@ -66,7 +66,7 @@ impl Context<'_> {
         index: usize,
         rule: &ActiveEffectLikeRule,
         path: &str,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         use ProficiencyRank::*;
         let flag =
             awards::binding_flag(path.strip_prefix("system.skills.")?.strip_suffix(".rank")?)?;
@@ -103,15 +103,15 @@ impl Context<'_> {
         for (prior, rank) in [(Trained, Expert), (Expert, Master), (Master, Legendary)] {
             let subject = selected_skill();
             let mut row =
-                ProficiencyOutcome::fixed(format!("/system/rules/{index}"), subject.clone(), rank);
+                PendingRank::fixed(format!("/system/rules/{index}"), subject.clone(), rank);
             row.members = members().collect();
-            row.selection = OutcomeSelection::Open;
-            row.producer = Some(producer);
+            row.effect.selection = OutcomeSelection::Open;
+            row.effect.producer = Some(producer);
 
-            row.change = atlas_domain::ProficiencyChange::IncreaseOne;
+            row.effect.change = atlas_domain::ProficiencyChange::IncreaseOne;
             row.availability = self.condition(&prompt.predicate, None)?;
             row.activation = self.condition(&rule.predicate, None)?;
-            row.eligibility = Some(ActivationCondition::Test(GuardTest::PriorRank {
+            row.effect.eligibility = Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject,
                 comparison: GrantComparison::Exact,
                 rank: atlas_domain::ProficiencyState::Ranked(prior),

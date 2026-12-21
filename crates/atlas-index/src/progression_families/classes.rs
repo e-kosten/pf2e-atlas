@@ -1,11 +1,7 @@
 //! Reconstruct exactly one roster from the published start and the effects it addresses.
 use crate::{IndexError, SqliteIndexReader, prepared_progression::bodies};
-use atlas_domain::{QueryFieldState, RecordKey};
-use atlas_record::progression::{
-    awards::ReceiptLane,
-    class_sources::{Chapter, ClassAddress, ClassField, ClassSchedule},
-    grants::Effect,
-};
+use atlas_domain::{Effect, EffectAddress, QueryFieldState, ReceiptLane, RecordKey};
+use atlas_record::progression::class_sources::{Chapter, ClassField, ClassSchedule};
 
 fn invalid() -> IndexError {
     IndexError::Invalid("inconsistent class schedule".into())
@@ -111,10 +107,10 @@ impl SqliteIndexReader {
         if !parts.is_empty() {
             self.count_statement();
             let grants = bodies(self.native()?, &parts)?;
-            let resolve = |ClassAddress(part, step, effect)| {
+            let resolve = |EffectAddress(part, step, effect)| {
                 grants
                     .get(&(key.clone(), part))
-                    .and_then(|grant| grant.steps.get(step))
+                    .and_then(|grant| grant.grant.steps.get(step))
                     .and_then(|step| step.effects.get(effect).map(|value| (value, step.timing)))
                     .ok_or_else(invalid)
             };
@@ -140,9 +136,9 @@ impl SqliteIndexReader {
                 let (Effect::Receive(receipt), timing) = resolve(address)? else {
                     return Err(invalid());
                 };
-                if receipt.award.lane != ReceiptLane::Scheduled
-                    || receipt.award.field != feature.field
-                    || Some(&receipt.award.target) != feature.target.as_ref()
+                if receipt.lane != ReceiptLane::Scheduled
+                    || receipt.field != feature.field
+                    || Some(&receipt.target) != feature.target.as_ref()
                 {
                     return Err(invalid());
                 }

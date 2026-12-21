@@ -3,17 +3,17 @@
 use super::{CLASSES, Chapter, ClassChoice, ClassPreparation, SpellLists};
 use crate::{
     progression::{
-        CreationInput, ProficiencyLink,
-        access::checked_class_grant_level,
-        awards::ReceiptLane,
-        grants::{Effect, Grant},
+        CreationInput, ProficiencyLink, access::checked_class_grant_level, awards::GrantPart,
     },
     source_record::{
         FieldAvailability, ItemSourceView, SourceBackedRecord, SourceContentOutcome,
         SourceFieldView as Field, SourceNodeView, class_choices::class_firearms_and_crossbows,
     },
 };
-use atlas_domain::{ProficiencyState, ProficiencySubject, QueryFieldState, RecordKey};
+use atlas_domain::{
+    Effect, EffectAddress, ProficiencyState, ProficiencySubject, QueryFieldState, ReceiptLane,
+    RecordKey,
+};
 use atlas_foundry_model::generated::ClassSystemSourceAncestryFeatLevelsSourceFromSchema as Schedule;
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
@@ -43,9 +43,6 @@ impl<T> From<Field<'_, T>> for ClassField<T> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClassAddress(pub usize, pub usize, pub usize);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClassFeatureRole {
     Listed,
@@ -62,7 +59,7 @@ pub struct ClassFeature {
     pub level: ClassField<Number>,
     pub role: ClassFeatureRole,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub receipt: Option<ClassAddress>,
+    pub receipt: Option<EffectAddress>,
 }
 
 #[derive(Clone)]
@@ -97,7 +94,7 @@ pub struct ClassSchedule {
     pub key_attributes: Option<ClassField<Vec<String>>>,
     // Indexed categories and earned ranks populate this map on retrieval.
     pub ranks: BTreeMap<String, ClassField<u8>>,
-    pub earned: BTreeMap<String, ClassAddress>,
+    pub earned: BTreeMap<String, EffectAddress>,
     pub chapter: Option<Chapter>,
     pub key_choice: Option<ClassChoice>,
     pub starting_skill: Option<ClassChoice>,
@@ -199,7 +196,7 @@ impl ClassPreparation {
         input: &CreationInput<'_>,
         links: &[ProficiencyLink],
         content: &[SourceContentOutcome],
-        grants: Option<&[atlas_domain::ProficiencyGrant]>,
+        grants: Option<&[atlas_domain::Grant]>,
     ) -> Option<ClassSchedule> {
         let source = rules.record;
         let SourceNodeView::Item(ItemSourceView::ClassSource(class)) =
@@ -323,19 +320,17 @@ impl ClassPreparation {
 }
 
 impl ClassSchedule {
-    pub fn bind(&mut self, grants: &[Grant]) {
+    pub fn bind(&mut self, grants: &[GrantPart]) {
         for (part, grant) in grants.iter().enumerate() {
-            for (step, body) in grant.steps.iter().enumerate() {
+            for (step, body) in grant.grant.steps.iter().enumerate() {
                 for (effect, change) in body.effects.iter().enumerate() {
-                    let address = ClassAddress(part + 1, step, effect);
+                    let address = EffectAddress(part + 1, step, effect);
                     match change {
-                        Effect::Receive(receipt)
-                            if receipt.award.lane == ReceiptLane::Scheduled =>
-                        {
+                        Effect::Receive(receipt) if receipt.lane == ReceiptLane::Scheduled => {
                             if let Some(feature) =
                                 self.features.value.iter_mut().flatten().find(|f| {
-                                    f.field == receipt.award.field
-                                        && f.target.as_ref() == Some(&receipt.award.target)
+                                    f.field == receipt.field
+                                        && f.target.as_ref() == Some(&receipt.target)
                                 })
                             {
                                 feature.receipt = Some(address);

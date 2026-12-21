@@ -1,4 +1,4 @@
-use atlas_record::progression::{EntryConditionExt, EntryTest};
+use atlas_record::progression::{CastingEvidence, EntryConditionExt, EntryTest};
 mod access;
 mod directory;
 mod graph;
@@ -450,7 +450,7 @@ fn path_page(
                         mechanism.as_deref(),
                         evidence.as_ref(),
                         authored_target.as_ref().unwrap_or(target),
-                        receipt.as_ref().and_then(|r| r.level),
+                        receipt.as_ref().and_then(|r| r.timing.earliest_level),
                         ancestry_trait.as_deref(),
                         &id,
                     )
@@ -910,6 +910,7 @@ fn render_page(
         });
     }
     Ok(ProgressionPageView {
+        prompts: inputs.prompts,
         entries,
         next_offset,
     })
@@ -1151,10 +1152,8 @@ impl<'a> RequirementViews<'a> {
                 retain_requirement: matches!(&body, ProgressionRequirementBody::Record{ qualification, .. } if !qualification.is_identity()) || matches!(
                     expression,
                     Expr::Test(EntryTest::Casting{
-                        requirement: CastingRequirement::NamedSpell {
-                            access: Some(_),
-                            ..
-                        },
+                        requirement: CastingRequirement::NamedSpell { access: Some(_), .. },
+                        ..
                     })
                 ) || matches!(
                     expression,
@@ -1268,7 +1267,10 @@ fn requirement_label(
         Expr::All(_) => "All of".to_owned(),
         Expr::Any(_) => "Any of".to_owned(),
         Expr::Test(EntryTest::Record { label, .. }) => label.clone(),
-        Expr::Test(EntryTest::Casting { requirement }) => casting_label(requirement),
+        Expr::Test(EntryTest::Casting {
+            requirement,
+            evidence,
+        }) => casting_label(requirement, evidence),
         Expr::Test(EntryTest::Proficiency { subject, minimum }) => {
             let subject = proficiency_subject_label(subject);
             let rank = proficiency_rank_label(*minimum);
@@ -1354,13 +1356,14 @@ fn linked_name_range(
             .is_some_and(|text| text != title && equal_case(text, title))
     };
     if let EntryCondition::Test(EntryTest::Casting {
-        requirement:
-            CastingRequirement::NamedSpell {
+        evidence:
+            CastingEvidence::NamedSpell {
                 label: Some(_),
                 operand_range,
                 text_range,
                 ..
             },
+        ..
     }) = expression
     {
         let range = text_range.start.checked_sub(operand_range.start)?
@@ -1537,28 +1540,33 @@ fn proficiency_rank_label(rank: ProficiencyRank) -> &'static str {
     }
 }
 
-fn casting_label(requirement: &CastingRequirement) -> String {
-    match requirement {
-        CastingRequirement::FocusPool => "Has a focus pool".to_owned(),
-        CastingRequirement::SpellSlots => "Can cast spells from spell slots".to_owned(),
-        CastingRequirement::Spells => "Can cast spells".to_owned(),
-        CastingRequirement::FocusSpells => "Can cast focus spells".to_owned(),
-        CastingRequirement::SpellcastingClassFeature => {
-            "Has a spellcasting class feature".to_owned()
-        }
-        CastingRequirement::Qualified { label, .. }
-        | CastingRequirement::NamedSpell {
-            label: Some(label), ..
-        } => label.clone(),
-        CastingRequirement::NamedSpell {
-            name,
-            qualification,
-            ..
-        } => match qualification {
+fn casting_label(requirement: &CastingRequirement, evidence: &CastingEvidence) -> String {
+    match (requirement, evidence) {
+        (
+            _,
+            CastingEvidence::Authored { label }
+            | CastingEvidence::NamedSpell {
+                label: Some(label), ..
+            },
+        ) => label.clone(),
+        (
+            CastingRequirement::NamedSpell { qualification, .. },
+            CastingEvidence::NamedSpell { name, .. },
+        ) => match qualification {
             Some(SpellQualification::Cantrip) => format!("Can cast the {name} cantrip"),
             Some(SpellQualification::Focus) => format!("Can cast the {name} focus spell"),
             None => format!("Can cast {name}"),
         },
+        (CastingRequirement::FocusPool, _) => "Has a focus pool".to_owned(),
+        (CastingRequirement::SpellSlots, _) => "Can cast spells from spell slots".to_owned(),
+        (CastingRequirement::Spells, _) => "Can cast spells".to_owned(),
+        (CastingRequirement::FocusSpells, _) => "Can cast focus spells".to_owned(),
+        (CastingRequirement::SpellcastingClassFeature, _) => {
+            "Has a spellcasting class feature".to_owned()
+        }
+        (CastingRequirement::Qualified { .. } | CastingRequirement::NamedSpell { .. }, _) => {
+            "Reference unavailable".into()
+        }
     }
 }
 
@@ -1855,10 +1863,10 @@ mod tests {
                 selector: atlas_domain::SelectedClassOption::BardMuse,
                 option: ConditionReference {
                     record_key: "classfeatures:YMBsi4bndRAk5CX4".parse().unwrap(),
-                    name_range: TextRange { start: 3, end: 10 },
                 },
             }),
             label: "maestro muse".into(),
+            name_range: Some(TextRange { start: 3, end: 10 }),
         });
         assert_eq!(
             qualified_requirement_suffix(&expression, "maestro muse", "Maestro"),
@@ -1876,14 +1884,16 @@ mod tests {
         let expression = EntryCondition::Test(EntryTest::Casting {
             requirement: CastingRequirement::NamedSpell {
                 record_key: "spells-srd:zNN9212H2FGfM7VS".parse().unwrap(),
-                name: "Lay on Hands".into(),
                 qualification: Some(SpellQualification::Focus),
+                access: None,
+            },
+            evidence: CastingEvidence::NamedSpell {
+                name: "Lay on Hands".into(),
                 operand_range: TextRange {
                     start: 2,
                     end: 2 + label.len(),
                 },
                 text_range: TextRange { start: 18, end: 30 },
-                access: None,
                 label: Some(label.into()),
             },
         });

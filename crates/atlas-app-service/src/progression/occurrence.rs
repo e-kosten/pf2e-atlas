@@ -1,9 +1,8 @@
 use super::ProgressionAccessKind;
 use atlas_app_model::{
     ProgressionAccessMechanismView as Mechanism, ProgressionAccessOccurrenceView as Occurrence,
-    ProgressionAccessRole as Role, ProgressionPrerequisiteLevelView,
-    ProgressionRouteEvidenceKind as EvidenceKind, ProgressionRouteEvidenceView,
-    ProgressionRouteLevelView as Level, ProgressionSelectorView,
+    ProgressionAccessRole as Role, ProgressionRouteEvidenceKind as EvidenceKind,
+    ProgressionRouteEvidenceView, ProgressionRouteLevelView as Level, ProgressionSelectorView,
 };
 use atlas_domain::RecordKey;
 use atlas_record::{progression::access::AccessMechanism, source_content::SourceContentLocator};
@@ -44,16 +43,11 @@ fn selector(
     for slug in excluded_traits {
         facts.push(format!("Excludes feats with the {slug} trait"));
     }
-    let prerequisite_level = effective_level.as_ref().map(|policy| match policy {
-        atlas_record::progression::access::PrerequisiteLevel::HalfCharacterLevel {
-            authored_text,
-        } => {
-            facts.push(authored_text.clone());
-            ProgressionPrerequisiteLevelView::HalfCharacterLevel {
-                authored_text: authored_text.clone(),
-            }
-        }
-    });
+    if let Some(atlas_domain::PrerequisiteLevel::HalfCharacterLevel { authored_text }) =
+        effective_level
+    {
+        facts.push(authored_text.clone());
+    }
     if *repeatable {
         facts.push("Can be selected more than once".into());
     }
@@ -69,7 +63,7 @@ fn selector(
         selector_level: *selector_level,
         maximum_feat_level: *maximum_feat_level,
         excluded_traits: excluded_traits.clone(),
-        prerequisite_level,
+        prerequisite_level: effective_level.clone(),
         repeatable: *repeatable,
         option_tag: *option_tag,
         facts,
@@ -113,56 +107,24 @@ fn explicit_facts(
     occurrence_id: &str,
 ) -> Option<Facts> {
     let (mechanism, route_level, evidence) = match mechanism {
-        AccessMechanism::Selectable { level, terms, .. } => {
-            use atlas_app_model::ProgressionSelectionView as Selection;
-            use atlas_record::progression::access::selectable::SelectionRestrictions as R;
-            let selection = match terms.restrictions {
-                R::General { distinct_on_repeat } => Selection::GeneralFeat {
-                    level: terms.maximum?,
-                    distinct_on_repeat,
-                },
-                R::OwnClass => Selection::OwnClassFeat {
-                    level: terms.maximum?,
-                },
-                R::Ancestry => Selection::ApplicableAncestryFeat {
-                    level: terms.maximum?,
-                },
-                R::Adopted { requires_gm_ruling } => {
-                    Selection::AdoptedAncestryFeat { requires_gm_ruling }
-                }
-                R::Elf {
-                    requires_existing_features,
-                } => Selection::ElfHeritage {
-                    requires_existing_features,
-                },
-                R::Dedication {
-                    waive_prior_archetype_lock,
-                    waive_attributes_if_aiuvarin,
-                } => Selection::MulticlassDedication {
-                    level: terms.maximum?,
-                    waive_prior_archetype_lock,
-                    waive_attributes_if_aiuvarin,
-                },
-                R::Daily {
-                    pick,
-                    may_use_first_pick,
-                    expires_at_next_daily_preparations,
-                } => Selection::DailyFighterFeat {
-                    pick,
-                    maximum_level: terms.maximum?,
-                    may_use_first_pick,
-                    expires_at_next_daily_preparations,
-                },
-            };
+        AccessMechanism::Selectable {
+            level,
+            selection,
+            witnesses,
+            offered,
+            ..
+        } => {
             let mut evidence = vec![evidence_view(EvidenceKind::Selection, locator, None)];
-            for field in &terms.witnesses {
+            for field in witnesses {
                 let mut source = locator.clone();
                 source.field.clone_from(field);
                 evidence.push(evidence_view(EvidenceKind::Selection, &source, None));
             }
             return Some((
-                Mechanism::Selectable { selection },
-                Some(if terms.offered {
+                Mechanism::Selectable {
+                    selection: *selection,
+                },
+                Some(if *offered {
                     Level::Offered { level: *level }
                 } else {
                     Level::Printed {}
@@ -326,8 +288,7 @@ pub(super) fn occurrence(
         target,
         printed_level,
         route_level,
-        grant_choices: Vec::new(),
-        allow_duplicate: None,
+        award: None,
         mechanism,
         evidence: evidence.into_iter().collect(),
         qualification: None,

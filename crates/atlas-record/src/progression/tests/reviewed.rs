@@ -78,7 +78,7 @@ fn reanimator_ties_spell_slot_access_to_summon_undead() {
         EntryCondition::Test(EntryTest::Casting{
             requirement: CastingRequirement::NamedSpell {
                 ref record_key, access: Some(NamedSpellAccess::FromSpellSlot), ..
-            }
+            }, ..
         }) if record_key == summon.key()
     ));
 }

@@ -40,10 +40,10 @@ impl Audit {
                 .insert(format!("Missing qualification {witness}"));
         }
         if kind == "declared_grant" {
-            if mechanism["declaration"].is_null() {
+            if route.award.is_none() {
                 self.issues.insert(format!("Missing declaration {witness}"));
             }
-            qualification["declaration"] = mechanism["declaration"].clone();
+            qualification["declaration"] = serde_json::to_value(&route.award).unwrap();
         }
         let mut details = serde_json::to_value(route).unwrap();
         details.as_object_mut().unwrap().remove("qualification");
@@ -621,13 +621,13 @@ fn audit_route_qualification() {
                 ));
             }
         }
-        let condition = &test_kind(&qualification["declaration"]["expression"])["kind"];
+        let condition = &test_kind(&qualification["declaration"]["condition"])["kind"];
         let policy = &qualification["prerequisite_policy"];
         *audit
             .counts
             .entry(format!("{kind}/{policy}/{residual}/{condition}"))
             .or_default() += 1;
-        let expr = &qualification["declaration"]["expression"];
+        let expr = &qualification["declaration"]["condition"];
         families(expr, &mut audit.counts);
         let expr = test_kind(expr);
         let has_passage = passage(qualification);
@@ -805,7 +805,7 @@ fn audit_reader(path: PathBuf) -> AtlasRetrievalService {
 fn audit_earlier_awards() {
     use ProgressionPathDirection::{Incoming, Outgoing};
     use atlas_app_model::{
-        ProgressionAccessMechanismView, ProgressionEffectView, ProgressionPathAccessView,
+        ProgressionAccessMechanismView, ProgressionPathAccessView, ProgressionSubject,
     };
     let path = PathBuf::from(std::env::var_os("ATLAS_AUDIT_INDEX").expect("ATLAS_AUDIT_INDEX"));
     let workspace = atlas_runtime::Workspace::at(&path).unwrap();
@@ -886,51 +886,48 @@ fn audit_earlier_awards() {
                     graph::record_paths(&reader, key, direction, offset, scope, limit).unwrap();
                 for link in page.links {
                     let route = &link.route;
-                    let (binding, declared) = match route {
+                    let (receipt, timing, declared) = match route {
                         ProgressionPathAccessView::Access(occurrence) => {
-                            let ProgressionAccessMechanismView::DeclaredGrant {
-                                declaration: Some(terms),
-                            } = &occurrence.mechanism
-                            else {
+                            if !matches!(
+                                &occurrence.mechanism,
+                                ProgressionAccessMechanismView::DeclaredGrant {}
+                            ) {
                                 continue;
-                            };
-                            let Some(binding) = &terms.earlier else {
+                            }
+                            let terms = occurrence.award.as_deref().unwrap();
+                            if terms.receipt.earlier.is_none() {
                                 continue;
-                            };
+                            }
                             assert!(
-                                terms.expression.is_some() && occurrence.qualification.is_some()
+                                terms.condition.is_some() && occurrence.qualification.is_some()
                             );
-                            (binding, true)
+                            assert_eq!(occurrence.target, terms.receipt.target.to_string());
+                            (&terms.receipt, terms.timing, true)
                         }
                         ProgressionPathAccessView::Relation(relation) => {
                             let Some(effect) = relation.outcome() else {
                                 continue;
                             };
-                            let ProgressionEffectView::Deferred { value, .. } = &effect.effect
-                            else {
+                            let atlas_domain::Effect::Receive(value) = &effect.effect else {
                                 continue;
                             };
-                            assert_eq!(value.timing, effect.timing);
-                            assert!(effect.grant_id.is_none());
-                            (value, false)
+                            assert!(value.earlier.is_some() && effect.grant_id.is_none());
+                            (value.as_ref(), effect.timing, false)
                         }
                     };
-                    assert_eq!(
-                        key,
-                        if direction == Incoming {
-                            &binding.target
-                        } else {
-                            &binding.provider
-                        }
-                    );
+                    assert_eq!(timing.trigger, atlas_domain::OutcomeTrigger::Acquisition);
+                    let ProgressionSubject::Record { record_key } = &link.neighbor.subject else {
+                        panic!("award must connect two records")
+                    };
+                    let (provider, target) = if direction == Incoming {
+                        (record_key.clone(), key.to_string())
+                    } else {
+                        (key.to_string(), record_key.clone())
+                    };
+                    assert_eq!(target, receipt.target.to_string());
                     assert_eq!(
                         expected[route.id()],
-                        (
-                            binding.provider.to_string(),
-                            binding.target.to_string(),
-                            binding.field.clone(),
-                            declared
-                        )
+                        (provider, target, receipt.field.clone(), declared)
                     );
                     assert!(
                         found.insert(route.id().to_owned(), link.route).is_none(),

@@ -68,15 +68,18 @@ fn advanced_vials_resolves_each_earlier_field_and_withholds_ambiguous_or_inactiv
     assert_eq!(rows.len(), 2);
     let grant = rows
         .iter()
-        .find(|r| &r.input.producer == bomber.key())
+        .find(|r| &r.receipt.earlier.as_ref().unwrap().producer == bomber.key())
         .unwrap();
-    assert_eq!(&grant.target, target.key());
-    assert_eq!(grant.field, "/system/rules/0/uuid");
+    assert_eq!(&grant.receipt.target, target.key());
+    assert_eq!(grant.receipt.field, "/system/rules/0/uuid");
     assert_eq!(
-        grant.input.producer_field,
+        grant.receipt.earlier.as_ref().unwrap().producer_field,
         "/system/rules/0/value/advancedVials"
     );
-    assert_eq!(grant.input.scope, DeferredGrantScope::ResearchField);
+    assert_eq!(
+        grant.receipt.earlier.as_ref().unwrap().scope,
+        DeferredGrantScope::ResearchField
+    );
     assert_eq!(grant.timing.earliest_level, Some(11));
     let mut ordered = DeferredGrantPreparation::default();
     for item in [&consumer, &target, &bomber] {
@@ -243,11 +246,11 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
     let vials = grants("classfeatures:X9oHc6wtyJB7gFzK");
     assert_eq!(vials.len(), 4);
     assert!(vials.iter().all(|r| r.timing.earliest_level == Some(11)
-        && r.input.scope == DeferredGrantScope::ResearchField));
+        && r.receipt.earlier.as_ref().unwrap().scope == DeferredGrantScope::ResearchField));
     assert_eq!(
         vials
             .iter()
-            .map(|r| &r.target)
+            .map(|r| &r.receipt.target)
             .collect::<BTreeSet<_>>()
             .len(),
         4
@@ -266,13 +269,23 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
         assert_eq!(grants(id).len(), count, "{id}")
     }
     assert!(
-        grants("classfeatures:Obm4ItMIIr0whYeO")
-            .iter()
-            .all(|r| r.input.selector == Some(1) && r.input.excludes.is_some())
+        grants("classfeatures:Obm4ItMIIr0whYeO").iter().all(|r| r
+            .receipt
+            .earlier
+            .as_ref()
+            .unwrap()
+            .selector
+            == Some(1)
+            && r.receipt.earlier.as_ref().unwrap().excludes.is_some())
     );
     assert!(
-        grants("classfeatures:QEtgbY8N2V4wTbsI")
-            .iter()
-            .all(|r| r.input.selector == Some(0) && r.input.excludes.is_none())
+        grants("classfeatures:QEtgbY8N2V4wTbsI").iter().all(|r| r
+            .receipt
+            .earlier
+            .as_ref()
+            .unwrap()
+            .selector
+            == Some(0)
+            && r.receipt.earlier.as_ref().unwrap().excludes.is_none())
     );
 }

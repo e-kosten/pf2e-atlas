@@ -59,7 +59,7 @@ fn conflict(result: &mut SourceDecisions, field: &str) {
 pub(super) fn reconcile(
     rules: &super::super::RuleInputs<'_>,
     lore_slots: &[String],
-    skills: Vec<ProficiencyOutcome>,
+    skills: Vec<PendingRank>,
 ) -> SourceDecisions {
     let record = rules.record;
     let mut result = SourceDecisions::default();
@@ -67,7 +67,7 @@ pub(super) fn reconcile(
     let reviewed = lore::binding(record);
     let alternative = reviewed.and_then(|b| b.alternative.as_ref());
     let only_skill = match skills.as_slice() {
-        [s] => match &s.subject {
+        [s] => match &s.effect.subject {
             Skill { name } => Some(name.as_str()),
             _ => None,
         },
@@ -121,7 +121,7 @@ pub(super) fn reconcile(
                 continue;
             }
         }
-        let mut row = ProficiencyOutcome::fixed(field, subject, ProficiencyRank::Trained);
+        let mut row = PendingRank::fixed(field, subject, ProficiencyRank::Trained);
         let mut relevant = statements
             .iter()
             .filter(|(_, s, after)| clauses::independent_tail(after) && s.contains(" Lore"))
@@ -135,22 +135,22 @@ pub(super) fn reconcile(
                     clause == format!("You're trained in the {s} skill and the {corrected} skill.")
                 })
             {
-                conflict(&mut result, &row.field);
+                conflict(&mut result, &row.effect.field);
                 continue;
             }
             let Some(corrected) = proficiency_subject(corrected) else {
-                conflict(&mut result, &row.field);
+                conflict(&mut result, &row.effect.field);
                 continue;
             };
-            row.subject = corrected;
-            row.written = Some(clause.into());
+            row.effect.subject = corrected;
+            row.effect.written = Some(clause.into());
         }
         slots.push(row);
     }
     slots.extend(skills);
     slots.retain(|row| {
-        if limited.contains(&row.subject) {
-            conflict(&mut result, &row.field);
+        if limited.contains(&row.effect.subject) {
+            conflict(&mut result, &row.effect.field);
             return false;
         }
         true
@@ -162,7 +162,7 @@ pub(super) fn reconcile(
         let is_lore = !matches!(claim.subjects[0], Skill { .. });
         let slot = slots
             .iter()
-            .find(|slot| claim.subjects.contains(&slot.subject));
+            .find(|slot| claim.subjects.contains(&slot.effect.subject));
         if !claim.is_choice() && slot.is_some() {
             continue;
         }
@@ -193,7 +193,7 @@ pub(super) fn reconcile(
         let field = if claim.alternative.is_some()
             && let Some(row) = slot
         {
-            row.field.clone()
+            row.effect.field.clone()
         } else {
             description().into()
         };
@@ -204,7 +204,7 @@ pub(super) fn reconcile(
         {
             continue;
         }
-        slots.retain(|slot| !claim.subjects.contains(&slot.subject));
+        slots.retain(|slot| !claim.subjects.contains(&slot.effect.subject));
         if parsed
             .iter()
             .filter(|p| p.subjects == claim.subjects)
@@ -218,7 +218,7 @@ pub(super) fn reconcile(
         claim.emit(field, key, &mut result.grants);
     }
     for row in slots {
-        if let Lore { name } = &row.subject {
+        if let Lore { name } = &row.effect.subject {
             let unverified = statements.iter().any(|(_, s, after)| {
                 (s.contains(name)
                     && ((!clauses::independent_tail(after) && s.contains("either "))
@@ -232,10 +232,10 @@ pub(super) fn reconcile(
             let wrong_subject = parsed.iter().any(|p| {
                 matches!(p.subjects[0], Lore { .. })
                     && !p.is_choice()
-                    && !p.subjects.contains(&row.subject)
+                    && !p.subjects.contains(&row.effect.subject)
             });
             if unverified || (wrong_subject && lore_slots.len() == 1) {
-                conflict(&mut result, &row.field);
+                conflict(&mut result, &row.effect.field);
                 continue;
             }
         }

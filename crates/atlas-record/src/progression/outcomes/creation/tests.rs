@@ -55,13 +55,12 @@ fn a_decline_is_distinct_from_a_required_choice_and_survives_projection() {
         let authored = input
             .authored(&crate::progression::RuleInputs::read(&owner), None)
             .unwrap();
-        let checked =
-            StartingGroup::from_training(None, grants.iter().flat_map(|g| &g.alternatives));
+        let checked = StartingGroup::from_training(None, &grants);
         assert_eq!(checked, authored.groups);
         assert_eq!(checked.len(), 1);
         assert_eq!((checked[0].picks, checked[0].optional), (1, optional));
         for prepared in [
-            input.project(None, grants.iter().flat_map(|g| &g.alternatives)),
+            input.project(None, &grants),
             input.project(Some(&authored), &[]),
         ] {
             assert_eq!(
@@ -83,14 +82,14 @@ fn prior_training_does_not_supply_the_initial_rank() {
         rank: ProficiencyState::Ranked(ProficiencyRank::Trained),
     });
     row.eligibility = Some(prior.clone());
-    assert!(StartingOption::from_row(&row).is_none());
+    assert!(StartingOption::from_row(&row, None, None).is_none());
     row.eligibility = Some(ActivationCondition::Not(Box::new(prior)));
     row.change = ProficiencyChange::IncreaseOne;
-    assert!(StartingOption::from_row(&row).is_none());
+    assert!(StartingOption::from_row(&row, None, None).is_none());
     row.rank = ProficiencyRank::Trained;
-    assert!(StartingOption::from_row(&row).is_some());
+    assert!(StartingOption::from_row(&row, None, None).is_some());
     row.lifetime = atlas_domain::GrantLifetime::daily(vec![]);
-    assert!(StartingOption::from_row(&row).is_none());
+    assert!(StartingOption::from_row(&row, None, None).is_none());
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! A formatting attempt borrows one alternative. Record exactly the tests
 //! expressed by the completed wording or table. Equal terms in other steps,
 //! bindings and guard roles remain independent.
-use super::{Alternative, Effect, GrantComparison, Guard, GuardRole, ProficiencyState, Subject};
+use super::{Alternative, GrantComparison, Guard, GuardRole, ProficiencyState, RankRef, Subject};
 use atlas_domain::GuardTest;
 
 #[derive(Default)]
@@ -37,10 +37,10 @@ impl<'a> Coverage<'a> {
 
     pub(in crate::progression::outcomes) fn replacement_trigger(
         &mut self,
-        p: &'a Effect,
+        availability: &'a Option<Guard>,
         change: &atlas_domain::ProficiencyReplacement,
     ) {
-        let Some(guard) = &p.availability else {
+        let Some(guard) = availability else {
             return;
         };
         let prior = |g: &Guard| matches!(g,Guard::Test(GuardTest::PriorRank{subject,comparison:GrantComparison::AtLeast,..}) if change.subjects.contains(subject));
@@ -67,12 +67,12 @@ impl<'a> Coverage<'a> {
 
     /// A distinct pair covers only its own first pick. A separate prompt
     /// elsewhere on the same owner can impose a further exclusion.
-    pub(super) fn distinct_pair(&mut self, choice: &'a Alternative) {
+    pub(super) fn distinct_pair(&mut self, choice: &Alternative<'a>) {
         if !choice.distinct || choice.picks != 2 {
             return;
         }
         for b in &choice.effects {
-            let p = &b.effect;
+            let p = b.effect;
             if p.pick() != Some(2) {
                 continue;
             }
@@ -122,10 +122,11 @@ impl<'a> Prior<'a> {
 
 /// Prefer the acquisition requirement. A separate activation, even an
 /// identical rank test, stays attached to the stage where it is evaluated.
-pub(super) fn prior(p: &Effect) -> Option<Prior<'_>> {
+pub(super) fn prior<'a>(branch: &RankRef<'a>) -> Option<Prior<'a>> {
+    let p = branch.effect;
     for (role, test) in [
         (GuardRole::Eligibility, &p.eligibility),
-        (GuardRole::Activation, &p.activation),
+        (GuardRole::Activation, branch.activation),
     ] {
         let Some(test) = test else { continue };
         let mut found = None;

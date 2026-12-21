@@ -1,5 +1,5 @@
 use crate::IndexError;
-use atlas_domain::{OutcomeTiming, OutcomeTrigger};
+use atlas_domain::{Effect, EffectAddress, OutcomeTiming, OutcomeTrigger};
 
 fn trigger_name(trigger: OutcomeTrigger) -> &'static str {
     match trigger {
@@ -30,8 +30,7 @@ use atlas_domain::{
     SpellAdvancementEffect as Spell,
 };
 use atlas_record::progression::{
-    self, OutcomeDuration, OutcomeSelection, ProficiencyOutcome, grants::Effect,
-    skill_rank_subject_key,
+    self, OutcomeDuration, OutcomeSelection, ProficiencyOutcome, skill_rank_subject_key,
 };
 use rusqlite::{Connection, params};
 
@@ -42,10 +41,8 @@ fn stale() -> IndexError {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Address {
-    part: usize,
-    step: usize,
-    effect: usize,
-    member: i64,
+    effect: EffectAddress,
+    member: Option<usize>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -195,28 +192,23 @@ impl Projection {
     pub fn from_facts(facts: &Facts) -> Result<Self, IndexError> {
         let mut rows = vec![];
         let mut awards = vec![];
-        for (part, grant) in facts.grants.iter().enumerate() {
-            if grant.steps.is_empty() {
+        for (part, body) in facts.grants.iter().enumerate() {
+            let grant = &body.grant;
+            if !body.valid() {
                 return Err(stale());
             }
             for (s, step) in grant.steps.iter().enumerate() {
-                if step.effects.is_empty() {
-                    return Err(stale());
-                }
                 let timing = step.timing;
                 for (e, effect) in step.effects.iter().enumerate() {
                     let address = Address {
-                        part: part + 1,
-                        step: s,
-                        effect: e,
-                        member: -1,
+                        effect: EffectAddress(part + 1, s, e),
+                        member: None,
                     };
                     match effect {
-                        Effect::Proficiency(p) => {
-                            let (g, members) =
-                                grant.rank(&facts.choices, step, p).ok_or_else(stale)?;
+                        Effect::Proficiency(g) => {
+                            let members = grant.rank(step, g).ok_or_else(stale)?.members;
                             for (index, (subject, option)) in g.subjects(members).enumerate() {
-                                let member = if members.is_empty() { -1 } else { index as i64 };
+                                let member = (!members.is_empty()).then_some(index);
                                 rows.push(Row {
                                     ordinal: rows.len(),
                                     field: g.field.clone(),
@@ -224,7 +216,7 @@ impl Projection {
                                     option,
                                     subject: searchable_subject(&subject)?,
                                     target: skill_rank_subject_key(subject, g.rank)?,
-                                    operation: proficiency_operation(&g).into(),
+                                    operation: proficiency_operation(g).into(),
                                     rank: Some(g.rank.value()),
                                     selection: selection_name(g.selection).into(),
                                     duration: duration(g.lifetime.duration()),
@@ -235,8 +227,7 @@ impl Projection {
                             }
                         }
                         Effect::Advancement(value) => {
-                            let change = step.advancement(value).ok_or_else(stale)?;
-                            let a = &change;
+                            let a = value.as_ref();
                             let target = a.target();
                             rows.push(Row {
                                 ordinal: rows.len(),
@@ -247,7 +238,8 @@ impl Projection {
                                 operation: operation(a).ok_or_else(stale)?.into(),
                                 level: a.level(),
                                 timing,
-                                selection: selection_name(a.selection()).into(),
+                                selection: selection_name(a.selection(step.condition.as_ref()))
+                                    .into(),
                                 duration: duration(match a {
                                     Advancement::Capability(c) => c.lifetime.duration(),
                                     Advancement::Spell(_) => OutcomeDuration::Permanent,
@@ -257,8 +249,7 @@ impl Projection {
                                 address,
                             });
                         }
-                        Effect::Receive(r) => {
-                            let award = &r.award;
+                        Effect::Receive(award) => {
                             awards.push(Award {
                                 target: award.target.to_string(),
                                 field: award.field.clone(),
@@ -267,7 +258,7 @@ impl Projection {
                                 lane: award.lane.as_str().into(),
                                 address,
                             });
-                            if let Some(b) = &r.earlier {
+                            if let Some(b) = &award.earlier {
                                 rows.push(Row {
                                     ordinal: rows.len(),
                                     field: award.field.clone(),
@@ -382,10 +373,10 @@ impl Projection {
                 r.selection,
                 r.duration,
                 r.level,
-                a.part,
-                a.step,
-                a.effect,
-                a.member,
+                a.effect.0,
+                a.effect.1,
+                a.effect.2,
+                a.member.map_or(-1, |m| m as i64),
                 trigger_name(r.timing.trigger),
                 r.timing.earliest_level
             ])?;
@@ -411,10 +402,10 @@ impl Projection {
                 r.role,
                 r.lane,
                 i,
-                a.part,
-                a.step,
-                a.effect,
-                a.member
+                a.effect.0,
+                a.effect.1,
+                a.effect.2,
+                a.member.map_or(-1, |m| m as i64)
             ])?;
         }
         Ok(())
@@ -423,10 +414,11 @@ impl Projection {
 impl Address {
     fn read(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Self> {
         Ok(Self {
-            part: r.get(i)?,
-            step: r.get(i + 1)?,
-            effect: r.get(i + 2)?,
-            member: r.get(i + 3)?,
+            effect: EffectAddress(r.get(i)?, r.get(i + 1)?, r.get(i + 2)?),
+            member: match r.get::<_, i64>(i + 3)? {
+                -1 => None,
+                _ => Some(r.get(i + 3)?),
+            },
         })
     }
 }

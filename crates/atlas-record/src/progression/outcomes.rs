@@ -53,6 +53,29 @@ pub use atlas_domain::{
     ActivationCondition, OutcomeDuration, OutcomeSelection, ProficiencyOutcome,
 };
 
+/// Source evidence before a decision owns a slot and step. Only the effect
+/// itself becomes a rank payload when the grant is admitted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PendingRank {
+    pub(super) effect: ProficiencyOutcome,
+    pub(super) members: Vec<atlas_domain::SkillBinding>,
+    pub(super) availability: Option<ActivationCondition>,
+    pub(super) activation: Option<ActivationCondition>,
+    pub(super) optional_choice: bool,
+}
+
+impl PendingRank {
+    pub(super) fn fixed(field: String, subject: ProficiencySubject, rank: ProficiencyRank) -> Self {
+        Self {
+            effect: ProficiencyOutcome::fixed(field, subject, rank),
+            members: vec![],
+            availability: None,
+            activation: None,
+            optional_choice: false,
+        }
+    }
+}
+
 struct Context<'a> {
     record: &'a SourceBackedRecord,
     item: ItemSourceView<'a>,
@@ -69,7 +92,7 @@ impl Context<'_> {
         index: usize,
         rule: &ActiveEffectLikeRule,
         activation: Option<ActivationCondition>,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         let path = rule.path.as_value()?;
         let value = rule.value.as_value()?;
         let field = format!("/system/rules/{index}");
@@ -96,8 +119,8 @@ impl Context<'_> {
                 {
                     continue;
                 }
-                let mut row = ProficiencyOutcome::fixed(field.clone(), subject.clone(), rank);
-                row.level = level;
+                let mut row = PendingRank::fixed(field.clone(), subject.clone(), rank);
+                row.effect.level = level;
                 row.activation = activation.clone();
                 self.bind_activation(index, &mut row)?;
                 outcomes.push(row);
@@ -151,7 +174,7 @@ pub struct ProficiencyEvidence {
     pub paired_awards: Vec<PairedAward>,
     /// A written training choice and the exact feat awarded simultaneously.
     pub coawards: Vec<(atlas_domain::RecordKey, String)>,
-    pub grants: Vec<atlas_domain::ProficiencyGrant>,
+    pub grants: Vec<atlas_domain::Grant>,
     pub diagnostics: Vec<ProficiencyDiagnostic>,
 }
 
@@ -159,16 +182,17 @@ pub struct ProficiencyEvidence {
 impl ProficiencyEvidence {
     /// Exercise the same prepared binding as indexed reads, also retaining
     /// symbolic Lore where the source test has no concrete lookup row.
-    pub(super) fn bindings(&self) -> Vec<ProficiencyOutcome> {
+    pub(super) fn bindings(&self) -> Vec<atlas_domain::BoundRank> {
         let mut rows = vec![];
-        for evidence in &self.grants {
-            let mut choices = vec![];
-            let grant = super::grants::Grant::training(evidence.clone(), &mut choices);
+        for grant in &self.grants {
             for (_, step, p) in grant.ranks() {
-                let (_, members) = grant.rank(&choices, step, p).unwrap();
+                let members = grant.rank(step, p).unwrap().members;
                 for i in 0..members.len().max(1) {
-                    let member = (!members.is_empty()).then_some(i);
-                    rows.push(grant.rank_occurrence(&choices, step, p, member).unwrap());
+                    rows.push(
+                        grant
+                            .rank_occurrence(step, p, (!members.is_empty()).then_some(i))
+                            .unwrap(),
+                    );
                 }
             }
         }
@@ -317,7 +341,7 @@ fn interpret(
                     .is_some_and(|claim| claim.rejects(index, &rows))
                     || training.as_ref().is_some_and(|claim| claim.excludes(index))
                         && !rows.iter().all(|r| {
-                            r.written.is_some()
+                            r.effect.written.is_some()
                                 && matches!(
                                     r.activation,
                                     Some(ActivationCondition::Test(GuardTest::Option {
@@ -376,23 +400,27 @@ fn interpret(
     }
     support.reconcile(&context, links, &mut evidence);
     evidence.grants.retain_mut(|row| {
-        if row.field.starts_with("/system/rules/")
-            && row.lifetime.supports_permanent_training()
-            && let Some(name) = match &row.subject {
+        if row.effect.field.starts_with("/system/rules/")
+            && row.effect.lifetime.supports_permanent_training()
+            && let Some(name) = match &row.effect.subject {
                 ProficiencySubject::Skill { name } => Some(name.as_str()),
                 s if *s == selected_skill() => Some(""),
                 _ => None,
             }
-            && temporary::limited(record, name, row.producer.is_some())
+            && temporary::limited(record, name, row.effect.producer.is_some())
         {
-            row.lifetime = atlas_domain::GrantLifetime::Unknown;
+            row.effect.lifetime = atlas_domain::GrantLifetime::Unknown;
         }
         if conditions::check_activation(row) {
             return true;
         }
-        if !evidence.diagnostics.iter().any(|d| d.field == row.field) {
+        if !evidence
+            .diagnostics
+            .iter()
+            .any(|d| d.field == row.effect.field)
+        {
             evidence.diagnostics.push(ProficiencyDiagnostic {
-                field: row.field.clone(),
+                field: row.effect.field.clone(),
                 reason: ProficiencyIssue::UnsupportedCondition,
             });
         }
@@ -400,7 +428,7 @@ fn interpret(
     });
     for row in evidence.grants.iter_mut() {
         if let Some(condition) = &row.activation {
-            row.level = row.level.max(required_level(condition));
+            row.effect.level = row.effect.level.max(required_level(condition));
         }
     }
     let mut result = evidence.finish(super::timing::provider_level(record));
@@ -432,15 +460,15 @@ fn member<'a>(object: &'a atlas_foundry_model::SourceObject, key: &str) -> Optio
 impl Context<'_> {
     fn bind_rule(
         &self,
-        mut row: ProficiencyOutcome,
+        mut row: PendingRank,
         paired: &[[usize; 2]],
         evidence: &mut SourceDecisions,
     ) {
         use OutcomeSelection::{Named, Open};
-        if row.decision.is_none() {
-            row.decision = self.choice(&row);
+        if row.effect.decision.is_none() {
+            row.effect.decision = self.choice(&row.effect);
         }
-        let (key, kind) = if let Some(producer) = row.producer {
+        let (key, kind) = if let Some(producer) = row.effect.producer {
             let pair = paired.iter().find(|pair| pair.contains(&producer));
             if let Some([first, second]) = pair {
                 if paired
@@ -448,23 +476,24 @@ impl Context<'_> {
                     .any(|other| other[0] == *first && other[1] != *second)
                 {
                     evidence.diagnostics.push(ProficiencyDiagnostic {
-                        field: row.field,
+                        field: row.effect.field,
                         reason: ProficiencyIssue::Conflict,
                     });
                     return;
                 }
-                row.decision = Picks::DistinctPair.locator(if producer == *first { 1 } else { 2 });
+                row.effect.decision =
+                    Picks::DistinctPair.locator(if producer == *first { 1 } else { 2 });
             }
             let first = pair.map_or(producer, |p| p[0]);
             let kind = if pair.is_some() {
                 Picks::DistinctPair
-            } else if matches!(row.selection, Named | Open) {
+            } else if matches!(row.effect.selection, Named | Open) {
                 Picks::One
             } else {
                 Picks::Fixed
             };
             (format!("/system/rules/{first}:choice"), kind)
-        } else if row.selection == Named
+        } else if row.effect.selection == Named
             && let Some(ActivationCondition::Test(GuardTest::Option {
                 family: atlas_domain::GrantOption::Enhancement,
                 value,
@@ -472,14 +501,14 @@ impl Context<'_> {
             })) = &row.activation
         {
             (format!("enhancement/{value}"), Picks::One)
-        } else if matches!(row.selection, Named | Open) {
+        } else if matches!(row.effect.selection, Named | Open) {
             evidence.diagnostics.push(ProficiencyDiagnostic {
-                field: row.field,
+                field: row.effect.field,
                 reason: ProficiencyIssue::MissingWitness,
             });
             return;
         } else {
-            (grants::fixed_key(&row), Picks::Fixed)
+            (grants::fixed_key(&row.effect), Picks::Fixed)
         };
         evidence.grants.contribute(key, kind, row);
     }
@@ -490,7 +519,7 @@ impl Context<'_> {
         rule: &ActiveEffectLikeRule,
         path: &str,
         diagnostics: &mut Vec<ProficiencyDiagnostic>,
-    ) -> Result<Vec<ProficiencyOutcome>, ProficiencyIssue> {
+    ) -> Result<Vec<PendingRank>, ProficiencyIssue> {
         use ProficiencyIssue::*;
         if !super::subjects::supported_fields(rule) {
             return Err(UnsupportedCondition);

@@ -13,68 +13,36 @@ pub use super::super::outcomes::admission::Pool;
 use super::super::outcomes::{CATALOG, admission::Selection};
 use Pool::*;
 
-/// Consequences of an already verified selector. Repeated candidate rows
-/// share the same policy, including the exact evidence for the slot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SelectionTerms {
-    pub maximum: Option<u8>,
-    pub restrictions: SelectionRestrictions,
-    pub witnesses: Vec<String>,
-    pub offered: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SelectionRestrictions {
-    General {
-        distinct_on_repeat: bool,
-    },
-    OwnClass,
-    Ancestry,
-    Adopted {
-        requires_gm_ruling: bool,
-    },
-    Elf {
-        requires_existing_features: bool,
-    },
-    Dedication {
-        waive_prior_archetype_lock: bool,
-        waive_attributes_if_aiuvarin: bool,
-    },
-    Daily {
-        pick: u8,
-        may_use_first_pick: bool,
-        expires_at_next_daily_preparations: bool,
-    },
-}
-
 impl Pool {
     pub fn mechanism(self, level: u8) -> AccessMechanism {
-        use SelectionRestrictions as R;
-        let restrictions = match self {
-            GeneralTraining => R::General {
+        use atlas_domain::AccessSelection as Choice;
+        let selection = match self {
+            GeneralTraining => Choice::GeneralFeat {
+                level: 1,
                 distinct_on_repeat: true,
             },
-            NaturalAmbition => R::OwnClass,
-            AncestralParagon => R::Ancestry,
-            AdoptedAncestry => R::Adopted {
+            NaturalAmbition => Choice::OwnClassFeat { level: 1 },
+            AncestralParagon => Choice::ApplicableAncestryFeat { level: 1 },
+            AdoptedAncestry => Choice::AdoptedAncestryFeat {
                 requires_gm_ruling: true,
             },
-            ElfAtavism => R::Elf {
+            ElfAtavism => Choice::ElfHeritage {
                 requires_existing_features: true,
             },
-            Multitalented => R::Dedication {
+            Multitalented => Choice::MulticlassDedication {
+                level: 2,
                 waive_prior_archetype_lock: true,
                 waive_attributes_if_aiuvarin: true,
             },
-            CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => R::Daily {
-                pick: if self == ImprovedFlexibilitySecond {
-                    2
-                } else {
-                    1
-                },
-                may_use_first_pick: self == ImprovedFlexibilitySecond,
-                expires_at_next_daily_preparations: true,
-            },
+            CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => {
+                let second = self == ImprovedFlexibilitySecond;
+                Choice::DailyFighterFeat {
+                    pick: if second { 2 } else { 1 },
+                    maximum_level: if second { 14 } else { 8 },
+                    may_use_first_pick: second,
+                    expires_at_next_daily_preparations: true,
+                }
+            }
         };
         let witnesses = match self {
             CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => Vec::new(),
@@ -88,27 +56,12 @@ impl Pool {
         AccessMechanism::Selectable {
             level,
             pool: self,
-            terms: SelectionTerms {
-                maximum: self.maximum_level(),
-                restrictions,
-                witnesses,
-                offered: self != AdoptedAncestry,
-            },
+            selection,
+            witnesses,
+            offered: self != AdoptedAncestry,
         }
     }
-}
 
-/// The limits refer to the selected feat, not to the provider's own level.
-impl Pool {
-    pub fn maximum_level(self) -> Option<u8> {
-        match self {
-            GeneralTraining | NaturalAmbition | AncestralParagon => Some(1),
-            Multitalented => Some(2),
-            CombatFlexibility | ImprovedFlexibilityFirst => Some(8),
-            ImprovedFlexibilitySecond => Some(14),
-            AdoptedAncestry | ElfAtavism => None,
-        }
-    }
     pub fn field(self) -> &'static str {
         match self {
             CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => DESCRIPTION,
@@ -383,4 +336,30 @@ pub fn membership_terms(source: &SourceBackedRecord) -> Option<MembershipTerms> 
         Category::Ancestry if universal(source) => Some(MembershipTerms::UniversalAncestry),
         _ => None,
     }
+}
+
+#[test]
+fn selected_feat_limits_are_independent_of_the_providers_level() {
+    for (pool, maximum) in [
+        (GeneralTraining, Some(1)),
+        (NaturalAmbition, Some(1)),
+        (AncestralParagon, Some(1)),
+        (AdoptedAncestry, None),
+        (ElfAtavism, None),
+        (Multitalented, Some(2)),
+        (CombatFlexibility, Some(8)),
+        (ImprovedFlexibilityFirst, Some(8)),
+        (ImprovedFlexibilitySecond, Some(14)),
+    ] {
+        let AccessMechanism::Selectable {
+            selection, offered, ..
+        } = pool.mechanism(15)
+        else {
+            panic!("missing selection for {pool:?}");
+        };
+        assert_eq!(selection.maximum_level(), maximum, "{pool:?}");
+        assert_eq!(offered, pool != AdoptedAncestry);
+    }
+    let missing_limit = serde_json::json!({"kind":"general_feat","distinct_on_repeat":true});
+    assert!(serde_json::from_value::<atlas_domain::AccessSelection>(missing_limit).is_err());
 }

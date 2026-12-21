@@ -5,18 +5,14 @@ use crate::{
     progression::indexed_key,
     progression_paths::{SelectorPreparation, membership_terms},
 };
-use atlas_domain::{
-    Advancement, CompanionCapability, DeferredGrant, ProficiencyAlternative, RecordKey,
-    SpellAdvancementEffect,
-};
+use atlas_domain::{CompanionCapability, RecordKey};
 use atlas_record::{
     progression::{
         self, CreationInput, CreationProjection, CreationSupplement,
         access::ARCHETYPES_JOURNAL,
-        awards::{self, ReceiptReceiver},
+        awards::{self, Award, GrantPart, ReceiptReceiver},
         class_sources::ClassPreparation,
         companions::{CompanionEvidence, CompanionOwners, CompanionProvider, catalogs},
-        grants::{Choice, Grant},
         timing,
     },
     source_record::{SourceBackedRecord, SourceRelationshipKind, SourceRelationshipOccurrence},
@@ -39,7 +35,7 @@ pub(crate) struct Preparation {
 
 pub(crate) struct Prepared<'a> {
     inputs: &'a Preparation,
-    deferred: BTreeMap<RecordKey, Vec<DeferredGrant>>,
+    deferred: BTreeMap<RecordKey, Vec<Award>>,
     companions: BTreeMap<RecordKey, Vec<(CompanionCapability, CompanionProvider)>>,
 }
 
@@ -136,8 +132,7 @@ pub(crate) struct Sections {
 #[derive(Default)]
 pub(crate) struct Facts {
     pub sections: Sections,
-    pub choices: Vec<Choice>,
-    pub grants: Vec<Grant>,
+    pub grants: Vec<GrantPart>,
 }
 impl Facts {
     pub fn is_empty(&self) -> bool {
@@ -189,10 +184,7 @@ impl Prepared<'_> {
         let provider = timing::provider_level(record);
         let supplement = creation.authored(rules, Some(&evidence.grants));
         facts.sections.creation = encode(supplement.as_ref())?;
-        let start = creation.project(
-            supplement.as_ref(),
-            evidence.grants.iter().flat_map(|g| &g.alternatives),
-        );
+        let start = creation.project(supplement.as_ref(), &evidence.grants);
         let receipts = awards::prepare_receipts(
             rules,
             &links,
@@ -215,36 +207,32 @@ impl Prepared<'_> {
         header.membership = encode(membership_terms(record, &source.content).as_ref())?;
         header.selectors = encode(inputs.selectors.selectors(record.key()).as_ref())?;
 
-        for group in evidence.grants {
-            facts
-                .grants
-                .push(Grant::training(group, &mut facts.choices));
-        }
-        let mut changes = progression::capabilities::from_record(rules);
-        let mut unresolved = vec![];
-        for spell in inputs.spells.for_record(record) {
-            if matches!(spell.effect, SpellAdvancementEffect::UnresolvedSchedule) {
-                unresolved.push(spell);
-            } else {
-                changes.push(Advancement::Spell(spell));
-            }
-        }
+        facts
+            .grants
+            .extend(evidence.grants.into_iter().map(GrantPart::from));
+        facts.grants.extend(
+            progression::capabilities::from_record(rules)
+                .into_iter()
+                .map(GrantPart::from),
+        );
+        let (spells, unresolved) = inputs.spells.grants(record);
+        facts.grants.extend(spells.into_iter().map(GrantPart::from));
         header.unresolved = array(&unresolved)?;
-        facts.grants.extend(Grant::advancements(provider, changes));
         let earlier = self
             .deferred
             .get(record.key())
             .map_or(&[][..], Vec::as_slice);
-        progression::grants::attach_receipts(
-            rules,
+        awards::attach_receipts(
             &mut facts.grants,
-            &mut facts.choices,
             receipts,
             earlier,
             &evidence.paired_awards,
         )
         .map_err(|why| IndexError::Invalid(format!("{}: {why}", record.key())))?;
-        header.choices = array(&facts.choices)?;
+        header.choices = array(&progression::grants::collect_prompts(
+            rules,
+            &mut facts.grants,
+        ))?;
         if let Some(schedule) = schedule.as_mut() {
             schedule.bind(&facts.grants);
             header.advancement = encode(Some(schedule))?;
@@ -253,26 +241,59 @@ impl Prepared<'_> {
     }
 }
 
-pub type ProgressionCreation = (Option<CreationSupplement>, Vec<ProficiencyAlternative>);
+pub type ProgressionCreation = (Option<CreationSupplement>, Vec<atlas_domain::Grant>);
 pub(crate) type Key = (RecordKey, usize);
+
+pub(crate) fn decode_part(text: &str) -> Result<GrantPart, IndexError> {
+    let part: GrantPart = serde_json::from_str(text)?;
+    part.valid().then_some(part).ok_or_else(invalid)
+}
+
+pub(crate) fn resolve_prompts(
+    part: &mut GrantPart,
+    prompts: &[atlas_domain::Prompt],
+) -> Result<(), IndexError> {
+    for producer in &part.shared {
+        let mut matches = prompts.iter().filter(|p| p.producer == *producer);
+        let (Some(prompt), None) = (matches.next(), matches.next()) else {
+            return Err(invalid());
+        };
+        if part.grant.prompts.iter().any(|p| p.producer == *producer) {
+            return Err(invalid());
+        }
+        part.grant.prompts.push(prompt.clone());
+    }
+    Ok(())
+}
 
 /// Bounded by requested keys. Joining a grant by provider alone can both
 /// multiply a page and associate the wrong source with a repeated receipt.
 pub(crate) fn bodies(
     c: &Connection,
     keys: &BTreeSet<Key>,
-) -> Result<BTreeMap<Key, Grant>, IndexError> {
+) -> Result<BTreeMap<Key, GrantPart>, IndexError> {
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let mut query = c.prepare_cached("SELECT r.key,p.part,p.grant_json FROM json_each(?1) k
+    let mut query = c.prepare_cached("SELECT r.key,p.part,p.grant_json,CASE WHEN json_type(p.grant_json,'$.shared') IS NOT NULL THEN
+        (SELECT h.choices_json FROM record_progression h WHERE h.record_id=p.record_id AND h.part=0) END FROM json_each(?1) k
        JOIN records r ON r.key=json_extract(k.value,'$[0]')
        JOIN record_progression p ON p.record_id=r.record_id AND p.part=json_extract(k.value,'$[1]') AND p.part>0")?;
     let mut result = BTreeMap::new();
+    let mut definitions = BTreeMap::new();
     let mut rows = query.query([serde_json::to_string(keys)?])?;
     while let Some(row) = rows.next()? {
-        let body = serde_json::from_str(row.get_ref(2)?.as_str().map_err(|_| invalid())?)?;
-        result.insert((indexed_key(row.get(0)?)?, row.get(1)?), body);
+        let owner = indexed_key(row.get(0)?)?;
+        let mut body = decode_part(row.get_ref(2)?.as_str().map_err(|_| invalid())?)?;
+        if !body.shared.is_empty() {
+            use std::collections::btree_map::Entry;
+            let prompts = match definitions.entry(owner.clone()) {
+                Entry::Vacant(e) => e.insert(decode_list(row.get(3)?)?),
+                Entry::Occupied(e) => e.into_mut(),
+            };
+            resolve_prompts(&mut body, prompts)?;
+        }
+        result.insert((owner, row.get(1)?), body);
     }
     if result.len() != keys.len() {
         return Err(invalid());
@@ -303,7 +324,7 @@ fn creation_groups(
     keys: &[RecordKey],
 ) -> Result<BTreeMap<RecordKey, ProgressionCreation>, IndexError> {
     let mut stmt = c.prepare_cached(
-        "SELECT r.key,p.creation_json,p.choices_json,g.grant_json
+        "SELECT r.key,p.creation_json,g.grant_json
       FROM json_each(?1) ids JOIN records r ON r.key=ids.value
       JOIN record_progression p ON p.record_id=r.record_id AND p.part=0
       LEFT JOIN record_progression g ON g.record_id=p.record_id AND g.part>0 AND g.has_proficiency=1
@@ -311,12 +332,10 @@ fn creation_groups(
     )?;
     let mut result = BTreeMap::new();
     let mut rows = stmt.query([serde_json::to_string(keys)?])?;
-    let mut choices = vec![];
     while let Some(row) = rows.next()? {
         let key = indexed_key(row.get(0)?)?;
         let group = match result.entry(key) {
             std::collections::btree_map::Entry::Vacant(e) => {
-                choices = decode_list(row.get(2)?)?;
                 let supplement = row
                     .get::<_, Option<String>>(1)?
                     .as_deref()
@@ -326,12 +345,8 @@ fn creation_groups(
             }
             std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
         };
-        if let Some(body) = row.get::<_, Option<String>>(3)? {
-            group.1.extend(
-                serde_json::from_str::<Grant>(&body)?
-                    .rank_alternatives(&choices)
-                    .ok_or_else(invalid)?,
-            );
+        if let Some(body) = row.get::<_, Option<String>>(2)? {
+            group.1.push(decode_part(&body)?.grant);
         }
     }
     Ok(result)

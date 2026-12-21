@@ -661,7 +661,7 @@ mod tests {
                     .unwrap();
             let evidence = crate::progression::proficiency_evidence(&record);
             let training = |field| {
-                crate::progression::awards::ReceiptTerms::for_feat(
+                crate::progression::awards::ReceiptEvidence::for_feat(
                     &rules,
                     &grant,
                     field,

@@ -1,10 +1,5 @@
 use super::*;
 use crate::progression::{EntryConditionExt, EntryTest};
-use atlas_foundry_model::generated::{
-    ArmorSystemSourceBaseItem as Armor, WeaponSystemSourceBaseItem as Weapon,
-    WeaponSystemSourceGroup as Group, WeaponSystemSourceUsageValue as Usage,
-};
-
 #[test]
 fn qualified_proficiency_keeps_the_exact_subject_rank_and_wording() {
     use QualifiedProficiencySubject as Subject;
@@ -13,15 +8,15 @@ fn qualified_proficiency_keeps_the_exact_subject_rank_and_wording() {
             "trained in at least one type of one-handed firearm",
             ProficiencyRank::Trained,
             Subject::WeaponsInGroups {
-                any_of: vec![Group::Firearm],
-                usage: Some(Usage::HeldInOneHand),
+                any_of: vec!["firearm".into()],
+                usage: Some("held-in-one-hand".into()),
             },
         ),
         (
             "expert with at least one type of firearm",
             ProficiencyRank::Expert,
             Subject::WeaponsInGroups {
-                any_of: vec![Group::Firearm],
+                any_of: vec!["firearm".into()],
                 usage: None,
             },
         ),
@@ -29,14 +24,14 @@ fn qualified_proficiency_keeps_the_exact_subject_rank_and_wording() {
             "trained in sawtooth sabres",
             ProficiencyRank::Trained,
             Subject::WeaponBase {
-                base: Weapon::SawtoothSaber,
+                base: "sawtooth-saber".into(),
             },
         ),
         (
             "expert in Hellknight half plate or Hellknight plate",
             ProficiencyRank::Expert,
             Subject::ArmorBases {
-                any_of: vec![Armor::HellknightHalfPlate, Armor::HellknightPlate],
+                any_of: vec!["hellknight-half-plate".into(), "hellknight-plate".into()],
             },
         ),
         (
@@ -71,6 +66,7 @@ fn qualified_proficiency_keeps_the_exact_subject_rank_and_wording() {
         assert_eq!(
             clause.expression,
             EntryCondition::Test(EntryTest::BuildCondition {
+                name_range: None,
                 condition: BuildCondition::QualifiedProficiency { subject, minimum },
                 label: label.into(),
             }),
@@ -107,10 +103,15 @@ fn staff_acrobat_uses_one_source_defined_weapon_set_in_its_own_scope() {
         assert_eq!(
             clause.expression,
             EntryCondition::Test(EntryTest::BuildCondition {
+                name_range: None,
                 condition: BuildCondition::QualifiedProficiency {
                     subject: QualifiedProficiencySubject::WeaponsByBaseOrGroup {
-                        bases: [Weapon::Staff, Weapon::BoStaff, Weapon::HalflingSlingStaff],
-                        groups: [Group::Spear, Group::Polearm],
+                        bases: [
+                            "staff".into(),
+                            "bo-staff".into(),
+                            "halfling-sling-staff".into()
+                        ],
+                        groups: ["spear".into(), "polearm".into()],
                     },
                     minimum,
                 },
@@ -179,9 +180,10 @@ fn compound_ranks_keep_their_authored_boolean_scope() {
         EntryCondition::All(vec![
             skill("Deception", Trained),
             EntryCondition::Test(EntryTest::BuildCondition {
+                name_range: None,
                 condition: BuildCondition::QualifiedProficiency {
                     subject: QualifiedProficiencySubject::WeaponsInGroups {
-                        any_of: vec![Group::Firearm],
+                        any_of: vec!["firearm".into()],
                         usage: None,
                     },
                     minimum: Trained,
@@ -240,6 +242,7 @@ fn qualified_companion_options_keep_qualifications_on_one_companion() {
     assert!(matches!(
         &result.requirements[2].expression,
         EntryCondition::Test(EntryTest::BuildCondition {
+            name_range: None,
             condition: BuildCondition::QualifiedCompanion(QualifiedCompanionRequirement::Count {
                 companion: CompanionKind::Animal,
                 count: CountRequirement::AtLeast { count: 2 },
@@ -359,6 +362,7 @@ fn mature_companion_milestones_preserve_named_feat_dependencies() {
     assert!(matches!(
         qualified.requirements[0].expression,
         EntryCondition::Test(EntryTest::BuildCondition {
+            name_range: None,
             condition: BuildCondition::QualifiedCompanion(QualifiedCompanionRequirement::Has {
                 companion: CompanionKind::Animal,
                 qualification: Some(CompanionQualification::Mature),

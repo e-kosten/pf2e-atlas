@@ -168,12 +168,9 @@ fn reverse_provider_fixture(
         unreachable!();
     };
     *option_tag = Some(atlas_domain::SelectedClassOption::BardMuse);
-    *effective_level = Some(
-        atlas_record::progression::access::PrerequisiteLevel::HalfCharacterLevel {
-            authored_text: "For prerequisites, your bard level is half your character level."
-                .into(),
-        },
-    );
+    *effective_level = Some(atlas_domain::PrerequisiteLevel::HalfCharacterLevel {
+        authored_text: "For prerequisites, your bard level is half your character level.".into(),
+    });
     let mut alternate = offers[10].clone();
     alternate.source.field = "/system/rules/1/choices/filter".into();
     offers.extend([
@@ -517,7 +514,7 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
 
 #[test]
 fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
-    use atlas_app_model::{ProgressionPathDirection, ProgressionPrerequisiteLevelView};
+    use atlas_app_model::ProgressionPathDirection;
     let (reader, _fixture, _) = reverse_provider_fixture(vec![]);
     let member = key(MEMBER);
     let selector_summary = reader
@@ -597,7 +594,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     assert_eq!(advanced.maximum_feat_level, None);
     assert!(matches!(
         advanced.prerequisite_level,
-        Some(ProgressionPrerequisiteLevelView::HalfCharacterLevel { .. })
+        Some(atlas_domain::PrerequisiteLevel::HalfCharacterLevel { .. })
     ));
     assert!(advanced.repeatable);
     assert_eq!(
@@ -1382,9 +1379,7 @@ fn embedded_ancestry_rows_separate_ordinary_requirements_and_route_navigation() 
 
 #[test]
 fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
-    use atlas_app_model::{
-        ProgressionRoutePrerequisitePolicy as Policy, ProgressionSelectionView as Choice,
-    };
+    use atlas_domain::{AccessSelection as Choice, ProgressionRoutePrerequisitePolicy as Policy};
     // Reviewed source text is part of the selector witness. A changed
     // exception or unmatched consumer must withdraw the candidate route.
     let mut records = vec![
@@ -1584,6 +1579,15 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
     let improved = "classfeatures:W2rwudMNcAxs8VoX";
     let skill = read(general, 0);
     assert_eq!(skill.next_offset, None);
+    assert!(matches!(
+        skill.entries[0].routes[0].mechanism,
+        Mechanism::Selectable {
+            selection: Choice::GeneralFeat {
+                level: 1,
+                distinct_on_repeat: true
+            }
+        }
+    ));
     assert_eq!(
         skill.entries[0].navigation.record_key,
         "feats-srd:SkillCandidate01"

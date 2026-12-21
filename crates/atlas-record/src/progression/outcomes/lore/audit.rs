@@ -95,7 +95,7 @@ fn comparable_slots(owner: &SourceBackedRecord) -> Result<Vec<(usize, String)>, 
             .slots(index, rule)
             .ok_or_else(|| format!("unresolved slot at {index}"))?
         {
-            let ProficiencySubject::Lore { name } = slot.subject else {
+            let ProficiencySubject::Lore { name } = slot.effect.subject else {
                 return Err("invalid subject".into());
             };
             fields.push((index, name));
@@ -339,8 +339,8 @@ fn pinned_lore_awards_agree_or_have_a_checked_correction() {
                 let rows = proficiency_evidence(&owner).bindings();
                 let ranks = rows
                     .iter()
-                    .filter(|r| r.subject == subject)
-                    .map(|r| (r.selection, r.rank, r.level))
+                    .filter(|r| r.effect.subject == subject)
+                    .map(|r| (r.effect.selection, r.effect.rank, r.effect.level))
                     .collect::<Vec<_>>();
                 assert_eq!(
                     ranks,
@@ -387,13 +387,13 @@ fn changing_a_lore_option_does_not_publish_the_wrong_schedule() {
             !evidence
                 .bindings()
                 .iter()
-                .any(|r| matches!(r.subject, ProficiencySubject::Lore { .. }))
+                .any(|r| matches!(r.effect.subject, ProficiencySubject::Lore { .. }))
         );
         assert!(
             evidence
                 .bindings()
                 .iter()
-                .any(|r| matches!(r.subject, ProficiencySubject::Skill { .. }))
+                .any(|r| matches!(r.effect.subject, ProficiencySubject::Skill { .. }))
         );
     }
     doc["system"]["rules"][4]["predicate"] = serde_json::json!(["class:rogue"]);
@@ -457,8 +457,8 @@ fn pinned_lore_providers_and_withheld_mentions() {
                         evidence
                             .bindings()
                             .iter()
-                            .any(|r| r.selection == OutcomeSelection::Named
-                                && r.decision.as_ref() == Some(&expected)),
+                            .any(|r| r.effect.selection == OutcomeSelection::Named
+                                && r.effect.decision.as_ref() == Some(&expected)),
                         "{key}"
                     );
                     mixed += 1;
@@ -474,7 +474,7 @@ fn pinned_lore_providers_and_withheld_mentions() {
                 };
                 assert_eq!(via, target.key(), "{key}");
                 found = true;
-                let effects = &grant.alternatives[0].effects;
+                let effects = grant.rank_options().next().unwrap().effects;
                 match effects[0].effect.selection {
                     OutcomeSelection::Fixed => fixed += 1,
                     OutcomeSelection::Open => open += 1,

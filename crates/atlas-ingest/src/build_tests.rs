@@ -2256,7 +2256,7 @@ fn class_choice_links_follow_source_admission_across_rebuilds() {
 
     let connection = rusqlite::Connection::open(&options.output_path).unwrap();
     assert_eq!(connection.execute(
-        "UPDATE record_progression SET requirements_json=json_set(requirements_json,'$[0].expression.value.condition.requirement.option.name_range.start',1) WHERE part=0 AND json_type(requirements_json, '$[0].expression.value.condition.requirement.option.name_range.start')='integer'",
+        "UPDATE record_progression SET requirements_json=json_set(requirements_json,'$[0].expression.value.name_range.start',1) WHERE part=0 AND json_type(requirements_json, '$[0].expression.value.name_range.start')='integer'",
         [],
     ).unwrap(), 1);
     assert!(atlas_index::validate_artifact(&options.output_path).is_err());

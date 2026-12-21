@@ -3,9 +3,7 @@ use atlas_app_model::{
     ProgressionOutcomeLayout as Layout, ProgressionOutcomePresentation as Presentation,
     ProgressionOutcomeSection as Section, ProgressionOutcomeSectionKind as Kind,
 };
-use atlas_domain::{
-    Advancement, Capability, ChangeOperation as Operation, ProgressionOutcome as Effect,
-};
+use atlas_domain::{Advancement, Capability, ChangeOperation as Operation, Effect};
 use atlas_search::OutcomePath;
 
 pub(in crate::progression) fn section(kind: Kind) -> Section {
@@ -43,22 +41,28 @@ fn headings(effect: &Effect) -> (Kind, Kind) {
     use Kind::*;
 
     match effect {
-        Effect::Deferred(g) if g.input.selector.is_some() => (FeatureChoices, ConditionalChoices),
-        Effect::Deferred(_) => (GrantedFeatures, ConditionalGrants),
+        Effect::Receive(g) if g.earlier.as_ref().is_some_and(|e| e.selector.is_some()) => {
+            (FeatureChoices, ConditionalChoices)
+        }
+        Effect::Receive(_) => (GrantedFeatures, ConditionalGrants),
         Effect::Proficiency(_) => (Proficiencies, Providers),
-        Effect::Advancement(Advancement::Spell(_)) => (Spellcasting, SpellcastingChanges),
-        Effect::Advancement(Advancement::Capability(c)) => match &c.operation {
-            Operation::Suppress => (RemovedFeatures, RemovedBy),
-            Operation::Replace { .. } => (ReplacedFeatures, ReplacedBy),
-            _ => match c.target {
-                Capability::WeaponProficiency { .. } => (Proficiencies, ProficiencyChanges),
-                Capability::Sense { .. } => (Senses, Providers),
-                Capability::Language { .. } | Capability::LanguageChoice => (Languages, Providers),
-                Capability::Speed { .. } => (Speeds, SpeedChanges),
-                Capability::FamiliarAbilities => (FamiliarAbilities, FamiliarAbilityLimits),
-                Capability::InvestedItems => (InvestedItemLimit, InvestmentLimits),
-                Capability::ClassFeature { .. } => (GrantedFeatures, Providers),
-                Capability::Spellcasting { .. } => (Spellcasting, SpellcastingChanges),
+        Effect::Advancement(a) => match a.as_ref() {
+            Advancement::Spell(_) => (Spellcasting, SpellcastingChanges),
+            Advancement::Capability(c) => match &c.operation {
+                Operation::Suppress => (RemovedFeatures, RemovedBy),
+                Operation::Replace { .. } => (ReplacedFeatures, ReplacedBy),
+                _ => match c.target {
+                    Capability::WeaponProficiency { .. } => (Proficiencies, ProficiencyChanges),
+                    Capability::Sense { .. } => (Senses, Providers),
+                    Capability::Language { .. } | Capability::LanguageChoice => {
+                        (Languages, Providers)
+                    }
+                    Capability::Speed { .. } => (Speeds, SpeedChanges),
+                    Capability::FamiliarAbilities => (FamiliarAbilities, FamiliarAbilityLimits),
+                    Capability::InvestedItems => (InvestedItemLimit, InvestmentLimits),
+                    Capability::ClassFeature { .. } => (GrantedFeatures, Providers),
+                    Capability::Spellcasting { .. } => (Spellcasting, SpellcastingChanges),
+                },
             },
         },
     }
@@ -78,18 +82,22 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
         layout: Layout::Single,
     };
     match &path.outcome {
-        Effect::Proficiency(p) => {
+        Effect::Proficiency(_) => {
             view.group_id = path.record.to_string();
-            if let Some(key) = &p.grant_key {
-                view.group_id.push_str(key);
+            if let Some(context) = &path.rank_context {
+                view.group_id.push_str(&context.grant_key);
             }
             if path.broad_only {
                 view.reverse_heading = section(Kind::SkillChoices);
             }
         }
-        Effect::Advancement(Advancement::Capability(c))
-            if matches!(c.operation, Operation::AdditionalCapacity { .. }) =>
-        {
+        Effect::Advancement(a) => {
+            let Advancement::Capability(c) = a.as_ref() else {
+                return view;
+            };
+            if !matches!(c.operation, Operation::AdditionalCapacity { .. }) {
+                return view;
+            }
             view.group_id = format!("{}:capacity:{}", path.record, c.field);
             view.order = c.level.unwrap_or_default().into();
             view.layout = Layout::Schedule {

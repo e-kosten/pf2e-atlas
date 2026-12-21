@@ -209,6 +209,13 @@ A single document per provider would require decoding every grant to display
 one page. Keyed parts avoid both costs. An inbound-only target can use the
 reverse index without a provider header.
 
+Keeping a prompt on its sole grant makes that grant independently readable.
+A prompt shared by several grants needs a single definition on the provider.
+For example, Stargazer passes the chosen skill to Assurance. A page containing
+only Assurance must still describe the eligible choices without loading the
+training grant. A producer ordinal identifies the definition even if an
+unrelated prompt was omitted.
+
 Directed awards use the existing edge table. A condition can govern several
 effects together and stays on the prepared decision. Readers retain the
 effect address through presentation because identical ranks can belong to

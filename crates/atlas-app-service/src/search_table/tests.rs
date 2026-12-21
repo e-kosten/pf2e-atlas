@@ -323,7 +323,7 @@ fn background_literals_keep_their_place_beside_admitted_training() {
             &atlas_record::progression::RuleInputs::read(&source),
             Some(&grants),
         ),
-        grants.into_iter().flat_map(|g| g.alternatives).collect(),
+        grants,
     );
     let SearchTableFacts::Backgrounds {
         skill_groups, lore, ..

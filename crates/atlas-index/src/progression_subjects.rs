@@ -18,11 +18,10 @@ pub struct ProgressionSubjectEvidence {
 
 #[derive(Default)]
 pub struct OutcomePage {
-    pub choices: Vec<atlas_record::progression::grants::Choice>,
-    pub grants: BTreeMap<usize, atlas_record::progression::grants::Grant>,
+    pub grants: BTreeMap<usize, atlas_domain::Grant>,
     /// A concrete provider rank's (part, step, effect) points at its exact
     /// entry. Open and symbolic branches have no individual forward link.
-    pub rank_routes: BTreeMap<(usize, usize, usize), usize>,
+    pub rank_routes: BTreeMap<atlas_domain::EffectAddress, usize>,
     pub entries: Vec<OutcomePath>,
     pub has_more: bool,
     pub diagnostics: Vec<atlas_record::progression::ProficiencyDiagnostic>,
@@ -30,13 +29,31 @@ pub struct OutcomePage {
 }
 
 pub struct OutcomePath {
+    pub prompts: Vec<atlas_domain::Prompt>,
     /// Computed over every matching witness of a reverse provider before paging.
     pub broad_only: bool,
     pub timing: atlas_domain::OutcomeTiming,
     pub record: RecordKey,
     pub subject: String,
     pub ordinal: usize,
-    pub outcome: atlas_domain::ProgressionOutcome,
+    pub outcome: atlas_domain::Effect,
+    pub rank_context: Option<atlas_domain::RankContext>,
+    pub condition: Option<atlas_domain::ActivationCondition>,
+}
+
+impl OutcomePath {
+    pub fn selection(&self) -> atlas_domain::OutcomeSelection {
+        use atlas_domain::Effect;
+        match &self.outcome {
+            Effect::Proficiency(p) => p.selection,
+            Effect::Advancement(a) => a.selection(self.condition.as_ref()),
+            Effect::Receive(r) => r
+                .earlier
+                .as_ref()
+                .expect("indexed receipt has an earlier choice")
+                .selection(),
+        }
+    }
 }
 
 impl SqliteIndexReader {
@@ -265,7 +282,7 @@ impl SqliteIndexReader {
             ORDER BY broad_only,r.level IS NULL,r.level,r.name_lookup_key,stable_key LIMIT ?2 OFFSET ?3
         )
         SELECT r.key,e.ordinal,e.target_subject,e.operation,p.broad_only,e.timing,e.earliest_level,
-               e.grant_part,e.step_index,e.effect_index,e.member_index
+               e.grant_part,e.step_index,e.effect_index,e.member_index,e.field_path,e.producer,e.option_index
         FROM neighbors p JOIN progression_outcomes e ON {join} JOIN records r ON r.record_id=e.owner_record_id
         WHERE {filter} AND {scope}
         ORDER BY p.broad_only,p.level IS NULL,p.level,p.name_lookup_key,p.stable_key,e.ordinal",

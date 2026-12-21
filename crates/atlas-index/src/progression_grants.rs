@@ -4,33 +4,26 @@ use crate::{
     IndexError, ProgressionAccessKind, SourceRelationshipDirection, SqliteIndexReader,
     prepared_progression::bodies, progression::indexed_key, reference_pack_applies,
 };
-use atlas_domain::{DeferredGrant, RecordKey};
-use atlas_record::{
-    progression::{
-        awards::{PreparedReceipt, ReceiptLane},
-        grants::Effect,
-    },
-    source_content::SourceContentLocator,
-};
+use atlas_domain::{EffectAddress, ReceiptLane, RecordKey};
+use atlas_record::{progression::awards::Award, source_content::SourceContentLocator};
 use rusqlite::{Row, params};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ProgressionAward {
     pub owner: RecordKey,
-    pub receipt: PreparedReceipt,
-    pub earlier: Option<DeferredGrant>,
+    pub award: Award,
     pub(crate) edge: i64,
 }
 
 impl ProgressionAward {
     pub fn public_id(&self) -> String {
-        format!("grant:{}", self.receipt.field)
+        format!("grant:{}", self.award.receipt.field)
     }
 
     pub fn neighbor(&self, direction: SourceRelationshipDirection) -> &RecordKey {
         match direction {
             SourceRelationshipDirection::Incoming => &self.owner,
-            SourceRelationshipDirection::Outgoing => &self.receipt.target,
+            SourceRelationshipDirection::Outgoing => &self.award.receipt.target,
         }
     }
 
@@ -38,12 +31,12 @@ impl ProgressionAward {
         SourceContentLocator {
             record: self.owner.clone(),
             owners: vec![],
-            field: self.receipt.field.clone(),
+            field: self.award.receipt.field.clone(),
         }
     }
 
     pub fn access_kind(&self) -> Option<ProgressionAccessKind> {
-        match self.receipt.lane {
+        match self.award.receipt.lane {
             ReceiptLane::Fixed => Some(ProgressionAccessKind::FixedGrant),
             ReceiptLane::Scheduled => Some(ProgressionAccessKind::ScheduledGrant),
             _ => None,
@@ -57,17 +50,20 @@ struct AwardWitness {
     role: Option<String>,
     field: String,
     occurrence: Option<String>,
-    address: (RecordKey, usize, usize, usize),
+    address: (RecordKey, EffectAddress),
     edge: i64,
 }
 
 fn witness(row: &Row<'_>) -> Result<AwardWitness, IndexError> {
+    if row.get::<_, i64>(10)? != -1 {
+        return Err(IndexError::Invalid(
+            "unexpected member on record award".into(),
+        ));
+    }
     Ok(AwardWitness {
         address: (
             indexed_key(row.get(0)?)?,
-            row.get(1)?,
-            row.get(2)?,
-            row.get(3)?,
+            EffectAddress(row.get(1)?, row.get(2)?, row.get(3)?),
         ),
         edge: row.get(4)?,
         target: indexed_key(row.get(5)?)?,
@@ -108,7 +104,7 @@ impl SqliteIndexReader {
             "WITH edges AS MATERIALIZED (
                 SELECT other.key neighbor,e.grant_part,e.step_index,e.effect_index,e.edge_id,
                        other.level,other.name_lookup_key,e.ordinal,
-                       e.lane,e.role,e.field_path,e.occurrence_path
+                       e.lane,e.role,e.field_path,e.occurrence_path,e.member_index
                 FROM progression_edges e JOIN records other ON other.record_id=e.{far}
                 WHERE e.kind='award' AND e.{near}=(SELECT record_id FROM records WHERE key=?1) AND {lane}
             ), visible AS (
@@ -116,7 +112,7 @@ impl SqliteIndexReader {
                 ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
             )
             SELECT {source},e.grant_part,e.step_index,e.effect_index,e.edge_id,
-                   {target},e.lane,e.role,e.field_path,e.occurrence_path
+                   {target},e.lane,e.role,e.field_path,e.occurrence_path,e.member_index
             FROM visible v JOIN edges e ON e.neighbor=v.neighbor
             ORDER BY v.level IS NULL,v.level,v.name_lookup_key,v.neighbor,e.ordinal");
         self.count_statement();
@@ -145,7 +141,7 @@ impl SqliteIndexReader {
         }
         let keys = witnesses
             .iter()
-            .map(|w| (w.address.0.clone(), w.address.1))
+            .map(|w| (w.address.0.clone(), w.address.1.0))
             .collect();
         self.count_statement();
         let grants = bodies(self.native()?, &keys)?;
@@ -153,17 +149,14 @@ impl SqliteIndexReader {
         witnesses
             .into_iter()
             .map(|w| {
-                let (owner, part, step, effect) = w.address;
+                let (owner, EffectAddress(part, step, effect)) = w.address;
                 let invalid = || IndexError::Invalid("unresolved or repeated award witness".into());
                 let (key, grant) = grants.get_key_value(&(owner, part)).ok_or_else(invalid)?;
                 if !seen.insert((key, step, effect)) {
                     return Err(invalid());
                 }
-                let step = grant.steps.get(step).ok_or_else(invalid)?;
-                let Some(Effect::Receive(award)) = step.effects.get(effect) else {
-                    return Err(invalid());
-                };
-                let receipt = award.at(step);
+                let award = grant.award(step, effect).ok_or_else(invalid)?;
+                let receipt = &award.receipt;
                 if receipt.target != w.target
                     || receipt.lane.as_str() != w.lane
                     || receipt.role.as_str() != w.role.as_deref()
@@ -176,8 +169,7 @@ impl SqliteIndexReader {
                 }
                 Ok(ProgressionAward {
                     owner: key.0.clone(),
-                    earlier: award.binding(&key.0, step.timing),
-                    receipt,
+                    award,
                     edge: w.edge,
                 })
             })
@@ -229,7 +221,7 @@ impl SqliteIndexReader {
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(
             "SELECT s.key,e.grant_part,e.step_index,e.effect_index,e.edge_id,
-                    t.key,e.lane,e.role,e.field_path,e.occurrence_path
+                    t.key,e.lane,e.role,e.field_path,e.occurrence_path,e.member_index
              FROM json_each(?1) ids CROSS JOIN progression_edges e ON e.edge_id=ids.value
              JOIN records s ON s.record_id=e.source_record_id
              JOIN records t ON t.record_id=e.target_record_id
@@ -274,9 +266,9 @@ mod tests {
             .unwrap();
         assert!(checked.iter().any(|grant| grant.access_kind()
             == Some(ProgressionAccessKind::ScheduledGrant)
-            && grant.receipt.target == strike
-            && grant.receipt.level == Some(1)
-            && grant.receipt.field == "/system/items/EYY9w/uuid"));
+            && grant.award.receipt.target == strike
+            && grant.award.timing.earliest_level == Some(1)
+            && grant.award.receipt.field == "/system/items/EYY9w/uuid"));
         let owner = RecordKey::parse("heritages:PQuJEYI0UFl8W7fH").unwrap();
         let first = reader
             .read_declared_grant_paths(&owner, Outgoing, 0, 1)
@@ -286,17 +278,17 @@ mod tests {
             .unwrap();
         assert!(first.has_more && !second.has_more);
         assert_ne!(
-            first.entries[0].receipt.target,
-            second.entries[0].receipt.target
+            first.entries[0].award.receipt.target,
+            second.entries[0].award.receipt.target
         );
         for entry in first.entries.iter().chain(&second.entries) {
-            let pair = entry.receipt.terms.substitution.as_ref().unwrap();
+            let pair = entry.award.receipt.substitution.as_ref().unwrap();
             assert_eq!(
-                entry.receipt.occurrence.is_some(),
-                entry.receipt.target == pair.replacement
+                entry.award.receipt.occurrence.is_some(),
+                entry.award.receipt.target == pair.replacement
             );
             let reverse = reader
-                .read_declared_grant_paths(&entry.receipt.target, Incoming, 0, 50)
+                .read_declared_grant_paths(&entry.award.receipt.target, Incoming, 0, 50)
                 .unwrap();
             let matches = reverse
                 .entries
@@ -304,7 +296,7 @@ mod tests {
                 .filter(|p| p.owner == owner)
                 .collect::<Vec<_>>();
             assert_eq!(matches.len(), 1);
-            assert_eq!(matches[0].receipt, entry.receipt);
+            assert_eq!(matches[0].award.receipt, entry.award.receipt);
         }
         assert_eq!(reader.read_metrics().source_body_decodes, 0);
     }

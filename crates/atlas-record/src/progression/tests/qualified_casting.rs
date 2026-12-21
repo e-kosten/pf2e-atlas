@@ -58,7 +58,7 @@ fn qualified_casting_preserves_rank_scope_and_innate_origin() {
         assert!(matches!(
             &clause.expression,
             EntryCondition::Test(EntryTest::Casting{
-                requirement: CastingRequirement::Qualified { criterion, .. }
+                requirement: CastingRequirement::Qualified { criterion, .. }, ..
             }) if criterion == &expected
         ));
     }
@@ -85,6 +85,7 @@ fn repertoire_membership_links_only_the_named_spell_and_respects_exclusion() {
                 access: Some(NamedSpellAccess::InRepertoire),
                 ..
             },
+            ..
         })
     ));
     assert_eq!(
@@ -126,7 +127,7 @@ fn named_devotion_grant_does_not_change_bare_spell_or_reviewed_mapping() {
         assert!(matches!(
             &clause.expression,
             EntryCondition::Test(EntryTest::Casting{
-                requirement: CastingRequirement::NamedSpell { access: actual, .. }
+                requirement: CastingRequirement::NamedSpell { access: actual, .. }, ..
             }) if *actual == access
         ));
         assert_eq!(clause.expression.linked_record().unwrap().0, spell.key());
@@ -254,14 +255,15 @@ fn reviewed_alternative_keeps_the_independent_casting_route() {
 }
 
 #[test]
-fn existing_named_casting_json_round_trips_without_optional_fields() {
-    let old = json!({
-        "kind":"named_spell", "record_key":"spells-srd:FireballSpell001",
-        "name":"Fireball", "qualification":null,
-        "operand_range":{"start":0,"end":24}, "text_range":{"start":16,"end":24},
+fn named_casting_keeps_the_operand_independent_of_its_source_spelling() {
+    let expression = json!({
+        "kind":"casting",
+        "requirement":{"kind":"named_spell", "record_key":"spells-srd:FireballSpell001", "qualification":null},
+        "evidence":{"kind":"named_spell","name":"Fireball","label":null,
+            "operand_range":{"start":0,"end":24}, "text_range":{"start":16,"end":24}},
     });
-    let requirement: CastingRequirement = serde_json::from_value(old.clone()).unwrap();
-    assert_eq!(serde_json::to_value(requirement).unwrap(), old);
+    let leaf: EntryTest = serde_json::from_value(expression.clone()).unwrap();
+    assert_eq!(serde_json::to_value(leaf).unwrap(), expression);
 }
 
 #[test]

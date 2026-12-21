@@ -1,5 +1,6 @@
 //! Cross-record choices consumed by a later GrantItem. Keep each possible
 //! producer separate and never select a default when no character is present.
+use super::awards::Award;
 use super::{access::feat_facts, awards};
 use crate::{
     source_content::ContentReferenceTarget,
@@ -7,7 +8,7 @@ use crate::{
         ItemSourceView, SourceNodeView, SourceReferenceIndex, class_choices, foundry_slug,
     },
 };
-use atlas_domain::{DeferredGrant, DeferredGrantScope as Scope, RecordKey};
+use atlas_domain::{DeferredGrantScope as Scope, Receipt, ReceiptLane, RecordKey};
 use atlas_foundry_model::{
     RuleSource, SourceObject, SourcePresence, SourceValue,
     generated::{
@@ -165,8 +166,8 @@ impl DeferredGrantPreparation {
     pub fn finish(
         &self,
         slots: &BTreeMap<RecordKey, Option<u8>>,
-    ) -> BTreeMap<RecordKey, Vec<DeferredGrant>> {
-        let mut result = BTreeMap::<RecordKey, Vec<DeferredGrant>>::new();
+    ) -> BTreeMap<RecordKey, Vec<Award>> {
+        let mut result = BTreeMap::<RecordKey, Vec<Award>>::new();
         for read in &self.consumers {
             let Some(writes) = self.producers.get(&read.option) else {
                 continue;
@@ -224,36 +225,44 @@ impl DeferredGrantPreparation {
                 {
                     continue;
                 }
-                result
-                    .entry(read.key.clone())
-                    .or_default()
-                    .push(DeferredGrant {
-                        provider: read.key.clone(),
-                        field: read.field.clone(),
+                let earlier = atlas_domain::EarlierChoice {
+                    producer: write.key.clone(),
+                    producer_field: write.field.clone(),
+                    scope: write.scope,
+                    option: read.option.clone(),
+                    selector: read.selector,
+                    excludes: write.excludes.clone(),
+                };
+                result.entry(read.key.clone()).or_default().push(Award {
+                    prompts: vec![],
+                    condition: None,
+                    proof: Default::default(),
+                    timing: atlas_domain::OutcomeTiming {
+                        trigger: atlas_domain::OutcomeTrigger::Acquisition,
+                        earliest_level: opportunity,
+                    },
+                    receipt: Receipt {
                         target,
-                        timing: atlas_domain::OutcomeTiming {
-                            trigger: atlas_domain::OutcomeTrigger::Acquisition,
-                            earliest_level: opportunity,
-                        },
-                        input: atlas_domain::EarlierChoice {
-                            producer: write.key.clone(),
-                            producer_field: write.field.clone(),
-                            scope: write.scope,
-                            option: read.option.clone(),
-                            selector: read.selector,
-                            excludes: write.excludes.clone(),
-                        },
-                    });
+                        field: read.field.clone(),
+                        occurrence: None,
+                        declaration: None,
+                        substitution: None,
+                        lane: ReceiptLane::Outcome,
+                        role: earlier.role(),
+                        earlier: Some(earlier),
+                    },
+                });
             }
         }
         for rows in result.values_mut() {
-            rows.sort_by(|a, b| {
-                (&a.field, &a.input.producer, &a.target).cmp(&(
-                    &b.field,
-                    &b.input.producer,
-                    &b.target,
-                ))
-            });
+            fn key(a: &Award) -> (&str, Option<&RecordKey>, &RecordKey) {
+                (
+                    &a.receipt.field,
+                    a.receipt.earlier.as_ref().map(|e| &e.producer),
+                    &a.receipt.target,
+                )
+            }
+            rows.sort_by(|a, b| key(a).cmp(&key(b)));
         }
         result
     }

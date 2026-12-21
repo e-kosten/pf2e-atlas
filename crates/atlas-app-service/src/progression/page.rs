@@ -9,7 +9,7 @@ use atlas_app_model::ProgressionRequirementCoverage;
 use atlas_record::source_content::SourceContentLocator;
 
 pub(super) enum Terms {
-    Award(Box<atlas_record::progression::awards::PreparedReceipt>),
+    Award(Box<atlas_record::progression::awards::Award>),
     Access(Box<atlas_record::progression::access::AccessMechanism>),
 }
 
@@ -25,7 +25,23 @@ pub(super) struct Selection {
 
 type Tree = (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>);
 
+pub(super) type Prompts = BTreeMap<String, Vec<atlas_domain::Prompt>>;
+
+pub(super) fn include_prompts(
+    definitions: &mut Prompts,
+    owner: impl ToString,
+    prompts: impl IntoIterator<Item = atlas_domain::Prompt>,
+) {
+    for prompt in prompts {
+        let list = definitions.entry(owner.to_string()).or_default();
+        if let Err(i) = list.binary_search_by_key(&prompt.producer, |p| p.producer) {
+            list.insert(i, prompt);
+        }
+    }
+}
+
 pub(super) struct SelectedPage<'a> {
+    pub prompts: Prompts,
     pub projection: RequirementProjection<'a>,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
     pub(super) trees: BTreeMap<RecordKey, Tree>,
@@ -63,6 +79,7 @@ impl<'a> SelectedPage<'a> {
         let (projection, summaries) =
             RequirementProjection::load_selected(retrieval, &keys, named, summaries)?;
         let mut page = Self {
+            prompts: Default::default(),
             projection,
             summaries,
             trees: BTreeMap::new(),

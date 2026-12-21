@@ -343,7 +343,7 @@ fn pinned_corpus_item_and_common_projection_oracle() {
             let creation = atlas_record::progression::CreationInput::read(&input.record);
             let prepared = if raw["type"] == "background" {
                 let training = atlas_record::progression::proficiency_evidence(&input.record);
-                creation.project(None, training.grants.iter().flat_map(|g| &g.alternatives))
+                creation.project(None, &training.grants)
             } else {
                 creation.project(None, &[])
             };

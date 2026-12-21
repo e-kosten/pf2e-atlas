@@ -161,7 +161,7 @@ impl QualifiedChoice {
             )
     }
 
-    pub(super) fn apply(&self, index: usize, rows: &mut Vec<ProficiencyOutcome>) -> bool {
+    pub(super) fn apply(&self, index: usize, rows: &mut Vec<PendingRank>) -> bool {
         let Some((consumer, producer)) = self.bound else {
             return true;
         };
@@ -176,45 +176,47 @@ impl QualifiedChoice {
                 return false;
             };
             let mut domain = first.clone();
-            domain.subject = selected_skill();
-            domain.selection = OutcomeSelection::Open;
-            domain.option = None;
+            domain.effect.subject = selected_skill();
+            domain.effect.selection = OutcomeSelection::Open;
+            domain.effect.option = None;
             domain.members.clear();
             for row in rows.iter() {
-                let ProficiencySubject::Skill { name } = &row.subject else {
+                let ProficiencySubject::Skill { name } = &row.effect.subject else {
                     return false;
                 };
-                if row.producer != Some(producer)
-                    || row.option.is_none()
-                    || row.eligibility.is_some()
+                if row.effect.producer != Some(producer)
+                    || row.effect.option.is_none()
+                    || row.effect.eligibility.is_some()
                     || row.activation.is_some()
-                    || row.rank != ProficiencyRank::Trained
-                    || row.level.is_some()
+                    || row.effect.rank != ProficiencyRank::Trained
+                    || row.effect.level.is_some()
                 {
                     return false;
                 }
                 domain.members.push(atlas_domain::SkillBinding {
                     name: name.clone(),
-                    option: row.option,
+                    option: row.effect.option,
                 });
             }
             rows.clear();
             rows.push(domain);
         }
         for row in rows {
-            if row.producer != Some(producer)
+            if row.effect.producer != Some(producer)
                 || (*open && row.members.is_empty())
-                || (row.subject != selected_skill()
-                    && (row.option.is_none()
-                        || !matches!(row.subject, ProficiencySubject::Skill { .. })))
-                || row.decision.is_some()
+                || (row.effect.subject != selected_skill()
+                    && (row.effect.option.is_none()
+                        || !matches!(row.effect.subject, ProficiencySubject::Skill { .. })))
+                || row.effect.decision.is_some()
             {
                 return false;
             }
-            row.written = Some(self.review.clause.clone());
-            row.restrictions.clone_from(&self.review.restrictions);
+            row.effect.written = Some(self.review.clause.clone());
+            row.effect
+                .restrictions
+                .clone_from(&self.review.restrictions);
             if *gm {
-                row.decision = Some(ProficiencyDecision::GameMaster)
+                row.effect.decision = Some(ProficiencyDecision::GameMaster)
             }
         }
         true
@@ -244,17 +246,18 @@ impl Review {
                     return false;
                 };
                 for (key, mut row) in branches {
-                    row.written = Some(self.clause.clone());
-                    row.restrictions
+                    row.effect.written = Some(self.clause.clone());
+                    row.effect
+                        .restrictions
                         .splice(0..0, self.restrictions.iter().cloned());
-                    row.lifetime = GrantLifetime::Temporary {
+                    row.effect.lifetime = GrantLifetime::Temporary {
                         trigger: *trigger,
                         expires: expires.clone(),
                         prohibited: prohibited.clone(),
                         permission: paired_skill_feat_divisor.map(|level_divisor| {
                             ScopedPermission::DependentSelection {
                                 pool: SelectionPool::SkillFeat,
-                                minimum_rank: row.rank,
+                                minimum_rank: row.effect.rank,
                                 level_divisor,
                             }
                         }),
@@ -274,19 +277,21 @@ impl Ranks {
         target: &Target,
         field: &str,
         key: &str,
-    ) -> Option<Vec<(String, ProficiencyOutcome)>> {
+    ) -> Option<Vec<(String, PendingRank)>> {
         let mut rows = vec![];
         match self {
             Ranks::Floors { branches } => {
                 for branch in branches {
                     for (key, mut row) in target.outcomes(field, key, branch.rank) {
-                        row.level = branch.level;
-                        row.restrictions.extend(branch.restriction.iter().cloned());
+                        row.effect.level = branch.level;
+                        row.effect
+                            .restrictions
+                            .extend(branch.restriction.iter().cloned());
                         if let Some(p) = &branch.prior {
-                            row.eligibility =
+                            row.effect.eligibility =
                                 Some(ActivationCondition::Test(GuardTest::PriorRank {
                                     subject: p.lore.as_ref().map_or_else(
-                                        || row.subject.clone(),
+                                        || row.effect.subject.clone(),
                                         |name| ProficiencySubject::Lore { name: name.clone() },
                                     ),
                                     comparison: p.comparison,
@@ -301,12 +306,13 @@ impl Ranks {
                 use ProficiencyRank::*;
                 for rank in [Trained, Expert, Master, Legendary] {
                     for (key, mut row) in target.outcomes(field, key, rank) {
-                        row.change = ProficiencyChange::IncreaseOne;
-                        row.eligibility = Some(ActivationCondition::Test(GuardTest::PriorRank {
-                            subject: row.subject.clone(),
-                            comparison: GrantComparison::Exact,
-                            rank: rank.preceding(),
-                        }));
+                        row.effect.change = ProficiencyChange::IncreaseOne;
+                        row.effect.eligibility =
+                            Some(ActivationCondition::Test(GuardTest::PriorRank {
+                                subject: row.effect.subject.clone(),
+                                comparison: GrantComparison::Exact,
+                                rank: rank.preceding(),
+                            }));
                         rows.push((key, row));
                     }
                     if rank == *cap {
@@ -333,15 +339,15 @@ impl Target {
         field: &str,
         key: &str,
         rank: ProficiencyRank,
-    ) -> Vec<(String, ProficiencyOutcome)> {
+    ) -> Vec<(String, PendingRank)> {
         use OutcomeSelection::*;
         let mut rows = Vec::new();
         let mut add = |subject, selection, option, decision, key: &str| {
-            let mut row = ProficiencyOutcome::fixed(field.to_owned(), subject, rank);
+            let mut row = PendingRank::fixed(field.to_owned(), subject, rank);
             let key = format!("{field}:{key}");
-            row.selection = selection;
-            row.option = option;
-            row.decision = decision;
+            row.effect.selection = selection;
+            row.effect.option = option;
+            row.effect.decision = decision;
             rows.push((key, row));
         };
         match self {

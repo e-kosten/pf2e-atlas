@@ -2,10 +2,7 @@
 //! zero nor the absence of a rank is a benefit. Keep both for class filters.
 use super::*;
 use crate::source_record::SourceFieldView as Field;
-use atlas_domain::{
-    ClassProficiency, OutcomeTrigger, ProficiencyAlternative, ProficiencyChange, ProficiencyGrant,
-    ProficiencyState,
-};
+use atlas_domain::{ClassProficiency, Grant, OutcomeTrigger, ProficiencyChange, ProficiencyState};
 use atlas_foundry_model::generated::{PhysicalSystemSourceApexAttribute as Attribute, SkillSlug};
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
@@ -92,14 +89,18 @@ impl Context<'_> {
                         entry.value.as_value()?,
                         reference.member.is_some(),
                     )?;
-                    let mut row = ProficiencyOutcome::fixed(
+                    let mut row = PendingRank::fixed(
                         format!("/system/rules/{index}"),
                         named_skill(&name)?,
                         ProficiencyRank::Trained,
                     );
                     self.bind(&mut row, producer, i, prompt, entry)?;
-                    row.decision = self.choice(&row);
-                    StartingOption::from_row(&row)
+                    row.effect.decision = self.choice(&row.effect);
+                    StartingOption::from_row(
+                        &row.effect,
+                        row.activation.as_ref(),
+                        row.availability.as_ref(),
+                    )
                 })
                 .collect::<Option<Vec<_>>>();
             if let Some(options) = options.filter(|o| !o.is_empty()) {
@@ -120,15 +121,12 @@ impl RuleInputs<'_> {
     /// An admitted class always uses the same training as Progression.
     pub(in crate::progression) fn class_skill_choice(
         &self,
-        grants: Option<&[ProficiencyGrant]>,
+        grants: Option<&[Grant]>,
     ) -> Option<Vec<String>> {
         let groups = if let Some(grants) = grants {
             StartingGroup::from_training(
                 None,
-                grants
-                    .iter()
-                    .filter(|g| g.alternatives.len() == 1)
-                    .flat_map(|g| &g.alternatives),
+                grants.iter().filter(|g| g.rank_options().len() == 1),
             )
         } else {
             let SourceNodeView::Item(item) = SourceNodeView::from(self.record.source()) else {
@@ -282,7 +280,7 @@ impl<'a> CreationInput<'a> {
     pub fn authored(
         &self,
         rules: &RuleInputs<'_>,
-        grants: Option<&[ProficiencyGrant]>,
+        grants: Option<&[Grant]>,
     ) -> Option<CreationSupplement> {
         let record = rules.record;
         let SourceNodeView::Item(item @ ItemSourceView::BackgroundSource(_)) =
@@ -298,8 +296,7 @@ impl<'a> CreationInput<'a> {
             }
             let field = format!("/system/trainedSkills/lore/{slot}");
             let represented = grants.is_some_and(|awards| {
-                awards.iter().flat_map(|g| g.branches()).any(|(_, branch)| {
-                    let effect = &branch.effect;
+                awards.iter().flat_map(Grant::ranks).any(|(_,_,effect)| {
                     effect.field == field
                         || matches!(&effect.subject, ProficiencySubject::Lore { name: topic } if topic == name)
                 })
@@ -335,12 +332,12 @@ impl<'a> CreationInput<'a> {
     pub fn project<'g>(
         &self,
         supplement: Option<&CreationSupplement>,
-        alternatives: impl IntoIterator<Item = &'g ProficiencyAlternative>,
+        grants: impl IntoIterator<Item = &'g Grant>,
     ) -> CreationProjection<'a> {
         let skill_training = if matches!(self.lore, Field::NotApplicable) {
             Field::NotApplicable
         } else {
-            let groups = StartingGroup::from_training(supplement, alternatives);
+            let groups = StartingGroup::from_training(supplement, grants);
             let skills: Vec<_> = groups
                 .iter()
                 .flat_map(|g| &g.options)
@@ -447,7 +444,11 @@ fn untrained_entry(test: &ActivationCondition, candidate: &ProficiencySubject) -
 }
 
 impl StartingOption {
-    fn from_row(row: &ProficiencyOutcome) -> Option<Self> {
+    fn from_row(
+        row: &ProficiencyOutcome,
+        activation: Option<&ActivationCondition>,
+        availability: Option<&ActivationCondition>,
+    ) -> Option<Self> {
         let ProficiencySubject::Skill { name } = &row.subject else {
             return None;
         };
@@ -456,12 +457,15 @@ impl StartingOption {
             || row.stage.is_some()
             || !row.lifetime.supports_permanent_training()
             || row.change == ProficiencyChange::IncreaseOne && row.rank != ProficiencyRank::Trained
-            || row.activation.as_ref().is_some_and(|c| !c.implied_by(row))
+            || activation.is_some_and(|c| !c.implied_by(row))
         {
             return None;
         }
         let mut terms = Vec::new();
-        for test in [&row.availability, &row.eligibility].into_iter().flatten() {
+        for test in [availability, row.eligibility.as_ref()]
+            .into_iter()
+            .flatten()
+        {
             if untrained_entry(test, &row.subject) == Some(false) {
                 return None;
             }
@@ -502,13 +506,13 @@ impl StartingGroup {
 
     pub fn from_training<'g>(
         supplement: Option<&CreationSupplement>,
-        alternatives: impl IntoIterator<Item = &'g ProficiencyAlternative>,
+        grants: impl IntoIterator<Item = &'g Grant>,
     ) -> Vec<Self> {
         if let Some(supplement) = supplement.filter(|s| !s.groups.is_empty()) {
             return supplement.groups.clone();
         }
         let mut groups = Vec::new();
-        for alt in alternatives {
+        for alt in grants.into_iter().flat_map(Grant::rank_options) {
             let mut group = Self {
                 picks: alt.picks,
                 distinct: alt.distinct,
@@ -518,8 +522,13 @@ impl StartingGroup {
                 if branch.timing.trigger != OutcomeTrigger::Acquisition {
                     continue;
                 }
-                for row in branch.outcomes() {
-                    let Some(mut option) = StartingOption::from_row(&row) else {
+                for bound in branch.outcomes() {
+                    let row = bound.effect;
+                    let Some(mut option) = StartingOption::from_row(
+                        &row,
+                        bound.condition.as_ref(),
+                        bound.context.availability.as_ref(),
+                    ) else {
                         continue;
                     };
                     if row.option.is_some() {
@@ -534,7 +543,7 @@ impl StartingGroup {
                             }
                         }
                     }
-                    group.optional |= row.optional_choice;
+                    group.optional |= bound.context.optional_choice;
                     group.open |= row.selection == OutcomeSelection::Open;
                     group.gm |= row.decision == Some(ProficiencyDecision::GameMaster);
                     for text in row.restrictions {

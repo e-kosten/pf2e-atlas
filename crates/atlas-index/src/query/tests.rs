@@ -2968,6 +2968,16 @@ fn companion_prerequisites_match_authored_categories_and_alternatives() {
     );
 }
 
+pub(super) fn casting(requirement: serde_json::Value) -> serde_json::Value {
+    let evidence = match requirement["kind"].as_str().unwrap() {
+        "named_spell" => json!({"kind":"named_spell","name":"Spell","label":null,
+            "operand_range":{"start":0,"end":5},"text_range":{"start":0,"end":5}}),
+        "qualified" => json!({"kind":"authored","label":"Cast from slots"}),
+        _ => json!({"kind":"standard"}),
+    };
+    json!({"kind":"test","value":{"kind":"casting","requirement":requirement,"evidence":evidence}})
+}
+
 #[test]
 fn casting_prerequisites_keep_spell_and_access_on_one_authored_leaf() {
     use crate::discovery::{
@@ -2975,15 +2985,12 @@ fn casting_prerequisites_keep_spell_and_access_on_one_authored_leaf() {
         field_vocabulary,
     };
     let db = database();
-    let casting =
-        |requirement| json!({"kind":"test","value":{"kind":"casting","requirement":requirement}});
     let alpha = "test:0000000000000010";
     let beta = "test:0000000000000011";
     let stale = "test:0000000000000012";
     let named = |key, access: Option<&str>| {
         casting(json!({
-            "kind":"named_spell","record_key":key,"name":"Spell",
-            "operand_range":{"start":0,"end":5},"text_range":{"start":0,"end":5},
+            "kind":"named_spell","record_key":key,"qualification":null,
             "access":access.map(|kind| json!({"kind":kind}))
         }))
     };
@@ -2998,7 +3005,7 @@ fn casting_prerequisites_keep_spell_and_access_on_one_authored_leaf() {
         (
             5,
             casting(
-                json!({"kind":"qualified","label":"Cast from slots","criterion":{"kind":"cast_rank","from_slots":true,"rank":1,"comparison":"at_least"}}),
+                json!({"kind":"qualified","criterion":{"kind":"cast_rank","from_slots":true,"rank":1,"comparison":"at_least"}}),
             ),
         ),
         (6, casting(json!({"kind":"spell_slots"}))),

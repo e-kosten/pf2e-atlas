@@ -2,20 +2,22 @@ use super::*;
 use atlas_domain::GuardTest;
 
 impl Context<'_> {
-    pub(super) fn linked_prompts(&self, rows: &[(usize, ProficiencyOutcome)]) -> Vec<[usize; 2]> {
+    pub(super) fn linked_prompts(&self, rows: &[(usize, PendingRank)]) -> Vec<[usize; 2]> {
         // A second training prompt may exclude the first pick explicitly.
         // Sequential prompts alone do not establish a joint decision.
         let mut producers = std::collections::BTreeSet::new();
         let mut pairs = std::collections::BTreeSet::new();
         for (_, row) in rows {
-            let Some(index) = row.producer else { continue };
-            if row.selection != OutcomeSelection::Open
-                || row.rank != ProficiencyRank::Trained
-                || row.lifetime.duration() != OutcomeDuration::Permanent
-                || row.level.is_some()
+            let Some(index) = row.effect.producer else {
+                continue;
+            };
+            if row.effect.selection != OutcomeSelection::Open
+                || row.effect.rank != ProficiencyRank::Trained
+                || row.effect.lifetime.duration() != OutcomeDuration::Permanent
+                || row.effect.level.is_some()
                 || row.availability.is_some()
                 || row.activation.is_some()
-                || row.decision.is_some()
+                || row.effect.decision.is_some()
             {
                 continue;
             }
@@ -33,9 +35,9 @@ impl Context<'_> {
                     subject,
                     rank:atlas_domain::ProficiencyState::Untrained,
                     comparison:GrantComparison::Exact,
-                }) if *subject==row.subject)
+                }) if *subject==row.effect.subject)
             };
-            match &row.eligibility {
+            match &row.effect.eligibility {
                 Some(c) if untrained(c) => {
                     producers.insert(index);
                 }
@@ -73,7 +75,7 @@ impl Context<'_> {
             })
             && rows
                 .iter()
-                .any(|(consumer, r)| r.producer == Some(*a) && consumer < b)
+                .any(|(consumer, r)| r.effect.producer == Some(*a) && consumer < b)
         {
             vec![[*a, *b]]
         } else {
@@ -140,7 +142,7 @@ impl Context<'_> {
         Some((producer, prompt))
     }
 
-    pub(super) fn bind_activation(&self, index: usize, row: &mut ProficiencyOutcome) -> Option<()> {
+    pub(super) fn bind_activation(&self, index: usize, row: &mut PendingRank) -> Option<()> {
         if let Some(ActivationCondition::Test(GuardTest::Choice {
             producer, option, ..
         })) = &row.activation
@@ -156,25 +158,25 @@ impl Context<'_> {
             };
             self.bind(row, *producer, *option, prompt, entries.get(*option)?)?;
         } else if row.activation.is_some() {
-            row.selection = OutcomeSelection::Automatic;
+            row.effect.selection = OutcomeSelection::Automatic;
         }
         Some(())
     }
 
     pub(super) fn bind(
         &self,
-        row: &mut ProficiencyOutcome,
+        row: &mut PendingRank,
         producer: usize,
         option: usize,
         prompt: &ChoiceSetRule,
         entry: &Entry,
     ) -> Option<()> {
-        row.producer = Some(producer);
+        row.effect.producer = Some(producer);
         row.optional_choice = matches!(prompt.allow_no_selection, SourcePresence::Value(true));
-        row.option = Some(option);
-        row.selection = OutcomeSelection::Named;
+        row.effect.option = Some(option);
+        row.effect.selection = OutcomeSelection::Named;
         row.availability = self.condition(&prompt.predicate, None)?;
-        row.eligibility = self.eligibility(entry)?;
+        row.effect.eligibility = self.eligibility(entry)?;
         Some(())
     }
 
@@ -186,7 +188,7 @@ impl Context<'_> {
         field: &str,
         subject: ProficiencySubject,
         activation: Option<ActivationCondition>,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         let (producer, prompt) = self.prompt(index, flag)?;
         let Choices::Array(entries) = prompt.choices.as_value()? else {
             return None;
@@ -196,21 +198,18 @@ impl Context<'_> {
             let Value::Number(value) = entry.value.as_value()? else {
                 return None;
             };
-            let mut row = ProficiencyOutcome::fixed(
-                field.into(),
-                subject.clone(),
-                numeric_rank(value.as_u64())?,
-            );
+            let mut row =
+                PendingRank::fixed(field.into(), subject.clone(), numeric_rank(value.as_u64())?);
             self.bind(&mut row, producer, i, prompt, entry)?;
             row.activation = activation.clone();
             rows.push(row);
         }
         // A numerical value alone does not prove there was no decision.
         if let [a, b] = rows.as_mut_slice()
-            && (complements(a, b) || complements(b, a))
+            && (complements(&a.effect, &b.effect) || complements(&b.effect, &a.effect))
         {
-            a.selection = OutcomeSelection::Automatic;
-            b.selection = OutcomeSelection::Automatic;
+            a.effect.selection = OutcomeSelection::Automatic;
+            b.effect.selection = OutcomeSelection::Automatic;
         }
         Some(rows)
     }
@@ -222,7 +221,7 @@ impl Context<'_> {
         value: &JSONValue,
         field: &str,
         activation: Option<ActivationCondition>,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         let (producer, prompt) = self.prompt(index, awards::binding_flag(path)?)?;
         let Choices::Array(entries) = prompt.choices.as_value()? else {
             return None;
@@ -253,9 +252,9 @@ impl Context<'_> {
                 _ => return None,
             };
             for (level, rank) in stages(value)? {
-                let mut row = ProficiencyOutcome::fixed(field.into(), subject.clone(), rank);
+                let mut row = PendingRank::fixed(field.into(), subject.clone(), rank);
                 self.bind(&mut row, producer, i, prompt, entry)?;
-                row.level = level;
+                row.effect.level = level;
                 row.activation = activation.clone();
                 results.push(row);
             }
@@ -270,7 +269,7 @@ impl Context<'_> {
         value: &JSONValue,
         field: &str,
         activation: Option<ActivationCondition>,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         let PromptRef { flag, member: key } = PromptRef::parse(binding)?;
         let mut rows = Vec::new();
         if self.has_schedule(flag) {
@@ -364,11 +363,10 @@ impl Context<'_> {
                             _ => return None,
                         };
                         for (level, rank) in schedule {
-                            let mut row =
-                                ProficiencyOutcome::fixed(field.into(), subject.clone(), rank);
+                            let mut row = PendingRank::fixed(field.into(), subject.clone(), rank);
                             self.bind(&mut row, producer, i, prompt, entry)?;
-                            row.level = level;
-                            row.written = correction.map(|(_, clause)| clause.to_owned());
+                            row.effect.level = level;
+                            row.effect.written = correction.map(|(_, clause)| clause.to_owned());
                             rows.push(row);
                         }
                     }
@@ -390,9 +388,11 @@ impl Context<'_> {
                         for (row, award) in rows.into_iter().zip(checked) {
                             let lore = award.lore.as_ref().map(|name| {
                                 let mut lore = row.clone();
-                                lore.field = crate::progression::access::description().into();
-                                lore.written = Some(clause.to_owned());
-                                lore.subject = ProficiencySubject::Lore { name: name.clone() };
+                                lore.effect.field =
+                                    crate::progression::access::description().into();
+                                lore.effect.written = Some(clause.to_owned());
+                                lore.effect.subject =
+                                    ProficiencySubject::Lore { name: name.clone() };
                                 lore
                             });
                             grouped.push(row);
@@ -446,7 +446,7 @@ impl Context<'_> {
         field: &str,
         value: &JSONValue,
         requires_untrained: bool,
-    ) -> Option<(ProficiencyOutcome, Vec<ProficiencyDiagnostic>)> {
+    ) -> Option<(PendingRank, Vec<ProficiencyDiagnostic>)> {
         let Choices::Array(entries) = prompt.choices.as_value()? else {
             return None;
         };
@@ -460,12 +460,11 @@ impl Context<'_> {
                 rank: atlas_domain::ProficiencyState::Untrained,
             })
         };
-        let mut row =
-            ProficiencyOutcome::fixed(field.into(), selected_skill(), ProficiencyRank::Trained);
-        row.selection = OutcomeSelection::Open;
-        row.producer = Some(producer);
+        let mut row = PendingRank::fixed(field.into(), selected_skill(), ProficiencyRank::Trained);
+        row.effect.selection = OutcomeSelection::Open;
+        row.effect.producer = Some(producer);
         row.availability = self.condition(&prompt.predicate, None)?;
-        row.eligibility = requires_untrained.then(|| untrained(selected_skill()));
+        row.effect.eligibility = requires_untrained.then(|| untrained(selected_skill()));
         let mut issues = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for (i, entry) in entries.iter().enumerate() {
@@ -544,18 +543,18 @@ impl Context<'_> {
         producer: usize,
         field: &str,
         value: &JSONValue,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         if config.config.as_value().map(String::as_str) != Some("skills") {
             return None;
         }
         let mut rows = Vec::new();
         for (level, rank) in stages(value)? {
-            let mut row = ProficiencyOutcome::fixed(field.into(), selected_skill(), rank);
+            let mut row = PendingRank::fixed(field.into(), selected_skill(), rank);
             row.members = members().collect();
-            row.producer = Some(producer);
-            row.level = level;
-            row.selection = OutcomeSelection::Open;
-            row.eligibility = self.condition(&config.predicate, Some(&selected_skill()))?;
+            row.effect.producer = Some(producer);
+            row.effect.level = level;
+            row.effect.selection = OutcomeSelection::Open;
+            row.effect.eligibility = self.condition(&config.predicate, Some(&selected_skill()))?;
             rows.push(row);
         }
         Some(rows)

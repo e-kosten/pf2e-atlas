@@ -1409,7 +1409,7 @@ function AccessQualifications({
       incoming ||
       qualification.evidence?.some((item) => item.navigation?.passage) ||
       grant === null ||
-      (grant?.expression && !grant.description)
+      (grant?.condition && !grant.description)
         ? qualificationSource(occurrence, ordinaryRead)
         : undefined;
     // The selected destination already displays its normal prerequisite tree.
@@ -1419,8 +1419,8 @@ function AccessQualifications({
     const covered =
       (residual.kind === "covered" || residual.kind === "waived") &&
       grant !== null &&
-      !grant?.expression &&
-      grant?.timing !== "unresolved";
+      !grant?.condition &&
+      grant?.receipt.declaration?.evaluation !== "unresolved";
     return (
       <>
         {grouped && !incoming && covered && !notes.length && !entries.length && (

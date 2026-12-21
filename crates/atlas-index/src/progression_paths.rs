@@ -12,7 +12,7 @@ use atlas_domain::{ProgressionDepth, ProgressionLinkType, RecordKey};
 use atlas_record::{
     progression::{
         access::{AccessMechanism, FeatAccess},
-        awards::PreparedReceipt,
+        awards::Award,
     },
     source_content::SourceContentLocator,
 };
@@ -79,7 +79,7 @@ pub enum ProgressionPathRoute {
         ancestry_trait: Option<String>,
         target_level: Option<u8>,
         authored_target: Option<RecordKey>,
-        receipt: Option<Box<PreparedReceipt>>,
+        receipt: Option<Box<Award>>,
     },
 }
 
@@ -643,7 +643,7 @@ impl SqliteIndexReader {
             {
                 *id = grant.public_id();
                 *evidence = Some(grant.evidence());
-                *receipt = Some(Box::new(grant.receipt));
+                *receipt = Some(Box::new(grant.award));
             }
         }
         Ok(visible)

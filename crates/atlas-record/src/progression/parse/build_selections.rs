@@ -1,6 +1,6 @@
 use super::{
     ClauseParser, Expression, Fragment, Operator, PrerequisiteEvidence, Qualification,
-    build_conditions::{leaf, name_fragment},
+    build_conditions::{leaf, name_fragment, referenced_leaf},
     normalize_title,
 };
 use crate::progression::EntryTest;
@@ -237,13 +237,13 @@ impl ClauseParser<'_> {
             None
         };
         source.item_choices.contains(&choice).then(|| {
-            leaf(
+            referenced_leaf(
                 BuildCondition::Selection(SelectionRequirement::ItemChoice {
                     source: source.key.clone(),
                     choice,
-                    name_range,
                 }),
                 clause.text,
+                name_range,
             )
         })
     }

@@ -250,6 +250,7 @@ fn remaining_condition(
     guard: &Condition,
     effect: &ProficiencyOutcome,
     role: GuardRole,
+    earlier_pick: Option<atlas_domain::SkillPickRef>,
     covered: &grants::Coverage<'_>,
 ) -> Option<Condition> {
     if covered.contains(role, guard) {
@@ -263,7 +264,7 @@ fn remaining_condition(
         Condition::All(terms) => {
             let mut remaining = terms
                 .iter()
-                .filter_map(|term| remaining_condition(term, effect, role, covered))
+                .filter_map(|term| remaining_condition(term, effect, role, earlier_pick, covered))
                 .collect::<Vec<_>>();
             match remaining.len() {
                 0 => None,
@@ -286,7 +287,7 @@ fn remaining_condition(
                 && matches!((&effect.subject, first.as_ref()),
                     (ProficiencySubject::Skill {name}, Condition::Test(GuardTest::Choice{
                         producer, option, value, parent: None, label: None, label_token: None,
-                    })) if effect.earlier_pick.is_some_and(|pick|pick.producer==*producer && pick.option==Some(*option)) && value.eq_ignore_ascii_case(name)) =>
+                    })) if earlier_pick.is_some_and(|pick|pick.producer==*producer && pick.option==Some(*option)) && value.eq_ignore_ascii_case(name)) =>
         {
             None
         }
@@ -336,7 +337,6 @@ fn prior_skill_choice(p: &ProficiencyOutcome) -> Option<(&str, atlas_domain::Pro
         && p.level.is_none()
         && p.stage.is_none()
         && p.decision.is_none()
-        && p.replacement.is_none()
         && p.increase_from().is_none())
     .then_some((name, *rank))
 }
@@ -509,6 +509,7 @@ fn exact_standing(effect: &ProficiencyOutcome, guard: Option<&Condition>) -> Opt
 fn replacement_note<'a>(
     replacement: &atlas_domain::ProficiencyReplacement,
     effect: &'a ProficiencyOutcome,
+    availability: &'a Option<Condition>,
     count: u8,
     covered: &mut grants::Coverage<'a>,
 ) -> String {
@@ -525,7 +526,7 @@ fn replacement_note<'a>(
         covered.express(GuardRole::Eligibility, test);
     }
     if let atlas_domain::ProficiencySubject::Skill { name } = &effect.subject {
-        let selected = effect.availability.as_ref().and_then(selected_training);
+        let selected = availability.as_ref().and_then(selected_training);
         let when = selected.as_deref().unwrap_or(when);
         let eligibility = prior
             .map(|rank| format!(" and you’re {rank} in {name}"))
@@ -572,10 +573,12 @@ fn substitution_note(pair: &atlas_domain::FeatSubstitution, records: &Records) -
 pub(super) fn notes(
     owner: &RecordKey,
     outcome: &ProficiencyOutcome,
+    context: &atlas_domain::RankContext,
+    activation: &Option<Condition>,
     records: &Records,
 ) -> Vec<String> {
     let mut notes = outcome.restrictions.clone();
-    if outcome.optional_choice {
+    if context.optional_choice {
         notes.push("You can decline this choice.".into());
     }
     if let Some(pair) = &outcome.with_replacement {
@@ -584,13 +587,19 @@ pub(super) fn notes(
     let choice = outcome.decision.as_ref();
     let name = proficiency_subject_label(&outcome.subject);
     let mut covered = grants::Coverage::default();
-    if let Some(replacement) = &outcome.replacement {
-        covered.replacement_trigger(outcome, replacement);
+    if let Some(replacement) = &context.replacement {
+        covered.replacement_trigger(&context.availability, replacement);
         let count = match choice {
             Some(ProficiencyDecision::Pick { count, .. }) => *count,
             _ => 1,
         };
-        notes.push(replacement_note(replacement, outcome, count, &mut covered));
+        notes.push(replacement_note(
+            replacement,
+            outcome,
+            &context.availability,
+            count,
+            &mut covered,
+        ));
     }
     if let Some(stage) = &outcome.stage
         && !stage.label.is_empty()
@@ -617,10 +626,15 @@ pub(super) fn notes(
         outcome.selection,
         OutcomeSelection::Named | OutcomeSelection::Open
     );
-    let eligibility = outcome
-        .eligibility
-        .as_ref()
-        .and_then(|c| remaining_condition(c, outcome, GuardRole::Eligibility, &covered));
+    let eligibility = outcome.eligibility.as_ref().and_then(|c| {
+        remaining_condition(
+            c,
+            outcome,
+            GuardRole::Eligibility,
+            context.earlier_pick,
+            &covered,
+        )
+    });
     match (choice, eligibility.as_ref(), selected) {
         (Some(ProficiencyDecision::Pick { position, count: 2 }), guard, true)
             if matches!(outcome.subject, ProficiencySubject::SkillGroup { .. }) =>
@@ -733,7 +747,9 @@ pub(super) fn notes(
         (_, Some(guard), selected) => notes.push(
             initial_eligibility(owner, outcome, guard, EligibilityView::Focused).unwrap_or_else(
                 || {
-                    if let Some(test) = prior_skill_choice(outcome) {
+                    if context.replacement.is_none()
+                        && let Some(test) = prior_skill_choice(outcome)
+                    {
                         let when = prior_choice_condition(owner, test);
                         format!("{when}, you can choose {name}.")
                     } else if selected {
@@ -746,7 +762,7 @@ pub(super) fn notes(
                 },
             ),
         ),
-        (_, None, true) if outcome.replacement.is_some() => {}
+        (_, None, true) if context.replacement.is_some() => {}
         (_, None, true)
             if outcome.selection == OutcomeSelection::Named && !outcome.restrictions.is_empty() => {
         }
@@ -770,12 +786,12 @@ pub(super) fn notes(
         _ => {}
     }
     for (role, guard) in [
-        (GuardRole::Availability, &outcome.availability),
-        (GuardRole::Activation, &outcome.activation),
+        (GuardRole::Availability, &context.availability),
+        (GuardRole::Activation, activation),
     ] {
         if let Some(other) = guard
             .as_ref()
-            .and_then(|g| remaining_condition(g, outcome, role, &covered))
+            .and_then(|g| remaining_condition(g, outcome, role, context.earlier_pick, &covered))
         {
             notes.push(restriction(&other, records));
         }
@@ -787,7 +803,7 @@ pub(super) fn notes(
 }
 
 use atlas_domain::{
-    Advancement, Capability, CapabilityGuard as Guard, ChangeOperation as Operation, DeferredGrant,
+    Advancement, Capability, CapabilityGuard as Guard, ChangeOperation as Operation, Receipt,
     SpellAdvancementEffect as Spell,
 };
 
@@ -804,25 +820,33 @@ pub(super) fn target_label(target: &Capability) -> String {
     label
 }
 
-pub(super) fn deferred_notes(grant: &DeferredGrant, producer: Option<&str>) -> Vec<String> {
-    let mut notes = vec![match (producer, grant.input.selector) {
-        (Some(name), Some(_)) => {
-            format!("You can choose this benefit if you previously gained {name}.")
-        }
-        (Some(name), None) => format!("Applies if you previously gained {name}."),
-        _ => "Depends on an earlier selection.".to_owned(),
-    }];
-    if grant.input.excludes.is_some() {
+pub(super) fn deferred_notes(grant: &Receipt, producer: Option<&str>) -> Vec<String> {
+    let mut notes = vec![
+        match (producer, grant.earlier.as_ref().and_then(|e| e.selector)) {
+            (Some(name), Some(_)) => {
+                format!("You can choose this benefit if you previously gained {name}.")
+            }
+            (Some(name), None) => format!("Applies if you previously gained {name}."),
+            _ => "Depends on an earlier selection.".to_owned(),
+        },
+    ];
+    if grant.earlier.as_ref().is_some_and(|e| e.excludes.is_some()) {
         notes.push("You can’t choose a benefit you already have.".into());
     }
     notes
 }
 
-pub(super) fn change_notes(effect: &Advancement) -> (&'static str, Vec<String>) {
+pub(super) fn change_notes(
+    effect: &Advancement,
+    condition: Option<&atlas_domain::ActivationCondition>,
+) -> (&'static str, Vec<String>) {
     let mut notes = vec![];
     let verb = match effect {
         Advancement::Capability(c) => {
-            if let Some(g) = &c.condition {
+            if let Some(atlas_domain::Condition::Test(atlas_domain::GuardTest::Capability {
+                test: g,
+            })) = condition
+            {
                 notes.push(match g {
                     Guard::PriorVision { ancestry_low_light, prior_low_light, repeat, otherwise, exclude_darkvision } => {
                         let mut tests = vec![];
@@ -940,4 +964,4 @@ mod grants;
 pub(super) use grants::{RankBlock, grant_view};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

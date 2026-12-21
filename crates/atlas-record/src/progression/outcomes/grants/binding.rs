@@ -69,7 +69,7 @@ fn gate(test: &[Subject], when: Option<Threshold>) -> Option<ActivationCondition
     }
 }
 
-fn restrict(row: &mut ProficiencyOutcome, excluded: &[Subject]) {
+fn restrict(row: &mut PendingRank, excluded: &[Subject]) {
     row.members = members()
         .filter(|m| {
             !excluded
@@ -85,7 +85,7 @@ fn expand(
     terms: &[Lesson],
     clause: &str,
     excluded: &[Subject],
-) -> Option<Vec<ProficiencyOutcome>> {
+) -> Option<Vec<PendingRank>> {
     let mut rows = Vec::new();
     for term in terms {
         let field = match term.source {
@@ -97,23 +97,23 @@ fn expand(
             None => None,
         };
         for (i, s) in subjects(&term.subjects)?.into_iter().enumerate() {
-            let mut row = ProficiencyOutcome::fixed(field.into(), s.clone(), term.rank.base());
-            row.level = term.level;
-            row.selection = term.selection.unwrap_or(OutcomeSelection::Fixed);
-            row.producer = producer;
-            row.option = match term.option {
+            let mut row = PendingRank::fixed(field.into(), s.clone(), term.rank.base());
+            row.effect.level = term.level;
+            row.effect.selection = term.selection.unwrap_or(OutcomeSelection::Fixed);
+            row.effect.producer = producer;
+            row.effect.option = match term.option {
                 Some(first) => Some(first.checked_add(i)?),
                 None => None,
             };
-            row.restrictions.clone_from(&term.restrictions);
+            row.effect.restrictions.clone_from(&term.restrictions);
             if !term.structured {
-                row.written = Some(term.clause.as_deref().unwrap_or(clause).into());
+                row.effect.written = Some(term.clause.as_deref().unwrap_or(clause).into());
             }
             if term.increase {
-                row.change = ProficiencyChange::IncreaseOne;
+                row.effect.change = ProficiencyChange::IncreaseOne;
             }
             if let Some(position) = term.position {
-                row.decision = Picks::DistinctPair.locator(position);
+                row.effect.decision = Picks::DistinctPair.locator(position);
             }
             if s == selected_skill() {
                 match &term.except {
@@ -138,7 +138,7 @@ fn expand(
                 },
             };
             if let LessonRank::Fixed(_) = term.rank {
-                row.eligibility = if let Some(rank) = term.requires {
+                row.effect.eligibility = if let Some(rank) = term.requires {
                     let first = prior(&s, GrantComparison::Exact, rank);
                     Some(match also {
                         Some(next) => ActivationCondition::All(vec![first, next]),
@@ -153,18 +153,18 @@ fn expand(
                     (Rank::Expert, Threshold::Trained),
                 ] {
                     let mut stage = row.clone();
-                    stage.rank = rank;
+                    stage.effect.rank = rank;
                     let mut guard = prior(&s, GrantComparison::Exact, required);
                     if rank == Rank::Expert {
-                        stage.field = access::description().into();
+                        stage.effect.field = access::description().into();
                         if let Some(other) = &also {
                             guard = ActivationCondition::All(vec![guard, other.clone()]);
                         }
                     }
-                    if row.selection == OutcomeSelection::Automatic {
+                    if row.effect.selection == OutcomeSelection::Automatic {
                         stage.activation = Some(guard);
                     } else {
-                        stage.eligibility = Some(guard);
+                        stage.effect.eligibility = Some(guard);
                     }
                     rows.push(stage);
                 }
@@ -172,8 +172,8 @@ fn expand(
             }
             rows.push(row.clone());
             for stage in &term.then {
-                row.level = Some(stage.level);
-                row.rank = stage.rank;
+                row.effect.level = Some(stage.level);
+                row.effect.rank = stage.rank;
                 rows.push(row.clone());
             }
         }
@@ -185,21 +185,21 @@ fn expand(
 // destination retain only source choices that would leave it available.
 fn selected_fallback(
     context: &Context,
-    base: &[ProficiencyOutcome],
-    rows: &mut Vec<ProficiencyOutcome>,
+    base: &[PendingRank],
+    rows: &mut Vec<PendingRank>,
 ) -> Option<()> {
     let [pool] = rows.as_slice() else { return None };
     let mut choices = Vec::new();
     let mut names = std::collections::BTreeSet::new();
     for entry in base {
-        let Subject::Skill { name } = &entry.subject else {
+        let Subject::Skill { name } = &entry.effect.subject else {
             return None;
         };
         if !names.insert(name) {
             return None;
         }
-        let producer = entry.producer?;
-        let option = entry.option?;
+        let producer = entry.effect.producer?;
+        let option = entry.effect.option?;
         let Some(RuleSource::ChoiceSet(prompt)) = context.rules.slots.get(producer)? else {
             return None;
         };
@@ -209,7 +209,7 @@ fn selected_fallback(
         let Value::String(value) = options.get(option)?.value.as_value()? else {
             return None;
         };
-        let label_token = match &entry.decision {
+        let label_token = match &entry.effect.decision {
             Some(ProficiencyDecision::OptionLabel { token, .. }) => Some(token.clone()),
             _ => None,
         };
@@ -222,7 +222,11 @@ fn selected_fallback(
                 label: None,
                 parent: None,
             }),
-            prior(&entry.subject, GrantComparison::AtLeast, Threshold::Trained),
+            prior(
+                &entry.effect.subject,
+                GrantComparison::AtLeast,
+                Threshold::Trained,
+            ),
         ]));
     }
     let mut result = pool.clone();
@@ -234,7 +238,7 @@ fn selected_fallback(
         let mut other = pool.clone();
         other
             .members
-            .retain(|m| matches!(&entry.subject,Subject::Skill{name} if name==&m.name));
+            .retain(|m| matches!(&entry.effect.subject,Subject::Skill{name} if name==&m.name));
         if other.members.is_empty() {
             continue;
         }
@@ -254,16 +258,16 @@ impl Fallback {
         inputs: &Inputs,
         fields: &[&str],
         context: &Context,
-        base: &[ProficiencyOutcome],
+        base: &[PendingRank],
         clause: &str,
-    ) -> Option<(ProficiencyReplacement, Picks, Vec<ProficiencyOutcome>)> {
+    ) -> Option<(ProficiencyReplacement, Picks, Vec<PendingRank>)> {
         let affected = match &self.subjects {
             Some(names) => subjects(names)?,
             None => {
                 let mut result = Vec::new();
                 for e in base {
-                    if !result.contains(&e.subject) {
-                        result.push(e.subject.clone());
+                    if !result.contains(&e.effect.subject) {
+                        result.push(e.effect.subject.clone());
                     }
                 }
                 result
@@ -271,13 +275,13 @@ impl Fallback {
         };
         let excluded = if self.selected { &[][..] } else { &affected };
         let mut rows = if self.grant.is_empty() {
-            let mut row = ProficiencyOutcome::fixed(
+            let mut row = PendingRank::fixed(
                 access::description().into(),
                 selected_skill(),
                 Rank::Trained,
             );
-            row.selection = OutcomeSelection::Open;
-            row.written = Some(clause.into());
+            row.effect.selection = OutcomeSelection::Open;
+            row.effect.written = Some(clause.into());
             restrict(&mut row, excluded);
             vec![row]
         } else {
@@ -310,11 +314,7 @@ impl Fallback {
 impl Award {
     // One option can train several subjects. Reuse its prompt and verified
     // source coordinates, including when the printed table corrects a skill.
-    fn bundles(
-        &self,
-        fields: &[&str],
-        original: &[ProficiencyOutcome],
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    fn bundles(&self, fields: &[&str], original: &[PendingRank]) -> Option<Vec<PendingRank>> {
         if original.len() != self.options.len() * self.claim.len() {
             return None;
         }
@@ -327,27 +327,29 @@ impl Award {
             for (slot, s) in subjects(&bundle.subjects)?.into_iter().enumerate() {
                 if self.claim.is_empty() {
                     let mut row =
-                        ProficiencyOutcome::fixed(access::description().into(), s, Rank::Trained);
-                    row.selection = OutcomeSelection::Named;
-                    row.decision = Some(label.clone());
-                    row.written = Some(self.clause.clone());
-                    row.option = Some(option);
+                        PendingRank::fixed(access::description().into(), s, Rank::Trained);
+                    row.effect.selection = OutcomeSelection::Named;
+                    row.effect.decision = Some(label.clone());
+                    row.effect.written = Some(self.clause.clone());
+                    row.effect.option = Some(option);
                     rows.push(row);
                     continue;
                 }
                 let id = fields.get(slot).unwrap_or(fields.first()?);
                 let witness = original.iter().find(|r| {
-                    r.option == Some(option)
-                        && r.field == *id
-                        && r.decision.as_ref() == Some(&label)
+                    r.effect.option == Some(option)
+                        && r.effect.field == *id
+                        && r.effect.decision.as_ref() == Some(&label)
                 })?;
                 let mut row = witness.clone();
-                row.subject = s;
+                row.effect.subject = s;
                 if slot >= self.claim.len() {
-                    row.field = access::description().into();
-                    row.written = Some(self.clause.clone());
+                    row.effect.field = access::description().into();
+                    row.effect.written = Some(self.clause.clone());
                 }
-                row.restrictions.extend(self.restriction.iter().cloned());
+                row.effect
+                    .restrictions
+                    .extend(self.restriction.iter().cloned());
                 rows.push(row);
             }
         }
@@ -368,7 +370,7 @@ impl Award {
         context: &Context,
         inputs: &Inputs,
         fields: &[&str],
-        original: Vec<ProficiencyOutcome>,
+        original: Vec<PendingRank>,
     ) -> Option<Pending> {
         let key = self.grant_key(inputs)?;
         let mut base = if !self.options.is_empty() {
@@ -377,15 +379,16 @@ impl Award {
             original
         } else {
             let rows = expand(inputs, fields, &self.grant, &self.clause, &[])?;
-            let same = |a: &ProficiencyOutcome, b: &ProficiencyOutcome| {
-                a.field == b.field
-                    && a.option == b.option
-                    && a.producer == b.producer
-                    && a.subject == b.subject
+            let same = |a: &PendingRank, b: &PendingRank| {
+                a.effect.field == b.effect.field
+                    && a.effect.option == b.effect.option
+                    && a.effect.producer == b.effect.producer
+                    && a.effect.subject == b.effect.subject
             };
             if original.iter().any(|o| !rows.iter().any(|r| same(o, r)))
                 || rows.iter().any(|r| {
-                    fields.contains(&r.field.as_str()) && !original.iter().any(|o| same(o, r))
+                    fields.contains(&r.effect.field.as_str())
+                        && !original.iter().any(|o| same(o, r))
                 })
             {
                 return None;
@@ -409,7 +412,7 @@ impl Award {
                 .iter_mut()
                 .chain(substitute.iter_mut().flat_map(|(_, _, rows)| rows))
             {
-                row.with_replacement = Some(Box::new(pair.clone()));
+                row.effect.with_replacement = Some(Box::new(pair.clone()));
             }
         }
         Some(Pending {
@@ -452,7 +455,7 @@ impl Training {
             let Some(&id) = decision
                 .base
                 .iter()
-                .find_map(|r| owners.get(r.field.as_str()))
+                .find_map(|r| owners.get(r.effect.field.as_str()))
             else {
                 retained.insert(index, decision.clone());
                 continue;
@@ -462,7 +465,7 @@ impl Training {
                 || !decision
                     .base
                     .iter()
-                    .all(|r| owners.get(r.field.as_str()) == Some(&id))
+                    .all(|r| owners.get(r.effect.field.as_str()) == Some(&id))
             {
                 return None;
             }
@@ -472,15 +475,18 @@ impl Training {
         for (i, (award, original)) in self.award.iter().zip(grouped).enumerate() {
             if fields[i]
                 .iter()
-                .any(|f| !original.iter().any(|r| r.field == *f))
+                .any(|f| !original.iter().any(|r| r.effect.field == *f))
             {
                 return None;
             }
             let bound = award.bind(context, inputs, &fields[i], original)?;
             if award.written_choice()
-                && source
-                    .iter()
-                    .any(|existing| bound.base.iter().any(|r| r.subject == existing.subject))
+                && source.iter().any(|existing| {
+                    bound
+                        .base
+                        .iter()
+                        .any(|r| r.effect.subject == existing.effect.subject)
+                })
             {
                 return None;
             }
@@ -607,12 +613,12 @@ impl Binding<'_> {
     pub(in crate::progression::outcomes) fn rejects(
         &self,
         index: usize,
-        rows: &[ProficiencyOutcome],
+        rows: &[PendingRank],
     ) -> bool {
         if self.conflicts.contains(&index)
             && rows.iter().any(|row| {
-                row.rank == Rank::Trained
-                    && row.selection == OutcomeSelection::Fixed
+                row.effect.rank == Rank::Trained
+                    && row.effect.selection == OutcomeSelection::Fixed
                     && row.activation.is_none()
             })
         {
@@ -624,15 +630,15 @@ impl Binding<'_> {
         let [row] = rows else {
             return true;
         };
-        row.subject != selected_skill()
-            || row.rank != rank
-            || row.level.is_some()
+        row.effect.subject != selected_skill()
+            || row.effect.rank != rank
+            || row.effect.level.is_some()
             || row.availability.is_some()
             || row.activation.is_some()
             || row.optional_choice
-            || row.eligibility
+            || row.effect.eligibility
                 != Some(ActivationCondition::Test(GuardTest::PriorRank {
-                    subject: row.subject.clone(),
+                    subject: row.effect.subject.clone(),
                     comparison: GrantComparison::Exact,
                     rank: ProficiencyState::Ranked(requires),
                 }))
@@ -654,7 +660,8 @@ impl Binding<'_> {
         if self.verified {
             evidence.grants.0.retain(|decision| {
                 !decision.base.iter().any(|row| {
-                    row.field
+                    row.effect
+                        .field
                         .strip_prefix("/system/rules/")
                         .and_then(|p| p.parse().ok())
                         .is_some_and(|i: usize| self.reserved.contains(&i))
@@ -685,7 +692,8 @@ pub(in crate::progression::outcomes) fn coawards(
             let target = award.coaward.as_ref()?;
             let key = award.grant_key(&Inputs::new(rules))?;
             let grant = evidence.grants.iter().find(|g| g.key == key)?;
-            let [choice] = grant.alternatives.as_slice() else {
+            let mut choices = grant.rank_options();
+            let (Some(choice), None) = (choices.next(), choices.next()) else {
                 return None;
             };
             (choice.picks == 1
@@ -693,8 +701,8 @@ pub(in crate::progression::outcomes) fn coawards(
                 && choice.effects.iter().all(|b| {
                     let row = &b.effect;
                     row.lifetime.supports_permanent_training()
-                        && row.availability.is_none()
-                        && row.activation.is_none()
+                        && b.availability.is_none()
+                        && b.activation.is_none()
                         && row.eligibility.is_none()
                         && row.level.is_none()
                         && row.rank == Rank::Trained

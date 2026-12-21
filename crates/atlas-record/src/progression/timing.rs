@@ -111,7 +111,11 @@ fn prompt_guard(g: &Condition) -> bool {
 }
 
 /// Before resolving same-provider dependencies. Consumers use the finalized branch timing.
-pub(super) fn initial_proficiency(provider: Option<u8>, row: &ProficiencyOutcome) -> OutcomeTiming {
+pub(super) fn initial_proficiency(
+    provider: Option<u8>,
+    row: &ProficiencyOutcome,
+    activation: Option<&Condition>,
+) -> OutcomeTiming {
     if let Some(stage) = &row.stage
         && stage.selector.is_some()
         && let atlas_domain::GrantLifetime::Temporary { trigger, .. } = &row.lifetime
@@ -127,10 +131,7 @@ pub(super) fn initial_proficiency(provider: Option<u8>, row: &ProficiencyOutcome
             earliest_level,
         };
     }
-    let unresolved = row
-        .activation
-        .as_ref()
-        .is_some_and(|c| !c.implied_by(row) && !local(c, &row.subject));
+    let unresolved = activation.is_some_and(|c| !c.implied_by(row) && !local(c, &row.subject));
     if let atlas_domain::GrantLifetime::Temporary { trigger, .. } = &row.lifetime {
         return match trigger {
             Trigger::Unknown => unknown(),
@@ -160,54 +161,50 @@ pub(super) fn initial_proficiency(provider: Option<u8>, row: &ProficiencyOutcome
 
 // Only an unconditional rank on the same provider can date an upgrade
 // gated by another subject. Read validated grants before applying changes.
-pub(super) fn resolve_prior_ranks(grants: &mut [atlas_domain::ProficiencyGrant]) {
+pub(super) fn resolve_prior_ranks(grants: &mut [atlas_domain::Grant]) {
     use atlas_domain::GrantComparison;
     let mut updates = Vec::new();
     for (index, grant) in grants.iter().enumerate() {
-        for (alternative, group) in grant.alternatives.iter().enumerate() {
-            for (position, branch) in group.effects.iter().enumerate() {
-                let row = &branch.effect;
-                let (
-                    Some(Condition::Test(GuardTest::PriorRank {
-                        subject,
-                        comparison,
-                        rank,
-                    })),
-                    Some(start),
-                ) = (&row.eligibility, branch.timing.earliest_level)
-                else {
-                    continue;
-                };
-                if subject == &row.subject || row.lifetime.duration() != OutcomeDuration::Temporary
-                {
-                    continue;
-                }
-                let level = match comparison {
-                    GrantComparison::AtLeast | GrantComparison::Exact if rank.value() > 0 => {
-                        supported_level(
-                            grants,
-                            subject,
-                            rank.value(),
-                            *comparison == GrantComparison::Exact,
-                            start,
-                        )
-                    }
-                    GrantComparison::Above => {
-                        supported_level(grants, subject, rank.value() + 1, false, start)
-                    }
-                    _ => continue,
-                };
-                updates.push((index, alternative, position, level));
+        for ((step, _), branch, row) in grant.ranks() {
+            let (
+                Some(Condition::Test(GuardTest::PriorRank {
+                    subject,
+                    comparison,
+                    rank,
+                })),
+                Some(start),
+            ) = (&row.eligibility, branch.timing.earliest_level)
+            else {
+                continue;
+            };
+            if subject == &row.subject || row.lifetime.duration() != OutcomeDuration::Temporary {
+                continue;
             }
+            let level = match comparison {
+                GrantComparison::AtLeast | GrantComparison::Exact if rank.value() > 0 => {
+                    supported_level(
+                        grants,
+                        subject,
+                        rank.value(),
+                        *comparison == GrantComparison::Exact,
+                        start,
+                    )
+                }
+                GrantComparison::Above => {
+                    supported_level(grants, subject, rank.value() + 1, false, start)
+                }
+                _ => continue,
+            };
+            updates.push((index, step, level));
         }
     }
-    for (i, a, p, level) in updates {
-        grants[i].alternatives[a].effects[p].timing.earliest_level = level;
+    for (i, step, level) in updates {
+        grants[i].steps[step].timing.earliest_level = level;
     }
 }
 
 fn supported_level(
-    grants: &[atlas_domain::ProficiencyGrant],
+    grants: &[atlas_domain::Grant],
     subject: &atlas_domain::ProficiencySubject,
     minimum: u8,
     exact: bool,
@@ -215,29 +212,23 @@ fn supported_level(
 ) -> Option<u8> {
     use atlas_domain::OutcomeSelection;
     let mut schedules = grants.iter().filter(|g| {
-        g.branches().any(|(_, b)| {
-            &b.effect.subject == subject
-                && b.effect.lifetime.duration() == OutcomeDuration::Permanent
+        g.ranks().any(|(_, _, p)| {
+            &p.subject == subject && p.lifetime.duration() == OutcomeDuration::Permanent
         })
     });
     let schedule = schedules.next()?;
-    let [base] = schedule.alternatives.as_slice() else {
-        return None;
-    };
-    if schedules.next().is_some() || base.picks != 0 {
+    if schedules.next().is_some() || schedule.choice.is_some() {
         return None;
     }
     let mut first = None;
     let mut higher = None;
-    for branch in base.effects.iter().filter(|b| &b.effect.subject == subject) {
-        let p = &branch.effect;
+    for (_, branch, p) in schedule.ranks().filter(|(_, _, p)| &p.subject == subject) {
         if p.selection != OutcomeSelection::Fixed
             || p.lifetime.duration() != OutcomeDuration::Permanent
             || p.stage.is_some()
             || p.decision.is_some()
-            || p.availability.is_some()
             || p.eligibility.is_some()
-            || p.activation.is_some()
+            || branch.condition.is_some()
             || !p.restrictions.is_empty()
             || !matches!(branch.timing.trigger, Trigger::Level | Trigger::Acquisition)
         {
@@ -245,9 +236,9 @@ fn supported_level(
         }
         let level = branch.timing.earliest_level?;
         if let Some(required) = p.increase_from()
-            && !base.effects.iter().any(|prior| {
-                prior.effect.subject == *subject
-                    && required == atlas_domain::ProficiencyState::Ranked(prior.effect.rank)
+            && !schedule.ranks().any(|(_, prior, effect)| {
+                effect.subject == *subject
+                    && required == atlas_domain::ProficiencyState::Ranked(effect.rank)
                     && prior.timing.earliest_level.is_some_and(|l| l <= level)
             })
         {
@@ -326,41 +317,41 @@ mod tests {
     use super::*;
     #[test]
     fn exact_rank_opportunities_need_a_unique_unconditional_window() {
-        use atlas_domain::{
-            ProficiencyAlternative, ProficiencyBranch, ProficiencyGrant, ProficiencyRank::*,
-            ProficiencySubject,
-        };
+        use atlas_domain::{Effect, Grant, ProficiencyRank::*, ProficiencySubject, Step};
         let subject = ProficiencySubject::Lore {
             name: "Sailing Lore".into(),
         };
-        let stage = |rank, level| ProficiencyBranch {
-            effect: ProficiencyOutcome::fixed("test".into(), subject.clone(), rank),
+        let stage = |rank, level| Step {
             timing: direct(Some(4), Some(level)),
+            condition: None,
+            slot: None,
+            option: None,
+            effects: vec![Effect::Proficiency(Box::new(ProficiencyOutcome::fixed(
+                "test".into(),
+                subject.clone(),
+                rank,
+            )))],
         };
-        let mut source = ProficiencyGrant {
+        let mut source = Grant {
             equipment: vec![],
             key: "schedule".into(),
             inherited_from: None,
-            alternatives: vec![ProficiencyAlternative {
-                picks: 0,
-                distinct: false,
-                replacement: None,
-                effects: vec![stage(Legendary, 15), stage(Master, 7)],
-            }],
+            choice: None,
+            prompts: vec![],
+            steps: vec![stage(Legendary, 15), stage(Master, 7)],
         };
-        let at = |grants: &[ProficiencyGrant], start| {
+        let at = |grants: &[Grant], start| {
             supported_level(grants, &subject, Master.value(), true, start)
         };
         assert_eq!(at(&[source.clone(), source.clone()], 4), None);
-        let get = |source: &ProficiencyGrant, start| at(std::slice::from_ref(source), start);
+        let get = |source: &Grant, start| at(std::slice::from_ref(source), start);
         assert_eq!(get(&source, 4), Some(7));
         assert_eq!(get(&source, 9), Some(9));
         assert_eq!(get(&source, 15), None);
-        source.alternatives[0].effects[1].timing.earliest_level = Some(15);
+        source.steps[1].timing.earliest_level = Some(15);
         assert_eq!(get(&source, 4), None);
-        source.alternatives[0].effects[1] = stage(Master, 7);
-        source.alternatives[0].effects[1].effect.availability =
-            Some(Condition::Test(GuardTest::DifferentPick { producer: 1 }));
+        source.steps[1] = stage(Master, 7);
+        source.steps[1].condition = Some(Condition::Test(GuardTest::DifferentPick { producer: 1 }));
         assert_eq!(get(&source, 4), None);
     }
 
@@ -373,16 +364,22 @@ mod tests {
             },
             atlas_domain::ProficiencyRank::Trained,
         );
-        assert_eq!(initial_proficiency(Some(1), &row), direct(Some(1), None));
+        assert_eq!(
+            initial_proficiency(Some(1), &row, None),
+            direct(Some(1), None)
+        );
         row.rank = atlas_domain::ProficiencyRank::Expert;
-        row.activation = Some(Condition::Test(GuardTest::PriorRank {
+        let activation = Some(Condition::Test(GuardTest::PriorRank {
             subject: atlas_domain::ProficiencySubject::Skill {
                 name: "Occultism".into(),
             },
             comparison: atlas_domain::GrantComparison::AtLeast,
             rank: atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Legendary),
         }));
-        assert_eq!(initial_proficiency(Some(1), &row), unknown());
+        assert_eq!(
+            initial_proficiency(Some(1), &row, activation.as_ref()),
+            unknown()
+        );
     }
     #[test]
     fn distinguish_provider_stage_and_unknown_conditions() {
@@ -401,13 +398,13 @@ mod tests {
             atlas_domain::ProficiencyRank::Expert,
         );
         assert_eq!(
-            initial_proficiency(Some(2), &row),
+            initial_proficiency(Some(2), &row, None),
             OutcomeTiming {
                 trigger: Trigger::Acquisition,
                 earliest_level: Some(2)
             }
         );
-        row.activation = Some(Condition::Test(GuardTest::Choice {
+        let activation = Some(Condition::Test(GuardTest::Choice {
             producer: 0,
             option: 1,
             value: "deception-expert".into(),
@@ -427,23 +424,29 @@ mod tests {
                     .into(),
             ))),
         }));
-        assert_eq!(initial_proficiency(Some(2), &row), direct(Some(2), None));
+        assert_eq!(
+            initial_proficiency(Some(2), &row, activation.as_ref()),
+            direct(Some(2), None)
+        );
         row.lifetime = atlas_domain::GrantLifetime::Temporary {
             trigger: Trigger::Unknown,
             expires: atlas_domain::Expiration::Unknown,
             prohibited: vec![],
             permission: None,
         };
-        assert_eq!(initial_proficiency(Some(2), &row), unknown());
+        assert_eq!(
+            initial_proficiency(Some(2), &row, activation.as_ref()),
+            unknown()
+        );
         row.lifetime = atlas_domain::GrantLifetime::event(atlas_domain::Expiration::Unknown);
-        row.activation = Some(Condition::Test(GuardTest::Option {
+        let activation = Some(Condition::Test(GuardTest::Option {
             family: GrantOption::Feature,
             value: "adept".into(),
             producer: None,
             label_token: None,
         }));
         assert_eq!(
-            initial_proficiency(Some(2), &row),
+            initial_proficiency(Some(2), &row, activation.as_ref()),
             OutcomeTiming {
                 trigger: Trigger::Event,
                 earliest_level: None

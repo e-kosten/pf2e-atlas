@@ -1,7 +1,7 @@
 //! Resolve one selected occurrence against its own checked premises. No
 //! storage, source reader, label, or UI policy participates in this proof.
 use crate::progression::EntryTest;
-use atlas_domain::GuardTest;
+use atlas_domain::{GuardTest, ReceiptLane};
 mod activation;
 use super::{
     AwardSkills, BuildCondition, EntryCondition as Fact, PrerequisiteClause, PrerequisiteEvidence,
@@ -9,9 +9,8 @@ use super::{
     access::{
         AccessMechanism,
         qualification::{AuthoredPrerequisiteRule as Authored, Clause},
-        selectable::SelectionRestrictions,
     },
-    awards::{PreparedReceipt, ReceiptLane},
+    awards::Award,
 };
 pub use activation::Activation;
 use atlas_domain::{ActivationCondition as Expression, RecordKey, SelectedClassOption};
@@ -73,7 +72,7 @@ pub enum Route<'a> {
     #[default]
     Offer,
     Explicit(&'a AccessMechanism),
-    Award(&'a PreparedReceipt),
+    Award(&'a Award),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -124,7 +123,7 @@ impl Route<'_> {
     fn policy(&self, has_requirements: bool) -> (Policy, Option<&Authored>) {
         let (rule, default) = match self {
             Self::Award(receipt) => (
-                receipt.terms.exception.as_ref().map(|(rule, _)| rule),
+                receipt.proof.exception.as_ref().map(|(rule, _)| rule),
                 if has_requirements {
                     Policy::Unresolved
                 } else {
@@ -139,17 +138,14 @@ impl Route<'_> {
                     Policy::Applies
                 },
             ),
-            Self::Explicit(AccessMechanism::Selectable { terms, .. })
-                if matches!(
-                    terms.restrictions,
-                    SelectionRestrictions::Dedication {
+            Self::Explicit(AccessMechanism::Selectable {
+                selection:
+                    atlas_domain::AccessSelection::MulticlassDedication {
                         waive_attributes_if_aiuvarin: true,
                         ..
-                    }
-                ) =>
-            {
-                (None, Policy::Adjusted)
-            }
+                    },
+                ..
+            }) => (None, Policy::Adjusted),
             _ => (None, Policy::Applies),
         };
         (
@@ -259,12 +255,11 @@ pub fn qualify<'a>(
         Route::Award(receipt) => Some(receipt),
         _ => None,
     };
-    let declaration = receipt.and_then(|r| r.terms.declaration.as_ref());
+    let declaration = receipt.and_then(|r| r.proof.declaration.as_ref());
     let activation = declaration.map(|d| &d.activation);
     let viable = provider != target
         && receipt.is_none_or(|r| {
-            r.terms.substitution.is_some()
-                || declaration.is_some_and(super::Declaration::permits_proof)
+            r.receipt.substitution.is_some() || declaration.is_some_and(|d| d.verified)
         });
     let mut established = |node: &Requirement<'_>| {
         if !viable {
@@ -274,13 +269,9 @@ pub fn qualify<'a>(
             Premise::Provider
         } else if activation.is_some_and(|guard| stated_trigger(node, guard)) {
             Premise::Declaration
-        } else if let Some(addresses) = receipt.and_then(|r| {
-            training_evidence(
-                node,
-                &r.terms.training,
-                declaration.and_then(|d| d.condition.as_ref()),
-            )
-        }) {
+        } else if let Some(addresses) =
+            receipt.and_then(|r| training_evidence(node, &r.proof.training, r.condition.as_ref()))
+        {
             for (field, producer) in addresses {
                 proved.push(Proof {
                     path: node.path.clone(),
@@ -305,11 +296,13 @@ pub fn qualify<'a>(
         .filter_map(|node| remaining(node, &mut established))
         .collect::<Vec<_>>();
     let entry = receipt.is_some_and(|receipt| {
-        receipt.lane == ReceiptLane::Fixed
-            || (receipt.lane == ReceiptLane::Declared
+        receipt.receipt.lane == ReceiptLane::Fixed
+            || (receipt.receipt.lane == ReceiptLane::Declared
                 && declaration.is_some_and(|d| {
                     d.rule_index.is_some()
-                        && d.evaluation == atlas_domain::ProgressionGrantTriggerTiming::OnGrant
+                        && receipt.receipt.declaration.as_ref().is_some_and(|decl| {
+                            decl.evaluation == atlas_domain::ProgressionGrantTriggerTiming::OnGrant
+                        })
                 }))
     });
     let normal_entry = if viable

@@ -47,7 +47,7 @@ pub enum Capability {
         restriction: String,
     },
     Speed {
-        movement: String,
+        movement: atlas_domain::Movement,
         floors: Vec<Floor>,
     },
 }

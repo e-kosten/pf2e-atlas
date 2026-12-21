@@ -2,30 +2,81 @@
 use super::outcomes::{CATALOG, admission::Capability as Review};
 use crate::source_record::{ItemSourceView, SourceNodeView, class_choices};
 use atlas_domain::{
-    Advancement, Capability as Target, CapabilityChange as Change, CapabilityGuard as Guard,
-    ChangeOperation as Operation, GrantLifetime,
+    ActivationCondition, Advancement, Capability as Target, CapabilityChange,
+    CapabilityGuard as Guard, ChangeOperation as Operation, Effect, Grant, GrantLifetime,
+    GuardTest, Step,
 };
 use atlas_foundry_model::{
     RuleSource, SourcePresence,
     generated::{JSONValue, PredicateStatement as Atom, SourceFromSchemaAELikeSchemaMode as Mode},
 };
 
+// Reconcile conflicting source evidence before admitting a step.
+struct Change {
+    effect: CapabilityChange,
+    condition: Option<Guard>,
+}
+
 fn change(field: String, target: Target, operation: Operation) -> Change {
     Change {
-        field,
-        target,
-        operation,
-        level: None,
-        lifetime: GrantLifetime::Permanent,
+        effect: CapabilityChange {
+            field,
+            target,
+            operation,
+            level: None,
+            lifetime: GrantLifetime::Permanent,
+            imprecise_range_feet: None,
+            written: None,
+        },
         condition: None,
-        imprecise_range_feet: None,
-        written: None,
+    }
+}
+
+/// The caller supplies a single verified source decision. Same-level effects
+/// of that decision share their step, including signature spells with slots.
+pub(super) fn schedule(
+    provider: Option<u8>,
+    mut entries: Vec<(Advancement, Option<Guard>)>,
+) -> Grant {
+    entries.sort_by_key(|(a, _)| a.level());
+    let key = entries[0].0.field().to_owned();
+    let mut steps: Vec<Step> = vec![];
+    let mut stage = None;
+    for (a, guard) in entries {
+        let condition = guard.map(|test| ActivationCondition::Test(GuardTest::Capability { test }));
+        let timing = super::timing::advancement(provider, &a);
+        let level = a.level();
+        let effect = Effect::Advancement(Box::new(a));
+        if let Some(step) = steps.last_mut()
+            && stage == level
+            && step.condition == condition
+            && step.timing == timing
+        {
+            step.effects.push(effect);
+        } else {
+            steps.push(Step {
+                timing,
+                condition,
+                option: None,
+                slot: None,
+                effects: vec![effect],
+            });
+            stage = level;
+        }
+    }
+    Grant {
+        key,
+        steps,
+        choice: None,
+        prompts: vec![],
+        inherited_from: None,
+        equipment: vec![],
     }
 }
 
 mod senses;
 
-pub fn from_record(rules: &super::RuleInputs) -> Vec<Advancement> {
+pub fn from_record(rules: &super::RuleInputs) -> Vec<Grant> {
     let record = rules.record;
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return vec![];
@@ -98,8 +149,8 @@ pub fn from_record(rules: &super::RuleInputs) -> Vec<Advancement> {
                 && &reference == feature
                 && text.matches(clause).count() == 1
             {
-                row.operation = Operation::Replace { with: with.clone() };
-                row.written = Some(clause.clone());
+                row.effect.operation = Operation::Replace { with: with.clone() };
+                row.effect.written = Some(clause.clone());
             }
             changes.push(row)
         }
@@ -115,13 +166,20 @@ pub fn from_record(rules: &super::RuleInputs) -> Vec<Advancement> {
             Target::LanguageChoice,
             Operation::Choose { count: 1 },
         );
-        row.lifetime = GrantLifetime::daily(vec![atlas_domain::ProhibitedUse::PermanentOption]);
+        row.effect.lifetime =
+            GrantLifetime::daily(vec![atlas_domain::ProhibitedUse::PermanentOption]);
         row.condition = Some(Guard::Restriction {
             text: restriction.clone(),
         });
-        row.written = Some(clause.clone());
+        row.effect.written = Some(clause.clone());
         changes.push(row)
     }
+    let provider = super::timing::provider_level(record);
+    let entry = |c: Change| (Advancement::Capability(c.effect), c.condition);
+    let mut grants: Vec<_> = changes
+        .drain(..)
+        .map(|c| schedule(provider, vec![entry(c)]))
+        .collect();
     for (i, rule) in rules.indexed() {
         append_rule(
             &mut changes,
@@ -130,8 +188,11 @@ pub fn from_record(rules: &super::RuleInputs) -> Vec<Advancement> {
             text,
             rule,
         );
+        if !changes.is_empty() {
+            grants.push(schedule(provider, changes.drain(..).map(entry).collect()));
+        }
     }
-    changes.into_iter().map(Advancement::Capability).collect()
+    grants
 }
 
 fn singleton(input: &SourcePresence<Vec<Atom>>) -> Option<&str> {
@@ -200,7 +261,7 @@ fn append_rule(
                 },
                 Operation::InheritCategory { category: actual },
             );
-            row.written = Some(clause.clone());
+            row.effect.written = Some(clause.clone());
             rows.push(row)
         }
         RuleSource::BaseSpeed(speed)
@@ -223,7 +284,7 @@ fn append_rule(
             let Some(floor) = floors.iter().find(|f| f.feet == feet) else {
                 return;
             };
-            if speed.selector.as_value() != Some(movement)
+            if speed.selector.as_value().map(String::as_str) != Some(movement.as_str())
                 || !text.contains(&floor.clause)
                 || floor
                     .repeat
@@ -244,7 +305,7 @@ fn append_rule(
             let mut row = change(
                 field,
                 Target::Speed {
-                    movement: movement.clone(),
+                    movement: *movement,
                 },
                 Operation::SpeedFloor { feet },
             );
@@ -252,7 +313,7 @@ fn append_rule(
                 name: floor.heritage.clone(),
                 or_repeat_for: floor.repeat.as_ref().map(|r| r.heritage.clone()),
             });
-            row.written = Some(floor.clause.clone());
+            row.effect.written = Some(floor.clause.clone());
             rows.push(row);
         }
         RuleSource::ActiveEffectLike(effect) if super::subjects::supported_upgrade(effect) => {
@@ -312,7 +373,7 @@ fn append_rule(
                     Target::FamiliarAbilities,
                     Operation::AdditionalCapacity { count },
                 );
-                row.level = level;
+                row.effect.level = level;
                 row.condition = Some(Guard::Restriction {
                     text: "For a witch’s familiar.".into(),
                 });

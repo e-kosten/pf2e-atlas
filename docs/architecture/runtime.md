@@ -117,7 +117,11 @@ occurrences are separate derived outputs. Original bytes/provenance, admission
 failures and detailed reports remain ingest/developer concerns.
 
 The record crate compiles reviewed progression declarations once per owner.
-Each preparation pass shares the decoded rule positions for an item. A rule
+Each preparation pass shares the decoded rule positions and checked literal
+options for an item. Prerequisite leaves and casting requirements keep
+the clause wording and source ranges separate from their domain operands.
+Qualification, subject keys and the API use those same operands. A selectable
+pool supplies its limits and restrictions in one typed selection. A rule
 that cannot be decoded retains its position, so an unrelated failure cannot
 renumber a prompt, erase valid awards or enable a duplicate prose fallback.
 Conflicting evidence for the same prompt or sense can withhold that award.
@@ -287,8 +291,10 @@ the linked parent’s verified choice and expiry. A missing witness withholds th
 stage. Display titles supply no mechanical evidence. Deep verification rebuilds
 them in its identity pass. Both passes interpret benefits in the context of
 that complete inventory. Retrieval pages distinct neighbors before resolving
-all their witnesses, batching the addressed grants and choice definitions. A deferred grant
-retains both the producer and consumer addresses. A spell slot retains its
+their witnesses. It loads the addressed grants and any shared prompts together.
+An award that depends on an earlier selection records that input on the
+receipt. If a declaration also supports the same occurrence, the receipt
+retains both sources and the step supplies its timing. A spell slot retains its
 tradition, source and rank. Replacement and suppression describe a change to
 an ordinary class schedule without rewriting that schedule.
 The Graph can traverse typed prerequisites, providers and rank steps within a

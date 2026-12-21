@@ -475,22 +475,17 @@ fn null_root_owners_from_embedded_only_matches_preserve_accepted_sets() {
 
 #[test]
 fn projected_collection_membership_agrees_with_nullable_truth_and_bound_owners() {
-    use super::tests::prerequisite;
+    use super::tests::{casting, prerequisite};
     use serde_json::json;
     let db = database();
     for id in 1..=6 {
         root(&db, id, if id == 6 { "action" } else { "feat" }, "common");
     }
     let named = "test:0000000000000004";
-    let casting =
-        |requirement| json!({"kind":"test","value":{"kind":"casting","requirement":requirement}});
     for (id, expression) in [
         (
             1,
-            casting(
-                json!({"kind":"named_spell","record_key":named,"name":"Spell",
-            "operand_range":{"start":0,"end":5},"text_range":{"start":0,"end":5}}),
-            ),
+            casting(json!({"kind":"named_spell","record_key":named,"qualification":null})),
         ),
         (2, casting(json!({"kind":"spell_slots"}))),
         (3, casting(json!({"kind":"focus_pool"}))),

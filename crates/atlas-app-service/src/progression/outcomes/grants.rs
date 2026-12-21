@@ -7,13 +7,12 @@ use super::{
 };
 use atlas_app_model::ProgressionGrantView as View;
 use atlas_domain::{
-    ActivationCondition as Guard, GrantComparison, ProficiencyAlternative as Alternative,
-    ProficiencyDecision as Decision, ProficiencyGrant as Grant, ProficiencyOutcome as Effect,
-    ProficiencyState, ProficiencySubject as Subject, RecordKey,
+    ActivationCondition as Guard, Grant, GrantComparison, ProficiencyDecision as Decision,
+    ProficiencyOutcome as Effect, ProficiencyState, ProficiencySubject as Subject, RankRef,
+    RecordKey, Training as Alternative,
 };
-use atlas_record::progression::grants::{Choice, Effect as PreparedEffect, Grant as PreparedGrant};
 use atlas_search::AtlasRetrievalService;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 mod tables;
 use tables::{
@@ -39,7 +38,7 @@ pub(super) fn standing(s: ProficiencyState) -> &'static str {
     }
 }
 
-fn pick_label(choice: &Alternative) -> String {
+fn pick_label(choice: &Alternative<'_>) -> String {
     match (choice.picks, choice.distinct) {
         (1, _) => "one skill".into(),
         (2, true) => "two different skills".into(),
@@ -50,7 +49,7 @@ fn pick_label(choice: &Alternative) -> String {
 }
 
 fn shared_prior<'a>(
-    choice: &'a Alternative,
+    choice: &Alternative<'a>,
     covered: &mut Coverage<'a>,
 ) -> Option<(GrantComparison, ProficiencyState)> {
     if choice.picks == 0 {
@@ -58,7 +57,7 @@ fn shared_prior<'a>(
     }
     let mut tests = Vec::new();
     for b in &choice.effects {
-        let p = &b.effect;
+        let p = b.effect;
         if p.selection == atlas_domain::OutcomeSelection::Fixed {
             if choice.picks == 2 {
                 continue;
@@ -71,7 +70,7 @@ fn shared_prior<'a>(
         {
             return None;
         }
-        let prior = prior(p)?;
+        let prior = prior(b)?;
         if prior.role != GuardRole::Eligibility {
             return None;
         }
@@ -109,7 +108,7 @@ fn fixed_award(effect: &Effect) -> String {
 
 /// A pair of specified increases is an assignment, not a menu of
 /// transitions. Only collapse the rows if both positions have the same pool.
-fn assigned_increases(choice: &Alternative) -> Option<Rendered<'_, String>> {
+fn assigned_increases<'a>(choice: &Alternative<'a>) -> Option<Rendered<'a, String>> {
     render(|covered| {
         covered.distinct_pair(choice);
 
@@ -120,10 +119,10 @@ fn assigned_increases(choice: &Alternative) -> Option<Rendered<'_, String>> {
         let mut domains = [BTreeSet::new(), BTreeSet::new()];
         let mut ranks = [None, None];
         for b in &choice.effects {
-            let p = &b.effect;
+            let p = b.effect;
             if p.pick().is_none()
                 && p.selection == atlas_domain::OutcomeSelection::Fixed
-                && prior(p).is_none()
+                && prior(b).is_none()
                 && p.level.is_none()
             {
                 fixed.push_str(&fixed_award(p));
@@ -132,7 +131,7 @@ fn assigned_increases(choice: &Alternative) -> Option<Rendered<'_, String>> {
             let i = usize::from(p.pick()?.checked_sub(1)?);
             let slot = ranks.get_mut(i)?;
             let from = p.increase_from()?;
-            let test = prior(p)?;
+            let test = prior(b)?;
             if p.level.is_some()
                 || test.comparison != GrantComparison::Exact
                 || test.from != from
@@ -149,8 +148,8 @@ fn assigned_increases(choice: &Alternative) -> Option<Rendered<'_, String>> {
                 }
                 Subject::SkillGroup {
                     group: atlas_domain::SkillGroup::AnySkill,
-                } if !p.members.is_empty() => {
-                    domains[i].extend(p.members.iter().map(|m| m.name.as_str()));
+                } if !b.members.is_empty() => {
+                    domains[i].extend(b.members.iter().map(|m| m.name.as_str()));
                 }
                 _ => return None,
             }
@@ -174,7 +173,7 @@ fn assigned_increases(choice: &Alternative) -> Option<Rendered<'_, String>> {
         if a == b {
             return None;
         }
-        let pool = if choice.effects.iter().all(|b| b.effect.members.is_empty()) {
+        let pool = if choice.effects.iter().all(|b| b.members.is_empty()) {
             let labels = domains[0].iter().copied().collect::<Vec<_>>();
             let (last, others) = labels.split_last()?;
             let names = if let [first] = others {
@@ -196,21 +195,21 @@ fn assigned_increases(choice: &Alternative) -> Option<Rendered<'_, String>> {
     })
 }
 
-fn replacement_summary(choice: &Alternative) -> Option<Rendered<'_, String>> {
+fn replacement_summary<'a>(choice: &Alternative<'a>) -> Option<Rendered<'a, String>> {
     render(|covered| {
         let change = choice.replacement.as_ref()?;
         for branch in &choice.effects {
-            covered.replacement_trigger(&branch.effect, change);
+            covered.replacement_trigger(branch.availability, change);
         }
         covered.distinct_pair(choice);
         replacement_text(choice, covered)
     })
 }
 
-fn replacement_text<'a>(choice: &'a Alternative, covered: &mut Coverage<'a>) -> Option<String> {
+fn replacement_text<'a>(choice: &Alternative<'a>, covered: &mut Coverage<'a>) -> Option<String> {
     let change = choice.replacement.as_ref()?;
     if choice.picks == 1 && choice.effects.len() > 1 {
-        let effects = || choice.effects.iter().map(|b| &b.effect);
+        let effects = || choice.effects.iter().map(|b| b.effect);
         if effects().all(|p| {
             p.selection == atlas_domain::OutcomeSelection::Named
                 && p.rank == atlas_domain::ProficiencyRank::Trained
@@ -232,10 +231,12 @@ fn replacement_text<'a>(choice: &'a Alternative, covered: &mut Coverage<'a>) -> 
                 }
             )
         }) {
-            let options = effects()
-                .map(|p| {
-                    let rank = standing(ProficiencyState::Ranked(p.rank));
-                    match prior(p) {
+            let options = choice
+                .effects
+                .iter()
+                .map(|b| {
+                    let rank = standing(ProficiencyState::Ranked(b.effect.rank));
+                    match prior(b) {
                         Some(test) if test.comparison == GrantComparison::Exact => {
                             test.express(covered);
                             format!("{rank} in a Lore skill you’re {} in", standing(test.from))
@@ -252,23 +253,17 @@ fn replacement_text<'a>(choice: &'a Alternative, covered: &mut Coverage<'a>) -> 
         }
     }
     if choice.picks == 2 {
-        let position = |i| {
-            choice
-                .effects
-                .iter()
-                .find(|b| b.effect.pick() == Some(i))
-                .map(|b| &b.effect)
-        };
+        let position = |i| choice.effects.iter().find(|b| b.effect.pick() == Some(i));
         let first = position(1)?;
         let second = position(2)?;
-        let qualification = |p: &Effect| prior(p).map(|test| (test.comparison, test.from));
+        let qualification = |p: &RankRef<'_>| prior(p).map(|test| (test.comparison, test.from));
         if qualification(first) != qualification(second)
-            || first.rank != second.rank
+            || first.effect.rank != second.effect.rank
             || first.members != second.members
         {
-            let mut describe = |p: &'a Effect| {
+            let mut describe = |p: &RankRef<'a>| {
                 let skill = if p.members.is_empty() {
-                    subject(&p.subject).into_owned()
+                    subject(&p.effect.subject).into_owned()
                 } else if first.members == second.members {
                     "one skill".into()
                 } else {
@@ -290,7 +285,7 @@ fn replacement_text<'a>(choice: &'a Alternative, covered: &mut Coverage<'a>) -> 
                 };
                 format!(
                     "become {} in {skill}{requirement}",
-                    standing(ProficiencyState::Ranked(p.rank))
+                    standing(ProficiencyState::Ranked(p.effect.rank))
                 )
             };
             return Some(format!(
@@ -301,9 +296,15 @@ fn replacement_text<'a>(choice: &'a Alternative, covered: &mut Coverage<'a>) -> 
             ));
         }
     }
-    let first = &choice.effects.first()?.effect;
-    let text = super::replacement_note(change, first, choice.picks, covered);
-    if let Some(test) = &first.eligibility
+    let first = choice.effects.first()?;
+    let text = super::replacement_note(
+        change,
+        first.effect,
+        first.availability,
+        choice.picks,
+        covered,
+    );
+    if let Some(test) = &first.effect.eligibility
         && covered.contains(GuardRole::Eligibility, test)
     {
         for other in &choice.effects[1..] {
@@ -317,15 +318,15 @@ fn replacement_text<'a>(choice: &'a Alternative, covered: &mut Coverage<'a>) -> 
     Some(text)
 }
 
-fn prior_choice_summary(owner: &RecordKey, choice: &Alternative) -> Option<String> {
-    let first = &choice.effects.first()?.effect;
+fn prior_choice_summary(owner: &RecordKey, choice: &Alternative<'_>) -> Option<String> {
+    let first = choice.effects.first()?.effect;
     let test = super::prior_skill_choice(first)?;
     if choice.picks != 1 || choice.replacement.is_some() {
         return None;
     }
     let mut names = Vec::new();
     for branch in &choice.effects {
-        let p = &branch.effect;
+        let p = branch.effect;
         if super::prior_skill_choice(p)? != test || p.rank != first.rank {
             return None;
         }
@@ -343,7 +344,7 @@ fn prior_choice_summary(owner: &RecordKey, choice: &Alternative) -> Option<Strin
 
 fn summary<'a>(
     owner: &RecordKey,
-    choice: &'a Alternative,
+    choice: &Alternative<'a>,
     table: bool,
 ) -> Option<Rendered<'a, String>> {
     render(|covered| {
@@ -352,7 +353,7 @@ fn summary<'a>(
             covered.distinct_pair(choice);
             for b in &choice.effects {
                 if b.effect.selection == atlas_domain::OutcomeSelection::Fixed {
-                    text.push_str(&fixed_award(&b.effect));
+                    text.push_str(&fixed_award(b.effect));
                 }
             }
         }
@@ -363,7 +364,7 @@ fn summary<'a>(
 
 fn summary_text<'a>(
     owner: &RecordKey,
-    choice: &'a Alternative,
+    choice: &Alternative<'a>,
     table: bool,
     covered: &mut Coverage<'a>,
 ) -> Option<String> {
@@ -374,11 +375,11 @@ fn summary_text<'a>(
         }
         return Some(text);
     }
-    let first = &choice
+    let branch = choice
         .effects
         .iter()
-        .find(|b| choice.picks != 2 || b.effect.selection != Fixed)?
-        .effect;
+        .find(|b| choice.picks != 2 || b.effect.selection != Fixed)?;
+    let first = branch.effect;
     let mut qualification = || {
         shared_prior(choice, covered)
             .map(|(comparison, from)| qualifier(comparison, from))
@@ -395,7 +396,7 @@ fn summary_text<'a>(
             names.into_iter().collect::<Vec<_>>().join(" and ")
         ));
     }
-    if !first.members.is_empty() {
+    if !branch.members.is_empty() {
         let count = pick_label(choice);
         if first.increase_from().is_some() {
             return Some(if choice.picks > 1 {
@@ -457,7 +458,7 @@ fn summary_text<'a>(
     let mut fixed = vec![];
     let mut named = vec![];
     for branch in &choice.effects {
-        let p = &branch.effect;
+        let p = branch.effect;
         let names = match p.selection {
             Fixed => &mut fixed,
             Named => &mut named,
@@ -482,7 +483,7 @@ fn summary_text<'a>(
                 .all(|b| b.effect.increase_from() == Some(from))
         {
             for b in &choice.effects {
-                if let Some(test) = prior(&b.effect)
+                if let Some(test) = prior(b)
                     && test.from == from
                     && test.comparison == GrantComparison::Exact
                 {
@@ -533,17 +534,17 @@ fn summary_text<'a>(
     Some(format!("Choose one {noun}{}.", qualification()))
 }
 
-fn branch_conditions(p: &Effect, covered: &Coverage<'_>) -> Vec<(GuardRole, Guard)> {
+fn branch_conditions(b: &RankRef<'_>, covered: &Coverage<'_>) -> Vec<(GuardRole, Guard)> {
     [
-        (GuardRole::Availability, &p.availability),
-        (GuardRole::Eligibility, &p.eligibility),
-        (GuardRole::Activation, &p.activation),
+        (GuardRole::Availability, b.availability),
+        (GuardRole::Eligibility, &b.effect.eligibility),
+        (GuardRole::Activation, b.activation),
     ]
     .into_iter()
     .filter_map(|(role, guard)| {
         Some((
             role,
-            super::remaining_condition(guard.as_ref()?, p, role, covered)?,
+            super::remaining_condition(guard.as_ref()?, b.effect, role, None, covered)?,
         ))
     })
     .collect()
@@ -551,21 +552,21 @@ fn branch_conditions(p: &Effect, covered: &Coverage<'_>) -> Vec<(GuardRole, Guar
 
 fn describe_conditions(
     owner: &RecordKey,
-    choice: &Alternative,
+    choice: &Alternative<'_>,
     has_table: bool,
     covered: &Coverage,
     records: &super::Records,
 ) -> Vec<String> {
     let mut notes = Vec::new();
 
-    let open = !choice.effects[0].effect.members.is_empty();
+    let open = !choice.effects[0].members.is_empty();
     let by_effect = choice
         .effects
         .iter()
-        .map(|b| branch_conditions(&b.effect, covered))
+        .map(|b| branch_conditions(b, covered))
         .collect::<Vec<_>>();
     for (i, b) in choice.effects.iter().enumerate() {
-        let p = &b.effect;
+        let p = b.effect;
         let mut add = |note: String| {
             if !notes.contains(&note) {
                 notes.push(note)
@@ -584,7 +585,7 @@ fn describe_conditions(
         if let Some(pair) = &p.with_replacement {
             add(super::substitution_note(pair, records));
         }
-        if p.optional_choice {
+        if b.optional_choice {
             add("You can decline this choice.".into());
         }
         for text in &p.restrictions {
@@ -616,7 +617,7 @@ fn describe_conditions(
         for entry @ (role, guard) in &by_effect[i] {
             let repeated = |acquisition: bool| {
                 choice.effects[..i].iter().enumerate().any(|(j, other)| {
-                    let o = &other.effect;
+                    let o = other.effect;
                     o.subject == p.subject
                         && o.option == p.option
                         && o.producer == p.producer
@@ -676,7 +677,7 @@ fn describe_conditions(
 
 fn alternative_notes(
     key: &RecordKey,
-    choice: &Alternative,
+    choice: &Alternative<'_>,
     records: &super::Records,
 ) -> Vec<String> {
     let mut notes = vec![];
@@ -693,41 +694,21 @@ fn alternative_notes(
 /// or sorting the table. The addresses never become part of the API.
 pub(in crate::progression) struct RankBlock {
     pub grant: Grant,
-    pub paired: BTreeMap<(usize, usize), RecordKey>,
-    routes: Routes,
+    pub routes: Routes,
 }
 
 impl RankBlock {
-    pub(in crate::progression) fn project(
-        prepared: PreparedGrant,
-        choices: &[Choice],
+    pub(in crate::progression) fn new(
+        grant: Grant,
         route: impl Fn((usize, usize)) -> Option<String>,
-    ) -> crate::AppServiceResult<Self> {
-        let alternatives = prepared
-            .rank_alternatives(choices)
-            .ok_or_else(|| graph::invalid_artifact("Missing proficiency alternative"))?;
-        let mut links = vec![vec![]; alternatives.len()];
-        let mut paired = BTreeMap::new();
-        for (address, step, p) in prepared.ranks() {
-            links[step.option.unwrap_or(0)].push(route(address));
-            if let Some(key) = p.producer.zip(p.option) {
-                for effect in &step.effects {
-                    if let PreparedEffect::Receive(receipt) = effect {
-                        paired.insert(key, receipt.award.target.clone());
-                    }
-                }
-            }
-        }
-        Ok(Self {
-            grant: Grant {
-                key: prepared.key,
-                alternatives,
-                inherited_from: prepared.inherited_from,
-                equipment: prepared.equipment,
-            },
-            paired,
-            routes: Routes(links.into_iter().flatten().collect()),
-        })
+    ) -> Self {
+        let routes = Routes(
+            grant
+                .ranks()
+                .map(|(address, _, _)| route(address))
+                .collect(),
+        );
+        Self { grant, routes }
     }
 }
 
@@ -737,13 +718,20 @@ pub(in crate::progression) fn grant_view(
     retrieval: &AtlasRetrievalService,
     records: &super::Records,
 ) -> crate::AppServiceResult<View> {
-    let RankBlock {
-        grant,
-        paired,
-        routes,
-    } = block;
-    let choice = &grant.alternatives[0];
-    let browse_skills = grant.branches().any(|(_, b)| !b.effect.members.is_empty());
+    let RankBlock { grant, routes } = block;
+    let alternatives: Vec<_> = grant.rank_options().collect();
+    let [choice, others @ ..] = alternatives.as_slice() else {
+        return Err(graph::invalid_artifact("Missing proficiency alternative").into());
+    };
+    if alternatives.iter().any(|c| c.effects.is_empty())
+        || alternatives.iter().map(|c| c.effects.len()).sum::<usize>() != routes.0.len()
+    {
+        return Err(graph::invalid_artifact("Invalid proficiency choice").into());
+    }
+    let browse_skills = alternatives
+        .iter()
+        .flat_map(|c| &c.effects)
+        .any(|b| !b.members.is_empty());
     let mut inheritance = if let Some(origin) = &grant.inherited_from {
         let source = records.get(origin).ok_or_else(|| {
             graph::invalid_artifact(format!("Missing inherited proficiency source {origin}"))
@@ -760,7 +748,13 @@ pub(in crate::progression) fn grant_view(
     let mut covered = Coverage::default();
     let (table, headline) = if armor.is_some() {
         (
-            Some(armor_training(&grant, &routes, retrieval, records)?),
+            Some(armor_training(
+                choice,
+                &grant.equipment,
+                &routes,
+                retrieval,
+                records,
+            )?),
             None,
         )
     } else if let Some(text) = assigned_increases(choice) {
@@ -769,12 +763,10 @@ pub(in crate::progression) fn grant_view(
     } else if let Some(table) = armor_options(key, choice, &routes) {
         covered.merge(table.covered);
         (Some(table.value), None)
-    } else if let Some(table) =
-        tables::paired_options(choice, &routes, &paired, retrieval, records)?
-    {
+    } else if let Some(table) = tables::paired_options(&grant, &routes, retrieval, records)? {
         (Some(table), None)
     } else {
-        let rank_table = if choice.effects.iter().all(|b| !b.effect.members.is_empty()) {
+        let rank_table = if choice.effects.iter().all(|b| !b.members.is_empty()) {
             transitions(choice)
         } else {
             comparison(choice, &routes)
@@ -785,7 +777,7 @@ pub(in crate::progression) fn grant_view(
         } else if let Some(t) = options(choice, &routes) {
             Some(t)
         } else if let Some(source) = &mut inheritance
-            && grant.alternatives.len() == 1
+            && others.is_empty()
             && let Some(ranges) = effective_ranks(choice, &routes)
         {
             source.subject = ranges.subject;
@@ -808,7 +800,7 @@ pub(in crate::progression) fn grant_view(
     } else {
         describe_conditions(key, choice, table.is_some(), &covered, records)
     };
-    for alternative in grant.alternatives.iter().skip(1) {
+    for alternative in others {
         for note in alternative_notes(key, alternative, records) {
             if !notes.contains(&note) {
                 notes.push(note);
@@ -817,9 +809,9 @@ pub(in crate::progression) fn grant_view(
     }
     let mut seen = Vec::new();
     let destinations = grant
-        .branches()
+        .ranks()
         .zip(&routes.0)
-        .filter_map(|((_, b), id)| Some((&b.effect, id.as_ref()?)))
+        .filter_map(|((_, _, p), id)| Some((p, id.as_ref()?)))
         .filter(|(p, _)| {
             let key = (&p.subject, p.rank);
             if seen.contains(&key) {

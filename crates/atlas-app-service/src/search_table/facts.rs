@@ -4,11 +4,9 @@ use atlas_app_model::{
     AppErrorCode, ReferenceValueView, SearchTableBoost, SearchTableExcerpt, SearchTableFacts,
     SearchTableKind, SearchTableRulesText, SearchTableSkillGroup, SearchTableSkillOption,
 };
-use atlas_domain::{
-    OutcomeTrigger, ProficiencyAlternative, ProficiencyDecision, ProficiencySubject, SkillGroup,
-};
+use atlas_domain::{Grant, OutcomeTrigger, ProficiencyDecision, ProficiencySubject, SkillGroup};
 use atlas_record::progression::{CreationSupplement, StartingGroup};
-type Creation = (Option<CreationSupplement>, Vec<ProficiencyAlternative>);
+type Creation = (Option<CreationSupplement>, Vec<Grant>);
 use atlas_foundry_model::{ActorSourcePF2e, generated::PhysicalSystemSourceApexAttribute};
 use atlas_record::source_content::{
     ContentReferenceResolver, PublicTableRules, SourceContentLocator, hazard_disable_locator,
@@ -255,17 +253,17 @@ fn starting_skill_group(group: StartingGroup) -> SearchTableSkillGroup {
     }
 }
 
-fn starting_lore(alternatives: &[ProficiencyAlternative]) -> Vec<String> {
+fn starting_lore(alternatives: &[Grant]) -> Vec<String> {
     let mut lore = Vec::new();
-    for alt in alternatives {
+    for alt in alternatives.iter().flat_map(Grant::rank_options) {
         let mut names = Vec::new();
         for branch in &alt.effects {
             let effect = &branch.effect;
             if branch.timing.trigger != OutcomeTrigger::Acquisition
                 || !effect.lifetime.supports_permanent_training()
                 || effect.level.is_some()
-                || effect.activation.is_some()
-                || effect.availability.is_some()
+                || branch.activation.is_some()
+                || branch.availability.is_some()
                 || effect.eligibility.is_some()
                 || effect.option.is_some()
                     && alt.effects.iter().any(|b| {

@@ -3,7 +3,7 @@ use crate::RecordKey;
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeferredGrantScope {
     ResearchField,
@@ -12,18 +12,6 @@ pub enum DeferredGrantScope {
     ThaumaturgeDedication,
     ThaumaturgeImplement,
     AdeptBenefit,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeferredGrant {
-    pub provider: RecordKey,
-    /// GrantItem UUID on the provider.
-    pub field: String,
-    pub target: RecordKey,
-    pub timing: crate::OutcomeTiming,
-    #[serde(flatten)]
-    pub input: EarlierChoice,
 }
 
 /// Exact earlier prompt consumed by a receipt. Provider, target, trigger and
@@ -42,4 +30,22 @@ pub struct EarlierChoice {
     /// An option cannot be selected if this feature is already present.
     #[cfg_attr(feature = "openapi", schema(required))]
     pub excludes: Option<String>,
+}
+
+impl EarlierChoice {
+    pub fn role(&self) -> crate::ReceiptRole {
+        if self.selector.is_some() {
+            crate::ReceiptRole::Offer
+        } else {
+            crate::ReceiptRole::Conditional
+        }
+    }
+
+    pub fn selection(&self) -> crate::OutcomeSelection {
+        if self.selector.is_some() {
+            crate::OutcomeSelection::Named
+        } else {
+            crate::OutcomeSelection::Automatic
+        }
+    }
 }

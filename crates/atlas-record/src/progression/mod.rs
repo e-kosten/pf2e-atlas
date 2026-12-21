@@ -5,10 +5,8 @@ mod binding;
 pub mod capabilities;
 pub mod grants;
 pub mod qualification;
-pub use awards::GrantSelection;
+use awards::GrantSelection;
 mod build_condition;
-mod build_facts;
-mod casting_requirement;
 mod class_choice;
 pub mod class_sources;
 pub mod companions;
@@ -37,8 +35,9 @@ pub use outcomes::{
 mod spell_advancement;
 pub use spell_advancement::SpellAdvancementPreparation;
 mod subjects;
+use subjects::Declaration;
 use subjects::declared_grant_condition;
-pub use subjects::{AwardSkills, Declaration, FixedSkillGrant, SkillChoiceGrant};
+pub use subjects::{AwardSkills, FixedSkillGrant, SkillChoiceGrant};
 #[cfg(test)]
 mod tests;
 mod title;
@@ -47,6 +46,14 @@ use crate::source_content::{PreparedSourceContent, SourceContentLocator, prepare
 use crate::source_record::{
     ItemSourceView, SourceBackedRecord, SourceContentOutcome, SourceContentRole,
     SourceContentStatus, SourceFieldView, SourceNodeView,
+};
+pub use atlas_domain::{
+    AttackScope, BuildCondition, BuildFact, CastingRequirement, ChampionReactionEffect,
+    CharacterRequirement, CompanionQualification, ConditionReference, CountRequirement,
+    CountedBuildFacts, DivineRequirement, Element, ElementalPhilosophy, ItemChoiceRequirement,
+    KitsuneForm, MagaambyanBranch, NecromancerSelector, QualifiedCompanionRequirement,
+    QualifiedProficiencySubject, SelectionRequirement, TraditionSelector, UnarmedAttack,
+    Werecreature,
 };
 pub use atlas_domain::{
     Attribute, CastingCriterion, CastingMode, CompanionAttackName, CompanionKind, DistinctSkillSet,
@@ -59,16 +66,6 @@ use atlas_foundry_model::{
     RuleSource, SourcePresence,
     generated::{FeatSystemSourceCategory, JSONValue, SourceFromSchemaAELikeSchemaMode},
 };
-pub use build_condition::{
-    BuildCondition, CharacterRequirement, CompanionQualification, ConditionReference,
-    CountRequirement, DivineRequirement, Element, ElementalPhilosophy, ItemChoiceRequirement,
-    KitsuneForm, MagaambyanBranch, NecromancerSelector, QualifiedCompanionRequirement,
-    QualifiedProficiencySubject, SelectionRequirement, TraditionSelector, Werecreature,
-};
-pub use build_facts::{
-    AttackScope, BuildFact, ChampionReactionEffect, CountedBuildFacts, UnarmedAttack,
-};
-pub use casting_requirement::CastingRequirement;
 use class_choice::ClassChoice;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -141,6 +138,7 @@ pub enum EntryTest {
     },
     Casting {
         requirement: CastingRequirement,
+        evidence: CastingEvidence,
     },
     Companion {
         capability: CompanionCapability,
@@ -149,6 +147,8 @@ pub enum EntryTest {
     BuildCondition {
         condition: BuildCondition,
         label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name_range: Option<TextRange>,
     },
     Unresolved {
         text: String,
@@ -175,6 +175,22 @@ impl PrerequisiteEvidence {
             _ => Self::QualifiedTitle,
         }
     }
+}
+
+/// Presentation and source spans for one casting prerequisite.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CastingEvidence {
+    Standard,
+    Authored {
+        label: String,
+    },
+    NamedSpell {
+        name: String,
+        operand_range: TextRange,
+        text_range: TextRange,
+        label: Option<String>,
+    },
 }
 
 /// Byte offsets in the unmodified authored plain-text field.

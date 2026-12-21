@@ -1031,13 +1031,14 @@ fn print_qualification(
         .iter()
         .filter(|e| e.kind == atlas_app_model::ProgressionRouteEvidenceKind::RoutePrerequisiteRule)
         .peekable();
-    if let ProgressionAccessMechanismView::DeclaredGrant {
-        declaration: Some(grant),
-    } = &route.mechanism
+    if matches!(
+        route.mechanism,
+        ProgressionAccessMechanismView::DeclaredGrant {}
+    ) && let Some(grant) = route.award.as_deref()
     {
         if let Some(description) = &grant.description {
             line(indent, description);
-        } else if grant.expression.is_some() && rules.peek().is_none() {
+        } else if grant.condition.is_some() && rules.peek().is_none() {
             line(indent, &format!("Rule [{}]", route.provider));
         }
     }

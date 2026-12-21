@@ -7,7 +7,7 @@ pub use annotations::{
     Chapter, ClassChoice, ClassChoiceKind, ClassPreparation, JOURNAL_KEY, JOURNAL_SHA256,
     SpellLists, Tradition, TraditionSource,
 };
-pub use reading::{ClassAddress, ClassFeature, ClassFeatureRole, ClassField, ClassSchedule};
+pub use reading::{ClassFeature, ClassFeatureRole, ClassField, ClassSchedule};
 
 pub struct ClassSource {
     pub id: &'static str,

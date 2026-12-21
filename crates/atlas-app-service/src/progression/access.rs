@@ -170,6 +170,7 @@ impl<'a> Projection<'a> {
         for (entry, key) in page.entries.iter_mut().zip(&keys) {
             self.finish(anchor, key, entry, &mut inputs);
         }
+        page.prompts = inputs.prompts;
         Ok(page)
     }
 }
@@ -326,6 +327,7 @@ pub(super) fn native_ancestry_feat_page(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            prompts: Default::default(),
             entries: rows,
             next_offset: page.has_more.then_some(offset + limit),
         },
@@ -378,6 +380,7 @@ pub(super) fn heritage_feat_page(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            prompts: Default::default(),
             entries,
             next_offset: page.has_more.then_some(offset + limit),
         },
@@ -429,47 +432,66 @@ pub(super) fn access_notes(mechanism: &AccessMechanism) -> Vec<String> {
         AccessMechanism::ArchetypeFeat { notes, .. }
         | AccessMechanism::ClassArchetypeEntry { notes, .. }
         | AccessMechanism::ClassArchetypeDedication { notes, .. } => notes.clone(),
-        AccessMechanism::Selectable { terms, pool, .. } => {
-            use atlas_record::progression::access::selectable::{
-                Pool::ImprovedFlexibilityFirst, SelectionRestrictions as R,
+        AccessMechanism::Selectable {
+            selection, pool, ..
+        } => {
+            use atlas_domain::AccessSelection as Choice;
+            use atlas_record::progression::access::selectable::Pool::ImprovedFlexibilityFirst;
+            let ordinal = |level| match level {
+                1 => "1st".to_owned(),
+                2 => "2nd".to_owned(),
+                3 => "3rd".to_owned(),
+                _ => format!("{level}th"),
             };
-            let level = terms
-                .maximum
-                .map(|n| match n {
-                    1 => "1st".to_owned(),
-                    2 => "2nd".to_owned(),
-                    3 => "3rd".to_owned(),
-                    _ => format!("{n}th"),
-                })
-                .unwrap_or_default();
-            let mut note = match terms.restrictions {
-                R::General { .. } => format!("Choose a {level}-level general feat you qualify for, including skill feats with the general trait."),
-                R::OwnClass => format!("Choose a qualifying {level}-level feat for your class. You can wait until later in character creation."),
-                R::Ancestry => format!("Choose an applicable {level}-level ancestry feat without the lineage trait. Ancestry and heritage requirements still apply."),
-                R::Adopted { .. } => "Choose another common ancestry or one you have access to. You gain access to its feats.".into(),
-                R::Elf { .. } => "Choose an elf heritage of an elven ancestor. Only at 1st level, with no retraining.".into(),
-                R::Dedication { .. } => format!("Choose a {level}-level multiclass dedication"),
-                R::Daily { pick, .. }=>{
-                    let lead=if pick==2 { "Second daily choice, a" } else if *pool==ImprovedFlexibilityFirst {
-                        "First daily choice, a"
-                    } else { "During daily preparations, choose a" };
-                    format!("{lead} fighter feat of {level} level or lower you qualify for and don’t have.")
+            let note = match *selection {
+                Choice::GeneralFeat {
+                    level,
+                    distinct_on_repeat,
+                } => {
+                    let mut note = format!(
+                        "Choose a {}-level general feat you qualify for, including skill feats with the general trait.",
+                        ordinal(level)
+                    );
+                    if distinct_on_repeat {
+                        note.push_str(" Choose a different feat each time.");
+                    }
+                    note
                 }
-            };
-            match terms.restrictions {
-                R::General {
-                    distinct_on_repeat: true,
-                } => note.push_str(" Choose a different feat each time."),
-                R::Adopted {
-                    requires_gm_ruling: true,
-                } => note.push_str(" The GM decides whether you lack a required physical feature."),
-                R::Elf {
-                    requires_existing_features: true,
-                } => note.push_str(" The GM adjudicates benefits that rely on features you lack."),
-                R::Dedication {
+                Choice::OwnClassFeat { level } => format!(
+                    "Choose a qualifying {}-level feat for your class. You can wait until later in character creation.",
+                    ordinal(level)
+                ),
+                Choice::ApplicableAncestryFeat { level } => format!(
+                    "Choose an applicable {}-level ancestry feat without the lineage trait. Ancestry and heritage requirements still apply.",
+                    ordinal(level)
+                ),
+                Choice::AdoptedAncestryFeat { requires_gm_ruling } => {
+                    let mut note = "Choose another common ancestry or one you have access to. You gain access to its feats.".to_owned();
+                    if requires_gm_ruling {
+                        note.push_str(
+                            " The GM decides whether you lack a required physical feature.",
+                        );
+                    }
+                    note
+                }
+                Choice::ElfHeritage {
+                    requires_existing_features,
+                } => {
+                    let mut note = "Choose an elf heritage of an elven ancestor. Only at 1st level, with no retraining.".to_owned();
+                    if requires_existing_features {
+                        note.push_str(
+                            " The GM adjudicates benefits that rely on features you lack.",
+                        );
+                    }
+                    note
+                }
+                Choice::MulticlassDedication {
+                    level,
                     waive_prior_archetype_lock,
                     waive_attributes_if_aiuvarin,
                 } => {
+                    let mut note =
+                        format!("Choose a {}-level multiclass dedication", ordinal(level));
                     if waive_prior_archetype_lock {
                         note.push_str(
                             " even if your current archetype prevents taking another dedication",
@@ -479,21 +501,34 @@ pub(super) fn access_notes(mechanism: &AccessMechanism) -> Vec<String> {
                     if waive_attributes_if_aiuvarin {
                         note.push_str(" Only aiuvarins can ignore the selected feat’s attribute modifier prerequisites. Other prerequisites still apply.");
                     }
+                    note
                 }
-                R::Daily {
+                Choice::DailyFighterFeat {
+                    pick,
+                    maximum_level,
                     may_use_first_pick,
                     expires_at_next_daily_preparations,
-                    ..
                 } => {
+                    let lead = if pick == 2 {
+                        "Second daily choice, a"
+                    } else if *pool == ImprovedFlexibilityFirst {
+                        "First daily choice, a"
+                    } else {
+                        "During daily preparations, choose a"
+                    };
+                    let mut note = format!(
+                        "{lead} fighter feat of {} level or lower you qualify for and don’t have.",
+                        ordinal(maximum_level)
+                    );
                     if may_use_first_pick {
                         note.push_str(" Your first choice may help meet its prerequisites.");
                     }
                     if expires_at_next_daily_preparations {
                         note.push_str(" It lasts until your next daily preparations.");
                     }
+                    note
                 }
-                _ => {}
-            }
+            };
             vec![note]
         }
         AccessMechanism::ClassOption { .. } => Vec::new(),
@@ -571,6 +606,7 @@ fn project_groups(
         .collect::<Vec<_>>();
     if keys.is_empty() {
         return Ok(ProgressionAccessPageView {
+            prompts: Default::default(),
             entries: vec![],
             next_offset,
         });
@@ -629,6 +665,7 @@ fn project_groups(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            prompts: Default::default(),
             entries,
             next_offset,
         },
@@ -697,6 +734,7 @@ pub(super) fn ancestry_routes(
         entries.push(entry);
     }
     Ok(ProgressionAccessPageView {
+        prompts: inputs.prompts,
         next_offset: matches.has_more.then_some(offset + entries.len()),
         entries,
     })
@@ -886,6 +924,7 @@ pub(super) fn reverse(
         projection.finish(&record.key, key, entry, &mut inputs);
     }
     Ok(ProgressionAccessPageView {
+        prompts: inputs.prompts,
         entries,
         next_offset,
     })
@@ -942,7 +981,7 @@ impl<'a> AccessRow<'a> {
         let term = match self.source {
             Source::Class => return,
             Source::Explicit(route) => Terms::Access(Box::new(route.fact.mechanism.clone())),
-            Source::Grant(grant) => Terms::Award(Box::new(grant.receipt.clone())),
+            Source::Grant(grant) => Terms::Award(Box::new(grant.award.clone())),
         };
         terms.insert(occurrence.id.clone(), term);
     }
@@ -951,7 +990,7 @@ impl<'a> AccessRow<'a> {
         Self {
             record: grant.neighbor(direction),
             id: grant.public_id(),
-            level: grant.receipt.level,
+            level: grant.award.timing.earliest_level,
             source: Source::Grant(grant),
         }
     }
@@ -971,14 +1010,14 @@ impl<'a> AccessRow<'a> {
                 grant.access_kind()?,
                 None,
                 Some(&grant.evidence()),
-                &grant.receipt.target,
-                grant.receipt.level,
+                &grant.award.receipt.target,
+                grant.award.timing.earliest_level,
                 None,
                 witness,
             )?;
             return Some(occurrence::occurrence(
                 &grant.owner,
-                &grant.receipt.target,
+                &grant.award.receipt.target,
                 witness,
                 printed_level,
                 mechanism,
@@ -1084,6 +1123,7 @@ fn grant_page<'a>(
     projection.project(
         owner,
         ProgressionAccessPageView {
+            prompts: Default::default(),
             entries,
             next_offset,
         },
@@ -1188,6 +1228,7 @@ fn class_feat_page(
         record_keys: &page.entries,
     })?;
     let view = ProgressionAccessPageView {
+        prompts: Default::default(),
         entries: records
             .records
             .iter()

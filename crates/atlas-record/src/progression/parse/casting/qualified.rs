@@ -275,8 +275,8 @@ fn casting_criterion(text: &str) -> Option<Criterion> {
 
 fn qualified(fragment: Fragment<'_>, criterion: Criterion) -> Expression {
     Expression::Test(EntryTest::Casting {
-        requirement: CastingRequirement::Qualified {
-            criterion,
+        requirement: CastingRequirement::Qualified { criterion },
+        evidence: crate::progression::CastingEvidence::Authored {
             label: fragment.text.to_owned(),
         },
     })

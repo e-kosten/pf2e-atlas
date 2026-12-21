@@ -50,8 +50,8 @@ pub(in crate::progression) fn limited(
 
 /// The source field identifies the consumer, not the effect it supplies.
 /// Compare every other fact, including the producer and activation.
-pub(super) fn same_effect(witness: &ProficiencyOutcome, mut other: ProficiencyOutcome) -> bool {
-    other.field.clone_from(&witness.field);
+pub(super) fn same_effect(witness: &PendingRank, mut other: PendingRank) -> bool {
+    other.effect.field.clone_from(&witness.effect.field);
     *witness == other
 }
 
@@ -71,8 +71,8 @@ impl Context<'_> {
         &self,
         consumers: Vec<(usize, &ActiveEffectLikeRule, &str)>,
         diagnostics: &mut Vec<ProficiencyDiagnostic>,
-    ) -> Option<ProficiencyOutcome> {
-        let mut first: Option<ProficiencyOutcome> = None;
+    ) -> Option<PendingRank> {
+        let mut first: Option<PendingRank> = None;
         for (index, rule, path) in consumers {
             let result = self.rows(index, rule, path, diagnostics);
             let mut reject = |reason| {
@@ -89,7 +89,7 @@ impl Context<'_> {
             let Ok([row]) = <[_; 1]>::try_from(rows) else {
                 return reject(ProficiencyIssue::Conflict);
             };
-            if !matches!(row.lifetime, GrantLifetime::Temporary { .. }) {
+            if !matches!(row.effect.lifetime, GrantLifetime::Temporary { .. }) {
                 return reject(ProficiencyIssue::Conflict);
             }
             if let Some(witness) = &first {
@@ -103,7 +103,7 @@ impl Context<'_> {
         first
     }
 
-    pub(super) fn daily_choice(&self, option: &str, rows: &mut [ProficiencyOutcome]) -> Option<()> {
+    pub(super) fn daily_choice(&self, option: &str, rows: &mut [PendingRank]) -> Option<()> {
         let review = self.review()?;
         let reviewed::evidence::Rule::DailyChoice {
             option: expected,
@@ -122,12 +122,12 @@ impl Context<'_> {
         }
         reviewed::sentence(text, &review.clause)?;
         for row in rows {
-            if row.rank != *rank
-                || !matches!(&row.eligibility,Some(ActivationCondition::Test(GuardTest::PriorRank{subject,comparison:GrantComparison::Exact,rank: prior})) if subject==&row.subject && *prior==rank.preceding())
+            if row.effect.rank != *rank
+                || !matches!(&row.effect.eligibility,Some(ActivationCondition::Test(GuardTest::PriorRank{subject,comparison:GrantComparison::Exact,rank: prior})) if subject==&row.effect.subject && *prior==rank.preceding())
             {
                 return None;
             }
-            row.lifetime = GrantLifetime::Temporary {
+            row.effect.lifetime = GrantLifetime::Temporary {
                 trigger: OutcomeTrigger::DailyPreparations,
                 expires: name
                     .as_ref()
@@ -139,7 +139,7 @@ impl Context<'_> {
                 prohibited: prohibited.clone(),
                 permission: None,
             };
-            row.written = Some(expiry.clone());
+            row.effect.written = Some(expiry.clone());
         }
         Some(())
     }

@@ -1,7 +1,8 @@
 //! Bind one reviewed prerequisite to the same facts and references as the shared grammar.
 use super::{
-    ClauseParser, Expression, Fragment, Operator, build_conditions::leaf, normalize_title,
-    proficiency_subject, rank_requirement,
+    ClauseParser, Expression, Fragment, Operator,
+    build_conditions::{leaf, referenced_leaf},
+    normalize_title, proficiency_subject, rank_requirement,
 };
 use crate::progression::{
     BuildCondition as Condition, BuildFact, CompanionQualification, DivineRequirement,
@@ -178,13 +179,13 @@ impl ClauseParser<'_> {
                 if &item.key != target {
                     return None;
                 }
-                leaf(
+                referenced_leaf(
                     Condition::Selection(Selection::ItemChoice {
                         source: item.key.clone(),
                         choice: *choice,
-                        name_range: Some(c.range()),
                     }),
                     &format!("{} choice from {}", c.text, title),
+                    Some(c.range()),
                 )
             }
             SameSkill {
@@ -206,13 +207,13 @@ impl ClauseParser<'_> {
                 if &item.key != target {
                     return None;
                 }
-                leaf(
+                referenced_leaf(
                     Condition::Fact(BuildFact::AssuranceInRecallKnowledgeSkill {
                         assurance: item.key.clone(),
                         minimum: *minimum,
-                        name_range: part(title)?.range(),
                     }),
                     c.text,
+                    Some(part(title)?.range()),
                 )
             }
             Spell { phrase, access } => {

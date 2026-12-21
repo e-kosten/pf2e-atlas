@@ -90,8 +90,8 @@ fn reverse_pages_resolve_every_witness_in_provider_order() {
 #[test]
 #[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
 fn mixed_options_and_schedules_share_their_stored_decision() {
-    use atlas_domain::{ActivationCondition, GuardTest};
-    use atlas_record::progression::grants::{Effect, Grant};
+    use atlas_domain::{ActivationCondition, Effect, GuardTest};
+    use atlas_record::progression::awards::GrantPart;
     let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
     let db = reader.native().unwrap();
     let grants = |key| {
@@ -102,12 +102,25 @@ fn mixed_options_and_schedules_share_their_stored_decision() {
         .unwrap()
         .query_map([key], |r| r.get::<_, String>(0))
         .unwrap()
-        .map(|s| serde_json::from_str::<Grant>(&s.unwrap()).unwrap())
+        .map(|s| {
+            let part = serde_json::from_str::<GrantPart>(&s.unwrap()).unwrap();
+            assert!(part.valid());
+            part
+        })
         .collect::<Vec<_>>()
     };
+    let threshold = grants("classfeatures:vEiENk0IzuzRQesp");
+    let gate = &threshold[0].grant;
+    let kinetic = gate
+        .prompts
+        .iter()
+        .find(|p| matches!(p.domain, atlas_domain::Domain::KineticElement))
+        .unwrap();
+    assert!(kinetic.availability.is_some());
+    assert_eq!(kinetic.availability, gate.steps[0].condition);
     let background = grants("backgrounds:0tVUXurNRQEyXKfs");
     assert_eq!(background.len(), 2); // Independent Lore stays separate.
-    let mixed = &background[0].steps;
+    let mixed = &background[0].grant.steps;
     assert_eq!(mixed.len(), 2);
     for (index, step) in mixed.iter().enumerate() {
         let Some(ActivationCondition::Test(GuardTest::Choice {
@@ -121,33 +134,31 @@ fn mixed_options_and_schedules_share_their_stored_decision() {
         };
         assert_eq!(*option, index);
         assert_eq!(skill.producer.zip(skill.option), Some((*producer, *option)));
-        assert!(skill.activation.is_none());
-        assert!(
-            receipt
-                .award
-                .terms
-                .declaration
-                .as_ref()
-                .unwrap()
-                .condition
-                .is_none()
-        );
-        assert_eq!(
-            receipt.at(step).terms.declaration.unwrap().condition,
-            step.condition
-        );
+        let rank = background[0].grant.rank(step, skill).unwrap();
+        assert!(rank.activation.is_none());
+        assert!(receipt.declaration.is_some());
+        let award = background[0].award(index, 1).unwrap();
+        assert_eq!(&award.receipt, receipt.as_ref());
+        assert_eq!(award.condition, step.condition);
+        assert_eq!(award.timing, step.timing);
+        assert!(award.proof.declaration.is_some());
     }
+    let mut tome = grants("classfeatures:oADE2kM43wpF7MT5");
+    let pair = tome.iter_mut().find(|g| g.grant.steps.len() == 8).unwrap();
+    pair.grant.choice.as_mut().unwrap().options[0].picks = 1;
+    assert!(!pair.valid(), "second pick requires a two-slot choice");
     let familiar = grants("classfeatures:yksPhweBZYVCsE1A");
     let formula = familiar
         .iter()
-        .filter(|g| g.key == "/system/rules/0")
+        .filter(|g| g.grant.key == "/system/rules/0")
         .collect::<Vec<_>>();
     assert_eq!(formula.len(), 1);
-    assert_eq!(formula[0].steps.len(), 4);
+    assert_eq!(formula[0].grant.steps.len(), 4);
     let bard = grants("feats-srd:NSyzjkDdQU2A75mX");
     assert_eq!(bard.len(), 2); // Repertoire rule plus one sourced schedule.
     assert_eq!(
         bard[1]
+            .grant
             .steps
             .iter()
             .map(|s| s.effects.len())

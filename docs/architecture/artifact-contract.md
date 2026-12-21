@@ -405,13 +405,19 @@ copy also restores its saved state as of that backup.
 
 A provider has one header at part zero and ordered complete grants at positive
 parts. Each nullable header section can be selected independently, including
-the entry clauses, access, choice definitions, creation supplements, class
+the entry clauses, access, shared prompts, creation supplements, class
 schedule, companion routes and restrictions. An inbound-only record needs
 no empty header. A grant records the decision, ordered steps and effects.
 A step carries its trigger and activation for proficiency, capability and
 record effects alike. Several effects can consume one selection, and a later
 step can refer back to that selection. A slot identifies a proficiency domain,
 an ordered set of records, literal options or a symbolic source of arguments.
+A local choice stays with its grant. When several grants use the same prompt,
+each references the original producer ordinal. The header's `choices_json`
+contains only these shared prompts, or SQL NULL when there are none.
+A grant part stores the public decision alongside private receipt evidence
+addressed by step and effect. Each receipt requiring proof has exactly one
+entry at that address. A missing or mismatched entry invalidates the part.
 Parent conditions determine prompt availability. Each restricted literal
 retains its eligibility, and unsupported entries preserve their positions.
 A background offering both a skill and

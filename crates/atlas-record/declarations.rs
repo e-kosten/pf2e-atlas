@@ -415,9 +415,8 @@ impl types::admission::Capability {
                 restriction,
                 clause,
             } => text(restriction) && text(clause),
-            Speed { movement, floors } => {
-                text(movement)
-                    && !floors.is_empty()
+            Speed { floors, .. } => {
+                !floors.is_empty()
                     && floors.windows(2).all(|p| p[0].feet < p[1].feet)
                     && floors.iter().all(|f| {
                         f.feet > 0

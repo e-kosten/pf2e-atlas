@@ -130,27 +130,28 @@ impl Context<'_> {
             let skill = ProficiencySubject::Skill {
                 name: fact.skill.clone(),
             };
-            let mut training = result
-                .grants
-                .iter()
-                .flat_map(|g| g.branches())
-                .filter(|(_, b)| {
-                    let row = &b.effect;
-                    row.producer == Some(producer)
-                        && row.option == Some(option)
-                        && row.subject == skill
-                        && row.rank == ProficiencyRank::Trained
-                        && row.level.is_none()
-                        && row.activation.is_none()
-                        && row.eligibility.is_none()
-                        && row.availability.is_none()
-                        && row.lifetime.supports_permanent_training()
-                        && row
-                            .field
-                            .strip_prefix("/system/rules/")
-                            .and_then(|v| v.parse::<usize>().ok())
-                            .is_some_and(|i| i < index)
-                });
+            let mut training =
+                result
+                    .grants
+                    .iter()
+                    .flat_map(|g| g.rank_steps())
+                    .filter(|(_, branch)| {
+                        let row = branch.effect;
+                        row.producer == Some(producer)
+                            && row.option == Some(option)
+                            && row.subject == skill
+                            && row.rank == ProficiencyRank::Trained
+                            && row.level.is_none()
+                            && branch.activation.is_none()
+                            && row.eligibility.is_none()
+                            && branch.availability.is_none()
+                            && row.lifetime.supports_permanent_training()
+                            && row
+                                .field
+                                .strip_prefix("/system/rules/")
+                                .and_then(|v| v.parse::<usize>().ok())
+                                .is_some_and(|i| i < index)
+                    });
             let (Some((_, branch)), None) = (training.next(), training.next()) else {
                 return;
             };

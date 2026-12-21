@@ -114,7 +114,7 @@ impl SqliteIndexReader {
             let locator = parameter(parameters, serde_json::to_string(&terms.source)?.into());
             for fact in terms.slots {
                 let AccessMechanism::Selectable {
-                    pool, ref terms, ..
+                    pool, selection, ..
                 } = fact
                 else {
                     return Err(IndexError::Invalid(
@@ -139,7 +139,7 @@ impl SqliteIndexReader {
                 };
                 // Probe trait keys before filtering levels. The integer guard
                 // excludes non-integral values even when a cast would truncate.
-                let limit = terms.maximum.map_or(String::new(), |maximum| {
+                let limit = selection.maximum_level().map_or(String::new(), |maximum| {
                     format!(
                         "AND f.level_state='value' AND typeof(f.level)='integer'
                          AND CAST(f.level AS INTEGER) BETWEEN 1 AND {maximum}"

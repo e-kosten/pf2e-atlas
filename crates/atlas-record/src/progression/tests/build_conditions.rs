@@ -5,19 +5,18 @@ use CharacterRequirement as C;
 use DivineRequirement as D;
 
 use SelectionRequirement as S;
-use atlas_foundry_model::generated::{LabeledSpeedType, Language, Sanctification};
+use atlas_domain::{Movement, Sanctification};
 
 fn fact(condition: BuildCondition, label: &str) -> EntryCondition {
     EntryCondition::Test(EntryTest::BuildCondition {
         condition,
+        name_range: None,
         label: label.into(),
     })
 }
 
 #[test]
 fn recognized_conditions_take_precedence_over_an_unqualified_namesake() {
-    use atlas_foundry_model::generated::SenseConstructorParamsType;
-
     let owner = feat(
         "feats-srd",
         "VisionFixture001",
@@ -33,7 +32,7 @@ fn recognized_conditions_take_precedence_over_an_unqualified_namesake() {
         result.requirements[0].expression,
         fact(
             Character(C::Sense {
-                sense: SenseConstructorParamsType::Darkvision
+                sense: "darkvision".into()
             }),
             "darkvision",
         )
@@ -57,7 +56,7 @@ fn character_facts_keep_subjects_counts_and_comparisons() {
             "You don't have a swim Speed.",
             fact(
                 Character(C::LacksSpeed {
-                    movement: LabeledSpeedType::Swim,
+                    movement: Movement::Swim,
                 }),
                 "You don't have a swim Speed",
             ),
@@ -66,7 +65,7 @@ fn character_facts_keep_subjects_counts_and_comparisons() {
             "fly Speed of at least 20 feet",
             fact(
                 Character(C::MinimumSpeed {
-                    movement: LabeledSpeedType::Fly,
+                    movement: Movement::Fly,
                     feet: 20,
                 }),
                 "fly Speed of at least 20 feet",
@@ -84,13 +83,13 @@ fn character_facts_keep_subjects_counts_and_comparisons() {
             EntryCondition::All(vec![
                 fact(
                     Character(C::Language {
-                        language: Language::AncientOsiriani,
+                        language: "ancient-osiriani".into(),
                     }),
                     "Ancient Osiriani language",
                 ),
                 fact(
                     Character(C::Language {
-                        language: Language::Sphinx,
+                        language: "sphinx".into(),
                     }),
                     "Sphinx language",
                 ),
@@ -281,16 +280,16 @@ fn necromancer_condition_links_to_the_exact_option_and_preserves_the_written_nam
     let result = progression(&owner, &index, &resolver).unwrap();
     assert_eq!(
         result.requirements[0].expression,
-        fact(
-            Selection(S::NecromancerOption {
+        EntryCondition::Test(EntryTest::BuildCondition {
+            condition: Selection(S::NecromancerOption {
                 selector: NecromancerSelector::GrimFascination,
                 option: ConditionReference {
                     record_key: candidate.key().clone(),
-                    name_range: TextRange { start: 0, end: 5 }
                 },
             }),
-            raw
-        )
+            label: raw.into(),
+            name_range: Some(TextRange { start: 0, end: 5 }),
+        })
     );
     assert_eq!(result.record_targets()[0].target_key, candidate.key());
     index.exclude_name("classfeatures", "Blood");

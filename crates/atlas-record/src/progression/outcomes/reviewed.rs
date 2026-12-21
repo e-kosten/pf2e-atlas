@@ -91,7 +91,7 @@ impl Context<'_> {
         rule: &ActiveEffectLikeRule,
         path: &str,
         diagnostics: &mut Vec<ProficiencyDiagnostic>,
-    ) -> Option<Result<Vec<ProficiencyOutcome>, ProficiencyIssue>> {
+    ) -> Option<Result<Vec<PendingRank>, ProficiencyIssue>> {
         let review = self.review()?;
         let field = format!("/system/rules/{index}");
         match &review.rule {
@@ -110,7 +110,7 @@ impl Context<'_> {
                     return Some(Err(MissingSelection));
                 };
                 diagnostics.extend(issues);
-                row.written = Some(review.clause.clone());
+                row.effect.written = Some(review.clause.clone());
                 Some(Ok(vec![row]))
             }
             Rule::GuardedSkill {
@@ -136,15 +136,14 @@ impl Context<'_> {
                 if effect.conflict {
                     return Some(Err(Conflict));
                 }
-                let mut row =
-                    ProficiencyOutcome::fixed(field, named_skill(&effect.skill)?, effect.rank);
-                row.written = Some(review.clause.clone());
-                row.selection = OutcomeSelection::Automatic;
+                let mut row = PendingRank::fixed(field, named_skill(&effect.skill)?, effect.rank);
+                row.effect.written = Some(review.clause.clone());
+                row.effect.selection = OutcomeSelection::Automatic;
                 if let Some(name) = enhancement {
-                    row.option = Some(position);
-                    row.selection = OutcomeSelection::Named;
+                    row.effect.option = Some(position);
+                    row.effect.selection = OutcomeSelection::Named;
                     row.activation = Some(token(GrantOption::Enhancement, name));
-                    row.eligibility = Some(test(
+                    row.effect.eligibility = Some(test(
                         &effect.skill,
                         GrantComparison::Exact,
                         effect.rank.preceding(),
@@ -154,9 +153,9 @@ impl Context<'_> {
                 }
                 if effect.expert_if_trained {
                     let mut expert = row.clone();
-                    row.eligibility = Some(untrained(&effect.skill));
-                    expert.rank = Expert;
-                    expert.eligibility = Some(trained(&effect.skill));
+                    row.effect.eligibility = Some(untrained(&effect.skill));
+                    expert.effect.rank = Expert;
+                    expert.effect.eligibility = Some(trained(&effect.skill));
                     return Some(Ok(vec![row, expert]));
                 }
                 Some(Ok(vec![row]))
@@ -184,34 +183,34 @@ impl Context<'_> {
             .ok()?;
             let prior = |comparison| {
                 ActivationCondition::Test(GuardTest::PriorRank {
-                    subject: row.subject.clone(),
+                    subject: row.effect.subject.clone(),
                     comparison,
                     rank: rank.preceding(),
                 })
             };
-            if row.rank != rank
-                || row.producer.is_none()
-                || row.selection != OutcomeSelection::Open
+            if row.effect.rank != rank
+                || row.effect.producer.is_none()
+                || row.effect.selection != OutcomeSelection::Open
                 || row.activation.is_some()
                 || row.availability.is_some()
-                || row.level.is_some()
-                || row.eligibility != Some(prior(GrantComparison::AtLeast))
+                || row.effect.level.is_some()
+                || row.effect.eligibility != Some(prior(GrantComparison::AtLeast))
             {
                 return None;
             }
-            row.eligibility = Some(prior(GrantComparison::Exact));
-            row.change = atlas_domain::ProficiencyChange::IncreaseOne;
-            row.decision = Picks::DistinctPair.locator(position);
-            row.written = Some(clause.into());
+            row.effect.eligibility = Some(prior(GrantComparison::Exact));
+            row.effect.change = atlas_domain::ProficiencyChange::IncreaseOne;
+            row.effect.decision = Picks::DistinctPair.locator(position);
+            row.effect.written = Some(clause.into());
             Some(row)
         };
         if sentence(self.description().unwrap_or_default(), clause).is_some()
             && let Some(expert) = checked(0, Expert, 2)
             && let Some(master) = checked(1, Master, 1)
-            && expert.producer != master.producer
+            && expert.effect.producer != master.effect.producer
         {
             evidence.grants.declare(
-                format!("{}:increases", expert.field),
+                format!("{}:increases", expert.effect.field),
                 Picks::DistinctPair,
                 [master, expert],
             );

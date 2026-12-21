@@ -296,7 +296,9 @@ impl AccessPreparation {
                             maximum_feat_level: selector.maximum,
                             excluded_traits: selector.excluded_traits.clone(),
                             effective_level: selector.effective.clone().map(|authored_text| {
-                                super::PrerequisiteLevel::HalfCharacterLevel { authored_text }
+                                atlas_domain::PrerequisiteLevel::HalfCharacterLevel {
+                                    authored_text,
+                                }
                             }),
                             repeatable: selector.repeatable,
                             option_tag: dedication.option_tag,

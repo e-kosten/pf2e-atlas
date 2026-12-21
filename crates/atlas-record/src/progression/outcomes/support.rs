@@ -23,8 +23,7 @@ pub fn restricted_lore(record: &SourceBackedRecord, evidence: &ProficiencyEviden
     };
     let present = evidence.grants.iter().any(|g| {
         g.inherited_from.is_none()
-            && g.branches().any(|(_, b)| {
-                let row = &b.effect;
+            && g.ranks().any(|(_, _, row)| {
                 row.rank == ProficiencyRank::Trained
                     && row.selection == OutcomeSelection::Fixed
                     && row.lifetime.supports_permanent_training()
@@ -55,7 +54,8 @@ impl Witness<'_> {
                     .value()
                     .is_some_and(|n| n == *expected)
                     && evidence.grants.iter().any(|grant| {
-                        let [alt] = grant.alternatives.as_slice() else {
+                        let mut options = grant.rank_options();
+                        let (Some(alt), None) = (options.next(), options.next()) else {
                             return false;
                         };
                         let [branch] = alt.effects.as_slice() else {
@@ -64,7 +64,7 @@ impl Witness<'_> {
                         alt.picks == 1
                             && branch.effect.subject == selected_skill()
                             && branch.effect.rank == ProficiencyRank::Trained
-                            && members().all(|m| branch.effect.members.contains(&m))
+                            && members().all(|m| branch.members.contains(&m))
                             && matches!(
                                 branch.effect.lifetime,
                                 atlas_domain::GrantLifetime::Temporary {
@@ -264,7 +264,7 @@ impl ProficiencySupport {
                 trigger,
                 expires: Expiration::WithSource { source },
                 ..
-            } = &mut row.lifetime
+            } = &mut row.effect.lifetime
             else {
                 continue;
             };
@@ -274,7 +274,7 @@ impl ProficiencySupport {
             });
             if !valid {
                 *trigger = OutcomeTrigger::Unknown;
-                diagnostic(&row.field, ProficiencyIssue::MissingWitness);
+                diagnostic(&row.effect.field, ProficiencyIssue::MissingWitness);
             }
         }
 
@@ -300,10 +300,10 @@ impl ProficiencySupport {
             } => {
                 let subject = ProficiencySubject::Lore { name: lore.clone() };
                 // Only a single matching, verified formula can witness this correction.
-                let affected = |row: &ProficiencyOutcome| {
-                    row.subject == subject
-                        && row.producer.is_none()
-                        && row.rank == ProficiencyRank::Expert
+                let affected = |row: &PendingRank| {
+                    row.effect.subject == subject
+                        && row.effect.producer.is_none()
+                        && row.effect.rank == ProficiencyRank::Expert
                         && matches!(row.activation, Some(ActivationCondition::Any(_)))
                 };
                 let valid = written(&review.clause)
@@ -313,7 +313,7 @@ impl ProficiencySupport {
                     if !affected(row) {
                         return true;
                     }
-                    diagnostic(&row.field, ProficiencyIssue::Conflict);
+                    diagnostic(&row.effect.field, ProficiencyIssue::Conflict);
                     if !valid {
                         return false;
                     }
@@ -322,14 +322,14 @@ impl ProficiencySupport {
                         comparison: GrantComparison::AtLeast,
                         rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Legendary),
                     }));
-                    row.written = Some(review.clause.clone());
+                    row.effect.written = Some(review.clause.clone());
                     true
                 });
             }
             Rule::DailyPicks { gates, .. } => {
                 // Later gates depend on all earlier gates as well.
                 for row in evidence.grants.iter_mut() {
-                    let Some(stage) = &mut row.stage else {
+                    let Some(stage) = &mut row.effect.stage else {
                         continue;
                     };
                     let Some(selector) = stage.selector.as_deref() else {
@@ -361,10 +361,10 @@ impl ProficiencySupport {
                     return;
                 };
                 evidence.grants.retain(|row| {
-                    if row.stage.is_none() || row.rank < gate.rank {
+                    if row.effect.stage.is_none() || row.effect.rank < gate.rank {
                         return true;
                     }
-                    diagnostic(&row.field, ProficiencyIssue::MissingWitness);
+                    diagnostic(&row.effect.field, ProficiencyIssue::MissingWitness);
                     false
                 });
             }

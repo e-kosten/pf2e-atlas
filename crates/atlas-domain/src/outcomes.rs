@@ -94,26 +94,9 @@ pub struct SkillPickRef {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyOutcome {
-    /// Declining this source prompt is a valid alternative.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub optional_choice: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub earlier_pick: Option<SkillPickRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub with_replacement: Option<Box<FeatSubstitution>>,
-    /// Present on the unbound branch, never on an individual lookup result.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub members: Vec<SkillBinding>,
-    /// A concrete occurrence identifies its alternative within the grant.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub alternative: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub replacement: Option<ProficiencyReplacement>,
     pub field: String,
     pub subject: ProficiencySubject,
     pub rank: ProficiencyRank,
@@ -130,20 +113,13 @@ pub struct ProficiencyOutcome {
     #[cfg_attr(feature = "openapi", schema(required))]
     pub option: Option<usize>,
     #[cfg_attr(feature = "openapi", schema(required))]
-    pub availability: Option<ActivationCondition>,
-    #[cfg_attr(feature = "openapi", schema(required))]
     pub eligibility: Option<ActivationCondition>,
-    #[cfg_attr(feature = "openapi", schema(required))]
-    pub activation: Option<ActivationCondition>,
 
     #[cfg_attr(feature = "openapi", schema(required))]
     pub decision: Option<ProficiencyDecision>,
     /// Qualifications from the cited source that the player or GM evaluates.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub restrictions: Vec<String>,
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub grant_key: Option<String>,
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<ProficiencyStage>,
@@ -173,19 +149,11 @@ impl ProficiencyOutcome {
             lifetime: GrantLifetime::Permanent,
             producer: None,
             option: None,
-            availability: None,
             eligibility: None,
-            activation: None,
 
             decision: None,
             restrictions: vec![],
-            grant_key: None,
-            members: Vec::new(),
-            alternative: None,
-            optional_choice: false,
-            earlier_pick: None,
             with_replacement: None,
-            replacement: None,
             stage: None,
             written: None,
         }
@@ -238,29 +206,6 @@ pub struct ProficiencyEquipment {
 /// One source decision. Each alternative describes the awards taken together.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
-pub struct ProficiencyGrant {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub equipment: Vec<ProficiencyEquipment>,
-    pub key: String,
-    /// The verified source of this decision’s inherited rank schedule.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub inherited_from: Option<crate::RecordKey>,
-    pub alternatives: Vec<ProficiencyAlternative>,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
-pub struct ProficiencyAlternative {
-    pub picks: u8,
-    pub distinct: bool,
-    #[cfg_attr(feature = "openapi", schema(required))]
-    pub replacement: Option<ProficiencyReplacement>,
-    pub effects: Vec<ProficiencyBranch>,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct ProficiencyReplacement {
     pub scope: ReplacementScope,
     pub subjects: Vec<ProficiencySubject>,
@@ -277,25 +222,6 @@ pub enum ReplacementScope {
     Affected,
 }
 
-impl ProficiencyGrant {
-    /// All consumers use the same branch order for generation-local ordinals.
-    pub fn branches(&self) -> impl Iterator<Item = (usize, &ProficiencyBranch)> {
-        self.alternatives
-            .iter()
-            .enumerate()
-            .flat_map(|(i, a)| a.effects.iter().map(move |b| (i, b)))
-    }
-}
-
-/// The selected skill in an open branch is represented by AnySkill, including
-/// in its prior-rank predicates. Only the verified members can bind that slot.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
-pub struct ProficiencyBranch {
-    pub effect: ProficiencyOutcome,
-    pub timing: OutcomeTiming,
-}
-
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct SkillBinding {
@@ -309,27 +235,6 @@ impl SkillBinding {
         ProficiencySubject::Skill {
             name: self.name.clone(),
         }
-    }
-}
-
-impl ProficiencyBranch {
-    pub fn width(&self) -> usize {
-        self.effect.width(&self.effect.members)
-    }
-
-    /// Bind only the members admitted for this branch.
-    pub fn outcomes(&self) -> impl Iterator<Item = ProficiencyOutcome> + '_ {
-        let mut base = std::borrow::Cow::Borrowed(&self.effect);
-        if !base.members.is_empty() {
-            base.to_mut().members.clear();
-        }
-        (0..self.width()).map(move |index| {
-            let mut row = (*base).clone();
-            if let Some(member) = self.effect.members.get(index) {
-                row.bind_skill(member);
-            }
-            row
-        })
     }
 }
 
@@ -352,7 +257,12 @@ impl ProficiencyOutcome {
         })
     }
 
-    fn visit_guards(&mut self, mut visit: impl FnMut(&mut ActivationCondition)) {
+    fn visit_guards(
+        &mut self,
+        availability: &mut Option<ActivationCondition>,
+        condition: &mut Option<ActivationCondition>,
+        mut visit: impl FnMut(&mut ActivationCondition),
+    ) {
         fn walk(c: &mut ActivationCondition, visit: &mut impl FnMut(&mut ActivationCondition)) {
             visit(c);
             match c {
@@ -365,24 +275,24 @@ impl ProficiencyOutcome {
                 _ => {}
             }
         }
-        for c in [
-            &mut self.availability,
-            &mut self.eligibility,
-            &mut self.activation,
-        ]
-        .into_iter()
-        .flatten()
+        for c in [availability, &mut self.eligibility, condition]
+            .into_iter()
+            .flatten()
         {
             walk(c, &mut visit)
         }
     }
 
-    pub fn bind_skill(&mut self, member: &SkillBinding) {
-        self.members.clear();
+    pub(crate) fn bind_skill(
+        &mut self,
+        member: &SkillBinding,
+        availability: &mut Option<ActivationCondition>,
+        condition: &mut Option<ActivationCondition>,
+    ) {
         self.subject = member.subject();
         self.option = member.option;
         let selected = self.subject.clone();
-        self.visit_guards(|c| match c {
+        self.visit_guards(availability, condition, |c| match c {
             ActivationCondition::Test(GuardTest::PriorRank { subject, .. })
                 if matches!(
                     &*subject,

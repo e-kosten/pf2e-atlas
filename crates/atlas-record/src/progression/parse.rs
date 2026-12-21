@@ -202,10 +202,10 @@ impl ClauseParser<'_> {
     ) -> Expression {
         let reference = super::ConditionReference {
             record_key: option.key.clone(),
-            name_range: name.range(),
         };
         Expression::Test(EntryTest::BuildCondition {
             condition: super::BuildCondition::Selection(selector.selection(reference)),
+            name_range: Some(name.range()),
             label: label.to_owned(),
         })
     }
@@ -867,4 +867,12 @@ fn attribute_name(name: &str) -> Option<Attribute> {
         "charisma" | "cha" => Attribute::Charisma,
         _ => return None,
     })
+}
+
+/// Produce keys only from admitted Foundry vocabulary values.
+fn catalog_key(value: impl serde::Serialize) -> Option<String> {
+    serde_json::to_value(value)
+        .ok()?
+        .as_str()
+        .map(str::to_owned)
 }

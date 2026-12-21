@@ -2,6 +2,17 @@ use super::*;
 use atlas_domain::GuardTest;
 use atlas_domain::{GrantOption, ProficiencyRank, ProficiencySubject};
 
+pub(in crate::progression) fn context() -> atlas_domain::RankContext {
+    atlas_domain::RankContext {
+        grant_key: "training".into(),
+        alternative: 0,
+        optional_choice: false,
+        earlier_pick: None,
+        replacement: None,
+        availability: None,
+    }
+}
+
 #[test]
 fn focused_substitute_names_the_only_qualifying_choice() {
     let skill = |name: &str| ProficiencySubject::Skill { name: name.into() };
@@ -11,7 +22,8 @@ fn focused_substitute_names_the_only_qualifying_choice() {
         ProficiencyRank::Trained,
     );
     p.selection = OutcomeSelection::Open;
-    p.replacement = Some(atlas_domain::ProficiencyReplacement {
+    let mut terms = context();
+    terms.replacement = Some(atlas_domain::ProficiencyReplacement {
         subjects: vec![skill("Arcana"), skill("Religion")],
         scope: atlas_domain::ReplacementScope::Whole,
         condition: "you’re already trained in the selected skill".into(),
@@ -34,30 +46,32 @@ fn focused_substitute_names_the_only_qualifying_choice() {
         ])
     };
     let owner = RecordKey::parse("feats-srd:0123456789ABCDEF").unwrap();
-    let show = |p: &ProficiencyOutcome| notes(&owner, p, &Records::new());
-    p.availability = Some(Condition::Any(vec![branch("PF2E.TraitDivine")]));
+    let show = |p: &ProficiencyOutcome, terms: &atlas_domain::RankContext| {
+        notes(&owner, p, terms, &None, &Records::new())
+    };
+    terms.availability = Some(Condition::Any(vec![branch("PF2E.TraitDivine")]));
     assert_eq!(
-        show(&p),
+        show(&p, &terms),
         [
             "If you choose Divine and you’re already trained in Religion, you can choose Arcana instead."
         ]
     );
-    let expected = show(&p);
+    let expected = show(&p, &terms);
     let Condition::All(mut guards) = branch("PF2E.TraitDivine") else {
         unreachable!()
     };
     guards.reverse();
-    p.availability = Some(Condition::Any(vec![Condition::All(guards)]));
-    assert_eq!(show(&p), expected);
+    terms.availability = Some(Condition::Any(vec![Condition::All(guards)]));
+    assert_eq!(show(&p, &terms), expected);
     let general =
         ["If you’re already trained in the selected skill, you can choose Arcana instead."];
-    p.availability = Some(Condition::Any(vec![branch("PF2E.Unknown")]));
-    assert_eq!(show(&p), general);
-    p.availability = Some(Condition::Any(vec![
+    terms.availability = Some(Condition::Any(vec![branch("PF2E.Unknown")]));
+    assert_eq!(show(&p, &terms), general);
+    terms.availability = Some(Condition::Any(vec![
         branch("PF2E.TraitDivine"),
         branch("PF2E.Unknown"),
     ]));
-    assert_eq!(show(&p), general);
+    assert_eq!(show(&p, &terms), general);
 }
 
 #[test]
@@ -76,6 +90,8 @@ fn gm_choice_does_not_offer_the_player_a_second_choice() {
         notes(
             &RecordKey::parse("backgrounds:0123456789ABCDEF").unwrap(),
             &p,
+            &context(),
+            &None,
             &Records::new()
         ),
         p.restrictions
@@ -136,7 +152,9 @@ fn only_suppress_an_activation_implied_by_the_exact_selection() {
 #[test]
 fn focused_pick_uses_the_position_even_without_a_starting_rank() {
     let owner = RecordKey::parse("feats-srd:0123456789ABCDEF").unwrap();
-    let show = |p: &ProficiencyOutcome| notes(&owner, p, &Records::new());
+    let show = |p: &ProficiencyOutcome, terms: &atlas_domain::RankContext| {
+        notes(&owner, p, terms, &None, &Records::new())
+    };
     let mut p = ProficiencyOutcome::fixed(
         "/system/rules/2".into(),
         ProficiencySubject::Skill {
@@ -151,7 +169,11 @@ fn focused_pick_uses_the_position_even_without_a_starting_rank() {
         position: 1,
         count: 2,
     });
-    assert_eq!(show(&p), ["You can choose Medicine as your first skill."]);
+    let mut terms = context();
+    assert_eq!(
+        show(&p, &terms),
+        ["You can choose Medicine as your first skill."]
+    );
 
     p.producer = Some(2);
     p.decision = Some(ProficiencyDecision::Pick {
@@ -168,13 +190,13 @@ fn focused_pick_uses_the_position_even_without_a_starting_rank() {
             parent: None,
         })))
     };
-    p.earlier_pick = Some(atlas_domain::SkillPickRef {
+    terms.earlier_pick = Some(atlas_domain::SkillPickRef {
         producer: 0,
         option: Some(4),
     });
     p.eligibility = Some(excluded(0, 4));
     assert_eq!(
-        show(&p),
+        show(&p, &terms),
         ["You can choose Medicine as your second skill if you chose a different skill first."]
     );
     let rank = Condition::Test(GuardTest::PriorRank {
@@ -182,13 +204,13 @@ fn focused_pick_uses_the_position_even_without_a_starting_rank() {
         comparison: GrantComparison::Exact,
         rank: atlas_domain::ProficiencyState::Untrained,
     });
-    for terms in [
+    for checks in [
         [rank.clone(), excluded(0, 4)],
         [excluded(0, 4), rank.clone()],
     ] {
-        p.eligibility = Some(Condition::All(terms.into()));
+        p.eligibility = Some(Condition::All(checks.into()));
         assert_eq!(
-            show(&p),
+            show(&p, &terms),
             [
                 "You can choose Medicine as your second skill if you’re untrained in it and chose a different skill first."
             ]
@@ -207,6 +229,7 @@ fn focused_pick_uses_the_position_even_without_a_starting_rank() {
                 &guard,
                 &p,
                 GuardRole::Eligibility,
+                terms.earlier_pick,
                 &grants::Coverage::default()
             ),
             Some(guard)
@@ -217,6 +240,7 @@ fn focused_pick_uses_the_position_even_without_a_starting_rank() {
             &excluded(0, 4),
             &p,
             GuardRole::Activation,
+            terms.earlier_pick,
             &grants::Coverage::default()
         ),
         Some(excluded(0, 4))

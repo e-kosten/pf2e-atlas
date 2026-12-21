@@ -165,7 +165,7 @@ export function inspectorRowPresentation(
         grant?.browse_skills &&
         grant.table &&
         outcome.effect.kind === "proficiency" &&
-        outcome.effect.value.selection === "open";
+        outcome.selection === "open";
       const renderedInOverview =
         grant &&
         grantHasOverview(grant) &&
@@ -189,7 +189,7 @@ export function inspectorRowPresentation(
         direction === "down" &&
         !outcome.grant_id &&
         outcome.effect.kind === "proficiency"
-          ? outcome.effect.value.grant_key
+          ? outcome.rank_context?.grant_key
           : undefined;
       const shared = focusedKey
         ? group?.grants?.find((g) => g.grant.key === focusedKey && grantHasOverview(g))

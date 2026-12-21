@@ -22,23 +22,24 @@ impl Training<'_> {
     pub(in crate::progression) fn emit(&self, field: String, key: String, grants: &mut Decisions) {
         let rows = self.subjects.iter().enumerate().map(|(i, subject)| {
             let mut row =
-                ProficiencyOutcome::fixed(field.clone(), subject.clone(), ProficiencyRank::Trained);
-            row.written = Some(self.clause.into());
+                PendingRank::fixed(field.clone(), subject.clone(), ProficiencyRank::Trained);
+            row.effect.written = Some(self.clause.into());
             if self.restricted_by_history {
-                row.restrictions
+                row.effect
+                    .restrictions
                     .push("Choose a Lore skill that fits your history.".into());
             }
             if matches!(subject, Subject::SkillGroup { .. }) {
-                row.selection = Open;
-                row.decision = self.picks.locator(i as u8 + 1);
+                row.effect.selection = Open;
+                row.effect.decision = self.picks.locator(i as u8 + 1);
             } else if self.is_choice() {
-                row.selection = OutcomeSelection::Named;
+                row.effect.selection = OutcomeSelection::Named;
                 if let Some(restriction) = self.alternative {
-                    row.decision = Some(ProficiencyDecision::LoreAlternative {
+                    row.effect.decision = Some(ProficiencyDecision::LoreAlternative {
                         restriction: restriction.into(),
                     });
                 } else {
-                    row.option = Some(i);
+                    row.effect.option = Some(i);
                 }
             }
             row

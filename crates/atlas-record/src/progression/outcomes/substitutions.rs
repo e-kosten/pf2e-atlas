@@ -4,8 +4,7 @@ use super::ProficiencyLink;
 use super::{ProficiencySupport, reviewed};
 use crate::progression::FixedSkillGrant;
 use atlas_domain::{
-    FeatSubstitution, GrantLifetime, OutcomeSelection, ProficiencyChange, ProficiencyGrant,
-    RecordKey,
+    FeatSubstitution, Grant, GrantLifetime, OutcomeSelection, ProficiencyChange, RecordKey,
 };
 use std::sync::LazyLock;
 
@@ -81,10 +80,8 @@ impl ProficiencySupport {
             }
         }
         let grant = evidence.grants.iter().position(|g| {
-            g.alternatives
-                .iter()
-                .flat_map(|a| &a.effects)
-                .any(|b| b.effect.with_replacement.as_deref() == Some(pair))
+            g.ranks()
+                .any(|(_, _, row)| row.with_replacement.as_deref() == Some(pair))
         });
         let written = |target: &RecordKey| {
             let mut hits = links.iter().enumerate().filter(|(_, link)| {
@@ -162,7 +159,7 @@ impl SubstitutionClaim {
 
 // A replacement for duplicate training preserves the floor only when
 // taking it already requires the same rank in the very same skill.
-fn guaranteed_training(grant: &ProficiencyGrant) -> Option<FixedSkillGrant> {
+fn guaranteed_training(grant: &Grant) -> Option<FixedSkillGrant> {
     let base = crate::progression::subjects::guaranteed_alternative(grant)?;
     let [branch] = base.effects.as_slice() else {
         return None;
@@ -174,8 +171,8 @@ fn guaranteed_training(grant: &ProficiencyGrant) -> Option<FixedSkillGrant> {
         || e.lifetime != GrantLifetime::Permanent
         || e.level.is_some()
         || e.eligibility.is_some()
-        || e.availability.is_some()
-        || e.activation.is_some()
+        || branch.availability.is_some()
+        || branch.activation.is_some()
         || e.stage.is_some()
         || !e.restrictions.is_empty()
     {
@@ -241,7 +238,7 @@ mod tests {
             matches!(checked.training.unwrap().subject,atlas_domain::ProficiencySubject::Skill{name} if name=="Athletics")
         );
         let grant = &mut evidence.grants[0];
-        grant.alternatives[1].effects[0].effect.availability = None;
+        grant.choice.as_mut().unwrap().options[1].slots[0].availability = None;
         assert!(guaranteed_training(grant).is_none());
         let decide =
             |raw: serde_json::Value| resolve(&support, &record("heritages", raw), &index).1;

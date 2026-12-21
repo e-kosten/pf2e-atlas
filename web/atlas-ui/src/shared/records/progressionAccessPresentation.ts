@@ -74,9 +74,12 @@ export function accessRouteNotes(route: ProgressionPathAccessView): readonly str
 }
 
 export function grantOf(occurrence: ProgressionAccessOccurrenceView) {
-  return occurrence.mechanism.kind === "declared_grant"
-    ? occurrence.mechanism.declaration
-    : undefined;
+  if (occurrence.mechanism.kind !== "declared_grant") return;
+  const receipt = occurrence.award?.receipt;
+  // An unresolved declaration still needs the provider’s source link.
+  return receipt?.declaration || receipt?.substitution || receipt?.earlier
+    ? occurrence.award
+    : null;
 }
 
 export function qualificationNotes(
@@ -115,7 +118,7 @@ export function qualificationSource(
   );
   const explanation = evidence?.location;
   const grant = grantOf(occurrence);
-  if (!explanation && !(grant === null || (grant?.expression && !grant.description)))
+  if (!explanation && !(grant === null || (grant?.condition && !grant.description)))
     return;
   const source: RecordNavigationView = evidence?.navigation ?? {
     record_key: explanation?.record ?? occurrence.provider,

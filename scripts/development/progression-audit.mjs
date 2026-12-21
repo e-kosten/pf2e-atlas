@@ -55,12 +55,27 @@ function readClauses(db) {
       const links = [];
       const unresolved = [];
       const prefix = `/requirements/${requirementIndex}/expression`;
-      function visit(node, path) {
+      function visit(condition, path) {
+        if (condition.kind === "all" || condition.kind === "any") {
+          condition.value.forEach((child, i) =>
+            visit(child, `${path}/children/${i}`),
+          );
+          return;
+        }
+        if (condition.kind === "not") {
+          visit(condition.value, `${path}/children/0`);
+          return;
+        }
+        if (condition.kind !== "test")
+          throw new Error("Expected a prepared prerequisite condition");
+        const node = condition.value;
+        if (node.kind === "casting" && !node.evidence)
+          throw new Error("Missing prepared casting evidence");
         const key = JSON.stringify([owner.owner, owner.field, prefix + path]);
         const target = published.get(key);
         if (target !== undefined) {
           published.delete(key);
-          const casting = node.kind === "casting" ? node.requirement : null;
+          const casting = node.kind === "casting" ? node.evidence : null;
           const authoredName = casting
             ? castingOperandName(casting)
             : undefined;
@@ -70,16 +85,13 @@ function readClauses(db) {
             label: casting ? casting.name : node.label,
             ...(authoredName === undefined ? {} : { authoredName }),
             evidence:
-              node.evidence ??
               node.requirement?.kind ??
+              node.evidence ??
               node.condition?.requirement?.kind ??
               node.kind,
           });
         }
         if (node.kind === "unresolved") unresolved.push(node.text);
-        node.children?.forEach((child, i) =>
-          visit(child, `${path}/children/${i}`),
-        );
       }
       visit(tree, "");
       return { ...owner, expression: tree, links, unresolved };
@@ -91,8 +103,8 @@ function readClauses(db) {
   return clauses;
 }
 
-function castingOperandName(requirement) {
-  const { label, operand_range: operand, text_range: name } = requirement;
+function castingOperandName(evidence) {
+  const { label, operand_range: operand, text_range: name } = evidence;
   if (
     typeof label !== "string" ||
     !operand ||
@@ -309,7 +321,7 @@ function compare(beforePath, afterPath) {
   );
   if (before.format !== snapshotFormat || after.format !== snapshotFormat)
     throw new Error(
-      "Unsupported progression audit snapshot format. Regenerate both snapshots with this script.",
+      "Unsupported progression audit snapshot format. Regenerate both snapshots with the script from each checkout.",
     );
   const links = diff(
     linkRows(before.clauses),

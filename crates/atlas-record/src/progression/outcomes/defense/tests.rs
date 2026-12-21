@@ -1,10 +1,10 @@
 use super::*;
 use crate::progression::tests::{GrantFixture, record};
 use atlas_domain::GuardTest;
-use atlas_domain::{OutcomeTrigger, ProficiencyGrant};
+use atlas_domain::{Grant, OutcomeTrigger};
 use serde_json::json;
 
-fn award(has_pieces: bool, level: u8) -> ProficiencyGrant {
+fn award(has_pieces: bool, level: u8) -> Grant {
     // Use the reviewed clause to exercise the actual compiler and grade even
     // when the full source checkout is unavailable.
     let id = if has_pieces {
@@ -56,8 +56,8 @@ fn additive_training_preserves_declared_armor_order() {
     let grant = award(false, 2);
     assert_eq!(
         grant
-            .branches()
-            .map(|(_, b)| &b.effect)
+            .rank_steps()
+            .map(|(_, b)| b.effect)
             .filter(|p| p.rank == Trained)
             .map(|p| (p.subject.clone(), p.eligibility.is_some()))
             .collect::<Vec<_>>(),
@@ -102,9 +102,9 @@ fn prior_training_only_controls_additional_armor_and_stays_with_every_rank() {
             .into(),
     );
     let sentinel = award(false, 2);
-    assert_eq!(sentinel.branches().count(), 12);
-    for (_, branch) in sentinel.branches() {
-        let p = &branch.effect;
+    assert_eq!(sentinel.rank_steps().count(), 12);
+    for (_, branch) in sentinel.rank_steps() {
+        let p = branch.effect;
         assert_eq!(
             p.eligibility.as_ref(),
             (p.subject == subject(Heavy)).then_some(&prior)
@@ -119,10 +119,10 @@ fn prior_training_only_controls_additional_armor_and_stays_with_every_rank() {
             .collect::<Vec<_>>(),
         [None, Some(&prior), Some(&prior)]
     );
-    assert_eq!(armiger.branches().count(), 4);
+    assert_eq!(armiger.rank_steps().count(), 4);
     assert!(
         armiger
-            .branches()
+            .rank_steps()
             .all(|(_, b)| b.effect.subject == subject(Light) && b.effect.eligibility.is_none())
     );
 }
@@ -131,18 +131,18 @@ fn prior_training_only_controls_additional_armor_and_stays_with_every_rank() {
 fn class_proficiency_is_a_trigger_not_an_automatic_increase_at_thirteen() {
     for level in [2, 15] {
         let grant = award(false, level);
-        for (_, branch) in grant.branches() {
-            let p = &branch.effect;
+        for (_, branch) in grant.rank_steps() {
+            let p = branch.effect;
             assert!(p.level.is_none());
             if p.rank == Trained {
-                assert!(p.activation.is_none());
+                assert!(branch.activation.is_none());
                 assert_eq!(branch.timing.trigger, OutcomeTrigger::Acquisition);
                 assert_eq!(branch.timing.earliest_level, Some(level));
                 continue;
             }
             assert_eq!(branch.timing.trigger, OutcomeTrigger::Unknown);
             assert_eq!(branch.timing.earliest_level, None);
-            let Some(Condition::Any(triggers)) = &p.activation else {
+            let Some(Condition::Any(triggers)) = branch.activation else {
                 panic!("missing triggers")
             };
             assert_eq!(triggers.len(), 2 + usize::from(p.rank == Expert));

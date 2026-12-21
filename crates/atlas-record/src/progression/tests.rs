@@ -52,8 +52,37 @@ pub(super) fn visit(dir: &std::path::Path, check: &mut impl FnMut(&str, Value)) 
     }
 }
 
-fn capabilities(record: &SourceBackedRecord) -> Vec<atlas_domain::Advancement> {
+fn capability_steps(
+    record: &SourceBackedRecord,
+) -> Vec<(
+    atlas_domain::Advancement,
+    Option<atlas_domain::CapabilityGuard>,
+)> {
+    use atlas_domain::{ActivationCondition, Effect, GuardTest};
     capabilities::from_record(&RuleInputs::read(record))
+        .into_iter()
+        .flat_map(|g| g.steps)
+        .flat_map(|step| {
+            let guard = match step.condition {
+                Some(ActivationCondition::Test(GuardTest::Capability { test })) => Some(test),
+                None => None,
+                _ => panic!("unexpected capability condition"),
+            };
+            step.effects.into_iter().map(move |e| {
+                let Effect::Advancement(a) = e else {
+                    panic!("unexpected capability effect")
+                };
+                (*a, guard.clone())
+            })
+        })
+        .collect()
+}
+
+fn capabilities(record: &SourceBackedRecord) -> Vec<atlas_domain::Advancement> {
+    capability_steps(record)
+        .into_iter()
+        .map(|(a, _)| a)
+        .collect()
 }
 
 pub(super) fn record(pack: &str, source: Value) -> SourceBackedRecord {
@@ -100,7 +129,7 @@ fn indexed_requirements_preserve_storage_and_subject_keys() {
             companion,
         ),
         (
-            r#"{"kind":"casting","requirement":{"kind":"qualified","criterion":{"kind":"class_spell_list","traditions":["primal","divine"]},"label":"Divine or primal"}}"#,
+            r#"{"kind":"casting","requirement":{"kind":"qualified","criterion":{"kind":"class_spell_list","traditions":["primal","divine"]}},"evidence":{"kind":"authored","label":"Divine or primal"}}"#,
             r#"{"kind":"casting","requirement":{"criterion":{"kind":"class_spell_list","traditions":["divine","primal"]},"kind":"qualified"}}"#,
         ),
         (
@@ -846,7 +875,7 @@ fn shared_attribute_minimum_applies_to_every_named_alternative() {
 
 #[test]
 fn size_and_ambiguous_patron_requirements_do_not_create_record_edges() {
-    use atlas_foundry_model::generated::PhysicalSystemSourceSize;
+    use atlas_domain::Size;
 
     let medium = feat("classfeatures", "MediumFeature001", "Medium", &[]);
     let patron = feat("classfeatures", "PatronFeature001", "Patron", &[]);
@@ -867,18 +896,16 @@ fn size_and_ambiguous_patron_requirements_do_not_create_record_edges() {
     assert_eq!(
         result.requirements[0].expression,
         EntryCondition::Any(
-            [
-                (PhysicalSystemSourceSize::Med, "Medium size"),
-                (PhysicalSystemSourceSize::Sm, "Small size"),
-            ]
-            .into_iter()
-            .map(
-                |(size, label)| EntryCondition::Test(EntryTest::BuildCondition {
-                    condition: BuildCondition::Character(CharacterRequirement::Size { size }),
-                    label: label.into(),
-                })
-            )
-            .collect()
+            [(Size::Medium, "Medium size"), (Size::Small, "Small size"),]
+                .into_iter()
+                .map(
+                    |(size, label)| EntryCondition::Test(EntryTest::BuildCondition {
+                        condition: BuildCondition::Character(CharacterRequirement::Size { size }),
+                        name_range: None,
+                        label: label.into(),
+                    })
+                )
+                .collect()
         )
     );
     assert!(matches!(
@@ -900,11 +927,11 @@ fn class_choice_resolves_a_qualified_name_and_preserves_other_requirements() {
         prepared.requirements[0].expression,
         EntryCondition::Test(EntryTest::BuildCondition {
             label: "Mastermind   Racket".into(),
+            name_range: Some(TextRange { start: 2, end: 12 }),
             condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
                 selector: SelectedClassOption::RogueRacket,
                 option: ConditionReference {
                     record_key: option.key().clone(),
-                    name_range: TextRange { start: 2, end: 12 }
                 },
             }),
         })
@@ -1018,6 +1045,7 @@ fn shared_class_choice_qualifiers_link_each_option_in_authored_order() {
             let start = raw.find(span).unwrap();
             let EntryCondition::Test(EntryTest::BuildCondition {
                 label,
+                name_range: Some(name_range),
                 condition:
                     BuildCondition::Selection(SelectionRequirement::ClassOption { option, .. }),
             }) = child
@@ -1027,7 +1055,7 @@ fn shared_class_choice_qualifiers_link_each_option_in_authored_order() {
             assert_eq!(label, name);
             assert_eq!(option.record_key.to_string(), format!("classfeatures:{id}"));
             assert_eq!(
-                option.name_range,
+                *name_range,
                 TextRange {
                     start,
                     end: start + span.len()
@@ -1750,7 +1778,10 @@ fn casting_capabilities_keep_separate_meanings_and_the_attribute_alternative() {
     for (clause, requirement) in result.requirements.iter().zip(expected) {
         assert_eq!(
             clause.expression,
-            EntryCondition::Test(EntryTest::Casting { requirement })
+            EntryCondition::Test(EntryTest::Casting {
+                requirement,
+                evidence: CastingEvidence::Standard
+            })
         );
     }
     assert_eq!(
@@ -1761,7 +1792,8 @@ fn casting_capabilities_keep_separate_meanings_and_the_attribute_alternative() {
                 minimum: 2,
             }),
             EntryCondition::Test(EntryTest::Casting {
-                requirement: SpellSlots
+                requirement: SpellSlots,
+                evidence: CastingEvidence::Standard,
             }),
         ])
     );
@@ -1809,7 +1841,8 @@ fn casting_groups_link_only_exact_spell_names_and_keep_written_spans() {
     assert!(matches!(
         expressions[0],
         Expr::Test(EntryTest::Casting{ requirement: CastingRequirement::NamedSpell {
-            qualification: Some(SpellQualification::Cantrip), operand_range, ..
+            qualification: Some(SpellQualification::Cantrip), ..
+        }, evidence: CastingEvidence::NamedSpell { operand_range, ..
         }}) if &raw[0][operand_range.start..operand_range.end] == "ability to cast the détect magic cantrip"
     ));
     assert!(matches!(expressions[1], Expr::All(_)));
@@ -1823,7 +1856,8 @@ fn casting_groups_link_only_exact_spell_names_and_keep_written_spans() {
             requirement: CastingRequirement::NamedSpell {
                 qualification: Some(SpellQualification::Focus),
                 ..
-            }
+            },
+            ..
         })
     ));
     let spans: Vec<_> = raw
@@ -2361,7 +2395,9 @@ fn a_declared_literal_survives_a_failed_receiver_check_without_merging() {
             &awards::ReceiptReceiver::from_source(&crate::progression::RuleInputs::read(&target))
                 .unwrap(),
         );
-        let merged = checked.corroborates(&owner, "/system/items/ref/uuid");
+        let merged = awards::tests::prepare(&owner, std::slice::from_ref(&target))
+            .iter()
+            .any(|a| a.proof.supporting == ["/system/items/ref/uuid"]);
         (
             checked
                 .choices
@@ -2425,7 +2461,7 @@ fn only_an_unconditional_upgrade_from_the_bound_choice_establishes_training() {
             proficiency_evidence(&source)
                 .bindings()
                 .iter()
-                .all(|row| row.selection != OutcomeSelection::Fixed)
+                .all(|row| row.effect.selection != OutcomeSelection::Fixed)
         );
         assert!(award_skills(&source, 1).choices.is_empty());
         let grants = award_skills(&source, 3);
@@ -2467,7 +2503,9 @@ fn written_selections_belong_only_to_the_linked_award() {
                 .unwrap(),
         );
         assert_eq!(declared, checked.choices[0].output);
-        let merged = checked.corroborates(&owner, "/system/items/ref/uuid");
+        let merged = awards::tests::prepare(&owner, std::slice::from_ref(&target))
+            .iter()
+            .any(|a| a.proof.supporting == ["/system/items/ref/uuid"]);
         (checked.choices.remove(0), merged)
     };
     let (choice, merged) = check("{Tint (Red)} skill feat.", "wrong", "red");
@@ -2563,7 +2601,7 @@ fn award_skills(provider: &SourceBackedRecord, index: usize) -> AwardSkills {
     let rules = RuleInputs::read(provider);
     let grant = declared_grant_condition(&rules, &field).unwrap();
     let target = RecordKey::parse("feats-srd:exampletarget001").unwrap();
-    awards::ReceiptTerms::for_feat(
+    awards::ReceiptEvidence::for_feat(
         &rules,
         &grant,
         &field,
@@ -2600,7 +2638,7 @@ fn linked_limited_training_cannot_prove_a_permanent_co_award() {
             if automated {
                 let rows = proficiency_evidence(&provider).bindings();
                 assert_eq!(
-                    rows[1].lifetime.supports_permanent_training(),
+                    rows[1].effect.lifetime.supports_permanent_training(),
                     end.is_empty()
                 );
             }
@@ -2664,8 +2702,14 @@ fn timed_rule_training_cannot_prove_a_permanent_co_award() {
             assert_eq!(grants.choices.len(), usize::from(selected && !temporary));
             assert_eq!(grants.fixed.len(), 1 + usize::from(!selected && !temporary));
             let rows = proficiency_evidence(&source).bindings();
-            let row = rows.iter().find(|r| r.field == "/system/rules/1").unwrap();
-            assert_eq!(row.lifetime.supports_permanent_training(), !temporary);
+            let row = rows
+                .iter()
+                .find(|r| r.effect.field == "/system/rules/1")
+                .unwrap();
+            assert_eq!(
+                row.effect.lifetime.supports_permanent_training(),
+                !temporary
+            );
         }
     }
 }
@@ -2686,7 +2730,7 @@ fn matching_rechecked_training_excludes_other_branches_and_acquisition() {
     assert_eq!(matched.len(), 1);
     assert_eq!(matched[0].field, "/system/rules/3");
     assert_eq!(
-        proficiency_evidence(&provider).bindings()[0].field,
+        proficiency_evidence(&provider).bindings()[0].effect.field,
         "/system/rules/0"
     );
 }
@@ -2717,7 +2761,7 @@ fn guarded_training_belongs_to_the_exact_earlier_prompt_and_award() {
         proficiency_evidence(&provider)
             .bindings()
             .iter()
-            .all(|row| row.selection != OutcomeSelection::Fixed)
+            .all(|row| row.effect.selection != OutcomeSelection::Fixed)
     );
     for (index, expected) in [(8, "/system/rules/2"), (10, "/system/rules/4")] {
         let matched = award_skills(&provider, index).fixed;

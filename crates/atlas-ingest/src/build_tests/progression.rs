@@ -46,6 +46,7 @@ fn check_claims(key: &RecordKey, fields: &[(&str, &PrerequisiteClause)]) -> Resu
                 }) => target.pack().as_str() == "classfeatures",
                 Expr::Test(EntryTest::Casting {
                     requirement: CastingRequirement::NamedSpell { .. },
+                    ..
                 }) => target.pack().as_str() == "spells-srd",
                 _ => false,
             };

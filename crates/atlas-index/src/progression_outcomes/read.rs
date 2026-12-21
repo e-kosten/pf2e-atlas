@@ -2,13 +2,10 @@
 use super::*;
 use crate::{
     OutcomePage, OutcomePath, SqliteIndexReader,
-    prepared_progression::{bodies, decode_list},
-    progression::indexed_key,
+    prepared_progression::{bodies, decode_list, decode_part, resolve_prompts},
 };
-use atlas_domain::ProgressionOutcome;
-use atlas_record::progression::grants::{Choice, Grant};
+use atlas_domain::Grant;
 use rusqlite::OptionalExtension;
-use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct Witness {
     broad_only: bool,
@@ -18,6 +15,9 @@ pub(crate) struct Witness {
     pub target: String,
     operation: String,
     address: Address,
+    field: String,
+    producer: Option<usize>,
+    option: Option<usize>,
 }
 
 impl Witness {
@@ -31,59 +31,86 @@ impl Witness {
             broad_only: row.get(4)?,
             timing: read_timing(row, 5)?,
             address: Address::read(row, 7)?,
+            field: row.get(11)?,
+            producer: row.get(12)?,
+            option: row.get(13)?,
         })
     }
-    fn resolve(self, grant: &Grant, choices: &[Choice]) -> Result<OutcomePath, IndexError> {
-        let step = grant.steps.get(self.address.step).ok_or_else(stale)?;
+    fn resolve(self, grant: &Grant) -> Result<OutcomePath, IndexError> {
+        let step = grant.steps.get(self.address.effect.1).ok_or_else(stale)?;
         if step.timing != self.timing {
             return Err(stale());
         }
-        let outcome = match step.effects.get(self.address.effect).ok_or_else(stale)? {
-            Effect::Proficiency(p) => {
-                if matches!(
-                    p.subject,
-                    atlas_domain::ProficiencySubject::RestrictedLore { .. }
-                ) {
-                    return Err(stale());
+        let (outcome, rank_context, condition) =
+            match step.effects.get(self.address.effect.2).ok_or_else(stale)? {
+                Effect::Proficiency(p) => {
+                    if matches!(
+                        p.subject,
+                        atlas_domain::ProficiencySubject::RestrictedLore { .. }
+                    ) {
+                        return Err(stale());
+                    }
+                    let rank = grant
+                        .rank_occurrence(step, p, self.address.member)
+                        .ok_or_else(stale)?;
+                    if self.field != rank.effect.field
+                        || self.producer != rank.effect.producer
+                        || self.option != rank.effect.option
+                        || proficiency_operation(&rank.effect) != self.operation
+                        || skill_rank_subject_key(rank.effect.subject.clone(), rank.effect.rank)?
+                            != self.target
+                    {
+                        return Err(stale());
+                    }
+                    (
+                        Effect::Proficiency(Box::new(rank.effect)),
+                        Some(rank.context),
+                        rank.condition,
+                    )
                 }
-                let member = match self.address.member {
-                    -1 => None,
-                    n => Some(usize::try_from(n).map_err(|_| stale())?),
-                };
-                let rank = grant
-                    .rank_occurrence(choices, step, p, member)
-                    .ok_or_else(stale)?;
-                if proficiency_operation(&rank) != self.operation
-                    || skill_rank_subject_key(rank.subject.clone(), rank.rank)? != self.target
-                {
-                    return Err(stale());
+                Effect::Advancement(value) => {
+                    if self.address.member.is_some()
+                        || self.field != value.field()
+                        || self.producer.is_some()
+                        || self.option.is_some()
+                        || operation(value) != Some(&self.operation)
+                        || progression::capability_key(value.target())? != self.target
+                    {
+                        return Err(stale());
+                    }
+                    (
+                        Effect::Advancement(value.clone()),
+                        None,
+                        step.condition.clone(),
+                    )
                 }
-                ProgressionOutcome::Proficiency(Box::new(rank))
-            }
-            Effect::Advancement(value) => {
-                if operation(value) != Some(&self.operation)
-                    || progression::capability_key(value.target())? != self.target
-                {
-                    return Err(stale());
+                Effect::Receive(receipt) => {
+                    if self.address.member.is_some()
+                        || self.field != receipt.field
+                        || self.option.is_some()
+                        || self.producer != receipt.earlier.as_ref().and_then(|b| b.selector)
+                        || self.operation != DEFERRED_GRANT
+                        || receipt.earlier.is_none()
+                        || receipt.target.to_string() != self.target
+                    {
+                        return Err(stale());
+                    }
+                    (
+                        Effect::Receive(receipt.clone()),
+                        None,
+                        step.condition.clone(),
+                    )
                 }
-                ProgressionOutcome::Advancement(step.advancement(value).ok_or_else(stale)?)
-            }
-            Effect::Receive(receipt) => {
-                let binding = receipt
-                    .binding(&self.owner, step.timing)
-                    .ok_or_else(stale)?;
-                if self.operation != DEFERRED_GRANT || binding.target.to_string() != self.target {
-                    return Err(stale());
-                }
-                ProgressionOutcome::Deferred(binding)
-            }
-        };
+            };
         Ok(OutcomePath {
+            prompts: grant.prompts.clone(),
             record: self.owner,
             ordinal: self.ordinal,
             broad_only: self.broad_only,
             subject: self.target,
             timing: self.timing,
+            condition,
+            rank_context,
             outcome,
         })
     }
@@ -118,19 +145,25 @@ impl SqliteIndexReader {
         page.diagnostics = decode_list(diagnostics)?;
         page.unresolved = decode_list(unresolved)?;
         if offset < count {
-            page.choices = decode_list(choices)?;
+            let mut definitions = None;
+            let mut choices: Option<String> = choices;
             self.count_statement();
             let mut grants = self.native()?.prepare_cached(
                 "SELECT part,grant_json FROM record_progression WHERE record_id=? AND part>0 AND has_proficiency=1 ORDER BY part LIMIT ? OFFSET ?")?;
             let mut rows = grants.query(params![id, limit, offset])?;
             while let Some(row) = rows.next()? {
-                let grant: Grant =
-                    serde_json::from_str(row.get_ref(1)?.as_str().map_err(|_| stale())?)?;
-                page.grants.insert(row.get(0)?, grant);
+                let mut part = decode_part(row.get_ref(1)?.as_str().map_err(|_| stale())?)?;
+                if !part.shared.is_empty() {
+                    if definitions.is_none() {
+                        definitions = Some(decode_list(choices.take())?);
+                    }
+                    resolve_prompts(&mut part, definitions.as_deref().unwrap_or_default())?;
+                }
+                page.grants.insert(row.get(0)?, part.grant);
             }
             self.count_statement();
             let mut stmt = self.native()?.prepare_cached(
-                "SELECT ?1,ordinal,target_subject,operation,0,timing,earliest_level,grant_part,step_index,effect_index,member_index
+                "SELECT ?1,ordinal,target_subject,operation,0,timing,earliest_level,grant_part,step_index,effect_index,member_index,field_path,producer,option_index
                  FROM progression_outcomes WHERE owner_record_id=?2 AND rank IS NOT NULL AND member_index=-1
                     AND grant_part IN (SELECT value FROM json_each(?3)) ORDER BY ordinal")?;
             let parts = page.grants.keys().collect::<Vec<_>>();
@@ -140,10 +173,9 @@ impl SqliteIndexReader {
             )? {
                 let witness = witness?;
                 let a = witness.address;
-                let grant = page.grants.get(&a.part).ok_or_else(stale)?;
-                page.rank_routes
-                    .insert((a.part, a.step, a.effect), page.entries.len());
-                page.entries.push(witness.resolve(grant, &page.choices)?);
+                let grant = page.grants.get(&a.effect.0).ok_or_else(stale)?;
+                page.rank_routes.insert(a.effect, page.entries.len());
+                page.entries.push(witness.resolve(grant)?);
             }
             if offset.saturating_add(limit) < count {
                 page.has_more = true;
@@ -171,33 +203,17 @@ impl SqliteIndexReader {
         }
         let keys = witnesses
             .iter()
-            .map(|w| (w.owner.clone(), w.address.part))
+            .map(|w| (w.owner.clone(), w.address.effect.0))
             .collect();
         self.count_statement();
         let grants = bodies(self.native()?, &keys)?;
-        let owners = grants
-            .iter()
-            .filter(|(_, grant)| grant.choice.is_some() && grant.has_proficiency())
-            .map(|((key, _), _)| key)
-            .collect::<BTreeSet<_>>();
-        let mut choices = BTreeMap::<RecordKey, Vec<Choice>>::new();
-        if !owners.is_empty() {
-            self.count_statement();
-            let mut stmt = self.native()?.prepare_cached("SELECT r.key,p.choices_json FROM json_each(?1) ids JOIN records r ON r.key=ids.value
-               JOIN record_progression p ON p.record_id=r.record_id AND p.part=0")?;
-            let mut rows = stmt.query([serde_json::to_string(&owners)?])?;
-            while let Some(row) = rows.next()? {
-                choices.insert(indexed_key(row.get(0)?)?, decode_list(row.get(1)?)?);
-            }
-        }
         witnesses
             .into_iter()
             .map(|w| {
                 let grant = grants
-                    .get(&(w.owner.clone(), w.address.part))
+                    .get(&(w.owner.clone(), w.address.effect.0))
                     .ok_or_else(stale)?;
-                let definitions = choices.get(&w.owner).map_or(&[][..], Vec::as_slice);
-                w.resolve(grant, definitions)
+                w.resolve(&grant.grant)
             })
             .collect()
     }
@@ -205,7 +221,7 @@ impl SqliteIndexReader {
 
 #[test]
 #[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
-fn an_open_skill_address_cannot_bind_a_restricted_lore_effect() {
+fn selected_member_must_still_match_its_pick_option_and_domain() {
     let reader =
         crate::test_support::open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
     let mut sql = reader
@@ -213,25 +229,32 @@ fn an_open_skill_address_cannot_bind_a_restricted_lore_effect() {
         .unwrap()
         .prepare(
             "SELECT r.key,o.ordinal,o.target_subject,o.operation,1,o.timing,o.earliest_level,
-                o.grant_part,o.step_index,o.effect_index,o.member_index,g.grant_json,h.choices_json
+                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,g.grant_json
          FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
          JOIN record_progression g ON g.record_id=r.record_id AND g.part=o.grant_part
-         JOIN record_progression h ON h.record_id=r.record_id AND h.part=0
-         WHERE o.rank IS NOT NULL AND o.member_index>=0 LIMIT 1",
+         WHERE r.key='classfeatures:oADE2kM43wpF7MT5' AND o.rank=4 AND o.member_index=0 ORDER BY o.ordinal LIMIT 1",
         )
         .unwrap();
     let mut rows = sql.query([]).unwrap();
     let row = rows.next().unwrap().unwrap();
     let witness = || Witness::read(row).unwrap();
-    let mut grant: Grant = serde_json::from_str(&row.get::<_, String>(11).unwrap()).unwrap();
-    let choices: Vec<Choice> = serde_json::from_str(&row.get::<_, String>(12).unwrap()).unwrap();
-    witness().resolve(&grant, &choices).unwrap();
+    let mut grant: Grant = serde_json::from_str(&row.get::<_, String>(14).unwrap()).unwrap();
+    witness().resolve(&grant).unwrap();
+    // Both picks can confer Legendary in the same skill at the same time.
+    // A stale address must not silently select the other source occurrence.
     let a = witness().address;
-    let Effect::Proficiency(p) = &mut grant.steps[a.step].effects[a.effect] else {
+    let mut swapped = grant.clone();
+    let last = swapped.steps.len() - 1;
+    swapped.steps.swap(a.effect.1, last);
+    assert!(witness().resolve(&swapped).is_err());
+    let mut other = witness();
+    other.option = Some(usize::MAX);
+    assert!(other.resolve(&grant).is_err());
+    let Effect::Proficiency(p) = &mut grant.steps[a.effect.1].effects[a.effect.2] else {
         panic!("expected a rank")
     };
     p.subject = ProficiencySubject::RestrictedLore {
         restriction: "A profession".into(),
     };
-    assert!(witness().resolve(&grant, &choices).is_err());
+    assert!(witness().resolve(&grant).is_err());
 }

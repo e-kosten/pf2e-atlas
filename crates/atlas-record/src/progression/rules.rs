@@ -2,11 +2,8 @@
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
 use atlas_foundry_model::{
     RuleSource, SourceValue,
+    generated::SourceFromSchemaChoiceSetSchemaChoices as Choices,
     generated::{ChoiceSetRule, RuleElementSource},
-    generated::{
-        SourceFromSchemaChoiceSetSchemaChoices as Choices,
-        SourceFromSchemaChoiceSetSchemaChoicesAlternative1EntryPickableThing as Entry,
-    },
 };
 use std::collections::BTreeMap;
 
@@ -16,6 +13,7 @@ pub struct RuleInputs<'a> {
     pub(super) record: &'a SourceBackedRecord,
     pub(super) slots: Vec<Option<RuleSource>>,
     prompts: BTreeMap<String, Option<usize>>,
+    literals: std::cell::OnceCell<BTreeMap<usize, Vec<Option<atlas_domain::Literal>>>>,
     declaration_text:
         std::cell::OnceCell<Option<(crate::source_content::SourceContentLocator, scraper::Html)>>,
 }
@@ -26,6 +24,7 @@ impl<'a> RuleInputs<'a> {
             record,
             slots: Vec::new(),
             prompts: BTreeMap::new(),
+            literals: Default::default(),
             declaration_text: Default::default(),
         };
         let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
@@ -218,16 +217,54 @@ fn default_flag(item: ItemSourceView<'_>, rule: &ChoiceSetRule) -> Option<String
 }
 
 impl RuleInputs<'_> {
-    pub(super) fn literal_options(&self, producer: usize) -> Option<&[Entry]> {
-        let RuleSource::ChoiceSet(choice) = self.slots.get(producer)?.as_ref()? else {
-            return None;
-        };
-        let Choices::Array(entries) = choice.choices.as_value()? else {
-            return None;
-        };
-        (class_choices::pending_selection(choice)
-            && choice.additional_fields.fields().is_empty()
-            && choice.spinoff.as_value().is_none_or(String::is_empty))
-        .then_some(entries)
+    /// Admit each option once. Retain holes so producer and option numbers
+    /// always refer to the source, even where one entry cannot be verified.
+    pub(super) fn literal_options(
+        &self,
+        producer: usize,
+    ) -> Option<&[Option<atlas_domain::Literal>]> {
+        self.literals
+            .get_or_init(|| {
+                self.indexed()
+                    .filter_map(|(i, rule)| {
+                        let RuleSource::ChoiceSet(c) = rule else {
+                            return None;
+                        };
+                        if !class_choices::pending_selection(c)
+                            || !c.additional_fields.fields().is_empty()
+                            || !c.spinoff.as_value().is_none_or(String::is_empty)
+                        {
+                            return None;
+                        }
+                        let options = match c.choices.as_value()? {
+                            Choices::Array(entries) => {
+                                entries.iter().map(|e| self.checked_literal(e)).collect()
+                            }
+                            Choices::ChoiceSetConfig(config)
+                                if config.config.as_value().is_some_and(|v| v == "skills")
+                                    && matches!(
+                                        config.predicate,
+                                        atlas_foundry_model::SourcePresence::Missing
+                                    )
+                                    && config.additional_fields.fields().is_empty() =>
+                            {
+                                super::STANDARD_SKILLS
+                                    .iter()
+                                    .map(|s| {
+                                        Some(atlas_domain::Literal {
+                                            value: s.to_ascii_lowercase(),
+                                            eligibility: None,
+                                        })
+                                    })
+                                    .collect()
+                            }
+                            _ => return None,
+                        };
+                        Some((i, options))
+                    })
+                    .collect()
+            })
+            .get(&producer)
+            .map(Vec::as_slice)
     }
 }

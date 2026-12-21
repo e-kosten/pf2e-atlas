@@ -43,7 +43,7 @@ pub(crate) fn prerequisite_members(leaf: &EntryCondition) -> Option<(&'static st
             PrerequisiteKind::Attribute,
             vec![json!({"attribute": attribute, "minimum": minimum})],
         ),
-        EntryCondition::Test(EntryTest::Casting { requirement }) => {
+        EntryCondition::Test(EntryTest::Casting { requirement, .. }) => {
             let slots = matches!(
                 requirement,
                 CastingRequirement::SpellSlots

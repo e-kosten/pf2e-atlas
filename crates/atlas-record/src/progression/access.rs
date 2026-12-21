@@ -27,11 +27,6 @@ pub const ARCHETYPES_JOURNAL: &str = "journals:vx5FGEG34AxI2dow";
 const DESCRIPTION: &str = "/system/description/value";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PrerequisiteLevel {
-    HalfCharacterLevel { authored_text: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeatAccess {
     pub source: SourceContentLocator,
     pub target: RecordKey,
@@ -44,7 +39,9 @@ pub enum AccessMechanism {
     Selectable {
         level: u8,
         pool: selectable::Pool,
-        terms: selectable::SelectionTerms,
+        selection: atlas_domain::AccessSelection,
+        witnesses: Vec<String>,
+        offered: bool,
     },
     ArchetypeFeat {
         level: u8,
@@ -71,7 +68,7 @@ pub enum AccessMechanism {
         selector_level: u8,
         maximum_feat_level: Option<u8>,
         excluded_traits: Vec<String>,
-        effective_level: Option<PrerequisiteLevel>,
+        effective_level: Option<atlas_domain::PrerequisiteLevel>,
         repeatable: bool,
         option_tag: Option<atlas_domain::SelectedClassOption>,
         notes: Vec<String>,

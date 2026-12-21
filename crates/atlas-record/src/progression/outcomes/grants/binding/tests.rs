@@ -54,28 +54,26 @@ fn new_subjects_compose_without_a_parser() {
     let [fixed, choice, upgraded, schedule] = result.grants.as_slice() else {
         panic!("expected four awards")
     };
-    assert_eq!(fixed.alternatives[0].effects[0].effect.rank, Rank::Expert);
-    assert_eq!(choice.alternatives[0].picks, 1);
-    for (i, b) in choice.alternatives[0].effects.iter().enumerate() {
+    assert_eq!(fixed.ranks().next().unwrap().2.rank, Rank::Expert);
+    let choice = choice.rank_options().next().unwrap();
+    assert_eq!(choice.picks, 1);
+    assert_eq!(choice.effects.len(), 2);
+    for (i, b) in choice.effects.iter().enumerate() {
         assert_eq!(b.effect.option, Some(i));
         assert_eq!(b.effect.selection, OutcomeSelection::Named);
     }
-    for (b, rank) in upgraded.alternatives[0]
-        .effects
-        .iter()
-        .zip([Rank::Trained, Rank::Expert])
-    {
-        let r = &b.effect;
+    assert_eq!(upgraded.rank_steps().count(), 2);
+    for ((_, b), rank) in upgraded.rank_steps().zip([Rank::Trained, Rank::Expert]) {
+        let r = b.effect;
         assert_eq!(r.rank, rank);
         assert!(
-            matches!(&r.activation,Some(ActivationCondition::Test(GuardTest::PriorRank{subject,comparison:GrantComparison::Exact,rank:previous})) if subject==&r.subject && *previous==rank.preceding())
+            matches!(b.activation,Some(ActivationCondition::Test(GuardTest::PriorRank{subject,comparison:GrantComparison::Exact,rank:previous})) if subject==&r.subject && *previous==rank.preceding())
         );
     }
     assert_eq!(
-        schedule.alternatives[0]
-            .effects
-            .iter()
-            .map(|b| (b.effect.pick(), b.effect.level))
+        schedule
+            .ranks()
+            .map(|(_, _, p)| (p.pick(), p.level))
             .collect::<Vec<_>>(),
         [
             (Some(1), None),
@@ -120,7 +118,7 @@ fn mixed_decisions_cannot_be_partly_replaced() {
             .into_iter()
             .enumerate()
             .map(|(i, name)| {
-                ProficiencyOutcome::fixed(
+                PendingRank::fixed(
                     format!("/system/rules/{i}"),
                     subject(name).unwrap(),
                     Rank::Trained,
@@ -173,7 +171,7 @@ fn a_written_option_is_one_unique_pair_without_a_producer() {
         ]
     });
     let e = resolve(json!([choice]));
-    let branch = &e.grants[0].alternatives[0];
+    let branch = e.grants[0].rank_options().next().unwrap();
     assert_eq!(branch.picks, 1);
     assert_eq!(branch.effects.len(), 2);
     assert!(branch.effects.iter().all(|b| b.effect.producer.is_none()));
@@ -198,9 +196,9 @@ fn a_named_choice_can_require_prior_training_in_a_different_skill() {
     let rows = e.bindings();
     assert_eq!(rows.len(), 2);
     for row in rows {
-        assert!(row.availability.is_none());
+        assert!(row.context.availability.is_none());
         assert_eq!(
-            row.eligibility,
+            row.effect.eligibility,
             Some(prior(
                 &subject("Nature").unwrap(),
                 GrantComparison::AtLeast,

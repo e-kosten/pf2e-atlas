@@ -201,8 +201,13 @@ attachment exposes the history controls in the workspace header.
 ## Browser/backend compatibility
 
 Progression projects the same prepared decisions into browser and CLI JSON.
-Protocol revision 46 exposes earlier choice details on a declared receipt,
-ordered starting skill groups and the common condition tree. A grant block
+Protocol revision 46 uses the domain grant, its ordered steps and the same
+effect variants for complete decisions and focused links. The server resolves
+shared prompt definitions for the selected grants. A focused rank binds the
+selected member and its guards. An award carries its receipt, including any
+earlier choice. Receipt proof stays private. Prerequisite leaves and access
+selections use the same typed operands as qualification. Labels, source links
+and ordered starting skill groups remain part of the response. A grant block
 identifier describes coverage in the current response only. A client keeps
 a focused connection visible even if it has no matching block.
 

@@ -557,7 +557,7 @@ fn sections_match(
             return Ok(false);
         };
         if r.get::<_, usize>(0)? != index + 1
-            || r.get::<_, bool>(11)? != grant.has_proficiency()
+            || r.get::<_, bool>(11)? != grant.grant.has_proficiency()
             || r.get_ref(10)?
                 .as_bytes()
                 .map_err(|_| IndexError::Invalid("invalid grant document".into()))?
@@ -598,7 +598,7 @@ fn write_parts(
             id,
             index + 1,
             serde_json::to_string(grant)?,
-            grant.has_proficiency()
+            grant.grant.has_proficiency()
         ])?;
     }
     Ok(())
@@ -764,6 +764,7 @@ fn contains_unreviewed_record(expression: &EntryCondition) -> bool {
         }
         EntryCondition::Test(EntryTest::Casting {
             requirement: CastingRequirement::NamedSpell { .. },
+            ..
         }) => true,
         EntryCondition::Test(EntryTest::BuildCondition { condition, .. }) => {
             condition.uses_record_resolution()
@@ -839,7 +840,8 @@ fn partial_casting_operand<'a>(
         return None;
     };
     let EntryCondition::Test(EntryTest::Casting {
-        requirement: CastingRequirement::NamedSpell { operand_range, .. },
+        requirement: CastingRequirement::NamedSpell { .. },
+        evidence: atlas_record::progression::CastingEvidence::NamedSpell { operand_range, .. },
     }) = casting
     else {
         return None;
@@ -1090,6 +1092,7 @@ mod tests {
         let mut modified = clause.clone();
         let EntryCondition::Test(EntryTest::Casting {
             requirement: CastingRequirement::NamedSpell { access, .. },
+            ..
         }) = &mut modified.expression
         else {
             panic!("expected a named spell with an access qualifier");
@@ -1247,17 +1250,20 @@ mod tests {
         ));
 
         let mut tampered = replayed.requirements[0].clone();
-        let EntryCondition::Test(EntryTest::BuildCondition { condition, .. }) =
-            &mut tampered.expression
+        let EntryCondition::Test(EntryTest::BuildCondition {
+            condition,
+            name_range,
+            ..
+        }) = &mut tampered.expression
         else {
             panic!("expected a typed deity exclusion");
         };
         *condition = BuildCondition::Divine(DivineRequirement::Worships {
             deity: ConditionReference {
                 record_key: deity.record.key().clone(),
-                name_range: TextRange { start: 20, end: 27 },
             },
         });
+        *name_range = Some(TextRange { start: 20, end: 27 });
         assert!(!validates_clause(
             &tampered,
             &replayed.requirements[0],
@@ -1972,15 +1978,12 @@ mod tests {
         assert_eq!(page.grants.len(), 1);
         assert_eq!(page.entries.len(), 4);
         assert_eq!(page.rank_routes.len(), 4);
-        for (&(part, step, index), &link) in &page.rank_routes {
+        for (&atlas_domain::EffectAddress(part, step, index), &link) in &page.rank_routes {
             let grant = &page.grants[&part];
-            let atlas_record::progression::grants::Effect::Proficiency(rank) =
-                &grant.steps[step].effects[index]
-            else {
+            let atlas_domain::Effect::Proficiency(rank) = &grant.steps[step].effects[index] else {
                 panic!("link must address a rank")
             };
-            let atlas_domain::ProgressionOutcome::Proficiency(linked) = &page.entries[link].outcome
-            else {
+            let atlas_domain::Effect::Proficiency(linked) = &page.entries[link].outcome else {
                 panic!("expected rank route")
             };
             assert_eq!((&rank.subject, rank.rank), (&linked.subject, linked.rank));
@@ -2024,6 +2027,178 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn shared_prompts_survive_one_entry_reads_without_sibling_training() {
+        use SourceRelationshipDirection::{Incoming, Outgoing};
+        use atlas_domain::{
+            ActivationCondition, Domain, GrantComparison, GuardTest, ProficiencyState,
+            ProficiencySubject,
+        };
+        let input = pinned_input(
+            &[
+                (
+                    "backgrounds",
+                    "backgrounds/adventure-paths/shades-of-blood/stargazer",
+                ),
+                (
+                    "backgrounds",
+                    "backgrounds/adventure-paths/kingmaker/brevic-noble",
+                ),
+                ("feats-srd", "feats/skill/level-1/assurance"),
+                ("feats-srd", "feats/skill/level-1/specialty-crafting"),
+                ("feats-srd", "feats/skill/level-1/multilingual"),
+                ("feats-srd", "feats/skill/level-1/underwater-marauder"),
+                ("feats-srd", "feats/skill/level-1/terrain-expertise"),
+                ("feats-srd", "feats/skill/level-1/group-impression"),
+                ("feats-srd", "feats/skill/level-1/charming-liar"),
+            ],
+            false,
+        );
+        let (_dir, path) = build(&input);
+        let stargazer: RecordKey = "backgrounds:HWOGbaRGXazklBMT".parse().unwrap();
+        let noble: RecordKey = "backgrounds:U8347JbRAjhowP1q".parse().unwrap();
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        let focus = reader
+            .read_outcome_paths(Some(&stargazer), None, 0, 1)
+            .unwrap();
+        assert!(focus.has_more);
+        assert_eq!(focus.grants.len(), 1);
+        assert_eq!(focus.entries.len(), 3);
+        for entry in &focus.entries {
+            let atlas_domain::Effect::Proficiency(rank) = &entry.outcome else {
+                panic!("expected a skill")
+            };
+            let page = reader
+                .read_outcome_paths(None, Some(&entry.subject), 0, 1)
+                .unwrap();
+            assert_eq!(page.entries[0].record, stargazer);
+            assert_eq!(page.entries[0].prompts, entry.prompts);
+            let Domain::Literals(options) = &entry.prompts[0].domain else {
+                panic!("expected skill alternatives")
+            };
+            let option = options[rank.option.unwrap()].as_ref().unwrap();
+            assert_eq!(rank.eligibility, option.eligibility);
+            assert!(
+                matches!(&rank.subject,ProficiencySubject::Skill{name} if name.eq_ignore_ascii_case(&option.value))
+            );
+        }
+        drop(reader);
+        // The award page must not decode any sibling training to recover its prompt.
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            db.execute(
+                r#"UPDATE record_progression SET grant_json='{"steps":[{}]}' WHERE part=1
+            AND record_id IN (SELECT record_id FROM records WHERE key IN (?1,?2))"#,
+                [stargazer.to_string(), noble.to_string()],
+            )
+            .unwrap(),
+            2
+        );
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        for (key, count) in [(&stargazer, 1), (&noble, 6)] {
+            let mut seen = BTreeSet::new();
+            for offset in 0..count {
+                reader.reset_read_metrics();
+                let page = reader
+                    .read_declared_grant_paths(key, Outgoing, offset, 1)
+                    .unwrap();
+                let [entry] = page.entries.as_slice() else {
+                    panic!("missing entry for {key}")
+                };
+                assert_eq!(page.has_more, offset + 1 < count);
+                let award = &entry.award;
+                assert_eq!(reader.read_metrics().source_body_decodes, 0);
+                assert!(reader.read_metrics().sql_statements <= 2);
+                let [prompt] = award.prompts.as_slice() else {
+                    panic!("missing prompt for {key}")
+                };
+                assert_eq!(prompt.producer, 0);
+                let Domain::Literals(values) = &prompt.domain else {
+                    panic!("expected literal prompt")
+                };
+                let tokens: Vec<_> = values
+                    .iter()
+                    .map(|v| v.as_ref().unwrap().value.as_str())
+                    .collect();
+                if key == &stargazer {
+                    assert_eq!(tokens, ["arcana", "nature", "occultism"]);
+                    let declaration = award.receipt.declaration.as_ref().unwrap();
+                    assert!(
+                        matches!(declaration.choices.as_slice(), [atlas_domain::GrantChoice::FromChoice { flag, producer:0, values }] if flag=="assurance" && *values==tokens)
+                    );
+                    for (entry, skill) in values.iter().zip(["Arcana", "Nature", "Occultism"]) {
+                        assert_eq!(
+                            entry.as_ref().unwrap().eligibility,
+                            Some(ActivationCondition::Test(GuardTest::PriorRank {
+                                subject: ProficiencySubject::Skill { name: skill.into() },
+                                comparison: GrantComparison::Exact,
+                                rank: ProficiencyState::Untrained,
+                            }))
+                        );
+                    }
+                } else {
+                    assert_eq!(
+                        tokens,
+                        [
+                            "garess", "lebeda", "lodovka", "medvyed", "orlovsky", "surtova"
+                        ]
+                    );
+                    let Some(ActivationCondition::Test(GuardTest::Choice {
+                        producer: 0,
+                        option,
+                        value,
+                        ..
+                    })) = &award.condition
+                    else {
+                        panic!("expected a lineage")
+                    };
+                    assert_eq!(*value, tokens[*option]);
+                    assert!(seen.insert(*option));
+                }
+                let reverse = reader
+                    .read_declared_grant_paths(&award.receipt.target, Incoming, 0, 1)
+                    .unwrap();
+                assert_eq!(reverse.entries[0].owner, *key);
+                assert_eq!(reverse.entries[0].award, *award);
+            }
+        }
+        drop(reader);
+        // A missing definition or an unrelated producer at the same array offset
+        // must not satisfy a shared reference. Local Astronomy Lore still resolves.
+        for mutation in [
+            "json_insert(choices_json,'$[#]',json_extract(choices_json,'$[0]'))",
+            "json_set(choices_json,'$[0].producer',47)",
+            "NULL",
+        ] {
+            assert_eq!(
+                db.execute(
+                    &format!(
+                        "UPDATE record_progression SET choices_json={mutation} WHERE part=0
+                AND record_id=(SELECT record_id FROM records WHERE key=?1)"
+                    ),
+                    [stargazer.to_string()]
+                )
+                .unwrap(),
+                1
+            );
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            assert!(
+                reader
+                    .read_declared_grant_paths(&stargazer, Outgoing, 0, 1)
+                    .is_err()
+            );
+            let local = reader
+                .read_outcome_paths(Some(&stargazer), None, 1, 1)
+                .unwrap();
+            assert_eq!(local.entries.len(), 1);
+            assert!(local.entries[0].prompts.is_empty());
+            assert!(
+                matches!(&local.entries[0].outcome, atlas_domain::Effect::Proficiency(p) if matches!(&p.subject,ProficiencySubject::Lore{name} if name=="Astronomy Lore"))
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
     fn pinned_schedule_replay_checks_journal_admission() {
         let files = [
             (
@@ -2062,8 +2237,7 @@ mod tests {
             assert_eq!(page.unresolved.is_empty(), admitted);
             let slots = |entries: &[crate::OutcomePath]| {
                 entries.iter().filter(|row| matches!(
-                &row.outcome, atlas_domain::ProgressionOutcome::Advancement(atlas_domain::Advancement::Spell(s))
-                    if s.journal.is_some()
+                &row.outcome, atlas_domain::Effect::Advancement(a) if matches!(a.as_ref(),atlas_domain::Advancement::Spell(s) if s.journal.is_some())
             )).count()
             };
             assert_eq!(slots(&page.entries) > 0, admitted);
@@ -2249,7 +2423,7 @@ mod tests {
                         mechanism: Some(mechanism),
                         target_level: Some(17),
                         ..
-                    } if matches!(mechanism.as_ref(), atlas_record::progression::access::AccessMechanism::Selectable { terms, .. } if !terms.offered)
+                    } if matches!(mechanism.as_ref(), atlas_record::progression::access::AccessMechanism::Selectable { offered: false, .. })
                 )),
                 "{:?}",
                 found.routes
@@ -2812,14 +2986,14 @@ mod tests {
         assert_eq!(
             facts
                 .iter()
-                .map(|grant| grant.receipt.field.as_str())
+                .map(|grant| grant.award.receipt.field.as_str())
                 .collect::<Vec<_>>(),
             ["/system/rules/0/uuid", "/system/rules/2/uuid"],
         );
         assert!(facts.iter().all(|grant| {
-            grant.receipt.target == target
+            grant.award.receipt.target == target
                 && grant.access_kind() == Some(ProgressionAccessKind::FixedGrant)
-                && grant.receipt.level == Some(2)
+                && grant.award.timing.earliest_level == Some(2)
                 && grant.owner == anchor
         }));
         assert_eq!(
@@ -2864,8 +3038,8 @@ mod tests {
             panic!("expected both authored fixed-grant witnesses");
         };
         assert_ne!(first, second);
-        assert_eq!(first_receipt.level, Some(2));
-        assert_eq!(second_receipt.level, Some(2));
+        assert_eq!(first_receipt.timing.earliest_level, Some(2));
+        assert_eq!(second_receipt.timing.earliest_level, Some(2));
         assert_eq!(reader.read_metrics().source_body_decodes, 0);
         assert_eq!(
             reader

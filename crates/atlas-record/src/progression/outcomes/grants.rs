@@ -2,7 +2,7 @@
 use super::*;
 use atlas_domain::GuardTest;
 use atlas_domain::{
-    ActivationCondition as Guard, ProficiencyAlternative, ProficiencyBranch, ProficiencyGrant,
+    ActivationCondition as Guard, Choice, Domain, Effect, Grant, OptionTerms, Slot, Step,
 };
 
 /// Arity and distinctness belong to the bound prompt or clause. Only use
@@ -29,11 +29,11 @@ struct Pending {
     inherited_from: Option<atlas_domain::RecordKey>,
     key: String,
     picks: Picks,
-    base: Vec<ProficiencyOutcome>,
+    base: Vec<PendingRank>,
     substitute: Option<(
         atlas_domain::ProficiencyReplacement,
         Picks,
-        Vec<ProficiencyOutcome>,
+        Vec<PendingRank>,
     )>,
 }
 
@@ -44,7 +44,7 @@ impl Decisions {
         &mut self,
         key: String,
         picks: Picks,
-        rows: impl IntoIterator<Item = ProficiencyOutcome>,
+        rows: impl IntoIterator<Item = PendingRank>,
     ) {
         self.with_equipment(key, picks, rows.into_iter().collect(), vec![]);
     }
@@ -52,7 +52,7 @@ impl Decisions {
         &mut self,
         key: String,
         picks: Picks,
-        base: Vec<ProficiencyOutcome>,
+        base: Vec<PendingRank>,
         equipment: Vec<atlas_domain::ProficiencyEquipment>,
     ) {
         if !base.is_empty() {
@@ -71,7 +71,7 @@ impl Decisions {
         key: String,
         picks: Picks,
         source: &atlas_domain::RecordKey,
-        rows: Vec<ProficiencyOutcome>,
+        rows: Vec<PendingRank>,
     ) {
         if !rows.is_empty() {
             self.0.push(Pending {
@@ -84,12 +84,12 @@ impl Decisions {
             });
         }
     }
-    pub(in crate::progression) fn fixed(&mut self, row: ProficiencyOutcome) {
-        let key = fixed_key(&row);
+    pub(in crate::progression) fn fixed(&mut self, row: PendingRank) {
+        let key = fixed_key(&row.effect);
         self.declare(key, Picks::Fixed, [row]);
     }
     // Multiple rules may implement the same source prompt or schedule.
-    pub(super) fn contribute(&mut self, key: String, picks: Picks, row: ProficiencyOutcome) {
+    pub(super) fn contribute(&mut self, key: String, picks: Picks, row: PendingRank) {
         if let Some(existing) = self.0.iter_mut().find(|g| g.key == key && g.picks == picks) {
             if !existing.base.contains(&row) {
                 existing.base.push(row)
@@ -101,24 +101,24 @@ impl Decisions {
     pub(in crate::progression) fn append(&mut self, other: Self) {
         self.0.extend(other.0)
     }
-    pub(in crate::progression) fn iter(&self) -> impl Iterator<Item = &ProficiencyOutcome> {
+    pub(in crate::progression) fn iter(&self) -> impl Iterator<Item = &PendingRank> {
         self.0.iter().flat_map(|g| {
             g.base
                 .iter()
                 .chain(g.substitute.iter().flat_map(|(_, _, rows)| rows))
         })
     }
-    pub(super) fn iter_mut(&mut self) -> impl Iterator<Item = &mut ProficiencyOutcome> {
+    pub(super) fn iter_mut(&mut self) -> impl Iterator<Item = &mut PendingRank> {
         self.0.iter_mut().flat_map(|g| {
             g.base
                 .iter_mut()
                 .chain(g.substitute.iter_mut().flat_map(|(_, _, rows)| rows))
         })
     }
-    pub(super) fn retain(&mut self, mut f: impl FnMut(&ProficiencyOutcome) -> bool) {
+    pub(super) fn retain(&mut self, mut f: impl FnMut(&PendingRank) -> bool) {
         self.retain_mut(|p| f(p))
     }
-    pub(super) fn retain_mut(&mut self, mut f: impl FnMut(&mut ProficiencyOutcome) -> bool) {
+    pub(super) fn retain_mut(&mut self, mut f: impl FnMut(&mut PendingRank) -> bool) {
         self.0.retain_mut(|g| {
             g.base.retain_mut(&mut f);
             if let Some((_, _, rows)) = &mut g.substitute {
@@ -135,19 +135,19 @@ pub(super) fn fixed_key(row: &ProficiencyOutcome) -> String {
         .unwrap_or_default()
 }
 
-fn valid(grant: &mut ProficiencyAlternative) -> bool {
+fn valid(picks: &mut Picks, rows: &mut Vec<PendingRank>) -> bool {
     let mut prompt = None;
     let mut seen = std::collections::BTreeMap::new();
-    for branch in &grant.effects {
-        let effect = &branch.effect;
-        if effect.subject != selected_skill() && !effect.members.is_empty() {
+    for row in rows.iter() {
+        let effect = &row.effect;
+        if effect.subject != selected_skill() && !row.members.is_empty() {
             return false;
         }
         if effect.subject == selected_skill() {
             let mut names = std::collections::BTreeSet::new();
             let mut options = std::collections::BTreeSet::new();
-            if effect.members.is_empty()
-                || effect.members.iter().any(|m| {
+            if row.members.is_empty()
+                || row.members.iter().any(|m| {
                     !STANDARD_SKILLS.contains(&m.name.as_str())
                         || !names.insert(&m.name)
                         || m.option.is_some_and(|i| !options.insert(i))
@@ -157,7 +157,7 @@ fn valid(grant: &mut ProficiencyAlternative) -> bool {
             }
         }
         if let Some(ProficiencyDecision::Pick { position, count }) = effect.decision {
-            if !grant.distinct || count != grant.picks || position == 0 || position > count {
+            if *picks != Picks::DistinctPair || count != 2 || position == 0 || position > count {
                 return false;
             }
             if seen
@@ -171,7 +171,7 @@ fn valid(grant: &mut ProficiencyAlternative) -> bool {
             OutcomeSelection::Open | OutcomeSelection::Named
         ) {
             let slot = (effect.producer, effect.selection);
-            if grant.picks != 1
+            if *picks != Picks::One
                 || prompt.replace(slot).is_some_and(|p| p != slot)
                 || (effect.selection == OutcomeSelection::Named
                     && effect.producer.is_some()
@@ -180,44 +180,37 @@ fn valid(grant: &mut ProficiencyAlternative) -> bool {
                 return false;
             }
         }
-        fn checked(c: &Guard, effect: &ProficiencyOutcome, grant: &ProficiencyAlternative) -> bool {
+        fn checked(c: &Guard, effect: &ProficiencyOutcome, rows: &[PendingRank]) -> bool {
             match c {
-                Guard::Test(GuardTest::DifferentPick { producer }) => {
-                    grant.effects.iter().any(|b| {
-                        b.effect.producer == Some(*producer)
-                            && b.effect.pick().is_some()
-                            && b.effect.pick() < effect.pick()
-                    })
-                }
-                Guard::All(v) | Guard::Any(v) => v.iter().all(|c| checked(c, effect, grant)),
-                Guard::Not(c) => checked(c, effect, grant),
+                Guard::Test(GuardTest::DifferentPick { producer }) => rows.iter().any(|b| {
+                    b.effect.producer == Some(*producer)
+                        && b.effect.pick().is_some()
+                        && b.effect.pick() < effect.pick()
+                }),
+                Guard::All(v) | Guard::Any(v) => v.iter().all(|c| checked(c, effect, rows)),
+                Guard::Not(c) => checked(c, effect, rows),
                 _ => true,
             }
         }
-        if [
-            &effect.availability,
-            &effect.eligibility,
-            &effect.activation,
-        ]
-        .into_iter()
-        .flatten()
-        .any(|c| !checked(c, effect, grant))
+        if [&row.availability, &effect.eligibility, &row.activation]
+            .into_iter()
+            .flatten()
+            .any(|c| !checked(c, effect, rows))
         {
             return false;
         }
     }
-    !grant.effects.is_empty()
-        && (grant.picks != 1 || prompt.is_some())
-        && (!grant.distinct || grant.picks == 2 && seen.len() == 2 && supported_pairs(grant))
+    !rows.is_empty()
+        && (*picks != Picks::One || prompt.is_some())
+        && (*picks != Picks::DistinctPair || seen.len() == 2 && supported_pairs(rows, picks))
 }
 
 /// For two distinct picks an option has a partner unless the other
 /// position is forced to that same skill. No combinations need be stored.
-fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
+fn supported_pairs(rows: &mut Vec<PendingRank>, picks: &mut Picks) -> bool {
     let optional = [1, 2].map(|position| {
-        alt.effects
-            .iter()
-            .any(|b| b.effect.pick() == Some(position) && b.effect.optional_choice)
+        rows.iter()
+            .any(|b| b.effect.pick() == Some(position) && b.optional_choice)
     });
     for (position, skip) in [(1, optional[0]), (2, optional[1])] {
         // A singleton can force the other slot only if it must be taken.
@@ -225,7 +218,7 @@ fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
             continue;
         }
         let mut names = std::collections::BTreeSet::new();
-        for b in &alt.effects {
+        for b in rows.iter() {
             if b.effect.pick() != Some(position) {
                 continue;
             }
@@ -233,8 +226,8 @@ fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
                 ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => {
                     names.insert(name.clone());
                 }
-                _ if !b.effect.members.is_empty() => {
-                    names.extend(b.effect.members.iter().map(|m| m.name.clone()))
+                _ if !b.members.is_empty() => {
+                    names.extend(b.members.iter().map(|m| m.name.clone()))
                 }
                 // Restricted and symbolic Lore choices have no enumerated domain.
                 _ => {
@@ -247,9 +240,8 @@ fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
         let (Some(forced), None) = (names.next(), names.next()) else {
             continue;
         };
-        alt.effects.retain_mut(|b| {
-            let p = &mut b.effect;
-            if p.pick().is_none() || p.pick() == Some(position) {
+        rows.retain_mut(|p| {
+            if p.effect.pick().is_none() || p.effect.pick() == Some(position) {
                 return true;
             }
             if !p.members.is_empty() {
@@ -257,13 +249,13 @@ fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
                 return !p.members.is_empty();
             }
             !matches!(
-                &p.subject,
+                &p.effect.subject,
                 ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name }
                     if name == &forced
             )
         });
     }
-    let present = [1, 2].map(|pos| alt.effects.iter().any(|b| b.effect.pick() == Some(pos)));
+    let present = [1, 2].map(|pos| rows.iter().any(|b| b.effect.pick() == Some(pos)));
     if present == [true, true] {
         return true;
     }
@@ -275,50 +267,112 @@ fn supported_pairs(alt: &mut ProficiencyAlternative) -> bool {
     }
     // No distinct option remains for the skippable position. The only
     // legal assignment is the mandatory pick by itself.
-    for branch in &mut alt.effects {
-        let p = &mut branch.effect;
-        if p.pick().is_some() {
-            p.decision = None;
+    for p in rows {
+        if p.effect.pick().is_some() {
+            p.effect.decision = None;
             if matches!(
-                p.eligibility,
+                p.effect.eligibility,
                 Some(Guard::Test(GuardTest::DifferentPick { .. }))
             ) {
-                p.eligibility = None;
+                p.effect.eligibility = None;
             }
         }
     }
-    alt.picks = 1;
-    alt.distinct = false;
+    *picks = Picks::One;
     true
 }
 
-fn valid_grant(grant: &mut ProficiencyGrant) -> bool {
-    if grant.key.is_empty() {
-        return false;
-    }
-
-    let [base, rest @ ..] = grant.alternatives.as_mut_slice() else {
-        return false;
-    };
-    if base.replacement.is_some() || !valid(base) {
-        return false;
-    }
-    for alt in rest {
-        let Some(change) = &alt.replacement else {
-            return false;
-        };
-        if change.condition.trim().is_empty()
-            || change.subjects.is_empty()
-            || change
-                .subjects
-                .iter()
-                .any(|s| !base.effects.iter().any(|b| &b.effect.subject == s))
-            || !valid(alt)
-        {
-            return false;
+impl Pending {
+    fn finish(mut self, provider: Option<u8>) -> Option<Grant> {
+        if self.key.is_empty() || !valid(&mut self.picks, &mut self.base) {
+            return None;
         }
+        if let Some((change, picks, rows)) = &mut self.substitute
+            && (change.condition.trim().is_empty()
+                || change.subjects.is_empty()
+                || change
+                    .subjects
+                    .iter()
+                    .any(|s| !self.base.iter().any(|row| &row.effect.subject == s))
+                || !valid(picks, rows))
+        {
+            return None;
+        }
+        // A fixed award can still depend on a restricted or optional prompt.
+        let mut choice = (self.picks != Picks::Fixed
+            || self.substitute.is_some()
+            || self
+                .base
+                .iter()
+                .any(|r| r.optional_choice || r.availability.is_some() || !r.members.is_empty()))
+        .then(|| Choice { options: vec![] });
+        let mut steps = Vec::new();
+        let base = (None, self.picks, self.base);
+        for (replacement, picks, rows) in
+            std::iter::once(base).chain(self.substitute.map(|(r, p, v)| (Some(r), p, v)))
+        {
+            let mut terms = OptionTerms {
+                replacement,
+                picks: match picks {
+                    Picks::Fixed => 0,
+                    Picks::One => 1,
+                    Picks::DistinctPair => 2,
+                },
+                distinct: picks == Picks::DistinctPair,
+                slots: vec![],
+            };
+            let option = choice.as_ref().map(|c| c.options.len());
+            for PendingRank {
+                effect,
+                members,
+                availability,
+                activation: condition,
+                optional_choice,
+            } in rows
+            {
+                let timing = super::super::timing::initial_proficiency(
+                    provider,
+                    &effect,
+                    condition.as_ref(),
+                );
+                let slot = option.map(|_| {
+                    let slot = Slot {
+                        producer: effect.producer,
+                        position: effect.pick(),
+                        optional: optional_choice,
+                        availability,
+                        domain: Domain::Proficiency(members),
+                    };
+                    terms
+                        .slots
+                        .iter()
+                        .position(|s| s == &slot)
+                        .unwrap_or_else(|| {
+                            terms.slots.push(slot);
+                            terms.slots.len() - 1
+                        })
+                });
+                steps.push(Step {
+                    timing,
+                    condition,
+                    option,
+                    slot,
+                    effects: vec![Effect::Proficiency(Box::new(effect))],
+                });
+            }
+            if let Some(c) = &mut choice {
+                c.options.push(terms);
+            }
+        }
+        Some(Grant {
+            key: self.key,
+            inherited_from: self.inherited_from,
+            equipment: self.equipment,
+            choice,
+            steps,
+            prompts: vec![],
+        })
     }
-    true
 }
 
 impl SourceDecisions {
@@ -327,57 +381,51 @@ impl SourceDecisions {
         let mut keys = std::collections::BTreeSet::new();
         let mut duplicated = std::collections::BTreeSet::new();
         for g in &self.grants.0 {
-            if !keys.insert(g.key.as_str()) {
+            if !keys.insert(g.key.clone()) {
                 duplicated.insert(g.key.clone());
             }
         }
-        let resolve = |picks, replacement, rows: Vec<ProficiencyOutcome>| {
-            let (picks, distinct) = match picks {
-                Picks::Fixed => (0, false),
-                Picks::One => (1, false),
-                Picks::DistinctPair => (2, true),
-            };
-            let effects = rows
-                .into_iter()
-                .map(|effect| ProficiencyBranch {
-                    timing: super::super::timing::initial_proficiency(provider, &effect),
-                    effect,
-                })
-                .collect();
-            ProficiencyAlternative {
-                picks,
-                distinct,
-                replacement,
-                effects,
-            }
-        };
         let mut grants: Vec<_> = self
             .grants
             .0
             .into_iter()
             .filter_map(|pending| {
-                let field = pending.base.first()?.field.clone();
-                let mut grant = ProficiencyGrant {
-                    equipment: pending.equipment,
-                    inherited_from: pending.inherited_from,
-                    key: pending.key,
-                    alternatives: vec![resolve(pending.picks, None, pending.base)],
-                };
-                if let Some((change, picks, rows)) = pending.substitute {
-                    grant.alternatives.push(resolve(picks, Some(change), rows));
+                let field = pending.base.first()?.effect.field.clone();
+                if !duplicated.contains(&pending.key)
+                    && let Some(grant) = pending.finish(provider)
+                {
+                    return Some(grant);
                 }
-                if !duplicated.contains(&grant.key) && valid_grant(&mut grant) {
-                    Some(grant)
-                } else {
-                    diagnostics.push(ProficiencyDiagnostic {
-                        field,
-                        reason: ProficiencyIssue::Conflict,
-                    });
-                    None
-                }
+                diagnostics.push(ProficiencyDiagnostic {
+                    field,
+                    reason: ProficiencyIssue::Conflict,
+                });
+                None
             })
             .collect();
         super::super::timing::resolve_prior_ranks(&mut grants);
+        // Only effects with the same resolved timing and selection form one step.
+        for grant in &mut grants {
+            grant.steps.dedup_by(|next, first| {
+                if first.timing != next.timing
+                    || first.condition != next.condition
+                    || first.option != next.option
+                    || first.slot != next.slot
+                {
+                    return false;
+                }
+                let (Effect::Proficiency(a), Effect::Proficiency(b)) =
+                    (&first.effects[0], &next.effects[0])
+                else {
+                    return false;
+                };
+                if a.option != b.option {
+                    return false;
+                }
+                first.effects.append(&mut next.effects);
+                true
+            });
+        }
         ProficiencyEvidence {
             grants,
             diagnostics,
@@ -389,13 +437,13 @@ impl SourceDecisions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn decision(picks: Picks, rows: Vec<ProficiencyOutcome>) -> SourceDecisions {
+    fn decision(picks: Picks, rows: Vec<PendingRank>) -> SourceDecisions {
         let mut d = SourceDecisions::default();
         d.grants.declare("training".into(), picks, rows);
         d
     }
-    fn sample(position: u8, previous: Option<usize>) -> ProficiencyOutcome {
-        let mut p = ProficiencyOutcome::fixed(
+    fn sample(position: u8, previous: Option<usize>) -> PendingRank {
+        let mut p = PendingRank::fixed(
             "/system/rules/4".into(),
             ProficiencySubject::Skill {
                 name: "Nature".into(),
@@ -403,13 +451,66 @@ mod tests {
             ProficiencyRank::Trained,
         );
 
-        p.producer = Some(usize::from(position));
-        p.selection = OutcomeSelection::Open;
-        p.option = Some(0);
-        p.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
-        p.eligibility = previous.map(|producer| Guard::Test(GuardTest::DifferentPick { producer }));
+        p.effect.producer = Some(usize::from(position));
+        p.effect.selection = OutcomeSelection::Open;
+        p.effect.option = Some(0);
+        p.effect.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
+        p.effect.eligibility =
+            previous.map(|producer| Guard::Test(GuardTest::DifferentPick { producer }));
         p
     }
+    #[test]
+    fn binding_an_open_slot_keeps_the_prompt_and_both_rank_conditions() {
+        use atlas_domain::ProficiencyState::{Ranked, Untrained};
+        let prior = |subject, rank| {
+            Some(Guard::Test(GuardTest::PriorRank {
+                subject,
+                comparison: GrantComparison::Exact,
+                rank,
+            }))
+        };
+        let mut row = PendingRank::fixed(
+            "/system/rules/2".into(),
+            selected_skill(),
+            ProficiencyRank::Expert,
+        );
+        row.effect.selection = OutcomeSelection::Open;
+        row.effect.producer = Some(1);
+        row.optional_choice = true;
+        row.members = members()
+            .filter(|m| matches!(m.name.as_str(), "Arcana" | "Nature"))
+            .collect();
+        row.availability = prior(named_skill("Society").unwrap(), Untrained);
+        row.effect.eligibility = prior(selected_skill(), Ranked(ProficiencyRank::Trained));
+        row.activation = Some(Guard::Test(GuardTest::Level {
+            comparison: GrantComparison::AtLeast,
+            level: 5,
+        }));
+        let evidence = decision(Picks::One, vec![row.clone()]).finish(Some(2));
+        let grant = &evidence.grants[0];
+        let view = grant.rank_steps().next().unwrap().1;
+        assert_eq!(view.members, row.members);
+        assert_eq!(view.effect, &row.effect);
+        assert_eq!(view.activation, &row.activation);
+        assert_eq!(view.availability, &row.availability);
+        let ranks = evidence.bindings();
+        assert_eq!(ranks.len(), 2);
+        for (rank, member) in ranks.iter().zip(&row.members) {
+            assert!(rank.context.optional_choice);
+            assert_eq!(rank.context.availability, row.availability);
+            assert_eq!(rank.condition, row.activation);
+            assert_eq!(rank.effect.subject, named_skill(&member.name).unwrap());
+            assert_eq!(rank.effect.option, member.option);
+            assert_eq!(
+                rank.effect.eligibility,
+                prior(
+                    named_skill(&member.name).unwrap(),
+                    Ranked(ProficiencyRank::Trained)
+                )
+            );
+        }
+    }
+
     #[test]
     fn malformed_pick_dependencies_never_issue_partial_grants() {
         for rows in [
@@ -430,14 +531,14 @@ mod tests {
     #[test]
     fn distinct_members_must_have_an_eligible_partner() {
         let mut a = sample(1, None);
-        a.subject = selected_skill();
+        a.effect.subject = selected_skill();
         a.members = members()
             .filter(|m| matches!(m.name.as_str(), "Deception" | "Nature"))
             .collect();
         let mut b = sample(2, Some(1));
-        b.subject = selected_skill();
+        b.effect.subject = selected_skill();
         b.members = members().filter(|m| m.name == "Nature").collect();
-        let fixed = ProficiencyOutcome::fixed(
+        let fixed = PendingRank::fixed(
             "/other".into(),
             ProficiencySubject::Skill {
                 name: "Nature".into(),
@@ -448,8 +549,10 @@ mod tests {
             .finish(None)
             .bindings();
         assert_eq!(rows.len(), 3);
-        assert_eq!(rows[2].field, "/other");
-        assert!(matches!(&rows[0].subject,ProficiencySubject::Skill{name} if name=="Deception"));
+        assert_eq!(rows[2].effect.field, "/other");
+        assert!(
+            matches!(&rows[0].effect.subject,ProficiencySubject::Skill{name} if name=="Deception")
+        );
         a.members.clone_from(&b.members);
         let impossible = decision(Picks::DistinctPair, vec![a, b]).finish(None);
         assert!(impossible.grants.is_empty());
@@ -458,10 +561,9 @@ mod tests {
 
     #[test]
     fn missing_domain_never_means_all_skills() {
-        let mut p =
-            ProficiencyOutcome::fixed("/field".into(), selected_skill(), ProficiencyRank::Expert);
+        let mut p = PendingRank::fixed("/field".into(), selected_skill(), ProficiencyRank::Expert);
 
-        p.selection = OutcomeSelection::Open;
+        p.effect.selection = OutcomeSelection::Open;
         let evidence = decision(Picks::One, vec![p]).finish(None);
         assert!(evidence.grants.is_empty());
         assert_eq!(evidence.diagnostics.len(), 1);
@@ -472,8 +574,8 @@ mod tests {
         let mut a = sample(1, None);
         let mut b = sample(2, None);
         for p in [&mut a, &mut b] {
-            p.decision = None;
-            p.selection = OutcomeSelection::Named;
+            p.effect.decision = None;
+            p.effect.selection = OutcomeSelection::Named;
         }
         let evidence = decision(Picks::One, vec![a, b]).finish(None);
         assert!(evidence.grants.is_empty());

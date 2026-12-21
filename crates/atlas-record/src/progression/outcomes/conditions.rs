@@ -138,7 +138,7 @@ impl Context<'_> {
 
 // The selected option already carries its prompt and eligibility. A redundant
 // activation can contain a less expressive copy of the same prompt predicate.
-pub(super) fn check_activation(row: &mut ProficiencyOutcome) -> bool {
+pub(super) fn check_activation(row: &mut PendingRank) -> bool {
     fn valid(g: &ActivationCondition, before: usize) -> bool {
         match g {
             ActivationCondition::Test(GuardTest::Unsupported { .. }) => false,
@@ -153,6 +153,7 @@ pub(super) fn check_activation(row: &mut ProficiencyOutcome) -> bool {
         }
     }
     let Some(index) = row
+        .effect
         .field
         .strip_prefix("/system/rules/")
         .and_then(|v| v.parse().ok())
@@ -162,21 +163,21 @@ pub(super) fn check_activation(row: &mut ProficiencyOutcome) -> bool {
     if let Some(guard) = row.activation.take() {
         row.activation = match guard {
             Condition::All(mut parts) if !parts.is_empty() => {
-                parts.retain(|part| !part.implied_by(row));
+                parts.retain(|part| !part.implied_by(&row.effect));
                 match parts.len() {
                     0 => None,
                     1 => parts.pop(),
                     _ => Some(Condition::All(parts)),
                 }
             }
-            other => (!other.implied_by(row)).then_some(other),
+            other => (!other.implied_by(&row.effect)).then_some(other),
         };
     }
     row.activation.as_ref().is_none_or(|c| valid(c, index))
-        && [&row.eligibility, &row.availability]
+        && [&row.effect.eligibility, &row.availability]
             .into_iter()
             .flatten()
-            .all(|c| valid(c, row.producer.unwrap_or(index)))
+            .all(|c| valid(c, row.effect.producer.unwrap_or(index)))
 }
 
 impl RuleInputs<'_> {
@@ -185,7 +186,7 @@ impl RuleInputs<'_> {
     pub(in crate::progression) fn checked_literal(
         &self,
         entry: &Entry,
-    ) -> Option<crate::progression::grants::Literal> {
+    ) -> Option<atlas_domain::Literal> {
         let Value::String(value) = entry.value.as_value()? else {
             return None;
         };
@@ -216,7 +217,7 @@ impl RuleInputs<'_> {
                 return None;
             }
         }
-        Some(crate::progression::grants::Literal {
+        Some(atlas_domain::Literal {
             value: value.clone(),
             eligibility,
         })

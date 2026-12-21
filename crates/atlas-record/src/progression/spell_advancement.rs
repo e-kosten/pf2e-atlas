@@ -1,14 +1,17 @@
 //! Only the reviewed inventoried providers can use these schedules. Proficiency
 //! in spell attacks alone never implies access to a spell, slot or repertoire.
-use super::access::{ARCHETYPES_JOURNAL, description, feat_facts};
+use super::{
+    access::{ARCHETYPES_JOURNAL, description, feat_facts},
+    capabilities::schedule,
+};
 use crate::source_content::{
     ContentAudience, ContentReferenceKind, ContentReferenceResolution, ContentReferenceTarget,
     ContentVisibilityRule, PreparedSourceContent, SourceContentLocator, prepare_source_content,
 };
 use crate::source_record::{SourceBackedRecord, SourceContentFormat, SourceReferenceIndex};
 use atlas_domain::{
-    CastingMode, OwnedContentIdentity, OwnedContentLocator, RecordKey, SpellAdvancement,
-    SpellAdvancementEffect as Effect, SpellScheduleEvidence, SpellTradition,
+    Advancement, CastingMode, Grant, OwnedContentIdentity, OwnedContentLocator, RecordKey,
+    SpellAdvancement, SpellAdvancementEffect as Effect, SpellScheduleEvidence, SpellTradition,
 };
 use scraper::{Html, Selector};
 
@@ -81,7 +84,9 @@ impl Source {
         };
         SpellAdvancement {
             field: description().into(),
-            archetype: id.and_then(|id| RecordKey::parse(&format!("feats-srd:{id}")).ok()),
+            archetype: id.map(|id| {
+                RecordKey::parse(&format!("feats-srd:{id}")).expect("reviewed archetype key")
+            }),
             level: None,
             tradition,
             mode,
@@ -108,9 +113,9 @@ impl SpellAdvancementPreparation {
         state
     }
 
-    pub fn for_record(&self, record: &SourceBackedRecord) -> Vec<SpellAdvancement> {
+    pub fn grants(&self, record: &SourceBackedRecord) -> (Vec<Grant>, Vec<SpellAdvancement>) {
         if record.key().pack().as_str() != "feats-srd" {
-            return vec![];
+            return Default::default();
         }
         let id = record.key().id().as_str();
         let (origin, level) = match id {
@@ -124,18 +129,22 @@ impl SpellAdvancementPreparation {
             "eJNzP21lFPV3zWkm" => (Source::Bard, 18),
             "DwU6CmK4KsH8A3hu" => (Source::Wizard, 8),
             "Pat4H0VbmApblZxc" => (Source::Innate, 1),
-            _ => return vec![],
+            _ => return Default::default(),
         };
         if !feat_facts(record).is_some_and(|(n, _, _, _)| n == level) {
-            return vec![];
+            return Default::default();
         }
         let Some(content) = prepared(record, vec![], description(), &self.resolver) else {
-            return vec![];
+            return Default::default();
         };
-        let mut rows = Vec::new();
+        let mut grants = Vec::new();
+        let mut unresolved = Vec::new();
         let mut add = |effect, written: &str| {
             if content.text.contains(written) {
-                rows.push(origin.row(effect, written));
+                grants.push(schedule(
+                    None,
+                    vec![(Advancement::Spell(origin.row(effect, written)), None)],
+                ));
             }
         };
         match id {
@@ -178,16 +187,13 @@ impl SpellAdvancementPreparation {
                             Effect::RepertoireAdditions { count: 1 },
                             "Each time you gain a spell slot of a new rank from the bard archetype, add a common occult spell of the appropriate rank, or another appropriate occult spell you learned or discovered, to your repertoire.",
                         ),
-                        Source::Innate => return vec![],
+                        Source::Innate => return Default::default(),
                     }
                 }
-                self.schedule(origin, level, &content, &mut rows);
+                self.schedule(origin, level, &content, &mut grants, &mut unresolved);
             }
         }
-        if !matches!(origin, Source::Innate) {
-            rows.retain(|row| row.archetype.is_some());
-        }
-        rows
+        (grants, unresolved)
     }
 
     fn schedule(
@@ -195,7 +201,8 @@ impl SpellAdvancementPreparation {
         origin: Source,
         level: u8,
         content: &PreparedSourceContent,
-        rows: &mut Vec<SpellAdvancement>,
+        grants: &mut Vec<Grant>,
+        unresolved: &mut Vec<SpellAdvancement>,
     ) {
         let (tier, slots, signature): (&str, &[(Option<u8>, u8)], u8) = match level {
             4 => ("Basic", &[(None, 1), (Some(6), 2), (Some(8), 3)], 1),
@@ -209,20 +216,21 @@ impl SpellAdvancementPreparation {
             return;
         }
         let Some((evidence, paragraph)) = self.section(content, &heading) else {
-            rows.push(origin.row(Effect::UnresolvedSchedule, &grant));
+            unresolved.push(origin.row(Effect::UnresolvedSchedule, &grant));
             return;
         };
         if !checked_schedule(level, &paragraph) {
-            let mut unresolved = origin.row(Effect::UnresolvedSchedule, &grant);
-            unresolved.journal = Some(evidence);
-            rows.push(unresolved);
+            let mut row = origin.row(Effect::UnresolvedSchedule, &grant);
+            row.journal = Some(evidence);
+            unresolved.push(row);
             return;
         }
+        let mut stages = vec![];
         let mut append = |effect, level| {
             let mut row = origin.row(effect, &paragraph);
             row.level = level;
             row.journal = Some(evidence.clone());
-            rows.push(row);
+            stages.push((Advancement::Spell(row), None));
         };
         for &(level, rank) in slots {
             append(Effect::SpellSlot { rank, count: 1 }, level);
@@ -233,6 +241,7 @@ impl SpellAdvancementPreparation {
                 if level == 4 { Some(6) } else { None },
             );
         }
+        grants.push(schedule(None, stages));
     }
 
     fn section(
@@ -346,22 +355,38 @@ mod tests {
         }});
         let provider = master("master-spellcasting-feat");
         let prepared = journal(json!([page]));
-        let rows = prepared.for_record(&provider);
-        assert_eq!(rows.len(), 2, "{rows:?}");
-        assert_eq!(rows[0].effect, Effect::SpellSlot { rank: 7, count: 1 });
-        assert_eq!(rows[1].level, Some(20));
+        let (grants, notes) = prepared.grants(&provider);
+        assert!(notes.is_empty());
+        let [grant] = &grants[..] else {
+            panic!("one decision per verified journal section")
+        };
+        let [initial, upgrade] = &grant.steps[..] else {
+            panic!("two stages")
+        };
+        let row = |step: &atlas_domain::Step| {
+            let [atlas_domain::Effect::Advancement(effect)] = &step.effects[..] else {
+                panic!("one spell effect")
+            };
+            let Advancement::Spell(spell) = effect.as_ref() else {
+                panic!("spell slot")
+            };
+            spell.clone()
+        };
+        assert_eq!(row(initial).effect, Effect::SpellSlot { rank: 7, count: 1 });
+        assert_eq!(row(upgrade).level, Some(20));
         assert_eq!(
-            rows[1].journal.as_ref().unwrap().heading,
+            row(upgrade).journal.unwrap().heading,
             "Master Spellcasting Feat"
         );
-        let unresolved = |rows: Vec<SpellAdvancement>| {
+        let unresolved = |(grants, rows): (Vec<Grant>, Vec<SpellAdvancement>)| {
+            assert!(grants.is_empty());
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].effect, Effect::UnresolvedSchedule);
             assert!(rows[0].written.contains("Master Spellcasting Feat"));
         };
-        unresolved(prepared.for_record(&master("expert-spellcasting-feat")));
-        unresolved(SpellAdvancementPreparation::default().for_record(&provider));
-        unresolved(journal(json!([page, page])).for_record(&provider));
+        unresolved(prepared.grants(&master("expert-spellcasting-feat")));
+        unresolved(SpellAdvancementPreparation::default().grants(&provider));
+        unresolved(journal(json!([page, page])).grants(&provider));
         let mut changed = page;
         changed["text"]["content"] = json!(
             changed["text"]["content"]
@@ -369,7 +394,7 @@ mod tests {
                 .unwrap()
                 .replace("8th-rank", "9th-rank")
         );
-        unresolved(journal(json!([changed])).for_record(&provider));
+        unresolved(journal(json!([changed])).grants(&provider));
     }
 
     #[test]
@@ -385,7 +410,24 @@ mod tests {
         };
         let pages = read("journals/archetypes");
         let prepared = journal(pages["pages"].clone());
-        let rows = |path: &str| prepared.for_record(&record("feats-srd", read(path)));
+        let rows = |path: &str| {
+            let (grants, notes) = prepared.grants(&record("feats-srd", read(path)));
+            assert!(notes.is_empty());
+            grants
+                .into_iter()
+                .flat_map(|g| g.steps)
+                .flat_map(|s| s.effects)
+                .map(|e| {
+                    let atlas_domain::Effect::Advancement(effect) = e else {
+                        panic!()
+                    };
+                    let Advancement::Spell(spell) = *effect else {
+                        panic!()
+                    };
+                    spell
+                })
+                .collect::<Vec<_>>()
+        };
         for (name, mode, tradition) in [
             ("wizard", CastingMode::Prepared, SpellTradition::Arcane),
             ("bard", CastingMode::Repertoire, SpellTradition::Occult),

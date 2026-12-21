@@ -558,14 +558,14 @@ pub(super) fn activation(
         let Some(literal) = rules
             .literal_options(producer)
             .and_then(|entries| entries.get(option))
-            .and_then(|entry| rules.checked_literal(entry))
+            .and_then(Option::as_ref)
         else {
             supported = false;
             return;
         };
         supported &= before.is_none_or(|consumer| producer < consumer);
-        if let Some(guard) = literal.eligibility {
-            required.push(guard);
+        if let Some(guard) = &literal.eligibility {
+            required.push(guard.clone());
         }
     });
     if !supported {

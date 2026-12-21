@@ -113,14 +113,15 @@ fn inline_gaps(clause: &str, evidence: &ProficiencyEvidence) -> Vec<String> {
             continue;
         }
         let valid = evidence.grants.iter().any(|g| {
-            let [original, other] = g.alternatives.as_slice() else {
+            let options: Vec<_> = g.rank_options().collect();
+            let [original, other] = options.as_slice() else {
                 return false;
             };
             let [branch] = other.effects.as_slice() else {
                 return false;
             };
-            let effect = &branch.effect;
-            let eligible = effect
+            let effect = branch.effect;
+            let eligible = branch
                 .members
                 .iter()
                 .map(|m| m.name.as_str())
@@ -129,7 +130,7 @@ fn inline_gaps(clause: &str, evidence: &ProficiencyEvidence) -> Vec<String> {
                 subject,
                 comparison: GrantComparison::AtLeast,
                 rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
-            })) = &effect.availability
+            })) = branch.availability
             else {
                 return false;
             };
@@ -145,12 +146,12 @@ fn inline_gaps(clause: &str, evidence: &ProficiencyEvidence) -> Vec<String> {
             anchored
                 && original.picks == 0
                 && subject == &skill
-                && effect.members.len() == eligible.len()
+                && branch.members.len() == eligible.len()
                 && eligible == expected
                 && effect.change == atlas_domain::ProficiencyChange::GrantMinimum
                 && effect.level.is_none()
                 && effect.eligibility.is_none()
-                && effect.activation.is_none()
+                && branch.activation.is_none()
                 && branch.timing.trigger == atlas_domain::OutcomeTrigger::Acquisition
                 && other.picks == 1
                 && effect.selection == OutcomeSelection::Open
@@ -194,7 +195,7 @@ fn sibling_gaps(clause: &str, evidence: &ProficiencyEvidence) -> Vec<String> {
         evidence
             .grants
             .iter()
-            .flat_map(|g| g.branches().map(|(_, b)| &b.effect))
+            .flat_map(|g| g.ranks().map(|(_, _, p)| p))
     };
     let mut expect = |name: &str, rank: ProficiencyRank| {
         if !rows().any(|p|matches!(&p.subject, ProficiencySubject::Lore{name:n} | ProficiencySubject::Skill{name:n} if n==name) && p.rank==rank && p.level.is_none() && p.lifetime.supports_permanent_training()) {
@@ -278,7 +279,7 @@ fn matching_primary_does_not_clear_a_missing_sibling() {
         name: "Harbor Lore".into(),
     };
     let expert = ProficiencyRank::Expert;
-    let grant = |s, rank| ProficiencyOutcome::fixed("/system/description/value".into(), s, rank);
+    let grant = |s, rank| PendingRank::fixed("/system/description/value".into(), s, rank);
     input
         .grants
         .fixed(grant(named_skill("arcana").unwrap(), expert));
@@ -294,7 +295,7 @@ fn matching_primary_does_not_clear_a_missing_sibling() {
     assert_eq!(facts.grants.len(), 2);
     assert!(sibling_gaps(clause, &facts).is_empty());
     facts.grants.retain(|g| {
-        g.branches()
+        g.rank_steps()
             .any(|(_, b)| matches!(b.effect.subject, ProficiencySubject::Skill { .. }))
     });
     assert_eq!(sibling_gaps(clause, &facts).len(), 2);
@@ -545,31 +546,31 @@ fn audit_proficiency_sources() {
         ),
         (
             "backgrounds",
-            "8776a244c30e8f8446be9b78a210b4e5ddc6c0c245ba4694de2b8cefad3b00e7",
+            "d00f4d925411004fff53211708cc37f3e259e52067d519f4350225d60aad7870",
         ),
         (
             "boons-and-curses",
-            "f7c63bd1f821db03f7a6a6515be4c04664c174f5adc59b42df854a439d5e5653",
+            "c595384be06ffa300d2fe4b9b23404353e8e635220fc253b620154707ebab929",
         ),
         (
             "classes",
-            "38171fe56c9c424d857fd89600286d5ade2f20860e6fc274b411e36d9104e451",
+            "fa201dee41116e4a1c0c861ea33ffb5d98864b32a601fdad306e4572c1145e59",
         ),
         (
             "classfeatures",
-            "f9959fb8db7a0b0f76afad03f68955978ec84aff4b6b72e8124f2b78085d8888",
+            "3e2da6abea396c31a82bc675e14eedb5feee7a478e09322f9fc372fceb69efc1",
         ),
         (
             "feats-srd",
-            "811f623c47d406e993641df77175e6032f88ad0bb37cf67a219c5993ecaf8ce4",
+            "fc6f8c66df1660f0819393c278a7534e1337679bc84acfa5aa11c367f3a6b957",
         ),
         (
             "heritages",
-            "d64de73c08e73aba5d6f68ba74f6b7f479ec098054eb19656e3f476559133d64",
+            "2d3b786189b557ac482b42b680d5e609bc4acd58b6ad24ecfc6537e2227c205c",
         ),
         (
             "pathfinder-society-boons",
-            "b0dce5c2723fda678c708c3bfaa723adee792f00e085e2c5c3bafe60b2ff4c11",
+            "f2051a73169be33451262585624d04f3c6a0804f48a36c2fb7d2e07337e00d37",
         ),
     ]);
     for (pack, entries) in &report {

@@ -29,18 +29,21 @@ fn written_alternatives_are_one_choice_even_when_a_slot_repeats_a_member() {
         let named: Vec<_> = facts
             .bindings()
             .into_iter()
-            .filter(|p| p.selection == OutcomeSelection::Named)
+            .filter(|p| p.effect.selection == OutcomeSelection::Named)
             .collect();
         assert_eq!(named.len(), 2);
-        assert_eq!(named[0].grant_key, named[1].grant_key);
-        assert_eq!(named[0].option, Some(0));
-        assert_eq!(named[1].option, Some(1));
+        assert_eq!(named[0].context.grant_key, named[1].context.grant_key);
+        assert_eq!(named[0].effect.option, Some(0));
+        assert_eq!(named[1].effect.option, Some(1));
         let proof = award_skills(&background, 0);
         assert_eq!(proof.fixed.len(), 1);
         assert_eq!(proof.choices.len(), 1);
         assert_eq!(
             proof.choices[0].options,
-            named.iter().map(|r| r.subject.clone()).collect::<Vec<_>>()
+            named
+                .iter()
+                .map(|r| r.effect.subject.clone())
+                .collect::<Vec<_>>()
         );
     }
 }
@@ -66,7 +69,7 @@ fn two_written_lists_do_not_form_one_prompt_or_prove_individual_skills() {
         facts
             .grants
             .iter()
-            .filter(|g| g.alternatives[0].picks == 1)
+            .filter(|g| g.rank_options().next().unwrap().picks == 1)
             .count(),
         2
     );
@@ -131,8 +134,8 @@ fn pinned_background_lists_preserve_the_complete_set_and_independent_sibling() {
         let names = facts
             .bindings()
             .into_iter()
-            .filter(|r| r.selection == OutcomeSelection::Named)
-            .map(|r| match r.subject {
+            .filter(|r| r.effect.selection == OutcomeSelection::Named)
+            .map(|r| match r.effect.subject {
                 ProficiencySubject::Skill { name } | ProficiencySubject::Lore { name } => name,
                 _ => panic!("{path}"),
             })
@@ -143,7 +146,7 @@ fn pinned_background_lists_preserve_the_complete_set_and_independent_sibling() {
             facts
                 .bindings()
                 .iter()
-                .filter(|r| r.selection == OutcomeSelection::Fixed)
+                .filter(|r| r.effect.selection == OutcomeSelection::Fixed)
                 .count(),
             1
         );
@@ -153,13 +156,13 @@ fn pinned_background_lists_preserve_the_complete_set_and_independent_sibling() {
             !proficiency_evidence(&record("backgrounds", load(path)))
                 .bindings()
                 .iter()
-                .any(|r| matches!(r.subject, ProficiencySubject::Lore { .. })),
+                .any(|r| matches!(r.effect.subject, ProficiencySubject::Lore { .. })),
             "{path}"
         );
     }
     let night = proficiency_evidence(&record("backgrounds", load("night-watch")));
     assert!(night.bindings().iter().any(|r| matches!(
-        r.decision,
+        r.effect.decision,
         Some(ProficiencyDecision::LoreAlternative { .. })
     )));
 }
@@ -175,15 +178,18 @@ fn pinned_background_missing_object_key_needs_a_matching_printed_pair() {
         .reverse();
     let rows = get(&doc);
     assert_eq!(rows.len(), 4);
-    assert_eq!(rows.iter().filter(|r| r.producer == Some(0)).count(), 2);
-    assert!(rows.iter().any(|r| r.option == Some(0)
-        && matches!(&r.subject,ProficiencySubject::Skill{name} if name=="Thievery")));
+    assert_eq!(
+        rows.iter().filter(|r| r.effect.producer == Some(0)).count(),
+        2
+    );
+    assert!(rows.iter().any(|r| r.effect.option == Some(0)
+        && matches!(&r.effect.subject,ProficiencySubject::Skill{name} if name=="Thievery")));
     doc["system"]["rules"][0]["choices"][0]["value"]["slug"] = json!("arcana");
     let rows = get(&doc);
     assert_eq!(rows.len(), 2);
     assert!(
         rows.iter()
-            .all(|r| matches!(r.subject, ProficiencySubject::Lore { .. }))
+            .all(|r| matches!(r.effect.subject, ProficiencySubject::Lore { .. }))
     );
 }
 
@@ -199,9 +205,12 @@ fn pinned_background_co_awards_retain_source_constraints() {
         assert_eq!(facts.grants.len(), 1, "{file}");
         let rows = facts.bindings();
         assert_eq!(rows.len(), count);
-        assert!(rows.iter().all(|r| r.selection == OutcomeSelection::Named
-            && r.restrictions.iter().any(|s| s.contains("history"))
-            && r.producer.is_none()));
+        assert!(
+            rows.iter()
+                .all(|r| r.effect.selection == OutcomeSelection::Named
+                    && r.effect.restrictions.iter().any(|s| s.contains("history"))
+                    && r.effect.producer.is_none())
+        );
     }
     for (file, subject) in [
         ("firebrand-follower", "Firebrand Lore"),
@@ -218,15 +227,15 @@ fn pinned_background_co_awards_retain_source_constraints() {
         let rows = proficiency_evidence(&record("backgrounds", load(file))).bindings();
         assert!(
             rows.iter().any(
-                |r| matches!(&r.subject, ProficiencySubject::Lore{name} if name==subject)
-                    && r.selection == OutcomeSelection::Fixed
+                |r| matches!(&r.effect.subject, ProficiencySubject::Lore{name} if name==subject)
+                    && r.effect.selection == OutcomeSelection::Fixed
             ),
             "{file}"
         );
     }
     let rows = proficiency_evidence(&record("backgrounds", load("savior-of-air"))).bindings();
     assert_eq!(rows.len(), 2);
-    assert!(rows.iter().any(|r| matches!(&r.decision,Some(ProficiencyDecision::LoreAlternative{restriction}) if restriction.contains("such as Plane of Air Lore"))));
+    assert!(rows.iter().any(|r| matches!(&r.effect.decision,Some(ProficiencyDecision::LoreAlternative{restriction}) if restriction.contains("such as Plane of Air Lore"))));
 }
 
 #[test]
@@ -306,17 +315,17 @@ fn pinned_lore_choices_preserve_the_printed_order_under_a_single_grant() {
     ] {
         let facts = proficiency_evidence(&record("backgrounds", load(path)));
         let mut rows = facts.bindings();
-        rows.retain(|r| matches!(r.subject, ProficiencySubject::Lore { .. }));
+        rows.retain(|r| matches!(r.effect.subject, ProficiencySubject::Lore { .. }));
         assert_eq!(rows.len(), expected.split('|').count(), "{path}");
         for (index, (row, name)) in rows.iter().zip(expected.split('|')).enumerate() {
-            assert_eq!(row.grant_key, rows[0].grant_key, "{path}");
-            assert_eq!(row.option, Some(index));
+            assert_eq!(row.context.grant_key, rows[0].context.grant_key, "{path}");
+            assert_eq!(row.effect.option, Some(index));
             assert_eq!(
-                row.subject,
+                row.effect.subject,
                 ProficiencySubject::Lore { name: name.into() },
                 "{path}"
             );
-            assert_eq!(row.selection, OutcomeSelection::Named);
+            assert_eq!(row.effect.selection, OutcomeSelection::Named);
         }
     }
 }
@@ -346,7 +355,7 @@ fn disputed_background_slots_do_not_reintroduce_permanent_training() {
         let b = source(text, &["Fishing Lore"]);
         let rows = proficiency_evidence(&b).bindings();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].subject, kept);
+        assert_eq!(rows[0].effect.subject, kept);
         let proof = award_skills(&b, 0);
         assert_eq!(proof.fixed.len(), 1);
         assert_eq!(proof.fixed[0].subject, kept);
@@ -388,7 +397,7 @@ fn restricted_training_cannot_be_restored_by_a_permanent_slot() {
             !proficiency_evidence(&b)
                 .bindings()
                 .iter()
-                .any(|p| matches!(p.subject, ProficiencySubject::Lore { .. }))
+                .any(|p| matches!(p.effect.subject, ProficiencySubject::Lore { .. }))
         );
     }
 }
@@ -431,7 +440,8 @@ fn each_plane_determines_one_lore_without_a_second_pick() {
     let [grant] = facts.grants.as_slice() else {
         panic!("expected one plane decision")
     };
-    let [choice] = grant.alternatives.as_slice() else {
+    let choices: Vec<_> = grant.rank_options().collect();
+    let [choice] = choices.as_slice() else {
         panic!("expected one set of options")
     };
     assert_eq!(choice.picks, 1);

@@ -7,10 +7,8 @@ use super::{
 };
 use crate::progression::EntryTest;
 use atlas_domain::TraitKey;
-use atlas_foundry_model::generated::{
-    LabeledSpeedType as Speed, Language, PhysicalSystemSourceSize as Size, Sanctification,
-    SenseConstructorParamsType as Sense,
-};
+use atlas_domain::{Movement as Speed, Sanctification, Size};
+use atlas_foundry_model::generated::{Language, SenseConstructorParamsType as Sense};
 
 impl ClauseParser<'_> {
     pub(super) fn build_condition(&self, fragment: Fragment<'_>) -> Option<Expression> {
@@ -181,10 +179,14 @@ impl ClauseParser<'_> {
                 let children = ["torag", "angradd"]
                     .into_iter()
                     .map(|name| {
-                        let deity = self.deity_reference(fragment, name)?;
+                        let (deity, span) = self.deity_reference(fragment, name)?;
                         let label =
                             format!("Worshipper of {}", name_fragment(fragment, name)?.text);
-                        Some(leaf(BuildCondition::Divine(D::Worships { deity }), &label))
+                        Some(referenced_leaf(
+                            BuildCondition::Divine(D::Worships { deity }),
+                            &label,
+                            Some(span),
+                        ))
                     })
                     .collect::<Option<Vec<_>>>();
                 return Some(
@@ -211,7 +213,13 @@ impl ClauseParser<'_> {
         requirement: impl FnOnce(ConditionReference) -> DivineRequirement,
     ) -> Expression {
         self.deity_reference(clause, name)
-            .map(|reference| leaf(BuildCondition::Divine(requirement(reference)), clause.text))
+            .map(|(reference, span)| {
+                referenced_leaf(
+                    BuildCondition::Divine(requirement(reference)),
+                    clause.text,
+                    Some(span),
+                )
+            })
             .unwrap_or_else(|| self.unresolved())
     }
 
@@ -219,15 +227,19 @@ impl ClauseParser<'_> {
         &self,
         clause: Fragment<'_>,
         name: &str,
-    ) -> Option<ConditionReference> {
+    ) -> Option<(ConditionReference, crate::progression::TextRange)> {
         let fragment = name_fragment(clause, name)?;
         if self.has_reviewed_mapping(fragment) {
             return None;
         }
         let candidate = self.index.resolve(name, Qualification::Family("deity"))?;
-        (candidate.key.pack().as_str() == "deities").then(|| ConditionReference {
-            record_key: candidate.key.clone(),
-            name_range: fragment.range(),
+        (candidate.key.pack().as_str() == "deities").then(|| {
+            (
+                ConditionReference {
+                    record_key: candidate.key.clone(),
+                },
+                fragment.range(),
+            )
         })
     }
 
@@ -236,10 +248,10 @@ impl ClauseParser<'_> {
 
         let condition = match text {
             "low-light vision" => C::Sense {
-                sense: Sense::LowLightVision,
+                sense: super::catalog_key(Sense::LowLightVision)?,
             },
             "darkvision" => C::Sense {
-                sense: Sense::Darkvision,
+                sense: super::catalog_key(Sense::Darkvision)?,
             },
             "low-light vision or scent" => {
                 return self.character_alternatives(
@@ -248,26 +260,26 @@ impl ClauseParser<'_> {
                         (
                             "low-light vision",
                             C::Sense {
-                                sense: Sense::LowLightVision,
+                                sense: super::catalog_key(Sense::LowLightVision)?,
                             },
                         ),
                         (
                             "scent",
                             C::Sense {
-                                sense: Sense::Scent,
+                                sense: super::catalog_key(Sense::Scent)?,
                             },
                         ),
                     ],
                 );
             }
-            "medium size" => C::Size { size: Size::Med },
+            "medium size" => C::Size { size: Size::Medium },
             "tiny size" => C::Size { size: Size::Tiny },
             "medium or small size" => {
                 return self.character_alternatives(
                     fragment,
                     [
-                        ("medium", C::Size { size: Size::Med }),
-                        ("small size", C::Size { size: Size::Sm }),
+                        ("medium", C::Size { size: Size::Medium }),
+                        ("small size", C::Size { size: Size::Small }),
                     ],
                 );
             }
@@ -283,7 +295,7 @@ impl ClauseParser<'_> {
             },
             "you speak at least three languages" => C::LanguageCount { minimum: 3 },
             "you speak muan" => C::Language {
-                language: Language::Muan,
+                language: super::catalog_key(Language::Muan)?,
             },
             "ancient osiriani and sphinx languages" => {
                 return self.conditions(
@@ -293,13 +305,13 @@ impl ClauseParser<'_> {
                         (
                             "ancient osiriani",
                             BuildCondition::Character(C::Language {
-                                language: Language::AncientOsiriani,
+                                language: super::catalog_key(Language::AncientOsiriani)?,
                             }),
                         ),
                         (
                             "sphinx",
                             BuildCondition::Character(C::Language {
-                                language: Language::Sphinx,
+                                language: super::catalog_key(Language::Sphinx)?,
                             }),
                         ),
                     ],
@@ -312,13 +324,13 @@ impl ClauseParser<'_> {
                         (
                             "erutaki",
                             C::Language {
-                                language: Language::Erutaki,
+                                language: super::catalog_key(Language::Erutaki)?,
                             },
                         ),
                         (
                             "jotun",
                             C::Language {
-                                language: Language::Jotun,
+                                language: super::catalog_key(Language::Jotun)?,
                             },
                         ),
                     ],
@@ -407,7 +419,16 @@ impl ClauseParser<'_> {
 }
 
 pub(super) fn leaf(condition: BuildCondition, label: &str) -> Expression {
+    referenced_leaf(condition, label, None)
+}
+
+pub(super) fn referenced_leaf(
+    condition: BuildCondition,
+    label: &str,
+    name_range: Option<crate::progression::TextRange>,
+) -> Expression {
     Expression::Test(EntryTest::BuildCondition {
+        name_range: name_range.filter(|_| condition.referenced_record().is_some()),
         condition,
         label: label.to_owned(),
     })

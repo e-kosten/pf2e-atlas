@@ -32,7 +32,7 @@ fn feature(name: &str, entry: &Feature) -> Option<Change> {
             SourcePresence::Missing | SourcePresence::Value(Acuity::Precise),
         ) => {}
         (SourcePresence::Value(range), SourcePresence::Value(Acuity::Imprecise)) => {
-            row.imprecise_range_feet =
+            row.effect.imprecise_range_feet =
                 Some(u16::try_from(range.as_u64()?).ok().filter(|n| *n > 0)?);
         }
         _ => return None,
@@ -90,7 +90,7 @@ fn rule(name: &str, i: usize, s: &SenseRule) -> Option<Change> {
             row.condition = Some(Guard::Restriction {
                 text: "Only while raging.".into(),
             });
-            row.lifetime = GrantLifetime::event(atlas_domain::Expiration::WhileActive);
+            row.effect.lifetime = GrantLifetime::event(atlas_domain::Expiration::WhileActive);
         }
         None if matches!(s.predicate, SourcePresence::Missing)
             && matches!(
@@ -225,7 +225,7 @@ pub(super) fn prepare(
             *source = None;
         } else {
             row.condition = Some(condition.clone());
-            row.written = Some(clause.clone());
+            row.effect.written = Some(clause.clone());
         }
     }
     targets.into_iter().filter_map(|(_, row)| row).collect()

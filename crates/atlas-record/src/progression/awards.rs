@@ -31,44 +31,25 @@ pub(super) fn producer(
     if producer >= index || !c.additional_fields.fields().is_empty() {
         return None;
     }
-    let entries = match c.choices.as_value()? {
-        Choices::Array(entries) if !entries.is_empty() => entries,
-        Choices::ChoiceSetConfig(config)
-            if config.config.as_value().is_some_and(|c| c == "skills") =>
-        {
-            if !matches!(
-                config.predicate,
-                atlas_foundry_model::SourcePresence::Missing
-            ) || !config.additional_fields.fields().is_empty()
-            {
-                return None;
-            }
-            return Some((
-                producer,
-                STANDARD_SKILLS
-                    .iter()
-                    .map(|v| v.to_ascii_lowercase())
-                    .collect(),
-            ));
-        }
-        _ => return None,
-    };
+    let entries = rules.literal_options(producer)?;
+    if entries.is_empty() {
+        return None;
+    }
     let mut values = Vec::new();
     for entry in entries {
-        let option = rules.checked_literal(entry)?;
-        let v = option.value;
-        if !literal(&v) || values.contains(&v) {
+        let v = &entry.as_ref()?.value;
+        if !literal(v) || values.contains(v) {
             return None;
         }
-        values.push(v);
+        values.push(v.clone());
     }
     Some((producer, values))
 }
 
 /// The declared output survives a failed receiver check. Only verified
 /// bindings support conclusions about what the receiving rule will consume.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct GrantSelection {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct GrantSelection {
     pub output: GrantChoice,
     receiver_matches: bool,
     written: Option<bool>,
@@ -95,7 +76,7 @@ impl GrantSelection {
         });
     }
 
-    pub fn has_caption(&self) -> bool {
+    pub(super) fn has_caption(&self) -> bool {
         self.written.unwrap_or(
             self.receiver_matches || matches!(self.output, GrantChoice::KineticElement { .. }),
         )
@@ -198,20 +179,25 @@ impl Declaration {
                 .is_some_and(|options| values.iter().all(|v| accepts(options, v)));
         }
     }
+}
 
+impl Award {
     /// Called only for the sole complementary item and rule at a resolved endpoint.
     /// A scheduled or altered item, conditional activation or ambiguous selection
     /// cannot establish that both declarations concern the same award.
-    pub fn corroborates(&self, provider: &SourceBackedRecord, field: &str) -> bool {
-        if !self.plain_award
-            || self.allow_duplicate != Some(false)
-            || self.evaluation != atlas_domain::ProgressionGrantTriggerTiming::OnGrant
+    fn corroborates(&self, provider: &SourceBackedRecord, field: &str) -> bool {
+        let Some(d) = &self.receipt.declaration else {
+            return false;
+        };
+        if !self.proof.declaration.as_ref().is_some_and(|p| p.verified)
+            || d.allow_duplicate != Some(false)
+            || d.evaluation != atlas_domain::ProgressionGrantTriggerTiming::OnGrant
             || self.condition.is_some()
-            || self.choices.is_empty()
-            || !self
+            || d.choices.is_empty()
+            || !d
                 .choices
                 .iter()
-                .all(|s| s.verified() && matches!(s.output, GrantChoice::Literal { .. }))
+                .all(|s| matches!(s, GrantChoice::Literal { .. }))
         {
             return false;
         }
@@ -261,7 +247,11 @@ use super::{
     qualification::Activation,
 };
 use crate::source_content::SourceContentLocator;
-use atlas_domain::{FeatSubstitution, RecordKey};
+use atlas_domain::{
+    AwardDeclaration, OutcomeTiming, OutcomeTrigger, Receipt, ReceiptLane, ReceiptRole, RecordKey,
+};
+mod parts;
+pub use parts::{GrantPart, attach_receipts};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -306,60 +296,30 @@ impl ReceiptReceiver {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ReceiptLane {
-    Scheduled,
-    Fixed,
-    Declared,
-    Outcome,
-}
-
-impl ReceiptLane {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Scheduled => "scheduled",
-            Self::Fixed => "fixed",
-            Self::Declared => "declared",
-            Self::Outcome => "outcome",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ReceiptRole {
-    Automatic,
-    Conditional,
-    Offer,
-    DisplayOnly,
-}
-
-impl ReceiptRole {
-    pub fn as_str(self) -> Option<&'static str> {
-        match self {
-            Self::Automatic => Some("grants"),
-            Self::Conditional => Some("conditional_grants"),
-            Self::Offer => Some("offers"),
-            Self::DisplayOnly => None,
-        }
-    }
+/// A selected record effect with its own step context and private proof.
+/// Only the grant and its sparse proof are persisted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Award {
+    pub prompts: Vec<atlas_domain::Prompt>,
+    pub receipt: Receipt,
+    pub timing: OutcomeTiming,
+    pub condition: Option<ActivationCondition>,
+    pub proof: ReceiptEvidence,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PreparedReceipt {
-    pub target: RecordKey,
-    pub field: String,
-    pub occurrence: Option<String>,
-    pub supporting: Vec<String>,
-    pub level: Option<u8>,
-    pub lane: ReceiptLane,
-    pub role: ReceiptRole,
-    pub terms: ReceiptTerms,
+pub struct DeclarationProof {
+    pub rule_index: Option<usize>,
+    pub activation: Activation,
+    pub verified: bool,
+    pub captions: Vec<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReceiptTerms {
-    pub declaration: Option<Declaration>,
-    pub substitution: Option<FeatSubstitution>,
+pub struct ReceiptEvidence {
+    pub declaration: Option<DeclarationProof>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supporting: Vec<String>,
     pub exception: Option<(AuthoredPrerequisiteRule, SourceContentLocator)>,
     pub branch: Option<AuthoredBranch>,
     /// Only the unique authored explanation of this exact resolved destination.
@@ -367,7 +327,7 @@ pub struct ReceiptTerms {
     pub training: AwardSkills,
 }
 
-impl ReceiptTerms {
+impl ReceiptEvidence {
     pub(super) fn for_feat(
         rules: &RuleInputs<'_>,
         grant: &Declaration,
@@ -415,29 +375,34 @@ impl ReceiptTerms {
     }
 }
 
-impl PreparedReceipt {
+impl Award {
     pub(super) fn addressed_to(&self, provider: &RecordKey, target: &RecordKey) -> bool {
-        self.target == *target
-            && self.terms.exception.as_ref().is_none_or(|(_, locator)| {
+        self.receipt.target == *target
+            && self.proof.exception.as_ref().is_none_or(|(_, locator)| {
                 locator.record == *provider
                     && locator.owners.is_empty()
                     && locator.field == super::access::description()
                     && self
-                        .terms
+                        .proof
                         .declaration
                         .as_ref()
                         .and_then(|d| d.rule_index)
-                        .is_some_and(|index| self.field == format!("/system/rules/{index}/uuid"))
+                        .is_some_and(|index| {
+                            self.receipt.field == format!("/system/rules/{index}/uuid")
+                        })
             })
     }
 
-    pub(super) fn timing(&self) -> atlas_domain::OutcomeTiming {
-        use atlas_domain::OutcomeTrigger;
-        let trigger = if self.lane == ReceiptLane::Scheduled {
+    fn timing(
+        lane: ReceiptLane,
+        level: Option<u8>,
+        declaration: Option<&Declaration>,
+    ) -> OutcomeTiming {
+        let trigger = if lane == ReceiptLane::Scheduled {
             OutcomeTrigger::Level
         } else {
             use atlas_domain::ProgressionGrantTriggerTiming as Evaluation;
-            match &self.terms.declaration {
+            match declaration {
                 Some(d) if !d.activation.supported() || d.evaluation == Evaluation::Unresolved => {
                     OutcomeTrigger::Unknown
                 }
@@ -445,9 +410,9 @@ impl PreparedReceipt {
                 _ => OutcomeTrigger::Acquisition,
             }
         };
-        atlas_domain::OutcomeTiming {
+        OutcomeTiming {
             trigger,
-            earliest_level: self.level,
+            earliest_level: level,
         }
     }
 }
@@ -587,7 +552,7 @@ pub fn prepare_receipts<'a>(
     proficiency: &ProficiencyEvidence,
     schedule: Option<&ClassSchedule>,
     receiver: impl Fn(&RecordKey) -> Option<&'a ReceiptReceiver>,
-) -> Vec<PreparedReceipt> {
+) -> Vec<Award> {
     let provider = rules.record;
     if matches!(
         SourceNodeView::from(provider.source()),
@@ -620,13 +585,12 @@ pub fn prepare_receipts<'a>(
             }
             grant.activation.restrict_to_provider(provider_level);
         }
-        let mut terms = ReceiptTerms::default();
+        let mut terms = ReceiptEvidence::default();
         let slot = schedule
             .into_iter()
             .flat_map(|s| &s.slots)
             .find(|slot| slot.field == field && &slot.target == target);
         let (lane, role, level) = if let Some(award) = pair {
-            terms.substitution = Some(award.pair.clone());
             if &award.pair.replacement == target
                 && let Some(skill) = &award.training
             {
@@ -668,7 +632,7 @@ pub fn prepare_receipts<'a>(
         };
         if let Some(grant) = &declaration {
             if pair.is_none() && target.pack().as_str() == "feats-srd" {
-                terms = ReceiptTerms::for_feat(
+                terms = ReceiptEvidence::for_feat(
                     rules,
                     grant,
                     field,
@@ -699,16 +663,40 @@ pub fn prepare_receipts<'a>(
                 }
             }
         }
-        terms.declaration = declaration;
-        results.push(PreparedReceipt {
-            target: target.clone(),
-            field: field.to_owned(),
-            occurrence,
-            supporting: vec![],
-            lane,
-            role,
-            level,
-            terms,
+        let timing = Award::timing(lane, level, declaration.as_ref());
+        let mut condition = None;
+        let declaration = declaration.map(|d| {
+            let verified = d.permits_proof();
+            condition = d.condition;
+            terms.declaration = Some(DeclarationProof {
+                rule_index: d.rule_index,
+                activation: d.activation,
+                verified,
+                captions: d.choices.iter().map(GrantSelection::has_caption).collect(),
+            });
+            AwardDeclaration {
+                allow_duplicate: d.allow_duplicate,
+                choices: d.choices.into_iter().map(|item| item.output).collect(),
+                evaluation: d.evaluation,
+                in_memory_only: d.in_memory_only,
+                reevaluate_on_update: d.reevaluate_on_update,
+            }
+        });
+        results.push(Award {
+            prompts: vec![],
+            receipt: Receipt {
+                target: target.clone(),
+                field: field.to_owned(),
+                occurrence,
+                lane,
+                role,
+                declaration,
+                earlier: None,
+                substitution: pair.map(|p| p.pair.clone()),
+            },
+            timing,
+            condition,
+            proof: terms,
         });
     };
     for (index, link) in links.iter().enumerate() {
@@ -777,20 +765,18 @@ pub fn prepare_receipts<'a>(
     // Two independent awards must survive even if their recipients agree.
     let mut endpoints = BTreeMap::<RecordKey, Vec<usize>>::new();
     for (i, receipt) in results.iter().enumerate() {
-        endpoints.entry(receipt.target.clone()).or_default().push(i);
+        endpoints
+            .entry(receipt.receipt.target.clone())
+            .or_default()
+            .push(i);
     }
     let mut merged = std::collections::BTreeSet::new();
     for indices in endpoints.values() {
         let [a, b] = indices.as_slice() else { continue };
         for (rule, item) in [(*a, *b), (*b, *a)] {
-            if results[rule]
-                .terms
-                .declaration
-                .as_ref()
-                .is_some_and(|grant| grant.corroborates(provider, &results[item].field))
-            {
-                let field = results[item].field.clone();
-                results[rule].supporting.push(field);
+            if results[rule].corroborates(provider, &results[item].receipt.field) {
+                let field = results[item].receipt.field.clone();
+                results[rule].proof.supporting.push(field);
                 merged.insert(item);
                 break;
             }
@@ -804,4 +790,4 @@ pub fn prepare_receipts<'a>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

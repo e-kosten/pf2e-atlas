@@ -8,10 +8,10 @@ use crate::source_record::{
 };
 use serde_json::json;
 
-fn prepare(
+pub(in crate::progression) fn prepare(
     provider: &SourceBackedRecord,
     recipients: &[SourceBackedRecord],
-) -> Vec<PreparedReceipt> {
+) -> Vec<Award> {
     let mut index = SourceReferenceIndex::default();
     let mut support = ProficiencySupport::default();
     let mut targets = BTreeMap::new();
@@ -77,17 +77,17 @@ fn repeated_rules_remain_distinct_and_unsupported_activation_is_display_only() {
     assert_eq!(receipts.len(), 7);
     let unresolved = receipts.last().unwrap();
     assert_eq!(
-        unresolved.terms.declaration.as_ref().unwrap().evaluation,
+        unresolved.receipt.declaration.as_ref().unwrap().evaluation,
         atlas_domain::ProgressionGrantTriggerTiming::Unresolved
     );
     assert_eq!(
-        unresolved.timing().trigger,
+        unresolved.timing.trigger,
         atlas_domain::OutcomeTrigger::Unknown
     );
     for (i, receipt) in [0, 1, 3, 4, 5, 6, 7].into_iter().zip(&receipts) {
-        assert_eq!(receipt.field, format!("/system/rules/{i}/uuid"));
+        assert_eq!(receipt.receipt.field, format!("/system/rules/{i}/uuid"));
         assert_eq!(
-            receipt.role,
+            receipt.receipt.role,
             if i < 2 {
                 ReceiptRole::Automatic
             } else {
@@ -122,25 +122,21 @@ fn direct_choices_require_a_single_mandatory_producer_and_checked_recipients() {
     let valid = provider(json!([choice, grant]));
     let receipts = prepare(&valid, &recipients);
     assert_eq!(receipts.len(), 2);
-    assert!(receipts.iter().all(|r| r.role == ReceiptRole::Offer));
-    let (mut grants, mut choices) = (vec![], vec![]);
-    use crate::progression::grants::{Domain, Effect, attach_receipts};
-    attach_receipts(
-        &RuleInputs::read(&valid),
-        &mut grants,
-        &mut choices,
-        receipts,
-        &[],
-        &[],
-    )
-    .unwrap();
-    let [group] = &grants[..] else {
+    assert!(
+        receipts
+            .iter()
+            .all(|r| r.receipt.role == ReceiptRole::Offer)
+    );
+    let mut grants = vec![];
+    use atlas_domain::{Domain, Effect};
+    attach_receipts(&mut grants, receipts, &[], &[]).unwrap();
+    let [part] = &grants[..] else {
         panic!("one grant per prompt")
     };
-    assert_eq!(choices.len(), 1);
+    let group = &part.grant;
     assert_eq!(group.steps.len(), 2);
     for (option, step) in group.steps.iter().enumerate() {
-        let terms = &choices[group.choice.unwrap()].options[step.option.unwrap()];
+        let terms = &group.choice.as_ref().unwrap().options[step.option.unwrap()];
         let slot = &terms.slots[step.slot.unwrap()];
         assert_eq!((terms.picks, slot.producer), (1, Some(0)));
         let Domain::Records(members) = &slot.domain else {
@@ -150,8 +146,28 @@ fn direct_choices_require_a_single_mandatory_producer_and_checked_recipients() {
             panic!("one recipient per option")
         };
         assert_eq!(&members[option], recipients[option].key());
-        assert_eq!(receipt.award.target, members[option]);
+        assert_eq!(receipt.target, members[option]);
     }
+    assert!(part.valid());
+    let stored = serde_json::to_value(part).unwrap();
+    let mut public = stored.clone();
+    public.as_object_mut().unwrap().remove("evidence");
+    assert_eq!(serde_json::to_value(group).unwrap(), public);
+    let valid_proof = |value| serde_json::from_value::<GrantPart>(value).unwrap().valid();
+    assert!(valid_proof(stored.clone()));
+    assert!(!valid_proof(public));
+    let mut missing = stored.clone();
+    missing["evidence"].as_array_mut().unwrap().pop();
+    assert!(!valid_proof(missing));
+    let mut wrong = stored.clone();
+    wrong["evidence"][0][1] = json!(1);
+    assert!(!valid_proof(wrong));
+    let mut duplicate = stored.clone();
+    duplicate["evidence"][0] = stored["evidence"][1].clone();
+    assert!(!valid_proof(duplicate));
+    let mut failed = stored;
+    failed["evidence"][0][2]["declaration"]["verified"] = json!(false);
+    assert!(!valid_proof(failed));
     assert!(prepare(&valid, &recipients[..1]).is_empty());
     let unrelated = json!({"key":"FlatModifier", "selector":123, "value":1});
     let moved = provider(json!([unrelated, choice, grant]));
@@ -160,7 +176,8 @@ fn direct_choices_require_a_single_mandatory_producer_and_checked_recipients() {
     assert!(
         receipts
             .iter()
-            .all(|r| r.role == ReceiptRole::Offer && r.field == "/system/rules/2/uuid")
+            .all(|r| r.receipt.role == ReceiptRole::Offer
+                && r.receipt.field == "/system/rules/2/uuid")
     );
     let mut conditional = choice.clone();
     conditional["choices"][0]["predicate"] = json!(["skill:deception:rank:1"]);
@@ -294,26 +311,26 @@ fn directed_receipts_match_the_source_choice_and_timing() {
     ] {
         let awards = receipts(source);
         assert_eq!(awards.len(), 1, "{source}");
-        assert_eq!(&awards[0].target, targets[i].key());
-        assert_eq!(awards[0].role, ReceiptRole::Automatic, "{source}");
+        assert_eq!(&awards[0].receipt.target, targets[i].key());
+        assert_eq!(awards[0].receipt.role, ReceiptRole::Automatic, "{source}");
     }
     let spell = receipts("feats/archetype/time-mage/spell-acceleration");
     assert_eq!(spell.len(), 1);
-    assert_eq!(&spell[0].target, targets[10].key());
-    assert_eq!(spell[0].field, "/system/rules/0/uuid");
-    assert_eq!(spell[0].timing().earliest_level, Some(12));
+    assert_eq!(&spell[0].receipt.target, targets[10].key());
+    assert_eq!(spell[0].receipt.field, "/system/rules/0/uuid");
+    assert_eq!(spell[0].timing.earliest_level, Some(12));
     assert_eq!(provider_level(&targets[10]), Some(10));
     let student = receipts("feats/class/monk/level-2/student-of-water");
     assert_eq!(student.len(), 2);
-    assert_eq!(student[1].role, ReceiptRole::Conditional);
-    assert_eq!(&student[1].target, targets[9].key());
-    let terms = student[1].terms.declaration.as_ref().unwrap();
+    assert_eq!(student[1].receipt.role, ReceiptRole::Conditional);
+    assert_eq!(&student[1].receipt.target, targets[9].key());
+    let terms = student[1].receipt.declaration.as_ref().unwrap();
     assert_eq!(
         terms.evaluation,
         atlas_domain::ProgressionGrantTriggerTiming::Rechecked
     );
     assert!(
-        matches!(&terms.condition,Some(ActivationCondition::Test(GuardTest::PriorRank{subject:atlas_domain::ProficiencySubject::Skill{name:skill},rank:atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Master),..})) if skill=="Athletics")
+        matches!(&student[1].condition,Some(ActivationCondition::Test(GuardTest::PriorRank{subject:atlas_domain::ProficiencySubject::Skill{name:skill},rank:atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Master),..})) if skill=="Athletics")
     );
     let stranger = "backgrounds/adventure-paths/strength-of-thousands/sponsored-by-a-stranger";
     let independent = receipts(stranger);
@@ -330,19 +347,19 @@ fn directed_receipts_match_the_source_choice_and_timing() {
     assert_eq!(training(&changed).grants, training(&read(stranger)).grants);
     assert_eq!(independent.len(), 2);
     for (index, feat) in independent.iter().enumerate() {
-        assert_eq!(feat.role, ReceiptRole::Offer);
-        assert_eq!(&feat.target, targets[index + 5].key());
+        assert_eq!(feat.receipt.role, ReceiptRole::Offer);
+        assert_eq!(&feat.receipt.target, targets[index + 5].key());
         assert!(
-            matches!(feat.terms.declaration.as_ref().unwrap().condition,Some(ActivationCondition::Test(GuardTest::Choice{producer:2,option,..})) if option==index)
+            matches!(feat.condition,Some(ActivationCondition::Test(GuardTest::Choice{producer:2,option,..})) if option==index)
         );
     }
     let paired = receipts("backgrounds/adventure-paths/hells-destiny/anti-thrune-saboteur");
     assert_eq!(paired.len(), 2);
     for (index, feat) in paired.iter().enumerate() {
-        assert_eq!(feat.role, ReceiptRole::Conditional);
-        assert_eq!(&feat.target, targets[index + 3].key());
+        assert_eq!(feat.receipt.role, ReceiptRole::Conditional);
+        assert_eq!(&feat.receipt.target, targets[index + 3].key());
         assert!(
-            matches!(feat.terms.declaration.as_ref().unwrap().condition,Some(ActivationCondition::Test(GuardTest::Choice{producer:0,option,..})) if option==index)
+            matches!(feat.condition,Some(ActivationCondition::Test(GuardTest::Choice{producer:0,option,..})) if option==index)
         );
     }
     // Both consumers supply "assurance". Only Assurance itself accepts
@@ -357,24 +374,25 @@ fn directed_receipts_match_the_source_choice_and_timing() {
         ));
         assert_eq!(paired.len(), branches.len());
         for (award, (target, verified)) in paired.iter().zip(branches) {
-            assert_eq!(&award.target, targets[target].key());
+            assert_eq!(&award.receipt.target, targets[target].key());
             assert_eq!(
-                award.role,
+                award.receipt.role,
                 if verified {
                     ReceiptRole::Conditional
                 } else {
                     ReceiptRole::DisplayOnly
                 }
             );
-            let declaration = award.terms.declaration.as_ref().unwrap();
-            assert_eq!(declaration.permits_proof(), verified);
+            let declaration = award.receipt.declaration.as_ref().unwrap();
+            let proof = award.proof.declaration.as_ref().unwrap();
+            assert_eq!(proof.verified, verified);
             let [choice] = declaration.choices.as_slice() else {
                 panic!("missing authored argument")
             };
-            assert_eq!(choice.has_caption(), verified);
+            assert_eq!(proof.captions, [verified]);
             assert_eq!(
-                choice.output,
-                GrantChoice::Literal {
+                choice,
+                &GrantChoice::Literal {
                     flag: "assurance".into(),
                     value: flag_value.into()
                 }
@@ -474,7 +492,7 @@ fn direct_record_choice_coverage() {
 
 #[test]
 fn nested_selections_retain_their_domains_and_require_evidence_at_the_consumer() {
-    use crate::progression::grants::{Domain, attach_receipts};
+    use atlas_domain::Domain;
     let grants = |rules| {
         let provider = record(
             "backgrounds",
@@ -497,22 +515,17 @@ fn nested_selections_retain_their_domains_and_require_evidence_at_the_consumer()
     let child = json!({"key":"ChoiceSet","predicate":["route:one"],"rollOption":"movement","choices":[{"value":"climb"},{"value":"swim"}]});
     let grant = json!({"key":"GrantItem","predicate":["movement:climb"],"uuid":"Compendium.pf2e.feats-srd.Item.Training"});
     let (provider, receipt) = grants(json!([root, child, grant]));
-    assert_eq!(receipt.role, ReceiptRole::Conditional);
-    let mut prompts = vec![];
+    assert_eq!(receipt.receipt.role, ReceiptRole::Conditional);
     let mut awards = vec![];
-    attach_receipts(
-        &RuleInputs::read(&provider),
-        &mut awards,
-        &mut prompts,
-        vec![receipt],
-        &[],
-        &[],
-    )
-    .unwrap();
+    attach_receipts(&mut awards, vec![receipt], &[], &[]).unwrap();
+    let shared =
+        crate::progression::grants::collect_prompts(&RuleInputs::read(&provider), &mut awards);
+    assert!(shared.is_empty());
+    let prompts = &awards[0].grant.prompts;
     assert_eq!(prompts.len(), 2);
     for (i, expected) in [["one", "two"], ["climb", "swim"]].into_iter().enumerate() {
-        let slot = &prompts[i].options[0].slots[0];
-        assert_eq!(slot.producer, Some(i));
+        let slot = &prompts[i];
+        assert_eq!(slot.producer, i);
         let Domain::Literals(members) = &slot.domain else {
             panic!("missing selection domain")
         };
@@ -545,9 +558,9 @@ fn nested_selections_retain_their_domains_and_require_evidence_at_the_consumer()
         json!([ancestor, child, grant]),
     ] {
         let (_, receipt) = grants(rules);
-        assert_eq!(receipt.role, ReceiptRole::DisplayOnly);
+        assert_eq!(receipt.receipt.role, ReceiptRole::DisplayOnly);
         assert!(matches!(
-            receipt.terms.declaration.unwrap().condition,
+            receipt.condition,
             Some(ActivationCondition::Test(GuardTest::Choice { .. }))
         ));
     }

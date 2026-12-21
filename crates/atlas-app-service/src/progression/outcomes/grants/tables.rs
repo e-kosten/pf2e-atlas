@@ -9,7 +9,7 @@ use atlas_app_model::{
     ProgressionGrantCellView as Cell, ProgressionGrantRowView as Row,
     ProgressionGrantTableView as Table,
 };
-use atlas_domain::{OutcomeDuration, RecordKey};
+use atlas_domain::{Grant, OutcomeDuration, RankRef, RecordKey};
 use atlas_search::AtlasRetrievalService;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,7 +23,7 @@ fn cell(text: impl Into<String>) -> Cell {
 }
 /// The table displays the primary alternative. Each link follows its
 /// original branch index even if its row changes position.
-pub(super) struct Routes(pub(super) Vec<Option<String>>);
+pub(in crate::progression) struct Routes(pub(super) Vec<Option<String>>);
 impl Routes {
     fn skill_cells(&self, effects: &[(usize, &Effect)]) -> Option<(Vec<String>, Vec<Cell>)> {
         let mut headers = Vec::new();
@@ -51,15 +51,15 @@ impl Routes {
 }
 
 pub(super) fn comparison<'a>(
-    grant: &'a Alternative,
+    grant: &Alternative<'a>,
     routes: &Routes,
 ) -> Option<Rendered<'a, Table>> {
     render(|covered| {
         let mut choices = BTreeMap::new();
         let mut columns = BTreeMap::new();
         for (index, b) in grant.effects.iter().enumerate() {
-            let p = &b.effect;
-            let test = prior(p)?;
+            let p = b.effect;
+            let test = prior(b)?;
             if test.comparison != GrantComparison::Exact {
                 return None;
             }
@@ -67,7 +67,7 @@ pub(super) fn comparison<'a>(
             let (skill, from) = (test.subject, test.from);
             if skill != &p.subject
                 || p.level.is_some()
-                || !b.effect.members.is_empty()
+                || !b.members.is_empty()
                 || p.decision.is_some()
             {
                 return None;
@@ -108,19 +108,19 @@ pub(super) fn comparison<'a>(
 // When each option awards several proficiencies together, put its
 // destinations on one row. A single award shared by many options is clearer
 // the other way around, with all the matching choices next to one link.
-pub(super) fn bundled_options(grant: &Alternative, routes: &Routes) -> Option<Table> {
-    let first = &grant.effects.first()?.effect;
+pub(super) fn bundled_options(grant: &Alternative<'_>, routes: &Routes) -> Option<Table> {
+    let first = grant.effects.first()?.effect;
     first.producer?;
     let mut options = BTreeMap::<_, Vec<(usize, &Effect)>>::new();
     for (index, branch) in grant.effects.iter().enumerate() {
-        let p = &branch.effect;
+        let p = branch.effect;
         if p.producer != first.producer
             || p.level.is_some()
             || p.stage.is_some()
             || p.lifetime != first.lifetime
             || p.eligibility.is_some()
-            || p.activation.is_some()
-            || p.availability.is_some()
+            || branch.activation.is_some()
+            || branch.availability.is_some()
             || p.increase_from().is_some()
             || !matches!(p.decision, Some(Decision::OptionLabel { .. }))
         {
@@ -170,13 +170,13 @@ pub(super) fn bundled_options(grant: &Alternative, routes: &Routes) -> Option<Ta
     })
 }
 
-pub(super) fn options(grant: &Alternative, routes: &Routes) -> Option<Table> {
+pub(super) fn options(grant: &Alternative<'_>, routes: &Routes) -> Option<Table> {
     if let Some(table) = bundled_options(grant, routes) {
         return Some(table);
     }
     let mut groups = BTreeMap::new();
     for (index, b) in grant.effects.iter().enumerate() {
-        let p = &b.effect;
+        let p = b.effect;
         let Some(Decision::OptionLabel { token, tradition }) = &p.decision else {
             return None;
         };
@@ -203,7 +203,7 @@ pub(super) fn options(grant: &Alternative, routes: &Routes) -> Option<Table> {
     })
 }
 
-pub(super) fn transitions<'a>(grant: &'a Alternative) -> Option<Rendered<'a, Table>> {
+pub(super) fn transitions<'a>(grant: &Alternative<'a>) -> Option<Rendered<'a, Table>> {
     render(|covered| {
         if grant.picks != 1 {
             return None;
@@ -211,8 +211,8 @@ pub(super) fn transitions<'a>(grant: &'a Alternative) -> Option<Rendered<'a, Tab
         let mut rows = BTreeMap::new();
         let mut minimum = false;
         for b in &grant.effects {
-            let p = &b.effect;
-            let test = prior(p)?;
+            let p = b.effect;
+            let test = prior(b)?;
             test.express(covered);
             let (skill, comparison, from) = (test.subject, test.comparison, test.from);
             if skill != &p.subject || p.level.is_some() {
@@ -267,27 +267,27 @@ pub(super) struct Ranges {
     pub(super) folded_routes: Vec<String>,
 }
 
-pub(super) fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<Ranges> {
+pub(super) fn effective_ranks(choice: &Alternative<'_>, routes: &Routes) -> Option<Ranges> {
     use atlas_domain::{OutcomeTrigger, ProficiencyChange};
-    let mut tracks = BTreeMap::<String, Vec<(usize, &atlas_domain::ProficiencyBranch)>>::new();
+    let mut tracks = BTreeMap::<String, Vec<(usize, &RankRef<'_>)>>::new();
     for (index, branch) in choice.effects.iter().enumerate() {
-        let p = &branch.effect;
+        let p = branch.effect;
         if !matches!(
             branch.timing.trigger,
             OutcomeTrigger::Acquisition | OutcomeTrigger::Level
         ) || p.lifetime.duration() != OutcomeDuration::Permanent
             || p.stage.is_some()
             || p.decision.is_some()
-            || !p.members.is_empty()
+            || !branch.members.is_empty()
             || p.eligibility.is_some()
-            || p.activation.is_some()
-            || p.availability.is_some()
+            || branch.activation.is_some()
+            || branch.availability.is_some()
         {
             return None;
         }
         let track = tracks.entry(subject(&p.subject).into_owned()).or_default();
         if let Some((_, previous)) = track.last() {
-            let prior = &previous.effect;
+            let prior = previous.effect;
             if prior.subject != p.subject
                 || prior.option != p.option
                 || prior.selection != p.selection
@@ -347,7 +347,7 @@ pub(super) fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<R
             })
         {
             for track in tracks.values() {
-                folded_routes.extend(routes.destination(track[i].0, &track[i].1.effect).route_id);
+                folded_routes.extend(routes.destination(track[i].0, track[i].1.effect).route_id);
             }
         } else {
             changes.push((i, start));
@@ -364,7 +364,7 @@ pub(super) fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<R
         cells.extend(
             tracks
                 .values()
-                .map(|t| routes.destination(t[i].0, &t[i].1.effect)),
+                .map(|t| routes.destination(t[i].0, t[i].1.effect)),
         );
         rows.push(Row { cells });
     }
@@ -387,21 +387,21 @@ const ARMOR: [atlas_domain::ClassProficiency; 3] = {
 };
 
 pub(super) fn schedule(
-    grant: &Alternative,
+    grant: &Alternative<'_>,
     routes: &Routes,
     retrieval: &AtlasRetrievalService,
     records: &Records,
 ) -> crate::AppServiceResult<Option<Table>> {
     let mut stages = BTreeMap::new();
     let mut names = BTreeMap::new();
-    let open = grant.effects.iter().any(|b| !b.effect.members.is_empty())
+    let open = grant.effects.iter().any(|b| !b.members.is_empty())
         || matches!(
             grant.effects[0].effect.subject,
             Subject::RestrictedLore { .. }
         );
     for (index, b) in grant.effects.iter().enumerate() {
         let time = b.timing;
-        let p = &b.effect;
+        let p = b.effect;
         if !open {
             let order = ARMOR
                 .iter()
@@ -515,7 +515,7 @@ pub(super) fn schedule(
 
 pub(super) fn armor_options<'a>(
     owner: &RecordKey,
-    choice: &'a Alternative,
+    choice: &Alternative<'a>,
     routes: &Routes,
 ) -> Option<Rendered<'a, Table>> {
     render(|covered| {
@@ -529,7 +529,7 @@ pub(super) fn armor_options<'a>(
         let level = pairs[0][1].effect.level?;
         let mut rows = BTreeMap::new();
         for (index, [base, later]) in pairs.iter().enumerate() {
-            let (base, later) = (&base.effect, &later.effect);
+            let (base, later) = (base.effect, later.effect);
             let order = ARMOR
                 .iter()
                 .position(|&category| base.subject == Subject::ClassCategory { category })?;
@@ -585,16 +585,12 @@ pub(super) fn armor_options<'a>(
 
 /// Additive training has a separate class-feature trigger for unarmored
 /// defense. Display the level from the same prepared test as the rank.
-pub(super) fn armor_training_level(choice: &Alternative) -> Option<u8> {
+pub(super) fn armor_training_level(choice: &Alternative<'_>) -> Option<u8> {
     use atlas_domain::{ClassProficiency::Unarmored, GuardTest, ProficiencyRank::Expert};
     if !choice.effects.iter().all(|b| matches!(b.effect.subject,Subject::ClassCategory { category } if ARMOR.contains(&category))) {
         return None;
     }
-    let expert = choice
-        .effects
-        .iter()
-        .map(|b| &b.effect)
-        .find(|p| p.rank == Expert)?;
+    let expert = choice.effects.iter().find(|p| p.effect.rank == Expert)?;
     let Guard::Any(triggers) = expert.activation.as_ref()? else {
         return None;
     };
@@ -623,7 +619,8 @@ pub(super) fn armor_training_level(choice: &Alternative) -> Option<u8> {
 }
 
 pub(super) fn armor_training(
-    grant: &super::Grant,
+    choice: &Alternative<'_>,
+    equipment: &[atlas_domain::ProficiencyEquipment],
     routes: &Routes,
     retrieval: &AtlasRetrievalService,
     records: &Records,
@@ -640,8 +637,8 @@ pub(super) fn armor_training(
             cells: vec![armor, cell(when)],
         });
     };
-    for (index, branch) in grant.alternatives[0].effects.iter().enumerate() {
-        let p = &branch.effect;
+    for (index, branch) in choice.effects.iter().enumerate() {
+        let p = branch.effect;
         if p.rank != atlas_domain::ProficiencyRank::Trained {
             continue;
         }
@@ -649,7 +646,7 @@ pub(super) fn armor_training(
         armor.text = subject(&p.subject).into_owned();
         add(armor, p.eligibility.as_ref());
     }
-    for piece in &grant.equipment {
+    for piece in equipment {
         let record = records.get(&piece.record).ok_or_else(|| {
             graph::invalid_artifact(format!("Missing armor reference {}", piece.record))
         })?;
@@ -664,16 +661,15 @@ pub(super) fn armor_training(
     })
 }
 
-/// A skill and its accompanying feat are consequences of the same option.
-/// Keep Lore on its own row with that skill, even if two rows reach the same rank.
+/// One row per decision step. A feat on another step cannot supply this row,
+/// even when the skill or its source option occurs more than once.
 pub(super) fn paired_options(
-    alternative: &Alternative,
+    grant: &Grant,
     routes: &Routes,
-    paired: &BTreeMap<(usize, usize), RecordKey>,
     retrieval: &AtlasRetrievalService,
     records: &Records,
 ) -> crate::AppServiceResult<Option<Table>> {
-    paired_table(alternative, routes, paired, |target| {
+    paired_table(grant, routes, |target| {
         let feat = records
             .get(target)
             .ok_or_else(|| graph::invalid_artifact(format!("Missing paired feat {target}")))?;
@@ -684,41 +680,49 @@ pub(super) fn paired_options(
 }
 
 pub(super) fn paired_table(
-    alternative: &Alternative,
+    grant: &Grant,
     routes: &Routes,
-    paired: &BTreeMap<(usize, usize), RecordKey>,
     mut destination: impl FnMut(&RecordKey) -> crate::AppServiceResult<Cell>,
 ) -> crate::AppServiceResult<Option<Table>> {
-    if paired.is_empty() || alternative.picks != 1 || alternative.replacement.is_some() {
+    use atlas_domain::Effect;
+    let Some(base) = grant.choice.as_ref().and_then(|c| c.options.first()) else {
         return Ok(None);
-    }
-    let mut choices = Vec::<((usize, usize), Vec<(usize, &Effect)>)>::new();
-    for (index, b) in alternative.effects.iter().enumerate() {
-        let p = &b.effect;
-        let (Some(producer), Some(option)) = (p.producer, p.option) else {
-            return Ok(None);
-        };
-        let key = (producer, option);
-        if p.selection != atlas_domain::OutcomeSelection::Named || p.with_replacement.is_some() {
-            return Ok(None);
-        }
-        if let Some((_, effects)) = choices.iter_mut().find(|(k, _)| *k == key) {
-            effects.push((index, p));
-        } else {
-            choices.push((key, vec![(index, p)]));
-        }
+    };
+    if base.picks != 1
+        || base.replacement.is_some()
+        || !grant.steps.iter().any(|step| {
+            step.option == Some(0) && step.effects.iter().any(|e| matches!(e, Effect::Receive(_)))
+        })
+    {
+        return Ok(None);
     }
     let mut rows = vec![];
     let mut columns = vec![];
-    if !choices.iter().any(|(key, _)| paired.contains_key(key)) {
-        return Ok(None);
-    }
-    for (key, effects) in choices {
+    let mut index = 0;
+    for step in grant.steps.iter().filter(|s| s.option == Some(0)) {
+        let mut effects = Vec::new();
+        let mut paired = None;
+        for effect in &step.effects {
+            match effect {
+                Effect::Proficiency(p)
+                    if p.selection == atlas_domain::OutcomeSelection::Named
+                        && p.with_replacement.is_none() =>
+                {
+                    effects.push((index, p.as_ref()));
+                    index += 1;
+                }
+                Effect::Receive(r) if paired.is_none() => paired = Some(&r.target),
+                _ => return Ok(None),
+            }
+        }
+        if effects.is_empty() {
+            return Ok(None);
+        }
         let Some((mut labels, mut cells)) = routes.skill_cells(&effects) else {
             return Ok(None);
         };
         labels.push("Skill feat".into());
-        cells.push(match paired.get(&key) {
+        cells.push(match paired {
             Some(target) => destination(target)?,
             None => cell("—"),
         });

@@ -59,9 +59,7 @@ fn audit_selected_page_reads() {
                     let ProgressionPathAccessKind::Effect { outcome } = &route.kind else {
                         return None;
                     };
-                    let atlas_app_model::ProgressionEffectView::Proficiency { value: p } =
-                        &outcome.effect
-                    else {
+                    let atlas_domain::Effect::Proficiency(p) = &outcome.effect else {
                         return None;
                     };
                     Some((p.level, route.level))

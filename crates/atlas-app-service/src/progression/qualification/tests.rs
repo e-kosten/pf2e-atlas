@@ -58,11 +58,8 @@ fn missing_wording_preserves_the_group_and_its_independent_policy() {
     }
 }
 
-fn declared(route: &Occurrence) -> Option<&Declaration> {
-    match &route.mechanism {
-        Mechanism::DeclaredGrant { declaration } => declaration.as_deref(),
-        _ => None,
-    }
+fn declared(route: &Occurrence) -> Option<&ProgressionAwardView> {
+    route.award.as_deref()
 }
 
 #[test]
@@ -99,9 +96,7 @@ fn guarded_substitution_displays_the_original_threshold_and_cites_the_provider()
     assert!(
         matches!(&branch.children()[0].body,Fact::Proficiency{subject:ProficiencySubject::Skill{name},minimum:ProficiencyRank::Master,..} if name=="Survival")
     );
-    assert!(
-        matches!(&branch.children()[1].body,Fact::Condition{condition:ProgressionConditionView::Projected(ProgressionProjectedCondition::ClassIs{class})} if class=="ranger")
-    );
+    assert!(matches!(&branch.children()[1].body,Fact::ClassIs{class} if class=="ranger"));
     assert_eq!(
         branch.source_location.as_ref().unwrap().record.to_string(),
         key.to_string()
@@ -421,7 +416,16 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             .applicable()
             .is_empty()
     );
-    assert_eq!(declared(raging).unwrap().timing, Timing::Rechecked);
+    assert_eq!(
+        declared(raging)
+            .unwrap()
+            .receipt
+            .declaration
+            .as_ref()
+            .unwrap()
+            .evaluation,
+        Timing::Rechecked
+    );
     // Repeated references to a single target do not identify which passage
     // explains the grant. Keep the provider reading destination instead.
     let unsupported = occurrence("feats-srd:UnknownGrant0001");
@@ -434,7 +438,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             .is_empty()
     );
     assert!(matches!(
-        declared(unsupported).unwrap().expression.as_deref(),
+        declared(unsupported).unwrap().condition.as_ref(),
         Some(Expression::Test(
             atlas_domain::GuardTest::Unsupported { .. }
         ))

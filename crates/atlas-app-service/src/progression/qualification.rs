@@ -14,8 +14,7 @@ use crate::AppServiceResult;
 use atlas_app_model::ProgressionResidualView as Residual;
 use atlas_app_model::{
     ProgressionAccessMechanismView as Mechanism, ProgressionAccessOccurrenceView as Occurrence,
-    ProgressionConditionView, ProgressionGrantDeclarationView as Declaration,
-    ProgressionGrantTriggerTiming as Timing, ProgressionProjectedCondition,
+    ProgressionAwardView, ProgressionGrantTriggerTiming as Timing,
     ProgressionRequirementBody as Fact, ProgressionRequirementDisposition as Disposition,
     ProgressionRequirementView as Requirement, ProgressionRouteEvidenceKind as EvidenceKind,
     ProgressionRoutePrerequisitePolicy as Policy, ProgressionRouteQualificationView,
@@ -25,8 +24,8 @@ use atlas_domain::{
 };
 use atlas_record::{
     progression::{
-        Declaration as SourceDeclaration,
         access::{AccessMechanism, qualification::AuthoredBranch},
+        awards::Award,
         qualification::{self as proof, Route},
     },
     source_content::SourceContentLocator,
@@ -51,6 +50,7 @@ pub(super) fn project<'a, 'r>(
     let terms = std::mem::take(&mut selection.terms);
     let mut keys = BTreeSet::new();
     let mut endpoints = Vec::new();
+    let mut prompts = Default::default();
     for route in occurrences {
         let provider = RecordKey::parse(&route.provider).map_err(invalid_artifact)?;
         let target = RecordKey::parse(&route.target).map_err(invalid_artifact)?;
@@ -63,12 +63,20 @@ pub(super) fn project<'a, 'r>(
         };
         match input {
             Some(Terms::Award(receipt)) => {
-                if let Some((locator, _)) = &receipt.terms.passage {
+                super::page::include_prompts(
+                    &mut prompts,
+                    &provider,
+                    receipt.prompts.iter().cloned(),
+                );
+                if let Some((locator, _)) = &receipt.proof.passage {
                     passage(locator);
                 }
-                if let Some(checked) = receipt.terms.declaration.as_ref() {
-                    annotate_selections(route, checked);
+                if let (Some(checked), Some(proof)) =
+                    (&receipt.receipt.declaration, &receipt.proof.declaration)
+                {
+                    annotate_selections(route, checked, &proof.captions);
                 }
+                route.award = Some(Box::new(award_view(receipt, &selection.summaries)));
             }
             Some(Terms::Access(mechanism)) => {
                 if let AccessMechanism::ArchetypeFeat { listing, .. } = mechanism.as_ref()
@@ -136,7 +144,7 @@ pub(super) fn project<'a, 'r>(
         };
         match input {
             Some(Terms::Award(receipt)) => {
-                let terms = &receipt.terms;
+                let terms = &receipt.proof;
                 if let Some((locator, path)) = &terms.passage {
                     cite(locator, Some(path));
                 } else if let Some(locator) = terms
@@ -168,6 +176,7 @@ pub(super) fn project<'a, 'r>(
             occurrence::hydrate(route, retrieval, &page);
         }
     }
+    page.prompts = prompts;
     Ok(page)
 }
 
@@ -215,19 +224,17 @@ fn project_result(
     }
 }
 
-fn annotate_selections(route: &mut Occurrence, checked: &SourceDeclaration) {
-    route.allow_duplicate = checked.allow_duplicate;
-    route.grant_choices = checked
-        .choices
-        .iter()
-        .map(|selection| selection.output.clone())
-        .collect();
-    for choice in &checked.choices {
-        use atlas_domain::GrantChoice;
-        if !choice.has_caption() {
+fn annotate_selections(
+    route: &mut Occurrence,
+    checked: &atlas_domain::AwardDeclaration,
+    captions: &[bool],
+) {
+    use atlas_domain::GrantChoice;
+    for (choice, show) in checked.choices.iter().zip(captions) {
+        if !show {
             continue;
         }
-        match &choice.output {
+        match choice {
             GrantChoice::Literal { value, .. } => route
                 .notes
                 .push(format!("{} (preselected)", choice_name(value))),
@@ -251,54 +258,46 @@ fn annotate_selections(route: &mut Occurrence, checked: &SourceDeclaration) {
     }
 }
 
-pub(super) fn declared_mechanism(
-    receipt: &atlas_record::progression::awards::PreparedReceipt,
-    earlier: Option<atlas_domain::DeferredGrant>,
+fn award_view(
+    award: &Award,
     records: &BTreeMap<RecordKey, atlas_domain::SourceRecordSummary>,
-) -> Mechanism {
-    let terms = &receipt.terms;
-    let checked = terms.declaration.as_ref();
-    let declaration = (checked.is_some() || terms.substitution.is_some() || earlier.is_some())
-        .then(|| {
-            let timing = checked.map_or(Timing::OnGrant, |d| d.evaluation);
-            let expression = checked
-                .and_then(|d| d.condition.clone())
-                .map(predicate::project);
-            let description = if let Some(pair) = &terms.substitution {
-                let condition = &pair.condition;
-                Some(if receipt.target == pair.replacement {
-                    let name = records
-                        .get(&pair.original)
-                        .map(super::record_title)
-                        .unwrap_or_else(|| "the original feat".into());
-                    format!("If {condition}, you gain this feat instead of {name}.")
-                } else {
-                    format!("You gain this feat unless {condition}.")
-                })
-            } else if let Some(branch) = &terms.branch {
-                Some(
-                    match branch {
-                        AuthoredBranch::Evolution => "Granted through this evolution",
-                        AuthoredBranch::Enhancement => "Granted through this enhancement",
-                    }
-                    .into(),
-                )
-            } else {
-                expression
-                    .as_ref()
-                    .and_then(|expr| predicate::description(expr, timing))
-            };
-            Box::new(Declaration {
-                earlier,
-                substitution: terms.substitution.clone().map(Box::new),
-                in_memory_only: checked.and_then(|d| d.in_memory_only),
-                reevaluate_on_update: checked.and_then(|d| d.reevaluate_on_update),
-                description,
-                expression: expression.map(Box::new),
-                timing,
-            })
-        });
-    Mechanism::DeclaredGrant { declaration }
+) -> ProgressionAwardView {
+    let receipt = &award.receipt;
+    let evaluation = receipt
+        .declaration
+        .as_ref()
+        .map_or(Timing::OnGrant, |d| d.evaluation);
+    let condition = award.condition.clone().map(predicate::project);
+    let description = if let Some(pair) = &receipt.substitution {
+        let condition = &pair.condition;
+        Some(if receipt.target == pair.replacement {
+            let name = records
+                .get(&pair.original)
+                .map(super::record_title)
+                .unwrap_or_else(|| "the original feat".into());
+            format!("If {condition}, you gain this feat instead of {name}.")
+        } else {
+            format!("You gain this feat unless {condition}.")
+        })
+    } else if let Some(branch) = &award.proof.branch {
+        Some(
+            match branch {
+                AuthoredBranch::Evolution => "Granted through this evolution",
+                AuthoredBranch::Enhancement => "Granted through this enhancement",
+            }
+            .into(),
+        )
+    } else {
+        condition
+            .as_ref()
+            .and_then(|expr| predicate::description(expr, evaluation))
+    };
+    ProgressionAwardView {
+        receipt: receipt.clone(),
+        timing: award.timing,
+        condition,
+        description,
+    }
 }
 
 pub(super) fn show_alternative(
@@ -348,12 +347,8 @@ pub(super) fn show_alternative(
     let guard = new(
         "class",
         format!("You’re {article} {class}"),
-        Fact::Condition {
-            condition: ProgressionConditionView::Projected(
-                ProgressionProjectedCondition::ClassIs {
-                    class: class.into(),
-                },
-            ),
+        Fact::ClassIs {
+            class: class.into(),
         },
     );
     let label = format!("{rank_label} in {alternative} if you’re {article} {class}");

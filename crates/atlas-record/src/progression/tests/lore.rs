@@ -41,13 +41,16 @@ fn additional_lore_stages_share_one_open_subcategory() {
     assert_eq!(
         rows.iter()
             .map(|r| r
+                .effect
                 .increase_from()
                 .and_then(atlas_domain::ProficiencyState::earned))
             .collect::<Vec<_>>(),
         [None, Some(Trained), Some(Expert), Some(Master)]
     );
     assert_eq!(
-        rows.iter().map(|r| (r.level, r.rank)).collect::<Vec<_>>(),
+        rows.iter()
+            .map(|r| (r.effect.level, r.effect.rank))
+            .collect::<Vec<_>>(),
         [
             (None, Trained),
             (Some(3), Expert),
@@ -56,11 +59,11 @@ fn additional_lore_stages_share_one_open_subcategory() {
         ]
     );
     for row in rows {
-        assert_eq!(row.subject, any_lore());
-        assert_eq!(row.selection, OutcomeSelection::Open);
-        assert_eq!(row.field, "/system/description/value");
-        assert!(row.written.unwrap().contains(REPEAT));
-        assert_eq!(row.restrictions, [REPEAT]);
+        assert_eq!(row.effect.subject, any_lore());
+        assert_eq!(row.effect.selection, OutcomeSelection::Open);
+        assert_eq!(row.effect.field, "/system/description/value");
+        assert!(row.effect.written.unwrap().contains(REPEAT));
+        assert_eq!(row.effect.restrictions, [REPEAT]);
     }
     for drift in [
         ADDITIONAL.replace("7th", "8th"),
@@ -118,21 +121,21 @@ fn assert_aldori(support: &GrantFixture, source: &SourceBackedRecord, grant: usi
     };
     let lore = rows
         .iter()
-        .filter(|r| r.subject == named || r.subject == any_lore())
+        .filter(|r| r.effect.subject == named || r.effect.subject == any_lore())
         .collect::<Vec<_>>();
     assert_eq!(lore.len(), 5);
-    assert_eq!(lore[0].subject, named);
-    assert_eq!(lore[0].selection, OutcomeSelection::Fixed);
-    assert_eq!(lore[0].field, format!("/system/rules/{grant}/uuid"));
+    assert_eq!(lore[0].effect.subject, named);
+    assert_eq!(lore[0].effect.selection, OutcomeSelection::Fixed);
+    assert_eq!(lore[0].effect.field, format!("/system/rules/{grant}/uuid"));
     assert!(access::grants_fixed_feat(
         &crate::progression::RuleInputs::read(source),
-        &lore[0].field,
+        &lore[0].effect.field,
         "Compendium.pf2e.feats-srd.Item.Additional Lore"
     ));
-    assert_eq!(lore[4].selection, OutcomeSelection::Open);
-    assert_eq!(lore[4].subject, any_lore());
+    assert_eq!(lore[4].effect.selection, OutcomeSelection::Open);
+    assert_eq!(lore[4].effect.subject, any_lore());
     assert_eq!(
-        lore[4].eligibility,
+        lore[4].effect.eligibility,
         Some(ActivationCondition::Test(GuardTest::PriorRank {
             subject: named,
             comparison: GrantComparison::AtLeast,
@@ -142,7 +145,7 @@ fn assert_aldori(support: &GrantFixture, source: &SourceBackedRecord, grant: usi
     use atlas_domain::ProficiencyChange::{GrantMinimum, IncreaseOne};
     assert_eq!(
         lore.iter()
-            .map(|r| (r.level, r.rank, r.change))
+            .map(|r| (r.effect.level, r.effect.rank, r.effect.change))
             .collect::<Vec<_>>(),
         [
             (None, Trained, GrantMinimum),
@@ -152,11 +155,15 @@ fn assert_aldori(support: &GrantFixture, source: &SourceBackedRecord, grant: usi
             (None, Trained, GrantMinimum)
         ]
     );
-    assert!(lore[..4].iter().all(|p| p.subject == lore[0].subject));
+    assert!(
+        lore[..4]
+            .iter()
+            .all(|p| p.effect.subject == lore[0].effect.subject)
+    );
     assert!(
         !rows
             .iter()
-            .any(|r| matches!(&r.subject, ProficiencySubject::ClassCategory { .. }))
+            .any(|r| matches!(&r.effect.subject, ProficiencySubject::ClassCategory { .. }))
     );
     let changes = capabilities(source);
     let [Advancement::Capability(change)] = changes.as_slice() else {
@@ -222,8 +229,8 @@ fn required_level_preserves_the_conjunction_but_does_not_cross_or_or_not() {
         rows
     };
     for row in read(json!([threshold, defense])) {
-        assert_eq!(row.level, Some(13));
-        assert!(matches!(&row.activation,Some(ActivationCondition::All(parts)) if parts.len()==2));
+        assert_eq!(row.effect.level, Some(13));
+        assert!(matches!(&row.condition,Some(ActivationCondition::All(parts)) if parts.len()==2));
     }
     for (guard, level) in [
         (json!([{"or":[threshold,defense]}]), None),
@@ -235,7 +242,7 @@ fn required_level_preserves_the_conjunction_but_does_not_cross_or_or_not() {
         (json!([{"lte":["self:level",13]}, defense]), None),
     ] {
         for row in read(guard) {
-            assert_eq!(row.level, level);
+            assert_eq!(row.effect.level, level);
         }
     }
 }
@@ -279,7 +286,7 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
         ),
     ] {
         let rows = support.interpret(&feat(path)).bindings();
-        assert!(rows.iter().any(|r|r.subject==any_lore() && matches!(&r.eligibility,
+        assert!(rows.iter().any(|r|r.effect.subject==any_lore() && matches!(&r.effect.eligibility,
             Some(ActivationCondition::Test(GuardTest::PriorRank{subject:ProficiencySubject::Lore{name},..})) if name==expected)));
     }
     for path in [
@@ -292,19 +299,19 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
             !proficiency_evidence(&owner)
                 .bindings()
                 .iter()
-                .any(|r| r.subject == any_lore())
+                .any(|r| r.effect.subject == any_lore())
         );
         let rows = support.interpret(&owner).bindings();
-        assert!(rows.iter().any(|r| r.subject == any_lore()
-            && r.eligibility.is_none()
-            && r.selection == OutcomeSelection::Open));
+        assert!(rows.iter().any(|r| r.effect.subject == any_lore()
+            && r.effect.eligibility.is_none()
+            && r.effect.selection == OutcomeSelection::Open));
     }
     assert!(
         !support
             .interpret(&feat("archetype/pirate/level-2/pirate-dedication"))
             .bindings()
             .iter()
-            .any(|r| r.subject == any_lore())
+            .any(|r| r.effect.subject == any_lore())
     );
     for (path, base, category) in [
         (
@@ -334,9 +341,9 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
     let first = load("classfeatures", "class-features/first-doctrine-warpriest");
     let rows = proficiency_evidence(&first).bindings();
     for i in [1, 2] {
-        assert!(rows.iter().any(|r| r.field == format!("/system/rules/{i}")
-            && r.level == Some(13)
-            && matches!(&r.activation,Some(ActivationCondition::All(terms)) if terms.len()==2)));
+        assert!(rows.iter().any(|r| r.effect.field == format!("/system/rules/{i}")
+            && r.effect.level == Some(13)
+            && matches!(&r.condition,Some(ActivationCondition::All(terms)) if terms.len()==2)));
     }
 }
 
@@ -370,7 +377,7 @@ fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
         assert_eq!(evidence.bindings().len(), 5);
         let time_limited = check(&format!("{text} This training lasts only one day."), None);
         assert_eq!(time_limited.bindings().len(), 4);
-        assert_ne!(time_limited.bindings()[0].subject, any_lore());
+        assert_ne!(time_limited.bindings()[0].effect.subject, any_lore());
         for restricted in [
             format!("{text} This proficiency in Dueling Lore lasts only one day."),
             text.replace(
@@ -388,9 +395,9 @@ fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
             );
         }
         let row = &evidence.bindings()[4];
-        assert_eq!(row.subject, any_lore());
+        assert_eq!(row.effect.subject, any_lore());
         assert_eq!(
-            row.eligibility,
+            row.effect.eligibility,
             Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject: ProficiencySubject::Lore {
                     name: "Dueling Lore".into()
@@ -405,7 +412,7 @@ fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
             None,
         );
         assert_eq!(changed.bindings().len(), 4);
-        assert_ne!(changed.bindings()[0].subject, any_lore());
+        assert_ne!(changed.bindings()[0].effect.subject, any_lore());
         assert_eq!(
             changed.diagnostics[0].reason,
             ProficiencyIssue::MissingWitness
@@ -444,8 +451,8 @@ fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
     let only_extra = |s: &GrantFixture| {
         let evidence = s.interpret(&owner);
         assert_eq!(evidence.bindings().len(), 1);
-        assert_eq!(evidence.bindings()[0].subject, any_lore());
-        assert!(evidence.bindings()[0].eligibility.is_some());
+        assert_eq!(evidence.bindings()[0].effect.subject, any_lore());
+        assert!(evidence.bindings()[0].effect.eligibility.is_some());
         assert!(
             evidence
                 .diagnostics
@@ -495,10 +502,10 @@ fn a_separate_whole_skill_rule_does_not_hide_an_open_grants_dependency() {
     assert_eq!(ProficiencySupport::dependencies(&owner), [target.key()]);
     let independent = proficiency_evidence(&owner).bindings();
     assert_eq!(independent.len(), 4);
-    assert!(independent.iter().all(|r| r.subject != any_lore()));
+    assert!(independent.iter().all(|r| r.effect.subject != any_lore()));
     let all = with_additional(&target).interpret(&owner).bindings();
     assert_eq!(all.len(), 8);
-    assert_eq!(all[4].subject, any_lore());
+    assert_eq!(all[4].effect.subject, any_lore());
 }
 
 #[test]
@@ -573,11 +580,11 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
         let rows = read("feats-srd", &format!("feats/{path}"));
         let named = rows
             .iter()
-            .filter_map(|r| match &r.subject {
+            .filter_map(|r| match &r.effect.subject {
                 ProficiencySubject::Lore { name } => {
-                    assert_eq!(r.rank, Trained);
+                    assert_eq!(r.effect.rank, Trained);
                     assert_eq!(
-                        r.selection,
+                        r.effect.selection,
                         if names.len() > 1 {
                             OutcomeSelection::Named
                         } else {
@@ -607,9 +614,9 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
         for name in names {
             assert!(
                 rows.iter().any(
-                    |p| matches!(&p.subject,ProficiencySubject::Lore{name:actual} if actual==name)
-                        && p.rank == Trained
-                        && p.selection == OutcomeSelection::Fixed
+                    |p| matches!(&p.effect.subject,ProficiencySubject::Lore{name:actual} if actual==name)
+                        && p.effect.rank == Trained
+                        && p.effect.selection == OutcomeSelection::Fixed
                 ),
                 "{path}: {name}"
             );
@@ -622,7 +629,7 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
     assert_eq!(
         rows.iter()
             .filter(
-                |p| matches!(&p.subject,ProficiencySubject::Lore{name} if name=="Thassilon Lore")
+                |p| matches!(&p.effect.subject,ProficiencySubject::Lore{name} if name=="Thassilon Lore")
             )
             .count(),
         2
@@ -630,8 +637,8 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
     assert_eq!(
         rows.iter()
             .filter(
-                |p| matches!(&p.subject,ProficiencySubject::Skill{name} if name=="Arcana")
-                    && p.rank == Expert
+                |p| matches!(&p.effect.subject,ProficiencySubject::Skill{name} if name=="Arcana")
+                    && p.effect.rank == Expert
             )
             .count(),
         1
@@ -645,16 +652,16 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
         let rows = read("backgrounds", &format!("backgrounds/{path}"));
         assert_eq!(
             rows.iter()
-                .filter(|p| p.subject == any_lore()
-                    && p.selection == OutcomeSelection::Open
-                    && p.rank == Trained)
+                .filter(|p| p.effect.subject == any_lore()
+                    && p.effect.selection == OutcomeSelection::Open
+                    && p.effect.rank == Trained)
                 .count(),
             1,
             "{path}"
         );
         assert!(
             rows.iter()
-                .any(|p| matches!(p.subject, ProficiencySubject::Skill { .. })),
+                .any(|p| matches!(p.effect.subject, ProficiencySubject::Skill { .. })),
             "{path}"
         );
     }
@@ -706,7 +713,7 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
     let linked = additional(&format!("{ADDITIONAL} {REPEAT}"));
     assert_eq!(ProficiencySupport::dependencies(&owner), [linked.key()]);
     let ranks = |support: &GrantFixture, owner: &SourceBackedRecord, name: &str| {
-        support.interpret(owner).bindings().into_iter().filter(|r| matches!(&r.subject, ProficiencySubject::Lore{name: subject} if subject == name)).map(|r|(r.level,r.rank,r.change)).collect::<Vec<_>>()
+        support.interpret(owner).bindings().into_iter().filter(|r| matches!(&r.effect.subject, ProficiencySubject::Lore{name: subject} if subject == name)).map(|r|(r.effect.level,r.effect.rank,r.effect.change)).collect::<Vec<_>>()
     };
     let mut support = GrantFixture::default();
     use atlas_domain::ProficiencyChange::{GrantMinimum, IncreaseOne};
@@ -866,8 +873,8 @@ fn linked_lore_uses_the_same_steps_across_source_encodings() {
         let rows = e.bindings();
         let ranks = rows
             .iter()
-            .filter(|p| p.subject == subject)
-            .map(|p| (p.rank, p.change, p.level))
+            .filter(|p| p.effect.subject == subject)
+            .map(|p| (p.effect.rank, p.effect.change, p.effect.level))
             .collect::<Vec<_>>();
         assert_eq!(
             ranks,
@@ -880,14 +887,14 @@ fn linked_lore_uses_the_same_steps_across_source_encodings() {
             "{path}"
         );
         if expected.is_empty() {
-            let trained=rows.iter().filter(|p|matches!(&p.subject,ProficiencySubject::Lore{name} if name=="Pathfinder Society Lore")).map(|p|p.rank).collect::<Vec<_>>();
+            let trained=rows.iter().filter(|p|matches!(&p.effect.subject,ProficiencySubject::Lore{name} if name=="Pathfinder Society Lore")).map(|p|p.effect.rank).collect::<Vec<_>>();
             assert_eq!(trained, [Trained]);
         }
         if expected == "Hunting Lore" {
             let times = e
                 .grants
                 .iter()
-                .flat_map(|g| g.branches())
+                .flat_map(|g| g.rank_steps())
                 .filter(|(_, b)| b.effect.subject == subject)
                 .map(|(_, b)| b.timing.earliest_level)
                 .collect::<Vec<_>>();
@@ -918,12 +925,9 @@ fn scheduled_choices_require_their_original_timing_but_keep_unrelated_grants() {
         item["system"]["description"]["value"] = json!(description);
         let facts = proficiency_evidence(&record("heritages", item.clone()));
         assert_eq!(facts.grants.len(), count);
-        assert!(
-            facts
-                .bindings()
-                .iter()
-                .any(|p| matches!(&p.subject,ProficiencySubject::Skill{name} if name=="Athletics"))
-        );
+        assert!(facts.bindings().iter().any(
+            |p| matches!(&p.effect.subject,ProficiencySubject::Skill{name} if name=="Athletics")
+        ));
     }
 }
 
@@ -949,7 +953,7 @@ fn pinned_daily_ranks_follow_permanent_lore() {
     let daily = |e: &ProficiencyEvidence| {
         e.grants
             .iter()
-            .flat_map(|g| g.branches())
+            .flat_map(|g| g.rank_steps())
             .filter(|(_, b)| b.timing.trigger == atlas_domain::OutcomeTrigger::DailyPreparations)
             .map(|(_, b)| (b.effect.rank, b.timing.earliest_level))
             .collect::<Vec<_>>()
@@ -962,25 +966,31 @@ fn pinned_daily_ranks_follow_permanent_lore() {
         daily(&GrantFixture::default().interpret(&provider)),
         [(Trained, Some(4)), (Expert, None), (Master, None)]
     );
-    for grant in &mut evidence.grants {
-        for branch in grant.alternatives.iter_mut().flat_map(|a| &mut a.effects) {
-            if branch.timing.trigger == atlas_domain::OutcomeTrigger::DailyPreparations
-                && branch.effect.rank == Master
-            {
-                let Some(atlas_domain::ActivationCondition::Test(GuardTest::PriorRank {
-                    rank,
-                    comparison,
-                    ..
-                })) = &mut branch.effect.eligibility
-                else {
-                    panic!()
-                };
-                *comparison = GrantComparison::Above;
-                *rank = atlas_domain::ProficiencyState::Ranked(Master);
-                branch.timing.earliest_level = Some(4);
+    for step in evidence.grants.iter_mut().flat_map(|g| &mut g.steps) {
+        if step.timing.trigger != atlas_domain::OutcomeTrigger::DailyPreparations {
+            continue;
+        }
+        for effect in &mut step.effects {
+            let atlas_domain::Effect::Proficiency(row) = effect else {
+                continue;
+            };
+            if row.rank != Master {
+                continue;
             }
+            let Some(atlas_domain::ActivationCondition::Test(GuardTest::PriorRank {
+                rank,
+                comparison,
+                ..
+            })) = &mut row.eligibility
+            else {
+                panic!()
+            };
+            *comparison = GrantComparison::Above;
+            *rank = atlas_domain::ProficiencyState::Ranked(Master);
+            step.timing.earliest_level = Some(4);
         }
     }
+    assert_eq!(daily(&evidence)[2], (Master, Some(4)));
     timing::resolve_prior_ranks(&mut evidence.grants);
     assert_eq!(daily(&evidence)[2], (Master, Some(15)));
 }
@@ -998,8 +1008,8 @@ fn a_verified_background_mirror_does_not_reserve_an_independent_slot() {
     let rows = proficiency_evidence(&owner).bindings();
     let slots = rows
         .iter()
-        .filter_map(|p| match &p.subject {
-            ProficiencySubject::Lore { name } => Some((name.as_str(), p.rank)),
+        .filter_map(|p| match &p.effect.subject {
+            ProficiencySubject::Lore { name } => Some((name.as_str(), p.effect.rank)),
             _ => None,
         })
         .collect::<Vec<_>>();

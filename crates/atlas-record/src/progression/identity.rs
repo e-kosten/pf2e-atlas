@@ -2,12 +2,11 @@
 //! choices need decoding. Other identities are resolved against indexed edges.
 use super::{
     Attribute, BuildCondition, BuildFact, CastingCriterion, CastingRequirement,
-    CompanionQualification, CountedBuildFacts, DistinctSkillSet, DivineRequirement, EntryCondition,
-    ItemChoiceRequirement, NamedSpellAccess, NecromancerSelector, ProficiencyRank,
+    CompanionQualification, CountedBuildFacts, DistinctSkillSet, EntryCondition, ProficiencyRank,
     ProficiencySubject, QualifiedCompanionRequirement, QualifiedProficiencySubject,
-    SelectedClassOption, SelectionRequirement, SpellQualification,
+    SelectionRequirement,
 };
-use crate::progression::EntryTest;
+use crate::progression::{CastingEvidence, EntryTest};
 use atlas_domain::{CompanionCapability, RecordKey};
 use serde::{Deserialize, Serialize};
 
@@ -40,82 +39,12 @@ enum Identity {
     },
     #[serde(skip_deserializing)]
     Casting {
-        requirement: CastingKey,
+        requirement: CastingRequirement,
     },
     BuildCondition {
-        condition: BuildKey,
+        condition: BuildCondition,
         #[serde(skip_serializing_if = "Option::is_none")]
         context_owner: Option<RecordKey>,
-    },
-}
-
-// Strip occurrence data by projecting the variants that carry it. Pure operands
-// retain their own serialization and set-valued operands are ordered below.
-#[derive(Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum CastingKey {
-    NamedSpell {
-        record_key: RecordKey,
-        qualification: Option<SpellQualification>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        access: Option<NamedSpellAccess>,
-    },
-    Qualified {
-        criterion: CastingCriterion,
-    },
-    #[serde(untagged)]
-    Simple(CastingRequirement),
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "kind", content = "requirement", rename_all = "snake_case")]
-enum BuildKey {
-    Character(super::CharacterRequirement),
-    Selection(SelectionKey),
-    #[serde(skip_deserializing)]
-    Divine(DivineKey),
-    #[serde(skip_deserializing)]
-    Fact(FactKey),
-    #[serde(untagged, skip_deserializing)]
-    Pure(BuildCondition),
-}
-
-#[derive(Serialize, Deserialize)]
-struct Reference {
-    record_key: RecordKey,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum SelectionKey {
-    ClassOption {
-        selector: SelectedClassOption,
-        option: Reference,
-    },
-    NecromancerOption {
-        selector: NecromancerSelector,
-        option: Reference,
-    },
-    ItemChoice {
-        source: RecordKey,
-        choice: ItemChoiceRequirement,
-    },
-}
-
-#[derive(Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum DivineKey {
-    SelectedDeity { deity: Reference },
-    Worships { deity: Reference },
-    FollowsPhilosophy { philosophy: Reference },
-}
-
-#[derive(Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum FactKey {
-    AssuranceInRecallKnowledgeSkill {
-        assurance: RecordKey,
-        minimum: ProficiencyRank,
     },
 }
 
@@ -169,20 +98,21 @@ pub fn skill_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
 pub fn capability_key(target: atlas_domain::Capability) -> Result<String, serde_json::Error> {
     use super::CharacterRequirement as Requirement;
     use atlas_domain::Capability::*;
+    use atlas_foundry_model::generated::{Language as SourceLanguage, SenseConstructorParamsType};
     let condition = match target {
-        Sense { sense } => Requirement::Sense {
-            sense: serde_json::from_value(sense.into())?,
-        },
-        Language { language } => Requirement::Language {
-            language: serde_json::from_value(language.into())?,
-        },
-        Speed { movement } => Requirement::HasSpeed {
-            movement: serde_json::from_value(movement.into())?,
-        },
+        Sense { sense } => {
+            SenseConstructorParamsType::deserialize(serde_json::Value::String(sense.clone()))?;
+            Requirement::Sense { sense }
+        }
+        Language { language } => {
+            SourceLanguage::deserialize(serde_json::Value::String(language.clone()))?;
+            Requirement::Language { language }
+        }
+        Speed { movement } => Requirement::HasSpeed { movement },
         _ => return Identity::Capability { target }.encode(),
     };
     Identity::BuildCondition {
-        condition: BuildKey::Character(condition),
+        condition: BuildCondition::Character(condition),
         context_owner: None,
     }
     .encode()
@@ -190,33 +120,21 @@ pub fn capability_key(target: atlas_domain::Capability) -> Result<String, serde_
 pub fn capability(key: &str) -> Option<atlas_domain::Capability> {
     use super::CharacterRequirement as Requirement;
     use atlas_domain::Capability::*;
-    fn token(value: impl Serialize) -> Option<String> {
-        serde_json::to_value(value)
-            .ok()?
-            .as_str()
-            .map(str::to_owned)
-    }
-    match Identity::decode(key)? {
-        Identity::Capability { target } if capability_key(target.clone()).ok()?.as_str() == key => {
-            Some(target)
-        }
+    let capability = match serde_json::from_str(key).ok()? {
+        Identity::Capability { target } => target,
         Identity::BuildCondition {
-            condition: BuildKey::Character(requirement),
+            condition: BuildCondition::Character(requirement),
             context_owner: None,
         } => match requirement {
-            Requirement::Sense { sense } => Some(Sense {
-                sense: token(sense)?,
-            }),
-            Requirement::Language { language } => Some(Language {
-                language: token(language)?,
-            }),
-            Requirement::HasSpeed { movement } => Some(Speed {
-                movement: token(movement)?,
-            }),
-            _ => None,
+            Requirement::Sense { sense } => Sense { sense },
+            Requirement::Language { language } => Language { language },
+            Requirement::HasSpeed { movement } => Speed { movement },
+            _ => return None,
         },
-        _ => None,
-    }
+        _ => return None,
+    };
+    // Re-encoding checks canonical spelling and admits only supported catalog keys.
+    (capability_key(capability.clone()).ok()? == key).then_some(capability)
 }
 
 pub fn companion_subject_key(capability: CompanionCapability) -> Result<String, serde_json::Error> {
@@ -235,9 +153,9 @@ pub fn selected_class_option(key: &str) -> Option<RecordKey> {
     match Identity::decode(key)? {
         Identity::BuildCondition {
             condition:
-                BuildKey::Selection(
-                    SelectionKey::ClassOption { option, .. }
-                    | SelectionKey::NecromancerOption { option, .. },
+                BuildCondition::Selection(
+                    SelectionRequirement::ClassOption { option, .. }
+                    | SelectionRequirement::NecromancerOption { option, .. },
                 ),
             context_owner: None,
         } => Some(option.record_key),
@@ -255,14 +173,14 @@ impl super::EntryConditionExt for EntryCondition {
                 ..
             }) => Some((record_key, *text_range)),
             Self::Test(EntryTest::Casting {
-                requirement:
-                    CastingRequirement::NamedSpell {
-                        record_key,
-                        text_range,
-                        ..
-                    },
+                requirement: CastingRequirement::NamedSpell { record_key, .. },
+                evidence: CastingEvidence::NamedSpell { text_range, .. },
             }) => Some((record_key, Some(*text_range))),
-            Self::Test(EntryTest::BuildCondition { condition, .. }) => condition.linked_record(),
+            Self::Test(EntryTest::BuildCondition {
+                condition,
+                name_range: Some(range),
+                ..
+            }) => Some((condition.referenced_record()?, Some(*range))),
             _ => None,
         }
     }
@@ -315,7 +233,7 @@ impl super::EntryConditionExt for EntryCondition {
             Self::Test(EntryTest::Companion { capability, .. }) => Identity::Companion {
                 capability: *capability,
             },
-            Self::Test(EntryTest::Casting { requirement }) => Identity::Casting {
+            Self::Test(EntryTest::Casting { requirement, .. }) => Identity::Casting {
                 requirement: casting_key(requirement.clone())?,
             },
             Self::Test(EntryTest::BuildCondition { condition, .. }) => Identity::BuildCondition {
@@ -327,99 +245,31 @@ impl super::EntryConditionExt for EntryCondition {
     }
 }
 
-fn casting_key(requirement: CastingRequirement) -> Result<CastingKey, serde_json::Error> {
+fn casting_key(
+    mut requirement: CastingRequirement,
+) -> Result<CastingRequirement, serde_json::Error> {
     use CastingCriterion as C;
-    use CastingRequirement as R;
-    Ok(match requirement {
-        R::NamedSpell {
-            record_key,
-            qualification,
-            access,
-            ..
-        } => CastingKey::NamedSpell {
-            record_key,
-            qualification,
-            access,
-        },
-        R::Qualified { mut criterion, .. } => {
-            match &mut criterion {
-                C::ClassSpellList { traditions } | C::ClassCastingTradition { traditions } => {
-                    order(traditions)?
-                }
-                C::CastTradition { traditions } | C::InnateSpell { traditions, .. } => {
-                    set(traditions)?
-                }
-                C::CastWithTrait { any_of } => set(any_of)?,
-                _ => {}
+    if let CastingRequirement::Qualified { criterion } = &mut requirement {
+        match criterion {
+            C::ClassSpellList { traditions } | C::ClassCastingTradition { traditions } => {
+                order(traditions)?
             }
-            CastingKey::Qualified { criterion }
+            C::CastTradition { traditions } | C::InnateSpell { traditions, .. } => set(traditions)?,
+            C::CastWithTrait { any_of } => set(any_of)?,
+            _ => {}
         }
-        R::FocusPool | R::SpellSlots | R::Spells | R::FocusSpells | R::SpellcastingClassFeature => {
-            CastingKey::Simple(requirement)
-        }
-    })
+    }
+    Ok(requirement)
 }
 
-fn build_key(mut condition: BuildCondition) -> Result<BuildKey, serde_json::Error> {
+fn build_key(mut condition: BuildCondition) -> Result<BuildCondition, serde_json::Error> {
     use BuildCondition as B;
     use BuildFact as F;
     use CompanionQualification as C;
     use CountedBuildFacts as Count;
-    use DivineRequirement as D;
     use QualifiedProficiencySubject as P;
     use SelectionRequirement as S;
     match condition {
-        B::Selection(S::ClassOption { selector, option }) => {
-            return Ok(BuildKey::Selection(SelectionKey::ClassOption {
-                selector,
-                option: Reference {
-                    record_key: option.record_key,
-                },
-            }));
-        }
-        B::Selection(S::NecromancerOption { selector, option }) => {
-            return Ok(BuildKey::Selection(SelectionKey::NecromancerOption {
-                selector,
-                option: Reference {
-                    record_key: option.record_key,
-                },
-            }));
-        }
-        B::Selection(S::ItemChoice { source, choice, .. }) => {
-            return Ok(BuildKey::Selection(SelectionKey::ItemChoice {
-                source,
-                choice,
-            }));
-        }
-        B::Divine(D::Worships { deity }) => {
-            return Ok(BuildKey::Divine(DivineKey::Worships {
-                deity: Reference {
-                    record_key: deity.record_key,
-                },
-            }));
-        }
-        B::Divine(D::SelectedDeity { deity }) => {
-            return Ok(BuildKey::Divine(DivineKey::SelectedDeity {
-                deity: Reference {
-                    record_key: deity.record_key,
-                },
-            }));
-        }
-        B::Divine(D::FollowsPhilosophy { philosophy }) => {
-            return Ok(BuildKey::Divine(DivineKey::FollowsPhilosophy {
-                philosophy: Reference {
-                    record_key: philosophy.record_key,
-                },
-            }));
-        }
-        B::Fact(F::AssuranceInRecallKnowledgeSkill {
-            assurance, minimum, ..
-        }) => {
-            return Ok(BuildKey::Fact(FactKey::AssuranceInRecallKnowledgeSkill {
-                assurance,
-                minimum,
-            }));
-        }
         B::Selection(S::ElementalPhilosophy {
             ref mut accepted_philosophies,
             ..
@@ -428,8 +278,7 @@ fn build_key(mut condition: BuildCondition) -> Result<BuildKey, serde_json::Erro
         B::QualifiedProficiency {
             ref mut subject, ..
         } => match subject {
-            P::ArmorBases { any_of } => set(any_of)?,
-            P::WeaponsInGroups { any_of, .. } => set(any_of)?,
+            P::ArmorBases { any_of } | P::WeaponsInGroups { any_of, .. } => set(any_of)?,
             P::WeaponsByBaseOrGroup { bases, groups } => {
                 order(bases)?;
                 order(groups)?;
@@ -444,10 +293,7 @@ fn build_key(mut condition: BuildCondition) -> Result<BuildKey, serde_json::Erro
             C::UnarmedAttackTrait { any_of } => set(any_of)?,
             _ => {}
         },
-        B::Fact(F::Capability(atlas_domain::BuildCapability::UnarmedAttack {
-            ref mut any_of,
-            ..
-        })) => set(any_of)?,
+        B::Fact(F::UnarmedAttack { ref mut any_of, .. }) => set(any_of)?,
         B::Fact(
             F::LacksTraits { ref mut traits }
             | F::Count {
@@ -461,7 +307,7 @@ fn build_key(mut condition: BuildCondition) -> Result<BuildKey, serde_json::Erro
         }) => set(options)?,
         _ => {}
     }
-    Ok(BuildKey::Pure(condition))
+    Ok(condition)
 }
 
 fn order<T: Serialize + Clone>(values: &mut [T]) -> Result<(), serde_json::Error> {
@@ -489,6 +335,9 @@ mod tests {
     use crate::progression::EntryConditionExt;
     use crate::progression::{ConditionReference, SpellTradition, TextRange};
     use atlas_domain::ProficiencyRank::{Expert, Trained};
+    use atlas_domain::{
+        DivineRequirement, ItemChoiceRequirement, NecromancerSelector, SelectedClassOption,
+    };
 
     fn subject(expression: EntryCondition) -> String {
         let owner = "feats-srd:MappedRank000001".parse().unwrap();
@@ -505,12 +354,12 @@ mod tests {
         let record_key: RecordKey = "classfeatures:ChoiceOption0001".parse().unwrap();
         let option = ConditionReference {
             record_key: record_key.clone(),
-            name_range: TextRange { start: 0, end: 5 },
         };
         let expression = |condition| {
             subject(EntryCondition::Test(EntryTest::BuildCondition {
                 condition,
                 label: "display".into(),
+                name_range: Some(TextRange { start: 0, end: 5 }),
             }))
         };
         let class = expression(BuildCondition::Selection(
@@ -545,17 +394,18 @@ mod tests {
             SelectionRequirement::ItemChoice {
                 source: record_key.clone(),
                 choice: ItemChoiceRequirement::IruxiClaw,
-                name_range: None,
             },
         ));
         let spell = subject(EntryCondition::Test(EntryTest::Casting {
             requirement: CastingRequirement::NamedSpell {
                 record_key,
-                name: "title".into(),
                 qualification: None,
+                access: None,
+            },
+            evidence: CastingEvidence::NamedSpell {
+                name: "title".into(),
                 operand_range: TextRange { start: 0, end: 12 },
                 text_range: TextRange { start: 0, end: 5 },
-                access: None,
                 label: Some("display".into()),
             },
         }));
@@ -572,6 +422,8 @@ mod tests {
             subject(EntryCondition::Test(EntryTest::Casting {
                 requirement: CastingRequirement::Qualified {
                     criterion: CastingCriterion::CastTradition { traditions },
+                },
+                evidence: CastingEvidence::Authored {
                     label: String::new(),
                 },
             }))
@@ -589,6 +441,91 @@ mod tests {
             ))
         };
         assert_ne!(ranks([Trained, Expert]), ranks([Expert, Trained]));
+    }
+
+    #[test]
+    fn implicit_item_choices_keep_their_subject_without_an_inline_link() {
+        let key: RecordKey = "feats-srd:ChoiceOption0001".parse().unwrap();
+        let choice = |label: &str, name_range| {
+            EntryCondition::Test(EntryTest::BuildCondition {
+                condition: BuildCondition::Selection(SelectionRequirement::ItemChoice {
+                    source: key.clone(),
+                    choice: ItemChoiceRequirement::IruxiClaw,
+                }),
+                label: label.to_owned(),
+                name_range,
+            })
+        };
+        let range = TextRange { start: 10, end: 25 };
+        let named = choice("claw from Iruxi Armaments", Some(range));
+        let implied = choice("claw", None);
+        assert_eq!(named.linked_record(), Some((&key, Some(range))));
+        assert_eq!(implied.linked_record(), None);
+        assert_eq!(subject(named), subject(implied));
+    }
+
+    #[test]
+    fn qualified_subjects_have_one_key_regardless_of_display_order() {
+        let key = |groups: &[&str]| {
+            subject(EntryCondition::Test(EntryTest::BuildCondition {
+                condition: BuildCondition::QualifiedProficiency {
+                    subject: QualifiedProficiencySubject::WeaponsInGroups {
+                        any_of: groups.iter().map(|group| group.to_string()).collect(),
+                        usage: None,
+                    },
+                    minimum: Trained,
+                },
+                label: groups.join(" or "),
+                name_range: None,
+            }))
+        };
+        let expected = key(&["bow", "firearm"]);
+        assert_eq!(key(&["firearm", "bow", "firearm"]), expected);
+        assert_eq!(
+            expected,
+            r#"{"condition":{"kind":"qualified_proficiency","requirement":{"minimum":"trained","subject":{"any_of":["bow","firearm"],"kind":"weapons_in_groups"}}},"kind":"build_condition"}"#
+        );
+    }
+
+    #[test]
+    fn virtual_capabilities_reject_unknown_source_tokens() {
+        use atlas_domain::Capability::*;
+        for (target, token) in [
+            (
+                Sense {
+                    sense: "darkvision".into(),
+                },
+                "darkvision",
+            ),
+            (
+                Language {
+                    language: "sphinx".into(),
+                },
+                "sphinx",
+            ),
+        ] {
+            let key = capability_key(target.clone()).unwrap();
+            assert_eq!(capability(&key), Some(target));
+            assert_eq!(capability(&key.replace(token, "unknown-token")), None);
+        }
+    }
+
+    #[test]
+    fn speed_declarations_share_the_prerequisite_key_and_search_vocabulary() {
+        use crate::progression::outcomes::admission::Capability as Declaration;
+        use atlas_domain::Capability::Speed;
+        for token in ["burrow", "climb", "fly", "swim"] {
+            let declaration = serde_json::json!({"kind":"speed","movement":token,"floors":[]});
+            let Declaration::Speed { movement, .. } = serde_json::from_value(declaration).unwrap()
+            else {
+                panic!("expected a speed declaration")
+            };
+            let target = Speed { movement };
+            assert_eq!(target.search_term(), format!("{token} speed"));
+            let key = capability_key(target.clone()).unwrap();
+            assert_eq!(capability(&key), Some(target));
+            assert_eq!(capability(&key.replace(token, "unknown-token")), None);
+        }
     }
 
     #[test]

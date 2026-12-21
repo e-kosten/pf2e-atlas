@@ -75,11 +75,11 @@ fn whole_skill(rule: &ActiveEffectLikeRule) -> Option<(&str, &atlas_foundry_mode
 impl Context<'_> {
     /// Resolve the raw source field and option identifiers before comparing
     /// the written subject or applying a correction.
-    fn slots(&self, index: usize, rule: &ActiveEffectLikeRule) -> Option<Vec<ProficiencyOutcome>> {
+    fn slots(&self, index: usize, rule: &ActiveEffectLikeRule) -> Option<Vec<PendingRank>> {
         let path = rule.path.as_value()?.strip_prefix("system.skills.")?;
         let field = format!("/system/rules/{index}");
         if let Some(subject) = lore(path) {
-            return Some(vec![ProficiencyOutcome::fixed(field, subject, Trained)]);
+            return Some(vec![PendingRank::fixed(field, subject, Trained)]);
         }
         let flag = path
             .strip_prefix("{item|flags.system.rulesSelections.")?
@@ -98,7 +98,7 @@ impl Context<'_> {
                 let SourceValue::String(slug) = member(values, "lore")? else {
                     return None;
                 };
-                let mut row = ProficiencyOutcome::fixed(field.clone(), lore(slug)?, Trained);
+                let mut row = PendingRank::fixed(field.clone(), lore(slug)?, Trained);
                 self.bind(&mut row, producer, i, prompt, entry)?;
                 Some(row)
             })
@@ -108,15 +108,15 @@ impl Context<'_> {
         &self,
         index: usize,
         rule: &ActiveEffectLikeRule,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         let (rank, _) = whole_skill(rule)?;
         let base = self.slots(index, rule)?;
         let mut rows = Vec::new();
         for row in base {
             if let Some(reviewed::evidence::Rule::ActionSkills { lore, formula, .. }) =
                 self.review().map(|review| &review.rule)
-                && row.producer.is_none()
-                && matches!(&row.subject, ProficiencySubject::Lore { name } if name == lore)
+                && row.effect.producer.is_none()
+                && matches!(&row.effect.subject, ProficiencySubject::Lore { name } if name == lore)
                 && rank != formula.as_str()
             {
                 // The baseline survives a changed legendary guard only when
@@ -127,16 +127,13 @@ impl Context<'_> {
                 rows.extend(lore_stages(row));
             } else {
                 rows.push(row.clone());
-                rows.push(ProficiencyOutcome {
-                    rank: Expert,
-                    selection: if row.producer.is_none() {
-                        OutcomeSelection::Automatic
-                    } else {
-                        row.selection
-                    },
-                    activation: Some(legendary_guard(rank)?),
-                    ..row
-                });
+                let mut upgrade = row;
+                upgrade.effect.rank = Expert;
+                if upgrade.effect.producer.is_none() {
+                    upgrade.effect.selection = OutcomeSelection::Automatic;
+                }
+                upgrade.activation = Some(legendary_guard(rank)?);
+                rows.push(upgrade);
             }
         }
         Some(rows)
@@ -145,17 +142,17 @@ impl Context<'_> {
 
 const ADDITIONAL_LORE: &str = "Compendium.pf2e.feats-srd.Item.Additional Lore";
 
-fn open_lore(written: &str) -> ProficiencyOutcome {
-    let mut row = ProficiencyOutcome::fixed(
+fn open_lore(written: &str) -> PendingRank {
+    let mut row = PendingRank::fixed(
         super::super::access::description().into(),
         ProficiencySubject::SkillGroup {
             group: atlas_domain::SkillGroup::AnyLore,
         },
         Trained,
     );
-    row.selection = OutcomeSelection::Open;
+    row.effect.selection = OutcomeSelection::Open;
 
-    row.written = Some(written.into());
+    row.effect.written = Some(written.into());
     row
 }
 
@@ -176,10 +173,10 @@ pub(in crate::progression) fn correction(
     (original == expected && clause == review.clause).then_some(name)
 }
 
-fn increases(base: ProficiencyOutcome) -> impl Iterator<Item = ProficiencyOutcome> {
+fn increases(base: PendingRank) -> impl Iterator<Item = PendingRank> {
     lore_stages(base).map(|mut stage| {
-        if stage.rank != Trained {
-            stage.change = atlas_domain::ProficiencyChange::IncreaseOne;
+        if stage.effect.rank != Trained {
+            stage.effect.change = atlas_domain::ProficiencyChange::IncreaseOne;
         }
         stage
     })
@@ -200,7 +197,7 @@ pub(super) fn inheritance(record: &SourceBackedRecord) -> Option<&'static Inheri
 
 /// The target's own grant and every provider use this same evidence and
 /// schedule. Extra automation could change the award and requires review.
-pub(super) fn schedule_base(record: &SourceBackedRecord) -> Option<ProficiencyOutcome> {
+pub(super) fn schedule_base(record: &SourceBackedRecord) -> Option<PendingRank> {
     let review = reviewed::review_for(record)?;
     let Rule::LoreIncreases { title, repeat } = &review.rule else {
         return None;
@@ -218,7 +215,7 @@ pub(super) fn schedule_base(record: &SourceBackedRecord) -> Option<ProficiencyOu
         return None;
     }
     let mut row = open_lore(&format!("{} {repeat}", review.clause));
-    row.restrictions.push(repeat.clone());
+    row.effect.restrictions.push(repeat.clone());
     Some(row)
 }
 
@@ -331,7 +328,7 @@ impl Context<'_> {
         });
         if let Some(source) = source {
             if b.topics.is_empty() || b.either {
-                let key = match rows[0].producer {
+                let key = match rows[0].effect.producer {
                     Some(i) => format!("/system/rules/{i}:choice"),
                     None => "additional-lore:selection".into(),
                 };
@@ -344,7 +341,7 @@ impl Context<'_> {
             } else {
                 for row in rows {
                     evidence.grants.inherited(
-                        grants::fixed_key(&row),
+                        grants::fixed_key(&row.effect),
                         Picks::Fixed,
                         source,
                         increases(row).collect(),
@@ -442,7 +439,7 @@ impl Context<'_> {
         mirrors: &[usize],
         fields: &[String],
         creation: &CreationInput,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         let expects_mirrors = b.via == Source::Schedule;
         if expects_mirrors == mirrors.is_empty() {
             return None;
@@ -468,8 +465,8 @@ impl Context<'_> {
                 name: topic.clone(),
             };
             let position = slots.iter().position(|row| {
-                row.subject == subject
-                    || matches!(&row.subject, ProficiencySubject::Lore {name}
+                row.effect.subject == subject
+                    || matches!(&row.effect.subject, ProficiencySubject::Lore {name}
                     if correction(self.record,name,&b.clause)==Some(topic))
             });
             let mut row = if let Some(pos) = position {
@@ -480,24 +477,24 @@ impl Context<'_> {
                     Source::Written => super::super::access::description().into(),
                     Source::Grant | Source::Schedule => fields.get(i)?.clone(),
                 };
-                ProficiencyOutcome::fixed(field, subject.clone(), Trained)
+                PendingRank::fixed(field, subject.clone(), Trained)
             };
             if b.either {
                 if mirrors.len() != 1
-                    || row.producer.is_none()
-                    || row.selection != OutcomeSelection::Named
+                    || row.effect.producer.is_none()
+                    || row.effect.selection != OutcomeSelection::Named
                 {
                     return None;
                 }
-            } else if row.selection != OutcomeSelection::Fixed {
+            } else if row.effect.selection != OutcomeSelection::Fixed {
                 return None;
             }
-            row.subject = subject;
-            row.written = Some(b.clause.clone());
+            row.effect.subject = subject;
+            row.effect.written = Some(b.clause.clone());
             rows.push(row);
         }
         if b.either {
-            rows.sort_by_key(|r| r.option);
+            rows.sort_by_key(|r| r.effect.option);
         }
         slots.is_empty().then_some(rows)
     }
@@ -590,7 +587,7 @@ fn extra_choice(evidence: &mut SourceDecisions, b: &Inheritance, conditional: &s
             })
         })
         .collect::<Vec<_>>();
-    other.eligibility = if guards.len() == 1 {
+    other.effect.eligibility = if guards.len() == 1 {
         guards.pop()
     } else {
         Some(ActivationCondition::Any(guards))
@@ -600,7 +597,7 @@ fn extra_choice(evidence: &mut SourceDecisions, b: &Inheritance, conditional: &s
         .declare("additional-lore:extra".into(), Picks::One, [other]);
 }
 
-fn lore_stages(base: ProficiencyOutcome) -> impl Iterator<Item = ProficiencyOutcome> {
+fn lore_stages(base: PendingRank) -> impl Iterator<Item = PendingRank> {
     [
         (None, Trained),
         (Some(3), Expert),
@@ -608,10 +605,11 @@ fn lore_stages(base: ProficiencyOutcome) -> impl Iterator<Item = ProficiencyOutc
         (Some(15), Legendary),
     ]
     .into_iter()
-    .map(move |(level, rank)| ProficiencyOutcome {
-        level,
-        rank,
-        ..base.clone()
+    .map(move |(level, rank)| {
+        let mut stage = base.clone();
+        stage.effect.level = level;
+        stage.effect.rank = rank;
+        stage
     })
 }
 

@@ -3,6 +3,27 @@ use crate::{GrantLifetime, SpellAdvancement, SpellTradition};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Movement {
+    Burrow,
+    Climb,
+    Fly,
+    Swim,
+}
+
+impl Movement {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Burrow => "burrow",
+            Self::Climb => "climb",
+            Self::Fly => "fly",
+            Self::Swim => "swim",
+        }
+    }
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Capability {
@@ -10,7 +31,7 @@ pub enum Capability {
     Sense { sense: String },
     Language { language: String },
     LanguageChoice,
-    Speed { movement: String },
+    Speed { movement: Movement },
     FamiliarAbilities,
     InvestedItems,
     ClassFeature { reference: String },
@@ -75,8 +96,6 @@ pub struct CapabilityChange {
     pub target: Capability,
     pub operation: ChangeOperation,
     #[cfg_attr(feature = "openapi", schema(required))]
-    pub condition: Option<CapabilityGuard>,
-    #[cfg_attr(feature = "openapi", schema(required))]
     pub imprecise_range_feet: Option<u16>,
     #[cfg_attr(feature = "openapi", schema(required))]
     pub level: Option<u8>,
@@ -116,16 +135,6 @@ impl Advancement {
     }
 }
 
-/// One possible source-backed outcome, prior to any character selection.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
-pub enum ProgressionOutcome {
-    Proficiency(Box<crate::ProficiencyOutcome>),
-    Advancement(Advancement),
-    Deferred(crate::DeferredGrant),
-}
-
 impl Capability {
     /// Stable search vocabulary independent of a particular source witness.
     pub fn search_term(&self) -> String {
@@ -136,7 +145,7 @@ impl Capability {
             Self::Sense { sense } => sense.replace("-vision", " vision"),
             Self::Language { language } => format!("{language} language"),
             Self::LanguageChoice => "language choice".into(),
-            Self::Speed { movement } => format!("{movement} speed"),
+            Self::Speed { movement } => format!("{} speed", movement.as_str()),
             Self::FamiliarAbilities => "familiar abilities".into(),
             Self::InvestedItems => "invested items".into(),
             Self::ClassFeature { reference } => reference
@@ -156,13 +165,21 @@ impl Capability {
 }
 
 impl Advancement {
-    pub fn selection(&self) -> crate::OutcomeSelection {
+    pub fn selection(
+        &self,
+        activation: Option<&crate::ActivationCondition>,
+    ) -> crate::OutcomeSelection {
         use crate::OutcomeSelection::*;
         use CapabilityGuard::*;
         match self {
-            Self::Capability(c) => match (&c.operation, &c.condition) {
+            Self::Capability(c) => match (&c.operation, activation) {
                 (ChangeOperation::Choose { .. }, _) => Open,
-                (_, Some(PriorVision { .. } | Heritage { .. } | Feat { .. })) => Automatic,
+                (
+                    _,
+                    Some(crate::Condition::Test(crate::GuardTest::Capability {
+                        test: PriorVision { .. } | Heritage { .. } | Feat { .. },
+                    })),
+                ) => Automatic,
                 _ => Fixed,
             },
             Self::Spell(s) => match s.effect {
@@ -170,25 +187,6 @@ impl Advancement {
                 | crate::SpellAdvancementEffect::SlotCapacity { .. } => Fixed,
                 _ => Open,
             },
-        }
-    }
-}
-
-impl crate::EarlierChoice {
-    pub fn selection(&self) -> crate::OutcomeSelection {
-        if self.selector.is_some() {
-            crate::OutcomeSelection::Named
-        } else {
-            crate::OutcomeSelection::Automatic
-        }
-    }
-}
-impl ProgressionOutcome {
-    pub fn selection(&self) -> crate::OutcomeSelection {
-        match self {
-            Self::Proficiency(p) => p.selection,
-            Self::Advancement(a) => a.selection(),
-            Self::Deferred(g) => g.input.selection(),
         }
     }
 }

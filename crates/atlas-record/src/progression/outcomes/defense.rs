@@ -76,17 +76,17 @@ impl Schedule<'_> {
         target: ClassProficiency,
         training: Option<&str>,
         eligibility: Option<&Condition>,
-    ) -> Vec<ProficiencyOutcome> {
+    ) -> Vec<PendingRank> {
         [Trained, Expert, Master, Legendary]
             .into_iter()
             .filter(|&rank| rank <= self.through)
             .filter_map(|rank| {
                 let written = if rank == Trained { training? } else { clause };
-                let mut row = ProficiencyOutcome::fixed(field.into(), subject(target), rank);
-                row.written = Some(written.to_owned());
-                row.eligibility = eligibility.cloned();
+                let mut row = PendingRank::fixed(field.into(), subject(target), rank);
+                row.effect.written = Some(written.to_owned());
+                row.effect.eligibility = eligibility.cloned();
                 if rank != Trained || eligibility.is_some() {
-                    row.selection = OutcomeSelection::Automatic;
+                    row.effect.selection = OutcomeSelection::Automatic;
                 }
                 if rank != Trained {
                     row.activation = Some(self.activation(target, rank));
@@ -148,7 +148,7 @@ fn trained_by_subfeature(context: &Context<'_>, target: ClassProficiency) -> Opt
 pub(super) fn reviewed_ranks(
     context: &Context<'_>,
     evidence: &mut SourceDecisions,
-) -> std::collections::BTreeMap<usize, Vec<ProficiencyOutcome>> {
+) -> std::collections::BTreeMap<usize, Vec<PendingRank>> {
     let mut rows = std::collections::BTreeMap::new();
     let Some(Review {
         clause,

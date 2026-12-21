@@ -1,6 +1,5 @@
 use super::*;
 use crate::progression::EntryTest;
-use atlas_domain::BuildCapability;
 
 const IRUXI: &str = "VatkAzfBYjA6z6OP";
 
@@ -37,11 +36,11 @@ fn qualified_attack_choice_keeps_exact_selector_and_does_not_resolve_a_namesake(
             condition: BuildCondition::Selection(SelectionRequirement::ItemChoice {
                 source: option.key().clone(),
                 choice: ItemChoiceRequirement::IruxiFangs,
-                name_range: Some(TextRange {
-                    start: 0,
-                    end: "Iruxi Armaments".len()
-                }),
-            })
+            }),
+            name_range: Some(TextRange {
+                start: 0,
+                end: "Iruxi Armaments".len()
+            }),
         })
     );
     assert_eq!(result.record_targets()[0].target_key, option.key());
@@ -91,22 +90,19 @@ fn permanent_grafts_and_animal_shape_label_keep_distinct_attack_scopes() {
     };
     assert_eq!(
         condition(0),
-        &BuildFact::Capability(BuildCapability::UnarmedAttack {
+        &BuildFact::UnarmedAttack {
             scope: AttackScope::Permanent,
             any_of: vec![UnarmedAttack::Claw, UnarmedAttack::Talon],
-        })
+        }
     );
     assert_eq!(
         condition(1),
-        &BuildFact::Capability(BuildCapability::UnarmedAttack {
+        &BuildFact::UnarmedAttack {
             scope: AttackScope::WerecreatureAnimal,
             any_of: vec![UnarmedAttack::Claw],
-        })
+        }
     );
-    assert_eq!(
-        condition(2),
-        &BuildFact::Capability(BuildCapability::WerecreatureAnimalLandSpeedOnly {})
-    );
+    assert_eq!(condition(2), &BuildFact::WerecreatureAnimalLandSpeedOnly {});
     assert!(result.record_targets().is_empty());
 }
 
@@ -200,10 +196,10 @@ fn assurance_correlates_the_expert_recall_knowledge_skill_and_preserves_both_fie
             condition: BuildCondition::Fact(BuildFact::AssuranceInRecallKnowledgeSkill {
                 assurance: assurance.key().clone(),
                 minimum: ProficiencyRank::Expert,
-                name_range: TextRange {
-                    start: 0,
-                    end: "Assurance".len()
-                },
+            }),
+            name_range: Some(TextRange {
+                start: 0,
+                end: "Assurance".len()
             }),
         })
     );
@@ -310,9 +306,9 @@ fn pinned_476_selectors_and_variants_match_authored_source() {
         EntryCondition::Test(EntryTest::BuildCondition {
             condition: BuildCondition::Selection(SelectionRequirement::ItemChoice {
                 choice: ItemChoiceRequirement::TsukumogamiMetalOrCeramic,
-                name_range: None,
                 ..
             }),
+            name_range: None,
             ..
         })
     ));

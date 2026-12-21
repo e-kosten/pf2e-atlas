@@ -1,4 +1,4 @@
-use crate::progression::{EntryConditionExt, EntryTest};
+use crate::progression::{CastingEvidence, EntryConditionExt, EntryTest};
 mod qualified;
 
 use super::super::{CastingRequirement, NamedSpellAccess, SpellQualification};
@@ -99,7 +99,10 @@ impl ClauseParser<'_> {
                 return self.named_spell(operand, name, None);
             }
         };
-        Some(Expression::Test(EntryTest::Casting { requirement }))
+        Some(Expression::Test(EntryTest::Casting {
+            requirement,
+            evidence: CastingEvidence::Standard,
+        }))
     }
 
     fn named_spell(
@@ -128,11 +131,13 @@ impl ClauseParser<'_> {
             Expression::Test(EntryTest::Casting {
                 requirement: CastingRequirement::NamedSpell {
                     record_key: candidate.key.clone(),
-                    name: candidate.name.clone(),
                     qualification,
+                    access,
+                },
+                evidence: CastingEvidence::NamedSpell {
+                    name: candidate.name.clone(),
                     operand_range: operand.range(),
                     text_range: name.range(),
-                    access,
                     label,
                 },
             })

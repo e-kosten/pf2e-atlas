@@ -1,16 +1,16 @@
 use super::*;
 use crate::progression::{
     ConditionReference, Declaration, FixedSkillGrant, SkillChoiceGrant, TextRange,
-    awards::{ReceiptRole, ReceiptTerms},
+    awards::{DeclarationProof, ReceiptEvidence},
 };
 use crate::source_content::SourceContentLocator;
-use atlas_domain::GuardTest;
 use atlas_domain::{
     Attribute, CompanionCapability, DistinctSkillSet, GrantComparison as Op, GrantOption,
     ProficiencyRank::*,
     ProficiencyState::{Ranked, Untrained},
     SkillGroup,
 };
+use atlas_domain::{AwardDeclaration, GuardTest, Receipt, ReceiptRole};
 
 fn provider() -> RecordKey {
     RecordKey::parse("feats-srd:exampleprovider1").unwrap()
@@ -80,42 +80,52 @@ fn record(key: &RecordKey, evidence: PrerequisiteEvidence) -> Fact {
     })
 }
 
-fn award(guard: Option<Expression>) -> PreparedReceipt {
+fn award(guard: Option<Expression>) -> Award {
     let activation = Activation::prepare(guard.as_ref());
-    PreparedReceipt {
-        target: target(),
-        field: "/system/rules/3/uuid".into(),
-        occurrence: None,
-        supporting: vec![],
-        level: Some(1),
-        lane: if guard.is_some() {
-            ReceiptLane::Declared
-        } else {
-            ReceiptLane::Fixed
-        },
-        role: if guard.is_some() {
-            ReceiptRole::Conditional
-        } else {
-            ReceiptRole::Automatic
-        },
-        terms: ReceiptTerms {
-            declaration: Some(Declaration {
-                rule_index: Some(3),
-                plain_award: true,
+    Award {
+        prompts: vec![],
+        receipt: Receipt {
+            target: target(),
+            field: "/system/rules/3/uuid".into(),
+            occurrence: None,
+            earlier: None,
+            substitution: None,
+            lane: if guard.is_some() {
+                ReceiptLane::Declared
+            } else {
+                ReceiptLane::Fixed
+            },
+            role: if guard.is_some() {
+                ReceiptRole::Conditional
+            } else {
+                ReceiptRole::Automatic
+            },
+            declaration: Some(AwardDeclaration {
                 allow_duplicate: None,
                 choices: vec![],
-                activation,
-                condition: guard,
                 evaluation: atlas_domain::ProgressionGrantTriggerTiming::OnGrant,
                 reevaluate_on_update: None,
                 in_memory_only: None,
+            }),
+        },
+        timing: atlas_domain::OutcomeTiming {
+            trigger: atlas_domain::OutcomeTrigger::Acquisition,
+            earliest_level: Some(1),
+        },
+        condition: guard,
+        proof: ReceiptEvidence {
+            declaration: Some(DeclarationProof {
+                rule_index: Some(3),
+                activation,
+                captions: vec![],
+                verified: true,
             }),
             ..Default::default()
         },
     }
 }
 fn assess<'a>(
-    receipt: &PreparedReceipt,
+    receipt: &Award,
     entry: &[PrerequisiteClause],
     target_tree: &'a [PrerequisiteClause],
 ) -> Qualification<'a> {
@@ -162,7 +172,7 @@ fn normal_entry_preserves_alternatives_thresholds_and_authored_words() {
         [requirements(&wanted)[0].children[1].clone()]
     );
     let mut waived = receipt;
-    waived.terms.exception = Some((Authored::Waived, location(provider())));
+    waived.proof.exception = Some((Authored::Waived, location(provider())));
     assert!(assess(&waived, &entry, &wanted).residual.is_empty());
 }
 
@@ -180,7 +190,7 @@ fn provider_identity_requires_a_checked_occurrence_and_an_exact_reference() {
         tree
     );
     let mut unknown = award(None);
-    unknown.terms.declaration = None;
+    unknown.proof.declaration = None;
     assert_eq!(assess(&unknown, &[], &needed).residual, tree);
     let ambiguous = single(record(&provider(), PrerequisiteEvidence::QualifiedTitle));
     assert_eq!(
@@ -193,15 +203,15 @@ fn provider_identity_requires_a_checked_occurrence_and_an_exact_reference() {
 fn corrupted_waiver_address_cannot_remove_a_requirement() {
     let wanted = single(words());
     let mut receipt = award(None);
-    receipt.terms.exception = Some((Authored::Waived, location(provider())));
+    receipt.proof.exception = Some((Authored::Waived, location(provider())));
     assert!(assess(&receipt, &[], &wanted).residual.is_empty());
     let mut wrong_recipient = receipt.clone();
-    wrong_recipient.target = provider();
+    wrong_recipient.receipt.target = provider();
     let mut wrong_source = receipt.clone();
-    wrong_source.terms.exception = Some((Authored::Waived, location(target())));
+    wrong_source.proof.exception = Some((Authored::Waived, location(target())));
     let mut wrong_field = receipt.clone();
-    wrong_field.terms.exception.as_mut().unwrap().1.field = "/system/rules".into();
-    receipt.field = "/system/rules/4/uuid".into();
+    wrong_field.proof.exception.as_mut().unwrap().1.field = "/system/rules".into();
+    receipt.receipt.field = "/system/rules/4/uuid".into();
     for stale in [wrong_recipient, wrong_source, wrong_field, receipt] {
         let proof = assess(&stale, &[], &wanted);
         assert_eq!(proof.policy, Policy::Unresolved);
@@ -215,11 +225,11 @@ fn muse_waiver_is_specific_to_selector_and_option() {
     let key = RecordKey::parse("classfeatures:4ripp6EfdVpS0d60").unwrap();
     let option = |selector| {
         Fact::Test(EntryTest::BuildCondition {
+            name_range: Some(TextRange { start: 0, end: 6 }),
             condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
                 selector,
                 option: ConditionReference {
                     record_key: key.clone(),
-                    name_range: TextRange { start: 0, end: 6 },
                 },
             }),
             label: "Renamed".into(),
@@ -234,7 +244,7 @@ fn muse_waiver_is_specific_to_selector_and_option() {
     ]);
     let tree = requirements(&needed);
     let mut receipt = award(None);
-    receipt.terms.exception = Some((Authored::Waive(Clause::Muse(key)), location(provider())));
+    receipt.proof.exception = Some((Authored::Waive(Clause::Muse(key)), location(provider())));
     let result = assess(&receipt, &[], &needed);
     assert_eq!(result.policy, Policy::Adjusted);
     assert_eq!(result.waived, tree[..1]);
@@ -258,7 +268,7 @@ fn adjustments_leave_distinct_qualifiers_and_the_original_skill_intact() {
         record(&key, PrerequisiteEvidence::QualifiedTitle),
     ]));
     let mut receipt = award(None);
-    receipt.terms.exception = Some((Authored::CountsAs(key), location(provider())));
+    receipt.proof.exception = Some((Authored::CountsAs(key), location(provider())));
     let result = assess(&receipt, &[], &needed);
     assert_eq!(result.policy, Policy::Adjusted);
     assert!(result.waived.is_empty());
@@ -266,7 +276,7 @@ fn adjustments_leave_distinct_qualifiers_and_the_original_skill_intact() {
         result.residual,
         [requirements(&needed)[0].children[1].clone()]
     );
-    receipt.terms.exception = Some((
+    receipt.proof.exception = Some((
         Authored::AlternativeSkill {
             original: "Crafting".into(),
             alternative: "Survival".into(),
@@ -330,7 +340,7 @@ fn normal_entry_requires_a_compatible_provider_branch_and_same_time() {
         );
         let mut receipt = award(Some(society.clone()));
         assert_eq!(assess(&receipt, &entry, &wanted).normal_entry, Some(vec![]));
-        receipt.terms.declaration.as_mut().unwrap().evaluation =
+        receipt.receipt.declaration.as_mut().unwrap().evaluation =
             atlas_domain::ProgressionGrantTriggerTiming::Rechecked;
         assert_eq!(assess(&receipt, &entry, &wanted).normal_entry, None);
         choices.reverse();
@@ -371,7 +381,7 @@ fn a_mandatory_choice_covers_only_requirements_met_by_every_possible_value() {
     let either = single(any(vec![arcana.clone(), need(named("Nature"), Trained)]));
     let recall = single(need(group(SkillGroup::RecallKnowledge), Trained));
     let mut receipt = award(None);
-    receipt.terms.training.choices.push(SkillChoiceGrant {
+    receipt.proof.training.choices.push(SkillChoiceGrant {
         field: "/system/rules/2".into(),
         producer: Some(1),
         rank: Trained,
@@ -394,7 +404,7 @@ fn a_mandatory_choice_covers_only_requirements_met_by_every_possible_value() {
             label: None,
             label_token: None,
         })));
-        guarded.terms.training = receipt.terms.training.clone();
+        guarded.proof.training = receipt.proof.training.clone();
         assert_eq!(
             assess(&guarded, &[], &single(arcana.clone()))
                 .residual
@@ -402,13 +412,13 @@ fn a_mandatory_choice_covers_only_requirements_met_by_every_possible_value() {
             producer == 1
         );
     }
-    receipt.terms.training.choices[0]
+    receipt.proof.training.choices[0]
         .options
         .push(named("Stealth"));
     for target in [&either, &recall] {
         assert_eq!(assess(&receipt, &[], target).residual, requirements(target));
     }
-    receipt.terms.training.choices[0].options.clear();
+    receipt.proof.training.choices[0].options.clear();
     assert_eq!(
         assess(&receipt, &[], &either).residual,
         requirements(&either)
@@ -421,7 +431,7 @@ fn lore_can_prove_a_broad_requirement_but_not_an_arbitrary_named_lore() {
     let lore = ProficiencySubject::Lore {
         name: "Sailing".into(),
     };
-    receipt.terms.training.choices.push(SkillChoiceGrant {
+    receipt.proof.training.choices.push(SkillChoiceGrant {
         field: "/system/description/value".into(),
         producer: None,
         rank: Trained,
@@ -442,7 +452,7 @@ fn lore_can_prove_a_broad_requirement_but_not_an_arbitrary_named_lore() {
             .residual
             .is_empty()
     );
-    receipt.terms.training.fixed.push(FixedSkillGrant {
+    receipt.proof.training.fixed.push(FixedSkillGrant {
         producer: None,
         field: "/system/trainedSkills/value/0".into(),
         subject: named("Arcana"),
@@ -474,7 +484,7 @@ fn two_different_skills_are_required_for_a_distinct_pair() {
         ("Arcana", false),
         ("Crafting", false),
     ] {
-        receipt.terms.training.fixed = vec![fixed("Arcana", Expert), fixed(other, Trained)];
+        receipt.proof.training.fixed = vec![fixed("Arcana", Expert), fixed(other, Trained)];
         assert_eq!(assess(&receipt, &[], &wanted).residual.is_empty(), met);
     }
 }
@@ -574,8 +584,8 @@ fn joint_training_checks_each_complete_branch_and_cites_its_actual_members() {
         rank: Trained,
         field: format!("/{name}"),
     };
-    receipt.terms.training.fixed = vec![fixed("Stealth"), fixed("Athletics"), fixed("Medicine")];
-    receipt.terms.training.choices.push(SkillChoiceGrant {
+    receipt.proof.training.fixed = vec![fixed("Stealth"), fixed("Athletics"), fixed("Medicine")];
+    receipt.proof.training.choices.push(SkillChoiceGrant {
         field: "/choice".into(),
         producer: Some(1),
         rank: Trained,
@@ -602,7 +612,7 @@ fn joint_training_checks_each_complete_branch_and_cites_its_actual_members() {
             "/system/rules/1".into(),
         ])
     );
-    receipt.terms.training.fixed.pop();
+    receipt.proof.training.fixed.pop();
     assert!(!assess(&receipt, &[], &target).residual.is_empty());
 }
 
@@ -626,11 +636,12 @@ fn provider_level_prunes_only_branches_ending_before_acquisition() {
 
 #[test]
 fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skills() {
+    use crate::progression::outcomes::PendingRank;
     use crate::progression::{
-        awards::ReceiptTerms,
+        awards::ReceiptEvidence,
         outcomes::{Picks, SourceDecisions},
     };
-    use atlas_domain::{OutcomeSelection, ProficiencyDecision, ProficiencyOutcome, SkillBinding};
+    use atlas_domain::{OutcomeSelection, ProficiencyDecision, SkillBinding};
     let source = crate::progression::tests::record(
         "feats-srd",
         serde_json::json!({
@@ -641,16 +652,16 @@ fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skill
     let prove = |first: &[&str], second: &[&str], optional, requirements: &[PrerequisiteClause]| {
         let mut decisions = SourceDecisions::default();
         let slot = |position: u8, options: &[&str]| {
-            let mut row = ProficiencyOutcome::fixed(
+            let mut row = PendingRank::fixed(
                 "/system/rules/2".into(),
                 group(SkillGroup::AnySkill),
                 Trained,
             );
-            row.selection = OutcomeSelection::Open;
-            row.producer = Some(usize::from(position - 1));
+            row.effect.selection = OutcomeSelection::Open;
+            row.effect.producer = Some(usize::from(position - 1));
             row.optional_choice = Some(position) == optional;
-            row.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
-            row.eligibility = (position == 2)
+            row.effect.decision = Some(ProficiencyDecision::Pick { position, count: 2 });
+            row.effect.eligibility = (position == 2)
                 .then_some(Expression::Test(GuardTest::DifferentPick { producer: 0 }));
             row.members = options
                 .iter()
@@ -669,11 +680,21 @@ fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skill
         );
         let evidence = decisions.finish(Some(1));
         let mut receipt = award(None);
-        receipt.terms.training = ReceiptTerms::for_feat(
+        receipt.proof.training = ReceiptEvidence::for_feat(
             &crate::progression::RuleInputs::read(&source),
-            receipt.terms.declaration.as_ref().unwrap(),
-            &receipt.field,
-            &receipt.target,
+            &Declaration {
+                rule_index: Some(3),
+                allow_duplicate: None,
+                choices: vec![],
+                plain_award: true,
+                condition: None,
+                activation: Activation::Unconditional,
+                evaluation: atlas_domain::ProgressionGrantTriggerTiming::OnGrant,
+                reevaluate_on_update: None,
+                in_memory_only: None,
+            },
+            &receipt.receipt.field,
+            &receipt.receipt.target,
             "Recipient",
             Some(&evidence),
             Some(1),
