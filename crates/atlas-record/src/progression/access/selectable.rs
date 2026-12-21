@@ -2,7 +2,7 @@
 //! Validate both the written restrictions and the selected item consumer. If
 //! either changes, withdraw the offer until the new source has been reviewed.
 use super::*;
-use crate::source_record::class_choices::{pending_choice, rules, selected_grant, unconditional};
+use crate::source_record::class_choices::{pending_choice, selected_grant, unconditional};
 use atlas_foundry_model::generated::{
     ChoiceSetPackQueryItemType as ItemType, FeatSystemSourceCategory as Category, JSONValue,
     SourceFromSchemaAELikeSchemaMode as Mode,
@@ -121,7 +121,8 @@ fn selection(key: &RecordKey) -> Option<&'static Selection> {
     CATALOG.as_ref().ok()?.get(key)?.selection.as_ref()
 }
 
-pub fn checked(source: &SourceBackedRecord) -> Option<(Pool, u8)> {
+pub fn checked(inputs: &crate::progression::RuleInputs<'_>) -> Option<(Pool, u8)> {
+    let source = inputs.record;
     let entry = selection(source.key())?;
     let category = match entry.pool {
         GeneralTraining | NaturalAmbition | ElfAtavism | Multitalented => Category::Ancestry,
@@ -140,12 +141,13 @@ pub fn checked(source: &SourceBackedRecord) -> Option<(Pool, u8)> {
     {
         return None;
     }
-    let rules = rules(item)?;
+    item.rules().value()?;
+    let rules = inputs.slots.as_slice();
     let verified = match entry.pool {
         CombatFlexibility | ImprovedFlexibilityFirst => {
             rules.is_empty() && item.traits().value()?.iter().any(|t| t == "fighter")
         }
-        _ => checked_selection(entry.pool, &rules)?,
+        _ => checked_selection(entry.pool, rules)?,
     };
     verified.then_some((entry.pool, entry.level))
 }
@@ -199,7 +201,7 @@ fn negated(term: &PredicateStatement, name: &str) -> bool {
         && matches!(n.not.as_value(), Some(PredicateStatement::String(s)) if s == name))
 }
 
-fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
+fn checked_selection(pool: Pool, rules: &[Option<RuleSource>]) -> Option<bool> {
     let (item_type, flag, prompt) = match pool {
         GeneralTraining => (ItemType::Feat, "feat", "GeneralTraining.Prompt"),
         NaturalAmbition => (
@@ -217,7 +219,7 @@ fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
         Multitalented => (ItemType::Feat, "multitalented", "Multitalented.Prompt"),
         _ => return None,
     };
-    let RuleSource::ChoiceSet(choice) = rules.first()? else {
+    let RuleSource::ChoiceSet(choice) = rules.first()?.as_ref()? else {
         return None;
     };
     let ChoiceSetPackQuery(query) = choice.choices.as_value()? else {
@@ -238,8 +240,8 @@ fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
     if pool == AdoptedAncestry {
         let [
             _,
-            RuleSource::ActiveEffectLike(a),
-            RuleSource::ActiveEffectLike(b),
+            Some(RuleSource::ActiveEffectLike(a)),
+            Some(RuleSource::ActiveEffectLike(b)),
         ] = rules
         else {
             return None;
@@ -258,10 +260,10 @@ fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
             })
         );
     }
-    let [_, RuleSource::GrantItem(grant)] = rules else {
+    let [_, Some(RuleSource::GrantItem(grant))] = rules else {
         return None;
     };
-    if !selected_grant(rules, flag)
+    if !selected_grant(rules.iter().flatten(), flag)
         || grant.in_memory_only.as_value() == Some(&true)
         || grant.reevaluate_on_update.as_value() == Some(&true)
         || !grant.additional_fields.fields().is_empty()

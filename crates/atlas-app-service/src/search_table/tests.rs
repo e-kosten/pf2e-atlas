@@ -177,7 +177,7 @@ fn background_table_keeps_authored_slots_and_conditional_training_choices() {
         panic!("expected a background item")
     };
     let creation = atlas_record::progression::CreationInput::read(&source);
-    let supplement = creation.authored(&source, None);
+    let supplement = creation.authored(&atlas_record::progression::RuleInputs::read(&source), None);
     let prepared = (supplement, Vec::new());
     let SearchTableFacts::Backgrounds {
         boosts,
@@ -311,10 +311,20 @@ fn background_literals_keep_their_place_beside_admitted_training() {
     };
     let input = atlas_record::progression::CreationInput::read(&source);
     let grants = atlas_record::progression::ProficiencySupport::default()
-        .interpret_with_links(&source, &[], &input)
+        .interpret_with_links(
+            &atlas_record::progression::RuleInputs::read(&source),
+            &[],
+            &input,
+        )
         .0
         .grants;
-    let prepared = (input.authored(&source, Some(&grants)), grants);
+    let prepared = (
+        input.authored(
+            &atlas_record::progression::RuleInputs::read(&source),
+            Some(&grants),
+        ),
+        grants.into_iter().flat_map(|g| g.alternatives).collect(),
+    );
     let SearchTableFacts::Backgrounds {
         skill_groups, lore, ..
     } = facts::item_facts(SearchTableKind::Backgrounds, item, Some(&prepared), None).unwrap()

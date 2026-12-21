@@ -29,7 +29,8 @@ pub(super) struct GrantFixture {
 }
 impl GrantFixture {
     pub(super) fn observe(&mut self, record: &SourceBackedRecord) {
-        self.support.observe(record);
+        self.support
+            .observe(&crate::progression::RuleInputs::read(record));
         self.index.insert_source(record.key(), record.source());
     }
     pub(super) fn interpret(&self, owner: &SourceBackedRecord) -> ProficiencyEvidence {
@@ -49,6 +50,10 @@ pub(super) fn visit(dir: &std::path::Path, check: &mut impl FnMut(&str, Value)) 
             }
         }
     }
+}
+
+fn capabilities(record: &SourceBackedRecord) -> Vec<atlas_domain::Advancement> {
+    capabilities::from_record(&RuleInputs::read(record))
 }
 
 pub(super) fn record(pack: &str, source: Value) -> SourceBackedRecord {
@@ -204,7 +209,7 @@ fn progression_at(
         None,
         Some(resolver),
     );
-    prepare(record, path, index, &content)
+    prepare(&RuleInputs::read(record), path, index, &content)
 }
 
 #[test]
@@ -2099,7 +2104,11 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
         }),
     );
     let check = |index| {
-        declared_grant_condition(&provider, &format!("/system/rules/{index}/uuid")).unwrap()
+        declared_grant_condition(
+            &crate::progression::RuleInputs::read(&provider),
+            &format!("/system/rules/{index}/uuid"),
+        )
+        .unwrap()
     };
     let selected = check(1);
     assert_eq!(selected.reevaluate_on_update, None);
@@ -2116,7 +2125,7 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
     );
     let training = |branch: Option<&Gate>| {
         access::qualification::training_at_grant(
-            &provider,
+            &RuleInputs::read(&provider),
             "/system/rules/1/uuid",
             &RecordKey::parse("feats-srd:B6HbYsLBWb1RR6Fx").unwrap(),
             "Charming Liar",
@@ -2173,10 +2182,13 @@ fn grant_choice_keeps_literal_identity_parent_logic_and_cycles_bounded() {
                 "_id":"FirstBackground1","name":"House","type":"background","system":{"rules": rules}
             }),
         );
-        declared_grant_condition(&provider, "/system/rules/0/uuid")
-            .unwrap()
-            .condition
-            .unwrap()
+        declared_grant_condition(
+            &crate::progression::RuleInputs::read(&provider),
+            "/system/rules/0/uuid",
+        )
+        .unwrap()
+        .condition
+        .unwrap()
     };
     let mut input = json!([
         {"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Other","predicate":["variant:family:typical"]},
@@ -2263,7 +2275,10 @@ fn grant_timing_keeps_explicit_flags_and_checks_before_in_memory_defaults() {
                 "_id":"FirstBackground1","name":"House","type":"background","system":{"rules":[rule]}
             }),
         );
-        declared_grant_condition(&provider, "/system/rules/0/uuid")
+        declared_grant_condition(
+            &crate::progression::RuleInputs::read(&provider),
+            "/system/rules/0/uuid",
+        )
     };
     for (rule, memory, reevaluate, effective) in [
         (json!({}), None, None, Some(false)),
@@ -2309,7 +2324,16 @@ fn grant_timing_keeps_explicit_flags_and_checks_before_in_memory_defaults() {
                 .as_array()
                 .is_some_and(|tests| !tests.is_empty())
         );
-        assert_eq!(grant.rechecks(), effective, "{rule}");
+        use atlas_domain::ProgressionGrantTriggerTiming as Evaluation;
+        assert_eq!(
+            grant.evaluation,
+            match effective {
+                Some(true) => Evaluation::Rechecked,
+                Some(false) => Evaluation::OnGrant,
+                None => Evaluation::Unresolved,
+            },
+            "{rule}"
+        );
     }
     assert!(check(json!({"reevaluateOnUpdate":"yes"})).is_none());
     assert!(check(json!({"inMemoryOnly":null})).is_none());
@@ -2332,9 +2356,15 @@ fn a_declared_literal_survives_a_failed_receiver_check_without_merging() {
             "items":{"ref":{"level":level,"name":"Tint","uuid":"Compendium.pf2e.feats-srd.Item.Tint"}},"rules":rules
             }}),
         );
-        let mut checked =
-            declared_grant_condition(&owner, &format!("/system/rules/{idx}/uuid")).unwrap();
-        checked.check_receiver(&awards::ReceiptReceiver::from_source(&target).unwrap());
+        let mut checked = declared_grant_condition(
+            &crate::progression::RuleInputs::read(&owner),
+            &format!("/system/rules/{idx}/uuid"),
+        )
+        .unwrap();
+        checked.check_receiver(
+            &awards::ReceiptReceiver::from_source(&crate::progression::RuleInputs::read(&target))
+                .unwrap(),
+        );
         let merged = checked.corroborates(&owner, "/system/items/ref/uuid");
         (
             checked
@@ -2433,9 +2463,13 @@ fn written_selections_belong_only_to_the_linked_award() {
             }}),
         );
         let field = "/system/rules/0/uuid";
-        let mut checked = declared_grant_condition(&owner, field).unwrap();
+        let mut checked =
+            declared_grant_condition(&crate::progression::RuleInputs::read(&owner), field).unwrap();
         let declared = checked.choices[0].output.clone();
-        checked.check_receiver(&awards::ReceiptReceiver::from_source(&target).unwrap());
+        checked.check_receiver(
+            &awards::ReceiptReceiver::from_source(&crate::progression::RuleInputs::read(&target))
+                .unwrap(),
+        );
         assert_eq!(declared, checked.choices[0].output);
         let merged = checked.corroborates(&owner, "/system/items/ref/uuid");
         (checked.choices.remove(0), merged)
@@ -2477,7 +2511,11 @@ fn dynamic_selections_keep_their_own_producer_and_trigger() {
                 {"key":"GrantItem","uuid":"Compendium.pf2e.classfeatures.Item.Channel","predicate":[format!("method:{trigger}")],"preselectChoices":{"element":"{item|flags.system.rulesSelections.element}"}}
             ]}}),
         );
-        let grant = declared_grant_condition(&src, "/system/rules/2/uuid").unwrap();
+        let grant = declared_grant_condition(
+            &crate::progression::RuleInputs::read(&src),
+            "/system/rules/2/uuid",
+        )
+        .unwrap();
         assert_eq!(
             matches!(
                 grant.choices[0].output,
@@ -2499,10 +2537,13 @@ fn an_offered_evolution_is_a_condition_only_on_its_exact_award() {
             "heritages",
             json!({"type":"heritage","_id":"OptionSource0001","name":"Alternative","system":{"description":{"value":format!("<ul><li><strong>Evolution</strong> You gain the @UUID[Compendium.pf2e.actionspf2e.Item.{action}] reaction.</li></ul>")},"rules":rules}}),
         );
-        declared_grant_condition(&src, &format!("/system/rules/{index}/uuid"))
-            .unwrap()
-            .condition
-            .unwrap()
+        declared_grant_condition(
+            &crate::progression::RuleInputs::read(&src),
+            &format!("/system/rules/{index}/uuid"),
+        )
+        .unwrap()
+        .condition
+        .unwrap()
     };
     let on = json!("evolution:option");
     assert!(
@@ -2523,9 +2564,10 @@ fn an_offered_evolution_is_a_condition_only_on_its_exact_award() {
 
 fn award_skills(provider: &SourceBackedRecord, index: usize) -> AwardSkills {
     let field = format!("/system/rules/{index}/uuid");
-    let grant = declared_grant_condition(provider, &field).unwrap();
+    let grant =
+        declared_grant_condition(&crate::progression::RuleInputs::read(provider), &field).unwrap();
     subjects::coaward_training(
-        provider,
+        &crate::progression::RuleInputs::read(provider),
         &grant,
         &field,
         &RecordKey::parse("feats-srd:exampletarget001").unwrap(),

@@ -248,7 +248,12 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         index.insert(&entry.record, &entry.source_path);
     }
     for entry in &mut records {
-        entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+        entry.progression = prepare(
+            &atlas_record::progression::RuleInputs::read(&entry.record),
+            &entry.source_path,
+            &index,
+            &entry.content,
+        );
     }
     let mut input = input(records, false);
     input.context.reference_preparation = Some(graph_preparation());

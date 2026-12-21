@@ -7,7 +7,7 @@ use crate::source_content::{
     ContentReferenceResolution, ContentReferenceTarget, SourceContentLocator,
 };
 use crate::source_record::{
-    ItemSourceView, SourceBackedRecord, SourceContentOutcome, SourceContentStatus, SourceNodeView,
+    ItemSourceView, SourceContentOutcome, SourceContentStatus, SourceNodeView,
     SourceRelationshipOccurrence,
 };
 use atlas_domain::RecordKey;
@@ -41,11 +41,12 @@ struct Feat {
 impl AccessPreparation {
     pub fn observe(
         &mut self,
-        record: &SourceBackedRecord,
+        rules: &crate::progression::RuleInputs<'_>,
         hash: &str,
         outcomes: &[SourceContentOutcome],
         relationships: &[SourceRelationshipOccurrence],
     ) -> Result<(), String> {
+        let record = rules.record;
         let key = record.key();
         let mut prepared = outcomes.iter().filter_map(|outcome| match &outcome.status {
             SourceContentStatus::Prepared(content) => Some(content),
@@ -81,7 +82,7 @@ impl AccessPreparation {
                 content.locator.field == description() && content.locator.owners.is_empty()
             }) {
                 self.class_archetypes
-                    .observe_feature(record, content, relationships);
+                    .observe_feature(rules, content, relationships);
             }
             if let Some((tags, traits)) = native_option(record) {
                 for tag in tags {
@@ -91,7 +92,7 @@ impl AccessPreparation {
                         .push((key.clone(), traits.clone()));
                 }
             }
-            if let Some((field, tag)) = class_choice(record)
+            if let Some((field, tag)) = class_choice(rules)
                 && let Some(traits) = item.traits().value()
             {
                 self.choices
@@ -147,7 +148,7 @@ impl AccessPreparation {
                     .into_iter()
                     .find_map(|prefix| class.strip_prefix(prefix))?;
                 let class = class.split_once(" feat")?.0;
-                ClassSelector::read(record, content, class, level, &mut self.unbound_selectors)
+                ClassSelector::read(rules, content, class, level, &mut self.unbound_selectors)
                     .map(|selector| (class.to_owned(), selector))
             })
         } else {
@@ -172,7 +173,7 @@ impl AccessPreparation {
                     .map(|page| super::qualification::listing_rules(&page.html, &page.references))
                     .unwrap_or_default(),
                 option_tag: dedication
-                    .then(|| root.and_then(|content| option_permission(item, content)))
+                    .then(|| root.and_then(|content| option_permission(rules, content)))
                     .flatten(),
             },
         );

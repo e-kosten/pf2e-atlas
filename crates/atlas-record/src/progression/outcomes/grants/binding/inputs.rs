@@ -3,15 +3,21 @@ use super::*;
 use reviewed::evidence::{Claim, prompt_flag};
 use std::collections::BTreeMap;
 
-#[derive(Default)]
 pub(super) struct Inputs<'a> {
     pub(super) paths: BTreeMap<&'a str, Vec<String>>,
-    pub(super) prompts: BTreeMap<&'a str, Option<usize>>,
+    rules: &'a RuleInputs<'a>,
 }
 
-impl Inputs<'_> {
+impl<'a> Inputs<'a> {
+    pub(super) fn new(rules: &'a RuleInputs<'a>) -> Self {
+        Self {
+            paths: BTreeMap::new(),
+            rules,
+        }
+    }
+
     pub(super) fn prompt(&self, flag: &str) -> Option<usize> {
-        self.prompts.get(flag).copied().flatten()
+        self.rules.prompt(flag).map(|(i, _)| i)
     }
 
     // An occurrence is local to a repeated path in the *verified* sequence.
@@ -55,13 +61,13 @@ impl Training {
         let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
             panic!("expected an item")
         };
-        let rules = evidence_rules(record, item);
+        let rules = RuleInputs::read(record);
         let context = Context {
             record,
             item,
             rules: &rules,
         };
-        let mut inputs = Inputs::default();
+        let mut inputs = Inputs::new(context.rules);
         assert_eq!(
             self.digest(&context, &mut inputs).as_ref(),
             Some(&self.digest),
@@ -109,20 +115,16 @@ impl Training {
             .flatten()
             .enumerate()
         {
-            let include = match context.rules.get(i)?.as_ref() {
+            let include = match context.rules.slots.get(i)?.as_ref() {
                 Some(rule @ RuleSource::GrantItem(_)) => self.award.iter().any(|a| {
                     a.original_uuid
                         .as_deref()
                         .is_some_and(|uuid| substitutions::claimed_rule(rule, uuid))
                 }),
-                Some(RuleSource::ChoiceSet(c)) => c.flag.as_value().is_some_and(|flag| {
-                    inputs
-                        .prompts
-                        .entry(flag)
-                        .and_modify(|slot| *slot = None)
-                        .or_insert(Some(i));
-                    prompts().any(|p| p == flag)
-                }),
+                Some(RuleSource::ChoiceSet(c)) => c
+                    .flag
+                    .as_value()
+                    .is_some_and(|flag| prompts().any(|p| p == flag)),
                 Some(RuleSource::ActiveEffectLike(e)) => e.path.as_value().is_some_and(|path| {
                     inputs
                         .paths

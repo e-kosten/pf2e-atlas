@@ -762,7 +762,7 @@ pub(super) fn reverse(
         .collect::<Vec<_>>();
 
     let mut keys = BTreeSet::new();
-    let mut needs_muses = false;
+    let mut needs_options = false;
     for row in &rows {
         keys.insert(row.record.clone());
         if let Some(AccessMechanism::MulticlassPool {
@@ -772,7 +772,7 @@ pub(super) fn reverse(
         }) = row.mechanism()
         {
             keys.insert(dedication.clone());
-            needs_muses |= option_tag.is_some();
+            needs_options |= option_tag.is_some();
         }
     }
     let mut summaries = retrieval
@@ -824,23 +824,22 @@ pub(super) fn reverse(
         },
     )?;
     let summaries = &inputs.summaries;
-    // The feat supplies the actual muse requirement even when several selectors
-    // offer it through Bard Dedication.
-    let mut muses = BTreeSet::new();
-    if needs_muses && let Some(progression) = inputs.projection.records.get(&record.key) {
+    // A class option comes from the offered feat's own prerequisites.
+    let mut options = BTreeSet::new();
+    if needs_options && let Some(progression) = inputs.projection.records.get(&record.key) {
         use atlas_record::progression::{BuildCondition, EntryCondition, SelectionRequirement};
         for (index, clause) in progression.requirements.iter().enumerate() {
             clause.visit_nodes(index, |expression, _, _, _| {
                 if let EntryCondition::Test(EntryTest::BuildCondition {
                     condition:
                         BuildCondition::Selection(SelectionRequirement::ClassOption {
-                            selector: atlas_domain::SelectedClassOption::BardMuse,
+                            selector,
                             option,
                         }),
                     ..
                 }) = expression
                 {
-                    muses.insert(option.record_key.clone());
+                    options.insert((option.record_key.clone(), *selector));
                 }
             });
         }
@@ -863,11 +862,19 @@ pub(super) fn reverse(
                     provider.role = Some("Dedication".into());
                     entry.context.push(provider);
                 }
-                if *option_tag == Some(atlas_domain::SelectedClassOption::BardMuse) {
-                    for key in &muses {
-                        if let Some(summary) = summaries.get(key) {
+                if let Some(tag) = option_tag {
+                    for (key, selector) in &options {
+                        if tag == selector
+                            && let Some(summary) = summaries.get(key)
+                        {
                             let mut choice = context(retrieval, summary);
-                            choice.role = Some("Muse choice".into());
+                            choice.role = Some(
+                                match tag {
+                                    atlas_domain::SelectedClassOption::BardMuse => "Muse choice",
+                                    _ => "Class choice",
+                                }
+                                .into(),
+                            );
                             entry.context.push(choice);
                         }
                     }
@@ -936,7 +943,7 @@ impl<'a> AccessRow<'a> {
         let term = match self.source {
             Source::Class => return,
             Source::Explicit(route) => Terms::Access(Box::new(route.fact.mechanism.clone())),
-            Source::Grant(grant) => Terms::Award(Box::new(grant.receipt.clone()), None),
+            Source::Grant(grant) => Terms::Award(Box::new(grant.receipt.clone())),
         };
         terms.insert(occurrence.id.clone(), term);
     }

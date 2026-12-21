@@ -17,8 +17,9 @@ fn prepare(
     let mut targets = BTreeMap::new();
     for record in recipients.iter().chain([provider]) {
         index.insert_source(record.key(), record.source());
-        support.observe(record);
-        targets.insert(record.key(), ReceiptReceiver::from_source(record).unwrap());
+        let rules = RuleInputs::read(record);
+        support.observe(&rules);
+        targets.insert(record.key(), ReceiptReceiver::from_source(&rules).unwrap());
     }
     let content = prepare_record_content(
         provider,
@@ -32,10 +33,11 @@ fn prepare(
     );
     let relationships = resolve_source_relationships(provider, Some(&index));
     let links = ProficiencyLink::prepared(&content, &relationships);
+    let rules = RuleInputs::read(provider);
     let (evidence, substitutions) =
-        support.interpret_with_links(provider, &links, &CreationInput::read(provider));
+        support.interpret_with_links(&rules, &links, &CreationInput::read(provider));
     prepare_receipts(
-        provider,
+        &rules,
         &links,
         &substitutions,
         provider_level(provider),
@@ -60,7 +62,8 @@ fn repeated_rules_remain_distinct_and_unsupported_activation_is_display_only() {
                     {"key":"GrantItem","uuid":uuid,"inMemoryOnly":true},
                     {"key":"GrantItem","uuid":uuid,"requiresEquipped":true},
                     {"key":"GrantItem","uuid":uuid,"predicate":[{"gte":["self:level",7]},{"lt":["self:level",3]}]},
-                    {"key":"GrantItem","uuid":uuid,"preselectChoices":{"wrong":"skill"}}
+                    {"key":"GrantItem","uuid":uuid,"preselectChoices":{"wrong":"skill"}},
+                    {"key":"GrantItem","uuid":uuid,"reevaluateOnUpdate":true}
                 ]
             }
         }),
@@ -71,8 +74,17 @@ fn repeated_rules_remain_distinct_and_unsupported_activation_is_display_only() {
     );
     let receipts = prepare(&provider, &[target]);
     // Source relationship extraction has already removed the ignored rule.
-    assert_eq!(receipts.len(), 6);
-    for (i, receipt) in [0, 1, 3, 4, 5, 6].into_iter().zip(&receipts) {
+    assert_eq!(receipts.len(), 7);
+    let unresolved = receipts.last().unwrap();
+    assert_eq!(
+        unresolved.terms.declaration.as_ref().unwrap().evaluation,
+        atlas_domain::ProgressionGrantTriggerTiming::Unresolved
+    );
+    assert_eq!(
+        unresolved.timing().trigger,
+        atlas_domain::OutcomeTrigger::Unknown
+    );
+    for (i, receipt) in [0, 1, 3, 4, 5, 6, 7].into_iter().zip(&receipts) {
         assert_eq!(receipt.field, format!("/system/rules/{i}/uuid"));
         assert_eq!(
             receipt.role,
@@ -111,7 +123,45 @@ fn direct_choices_require_a_single_mandatory_producer_and_checked_recipients() {
     let receipts = prepare(&valid, &recipients);
     assert_eq!(receipts.len(), 2);
     assert!(receipts.iter().all(|r| r.role == ReceiptRole::Offer));
+    let (mut grants, mut choices) = (vec![], vec![]);
+    use crate::progression::grants::{Domain, Effect, attach_receipts};
+    attach_receipts(
+        &RuleInputs::read(&valid),
+        &mut grants,
+        &mut choices,
+        receipts,
+        &[],
+        &[],
+    )
+    .unwrap();
+    let [group] = &grants[..] else {
+        panic!("one grant per prompt")
+    };
+    assert_eq!(choices.len(), 1);
+    assert_eq!(group.steps.len(), 2);
+    for (option, step) in group.steps.iter().enumerate() {
+        let terms = &choices[group.choice.unwrap()].options[step.option.unwrap()];
+        let slot = &terms.slots[step.slot.unwrap()];
+        assert_eq!((terms.picks, slot.producer), (1, Some(0)));
+        let Domain::Records(members) = &slot.domain else {
+            panic!("record prompt")
+        };
+        let [Effect::Receive(receipt)] = &step.effects[..] else {
+            panic!("one recipient per option")
+        };
+        assert_eq!(&members[option], recipients[option].key());
+        assert_eq!(receipt.award.target, members[option]);
+    }
     assert!(prepare(&valid, &recipients[..1]).is_empty());
+    let unrelated = json!({"key":"FlatModifier", "selector":123, "value":1});
+    let moved = provider(json!([unrelated, choice, grant]));
+    let receipts = prepare(&moved, &recipients);
+    assert_eq!(receipts.len(), 2);
+    assert!(
+        receipts
+            .iter()
+            .all(|r| r.role == ReceiptRole::Offer && r.field == "/system/rules/2/uuid")
+    );
     let mut conditional = choice.clone();
     conditional["choices"][0]["predicate"] = json!(["skill:deception:rank:1"]);
     let mut optional = choice.clone();
@@ -120,6 +170,7 @@ fn direct_choices_require_a_single_mandatory_producer_and_checked_recipients() {
         json!([optional, grant]),
         json!([conditional, grant]),
         json!([choice, choice, grant]),
+        json!([choice, {"key":"ChoiceSet","flag":"feat","choices":123}, grant]),
         json!([grant, choice]),
     ] {
         assert!(prepare(&provider(bad), &recipients).is_empty());
@@ -188,7 +239,7 @@ fn directed_receipts_match_the_source_choice_and_timing() {
             panic!("expected a unique award for {path}")
         };
         let clauses = crate::progression::prepare(
-            &target,
+            &crate::progression::RuleInputs::read(&target),
             &format!("packs/pf2e/{target_path}.json"),
             &index,
             &prepare_record_content(
@@ -256,12 +307,26 @@ fn directed_receipts_match_the_source_choice_and_timing() {
     assert_eq!(student[1].role, ReceiptRole::Conditional);
     assert_eq!(&student[1].target, targets[9].key());
     let terms = student[1].terms.declaration.as_ref().unwrap();
-    assert_eq!(terms.rechecks(), Some(true));
+    assert_eq!(
+        terms.evaluation,
+        atlas_domain::ProgressionGrantTriggerTiming::Rechecked
+    );
     assert!(
         matches!(&terms.condition,Some(ActivationCondition::Test(GuardTest::PriorRank{subject:atlas_domain::ProficiencySubject::Skill{name:skill},rank:atlas_domain::ProficiencyState::Ranked(atlas_domain::ProficiencyRank::Master),..})) if skill=="Athletics")
     );
-    let independent =
-        receipts("backgrounds/adventure-paths/strength-of-thousands/sponsored-by-a-stranger");
+    let stranger = "backgrounds/adventure-paths/strength-of-thousands/sponsored-by-a-stranger";
+    let independent = receipts(stranger);
+    let mut changed: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join(format!("{stranger}.json"))).unwrap())
+            .unwrap();
+    changed["system"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"key":"FlatModifier", "selector":123, "value":1}));
+    let changed = record("backgrounds", changed);
+    assert_eq!(prepare(&changed, &targets), independent);
+    let training = crate::progression::proficiency_evidence;
+    assert_eq!(training(&changed).grants, training(&read(stranger)).grants);
     assert_eq!(independent.len(), 2);
     for (index, feat) in independent.iter().enumerate() {
         assert_eq!(feat.role, ReceiptRole::Offer);
@@ -349,7 +414,9 @@ fn direct_record_choice_coverage() {
             {
                 let source = record(pack, input);
                 index.insert_source(source.key(), source.source());
-                if let Some(target) = ReceiptReceiver::from_source(&source) {
+                if let Some(target) =
+                    ReceiptReceiver::from_source(&crate::progression::RuleInputs::read(&source))
+                {
                     targets.insert(source.key().clone(), target);
                 }
                 if dynamic {
@@ -371,7 +438,9 @@ fn direct_record_choice_coverage() {
             Some(&index),
         );
         let links = ProficiencyLink::prepared(&content, &[]);
-        for selected in selected_records(&provider, &links, |key| targets.get(key)) {
+        for selected in
+            selected_records(&RuleInputs::read(&provider), &links, |key| targets.get(key))
+        {
             let name = SourceNodeView::from(provider.source())
                 .name()
                 .value()
@@ -400,4 +469,104 @@ fn direct_record_choice_coverage() {
             .keys()
             .any(|(_, name)| name == "Sponsored by a Stranger")
     );
+}
+
+#[test]
+fn nested_selections_retain_their_domains_and_require_evidence_at_the_consumer() {
+    use crate::progression::grants::{Domain, attach_receipts};
+    let grants = |rules| {
+        let provider = record(
+            "backgrounds",
+            json!({
+                "_id":"TestProvider0001","name":"Tutor","type":"background","system":{"rules":rules}
+            }),
+        );
+        let recipient = record(
+            "feats-srd",
+            json!({
+                "_id":"TestTraining0001","name":"Training","type":"feat","system":{}
+            }),
+        );
+        let mut receipts = prepare(&provider, &[recipient]);
+        assert_eq!(receipts.len(), 1);
+        (provider, receipts.remove(0))
+    };
+    let root =
+        json!({"key":"ChoiceSet","rollOption":"route","choices":[{"value":"one"},{"value":"two"}]});
+    let child = json!({"key":"ChoiceSet","predicate":["route:one"],"rollOption":"movement","choices":[{"value":"climb"},{"value":"swim"}]});
+    let grant = json!({"key":"GrantItem","predicate":["movement:climb"],"uuid":"Compendium.pf2e.feats-srd.Item.Training"});
+    let (provider, receipt) = grants(json!([root, child, grant]));
+    assert_eq!(receipt.role, ReceiptRole::Conditional);
+    let mut prompts = vec![];
+    let mut awards = vec![];
+    attach_receipts(
+        &RuleInputs::read(&provider),
+        &mut awards,
+        &mut prompts,
+        vec![receipt],
+        &[],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(prompts.len(), 2);
+    for (i, expected) in [["one", "two"], ["climb", "swim"]].into_iter().enumerate() {
+        let slot = &prompts[i].options[0].slots[0];
+        assert_eq!(slot.producer, Some(i));
+        let Domain::Literals(members) = &slot.domain else {
+            panic!("missing selection domain")
+        };
+        assert_eq!(
+            members
+                .iter()
+                .map(|v| v.as_ref().unwrap().value.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            serde_json::to_value(slot).unwrap()["availability"].is_null(),
+            i == 0
+        );
+    }
+    let mut selected = child.clone();
+    selected["selection"] = json!("swim");
+    let mut unknown = child.clone();
+    unknown["choices"][0]["predicate"] = json!(["unknown:guard"]);
+    let mut ancestor = root.clone();
+    ancestor["selection"] = json!("two");
+    for rules in [
+        json!([root, selected, grant]),
+        json!([root, unknown, grant]),
+        json!([root, grant, child]),
+        json!([ancestor, child, grant]),
+    ] {
+        let (_, receipt) = grants(rules);
+        assert_eq!(receipt.role, ReceiptRole::DisplayOnly);
+        assert!(matches!(
+            receipt.terms.declaration.unwrap().condition,
+            Some(ActivationCondition::Test(GuardTest::Choice { .. }))
+        ));
+    }
+}
+
+#[test]
+fn preselected_arguments_use_only_an_unrestricted_producer_domain() {
+    let check = |choices| {
+        let provider = record(
+            "backgrounds",
+            json!({
+                "_id":"TestProvider0001","name":"Tutor","type":"background","system":{
+                    "rules":[{"key":"ChoiceSet","flag":"skill","choices":choices}]
+                }
+            }),
+        );
+        producer(
+            &RuleInputs::read(&provider),
+            1,
+            "{item|flags.system.rulesSelections.skill}",
+        )
+    };
+    assert_eq!(check(json!([{"value":"arcana"}])).unwrap().1, ["arcana"]);
+    assert!(check(json!([{"value":"arcana","predicate":["unknown:guard"]}])).is_none());
+    assert!(check(json!({"config":"skills"})).is_some());
+    assert!(check(json!({"config":"skills","predicate":["unknown:guard"]})).is_none());
 }

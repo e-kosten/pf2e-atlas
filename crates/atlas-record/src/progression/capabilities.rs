@@ -1,6 +1,6 @@
 //! Permanent and temporary capability changes verified on the provider.
 use super::outcomes::{CATALOG, admission::Capability as Review};
-use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
+use crate::source_record::{ItemSourceView, SourceNodeView, class_choices};
 use atlas_domain::{
     Advancement, Capability as Target, CapabilityChange as Change, CapabilityGuard as Guard,
     ChangeOperation as Operation, GrantLifetime,
@@ -23,11 +23,10 @@ fn change(field: String, target: Target, operation: Operation) -> Change {
     }
 }
 
-fn sense(name: &str) -> Target {
-    Target::Sense { sense: name.into() }
-}
+mod senses;
 
-pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
+pub fn from_record(rules: &super::RuleInputs) -> Vec<Advancement> {
+    let record = rules.record;
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return vec![];
     };
@@ -37,7 +36,6 @@ pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
     let Some(system) = feat.system.as_value() else {
         return vec![];
     };
-    let mut changes = Vec::new();
     let Ok(catalog) = CATALOG.as_ref() else {
         return vec![];
     };
@@ -45,99 +43,14 @@ pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
         .get(record.key())
         .and_then(|e| e.capability.as_ref());
     let text = super::access::description_text(record).unwrap_or_default();
-    if let Some(features) = system.subfeatures.as_value() {
-        if let Some(senses) = features.senses.as_value() {
-            use atlas_foundry_model::generated::FeatSystemSourceSubfeaturesSourceFromSchemaSensesPartialBloodsenseSourceFromSchemaAcuity as Acuity;
-            // All false means an ordinary grant. Unknown or partial flags
-            // cannot justify either half of a conditional vision change.
-            let vision = match senses.darkvision.as_value().map(|entry| &entry.special) {
-                None | Some(SourcePresence::Missing) => Some((false, false, false)),
-                Some(SourcePresence::Value(special))
-                    if special.additional_fields.fields().is_empty() =>
-                {
-                    special
-                        .ancestry
-                        .as_value()
-                        .zip(special.llv.as_value())
-                        .zip(special.second.as_value())
-                        .map(|((a, l), s)| (*a, *l, *s))
-                }
-                _ => None,
-            };
-            for (name, entry) in [
-                ("low-light-vision", &senses.low_light_vision),
-                ("darkvision", &senses.darkvision),
-                ("greater-darkvision", &senses.greater_darkvision),
-            ] {
-                if let Some(entry) = entry.as_value()
-                    && entry.additional_fields.fields().is_empty()
-                {
-                    let mut row = change(
-                        format!("/system/subfeatures/senses/{name}"),
-                        sense(name),
-                        Operation::Grant,
-                    );
-                    if name != "darkvision" && !matches!(entry.special, SourcePresence::Missing) {
-                        continue;
-                    }
-                    match (&entry.range, &entry.acuity) {
-                        (
-                            SourcePresence::Missing | SourcePresence::Null,
-                            SourcePresence::Missing | SourcePresence::Value(Acuity::Precise),
-                        ) => {}
-                        (
-                            SourcePresence::Value(range),
-                            SourcePresence::Value(Acuity::Imprecise),
-                        ) => {
-                            let Some(feet) = range
-                                .as_u64()
-                                .and_then(|n| u16::try_from(n).ok())
-                                .filter(|n| *n > 0)
-                            else {
-                                continue;
-                            };
-                            row.imprecise_range_feet = Some(feet);
-                        }
-                        _ => continue,
-                    }
-                    if name != "greater-darkvision" {
-                        let Some((ancestry_low_light, prior_low_light, repeat)) = vision else {
-                            continue;
-                        };
-                        if ancestry_low_light || prior_low_light || repeat {
-                            row.condition = Some(Guard::PriorVision {
-                                exclude_darkvision: Some(if name == "low-light-vision"
-                                    && text.contains("If you don't have low-light vision or darkvision, you gain low-light vision")
-                                {
-                                    atlas_domain::DarkvisionExclusion::Any
-                                } else {
-                                    atlas_domain::DarkvisionExclusion::Ancestry
-                                }),
-                                ancestry_low_light,
-                                prior_low_light,
-                                repeat,
-                                otherwise: name == "low-light-vision",
-                            });
-                        }
-                    }
-                    if let Some(Review::Sense {
-                        sense,
-                        condition,
-                        clause,
-                    }) = review
-                        && name == sense
-                        && matches!(condition, Guard::PriorVision { .. })
-                    {
-                        if text.matches(clause).count() != 1 {
-                            continue;
-                        }
-                        row.condition = Some(condition.clone());
-                        row.written = Some(clause.clone());
-                    }
-                    changes.push(row);
-                }
-            }
-        }
+    let features = system.subfeatures.as_value();
+    let mut changes = senses::prepare(
+        features.and_then(|f| f.senses.as_value()),
+        rules,
+        review,
+        text,
+    );
+    if let Some(features) = features {
         if let Some(languages) = features.languages.as_value() {
             for (i, language) in languages
                 .granted
@@ -209,16 +122,14 @@ pub fn from_record(record: &SourceBackedRecord) -> Vec<Advancement> {
         row.written = Some(clause.clone());
         changes.push(row)
     }
-    if let Some(rules) = class_choices::rules(item) {
-        for (i, rule) in rules.iter().enumerate() {
-            append_rule(
-                &mut changes,
-                format!("/system/rules/{i}"),
-                review,
-                text,
-                rule,
-            );
-        }
+    for (i, rule) in rules.indexed() {
+        append_rule(
+            &mut changes,
+            format!("/system/rules/{i}"),
+            review,
+            text,
+            rule,
+        );
     }
     changes.into_iter().map(Advancement::Capability).collect()
 }
@@ -290,67 +201,6 @@ fn append_rule(
                 Operation::InheritCategory { category: actual },
             );
             row.written = Some(clause.clone());
-            rows.push(row)
-        }
-        RuleSource::Sense(s)
-            if class_choices::unconditional(
-                &s.ignored,
-                &SourcePresence::Missing,
-                &s.requires_equipped,
-                &s.requires_investment,
-            ) && s.spinoff.as_value().is_none()
-                && s.range.as_value().is_none()
-                && s.additional_fields.fields().is_empty() =>
-        {
-            let Some(selector) = s.selector.as_value() else {
-                return;
-            };
-            let Ok(serde_json::Value::String(name)) = serde_json::to_value(selector) else {
-                return;
-            };
-            let mut row = change(field, sense(&name), Operation::Grant);
-            let predicate = singleton(&s.predicate);
-            if let Some(Review::Sense {
-                sense,
-                condition: condition @ Guard::Restriction { .. },
-                clause,
-            }) = review
-                && (name == *sense || predicate == Some("self:effect:rage"))
-            {
-                // The printed condition is stricter than the predicate. A changed
-                // clause or predicate cannot fall back to an unrestricted sense.
-                if name != *sense
-                    || predicate != Some("self:effect:rage")
-                    || text.matches(clause).count() != 1
-                {
-                    return;
-                }
-                row.condition = Some(condition.clone());
-                row.written = Some(clause.clone());
-            }
-            match predicate {
-                Some("self:low-light-vision:from-ancestry") => {
-                    row.condition = Some(Guard::PriorVision {
-                        exclude_darkvision: None,
-                        ancestry_low_light: true,
-                        prior_low_light: false,
-                        repeat: false,
-                        otherwise: false,
-                    })
-                }
-                Some("self:effect:rage") => {
-                    row.condition.get_or_insert_with(|| Guard::Restriction {
-                        text: "Only while raging.".into(),
-                    });
-                    row.lifetime = GrantLifetime::event(atlas_domain::Expiration::WhileActive);
-                }
-                None if matches!(s.predicate, SourcePresence::Missing)
-                    && matches!(
-                        name.as_str(),
-                        "darkvision" | "low-light-vision" | "greater-darkvision"
-                    ) => {}
-                _ => return,
-            }
             rows.push(row)
         }
         RuleSource::BaseSpeed(speed)

@@ -1,8 +1,5 @@
 //! Bounded source patterns used in a class reference, without applying rules to an actor.
-use super::{
-    ItemSourceView,
-    kind_query::{choice_skill, skill_binding},
-};
+use super::{ItemSourceView, kind_query::choice_skill};
 use atlas_foundry_model::{SourceContext, SourcePresence, SourceValue, generated::*};
 
 pub(crate) fn unconditional(
@@ -49,19 +46,21 @@ pub(crate) fn pending_selection(choice: &ChoiceSetRule) -> bool {
     )
 }
 
-pub(crate) fn rules(item: ItemSourceView<'_>) -> Option<Vec<RuleSource>> {
-    let retained = item.rules().value()?;
-    retained
+pub(crate) fn decode(index: usize, rule: &RuleElementSource) -> Option<RuleSource> {
+    rule.interpret(SourceContext::new(
+        "item rules",
+        "checked item",
+        format!("$.system.rules[{index}]"),
+    ))
+    .ok()
+}
+
+fn rules(item: ItemSourceView<'_>) -> Option<Vec<RuleSource>> {
+    item.rules()
+        .value()?
         .iter()
         .enumerate()
-        .map(|(index, rule)| {
-            rule.interpret(SourceContext::new(
-                "class reference",
-                "checked item",
-                format!("$.system.rules[{index}]"),
-            ))
-            .ok()
-        })
+        .map(|(i, r)| decode(i, r))
         .collect()
 }
 
@@ -158,13 +157,16 @@ pub fn alchemist_discovery_grant(
 
 /// Recognizes a single other-tag choice whose selection is granted by the same feature.
 pub fn class_option_tag(item: ItemSourceView<'_>) -> Option<String> {
-    class_option_selector(item).map(|(_, tag)| tag)
+    let rules = rules(item)?;
+    let (index, flag, tag) = class_option_selector(rules.iter().enumerate())?;
+    selected_grant(&rules[index + 1..], flag).then(|| tag.to_owned())
 }
 
-pub fn class_option_selector(item: ItemSourceView<'_>) -> Option<(usize, String)> {
+pub(crate) fn class_option_selector<'a>(
+    rules: impl Iterator<Item = (usize, &'a RuleSource)>,
+) -> Option<(usize, &'a str, &'a str)> {
     use SourceFromSchemaChoiceSetSchemaChoices::ChoiceSetPackQuery;
-    let rules = rules(item)?;
-    let mut choices = rules.iter().enumerate().filter_map(|(index, rule)| {
+    let mut choices = rules.filter_map(|(index, rule)| {
         let RuleSource::ChoiceSet(choice) = rule else {
             return None;
         };
@@ -188,22 +190,23 @@ pub fn class_option_selector(item: ItemSourceView<'_>) -> Option<(usize, String)
         }
         Some((
             index,
-            choice.flag.as_value()?,
+            choice.flag.as_value()?.as_str(),
             tag.strip_prefix("item:tag:")?,
         ))
     });
-    let (index, flag, tag) = choices.next()?;
-    if choices.next().is_some() {
-        return None;
-    }
-    (selected_grant(&rules, flag)).then(|| (index, tag.to_owned()))
+    let choice = choices.next()?;
+    choices.next().is_none().then_some(choice)
 }
 
-pub(crate) fn selected_grant(rules: &[RuleSource], flag: &str) -> bool {
+pub(crate) fn selected_grant<'a>(
+    rules: impl IntoIterator<Item = &'a RuleSource>,
+    flag: &str,
+) -> bool {
     let selected = format!("{{item|flags.system.rulesSelections.{flag}}}");
-    rules.iter().filter(|rule| {
+    rules.into_iter().filter(|rule| {
         matches!(rule, RuleSource::GrantItem(grant)
             if grant.uuid.as_value() == Some(&selected)
+            && grant.in_memory_only.as_value() != Some(&true)
             && matches!(grant.alterations, SourcePresence::Missing)
             && matches!(grant.preselect_choices, SourcePresence::Missing)
             && unconditional(&grant.ignored, &grant.predicate, &grant.requires_equipped, &grant.requires_investment))
@@ -243,51 +246,17 @@ pub(crate) fn literal_skill_option(value: &StringOrNumberOrObject, nested: bool)
     Some(slug)
 }
 
-/// A literal starting skill prompt must drive a corresponding rank write.
-pub fn class_skill_choice(item: ItemSourceView<'_>) -> Option<Vec<String>> {
-    let rules = rules(item)?;
-    let mut prompts=rules.iter().enumerate().filter_map(|(index,rule)|{
-        let RuleSource::ActiveEffectLike(effect)=rule else{return None};
-        let (flag,false)=skill_binding(effect.path.as_value()?)? else{return None};
-        if !unconditional(&effect.ignored,&effect.predicate,&effect.requires_equipped,&effect.requires_investment)
-            || !matches!(effect.phase,SourcePresence::Missing|SourcePresence::Value(SourceFromSchemaAELikeSchemaPhase::ApplyAEs))
-            || effect.mode.as_value()!=Some(&SourceFromSchemaAELikeSchemaMode::Upgrade)
-            || matches!(effect.merge,SourcePresence::Value(true))
-            || effect.spinoff.as_value().is_some_and(|s|!s.is_empty())
-            || !matches!(effect.test_domains,SourcePresence::Missing)
-            || !effect.additional_fields.fields().is_empty()
-            || !matches!(effect.value.as_value(), Some(JSONValue::Number(value)) if value.as_u64() == Some(1)) {
-            return None;
-        }
-        let mut writers=rules.iter().enumerate().filter_map(|(ordinal,rule)|{
-            let RuleSource::ChoiceSet(choice)=rule else{return None};
-            (choice.flag.as_value()?==flag).then_some((ordinal,choice))
-        });
-        let (producer,choice)=writers.next()?;
-        if writers.next().is_some() || producer>=index || !pending_choice(choice)
-            || choice.spinoff.as_value().is_some_and(|s|!s.is_empty()){return None}
-        let SourceFromSchemaChoiceSetSchemaChoices::Array(options)=choice.choices.as_value()? else{return None};
-        options.iter().map(|option|{
-            if !matches!(option.predicate,SourcePresence::Missing){return None}
-            literal_skill_option(option.value.as_value()?,false)
-        }).collect::<Option<Vec<_>>>().filter(|values|!values.is_empty())
-    });
-    let values = prompts.next()?;
-    prompts.next().is_none().then_some(values)
-}
-
 /// The simple category AND group-pair condition used by class weapon training.
-pub fn class_firearms_and_crossbows(item: ItemSourceView<'_>) -> Vec<(&'static str, u64)> {
-    let Some(rules) = rules(item) else {
-        return vec![];
-    };
+pub(crate) fn class_firearms_and_crossbows(
+    rules: &[Option<RuleSource>],
+) -> Vec<(&'static str, u64)> {
     let mut result = Vec::new();
     for (token, label) in [
         ("item:category:simple", "Simple firearms and crossbows"),
         ("item:category:martial", "Martial firearms and crossbows"),
         ("item:category:advanced", "Advanced firearms and crossbows"),
     ] {
-        let mut ranks = rules.iter().filter_map(|rule| {
+        let mut ranks = rules.iter().flatten().filter_map(|rule| {
             let RuleSource::MartialProficiency(proficiency) = rule else {
                 return None;
             };
@@ -345,6 +314,16 @@ mod tests {
     use atlas_foundry_model::parse_item_source_pf2e;
     use serde_json::json;
 
+    fn slots(item: ItemSourceView<'_>) -> Vec<Option<RuleSource>> {
+        item.rules()
+            .value()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(i, r)| decode(i, r))
+            .collect()
+    }
+
     #[test]
     fn choice_tag_requires_an_open_choice_granted_by_the_same_feature() {
         let make_item = |flag: &str, selection: serde_json::Value| {
@@ -376,38 +355,6 @@ mod tests {
     }
 
     #[test]
-    fn literal_skill_choices_require_an_open_choice_and_starting_rank_write() {
-        let make_item = |token: &str, selection: serde_json::Value, phase: &str| {
-            let source = json!({"type":"class","system":{"rules":[
-                {"key":"ChoiceSet","flag":"selectSkill","choices":[{"label":"Skill","value":token}],"selection":selection},
-                {"key":"ActiveEffectLike","path":"system.skills.{item|flags.system.rulesSelections.selectSkill}.rank","mode":"upgrade","value":1,"phase":phase}
-            ]}});
-            parse_item_source_pf2e(
-                SourceContext::new("classes", "fixture.json", "$"),
-                source.to_string().as_bytes(),
-            )
-            .unwrap()
-        };
-        let valid = make_item("athletics", json!(null), "applyAEs");
-        assert_eq!(
-            class_skill_choice(ItemSourceView::from(&valid)),
-            Some(vec!["athletics".into()])
-        );
-        for (skill, selection, phase) in [
-            ("unknown", json!(null), "applyAEs"),
-            ("athletics", json!("athletics"), "applyAEs"),
-            ("athletics", json!(null), "beforeRoll"),
-        ] {
-            let item = make_item(skill, selection, phase);
-            assert_eq!(
-                class_skill_choice(ItemSourceView::from(&item)),
-                None,
-                "{skill}: {phase}"
-            );
-        }
-    }
-
-    #[test]
     fn firearms_exceptions_require_a_literal_starting_attack_rank() {
         let make_item = |extra: Option<(&str, &str)>| {
             let mut rule = json!({
@@ -427,7 +374,7 @@ mod tests {
         };
         for extra in [None, Some(("kind", "attack"))] {
             assert_eq!(
-                class_firearms_and_crossbows(ItemSourceView::from(&make_item(extra))),
+                class_firearms_and_crossbows(&slots(ItemSourceView::from(&make_item(extra)))),
                 [("Simple firearms and crossbows", 2)]
             );
         }
@@ -438,7 +385,7 @@ mod tests {
         ] {
             let item = make_item(Some(extra));
             assert!(
-                class_firearms_and_crossbows(ItemSourceView::from(&item)).is_empty(),
+                class_firearms_and_crossbows(&slots(ItemSourceView::from(&item))).is_empty(),
                 "{extra:?}"
             );
         }

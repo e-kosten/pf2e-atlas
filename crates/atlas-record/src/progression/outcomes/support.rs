@@ -43,10 +43,13 @@ enum Witness<'a> {
 }
 
 impl Witness<'_> {
-    fn verified(&self, record: &SourceBackedRecord) -> bool {
+    fn verified(&self, rules: &RuleInputs<'_>) -> bool {
+        let record = rules.record;
         match self {
             Self::Daily(expected) => {
-                let evidence = proficiency_evidence(record);
+                let evidence = ProficiencySupport::default()
+                    .interpret_with_links(rules, &[], &CreationInput::read(record))
+                    .0;
                 SourceNodeView::from(record.source())
                     .name()
                     .value()
@@ -182,7 +185,8 @@ impl ProficiencySupport {
         deps
     }
 
-    pub fn observe(&mut self, record: &SourceBackedRecord) {
+    pub fn observe(&mut self, rules: &RuleInputs<'_>) {
+        let record = rules.record;
         if let Some(key) = LINKS.additional_lore
             && key == record.key()
         {
@@ -190,7 +194,7 @@ impl ProficiencySupport {
         }
         if let Some((key, witnesses)) = LINKS.targets.get_key_value(record.key()) {
             for (owner, witness) in witnesses {
-                if witness.verified(record) {
+                if witness.verified(rules) {
                     self.verified.insert(
                         (owner, key),
                         crate::progression::timing::provider_level(record),

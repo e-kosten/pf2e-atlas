@@ -2,7 +2,7 @@
 //! Independent bonus feats are never inferred from nearby references.
 use super::ProficiencyLink;
 use super::{ProficiencySupport, reviewed};
-use crate::{progression::FixedSkillGrant, source_record::SourceBackedRecord};
+use crate::progression::FixedSkillGrant;
 use atlas_domain::{
     FeatSubstitution, GrantLifetime, OutcomeSelection, ProficiencyChange, ProficiencyGrant,
     RecordKey,
@@ -61,17 +61,18 @@ pub struct SubstitutionDecision {
 impl ProficiencySupport {
     pub fn interpret_with_links(
         &self,
-        source: &SourceBackedRecord,
+        rules: &super::RuleInputs<'_>,
         links: &[ProficiencyLink],
         creation: &super::CreationInput<'_>,
     ) -> (super::ProficiencyEvidence, SubstitutionDecision) {
-        let mut evidence = super::interpret(source, self, links, creation);
+        let source = rules.record;
+        let mut evidence = super::interpret(rules, self, links, creation);
         let mut decision = SubstitutionDecision::default();
         let Some(claim) = feat_substitutions().find(|c| c.owner == source.key()) else {
             return (evidence, decision);
         };
         let pair = claim.pair;
-        let fields = claim.fields(source);
+        let fields = claim.fields(rules);
         for (i, link) in links.iter().enumerate() {
             if link.occurrence.is_none()
                 && claim.reserved(&fields, &link.field, link.target.as_ref())
@@ -128,15 +129,6 @@ impl ProficiencySupport {
 }
 
 impl SubstitutionClaim {
-    pub fn reserves_rule(
-        &self,
-        source: &SourceBackedRecord,
-        field: &str,
-        target: &RecordKey,
-    ) -> bool {
-        self.owner == source.key() && self.reserved(&self.fields(source), field, Some(target))
-    }
-
     // A changed guard or a rewrite to a direct ID cannot free the original
     // automation. Prefer the exact claim so independent grants can coexist.
     fn reserved(&self, fields: &[String], field: &str, target: Option<&RecordKey>) -> bool {
@@ -146,14 +138,11 @@ impl SubstitutionClaim {
                 && target == Some(&self.pair.original))
     }
 
-    fn fields(&self, source: &SourceBackedRecord) -> Vec<String> {
-        let super::SourceNodeView::Item(item) = super::SourceNodeView::from(source.source()) else {
-            return vec![];
-        };
+    fn fields(&self, rules: &super::RuleInputs<'_>) -> Vec<String> {
         let mut exact = vec![];
         let mut guarded = vec![];
-        for (i, rule) in super::evidence_rules(source, item).iter().enumerate() {
-            if let Some(rule @ super::RuleSource::GrantItem(grant)) = rule
+        for (i, rule) in rules.indexed() {
+            if let rule @ super::RuleSource::GrantItem(grant) = rule
                 && grant
                     .uuid
                     .as_value()
@@ -221,8 +210,8 @@ mod tests {
             .unwrap()
         };
         let original = record("feats-srd", get("general/level-1/armor-proficiency"));
-        support.observe(&original);
-        let resolver = |other: &SourceBackedRecord| {
+        support.observe(&crate::progression::RuleInputs::read(&original));
+        let resolver = |other: &crate::source_record::SourceBackedRecord| {
             let mut index = crate::source_record::SourceReferenceIndex::default();
             for target in [&original, other] {
                 index.insert_source(target.key(), target.source());
@@ -233,11 +222,11 @@ mod tests {
         let other = record("feats-srd", alternate.clone());
         let index = resolver(&other);
         assert!(resolve(&support, &source, &index).0.grants.is_empty());
-        support.observe(&other);
+        support.observe(&crate::progression::RuleInputs::read(&other));
         assert!(
             support
                 .interpret_with_links(
-                    &source,
+                    &crate::progression::RuleInputs::read(&source),
                     &[],
                     &crate::progression::CreationInput::read(&source)
                 )

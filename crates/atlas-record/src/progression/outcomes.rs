@@ -16,7 +16,6 @@ pub use creation::{
     CreationInput, CreationProjection, CreationSupplement, StartingGroup, StartingOption,
 };
 mod defense;
-pub use defense::{ArmorTrainingSchedule, armor_training_schedule};
 mod grants;
 pub(super) use grants::{Decisions, Picks};
 mod increases;
@@ -34,13 +33,13 @@ mod training_tests;
 pub use support::{ProficiencySupport, restricted_lore};
 
 use super::{
-    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, awards,
+    ProficiencyRank, ProficiencySubject, RuleInputs, STANDARD_SKILLS, awards,
     subjects::{initial_training, named_skill, numeric_rank, supported_upgrade},
 };
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
 use atlas_domain::{ActorSave, GrantComparison};
 use atlas_foundry_model::{
-    RuleSource, SourceContext, SourcePresence, SourceValue,
+    RuleSource, SourcePresence, SourceValue,
     generated::{
         ActiveEffectLikeRule, ChoiceSetConfig, ChoiceSetRule, JSONValue, PredicateInput,
         PredicateStatement as Statement, SourceFromSchemaChoiceSetSchemaChoices as Choices,
@@ -57,7 +56,7 @@ pub use atlas_domain::{
 struct Context<'a> {
     record: &'a SourceBackedRecord,
     item: ItemSourceView<'a>,
-    rules: &'a [Option<RuleSource>],
+    rules: &'a RuleInputs<'a>,
 }
 
 impl Context<'_> {
@@ -156,19 +155,26 @@ pub struct ProficiencyEvidence {
     pub diagnostics: Vec<ProficiencyDiagnostic>,
 }
 
+#[cfg(test)]
 impl ProficiencyEvidence {
-    /// Per-subject facts, including symbolic Lore with no indexed target.
-    pub fn bindings(&self) -> Vec<ProficiencyOutcome> {
-        self.grants
-            .iter()
-            .flat_map(|g| {
-                g.branches().flat_map(move |(i, b)| {
-                    b.outcomes()
-                        .chain((b.width() == 0).then(|| b.effect.clone()))
-                        .map(move |outcome| g.occurrence(i, outcome))
-                })
-            })
-            .collect()
+    /// Exercise the same prepared binding as indexed reads, also retaining
+    /// symbolic Lore where the source test has no concrete lookup row.
+    pub(super) fn bindings(&self) -> Vec<ProficiencyOutcome> {
+        let mut rows = vec![];
+        for evidence in &self.grants {
+            let mut choices = vec![];
+            let grant = super::grants::Grant::training(evidence.clone(), &mut choices);
+            for (_, step, p) in grant.ranks() {
+                let branch = grant.rank(&choices, step, p).unwrap();
+                for row in branch
+                    .outcomes()
+                    .chain((branch.width() == 0).then(|| branch.effect.clone()))
+                {
+                    rows.push(grant.rank_occurrence(&choices, step, row).unwrap());
+                }
+            }
+        }
+        rows
     }
 }
 
@@ -201,41 +207,16 @@ pub use substitutions::{
 
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
     ProficiencySupport::default()
-        .interpret_with_links(record, &[], &CreationInput::read(record))
+        .interpret_with_links(&RuleInputs::read(record), &[], &CreationInput::read(record))
         .0
 }
-fn evidence_rules(
-    record: &SourceBackedRecord,
-    item: ItemSourceView<'_>,
-) -> Vec<Option<RuleSource>> {
-    item.rules()
-        .value()
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(index, rule)| {
-            if !matches!(
-                rule.key.as_value().map(String::as_str),
-                Some("ActiveEffectLike" | "ChoiceSet" | "RollOption" | "GrantItem")
-            ) {
-                return None;
-            }
-            rule.interpret(SourceContext::new(
-                record.key().to_string(),
-                "proficiency evidence",
-                format!("$.system.rules[{index}]"),
-            ))
-            .ok()
-        })
-        .collect()
-}
-
 fn interpret(
-    record: &SourceBackedRecord,
+    rules: &RuleInputs<'_>,
     support: &ProficiencySupport,
     links: &[ProficiencyLink],
     creation: &CreationInput<'_>,
 ) -> ProficiencyEvidence {
+    let record = rules.record;
     let mut evidence = SourceDecisions::default();
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return evidence.finish(super::timing::provider_level(record));
@@ -259,11 +240,10 @@ fn interpret(
         });
         return evidence.finish(super::timing::provider_level(record));
     }
-    let rules = evidence_rules(record, item);
     let context = Context {
         record,
         item,
-        rules: &rules,
+        rules,
     };
     let training = context.training();
     let qualified = context.qualified_choice(&mut evidence);
@@ -276,8 +256,8 @@ fn interpret(
     });
     let mut pair = [Vec::new(), Vec::new()];
     let mut mirrors = Vec::new();
-    for (index, rule) in rules.iter().enumerate() {
-        let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
+    for (index, rule) in rules.indexed() {
+        let RuleSource::ActiveEffectLike(effect) = rule else {
             continue;
         };
         let Some(path) = effect.path.as_value() else {
@@ -385,7 +365,7 @@ fn interpret(
     }
     proficiencies::append_rules(&context, &mut evidence);
     proficiencies::append(item, creation, &mut evidence.grants);
-    let initial = initial_training(record, item, creation);
+    let initial = initial_training(rules, item, creation);
     evidence.grants.append(initial.grants);
     evidence.diagnostics.extend(initial.diagnostics);
     if let Some((_, clause)) = increases {
@@ -427,7 +407,7 @@ fn interpret(
     }
     let mut result = evidence.finish(super::timing::provider_level(record));
     context.complete_choices(&mut result, links, support);
-    result.coawards = grants::coawards(record, &result);
+    result.coawards = grants::coawards(rules, &result);
     result
 }
 

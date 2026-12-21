@@ -91,7 +91,6 @@ import {
   qualificationNotes,
   routeRequirements,
   qualificationSource,
-  selectorFacts,
   selectorSummary,
 } from "./progressionAccessPresentation";
 import { ClassAdvancement } from "./ReferenceProfiles";
@@ -1537,7 +1536,7 @@ function AccessEntry({
                 : undefined,
             selector,
           }),
-          ...(selector ? selectorFacts(selector) : []),
+          ...(selector?.facts ?? []),
         ]}
         metadata={
           (kind === "access_pool" || kind === "access_providers") &&

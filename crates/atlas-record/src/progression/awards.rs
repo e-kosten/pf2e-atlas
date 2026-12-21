@@ -1,13 +1,12 @@
 //! Keep what the grant specifies separate from the evidence for applying it.
-use super::{Declaration, STANDARD_SKILLS};
+use super::{Declaration, RuleInputs, STANDARD_SKILLS};
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
 use atlas_domain::GuardTest;
 use atlas_domain::{ActivationCondition, GrantChoice};
 use atlas_foundry_model::{
     RuleSource,
     generated::{
-        ChoiceSetRule, SourceFromSchemaChoiceSetSchemaChoices as Choices, StringOrNumber,
-        StringOrNumberOrObject,
+        SourceFromSchemaChoiceSetSchemaChoices as Choices, StringOrNumber, StringOrNumberOrObject,
     },
 };
 
@@ -18,100 +17,18 @@ fn literal(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
-/// Foundry derives an omitted flag from the rule slug or the containing item.
-/// Restrict defaults to plain slugs whose camel-case conversion is unambiguous.
-fn default_flag(item: ItemSourceView<'_>, rule: &ChoiceSetRule) -> Option<String> {
-    let ItemSourceView::FeatSource(feat) = item else {
-        return None;
-    };
-    let slug = rule
-        .slug
-        .as_value()
-        .or_else(|| feat.system.as_value()?.slug.as_value());
-    let name;
-    let slug = if let Some(value) = slug {
-        value.as_str()
-    } else {
-        let raw = SourceNodeView::Item(item).name().value()?;
-        if !raw
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b' ' || b == b'-')
-        {
-            return None;
-        }
-        name = crate::source_record::foundry_slug(raw);
-        name.as_str()
-    };
-    if !slug
-        .bytes()
-        .all(|b| b.is_ascii_lowercase() || b == b'-' || b.is_ascii_digit())
-    {
-        return None;
-    }
-    let mut parts = slug.split('-');
-    let mut result = parts.next()?.to_owned();
-    for part in parts {
-        let mut chars = part.chars();
-        result.push(chars.next()?.to_ascii_uppercase());
-        result.push_str(chars.as_str());
-    }
-    Some(result)
-}
-
-pub(super) fn unique_producer<'a>(
-    rules: impl Iterator<Item = (usize, &'a RuleSource)>,
-    item: ItemSourceView<'_>,
-    flag: &str,
-) -> Option<(usize, &'a ChoiceSetRule)> {
-    let (index, choice) = item_producer(rules, item, flag)?;
-    class_choices::pending_item_selection(choice).then_some((index, choice))
-}
-
-pub(super) fn item_producer<'a>(
-    rules: impl Iterator<Item = (usize, &'a RuleSource)>,
-    item: ItemSourceView<'_>,
-    flag: &str,
-) -> Option<(usize, &'a ChoiceSetRule)> {
-    let mut matches = rules.filter_map(|(i, rule)| match rule {
-        RuleSource::ChoiceSet(c)
-            if match c.flag.as_value() {
-                Some(f) if !f.is_empty() => f == flag,
-                _ => default_flag(item, c).as_deref() == Some(flag),
-            } =>
-        {
-            Some((i, c))
-        }
-        _ => None,
-    });
-    let (i, c) = matches.next()?;
-    (matches.next().is_none()
-        && class_choices::pending_selection(c)
-        && c.spinoff.as_value().is_none_or(String::is_empty))
-    .then_some((i, c))
-}
-
-fn unique_choice<'a>(
-    rules: &'a [RuleSource],
-    item: ItemSourceView<'_>,
-    flag: &str,
-) -> Option<(usize, &'a ChoiceSetRule)> {
-    let (i, c) = unique_producer(rules.iter().enumerate(), item, flag)?;
-    class_choices::pending_on_branch(c).then_some((i, c))
-}
-
 pub(super) fn binding_flag(expression: &str) -> Option<&str> {
     let key = super::outcomes::PromptRef::parse(expression)?;
     key.member.is_none().then_some(key.flag)
 }
 
 pub(super) fn producer(
-    item: ItemSourceView<'_>,
+    rules: &RuleInputs<'_>,
     index: usize,
     expression: &str,
 ) -> Option<(usize, Vec<String>)> {
-    let rules = class_choices::rules(item)?;
-    let (producer, c) = unique_choice(&rules, item, binding_flag(expression)?)?;
-    if producer >= index || !class_choices::pending_choice(c) {
+    let (producer, c) = rules.pending(binding_flag(expression)?)?;
+    if producer >= index || !c.additional_fields.fields().is_empty() {
         return None;
     }
     let entries = match c.choices.as_value()? {
@@ -119,6 +36,13 @@ pub(super) fn producer(
         Choices::ChoiceSetConfig(config)
             if config.config.as_value().is_some_and(|c| c == "skills") =>
         {
+            if !matches!(
+                config.predicate,
+                atlas_foundry_model::SourcePresence::Missing
+            ) || !config.additional_fields.fields().is_empty()
+            {
+                return None;
+            }
             return Some((
                 producer,
                 STANDARD_SKILLS
@@ -131,13 +55,12 @@ pub(super) fn producer(
     };
     let mut values = Vec::new();
     for entry in entries {
-        let StringOrNumberOrObject::String(v) = entry.value.as_value()? else {
-            return None;
-        };
-        if !literal(v) || values.contains(v) {
+        let option = rules.checked_literal(entry)?;
+        let v = option.value;
+        if option.eligibility.is_some() || !literal(&v) || values.contains(&v) {
             return None;
         }
-        values.push(v.clone());
+        values.push(v);
     }
     Some((producer, values))
 }
@@ -152,12 +75,12 @@ pub struct GrantSelection {
 }
 
 impl GrantSelection {
-    pub(super) fn read_qualifier(&mut self, source: &SourceBackedRecord, uuid: &str, field: &str) {
+    pub(super) fn read_qualifier(&mut self, rules: &RuleInputs<'_>, uuid: &str, field: &str) {
         use super::access::qualification::{WrittenSelection, written_selection};
         let GrantChoice::Literal { flag, value } = &self.output else {
             return;
         };
-        let Some(written) = written_selection(source, uuid, field) else {
+        let Some(written) = written_selection(rules, uuid, field) else {
             return;
         };
         self.written = Some(match written {
@@ -183,14 +106,16 @@ impl GrantSelection {
 }
 
 fn kinetic_element(
-    item: ItemSourceView<'_>,
+    rules: &RuleInputs<'_>,
     index: usize,
     expression: &str,
     condition: Option<&ActivationCondition>,
 ) -> Option<usize> {
-    let rules = class_choices::rules(item)?;
-    let (producer, c) = unique_choice(&rules, item, binding_flag(expression)?)?;
-    let RuleSource::GrantItem(grant) = rules.get(index)? else {
+    let (producer, c) = rules.prompt(binding_flag(expression)?)?;
+    if !class_choices::pending_on_branch(c) {
+        return None;
+    }
+    let RuleSource::GrantItem(grant) = rules.slots.get(index)?.as_ref()? else {
         return None;
     };
     (producer < index
@@ -201,7 +126,7 @@ fn kinetic_element(
 }
 
 pub(super) fn selections(
-    item: ItemSourceView<'_>,
+    rules: &RuleInputs<'_>,
     index: usize,
     entries: &[(String, StringOrNumber)],
     condition: Option<&ActivationCondition>,
@@ -216,13 +141,13 @@ pub(super) fn selections(
                     value: value.clone(),
                 },
                 StringOrNumber::String(value) => {
-                    if let Some((producer, values)) = producer(item, index, value) {
+                    if let Some((producer, values)) = producer(rules, index, value) {
                         GrantChoice::FromChoice {
                             flag,
                             producer,
                             values,
                         }
-                    } else if let Some(producer) = kinetic_element(item, index, value, condition) {
+                    } else if let Some(producer) = kinetic_element(rules, index, value, condition) {
                         GrantChoice::KineticElement { flag, producer }
                     } else {
                         GrantChoice::Unresolved { flag }
@@ -280,7 +205,7 @@ impl Declaration {
     pub fn corroborates(&self, provider: &SourceBackedRecord, field: &str) -> bool {
         if !self.plain_award
             || self.allow_duplicate != Some(false)
-            || self.rechecks() != Some(false)
+            || self.evaluation != atlas_domain::ProgressionGrantTriggerTiming::OnGrant
             || self.condition.is_some()
             || self.choices.is_empty()
             || !self
@@ -336,7 +261,7 @@ use super::{
     qualification::Activation,
 };
 use crate::source_content::SourceContentLocator;
-use atlas_domain::{DeferredGrant, FeatSubstitution, RecordKey};
+use atlas_domain::{FeatSubstitution, RecordKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -349,7 +274,8 @@ pub struct ReceiptReceiver {
 }
 
 impl ReceiptReceiver {
-    pub fn from_source(record: &SourceBackedRecord) -> Option<Self> {
+    pub fn from_source(rules: &RuleInputs<'_>) -> Option<Self> {
+        let record = rules.record;
         let node = SourceNodeView::from(record.source());
         if matches!(node, SourceNodeView::Macro(_)) {
             return None;
@@ -364,31 +290,11 @@ impl ReceiptReceiver {
                     ItemSourceView::FeatSource(_)
                 ) | ("actionspf2e", ItemSourceView::AbilitySource(_))
             );
-            if item.rules().value().is_some_and(|rules| {
-                rules
-                    .iter()
-                    .any(|rule| rule.key.as_value().is_some_and(|key| key == "ChoiceSet"))
-            }) && let Some(rules) = class_choices::rules(item)
-            {
-                for rule in &rules {
-                    let RuleSource::ChoiceSet(choice) = rule else {
-                        continue;
-                    };
-                    let Some(flag) = choice
-                        .flag
-                        .as_value()
-                        .filter(|f| !f.is_empty())
-                        .cloned()
-                        .or_else(|| default_flag(item, choice))
-                    else {
-                        continue;
-                    };
-                    if let Some((_, checked)) = unique_choice(&rules, item, &flag)
-                        && class_choices::pending_choice(checked)
-                        && let Some(options) = checked.choices.as_value()
-                    {
-                        choices.insert(flag, options.clone());
-                    }
+            for flag in rules.flags() {
+                if let Some((_, checked)) = rules.pending(flag)
+                    && let Some(options) = checked.choices.as_value()
+                {
+                    choices.insert(flag.clone(), options.clone());
                 }
             }
         }
@@ -477,46 +383,23 @@ impl PreparedReceipt {
             })
     }
 
-    pub fn timing(&self) -> atlas_domain::OutcomeTiming {
+    pub(super) fn timing(&self) -> atlas_domain::OutcomeTiming {
         use atlas_domain::OutcomeTrigger;
         let trigger = if self.lane == ReceiptLane::Scheduled {
             OutcomeTrigger::Level
-        } else if self
-            .terms
-            .declaration
-            .as_ref()
-            .is_some_and(|d| !d.activation.supported())
-        {
-            OutcomeTrigger::Unknown
-        } else if self
-            .terms
-            .declaration
-            .as_ref()
-            .is_some_and(|d| d.rechecks() == Some(true))
-        {
-            OutcomeTrigger::Event
         } else {
-            OutcomeTrigger::Acquisition
+            use atlas_domain::ProgressionGrantTriggerTiming as Evaluation;
+            match &self.terms.declaration {
+                Some(d) if !d.activation.supported() || d.evaluation == Evaluation::Unresolved => {
+                    OutcomeTrigger::Unknown
+                }
+                Some(d) if d.evaluation == Evaluation::Rechecked => OutcomeTrigger::Event,
+                _ => OutcomeTrigger::Acquisition,
+            }
         };
         atlas_domain::OutcomeTiming {
             trigger,
             earliest_level: self.level,
-        }
-    }
-    pub fn earlier(grant: &DeferredGrant) -> Self {
-        Self {
-            target: grant.target.clone(),
-            field: grant.field.clone(),
-            occurrence: None,
-            supporting: Vec::new(),
-            level: grant.timing.earliest_level,
-            lane: ReceiptLane::Outcome,
-            role: if grant.input.selector.is_some() {
-                ReceiptRole::Offer
-            } else {
-                ReceiptRole::Conditional
-            },
-            terms: ReceiptTerms::default(),
         }
     }
 }
@@ -541,7 +424,7 @@ impl Declaration {
         self.plain_award
             && self.activation.supported()
             && self.in_memory_only != Some(true)
-            && self.rechecks().is_some()
+            && self.evaluation != atlas_domain::ProgressionGrantTriggerTiming::Unresolved
             && self.choices.iter().all(GrantSelection::verified)
     }
 }
@@ -561,6 +444,7 @@ fn declaration_role(grant: &Declaration) -> ReceiptRole {
 /// Each option must resolve through its own written reference in the admitted
 /// source universe. A nearby skill prompt cannot stand in for that selector.
 struct SelectedRecord<'a> {
+    declaration: Declaration,
     field: String,
     producer: usize,
     option: usize,
@@ -570,52 +454,38 @@ struct SelectedRecord<'a> {
 }
 
 fn selected_records<'a, 'receiver>(
-    provider: &SourceBackedRecord,
+    rules: &RuleInputs<'_>,
     links: &'a [ProficiencyLink],
     receiver: impl Fn(&RecordKey) -> Option<&'receiver ReceiptReceiver>,
 ) -> Vec<SelectedRecord<'a>> {
     use atlas_foundry_model::SourcePresence;
-    let SourceNodeView::Item(item) = SourceNodeView::from(provider.source()) else {
-        return vec![];
-    };
-    if !character_provider(provider)
-        || !item.rules().value().is_some_and(|rules| {
-            rules
-                .iter()
-                .any(|rule| rule.key.as_value().is_some_and(|key| key == "GrantItem"))
-        })
-    {
+    let provider = rules.record;
+    if !character_provider(provider) {
         return vec![];
     }
-    let Some(rules) = class_choices::rules(item) else {
-        return vec![];
-    };
     let mut selected = vec![];
-    for (index, rule) in rules.iter().enumerate() {
+    for (index, rule) in rules.indexed() {
         let RuleSource::GrantItem(consumer) = rule else {
             continue;
         };
         let Some(flag) = consumer.uuid.as_value().and_then(|uuid| binding_flag(uuid)) else {
             continue;
         };
-        let Some((producer, choice)) = unique_choice(&rules, item, flag) else {
+        let Some((producer, choice)) = rules.pending(flag) else {
             continue;
         };
-        if producer >= index
-            || !class_choices::pending_choice(choice)
-            || !choice.additional_fields.fields().is_empty()
-        {
+        if producer >= index || !choice.additional_fields.fields().is_empty() {
             continue;
         }
         let Some(Choices::Array(options)) = choice.choices.as_value() else {
             continue;
         };
         let field = format!("/system/rules/{index}/uuid");
-        if !declared_grant_condition(provider, &field)
-            .is_some_and(|grant| declaration_role(&grant) == ReceiptRole::Automatic)
-        {
+        let Some(declaration) = declared_grant_condition(rules, &field)
+            .filter(|grant| declaration_role(grant) == ReceiptRole::Automatic)
+        else {
             continue;
-        }
+        };
         let mut seen = std::collections::BTreeSet::new();
         let values = options
             .iter()
@@ -642,6 +512,7 @@ fn selected_records<'a, 'receiver>(
                     return None;
                 }
                 Some(SelectedRecord {
+                    declaration: declaration.clone(),
                     field: field.clone(),
                     producer,
                     option,
@@ -661,7 +532,7 @@ fn selected_records<'a, 'receiver>(
 /// Collect addressed awards only after reference resolution and review of
 /// replacements. A failed replacement still reserves its automation.
 pub fn prepare_receipts<'a>(
-    provider: &SourceBackedRecord,
+    rules: &RuleInputs<'_>,
     links: &[ProficiencyLink],
     substitutions: &SubstitutionDecision,
     provider_level: Option<u8>,
@@ -669,6 +540,7 @@ pub fn prepare_receipts<'a>(
     schedule: Option<&ClassSchedule>,
     receiver: impl Fn(&RecordKey) -> Option<&'a ReceiptReceiver>,
 ) -> Vec<PreparedReceipt> {
+    let provider = rules.record;
     if matches!(
         SourceNodeView::from(provider.source()),
         SourceNodeView::Macro(_)
@@ -683,14 +555,15 @@ pub fn prepare_receipts<'a>(
                    authored: &str,
                    pair: Option<&super::CheckedSubstitution>,
                    choice: Option<ActivationCondition>,
-                   direct: bool| {
+                   direct: Option<Declaration>| {
         let Some(recipient) = receiver(target) else {
             return;
         };
         if provider.key() == target {
             return;
         }
-        let mut declaration = declared_grant_condition(provider, field);
+        let offer = direct.is_some();
+        let mut declaration = direct.or_else(|| declared_grant_condition(rules, field));
         if let Some(grant) = &mut declaration {
             grant.check_receiver(recipient);
             if choice.is_some() {
@@ -720,13 +593,13 @@ pub fn prepare_receipts<'a>(
             (ReceiptLane::Scheduled, ReceiptRole::Automatic, slot.level)
         } else {
             let fixed = provider.key().pack().as_str() == "feats-srd"
-                && super::access::grants_fixed_feat(provider, field, authored);
+                && super::access::grants_fixed_feat(rules, field, authored);
             let role = declaration
                 .as_ref()
                 .filter(|_| fixed || (character && recipient.character))
                 .map(declaration_role)
                 .unwrap_or(ReceiptRole::DisplayOnly);
-            let role = if direct && role == ReceiptRole::Conditional {
+            let role = if offer && role == ReceiptRole::Conditional {
                 ReceiptRole::Offer
             } else {
                 role
@@ -748,7 +621,7 @@ pub fn prepare_receipts<'a>(
         if let Some(grant) = &declaration {
             if pair.is_none() && grant.rule_index.is_some() {
                 terms.exception = qualification::grant_rule(
-                    provider,
+                    rules,
                     target,
                     &recipient.name,
                     field,
@@ -757,7 +630,7 @@ pub fn prepare_receipts<'a>(
             }
             if pair.is_none() && character && target.pack().as_str() == "feats-srd" {
                 terms.training = super::subjects::coaward_training(
-                    provider,
+                    rules,
                     grant,
                     field,
                     target,
@@ -821,7 +694,7 @@ pub fn prepare_receipts<'a>(
             &link.authored,
             pair,
             None,
-            false,
+            None,
         );
     }
     for pick in &proficiency.paired_awards {
@@ -839,10 +712,10 @@ pub fn prepare_receipts<'a>(
                 label: None,
                 parent: None,
             })),
-            false,
+            None,
         );
     }
-    for pick in selected_records(provider, links, &receiver) {
+    for pick in selected_records(rules, links, &receiver) {
         let label = receiver(pick.target)
             .map(|recipient| recipient.name.clone())
             .filter(|name| !name.is_empty());
@@ -860,7 +733,7 @@ pub fn prepare_receipts<'a>(
                 label,
                 parent: None,
             })),
-            true,
+            Some(pick.declaration),
         );
     }
     // Two independent awards must survive even if their recipients agree.

@@ -756,7 +756,12 @@ mod tests {
         let source = atlas_search::test_support::record("heritages", "Item", item).record;
         let evidence = proficiency_evidence(&source);
         assert_eq!(evidence.grants.len(), 2);
-        let rows = evidence.bindings();
+        let rows = evidence
+            .grants
+            .iter()
+            .flat_map(|g| g.branches())
+            .flat_map(|(_, b)| b.outcomes())
+            .collect::<Vec<_>>();
         assert_eq!(rows.len(), 18);
         for &skill in STANDARD_SKILLS {
             let eligible = matches!(
@@ -791,7 +796,12 @@ mod tests {
             .join("packs/pf2e/feats/ancestry/lizardfolk/level-1/consult-the-stars.json");
         let item = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         let source = atlas_search::test_support::record("feats-srd", "Item", item).record;
-        let rows = proficiency_evidence(&source).bindings();
+        let rows = proficiency_evidence(&source)
+            .grants
+            .iter()
+            .flat_map(|g| g.branches())
+            .flat_map(|(_, b)| b.outcomes())
+            .collect::<Vec<_>>();
         assert_eq!(rows.len(), 12);
         for &skill in STANDARD_SKILLS {
             let ability = skill_ability(&skill.to_ascii_lowercase()).unwrap();

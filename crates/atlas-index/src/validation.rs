@@ -142,7 +142,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                 "pf2e",
                 record.key().pack().as_str(),
             ) {
-                outcomes.observe(&record, &row.get::<_, String>(5)?);
+                let rules = outcomes.observe(&record, &row.get::<_, String>(5)?);
                 if crate::prepared_progression::Preparation::needs_links(&record)? {
                     let mut links = Vec::new();
                     let mut stmt = c.prepare_cached(&format!("{} WHERE o.record_id=? AND o.origin='structured' AND o.kind='DeclaredGrant' ORDER BY o.ordinal",crate::read_content::RELATIONSHIP_SELECT))?;
@@ -162,9 +162,16 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                             resolution: link.resolution,
                         });
                     }
-                    outcomes.observe_links(&record, &row.get::<_, String>(5)?, &links);
+                    outcomes.observe_links(&rules, &row.get::<_, String>(5)?, &links);
                 }
-                progression_index.insert(&record, &row.get::<_, String>(4)?);
+                if let Some(candidate) =
+                    atlas_record::progression::ProgressionCandidate::from_record(
+                        &rules,
+                        &row.get::<_, String>(4)?,
+                    )
+                {
+                    progression_index.insert_candidate(candidate);
+                }
                 atlas_record::source_record::owned_action_localizations(&record, context.audience)
             } else {
                 vec![]
@@ -230,17 +237,18 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
             "pf2e",
             input.record.key().pack().as_str(),
         );
+        let rules = atlas_record::progression::RuleInputs::read(&input.record);
         let expected_progression = if applies {
             access
                 .observe(
-                    &input.record,
+                    &rules,
                     &input.content_hash,
                     &input.content,
                     &input.relationships,
                 )
                 .map_err(IndexError::Invalid)?;
             atlas_record::progression::prepare(
-                &input.record,
+                &rules,
                 &input.source_path,
                 &progression_index,
                 &input.content,
@@ -249,7 +257,7 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
             None
         };
         let (outcomes, creation) =
-            prepared_outcomes.project(&input, applies, &context.used_trait_labels)?;
+            prepared_outcomes.project(&input, &rules, applies, &context.used_trait_labels)?;
         let (seed, end): (i64, i64) = c
             .query_row(
                 "SELECT seed,end_id FROM projection_allocations WHERE record_id=?",

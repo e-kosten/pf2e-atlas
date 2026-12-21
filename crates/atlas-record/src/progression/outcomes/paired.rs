@@ -83,14 +83,19 @@ impl Context<'_> {
         support: &ProficiencySupport,
     ) {
         let Some(review) = self.paired() else { return };
-        let mut receipts = self.rules.iter().enumerate().filter_map(|(index, rule)| {
-            let RuleSource::GrantItem(rule) = rule.as_ref()? else {
-                return None;
-            };
-            let reference = PromptRef::parse(rule.uuid.as_value()?)?;
-            (reference.flag == review.flag && reference.member == Some("feat"))
-                .then_some((index, rule))
-        });
+        let mut receipts = self
+            .rules
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(index, rule)| {
+                let RuleSource::GrantItem(rule) = rule.as_ref()? else {
+                    return None;
+                };
+                let reference = PromptRef::parse(rule.uuid.as_value()?)?;
+                (reference.flag == review.flag && reference.member == Some("feat"))
+                    .then_some((index, rule))
+            });
         let (Some((index, rule)), None) = (receipts.next(), receipts.next()) else {
             return;
         };

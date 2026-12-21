@@ -28,9 +28,9 @@ fn resolve(awards: Value) -> ProficiencyEvidence {
     let context = Context {
         record: &record,
         item,
-        rules: &[],
+        rules: &RuleInputs::read(&record),
     };
-    let mut inputs = Inputs::default();
+    let mut inputs = Inputs::new(context.rules);
     defs.digest = defs.digest(&context, &mut inputs).unwrap();
     let mut decisions = SourceDecisions::default();
     defs.resolve(&context).apply(&context, &mut decisions);
@@ -104,13 +104,13 @@ fn mixed_decisions_cannot_be_partly_replaced() {
     let SourceNodeView::Item(item) = SourceNodeView::from(owner.source()) else {
         unreachable!()
     };
-    let rules = evidence_rules(&owner, item);
+    let rules = RuleInputs::read(&owner);
     let context = Context {
         record: &owner,
         item,
         rules: &rules,
     };
-    let mut inputs = Inputs::default();
+    let mut inputs = Inputs::new(context.rules);
     defs.digest = defs.digest(&context, &mut inputs).unwrap();
     let mut decisions = SourceDecisions::default();
     decisions.grants.declare(

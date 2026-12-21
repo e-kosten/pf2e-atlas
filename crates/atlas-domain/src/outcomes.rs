@@ -285,23 +285,6 @@ impl ProficiencyGrant {
             .enumerate()
             .flat_map(|(i, a)| a.effects.iter().map(move |b| (i, b)))
     }
-
-    pub fn occurrence(
-        &self,
-        alternative: usize,
-        mut effect: ProficiencyOutcome,
-    ) -> ProficiencyOutcome {
-        effect.grant_key = Some(self.key.clone());
-        effect.alternative = Some(alternative);
-        let choice = &self.alternatives[alternative];
-        if choice.distinct && choice.picks == 2 {
-            effect.identify_first_pick(choice.effects.iter().map(|b| &b.effect));
-        }
-        effect
-            .replacement
-            .clone_from(&self.alternatives[alternative].replacement);
-        effect
-    }
 }
 
 /// The selected skill in an open branch is represented by AnySkill, including
@@ -351,34 +334,6 @@ impl ProficiencyBranch {
     }
 }
 impl ProficiencyOutcome {
-    pub fn identify_first_pick<'a>(
-        &mut self,
-        effects: impl Iterator<Item = &'a ProficiencyOutcome>,
-    ) {
-        if self.pick() != Some(2) {
-            return;
-        }
-        let ProficiencySubject::Skill { name } = &self.subject else {
-            return;
-        };
-        let mut refs = effects.filter(|p| p.pick() == Some(1)).filter_map(|p| {
-            let option = if p.subject == self.subject {
-                p.option
-            } else {
-                p.members.iter().find(|m| m.name == *name)?.option
-            };
-            Some(SkillPickRef {
-                producer: p.producer?,
-                option,
-            })
-        });
-        if let Some(first) = refs.next()
-            && refs.all(|r| r == first)
-        {
-            self.earlier_pick = Some(first);
-        }
-    }
-
     fn visit_guards(&mut self, mut visit: impl FnMut(&mut ActivationCondition)) {
         fn walk(c: &mut ActivationCondition, visit: &mut impl FnMut(&mut ActivationCondition)) {
             visit(c);

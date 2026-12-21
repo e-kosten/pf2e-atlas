@@ -1729,7 +1729,15 @@ fn physical_projection_keeps_price_state_and_amount_across_equipment_families() 
         );
         let mut ids = crate::projections::ProjectionIds::default();
         let creation = atlas_record::progression::CreationInput::read(&input.record);
-        let prepared = creation.project(creation.authored(&input.record, None).as_ref(), &[]);
+        let prepared = creation.project(
+            creation
+                .authored(
+                    &atlas_record::progression::RuleInputs::read(&input.record),
+                    None,
+                )
+                .as_ref(),
+            &[],
+        );
         let rows = crate::projections::root_rows(&input, "Items", 1, &mut ids, &prepared).unwrap();
         let physical = rows
             .iter()

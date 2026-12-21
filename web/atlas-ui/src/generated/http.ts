@@ -2758,6 +2758,9 @@ export const UnsupportedGrantReason = {
 } as const;
 
 export type GuardTest = {
+  kind: 'capability';
+  test: CapabilityGuard;
+} | {
   comparison: GrantComparison;
   kind: 'prior_rank';
   rank: ProficiencyState;
@@ -7337,6 +7340,7 @@ export interface ProgressionSelectorView {
   dedication: string;
   evidence: ProgressionRouteEvidenceView;
   excluded_traits: string[];
+  facts: string[];
   /**
      * @minimum 0
      * @nullable
@@ -7344,13 +7348,16 @@ export interface ProgressionSelectorView {
   maximum_feat_level?: number | null;
   /** The checked selector declaration, distinct from any listing of the selector. */
   occurrence_id: string;
+  option_tag?: SelectedClassOption | null;
   prerequisite_level?: ProgressionPrerequisiteLevelView | null;
   repeatable: boolean;
-  requires_bard_muse: boolean;
   /** @minimum 0 */
   selector_level: number;
 }
 
+/**
+ * When the condition on an award is evaluated, independent of its earliest level.
+ */
 export type ProgressionGrantTriggerTiming = typeof ProgressionGrantTriggerTiming[keyof typeof ProgressionGrantTriggerTiming];
 
 

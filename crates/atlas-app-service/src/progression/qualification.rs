@@ -50,7 +50,6 @@ pub(super) fn project<'a, 'r>(
     let attach_navigation = !selection.omit_route_navigation;
     let terms = std::mem::take(&mut selection.terms);
     let mut keys = BTreeSet::new();
-    let mut named = BTreeSet::new();
     let mut endpoints = Vec::new();
     for route in occurrences {
         let provider = RecordKey::parse(&route.provider).map_err(invalid_artifact)?;
@@ -63,28 +62,12 @@ pub(super) fn project<'a, 'r>(
             }
         };
         match input {
-            Some(Terms::Award(receipt, earlier)) => {
-                if let Some(pair) = &receipt.terms.substitution {
-                    named.insert(pair.original.clone());
-                }
+            Some(Terms::Award(receipt)) => {
                 if let Some((locator, _)) = &receipt.terms.passage {
                     passage(locator);
                 }
-                apply_declaration(route, receipt.terms.declaration.as_ref());
-                if let Mechanism::DeclaredGrant {
-                    declaration: Some(value),
-                } = &mut route.mechanism
-                {
-                    value.earlier = earlier.as_deref().cloned();
-                    if let Some(branch) = &receipt.terms.branch {
-                        value.description = Some(
-                            match branch {
-                                AuthoredBranch::Evolution => "Granted through this evolution",
-                                AuthoredBranch::Enhancement => "Granted through this enhancement",
-                            }
-                            .into(),
-                        );
-                    }
+                if let Some(checked) = receipt.terms.declaration.as_ref() {
+                    annotate_selections(route, checked);
                 }
             }
             Some(Terms::Access(mechanism)) => {
@@ -107,7 +90,7 @@ pub(super) fn project<'a, 'r>(
         }
         endpoints.push((route, provider, target, input));
     }
-    let page = SelectedPage::load(retrieval, selection, keys.clone(), named)?;
+    let page = SelectedPage::load(retrieval, selection, keys.clone())?;
     let trees = keys
         .iter()
         .map(|key| {
@@ -121,7 +104,7 @@ pub(super) fn project<'a, 'r>(
         .collect::<BTreeMap<_, _>>();
     for (route, provider, target, input) in endpoints {
         let context = match input {
-            Some(Terms::Award(receipt, _)) => Route::Award(receipt),
+            Some(Terms::Award(receipt)) => Route::Award(receipt),
             Some(Terms::Access(access)) => Route::Explicit(access),
             None => Route::Offer,
         };
@@ -145,35 +128,8 @@ pub(super) fn project<'a, 'r>(
             view.evidence.push(evidence);
         };
         match input {
-            Some(Terms::Award(receipt, earlier)) => {
+            Some(Terms::Award(receipt)) => {
                 let terms = &receipt.terms;
-                if let Some(pair) = &terms.substitution
-                    && let Mechanism::DeclaredGrant { declaration } = &mut route.mechanism
-                {
-                    let facts = declaration.get_or_insert_with(|| {
-                        Box::new(Declaration {
-                            earlier: earlier.as_deref().cloned(),
-                            substitution: None,
-                            expression: None,
-                            description: None,
-                            timing: Timing::OnGrant,
-                            in_memory_only: None,
-                            reevaluate_on_update: None,
-                        })
-                    });
-                    let condition = &pair.condition;
-                    facts.substitution = Some(Box::new(pair.clone()));
-                    facts.description = Some(if target == pair.replacement {
-                        let name = page
-                            .summaries
-                            .get(&pair.original)
-                            .map(super::record_title)
-                            .unwrap_or_else(|| "the original feat".into());
-                        format!("If {condition}, you gain this feat instead of {name}.")
-                    } else {
-                        format!("You gain this feat unless {condition}.")
-                    });
-                }
                 if let Some((locator, path)) = &terms.passage {
                     cite(locator, Some(path));
                 } else if let Some(locator) = terms
@@ -296,67 +252,90 @@ fn project_result(
     })
 }
 
-fn apply_declaration(route: &mut Occurrence, checked: Option<&SourceDeclaration>) {
-    if matches!(route.mechanism, Mechanism::DeclaredGrant { .. }) {
-        route.mechanism = Mechanism::DeclaredGrant {
-            declaration: checked.map(declaration).map(Box::new),
-        };
-    }
-    if let Some(checked) = checked {
-        route.allow_duplicate = checked.allow_duplicate;
-        route.grant_choices = checked
-            .choices
-            .iter()
-            .map(|selection| selection.output.clone())
-            .collect();
-        for choice in &checked.choices {
-            use atlas_domain::GrantChoice;
-            if !choice.has_caption() {
-                continue;
+fn annotate_selections(route: &mut Occurrence, checked: &SourceDeclaration) {
+    route.allow_duplicate = checked.allow_duplicate;
+    route.grant_choices = checked
+        .choices
+        .iter()
+        .map(|selection| selection.output.clone())
+        .collect();
+    for choice in &checked.choices {
+        use atlas_domain::GrantChoice;
+        if !choice.has_caption() {
+            continue;
+        }
+        match &choice.output {
+            GrantChoice::Literal { value, .. } => route
+                .notes
+                .push(format!("{} (preselected)", choice_name(value))),
+            GrantChoice::FromChoice { values, .. } if values.len() > 5 => route
+                .notes
+                .push("Uses your selection from the granting rule".into()),
+            GrantChoice::FromChoice { values, .. } => route.notes.push(format!(
+                "Uses your choice of {}",
+                values
+                    .iter()
+                    .map(|v| choice_name(v))
+                    .collect::<Vec<_>>()
+                    .join(" or ")
+            )),
+            GrantChoice::ChosenLore { .. } => route.notes.push("Uses your chosen Lore".into()),
+            GrantChoice::KineticElement { .. } => {
+                route.notes.push("Uses one of your kinetic elements".into())
             }
-            match &choice.output {
-                GrantChoice::Literal { value, .. } => route
-                    .notes
-                    .push(format!("{} (preselected)", choice_name(value))),
-                GrantChoice::FromChoice { values, .. } if values.len() > 5 => route
-                    .notes
-                    .push("Uses your selection from the granting rule".into()),
-                GrantChoice::FromChoice { values, .. } => route.notes.push(format!(
-                    "Uses your choice of {}",
-                    values
-                        .iter()
-                        .map(|v| choice_name(v))
-                        .collect::<Vec<_>>()
-                        .join(" or ")
-                )),
-                GrantChoice::ChosenLore { .. } => route.notes.push("Uses your chosen Lore".into()),
-                GrantChoice::KineticElement { .. } => {
-                    route.notes.push("Uses one of your kinetic elements".into())
-                }
-                GrantChoice::Unresolved { .. } => {}
-            }
+            GrantChoice::Unresolved { .. } => {}
         }
     }
 }
 
-fn declaration(checked: &SourceDeclaration) -> Declaration {
-    let timing = match checked.rechecks() {
-        Some(true) => Timing::Rechecked,
-        Some(false) => Timing::OnGrant,
-        None => Timing::Unresolved,
-    };
-    let expression = checked.condition.clone().map(predicate::project);
-    Declaration {
-        earlier: None,
-        substitution: None,
-        in_memory_only: checked.in_memory_only,
-        reevaluate_on_update: checked.reevaluate_on_update,
-        description: expression
-            .as_ref()
-            .and_then(|expr| predicate::description(expr, timing)),
-        expression: expression.map(Box::new),
-        timing,
-    }
+pub(super) fn declared_mechanism(
+    receipt: &atlas_record::progression::awards::PreparedReceipt,
+    earlier: Option<atlas_domain::DeferredGrant>,
+    records: &BTreeMap<RecordKey, atlas_domain::SourceRecordSummary>,
+) -> Mechanism {
+    let terms = &receipt.terms;
+    let checked = terms.declaration.as_ref();
+    let declaration = (checked.is_some() || terms.substitution.is_some() || earlier.is_some())
+        .then(|| {
+            let timing = checked.map_or(Timing::OnGrant, |d| d.evaluation);
+            let expression = checked
+                .and_then(|d| d.condition.clone())
+                .map(predicate::project);
+            let description = if let Some(pair) = &terms.substitution {
+                let condition = &pair.condition;
+                Some(if receipt.target == pair.replacement {
+                    let name = records
+                        .get(&pair.original)
+                        .map(super::record_title)
+                        .unwrap_or_else(|| "the original feat".into());
+                    format!("If {condition}, you gain this feat instead of {name}.")
+                } else {
+                    format!("You gain this feat unless {condition}.")
+                })
+            } else if let Some(branch) = &terms.branch {
+                Some(
+                    match branch {
+                        AuthoredBranch::Evolution => "Granted through this evolution",
+                        AuthoredBranch::Enhancement => "Granted through this enhancement",
+                    }
+                    .into(),
+                )
+            } else {
+                expression
+                    .as_ref()
+                    .and_then(|expr| predicate::description(expr, timing))
+            };
+            Box::new(Declaration {
+                earlier,
+                substitution: terms.substitution.clone().map(Box::new),
+                in_memory_only: checked.and_then(|d| d.in_memory_only),
+                reevaluate_on_update: checked.and_then(|d| d.reevaluate_on_update),
+                description,
+                expression: expression.map(Box::new),
+                timing,
+            })
+        });
+    Mechanism::DeclaredGrant { declaration }
 }
 
 fn show_alternative(

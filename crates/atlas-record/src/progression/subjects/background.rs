@@ -57,11 +57,11 @@ fn conflict(result: &mut SourceDecisions, field: &str) {
 }
 
 pub(super) fn reconcile(
-    record: &SourceBackedRecord,
-    item: ItemSourceView<'_>,
+    rules: &super::super::RuleInputs<'_>,
     lore_slots: &[String],
     skills: Vec<ProficiencyOutcome>,
 ) -> SourceDecisions {
+    let record = rules.record;
     let mut result = SourceDecisions::default();
     let text = crate::progression::access::description_text(record).unwrap_or_default();
     let reviewed = lore::binding(record);
@@ -158,7 +158,6 @@ pub(super) fn reconcile(
 
     // Structured rank writes have their own verified conditions and
     // prompt ordering. Do not introduce a second unconditional choice.
-    let rules = std::cell::LazyCell::new(|| class_choices::rules(item).unwrap_or_default());
     for (i, claim) in parsed.iter().enumerate() {
         let is_lore = !matches!(claim.subjects[0], Skill { .. });
         let slot = slots
@@ -168,7 +167,7 @@ pub(super) fn reconcile(
             continue;
         }
         if !is_lore
-            && rules.iter().enumerate().any(|(index, rule)| {
+            && rules.indexed().any(|(index, rule)| {
                 let RuleSource::ActiveEffectLike(rule) = rule else {
                     return false;
                 };
@@ -184,7 +183,7 @@ pub(super) fn reconcile(
                         }
                         // Unknown object paths still need the checked prompt
                         // reader. A disjoint literal prompt is independent.
-                        crate::progression::awards::producer(item, index, p)
+                        crate::progression::awards::producer(rules, index, p)
                             .is_none_or(|(_, names)| names.iter().any(|name| overlaps(name)))
                     })
             })

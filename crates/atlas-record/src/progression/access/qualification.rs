@@ -200,15 +200,16 @@ fn listing_sentence(
 }
 
 pub fn grant_rule(
-    record: &SourceBackedRecord,
+    rules: &crate::progression::RuleInputs<'_>,
     target: &RecordKey,
     name: &str,
     declaration: &str,
     condition: Option<&atlas_domain::ActivationCondition>,
 ) -> Option<(AuthoredPrerequisiteRule, SourceContentLocator)> {
+    let record = rules.record;
     if target.pack().as_str() != "feats-srd"
         || name.is_empty()
-        || !unique_declaration(record, Some(target), name, declaration)
+        || !unique_declaration(rules, Some(target), name, declaration)
     {
         return None;
     }
@@ -262,12 +263,13 @@ pub(crate) enum WrittenSelection {
 /// Require the qualifier on the unique linked grant itself. A nearby
 /// mention of a skill or terrain is insufficient.
 pub(crate) fn written_selection(
-    record: &SourceBackedRecord,
+    rules: &crate::progression::RuleInputs<'_>,
     uuid: &str,
     field: &str,
 ) -> Option<WrittenSelection> {
+    let record = rules.record;
     let name = uuid.strip_prefix("Compendium.pf2e.feats-srd.Item.")?;
-    if !unique_declaration(record, None, name, field) {
+    if !unique_declaration(rules, None, name, field) {
         return None;
     }
     let html = scraper::Html::parse_fragment(super::description_text(record)?);
@@ -305,30 +307,16 @@ pub(crate) fn written_selection(
 /// Prose names are scoped to a single literal grant for this record. The
 /// declaration has already resolved to the supplied target on this occurrence.
 pub(in crate::progression) fn unique_declaration(
-    record: &SourceBackedRecord,
+    rules: &crate::progression::RuleInputs<'_>,
     target: Option<&RecordKey>,
     name: &str,
     field: &str,
 ) -> bool {
-    use crate::source_record::SourceNodeView;
-    use atlas_foundry_model::{RuleSource, SourceContext};
-    let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
-        return false;
-    };
-    let Some(rules) = item.rules().value() else {
-        return false;
-    };
-    let mut matching = rules.iter().enumerate().filter_map(|(index, rule)| {
-        if rule.key.as_value()?.as_str() != "GrantItem" {
-            return None;
-        }
-        let path = format!("/system/rules/{index}/uuid");
-        let RuleSource::GrantItem(grant) = rule
-            .interpret(SourceContext::new(record.key().to_string(), "grant", &path))
-            .ok()?
-        else {
+    let mut matching = rules.indexed().filter_map(|(index, rule)| {
+        let atlas_foundry_model::RuleSource::GrantItem(grant) = rule else {
             return None;
         };
+        let path = format!("/system/rules/{index}/uuid");
         let id = grant
             .uuid
             .as_value()?
@@ -493,16 +481,17 @@ pub fn authored_branch(
 /// grant time. A prompt branch and the award it contains are one piece of
 /// evidence. Two neighboring rules in Foundry establish no such ordering.
 pub(in crate::progression) fn training_at_grant(
-    record: &SourceBackedRecord,
+    rules: &crate::progression::RuleInputs<'_>,
     field: &str,
     target: &RecordKey,
     name: &str,
     condition: Option<&atlas_domain::ActivationCondition>,
 ) -> Option<(FixedSkillGrant, SourceContentLocator)> {
+    let record = rules.record;
     use atlas_domain::{ActivationCondition, GrantOption};
     if target.pack().as_str() != "feats-srd"
         || name.is_empty()
-        || !unique_declaration(record, Some(target), name, field)
+        || !unique_declaration(rules, Some(target), name, field)
     {
         return None;
     }
@@ -689,16 +678,27 @@ mod tests {
             )
             .unwrap();
             let record = SourceBackedRecord::new("classfeatures", source.model.unwrap()).unwrap();
-            let result =
-                training_at_grant(&record, "/system/rules/0/uuid", &target, "Example", None);
+            let result = training_at_grant(
+                &crate::progression::RuleInputs::read(&record),
+                "/system/rules/0/uuid",
+                &target,
+                "Example",
+                None,
+            );
             assert_eq!(result.is_some(), count == 1);
             assert_eq!(
                 result.map(|(_, l)| l.record),
                 (count == 1).then(|| record.key().clone())
             );
             assert!(
-                training_at_grant(&record, "/system/rules/3/uuid", &target, "Example", None)
-                    .is_none()
+                training_at_grant(
+                    &crate::progression::RuleInputs::read(&record),
+                    "/system/rules/3/uuid",
+                    &target,
+                    "Example",
+                    None
+                )
+                .is_none()
             );
         }
     }

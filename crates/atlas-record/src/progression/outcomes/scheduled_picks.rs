@@ -74,12 +74,12 @@ impl Context<'_> {
             return None;
         };
         reviewed::sentence(self.description()?, &review.clause)?;
-        if self.rules.iter().any(|r| {
+        if self.rules.slots.iter().any(|r| {
             matches!(r, Some(RuleSource::ChoiceSet(c)) if c.flag.as_value().is_some_and(|f| f == flag))
         }) {
             return None;
         }
-        let RuleSource::ActiveEffectLike(effect) = self.rules.get(index)?.as_ref()? else {
+        let RuleSource::ActiveEffectLike(effect) = self.rules.slots.get(index)?.as_ref()? else {
             return None;
         };
         if effect.phase.as_value() != Some(&BeforeDerived)

@@ -4,8 +4,7 @@ use super::{access::feat_facts, awards};
 use crate::{
     source_content::ContentReferenceTarget,
     source_record::{
-        ItemSourceView, SourceBackedRecord, SourceNodeView, SourceReferenceIndex, class_choices,
-        foundry_slug,
+        ItemSourceView, SourceNodeView, SourceReferenceIndex, class_choices, foundry_slug,
     },
 };
 use atlas_domain::{DeferredGrant, DeferredGrantScope as Scope, RecordKey};
@@ -53,7 +52,8 @@ struct Producer {
 }
 
 impl DeferredGrantPreparation {
-    pub fn observe(&mut self, record: &SourceBackedRecord) {
+    pub fn observe(&mut self, rules: &super::RuleInputs<'_>) {
+        let record = rules.record;
         let key = record.key();
         match key.pack().as_str() {
             "classfeatures" => self.resolver.insert_source(key, record.source()),
@@ -75,7 +75,7 @@ impl DeferredGrantPreparation {
             self.duplicates.insert(key.clone());
             return;
         }
-        let SourceNodeView::Item(item @ ItemSourceView::FeatSource(feat)) =
+        let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
             SourceNodeView::from(record.source())
         else {
             return;
@@ -93,12 +93,9 @@ impl DeferredGrantPreparation {
         let Some((level, _, _, _)) = feat_facts(record) else {
             return;
         };
-        let Some(rules) = class_choices::rules(item) else {
-            return;
-        };
-        for (i, rule) in rules.iter().enumerate() {
+        for (i, rule) in rules.indexed() {
             if let RuleSource::GrantItem(grant) = rule
-                && let Some(consumer) = consumer(key, level, i, grant, &rules)
+                && let Some(consumer) = consumer(key, level, i, grant, rules)
             {
                 self.consumers.push(consumer);
             }
@@ -132,14 +129,14 @@ impl DeferredGrantPreparation {
                     excludes: None,
                 });
         }
-        for (i, rule) in rules.iter().enumerate() {
+        for (i, rule) in rules.indexed() {
             let RuleSource::ActiveEffectLike(effect) = rule else {
                 continue;
             };
             let Some(path) = effect.path.as_value() else {
                 continue;
             };
-            if !path.starts_with("flags.system.") || conflicting(&rules, i, path) {
+            if !path.starts_with("flags.system.") {
                 continue;
             }
             for Binding {
@@ -150,6 +147,9 @@ impl DeferredGrantPreparation {
                 excludes,
             } in bindings(effect, path, tags, &slug)
             {
+                if rules.conflicting_write(i, &option) {
+                    continue;
+                }
                 self.producers.entry(option).or_default().push(Producer {
                     key: key.clone(),
                     field: format!("/system/rules/{i}/value{member}"),
@@ -264,7 +264,7 @@ fn consumer(
     level: u8,
     i: usize,
     grant: &Grant,
-    rules: &[RuleSource],
+    rules: &super::RuleInputs<'_>,
 ) -> Option<Consumer> {
     if !matches!(grant.spinoff, SourcePresence::Missing)
         || grant.reevaluate_on_update.as_value() == Some(&true)
@@ -302,21 +302,12 @@ fn consumer(
         row.option = option.into();
     } else {
         let flag = awards::binding_flag(uuid)?;
-        let mut matches = rules.iter().enumerate().filter_map(|(i, rule)| match rule {
-            RuleSource::ChoiceSet(prompt) if prompt.flag.as_value().is_some_and(|v| v == flag) => {
-                Some((i, prompt))
-            }
-            _ => None,
-        });
-        let (n, prompt) = matches.next()?;
+        let (n, prompt) = rules.granted_choice(flag)?;
         let Choices::String(path) = prompt.choices.as_value()? else {
             return None;
         };
-        if matches.next().is_some()
-            || n >= i
+        if n >= i
             || !matches!(path.as_str(), ADEPT | PARAGON)
-            || !class_choices::pending_choice(prompt)
-            || !class_choices::selected_grant(rules, flag)
             || !matches!(prompt.spinoff, SourcePresence::Missing)
         {
             return None;
@@ -325,25 +316,6 @@ fn consumer(
         row.selector = Some(n);
     }
     Some(row)
-}
-
-// Two writes to the same field or an enclosing object are ambiguous.
-fn conflicting(rules: &[RuleSource], index: usize, path: &str) -> bool {
-    let child_of = |field: &str, prefix: &str| {
-        field
-            .strip_prefix(prefix)
-            .is_some_and(|suffix| suffix.starts_with('.'))
-    };
-    rules.iter().enumerate().any(|(n, rule)| {
-        let RuleSource::ActiveEffectLike(other) = rule else {
-            return false;
-        };
-        n != index
-            && other
-                .path
-                .as_value()
-                .is_some_and(|p| p == path || child_of(p, path) || child_of(path, p))
-    })
 }
 
 struct Binding {

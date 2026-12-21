@@ -58,24 +58,10 @@ export function progressionLevelFacts(
   return facts;
 }
 
-export function selectorFacts(selector: ProgressionSelectorView): string[] {
-  const facts = [];
-  if (selector.maximum_feat_level != null)
-    facts.push(`Choose a feat of level ${selector.maximum_feat_level} or lower`);
-  for (const trait of selector.excluded_traits)
-    facts.push(`Excludes feats with the ${trait} trait`);
-  if (selector.prerequisite_level)
-    facts.push(selector.prerequisite_level.authored_text);
-  if (selector.repeatable) facts.push("Can be selected more than once");
-  if (selector.requires_bard_muse)
-    facts.push("Choose a muse through Bard Dedication to access its feats.");
-  return facts;
-}
-
 export function selectorSummary(selector: ProgressionSelectorView): string[] {
   return [
     `Selector level ${selector.selector_level}`,
-    ...selectorFacts(selector),
+    ...selector.facts,
     ...selector.authored_notes,
   ];
 }
@@ -83,11 +69,7 @@ export function selectorSummary(selector: ProgressionSelectorView): string[] {
 export function accessRouteNotes(route: ProgressionPathAccessView): readonly string[] {
   const selector = accessSelector(route);
   if (selector)
-    return [
-      ...selectorFacts(selector),
-      ...selector.authored_notes,
-      ...(route.notes ?? []),
-    ];
+    return [...selector.facts, ...selector.authored_notes, ...(route.notes ?? [])];
   return route.notes ?? [];
 }
 

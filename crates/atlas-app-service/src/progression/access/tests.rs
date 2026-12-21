@@ -599,7 +599,15 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
         advanced.prerequisite_level,
         Some(ProgressionPrerequisiteLevelView::HalfCharacterLevel { .. })
     ));
-    assert!(advanced.repeatable && advanced.requires_bard_muse);
+    assert!(advanced.repeatable);
+    assert_eq!(
+        advanced.option_tag,
+        Some(atlas_domain::SelectedClassOption::BardMuse)
+    );
+    assert_eq!(
+        advanced.facts.last().unwrap(),
+        "Choose a muse through Bard Dedication to access its feats."
+    );
 
     let other = super::super::path_page(
         &reader,
@@ -960,7 +968,7 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
     }
     for record in &mut records {
         record.progression = atlas_record::progression::prepare(
-            &record.record,
+            &atlas_record::progression::RuleInputs::read(&record.record),
             &record.source_path,
             &index,
             &record.content,
@@ -1158,7 +1166,12 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
         index.insert(&item.record, &item.source_path);
     }
     for item in &mut records {
-        item.progression = prepare(&item.record, &item.source_path, &index, &item.content);
+        item.progression = prepare(
+            &atlas_record::progression::RuleInputs::read(&item.record),
+            &item.source_path,
+            &index,
+            &item.content,
+        );
     }
     let mut input = input(records, false);
     input.context.reference_preparation = Some(super::super::graph_preparation());

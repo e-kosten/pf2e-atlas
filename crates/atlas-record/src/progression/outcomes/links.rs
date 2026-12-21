@@ -103,7 +103,7 @@ pub(in crate::progression) fn resolve(
     );
     let relationships = crate::source_record::resolve_source_relationships(source, Some(index));
     support.interpret_with_links(
-        source,
+        &crate::progression::RuleInputs::read(source),
         &ProficiencyLink::prepared(&content, &relationships),
         &super::CreationInput::read(source),
     )

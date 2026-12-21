@@ -269,7 +269,7 @@ fn project_ranges(group: &Alternative) -> Option<Ranges> {
             .effects
             .iter()
             .enumerate()
-            .map(|(i, b)| (&b.effect, i.to_string()))
+            .map(|(i, _)| Some(i.to_string()))
             .collect(),
     );
     effective_ranks(group, &routes)
@@ -468,7 +468,7 @@ fn joint_options_keep_all_routes_including_a_skill_shared_by_both_options() {
             .effects
             .iter()
             .enumerate()
-            .map(|(i, b)| (&b.effect, i.to_string()))
+            .map(|(i, _)| Some(i.to_string()))
             .collect(),
     );
     let table = options(&group, &routes).unwrap();
@@ -704,7 +704,7 @@ fn eligibility_once_per_option_keeps_later_activation_and_focused_requirement() 
             .effects
             .iter()
             .enumerate()
-            .map(|(i, b)| (&b.effect, i.to_string()))
+            .map(|(i, _)| Some(i.to_string()))
             .collect(),
     );
     let rendered = armor_options(&feat(), &group, &routes).unwrap();
@@ -1011,7 +1011,15 @@ fn a_secondary_award_retains_its_independent_requirements() {
         equipment: vec![],
     };
     let alternative = &grant.alternatives[1];
-    let bound = grant.occurrence(1, alternative.effects[0].effect.clone());
+    let mut choices = Vec::new();
+    let prepared = PreparedGrant::training(grant.clone(), &mut choices);
+    let bound = prepared
+        .rank_occurrence(
+            &choices,
+            &prepared.steps[1],
+            alternative.effects[0].effect.clone(),
+        )
+        .unwrap();
     for notes in [
         alternative_notes(&feat(), alternative, &Default::default()),
         super::super::notes(&feat(), &bound, &Default::default()),
@@ -1041,7 +1049,10 @@ fn pinned_alternatives_and_focused_picks_keep_their_own_evidence() {
         for (owner, entry) in pack.as_object().unwrap() {
             let key = RecordKey::parse(owner).unwrap();
             let decisions: Vec<Grant> = serde_json::from_value(entry["grants"].clone()).unwrap();
-            for grant in decisions {
+            for evidence in decisions {
+                let mut choices = Vec::new();
+                let compiled = PreparedGrant::training(evidence.clone(), &mut choices);
+                let grant = &evidence;
                 if grant.alternatives.len() > 1 {
                     alternatives += 1;
                     for alternative in &grant.alternatives[1..] {
@@ -1066,12 +1077,17 @@ fn pinned_alternatives_and_focused_picks_keep_their_own_evidence() {
                     assert_eq!(table.value.rows.len(), 2);
                     assert_eq!(table.value.columns, ["Skill", "If untrained", "If trained"]);
                 }
-                for (option, branch) in grant.branches() {
-                    let Some(position) = branch.effect.pick() else {
-                        continue;
-                    };
+                for (_, step, p) in compiled.ranks() {
+                    let branch = compiled.rank(&choices, step, p).unwrap();
+                    let option = step.option.unwrap_or_default();
                     for effect in branch.outcomes() {
-                        let bound = grant.occurrence(option, effect);
+                        let bound = compiled.rank_occurrence(&choices, step, effect).unwrap();
+                        assert_eq!(bound.grant_key.as_ref(), Some(&grant.key));
+                        assert_eq!(bound.alternative, Some(option));
+                        assert_eq!(bound.replacement, grant.alternatives[option].replacement);
+                        let Some(position) = branch.effect.pick() else {
+                            continue;
+                        };
                         if !matches!(bound.subject, Subject::Skill { .. }) {
                             continue;
                         }
@@ -1096,6 +1112,8 @@ fn pinned_alternatives_and_focused_picks_keep_their_own_evidence() {
                         *picks.entry(owner.to_owned()).or_insert(0usize) += 1;
                     }
                 }
+                let block = RankBlock::project(compiled, &choices, |_| None).unwrap();
+                assert_eq!(block.grant, evidence, "{owner}");
             }
         }
     }
@@ -1155,7 +1173,7 @@ fn skill_lore_and_feat_links_follow_the_selected_option_in_either_order() {
             a.effects
                 .iter()
                 .enumerate()
-                .map(|(i, b)| (&b.effect, format!("route-{i}")))
+                .map(|(i, _)| Some(format!("route-{i}")))
                 .collect(),
         );
         tables::paired_table(a, &routes, pairs, route).unwrap()
@@ -1210,20 +1228,48 @@ fn an_identical_destination_is_not_evidence_of_a_substitution() {
     let mut ordinary = checked.clone();
     ordinary.effect.with_replacement = None;
     let mut substitute = checked.clone();
-    substitute.effect.alternative = Some(1);
+    substitute.effect.lifetime = atlas_domain::GrantLifetime::daily(vec![]);
     let mut unrelated = checked.clone();
     unrelated.effect.activation = Some(feature("divine-defense"));
-    let routes = Routes(vec![
-        (&ordinary.effect, "fixed".into()),
-        (&substitute.effect, "other".into()),
-        (&unrelated.effect, "unrelated".into()),
-        (&checked.effect, "exact".into()),
-    ]);
-    let group = choice(1, vec![checked.clone()]);
-    let table = options(&group, &routes).unwrap();
+    let grant = Grant {
+        key: "training".to_owned(),
+        equipment: vec![],
+        inherited_from: None,
+        alternatives: vec![
+            choice(1, vec![checked, ordinary.clone(), unrelated]),
+            choice(1, vec![substitute]),
+        ],
+    };
+    let mut choices = vec![];
+    let prepared = PreparedGrant::training(grant, &mut choices);
+    let block = RankBlock::project(prepared, &choices, |address| {
+        Some(
+            match address {
+                (0, 0) => "exact",
+                (0, 1) => "fixed",
+                (1, 0) => "unrelated",
+                (2, 0) => "other",
+                _ => unreachable!(),
+            }
+            .to_owned(),
+        )
+    })
+    .unwrap();
+    assert_eq!(
+        block
+            .routes
+            .0
+            .iter()
+            .filter_map(Option::as_deref)
+            .collect::<Vec<_>>(),
+        ["exact", "fixed", "unrelated", "other"]
+    );
+    let group = &block.grant.alternatives[0];
+    let routes = &block.routes;
+    let table = options(group, routes).unwrap();
     assert_eq!(table.rows[0].cells[0].route_id.as_deref(), Some("exact"));
     assert!(
-        wording(&group, true)
+        wording(group, true)
             .1
             .join(" ")
             .contains("you already have the original feat")
@@ -1233,5 +1279,37 @@ fn an_identical_destination_is_not_evidence_of_a_substitution() {
             .1
             .join(" ")
             .contains("the original feat")
+    );
+}
+
+#[test]
+fn armor_threshold_comes_from_the_prepared_guard() {
+    use atlas_domain::ClassProficiency::{Light, Unarmored};
+    let rank = ProficiencyRank::Expert;
+    let category = |category| Subject::ClassCategory { category };
+    let mut trained = subject_award(category(Light), OutcomeSelection::Fixed);
+    let mut expert = trained.clone();
+    expert.effect.rank = rank;
+    expert.effect.activation = Some(Guard::Any(vec![Guard::All(vec![
+        Guard::Test(GuardTest::ClassFeatureRank {
+            class: None,
+            subject: category(Unarmored),
+            rank,
+        }),
+        Guard::Test(GuardTest::Level {
+            comparison: GrantComparison::AtLeast,
+            level: 15,
+        }),
+    ])]));
+    let mut alternatives = choice(0, vec![expert.clone(), trained.clone()]);
+    assert_eq!(tables::armor_training_level(&alternatives), Some(15));
+    alternatives.effects.reverse();
+    assert_eq!(tables::armor_training_level(&alternatives), Some(15));
+    trained.effect.subject = Subject::Skill {
+        name: "Deception".into(),
+    };
+    assert_eq!(
+        tables::armor_training_level(&choice(0, vec![trained, expert])),
+        None
     );
 }

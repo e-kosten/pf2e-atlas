@@ -210,7 +210,10 @@ one page. Keyed parts avoid both costs. An inbound-only target can use the
 reverse index without a provider header.
 
 Directed awards use the existing edge table. A condition can govern several
-effects together and stays on the prepared decision. Indexing each finite
+effects together and stays on the prepared decision. Readers retain the
+effect address through presentation because identical ranks can belong to
+different stages or alternatives. Only preparation consults source declarations,
+including for schedules displayed as tables. Indexing each finite
 result separately keeps exact filters and neighbor discovery inexpensive.
 Publication checks the complete projection. A normal page resolves only
 its requested witnesses. Deep validation detects damage outside those pages.

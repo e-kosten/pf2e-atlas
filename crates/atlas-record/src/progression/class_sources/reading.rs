@@ -10,7 +10,7 @@ use crate::{
     },
     source_record::{
         FieldAvailability, ItemSourceView, SourceBackedRecord, SourceContentOutcome,
-        SourceFieldView as Field, SourceNodeView, class_firearms_and_crossbows, class_skill_choice,
+        SourceFieldView as Field, SourceNodeView, class_choices::class_firearms_and_crossbows,
     },
 };
 use atlas_domain::{ProficiencyState, ProficiencySubject, QueryFieldState, RecordKey};
@@ -194,14 +194,15 @@ impl ClassPreparation {
 
     pub fn schedule(
         &self,
-        source: &SourceBackedRecord,
+        rules: &crate::progression::RuleInputs<'_>,
         hash: &str,
         input: &CreationInput<'_>,
         links: &[ProficiencyLink],
         content: &[SourceContentOutcome],
         admitted: bool,
     ) -> Option<ClassSchedule> {
-        let SourceNodeView::Item(item @ ItemSourceView::ClassSource(class)) =
+        let source = rules.record;
+        let SourceNodeView::Item(ItemSourceView::ClassSource(class)) =
             SourceNodeView::from(source.source())
         else {
             return None;
@@ -264,7 +265,7 @@ impl ClassPreparation {
             .iter()
             .filter_map(|key| unique.iter().position(|value| *value == key))
             .collect();
-        let weapons = class_firearms_and_crossbows(item)
+        let weapons = class_firearms_and_crossbows(&rules.slots)
             .into_iter()
             .map(|(label, rank)| (label.to_owned(), rank as u8))
             .collect::<Vec<_>>();
@@ -283,7 +284,7 @@ impl ClassPreparation {
                 .into(),
             skills: input.skills.map(tokens).into(),
             additional_skills: input.additional_skills.map(Clone::clone).into(),
-            skill_choices: class_skill_choice(item),
+            skill_choices: rules.class_skill_choice(),
             weapon_group: if redundant {
                 Field::NotApplicable
             } else {

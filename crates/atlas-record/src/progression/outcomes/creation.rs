@@ -3,7 +3,8 @@
 use super::*;
 use crate::source_record::SourceFieldView as Field;
 use atlas_domain::{
-    ClassProficiency, OutcomeTrigger, ProficiencyChange, ProficiencyGrant, ProficiencyState,
+    ClassProficiency, OutcomeTrigger, ProficiencyAlternative, ProficiencyChange, ProficiencyGrant,
+    ProficiencyState,
 };
 use atlas_foundry_model::generated::{PhysicalSystemSourceApexAttribute as Attribute, SkillSlug};
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,62 @@ fn rank<'a>(value: Field<'a, &'a Number>) -> Field<'a, ProficiencyState> {
             Field::Value,
         )
     })
+}
+
+fn starting_skill_write(effect: &ActiveEffectLikeRule) -> Option<PromptRef<'_>> {
+    let reference = PromptRef::skill_path(effect.path.as_value()?)?;
+    (matches!(reference.member, None | Some("skill"))
+        && supported_upgrade(effect)
+        && super::super::subjects::supported_fields(effect)
+        && matches!(effect.value.as_value(), Some(JSONValue::Number(n)) if n.as_u64()==Some(1))
+        && class_choices::unconditional(
+            &effect.ignored,
+            &effect.predicate,
+            &effect.requires_equipped,
+            &effect.requires_investment,
+        ))
+    .then_some(reference)
+}
+
+impl RuleInputs<'_> {
+    /// A class's literal starting skill prompt must drive one unconditional rank write.
+    pub(in crate::progression) fn class_skill_choice(&self) -> Option<Vec<String>> {
+        use atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaPhase::ApplyAEs;
+        let mut prompts = self.indexed().filter_map(|(index, rule)| {
+            let RuleSource::ActiveEffectLike(effect) = rule else {
+                return None;
+            };
+            let reference = starting_skill_write(effect)?;
+            if reference.member.is_some()
+                || !matches!(
+                    effect.phase,
+                    SourcePresence::Missing | SourcePresence::Value(ApplyAEs)
+                )
+                || effect.merge.as_value() == Some(&true)
+            {
+                return None;
+            }
+            let (producer, choice) = self.pending(reference.flag)?;
+            if producer >= index {
+                return None;
+            }
+            let Choices::Array(options) = choice.choices.as_value()? else {
+                return None;
+            };
+            options
+                .iter()
+                .map(|option| {
+                    if !matches!(option.predicate, SourcePresence::Missing) {
+                        return None;
+                    }
+                    class_choices::literal_skill_option(option.value.as_value()?, false)
+                })
+                .collect::<Option<Vec<_>>>()
+                .filter(|values| !values.is_empty())
+        });
+        let values = prompts.next()?;
+        prompts.next().is_none().then_some(values)
+    }
 }
 
 impl<'a> CreationInput<'a> {
@@ -176,9 +233,10 @@ impl<'a> CreationInput<'a> {
     /// for the table without admitting any progression evidence.
     pub fn authored(
         &self,
-        record: &SourceBackedRecord,
+        rules: &RuleInputs<'_>,
         grants: Option<&[ProficiencyGrant]>,
     ) -> Option<CreationSupplement> {
+        let record = rules.record;
         let SourceNodeView::Item(item @ ItemSourceView::BackgroundSource(_)) =
             SourceNodeView::from(record.source())
         else {
@@ -215,35 +273,18 @@ impl<'a> CreationInput<'a> {
                 groups.push(StartingGroup::fixed(skill));
             }
         }
-        let rules = evidence_rules(record, item);
         let context = Context {
             record,
             item,
-            rules: &rules,
+            rules,
         };
-        for (index, rule) in rules.iter().enumerate() {
-            let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
+        for (index, rule) in rules.indexed() {
+            let RuleSource::ActiveEffectLike(effect) = rule else {
                 continue;
             };
-            let Some(path) = effect.path.as_value() else {
+            let Some(reference) = starting_skill_write(effect) else {
                 continue;
             };
-            let Some(reference) = PromptRef::skill_path(path) else {
-                continue;
-            };
-            if !matches!(reference.member, None | Some("skill"))
-                || !supported_upgrade(effect)
-                || !super::super::subjects::supported_fields(effect)
-                || !matches!(effect.value.as_value(),Some(JSONValue::Number(n)) if n.as_u64()==Some(1))
-                || !class_choices::unconditional(
-                    &effect.ignored,
-                    &effect.predicate,
-                    &effect.requires_equipped,
-                    &effect.requires_investment,
-                )
-            {
-                continue;
-            }
             let Some((producer, prompt)) = context.skill_prompt(index, reference.flag) else {
                 continue;
             };
@@ -280,15 +321,15 @@ impl<'a> CreationInput<'a> {
         (!groups.is_empty() || !lore.is_empty()).then_some(CreationSupplement { groups, lore })
     }
 
-    pub fn project(
+    pub fn project<'g>(
         &self,
         supplement: Option<&CreationSupplement>,
-        grants: &[ProficiencyGrant],
+        alternatives: impl IntoIterator<Item = &'g ProficiencyAlternative>,
     ) -> CreationProjection<'a> {
         let skill_training = if matches!(self.lore, Field::NotApplicable) {
             Field::NotApplicable
         } else {
-            let groups = StartingGroup::for_background(supplement, grants);
+            let groups = StartingGroup::for_background(supplement, alternatives);
             let skills: Vec<_> = groups
                 .iter()
                 .flat_map(|g| &g.options)
@@ -448,67 +489,64 @@ impl StartingGroup {
         }
     }
 
-    pub fn for_background(
+    pub fn for_background<'g>(
         supplement: Option<&CreationSupplement>,
-        grants: &[ProficiencyGrant],
+        alternatives: impl IntoIterator<Item = &'g ProficiencyAlternative>,
     ) -> Vec<Self> {
         if let Some(supplement) = supplement.filter(|s| !s.groups.is_empty()) {
             return supplement.groups.clone();
         }
         let mut groups = Vec::new();
-        for grant in grants {
-            for alt in &grant.alternatives {
-                let mut group = Self {
-                    picks: alt.picks,
-                    distinct: alt.distinct,
-                    ..Default::default()
-                };
-                for branch in &alt.effects {
-                    if branch.timing.trigger != OutcomeTrigger::Acquisition {
+        for alt in alternatives {
+            let mut group = Self {
+                picks: alt.picks,
+                distinct: alt.distinct,
+                ..Default::default()
+            };
+            for branch in &alt.effects {
+                if branch.timing.trigger != OutcomeTrigger::Acquisition {
+                    continue;
+                }
+                for row in branch.outcomes() {
+                    let Some(mut option) = StartingOption::from_row(&row) else {
                         continue;
-                    }
-                    for row in branch.outcomes() {
-                        let Some(mut option) = StartingOption::from_row(&row) else {
-                            continue;
-                        };
-                        if row.option.is_some() {
-                            for sibling in &alt.effects {
-                                if sibling.effect.producer == row.producer
-                                    && sibling.effect.option == row.option
-                                    && sibling.timing.trigger == OutcomeTrigger::Acquisition
-                                    && sibling.effect.lifetime.supports_permanent_training()
-                                    && let ProficiencySubject::Lore { name } =
-                                        &sibling.effect.subject
-                                {
-                                    option.lore.push(name.clone());
-                                }
+                    };
+                    if row.option.is_some() {
+                        for sibling in &alt.effects {
+                            if sibling.effect.producer == row.producer
+                                && sibling.effect.option == row.option
+                                && sibling.timing.trigger == OutcomeTrigger::Acquisition
+                                && sibling.effect.lifetime.supports_permanent_training()
+                                && let ProficiencySubject::Lore { name } = &sibling.effect.subject
+                            {
+                                option.lore.push(name.clone());
                             }
                         }
-                        group.optional |= row.optional_choice;
-                        group.open |= row.selection == OutcomeSelection::Open;
-                        group.gm |= row.decision == Some(ProficiencyDecision::GameMaster);
-                        for text in row.restrictions {
-                            if !group.restrictions.contains(&text) {
-                                group.restrictions.push(text)
-                            }
-                        }
-                        if !group.options.contains(&option) {
-                            group.options.push(option)
+                    }
+                    group.optional |= row.optional_choice;
+                    group.open |= row.selection == OutcomeSelection::Open;
+                    group.gm |= row.decision == Some(ProficiencyDecision::GameMaster);
+                    for text in row.restrictions {
+                        if !group.restrictions.contains(&text) {
+                            group.restrictions.push(text)
                         }
                     }
+                    if !group.options.contains(&option) {
+                        group.options.push(option)
+                    }
                 }
-                if !group.options.is_empty()
-                    && (!group.distinct
-                        || group
-                            .options
-                            .iter()
-                            .map(|o| &o.name)
-                            .collect::<std::collections::BTreeSet<_>>()
-                            .len()
-                            >= usize::from(group.picks))
-                {
-                    groups.push(group)
-                }
+            }
+            if !group.options.is_empty()
+                && (!group.distinct
+                    || group
+                        .options
+                        .iter()
+                        .map(|o| &o.name)
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .len()
+                        >= usize::from(group.picks))
+            {
+                groups.push(group)
             }
         }
         groups

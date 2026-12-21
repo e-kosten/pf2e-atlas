@@ -861,9 +861,11 @@ fn written_choice_proves_only_its_simultaneous_grant() {
     }
     let proof = |doc: &serde_json::Value, field: &str| {
         let provider = record("feats-srd", doc.clone());
-        let grant = declared_grant_condition(&provider, field).unwrap();
+        let grant =
+            declared_grant_condition(&crate::progression::RuleInputs::read(&provider), field)
+                .unwrap();
         subjects::coaward_training(
-            &provider,
+            &crate::progression::RuleInputs::read(&provider),
             &grant,
             field,
             &atlas_domain::RecordKey::parse("feats-srd:1Bt7uCW2WI4sM84P").unwrap(),

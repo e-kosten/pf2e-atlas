@@ -478,7 +478,7 @@ fn path_page(
                     }
                     route.notes = notes;
                     if let Some(receipt) = receipt {
-                        terms.insert(route.id.clone(), page::Terms::Award(receipt, None));
+                        terms.insert(route.id.clone(), page::Terms::Award(receipt));
                     } else if let Some(mechanism) = mechanism {
                         terms.insert(route.id.clone(), page::Terms::Access(mechanism));
                     }
@@ -1651,7 +1651,7 @@ mod tests {
                 }
                 for entry in &mut records {
                     entry.progression = prepare(
-                        &entry.record,
+                        &atlas_record::progression::RuleInputs::read(&entry.record),
                         &entry.source_path,
                         &progression,
                         &entry.content,

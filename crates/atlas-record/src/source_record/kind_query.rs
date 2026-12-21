@@ -67,12 +67,6 @@ fn skill_slug(value: &str) -> Option<SkillSlug> {
     SkillSlug::deserialize(StrDeserializer::<serde::de::value::Error>::new(value)).ok()
 }
 
-pub(super) fn skill_binding(path: &str) -> Option<(&str, bool)> {
-    let reference = crate::progression::PromptRef::skill_path(path)?;
-    matches!(reference.member, None | Some("skill"))
-        .then_some((reference.flag, reference.member.is_some()))
-}
-
 pub(super) fn choice_skill(value: &StringOrNumberOrObject, nested: bool) -> Option<SkillSlug> {
     match (value, nested) {
         (StringOrNumberOrObject::String(skill), false) => skill_slug(skill),

@@ -4,10 +4,10 @@ use super::{
 };
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
-    ProgressionAccessMechanismView as Mechanism, ProgressionConnectionScope as Scope,
-    ProgressionGraphLinkView, ProgressionGraphPageView, ProgressionPathAccessKind,
-    ProgressionPathAccessView, ProgressionPathDirection, ProgressionRelatedSubjectView,
-    ProgressionRouteEvidenceKind, ProgressionSubject, ProgressionSubjectView,
+    ProgressionConnectionScope as Scope, ProgressionGraphLinkView, ProgressionGraphPageView,
+    ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
+    ProgressionRelatedSubjectView, ProgressionRouteEvidenceKind, ProgressionSubject,
+    ProgressionSubjectView,
 };
 use atlas_domain::GuardTest;
 use atlas_domain::{
@@ -203,7 +203,15 @@ pub(super) fn record_paths(
                 declared
                     .entries
                     .iter()
-                    .map(|p| &p.record)
+                    .flat_map(|p| {
+                        std::iter::once(&p.record).chain(
+                            p.receipt
+                                .terms
+                                .substitution
+                                .as_ref()
+                                .map(|pair| &pair.original),
+                        )
+                    })
                     .chain((direction == ProgressionPathDirection::Incoming).then_some(key)),
             )?;
             for path in declared.entries {
@@ -234,7 +242,7 @@ pub(super) fn record_paths(
                     &receipt.target,
                     &identity,
                     printed_level,
-                    Mechanism::DeclaredGrant { declaration: None },
+                    qualification::declared_mechanism(&receipt, path.earlier, &records),
                     receipt.level.map(|level| {
                         if offered {
                             atlas_app_model::ProgressionRouteLevelView::Offered { level }
@@ -250,7 +258,7 @@ pub(super) fn record_paths(
                 }
                 selection.terms.insert(
                     route.id.clone(),
-                    super::page::Terms::Award(Box::new(receipt), path.earlier.map(Box::new)),
+                    super::page::Terms::Award(Box::new(receipt)),
                 );
                 response.links.push(ProgressionGraphLinkView {
                     neighbor: record_node(retrieval, record),
@@ -295,13 +303,20 @@ pub(super) fn record_paths(
             ));
         }
         let mut keys = outcome_keys(&page.entries)?;
-        keys.extend(page.paired.values().cloned());
-        for grant in &page.grants {
-            keys.extend(grant.inherited_from.iter().cloned());
-            keys.extend(grant.equipment.iter().map(|e| e.record.clone()));
-            for (_, branch) in grant.branches() {
+        let mut blocks = Vec::with_capacity(page.grants.len());
+        for (part, grant) in page.grants {
+            let block = super::outcomes::RankBlock::project(grant, &page.choices, |(s, e)| {
+                page.rank_routes
+                    .get(&(part, s, e))
+                    .map(|&i| outcome_id(&page.entries[i]))
+            })?;
+            keys.extend(block.paired.values().cloned());
+            keys.extend(block.grant.inherited_from.iter().cloned());
+            keys.extend(block.grant.equipment.iter().map(|e| e.record.clone()));
+            for (_, branch) in block.grant.branches() {
                 effect_keys(&branch.effect, &mut keys)?;
             }
+            blocks.push(block);
         }
         for p in &page.entries {
             if let Effect::Deferred(g) = &p.outcome {
@@ -314,14 +329,9 @@ pub(super) fn record_paths(
             }
         }
         let records = summaries(retrieval, keys.iter())?;
-        for grant in page.grants {
+        for block in blocks {
             response.grants.push(super::outcomes::grant_view(
-                key,
-                grant,
-                &page.entries,
-                retrieval,
-                &records,
-                &page.paired,
+                key, block, retrieval, &records,
             )?);
         }
         let covered = response
@@ -936,7 +946,12 @@ mod tests {
         }
         for entry in &mut data.records {
             entry.preparation_context_hash.clone_from(&hash);
-            entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+            entry.progression = prepare(
+                &atlas_record::progression::RuleInputs::read(&entry.record),
+                &entry.source_path,
+                &index,
+                &entry.content,
+            );
         }
         let provider = data.records[0].record.key().clone();
         let target = data.records[1].record.key().clone();
@@ -1004,7 +1019,12 @@ mod tests {
         }
         for entry in &mut data.records {
             entry.preparation_context_hash.clone_from(&hash);
-            entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+            entry.progression = prepare(
+                &atlas_record::progression::RuleInputs::read(&entry.record),
+                &entry.source_path,
+                &index,
+                &entry.content,
+            );
         }
         let key = data.records[0].record.key().clone();
         let (retrieval, _artifact) = open_input_fixture(data).unwrap();
@@ -1096,7 +1116,12 @@ mod tests {
         }
         for entry in &mut data.records {
             entry.preparation_context_hash.clone_from(&hash);
-            entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+            entry.progression = prepare(
+                &atlas_record::progression::RuleInputs::read(&entry.record),
+                &entry.source_path,
+                &index,
+                &entry.content,
+            );
         }
         let (reader, _fixture) = open_input_fixture(data).unwrap();
         let all = reader.progression_subject_evidence(None).unwrap();
@@ -1180,7 +1205,12 @@ mod tests {
             index.insert(&entry.record, &entry.source_path);
         }
         for entry in &mut records {
-            entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+            entry.progression = prepare(
+                &atlas_record::progression::RuleInputs::read(&entry.record),
+                &entry.source_path,
+                &index,
+                &entry.content,
+            );
         }
         let mut input = input(records, false);
         input.context.reference_preparation = Some(graph_preparation());
@@ -1361,7 +1391,12 @@ mod tests {
             index.insert(&entry.record, &entry.source_path);
         }
         for entry in &mut records {
-            entry.progression = prepare(&entry.record, &entry.source_path, &index, &entry.content);
+            entry.progression = prepare(
+                &atlas_record::progression::RuleInputs::read(&entry.record),
+                &entry.source_path,
+                &index,
+                &entry.content,
+            );
         }
         let mut input = input(records, false);
         input.context.reference_preparation = Some(graph_preparation());

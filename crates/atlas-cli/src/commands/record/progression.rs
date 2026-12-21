@@ -978,31 +978,7 @@ fn print_selector(selector: &ProgressionSelectorView, indent: usize) {
         indent,
         &format!("Selector level {}", selector.selector_level),
     );
-    if let Some(maximum) = selector.maximum_feat_level {
-        line(
-            indent,
-            &format!("Choose a feat of level {maximum} or lower"),
-        );
-    }
-    for slug in &selector.excluded_traits {
-        line(indent, &format!("Excludes feats with the {slug} trait"));
-    }
-    if let Some(atlas_app_model::ProgressionPrerequisiteLevelView::HalfCharacterLevel {
-        authored_text,
-    }) = &selector.prerequisite_level
-    {
-        line(indent, authored_text);
-    }
-    if selector.repeatable {
-        line(indent, "Can be selected more than once");
-    }
-    if selector.requires_bard_muse {
-        line(
-            indent,
-            "Choose a muse through Bard Dedication to access its feats.",
-        );
-    }
-    for note in &selector.authored_notes {
+    for note in selector.facts.iter().chain(&selector.authored_notes) {
         line(indent, note);
     }
 }

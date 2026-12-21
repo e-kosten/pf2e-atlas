@@ -2,8 +2,8 @@
 //! domains against indexed candidates in either direction, including paging.
 use super::*;
 use atlas_record::{
+    progression::RuleInputs,
     progression::access::selectable::{self, Pool},
-    source_record::SourceBackedRecord,
 };
 use std::collections::BTreeMap;
 
@@ -19,9 +19,9 @@ pub(crate) struct SelectorPreparation {
 }
 
 impl SelectorPreparation {
-    pub(crate) fn observe(&mut self, record: &SourceBackedRecord) {
-        if let Some(checked) = selectable::checked(record) {
-            self.checked.insert(record.key().clone(), checked);
+    pub(crate) fn observe(&mut self, rules: &RuleInputs<'_>) {
+        if let Some(checked) = selectable::checked(rules) {
+            self.checked.insert(rules.record().key().clone(), checked);
         }
     }
 

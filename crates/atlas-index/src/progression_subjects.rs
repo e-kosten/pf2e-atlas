@@ -18,8 +18,11 @@ pub struct ProgressionSubjectEvidence {
 
 #[derive(Default)]
 pub struct OutcomePage {
-    pub paired: BTreeMap<(usize, usize), RecordKey>,
-    pub grants: Vec<atlas_domain::ProficiencyGrant>,
+    pub choices: Vec<atlas_record::progression::grants::Choice>,
+    pub grants: BTreeMap<usize, atlas_record::progression::grants::Grant>,
+    /// A concrete provider rank's (part, step, effect) points at its exact
+    /// entry. Open and symbolic branches have no individual forward link.
+    pub rank_routes: BTreeMap<(usize, usize, usize), usize>,
     pub entries: Vec<OutcomePath>,
     pub has_more: bool,
     pub diagnostics: Vec<atlas_record::progression::ProficiencyDiagnostic>,

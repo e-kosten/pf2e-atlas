@@ -937,7 +937,7 @@ pub(super) fn diagnostic(
 mod presentation;
 pub(super) use presentation::{presentation, section};
 mod grants;
-pub(super) use grants::grant_view;
+pub(super) use grants::{RankBlock, grant_view};
 
 #[cfg(test)]
 mod tests;

@@ -120,7 +120,7 @@ impl Context<'_> {
             _ => {}
         }
         let expression = super::super::grant_predicate::interpret(
-            self.record,
+            self.rules,
             self.item,
             std::slice::from_ref(atom),
             None,
@@ -177,4 +177,32 @@ pub(super) fn check_activation(row: &mut ProficiencyOutcome) -> bool {
             .into_iter()
             .flatten()
             .all(|c| valid(c, row.producer.unwrap_or(index)))
+}
+
+impl RuleInputs<'_> {
+    /// Literal selections and skill awards share exactly the same check
+    /// for eligibility on a ChoiceSet entry.
+    pub(in crate::progression) fn checked_literal(
+        &self,
+        entry: &Entry,
+    ) -> Option<crate::progression::grants::Literal> {
+        let Value::String(value) = entry.value.as_value()? else {
+            return None;
+        };
+        if !entry.additional_fields.fields().is_empty() {
+            return None;
+        }
+        let SourceNodeView::Item(item) = SourceNodeView::from(self.record.source()) else {
+            return None;
+        };
+        let context = Context {
+            record: self.record,
+            item,
+            rules: self,
+        };
+        Some(crate::progression::grants::Literal {
+            value: value.clone(),
+            eligibility: context.eligibility(entry)?,
+        })
+    }
 }

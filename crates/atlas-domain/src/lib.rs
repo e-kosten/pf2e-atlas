@@ -38,7 +38,7 @@ pub use deferred::{DeferredGrant, DeferredGrantScope, EarlierChoice};
 mod grant;
 pub use grant::{
     ActivationCondition, Condition, GrantChoice, GrantComparison, GrantOption, GuardTest,
-    UnsupportedGrantReason,
+    ProgressionGrantTriggerTiming, UnsupportedGrantReason,
 };
 
 mod name_lookup;

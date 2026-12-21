@@ -52,16 +52,13 @@ fn award(has_pieces: bool, level: u8) -> ProficiencyGrant {
 }
 
 #[test]
-fn summary_is_bound_to_the_grant_and_independent_of_branch_order() {
-    let owner = atlas_domain::RecordKey::parse("feats-srd:8foxmfC6FFT3oYpV").unwrap();
-    let mut grant = award(false, 2);
-    grant.alternatives[0].effects.reverse();
-    let schedule = armor_training_schedule(&owner, &grant).unwrap();
-    assert_eq!(schedule.unarmored_expert_level, 13);
+fn additive_training_preserves_declared_armor_order() {
+    let grant = award(false, 2);
     assert_eq!(
-        schedule
-            .categories
-            .iter()
+        grant
+            .branches()
+            .map(|(_, b)| &b.effect)
+            .filter(|p| p.rank == Trained)
             .map(|p| (p.subject.clone(), p.eligibility.is_some()))
             .collect::<Vec<_>>(),
         [
@@ -70,10 +67,6 @@ fn summary_is_bound_to_the_grant_and_independent_of_branch_order() {
             (subject(Heavy), true)
         ]
     );
-    let foreign = atlas_domain::RecordKey::parse("feats-srd:0XdK3BJBA66jBcbQ").unwrap();
-    assert!(armor_training_schedule(&foreign, &grant).is_none());
-    grant.key.push_str(":other");
-    assert!(armor_training_schedule(&owner, &grant).is_none());
 }
 
 #[test]
@@ -138,13 +131,6 @@ fn prior_training_only_controls_additional_armor_and_stays_with_every_rank() {
 fn class_proficiency_is_a_trigger_not_an_automatic_increase_at_thirteen() {
     for level in [2, 15] {
         let grant = award(false, level);
-        let owner = atlas_domain::RecordKey::parse("feats-srd:8foxmfC6FFT3oYpV").unwrap();
-        assert_eq!(
-            armor_training_schedule(&owner, &grant)
-                .unwrap()
-                .unarmored_expert_level,
-            13
-        );
         for (_, branch) in grant.branches() {
             let p = &branch.effect;
             assert!(p.level.is_none());

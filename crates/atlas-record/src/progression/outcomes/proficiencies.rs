@@ -196,7 +196,7 @@ use ClassProficiency::{Heavy, Light, Medium};
 
 pub(super) fn append_rules(context: &Context<'_>, evidence: &mut SourceDecisions) {
     let mut armor_ranks = super::defense::reviewed_ranks(context, evidence);
-    for (index, rule) in context.rules.iter().enumerate() {
+    for (index, rule) in context.rules.slots.iter().enumerate() {
         let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
             continue;
         };

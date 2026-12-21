@@ -91,12 +91,25 @@ impl<T> Condition<T> {
     }
 }
 
+/// When the condition on an award is evaluated, independent of its earliest level.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionGrantTriggerTiming {
+    OnGrant,
+    Rechecked,
+    Unresolved,
+}
+
 pub type ActivationCondition = Condition<GuardTest>;
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GuardTest {
+    Capability {
+        test: crate::CapabilityGuard,
+    },
     /// An absent condition makes no rank assertion.
     PriorRank {
         subject: ProficiencySubject,

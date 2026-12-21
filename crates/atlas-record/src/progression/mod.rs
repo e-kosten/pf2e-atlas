@@ -15,6 +15,8 @@ pub mod companions;
 mod deferred;
 pub use deferred::DeferredGrantPreparation;
 mod grant_predicate;
+mod rules;
+pub use rules::RuleInputs;
 mod identity;
 pub use identity::{
     ProgressionSubject, attribute_minimum, capability, capability_key, companion_capability,
@@ -23,23 +25,20 @@ pub use identity::{
 };
 mod mappings;
 mod outcomes;
-pub(crate) use outcomes::PromptRef;
 mod parse;
 pub mod timing;
 pub use outcomes::{
-    ActivationCondition, ArmorTrainingSchedule, CheckedSubstitution, CreationInput,
-    CreationProjection, CreationSupplement, OutcomeDuration, OutcomeSelection, PairedAward,
-    ProficiencyDiagnostic, ProficiencyEvidence, ProficiencyIssue, ProficiencyLink,
-    ProficiencyOutcome, ProficiencySupport, StartingGroup, StartingOption, SubstitutionClaim,
-    SubstitutionDecision, armor_training_schedule, feat_substitutions, proficiency_evidence,
-    restricted_lore, symbolic_providers,
+    ActivationCondition, CheckedSubstitution, CreationInput, CreationProjection,
+    CreationSupplement, OutcomeDuration, OutcomeSelection, PairedAward, ProficiencyDiagnostic,
+    ProficiencyEvidence, ProficiencyIssue, ProficiencyLink, ProficiencyOutcome, ProficiencySupport,
+    StartingGroup, StartingOption, SubstitutionClaim, SubstitutionDecision, feat_substitutions,
+    proficiency_evidence, restricted_lore, symbolic_providers,
 };
 mod spell_advancement;
 pub use spell_advancement::SpellAdvancementPreparation;
 mod subjects;
-pub use subjects::{
-    AwardSkills, Declaration, FixedSkillGrant, SkillChoiceGrant, declared_grant_condition,
-};
+use subjects::declared_grant_condition;
+pub use subjects::{AwardSkills, Declaration, FixedSkillGrant, SkillChoiceGrant};
 #[cfg(test)]
 mod tests;
 mod title;
@@ -57,7 +56,7 @@ pub use atlas_domain::{
 };
 use atlas_domain::{CompanionCapability, RecordKey, TraitKey};
 use atlas_foundry_model::{
-    RuleSource, SourceContext, SourcePresence,
+    RuleSource, SourcePresence,
     generated::{FeatSystemSourceCategory, JSONValue, SourceFromSchemaAELikeSchemaMode},
 };
 pub use build_condition::{
@@ -279,7 +278,8 @@ pub struct ProgressionIndex {
 }
 
 impl ProgressionCandidate {
-    pub fn from_record(record: &SourceBackedRecord, source_path: &str) -> Option<Self> {
+    pub fn from_record(rules: &RuleInputs<'_>, source_path: &str) -> Option<Self> {
+        let record = rules.record;
         if !participates_in_title_lookup(record.key().pack().as_str()) {
             return None;
         }
@@ -323,7 +323,7 @@ impl ProgressionCandidate {
             key: record.key().clone(),
             family,
             class_feature,
-            assurance_skill_choice: name == "Assurance" && has_assurance_skill_choice(item),
+            assurance_skill_choice: name == "Assurance" && has_assurance_skill_choice(rules),
             verified_example: binding::matches_example(record, item),
             name,
             archetype: archetype_folder(source_path).map(str::to_owned),
@@ -335,7 +335,7 @@ impl ProgressionCandidate {
                     .value()
                     .is_some_and(|traits| traits.iter().any(|key| key == "stance")),
             class_choices,
-            item_choices: build_condition::declared_choices(record.key(), item),
+            item_choices: build_condition::declared_choices(rules, item),
             philosophy: matches!(item, ItemSourceView::DeitySource(deity)
                 if deity.system.as_value().is_some_and(|system| system.category.as_value()
                     == Some(&atlas_foundry_model::generated::DeityCategory::Philosophy))),
@@ -356,7 +356,9 @@ impl ProgressionIndex {
     }
 
     pub fn insert(&mut self, record: &SourceBackedRecord, source_path: &str) {
-        if let Some(candidate) = ProgressionCandidate::from_record(record, source_path) {
+        if let Some(candidate) =
+            ProgressionCandidate::from_record(&RuleInputs::read(record), source_path)
+        {
             self.insert_candidate(candidate);
         }
     }
@@ -450,20 +452,15 @@ impl ProgressionIndex {
     }
 }
 
-fn has_assurance_skill_choice(item: ItemSourceView<'_>) -> bool {
-    use crate::source_record::class_choices::{pending_choice, rules};
+fn has_assurance_skill_choice(rules: &RuleInputs<'_>) -> bool {
     use atlas_foundry_model::generated::SourceFromSchemaChoiceSetSchemaChoices::ChoiceSetConfig;
-    rules(item).is_some_and(|rules| {
-        rules
-            .iter()
-            .filter(|rule| {
-                matches!(rule, RuleSource::ChoiceSet(choice) if pending_choice(choice)
-            && choice.flag.as_value().is_some_and(|flag| flag == "assurance")
+    rules.pending("assurance").is_some_and(|(_, choice)| {
+        choice
+            .flag
+            .as_value()
+            .is_some_and(|flag| flag == "assurance")
             && matches!(choice.choices.as_value(), Some(ChoiceSetConfig(config))
-                if config.config.as_value().is_some_and(|value| value == "skills")))
-            })
-            .count()
-            == 1
+                if config.config.as_value().is_some_and(|value| value == "skills"))
     })
 }
 
@@ -522,11 +519,12 @@ pub fn is_standalone_casting_operand(text: &str) -> bool {
 }
 
 pub fn prepare(
-    record: &SourceBackedRecord,
+    rules: &RuleInputs<'_>,
     source_path: &str,
     index: &ProgressionIndex,
     content: &[SourceContentOutcome],
 ) -> Option<ProgressionRecord> {
+    let record = rules.record;
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return None;
     };
@@ -585,7 +583,7 @@ pub fn prepare(
             .nth(4)
             .and_then(|index| index.parse::<usize>().ok())
     });
-    let ancestry_access = ancestry_feat_access(record.key(), item, content);
+    let ancestry_access = ancestry_feat_access(rules, item, content);
     (!requirements.is_empty() || !ancestry_access.is_empty()).then_some(ProgressionRecord {
         requirements,
         ancestry_access,
@@ -593,7 +591,7 @@ pub fn prepare(
 }
 
 fn ancestry_feat_access(
-    record: &RecordKey,
+    rules: &RuleInputs<'_>,
     item: ItemSourceView<'_>,
     content: &[SourceContentOutcome],
 ) -> Vec<AncestryFeatAccess> {
@@ -602,20 +600,8 @@ fn ancestry_feat_access(
     }
     let mut output = Vec::new();
     let mut seen = BTreeSet::new();
-    for (index, raw) in item.rules().value().unwrap_or_default().iter().enumerate() {
-        if raw
-            .key
-            .as_value()
-            .is_none_or(|key| key != "ActiveEffectLike")
-        {
-            continue;
-        }
-        let field = format!("/system/rules/{index}");
-        let Ok(RuleSource::ActiveEffectLike(rule)) = raw.interpret(SourceContext::new(
-            record.to_string(),
-            "progression",
-            &field,
-        )) else {
+    for (index, rule) in rules.indexed() {
+        let RuleSource::ActiveEffectLike(rule) = rule else {
             continue;
         };
         let Some(JSONValue::String(value)) = rule.value.as_value() else {
@@ -647,9 +633,9 @@ fn ancestry_feat_access(
             output.push(AncestryFeatAccess {
                 trait_key: value.clone(),
                 locator: SourceContentLocator {
-                    record: record.clone(),
+                    record: rules.record.key().clone(),
                     owners: Vec::new(),
-                    field: format!("{field}/value"),
+                    field: format!("/system/rules/{index}/value"),
                 },
             });
         }

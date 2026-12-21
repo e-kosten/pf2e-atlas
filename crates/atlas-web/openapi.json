@@ -13744,6 +13744,24 @@
       "GuardTest": {
         "oneOf": [
           {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "capability"
+                ],
+                "type": "string"
+              },
+              "test": {
+                "$ref": "#/components/schemas/CapabilityGuard"
+              }
+            },
+            "required": [
+              "test",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "description": "An absent condition makes no rank assertion.",
             "properties": {
               "comparison": {
@@ -19537,6 +19555,7 @@
         "type": "object"
       },
       "ProgressionGrantTriggerTiming": {
+        "description": "When the condition on an award is evaluated, independent of its earliest level.",
         "enum": [
           "on_grant",
           "rechecked",
@@ -22674,6 +22693,12 @@
             },
             "type": "array"
           },
+          "facts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "maximum_feat_level": {
             "format": "int32",
             "minimum": 0,
@@ -22685,6 +22710,16 @@
           "occurrence_id": {
             "description": "The checked selector declaration, distinct from any listing of the selector.",
             "type": "string"
+          },
+          "option_tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SelectedClassOption"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "prerequisite_level": {
             "oneOf": [
@@ -22699,9 +22734,6 @@
           "repeatable": {
             "type": "boolean"
           },
-          "requires_bard_muse": {
-            "type": "boolean"
-          },
           "selector_level": {
             "format": "int32",
             "minimum": 0,
@@ -22714,7 +22746,7 @@
           "selector_level",
           "excluded_traits",
           "repeatable",
-          "requires_bard_muse",
+          "facts",
           "authored_notes",
           "occurrence_id",
           "evidence"

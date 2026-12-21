@@ -402,7 +402,7 @@ fn selector_exclusions(notes: &mut Vec<String>, class: &str) -> Option<Vec<Strin
 impl ClassSelector {
     /// The standard multiclass source templates, scoped by a verified journal owner.
     fn read(
-        source: &SourceBackedRecord,
+        rules: &super::RuleInputs<'_>,
         content: &PreparedSourceContent,
         class: &str,
         level: u8,
@@ -438,9 +438,6 @@ impl ClassSelector {
         } else {
             return None;
         };
-        let SourceNodeView::Item(item) = SourceNodeView::from(source.source()) else {
-            return None;
-        };
         let mut notes = rest
             .iter()
             .filter(|text| effective.as_deref() != Some(**text))
@@ -449,15 +446,11 @@ impl ClassSelector {
         let repeatable = notes
             .iter()
             .any(|note| note.to_ascii_lowercase().contains("more than once"));
-        use crate::source_record::class_choices::{pending_choice, rules, selected_grant};
-        let rules = rules(item)?;
-        for choice in rules.iter().filter_map(|rule| match rule {
-            RuleSource::ChoiceSet(choice) => Some(choice),
-            _ => None,
-        }) {
-            if !pending_choice(choice) || !selected_grant(&rules, choice.flag.as_value()?) {
-                return None;
-            }
+        for rule in rules.slots.iter().flatten() {
+            let RuleSource::ChoiceSet(choice) = rule else {
+                continue;
+            };
+            let (_, choice) = rules.granted_choice(choice.flag.as_value()?)?;
             let Some(ChoiceSetPackQuery(query)) = choice.choices.as_value() else {
                 return None;
             };
@@ -514,7 +507,7 @@ impl ClassSelector {
             level,
             maximum,
             excluded_traits: selector_exclusions(&mut notes, class).or_else(|| {
-                unbound.insert(source.key().clone());
+                unbound.insert(rules.record.key().clone());
                 None
             })?,
             effective,
@@ -524,20 +517,21 @@ impl ClassSelector {
     }
 }
 
-pub fn option_permission(
-    item: ItemSourceView<'_>,
+fn option_permission(
+    rules: &super::RuleInputs<'_>,
     content: &PreparedSourceContent,
 ) -> Option<atlas_domain::SelectedClassOption> {
-    use crate::source_record::class_choices::{pending_choice, rules, selected_grant};
+    use crate::source_record::class_choices::selected_grant;
     // This prose and the matching named rule explicitly grant access to a muse's feats.
     let text = normalize_title(&content.text);
     if !text.contains("choose a muse as you would if you were a bard. you can take that muse's feats, but you don't gain the starting feat, spell or any other abilities the choice of muse grants.") {
         return None;
     }
-    let rules = rules(item)?;
-    let mut permissions = rules.iter().filter_map(|rule| {
+    let mut permissions = rules.slots.iter().flatten().filter_map(|rule| {
         let RuleSource::ChoiceSet(choice) = rule else { return None; };
-        if !pending_choice(choice) || selected_grant(&rules, choice.flag.as_value()?) {
+        let flag = choice.flag.as_value()?;
+        let (_, choice) = rules.pending(flag)?;
+        if selected_grant(rules.slots.iter().flatten(), flag) {
             return None;
         }
         let ChoiceSetPackQuery(query) = choice.choices.as_value()? else { return None; };
@@ -618,18 +612,23 @@ pub fn native_option(source: &SourceBackedRecord) -> Option<(Vec<String>, Vec<St
     Some((tags.clone(), traits.value.as_value()?.clone()))
 }
 
-pub fn class_choice(source: &SourceBackedRecord) -> Option<(String, String)> {
-    let SourceNodeView::Item(item) = SourceNodeView::from(source.source()) else {
-        return None;
-    };
-    let (index, tag) = crate::source_record::class_option_selector(item)?;
-    Some((format!("/system/rules/{index}/choices/filter"), tag))
+fn class_choice(rules: &super::RuleInputs<'_>) -> Option<(String, String)> {
+    let (index, tag) = rules.class_option()?;
+    Some((
+        format!("/system/rules/{index}/choices/filter"),
+        tag.to_owned(),
+    ))
 }
 
 /// Checks the rule that supplies an exact resolved fixed feat grant.
-pub fn grants_fixed_feat(source: &SourceBackedRecord, field: &str, authored_target: &str) -> bool {
-    fn check(source: &SourceBackedRecord, field: &str, authored_target: &str) -> Option<bool> {
-        use crate::source_record::class_choices::{rules, unconditional};
+pub(super) fn grants_fixed_feat(
+    rules: &super::RuleInputs<'_>,
+    field: &str,
+    authored_target: &str,
+) -> bool {
+    fn check(rules: &super::RuleInputs<'_>, field: &str, authored_target: &str) -> Option<bool> {
+        let source = rules.record;
+        use crate::source_record::class_choices::unconditional;
         let SourceNodeView::Item(item @ ItemSourceView::FeatSource(_)) =
             SourceNodeView::from(source.source())
         else {
@@ -650,8 +649,7 @@ pub fn grants_fixed_feat(source: &SourceBackedRecord, field: &str, authored_targ
             .strip_suffix("/uuid")?
             .parse::<usize>()
             .ok()?;
-        let rules = rules(item)?;
-        let RuleSource::GrantItem(grant) = rules.get(index)? else {
+        let RuleSource::GrantItem(grant) = rules.slots.get(index)?.as_ref()? else {
             return None;
         };
         Some(
@@ -669,7 +667,7 @@ pub fn grants_fixed_feat(source: &SourceBackedRecord, field: &str, authored_targ
                 ),
         )
     }
-    check(source, field, authored_target) == Some(true)
+    check(rules, field, authored_target) == Some(true)
 }
 
 pub use super::class_sources::ClassSchedule;

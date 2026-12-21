@@ -125,7 +125,7 @@ impl Context<'_> {
                         effects.iter().enumerate().find(|(_, e)| {
                             path == format!("system.skills.{}.rank", e.skill.to_ascii_lowercase())
                                 && matches!(rule.value.as_value(),Some(JSONValue::Number(n)) if numeric_rank(n.as_u64())==Some(e.rank))
-                                && !self.rules.iter().flatten().any(|r|matches!(r,RuleSource::ActiveEffectLike(other) if other.path.as_value().is_some_and(|p|e.matches(other,p))))
+                                && !self.rules.slots.iter().flatten().any(|r|matches!(r,RuleSource::ActiveEffectLike(other) if other.path.as_value().is_some_and(|p|e.matches(other,p))))
                         })
                     })?;
                 if !effect.matches(rule, path)

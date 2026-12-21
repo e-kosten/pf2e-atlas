@@ -117,6 +117,13 @@ occurrences are separate derived outputs. Original bytes/provenance, admission
 failures and detailed reports remain ingest/developer concerns.
 
 The record crate compiles reviewed progression declarations once per owner.
+Each preparation pass shares the decoded rule positions for an item. A rule
+that cannot be decoded retains its position, so an unrelated failure cannot
+renumber a prompt, erase valid awards or enable a duplicate prose fallback.
+Conflicting evidence for the same prompt or sense can withhold that award.
+For instance, the compiler checks a reviewed vision restriction against the
+target across both sense rules and subfeatures before admitting a benefit.
+
 Grant evidence and prerequisite clauses have independent source checks.
 A changed prerequisite cannot invalidate training on the same provider.
 Structured facts and common prerequisite grammar handle ordinary cases.
@@ -289,8 +296,15 @@ record visit. The Progression from filter includes verified native ancestry
 feats in Offers. Heritage choices keep their
 own relationship in Family, Graph and Has progression.
 
-The CLI and browser use the app service's focused progression reads. An
-overview composes the first prerequisite, dependent and access results within
+The CLI and browser use the app service's focused progression reads.
+The service projects a declaration from the prepared receipt, earlier
+selection and referenced names together. It uses the stored evaluation
+policy for both the prerequisite proof and the explanation. The service
+also supplies selector wording to both clients. Rank tables follow the
+effect addresses in the selected page, including when the display order
+differs from the source order.
+
+An overview composes the first prerequisite, dependent and access results within
 one reference snapshot. Graph opens a focused record header and prerequisite tree.
 Its first incoming Records page uses the ordinary scoped connection read. Each
 paged read carries the same reference generation and an explicit pool or direction. Connection pages accept an optional scope.
@@ -483,8 +497,12 @@ discharge a target clause.
 The checked declaration owns its automation flags and timing independently of
 its predicate. Atlas preserves explicitly requested reevaluation even when
 the declaration fails Foundry’s joint validation. A checked choice carries
-its producer, option and parent predicate. Parent choices constrain valid
-paths without introducing extra prerequisite premises. The app service resolves
+its producer, option and parent predicate. The provider stores the ordered
+domain once for each prompt, including prompts used only by a condition or
+a recipient’s argument. An earlier choice can supply a pool for a local
+selection. Parent choices constrain valid paths without introducing extra
+prerequisite premises. A late producer cannot establish a one-time award.
+An unsupported option retains its position for display and supplies no proof. The app service resolves
 the English captions by exact source key. When an expression cannot be described
 faithfully, use a unique attributed passage or open the provider. See the
 [route audit](../development/validation.md#progression-route-audit) for checks

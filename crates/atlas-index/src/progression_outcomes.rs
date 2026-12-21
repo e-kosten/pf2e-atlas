@@ -239,7 +239,9 @@ impl Projection {
                                 });
                             }
                         }
-                        Effect::Advancement(a) => {
+                        Effect::Advancement(value) => {
+                            let change = step.advancement(value).ok_or_else(stale)?;
+                            let a = &change;
                             let target = a.target();
                             rows.push(Row {
                                 ordinal: rows.len(),
@@ -251,7 +253,7 @@ impl Projection {
                                 level: a.level(),
                                 timing,
                                 selection: selection_name(a.selection()).into(),
-                                duration: duration(match a.as_ref() {
+                                duration: duration(match a {
                                     Advancement::Capability(c) => c.lifetime.duration(),
                                     Advancement::Spell(_) => OutcomeDuration::Permanent,
                                 }),

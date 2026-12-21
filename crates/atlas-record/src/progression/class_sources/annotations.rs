@@ -2,8 +2,7 @@
 use super::{ClassFeatureRole, ClassSchedule, ClassSource};
 use crate::source_content::{ContentReferenceResolution, ContentReferenceTarget};
 use crate::source_record::{
-    SourceBackedRecord, SourceContentOutcome, SourceContentStatus, SourceNodeView,
-    class_option_key_attributes, class_option_tag,
+    SourceContentOutcome, SourceContentStatus, SourceNodeView, class_option_key_attributes,
 };
 use atlas_domain::{OwnedContentIdentity, OwnedContentLocator, RecordKey};
 use serde::{Deserialize, Serialize};
@@ -78,7 +77,8 @@ pub struct ClassPreparation {
     options: BTreeMap<String, Vec<String>>,
 }
 impl ClassPreparation {
-    pub fn observe(&mut self, record: &SourceBackedRecord, hash: &str) {
+    pub fn observe(&mut self, rules: &crate::progression::RuleInputs<'_>, hash: &str) {
+        let record = rules.record;
         let key = record.key().to_string();
         if key == JOURNAL_KEY {
             self.journal = hash == JOURNAL_SHA256;
@@ -96,7 +96,11 @@ impl ClassPreparation {
             return;
         };
         for choice in ["psychic", "rogue"].into_iter().filter_map(key_choice) {
-            if choice.feature == key && class_option_tag(item).as_deref() == Some(choice.tag) {
+            if choice.feature == key
+                && rules
+                    .class_option()
+                    .is_some_and(|(_, tag)| tag == choice.tag)
+            {
                 self.choosers.insert(key.clone());
             }
             if choice.options.contains(&key.as_str())

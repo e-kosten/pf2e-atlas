@@ -19,7 +19,7 @@ impl Context<'_> {
             {
                 continue;
             }
-            let Some(Some(RuleSource::ChoiceSet(prompt))) = self.rules.get(index) else {
+            let Some(Some(RuleSource::ChoiceSet(prompt))) = self.rules.slots.get(index) else {
                 continue;
             };
             let Some(Choices::ChoiceSetConfig(config)) = prompt.choices.as_value() else {
@@ -82,7 +82,7 @@ impl Context<'_> {
     }
 
     pub(super) fn choice(&self, row: &ProficiencyOutcome) -> Option<ProficiencyDecision> {
-        let RuleSource::ChoiceSet(prompt) = self.rules.get(row.producer?)?.as_ref()? else {
+        let RuleSource::ChoiceSet(prompt) = self.rules.slots.get(row.producer?)?.as_ref()? else {
             return None;
         };
         match prompt.choices.as_value()? {
@@ -122,15 +122,9 @@ impl Context<'_> {
     }
 
     pub(super) fn prompt(&self, index: usize, flag: &str) -> Option<(usize, &ChoiceSetRule)> {
-        let (producer, prompt) = awards::unique_producer(
-            self.rules
-                .iter()
-                .enumerate()
-                .filter_map(|(i, r)| Some((i, r.as_ref()?))),
-            self.item,
-            flag,
-        )?;
-        (producer < index).then_some((producer, prompt))
+        let (producer, prompt) = self.rules.prompt(flag)?;
+        (producer < index && class_choices::pending_item_selection(prompt))
+            .then_some((producer, prompt))
     }
 
     /// An optional prompt can offer background training. Other awards
@@ -139,14 +133,7 @@ impl Context<'_> {
         if !matches!(self.item, ItemSourceView::BackgroundSource(_)) {
             return self.prompt(index, flag);
         }
-        let (producer, prompt) = awards::item_producer(
-            self.rules
-                .iter()
-                .enumerate()
-                .filter_map(|(i, r)| Some((i, r.as_ref()?))),
-            self.item,
-            flag,
-        )?;
+        let (producer, prompt) = self.rules.prompt(flag)?;
         if producer >= index || matches!(prompt.actor_flag, SourcePresence::Value(true)) {
             return None;
         }
@@ -158,7 +145,7 @@ impl Context<'_> {
             producer, option, ..
         })) = &row.activation
         {
-            let RuleSource::ChoiceSet(prompt) = self.rules.get(*producer)?.as_ref()? else {
+            let RuleSource::ChoiceSet(prompt) = self.rules.slots.get(*producer)?.as_ref()? else {
                 return None;
             };
             if *producer >= index || !class_choices::pending_on_branch(prompt) {
@@ -513,6 +500,7 @@ impl Context<'_> {
         use atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaPhase::BeforeDerived;
         let mut prompts = self
             .rules
+            .slots
             .iter()
             .enumerate()
             .filter_map(|(i, rule)| match rule {

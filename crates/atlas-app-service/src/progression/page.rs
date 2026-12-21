@@ -9,10 +9,7 @@ use atlas_app_model::ProgressionRequirementCoverage;
 use atlas_record::source_content::SourceContentLocator;
 
 pub(super) enum Terms {
-    Award(
-        Box<atlas_record::progression::awards::PreparedReceipt>,
-        Option<Box<atlas_domain::DeferredGrant>>,
-    ),
+    Award(Box<atlas_record::progression::awards::PreparedReceipt>),
     Access(Box<atlas_record::progression::access::AccessMechanism>),
 }
 
@@ -45,7 +42,6 @@ impl<'a> SelectedPage<'a> {
         retrieval: &'a AtlasRetrievalService,
         selection: Selection,
         endpoints: BTreeSet<RecordKey>,
-        mut named: BTreeSet<RecordKey>,
     ) -> AppServiceResult<Self> {
         let Selection {
             neighbors,
@@ -65,7 +61,7 @@ impl<'a> SelectedPage<'a> {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        named.extend(remaining.keys().cloned());
+        let named = remaining.keys().cloned().collect();
         let (projection, summaries) =
             RequirementProjection::load_selected(retrieval, &keys, named, summaries)?;
         let trees = endpoints

@@ -6,7 +6,7 @@ use crate::{
     progression_paths::{SelectorPreparation, membership_terms},
 };
 use atlas_domain::{
-    Advancement, CompanionCapability, DeferredGrant, ProficiencyGrant, RecordKey,
+    Advancement, CompanionCapability, DeferredGrant, ProficiencyAlternative, RecordKey,
     SpellAdvancementEffect,
 };
 use atlas_record::{
@@ -48,18 +48,24 @@ fn invalid() -> IndexError {
 }
 
 impl Preparation {
-    pub fn observe(&mut self, record: &SourceBackedRecord, hash: &str) {
+    pub fn observe<'r>(
+        &mut self,
+        record: &'r SourceBackedRecord,
+        hash: &str,
+    ) -> progression::RuleInputs<'r> {
         self.owners.observe(record);
-        self.classes.observe(record, hash);
+        let rules = progression::RuleInputs::read(record);
+        self.classes.observe(&rules, hash);
         if record.key().to_string() == ARCHETYPES_JOURNAL {
             self.spells = progression::SpellAdvancementPreparation::from_journal(record);
         }
-        self.support.observe(record);
-        self.deferred.observe(record);
-        self.selectors.observe(record);
-        if let Some(receiver) = ReceiptReceiver::from_source(record) {
+        self.support.observe(&rules);
+        self.deferred.observe(&rules);
+        self.selectors.observe(&rules);
+        if let Some(receiver) = ReceiptReceiver::from_source(&rules) {
             self.receivers.insert(record.key().clone(), receiver);
         }
+        rules
     }
 
     pub fn needs_links(record: &SourceBackedRecord) -> Result<bool, IndexError> {
@@ -72,20 +78,20 @@ impl Preparation {
 
     pub fn observe_links(
         &mut self,
-        record: &SourceBackedRecord,
+        rules: &progression::RuleInputs<'_>,
         hash: &str,
         links: &[SourceRelationshipOccurrence],
     ) {
+        let record = rules.record();
         if record.key().pack().as_str() == "classes" {
             self.classes.observe_slots(
                 record,
                 hash,
                 &progression::ProficiencyLink::prepared(&[], links),
             );
-            return;
         }
         if let Some(evidence) = CompanionEvidence::from_record(
-            record,
+            rules,
             links
                 .iter()
                 .filter(|l| {
@@ -150,15 +156,16 @@ impl Prepared<'_> {
     pub fn project<'s>(
         &self,
         source: &'s crate::SourceArtifactRecordInput,
+        rules: &progression::RuleInputs<'s>,
         admitted: bool,
         labels: &BTreeMap<String, String>,
     ) -> Result<(Facts, CreationProjection<'s>), IndexError> {
-        let record = &source.record;
+        let record = rules.record();
         let creation = CreationInput::read(record);
         let mut facts = Facts::default();
         let links = progression::ProficiencyLink::prepared(&source.content, &source.relationships);
         let mut schedule = self.inputs.classes.schedule(
-            record,
+            rules,
             &source.content_hash,
             &creation,
             &links,
@@ -166,7 +173,7 @@ impl Prepared<'_> {
             admitted,
         );
         if !admitted {
-            let supplement = creation.authored(record, None);
+            let supplement = creation.authored(rules, None);
             facts.sections.creation = encode(supplement.as_ref())?;
             facts.sections.advancement = encode(schedule.as_ref())?;
             return Ok((facts, creation.project(supplement.as_ref(), &[])));
@@ -175,12 +182,15 @@ impl Prepared<'_> {
         let provider = timing::provider_level(record);
         let (evidence, substitutions) = inputs
             .support
-            .interpret_with_links(record, &links, &creation);
-        let supplement = creation.authored(record, Some(&evidence.grants));
+            .interpret_with_links(rules, &links, &creation);
+        let supplement = creation.authored(rules, Some(&evidence.grants));
         facts.sections.creation = encode(supplement.as_ref())?;
-        let start = creation.project(supplement.as_ref(), &evidence.grants);
+        let start = creation.project(
+            supplement.as_ref(),
+            evidence.grants.iter().flat_map(|g| &g.alternatives),
+        );
         let receipts = awards::prepare_receipts(
-            record,
+            rules,
             &links,
             &substitutions,
             provider,
@@ -206,8 +216,7 @@ impl Prepared<'_> {
                 .grants
                 .push(Grant::training(group, &mut facts.choices));
         }
-        header.choices = array(&facts.choices)?;
-        let mut changes = progression::capabilities::from_record(record);
+        let mut changes = progression::capabilities::from_record(rules);
         let mut unresolved = vec![];
         for spell in inputs.spells.for_record(record) {
             if matches!(spell.effect, SpellAdvancementEffect::UnresolvedSchedule) {
@@ -223,12 +232,15 @@ impl Prepared<'_> {
             .get(record.key())
             .map_or(&[][..], Vec::as_slice);
         progression::grants::attach_receipts(
+            rules,
             &mut facts.grants,
+            &mut facts.choices,
             receipts,
             earlier,
             &evidence.paired_awards,
         )
         .map_err(|why| IndexError::Invalid(format!("{}: {why}", record.key())))?;
+        header.choices = array(&facts.choices)?;
         if let Some(schedule) = schedule.as_mut() {
             schedule.bind(&facts.grants);
             header.advancement = encode(Some(schedule))?;
@@ -237,7 +249,7 @@ impl Prepared<'_> {
     }
 }
 
-pub type ProgressionCreation = (Option<CreationSupplement>, Vec<ProficiencyGrant>);
+pub type ProgressionCreation = (Option<CreationSupplement>, Vec<ProficiencyAlternative>);
 pub(crate) type Key = (RecordKey, usize);
 pub(crate) type Address = (RecordKey, usize, usize, usize);
 pub(crate) type Received = (awards::PreparedReceipt, Option<DeferredGrant>);
@@ -313,9 +325,9 @@ fn creation_groups(
             std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
         };
         if let Some(body) = row.get::<_, Option<String>>(3)? {
-            group.1.push(
+            group.1.extend(
                 serde_json::from_str::<Grant>(&body)?
-                    .proficiency(&choices)
+                    .rank_alternatives(&choices)
                     .ok_or_else(invalid)?,
             );
         }

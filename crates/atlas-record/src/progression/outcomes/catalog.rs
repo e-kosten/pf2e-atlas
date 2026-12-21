@@ -104,7 +104,7 @@ impl Context<'_> {
         let Effect::QualifyChoice { flag, eligible, .. } = &review.effect else {
             return None;
         };
-        let mut consumers = self.rules.iter().enumerate().filter_map(|(i, rule)| {
+        let mut consumers = self.rules.slots.iter().enumerate().filter_map(|(i, rule)| {
             let RuleSource::ActiveEffectLike(effect) = rule.as_ref()? else {
                 return None;
             };

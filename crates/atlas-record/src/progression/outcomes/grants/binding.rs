@@ -200,7 +200,7 @@ fn selected_fallback(
         }
         let producer = entry.producer?;
         let option = entry.option?;
-        let Some(RuleSource::ChoiceSet(prompt)) = context.rules.get(producer)? else {
+        let Some(RuleSource::ChoiceSet(prompt)) = context.rules.slots.get(producer)? else {
             return None;
         };
         let Choices::Array(options) = prompt.choices.as_value()? else {
@@ -515,14 +515,14 @@ impl Context<'_> {
 
 impl Training {
     fn resolve<'a>(&'a self, context: &'a Context<'_>) -> Binding<'a> {
-        let mut inputs = Inputs::default();
+        let mut inputs = Inputs::new(context.rules);
         let verified = self.verified(context, &mut inputs);
         let has_prompts = self.award.iter().any(|a| !a.prompts.is_empty());
         let mut reserved = BTreeSet::new();
         let mut conflicts = BTreeSet::new();
         let mut independent = BTreeMap::new();
         let mut blocked = BTreeSet::new();
-        for (index, rule) in context.rules.iter().enumerate() {
+        for (index, rule) in context.rules.slots.iter().enumerate() {
             let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
                 continue;
             };
@@ -671,19 +671,19 @@ impl Binding<'_> {
 /// The exact linked grant can use this choice only if the whole reviewed
 /// decision survived binding, with no prior or temporary qualifications.
 pub(in crate::progression::outcomes) fn coawards(
-    record: &SourceBackedRecord,
+    rules: &RuleInputs<'_>,
     evidence: &ProficiencyEvidence,
 ) -> Vec<(atlas_domain::RecordKey, String)> {
     reviewed::CATALOG
         .as_ref()
         .ok()
-        .and_then(|m| m.get(record.key()))
+        .and_then(|m| m.get(rules.record.key()))
         .and_then(|entry| entry.training.as_ref())
         .into_iter()
         .flat_map(|t| &t.award)
         .filter_map(|award| {
             let target = award.coaward.as_ref()?;
-            let key = award.grant_key(&Inputs::default())?;
+            let key = award.grant_key(&Inputs::new(rules))?;
             let grant = evidence.grants.iter().find(|g| g.key == key)?;
             let [choice] = grant.alternatives.as_slice() else {
                 return None;

@@ -105,7 +105,7 @@ pub(crate) fn write(
         let admitted=products.contains_key(source.record.key()) && crate::reference_pack_applies(
             input.context.reference_preparation.as_ref(), "pf2e", source.record.key().pack().as_str(),
         );
-        let (outcomes,creation)=prepared_outcomes.project(source,admitted,&input.context.used_trait_labels)?;
+        let (outcomes,creation)=prepared_outcomes.project(source,&atlas_record::progression::RuleInputs::read(&source.record),admitted,&input.context.used_trait_labels)?;
         let derived=crate::component_digests::DerivedComponents::project(PreparedRecordRef{source,snapshot:frame.snapshot,selection:frame.selection,lexical:frame.lexical},label,input.context.audience,&creation)?;
         let desired=derived.digests;
         let query_changed=old.as_ref().is_none_or(|old|old.query!=desired.query) || old_context.as_ref().is_some_and(|old|old.query_projection_version!=input.context.query_projection_version || old.query_catalog_version!=input.context.query_catalog_version);

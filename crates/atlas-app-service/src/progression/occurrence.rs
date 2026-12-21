@@ -37,21 +37,42 @@ fn selector(
     else {
         return None;
     };
+    let mut facts = vec![];
+    if let Some(maximum) = maximum_feat_level {
+        facts.push(format!("Choose a feat of level {maximum} or lower"));
+    }
+    for slug in excluded_traits {
+        facts.push(format!("Excludes feats with the {slug} trait"));
+    }
+    let prerequisite_level = effective_level.as_ref().map(|policy| match policy {
+        atlas_record::progression::access::PrerequisiteLevel::HalfCharacterLevel {
+            authored_text,
+        } => {
+            facts.push(authored_text.clone());
+            ProgressionPrerequisiteLevelView::HalfCharacterLevel {
+                authored_text: authored_text.clone(),
+            }
+        }
+    });
+    if *repeatable {
+        facts.push("Can be selected more than once".into());
+    }
+    if matches!(
+        option_tag,
+        Some(atlas_domain::SelectedClassOption::BardMuse)
+    ) {
+        facts.push("Choose a muse through Bard Dedication to access its feats.".into());
+    }
     Some(Box::new(ProgressionSelectorView {
         class: class.to_string(),
         dedication: dedication.to_string(),
         selector_level: *selector_level,
         maximum_feat_level: *maximum_feat_level,
         excluded_traits: excluded_traits.clone(),
-        prerequisite_level: effective_level.as_ref().map(|policy| match policy {
-            atlas_record::progression::access::PrerequisiteLevel::HalfCharacterLevel {
-                authored_text,
-            } => ProgressionPrerequisiteLevelView::HalfCharacterLevel {
-                authored_text: authored_text.clone(),
-            },
-        }),
+        prerequisite_level,
         repeatable: *repeatable,
-        requires_bard_muse: *option_tag == Some(atlas_domain::SelectedClassOption::BardMuse),
+        option_tag: *option_tag,
+        facts,
         authored_notes: notes.clone(),
         occurrence_id: occurrence_id.to_owned(),
         evidence: evidence_view(EvidenceKind::MulticlassSelector, locator, None),

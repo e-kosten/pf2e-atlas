@@ -14,7 +14,7 @@ use atlas_index::{
     ReferenceReuseReader, SourceArtifactDiagnostic,
 };
 use atlas_record::progression::{
-    ProgressionCandidate, ProgressionIndex,
+    ProgressionCandidate, ProgressionIndex, RuleInputs,
     companions::{CompanionEvidence, catalogs as companion_catalogs},
 };
 use atlas_record::source_record::{
@@ -440,8 +440,10 @@ pub(crate) fn prepare(
                                 "pf2e",
                                 &pack.pack_id,
                             ) {
-                                observation.progression =
-                                    ProgressionCandidate::from_record(&record, &path_relative);
+                                observation.progression = ProgressionCandidate::from_record(
+                                    &RuleInputs::read(&record),
+                                    &path_relative,
+                                );
                             }
                             let journal = node.document_kind() == "JournalEntry"
                                 && node
@@ -666,10 +668,11 @@ pub(crate) fn prepare(
                     relationships,
                     reused,
                 } = prepare_content(&mut frame, &catalog, &resolver, &preparation_hash, audience)?;
+                let rules = RuleInputs::read(&record);
                 if verify_companions
                     && companion_keys.contains(record.key())
                     && let Some(evidence) = CompanionEvidence::from_record(
-                        &record,
+                        &rules,
                         relationships
                             .iter()
                             .filter(|link| {
@@ -699,10 +702,10 @@ pub(crate) fn prepare(
                     &frame.pack,
                 ) {
                     access
-                        .observe(&record, &frame.hash, &content, &relationships)
+                        .observe(&rules, &frame.hash, &content, &relationships)
                         .map_err(atlas_index::IndexError::Invalid)?;
                     atlas_record::progression::prepare(
-                        &record,
+                        &rules,
                         &frame.path,
                         &progression_index,
                         &content,

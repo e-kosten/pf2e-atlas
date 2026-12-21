@@ -106,6 +106,7 @@ fn award(guard: Option<Expression>) -> PreparedReceipt {
                 choices: vec![],
                 activation,
                 condition: guard,
+                evaluation: atlas_domain::ProgressionGrantTriggerTiming::OnGrant,
                 reevaluate_on_update: None,
                 in_memory_only: None,
             }),
@@ -329,12 +330,8 @@ fn normal_entry_requires_a_compatible_provider_branch_and_same_time() {
         );
         let mut receipt = award(Some(society.clone()));
         assert_eq!(assess(&receipt, &entry, &wanted).normal_entry, Some(vec![]));
-        receipt
-            .terms
-            .declaration
-            .as_mut()
-            .unwrap()
-            .reevaluate_on_update = Some(true);
+        receipt.terms.declaration.as_mut().unwrap().evaluation =
+            atlas_domain::ProgressionGrantTriggerTiming::Rechecked;
         assert_eq!(assess(&receipt, &entry, &wanted).normal_entry, None);
         choices.reverse();
     }
@@ -673,7 +670,7 @@ fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skill
         let evidence = decisions.finish(Some(1));
         let mut receipt = award(None);
         receipt.terms.training = coaward_training(
-            &source,
+            &crate::progression::RuleInputs::read(&source),
             receipt.terms.declaration.as_ref().unwrap(),
             &receipt.field,
             &receipt.target,

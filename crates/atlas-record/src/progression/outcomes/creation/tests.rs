@@ -43,18 +43,25 @@ fn a_decline_is_distinct_from_a_required_choice_and_survives_projection() {
         ]}));
         let input = CreationInput::read(&owner);
         let grants = proficiency_evidence(&owner).grants;
-        assert!(input.authored(&owner, Some(&grants)).is_none());
+        assert!(
+            input
+                .authored(&crate::progression::RuleInputs::read(&owner), Some(&grants))
+                .is_none()
+        );
         assert!(matches!(
             input.project(None, &[]).skill_training,
             Field::Missing
         ));
-        let authored = input.authored(&owner, None).unwrap();
-        let checked = StartingGroup::for_background(None, &grants);
+        let authored = input
+            .authored(&crate::progression::RuleInputs::read(&owner), None)
+            .unwrap();
+        let checked =
+            StartingGroup::for_background(None, grants.iter().flat_map(|g| &g.alternatives));
         assert_eq!(checked, authored.groups);
         assert_eq!(checked.len(), 1);
         assert_eq!((checked[0].picks, checked[0].optional), (1, optional));
         for prepared in [
-            input.project(None, &grants),
+            input.project(None, grants.iter().flat_map(|g| &g.alternatives)),
             input.project(Some(&authored), &[]),
         ] {
             assert_eq!(
@@ -93,13 +100,54 @@ fn unrecognized_lore_is_display_only_in_an_admitted_background() {
     );
     let input = CreationInput::read(&source);
     let grants = proficiency_evidence(&source).grants;
-    let extra = input.authored(&source, Some(&grants)).unwrap();
+    let extra = input
+        .authored(
+            &crate::progression::RuleInputs::read(&source),
+            Some(&grants),
+        )
+        .unwrap();
     assert_eq!(
         extra.lore,
         [(0, "local trade".into()), (1, "regional customs".into())]
     );
-    let withheld = input.authored(&source, Some(&[])).unwrap();
+    let withheld = input
+        .authored(&crate::progression::RuleInputs::read(&source), Some(&[]))
+        .unwrap();
     assert_eq!(withheld.lore[2], (2, "Sailing Lore".into()));
     assert!(extra.groups.is_empty());
     assert!(StartingGroup::for_background(Some(&extra), &[]).is_empty());
+}
+
+#[test]
+fn class_skill_choices_require_one_uncontested_prompt_before_a_starting_rank_write() {
+    let choice = json!({"key":"ChoiceSet","flag":"skill","choices":[{"value":"athletics"}]});
+    let rank = json!({"key":"ActiveEffectLike","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","mode":"upgrade","value":1});
+    let read = |rules: Value| {
+        let class = record(
+            "classes",
+            json!({"_id":"TestClass0000001","name":"Test","type":"class","system":{"rules":rules}}),
+        );
+        RuleInputs::read(&class).class_skill_choice()
+    };
+    let other = json!({"key":"ChoiceSet","flag":"another","choices":123});
+    assert_eq!(
+        read(json!([choice, other, rank])),
+        Some(vec!["athletics".to_owned()])
+    );
+    let mut selected = choice.clone();
+    selected["selection"] = json!("athletics");
+    let mut unknown = choice.clone();
+    unknown["choices"][0]["value"] = json!("unknown");
+    let mut later = rank.clone();
+    later["phase"] = json!("beforeRoll");
+    for rules in [
+        json!([choice, {"key":"ChoiceSet","flag":"skill","choices":123}, rank]),
+        json!([rank, choice]),
+        json!([choice, choice, rank]),
+        json!([selected, rank]),
+        json!([unknown, rank]),
+        json!([choice, later]),
+    ] {
+        assert_eq!(read(rules.clone()), None, "{rules}");
+    }
 }

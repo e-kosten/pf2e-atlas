@@ -91,7 +91,7 @@ fn an_unresolved_written_award_keeps_only_the_independent_choice() {
         support
             .support
             .interpret_with_links(
-                &owner,
+                &crate::progression::RuleInputs::read(&owner),
                 links,
                 &crate::progression::CreationInput::read(&owner),
             )
@@ -125,7 +125,7 @@ fn assert_aldori(support: &GrantFixture, source: &SourceBackedRecord, grant: usi
     assert_eq!(lore[0].selection, OutcomeSelection::Fixed);
     assert_eq!(lore[0].field, format!("/system/rules/{grant}/uuid"));
     assert!(access::grants_fixed_feat(
-        source,
+        &crate::progression::RuleInputs::read(source),
         &lore[0].field,
         "Compendium.pf2e.feats-srd.Item.Additional Lore"
     ));
@@ -158,7 +158,7 @@ fn assert_aldori(support: &GrantFixture, source: &SourceBackedRecord, grant: usi
             .iter()
             .any(|r| matches!(&r.subject, ProficiencySubject::ClassCategory { .. }))
     );
-    let changes = capabilities::from_record(source);
+    let changes = capabilities(source);
     let [Advancement::Capability(change)] = changes.as_slice() else {
         panic!("{changes:?}")
     };
@@ -192,14 +192,14 @@ fn aldori_inherits_a_category_and_fallback_lore_is_conditional() {
         let mut body = aldori();
         body["system"]["rules"][1][field] = change;
         let source = record("feats-srd", body);
-        assert!(capabilities::from_record(&source).is_empty());
+        assert!(capabilities(&source).is_empty());
         assert_eq!(support.interpret(&source).bindings().len(), 5);
     }
     let mut body = aldori();
     body["system"]["rules"][0]["predicate"] = json!(["class:fighter"]);
     let source = record("feats-srd", body);
     assert!(proficiency_evidence(&source).bindings().is_empty());
-    assert_eq!(capabilities::from_record(&source).len(), 1);
+    assert_eq!(capabilities(&source).len(), 1);
 }
 
 #[test]
@@ -319,7 +319,7 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
         ),
     ] {
         let source = feat(&format!("archetype/crossbow-infiltrator/{path}"));
-        let changes = capabilities::from_record(&source);
+        let changes = capabilities(&source);
         let [Advancement::Capability(c)] = changes.as_slice() else {
             panic!()
         };
@@ -469,7 +469,9 @@ fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
     ] {
         support = with_additional(&original);
         assert_eq!(support.interpret(&owner).bindings().len(), 5);
-        support.support.observe(&changed);
+        support
+            .support
+            .observe(&crate::progression::RuleInputs::read(&changed));
         only_extra(&support);
     }
 }
@@ -720,9 +722,15 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
         assert_eq!(ranks(&support, &owner, "Sailing Lore").len(), 4);
         support = with_additional(&linked);
         assert_eq!(ranks(&support, &owner, "Hag Lore"), stages);
-        support.support.observe(&additional("Other training."));
+        support
+            .support
+            .observe(&crate::progression::RuleInputs::read(&additional(
+                "Other training.",
+            )));
     }
-    support.support.observe(&linked);
+    support
+        .support
+        .observe(&crate::progression::RuleInputs::read(&linked));
     // A new owner requires explicit review. Do not publish competing automation.
     let other = make(
         "AnotherLoreAward",

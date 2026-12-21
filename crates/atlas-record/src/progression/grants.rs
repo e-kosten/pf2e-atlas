@@ -15,7 +15,7 @@ pub struct Choice {
 
 #[derive(Serialize, Deserialize)]
 pub struct OptionTerms {
-    pub slots: Vec<SkillSlot>,
+    pub slots: Vec<Slot>,
     pub picks: u8,
     pub distinct: bool,
     pub replacement: Option<ProficiencyReplacement>,
@@ -24,22 +24,74 @@ pub struct OptionTerms {
 /// Repeated stages reference the same checked prompt and domain. Two
 /// different producer ordinals never collapse just because the skills match.
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkillSlot {
-    producer: Option<usize>,
+pub struct Slot {
+    pub producer: Option<usize>,
     position: Option<u8>,
     optional: bool,
     availability: Option<ActivationCondition>,
-    members: Vec<atlas_domain::SkillBinding>,
+    pub domain: Domain,
+}
+
+/// Named skills are identified by the effect's subject. Open skill slots
+/// carry their eligible bindings. Record options preserve prompt order.
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Domain {
+    Proficiency(Vec<atlas_domain::SkillBinding>),
+    Records(Vec<RecordKey>),
+    /// A missing entry is an unavailable or unverified source option.
+    Literals(Vec<Option<Literal>>),
+    KineticElement,
+}
+
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
+pub struct Literal {
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eligibility: Option<ActivationCondition>,
+}
+
+impl Slot {
+    fn skills(&self) -> Option<&[atlas_domain::SkillBinding]> {
+        match &self.domain {
+            Domain::Proficiency(members) => Some(members),
+            _ => None,
+        }
+    }
+}
+
+impl Choice {
+    fn single(
+        producer: usize,
+        domain: Domain,
+        availability: Option<ActivationCondition>,
+        optional: bool,
+    ) -> Self {
+        Self {
+            options: vec![OptionTerms {
+                picks: 1,
+                distinct: false,
+                replacement: None,
+                slots: vec![Slot {
+                    producer: Some(producer),
+                    position: None,
+                    optional,
+                    availability,
+                    domain,
+                }],
+            }],
+        }
+    }
 }
 
 impl OptionTerms {
     fn bind(&mut self, rank: &mut ProficiencyOutcome) -> usize {
-        let slot = SkillSlot {
+        let slot = Slot {
             producer: rank.producer,
             position: rank.pick(),
             optional: std::mem::take(&mut rank.optional_choice),
             availability: rank.availability.take(),
-            members: std::mem::take(&mut rank.members),
+            domain: Domain::Proficiency(std::mem::take(&mut rank.members)),
         };
         if let Some(index) = self.slots.iter().position(|s| s == &slot) {
             return index;
@@ -127,10 +179,17 @@ impl Grant {
             schedule.sort_by_key(Advancement::level);
             let key = schedule[0].field().to_owned();
             let mut steps: Vec<Step> = Vec::new();
-            for change in schedule {
+            for mut change in schedule {
                 let timing = super::timing::advancement(provider, &change);
+                let condition = match &mut change {
+                    Advancement::Capability(c) => c.condition.take().map(|test| {
+                        ActivationCondition::Test(atlas_domain::GuardTest::Capability { test })
+                    }),
+                    Advancement::Spell(_) => None,
+                };
                 if let Some(step) = steps.last_mut()
                     && step.timing == timing
+                    && step.condition == condition
                     && matches!(step.effects.first(), Some(Effect::Advancement(a)) if a.level() == change.level())
                 {
                     step.effects.push(Effect::Advancement(Box::new(change)));
@@ -139,7 +198,7 @@ impl Grant {
                         timing,
                         option: None,
                         slot: None,
-                        condition: None,
+                        condition,
                         effects: vec![Effect::Advancement(Box::new(change))],
                     });
                 }
@@ -153,22 +212,6 @@ impl Grant {
             });
         }
         groups
-    }
-
-    fn single(key: String, timing: OutcomeTiming, effect: Effect) -> Self {
-        Self {
-            key,
-            inherited_from: None,
-            equipment: vec![],
-            choice: None,
-            steps: vec![Step {
-                timing,
-                slot: None,
-                option: None,
-                condition: None,
-                effects: vec![effect],
-            }],
-        }
     }
 
     pub fn has_proficiency(&self) -> bool {
@@ -264,7 +307,7 @@ impl Grant {
             }
             effect.availability.clone_from(&slot.availability);
             effect.optional_choice = slot.optional;
-            effect.members.clone_from(&slot.members);
+            slot.skills()?.clone_into(&mut effect.members);
         } else if step.slot.is_some() || step.option.is_some() {
             return None;
         }
@@ -274,8 +317,66 @@ impl Grant {
         })
     }
 
-    /// A rank block is one view over a decision. It covers no other effects.
-    pub fn proficiency(&self, choices: &[Choice]) -> Option<ProficiencyGrant> {
+    /// Generation-local addresses in the same order as the prepared effects.
+    pub fn ranks(&self) -> impl Iterator<Item = ((usize, usize), &Step, &ProficiencyOutcome)> {
+        self.steps.iter().enumerate().flat_map(|(s, step)| {
+            step.effects
+                .iter()
+                .enumerate()
+                .filter_map(move |(e, effect)| match effect {
+                    Effect::Proficiency(p) => Some(((s, e), step, p.as_ref())),
+                    _ => None,
+                })
+        })
+    }
+
+    /// Resolve just one member without rebuilding the other alternatives.
+    pub fn rank_occurrence(
+        &self,
+        choices: &[Choice],
+        step: &Step,
+        mut rank: ProficiencyOutcome,
+    ) -> Option<ProficiencyOutcome> {
+        rank.grant_key = Some(self.key.clone());
+        rank.alternative = Some(step.option.unwrap_or_default());
+        let Some(key) = self.choice else {
+            return Some(rank);
+        };
+        let terms = choices.get(key)?.options.get(step.option?)?;
+        rank.replacement.clone_from(&terms.replacement);
+        if !terms.distinct || terms.picks != 2 || rank.pick() != Some(2) {
+            return Some(rank);
+        }
+        let atlas_domain::ProficiencySubject::Skill { name } = &rank.subject else {
+            return Some(rank);
+        };
+        // Only a unique first pick in this alternative establishes an exclusion.
+        let mut prior = self.ranks().filter_map(|(_, other, p)| {
+            if other.option != step.option || p.pick() != Some(1) {
+                return None;
+            }
+            let option = if p.subject == rank.subject {
+                p.option
+            } else {
+                let members = terms.slots.get(other.slot?)?.skills()?;
+                members.iter().find(|m| m.name == *name)?.option
+            };
+            Some(atlas_domain::SkillPickRef {
+                producer: p.producer?,
+                option,
+            })
+        });
+        if let Some(first) = prior.next()
+            && prior.all(|r| r == first)
+        {
+            rank.earlier_pick = Some(first);
+        }
+        Some(rank)
+    }
+
+    /// Rank-bearing alternatives for creation and provider presentation.
+    /// Record and capability effects stay in their own lanes.
+    pub fn rank_alternatives(&self, choices: &[Choice]) -> Option<Vec<ProficiencyAlternative>> {
         let mut alternatives = match self.choice {
             Some(key) => choices
                 .get(key)?
@@ -295,38 +396,56 @@ impl Grant {
                 effects: vec![],
             }],
         };
-        for step in &self.steps {
-            for effect in &step.effects {
-                if let Effect::Proficiency(value) = effect {
-                    alternatives
-                        .get_mut(step.option.unwrap_or(0))?
-                        .effects
-                        .push(self.rank(choices, step, value)?);
-                }
-            }
+        for (_, step, value) in self.ranks() {
+            alternatives
+                .get_mut(step.option.unwrap_or(0))?
+                .effects
+                .push(self.rank(choices, step, value)?);
         }
-        Some(ProficiencyGrant {
-            key: self.key.clone(),
-            inherited_from: self.inherited_from.clone(),
-            equipment: self.equipment.clone(),
-            alternatives,
-        })
+        (!alternatives.is_empty()).then_some(alternatives)
+    }
+}
+
+impl Step {
+    /// An individual outcome carries its parent step's condition even
+    /// when consumed outside the full provider block.
+    pub fn advancement(&self, value: &Advancement) -> Option<Advancement> {
+        let mut result = value.clone();
+        if let Some(condition) = &self.condition {
+            let (
+                Advancement::Capability(c),
+                ActivationCondition::Test(atlas_domain::GuardTest::Capability { test }),
+            ) = (&mut result, condition)
+            else {
+                return None;
+            };
+            c.condition = Some(test.clone());
+        }
+        Some(result)
     }
 }
 
 impl Receipt {
-    pub fn reconcile(mut award: PreparedReceipt, earlier: Option<DeferredGrant>) -> Self {
-        if let Some(binding) = &earlier {
-            award.level = binding.timing.earliest_level;
-            award.role = if binding.input.selector.is_some() {
-                ReceiptRole::Offer
-            } else {
-                ReceiptRole::Conditional
-            };
-        }
+    fn from_binding(binding: &DeferredGrant, declaration: Option<PreparedReceipt>) -> Self {
+        let role = if binding.input.selector.is_some() {
+            ReceiptRole::Offer
+        } else {
+            ReceiptRole::Conditional
+        };
+        let mut award = declaration.unwrap_or_else(|| PreparedReceipt {
+            target: binding.target.clone(),
+            field: binding.field.clone(),
+            occurrence: None,
+            supporting: vec![],
+            level: None,
+            lane: super::awards::ReceiptLane::Outcome,
+            role,
+            terms: Default::default(),
+        });
+        award.role = role;
         Self {
             award,
-            earlier: earlier.map(|e| e.input),
+            earlier: Some(binding.input.clone()),
         }
     }
 
@@ -355,7 +474,9 @@ impl Receipt {
 /// A literal declaration may corroborate a prior selection. Pair by the
 /// consumer occurrence and target only when the checked binding is unique.
 pub fn attach_receipts(
+    rules: &super::RuleInputs<'_>,
     grants: &mut Vec<Grant>,
+    choices: &mut Vec<Choice>,
     awards: Vec<PreparedReceipt>,
     bindings: &[DeferredGrant],
     paired: &[super::PairedAward],
@@ -367,34 +488,30 @@ pub fn attach_receipts(
             .iter()
             .enumerate()
             .filter(|(_, b)| b.field == award.field && b.target == award.target);
-        let earlier = match (candidates.next(), candidates.next()) {
+        let entry = match (candidates.next(), candidates.next()) {
             (Some((i, b)), None) if !consumed[i] => {
                 consumed[i] = true;
-                Some(b.clone())
+                (b.timing, Receipt::from_binding(b, Some(award)))
             }
-            _ => None,
+            _ => (
+                award.timing(),
+                Receipt {
+                    award,
+                    earlier: None,
+                },
+            ),
         };
-        receipts.push(Receipt::reconcile(award, earlier));
+        receipts.push(entry);
     }
     for (i, b) in bindings.iter().enumerate() {
         if !consumed[i] {
-            receipts.push(Receipt::reconcile(
-                PreparedReceipt::earlier(b),
-                Some(b.clone()),
-            ));
+            receipts.push((b.timing, Receipt::from_binding(b, None)));
         }
     }
     let mut earlier_groups = std::collections::BTreeMap::<_, usize>::new();
+    let mut offer_groups = std::collections::BTreeMap::new();
     let mut offers = std::collections::BTreeMap::<_, usize>::new();
-    for mut receipt in receipts {
-        let timing = if receipt.earlier.is_some() {
-            OutcomeTiming {
-                trigger: atlas_domain::OutcomeTrigger::Acquisition,
-                earliest_level: receipt.award.level,
-            }
-        } else {
-            receipt.award.timing()
-        };
+    for (timing, mut receipt) in receipts {
         receipt.award.level = None;
         let condition = receipt
             .award
@@ -427,34 +544,145 @@ pub fn attach_receipts(
             continue;
         }
         let key = receipt.award.field.clone();
-        let previous = if let Some(b) = &receipt.earlier {
-            let address = (key.clone(), b.selector, b.scope as u8);
-            *earlier_groups.entry(address).or_insert(grants.len())
-        } else if receipt.award.role == ReceiptRole::Offer
-            && let Some(ActivationCondition::Test(atlas_domain::GuardTest::Choice {
-                producer, ..
-            })) = &condition
-        {
-            *offers
-                .entry((key.clone(), *producer))
-                .or_insert(grants.len())
-        } else {
-            grants.len()
-        };
-        let effect = Effect::Receive(Box::new(receipt));
-        if let Some(grant) = grants.get_mut(previous) {
-            grant.steps.push(Step {
-                timing,
-                slot: None,
-                option: None,
-                condition,
-                effects: vec![effect],
+        let (previous, choice) = if receipt.award.role == ReceiptRole::Offer {
+            let (producer, option) = match (&receipt.earlier, &condition) {
+                (Some(b), _) => (b.selector.ok_or("missing earlier selection")?, None),
+                (
+                    None,
+                    Some(ActivationCondition::Test(atlas_domain::GuardTest::Choice {
+                        producer,
+                        option,
+                        ..
+                    })),
+                ) => (*producer, Some(*option)),
+                _ => return Err("record offer without a verified choice"),
+            };
+            let choice = *offers.entry(producer).or_insert_with(|| {
+                choices.push(Choice::single(
+                    producer,
+                    Domain::Records(vec![]),
+                    None,
+                    false,
+                ));
+                choices.len() - 1
             });
+            let Domain::Records(records) = &mut choices[choice].options[0].slots[0].domain else {
+                return Err("incompatible prompt domain");
+            };
+            // Earlier contributions are a pool. A direct prompt also has
+            // authored positions, which must match the checked targets.
+            if let Some(index) = option {
+                if index == records.len() {
+                    records.push(receipt.award.target.clone());
+                } else if records.get(index) != Some(&receipt.award.target) {
+                    return Err("record offer disagrees with its prompt");
+                }
+            } else if !records.contains(&receipt.award.target) {
+                records.push(receipt.award.target.clone());
+            }
+            let group = *offer_groups
+                .entry((key.clone(), choice))
+                .or_insert(grants.len());
+            (group, Some(choice))
+        } else if let Some(b) = &receipt.earlier {
+            (
+                *earlier_groups
+                    .entry((key.clone(), b.scope as u8))
+                    .or_insert(grants.len()),
+                None,
+            )
         } else {
-            let mut grant = Grant::single(key, timing, effect);
-            grant.steps[0].condition = condition;
-            grants.push(grant);
+            (grants.len(), None)
+        };
+        let step = Step {
+            timing,
+            option: choice.map(|_| 0),
+            slot: choice.map(|_| 0),
+            condition,
+            effects: vec![Effect::Receive(Box::new(receipt))],
+        };
+        if let Some(grant) = grants.get_mut(previous) {
+            grant.steps.push(step);
+        } else {
+            grants.push(Grant {
+                key,
+                choice,
+                steps: vec![step],
+                inherited_from: None,
+                equipment: vec![],
+            });
         }
     }
+    referenced_choices(rules, grants, choices);
     Ok(())
+}
+
+/// A condition can depend on several selections. Keep those decisions on
+/// the provider even when none is the slot that directly supplies the award.
+fn referenced_choices(rules: &super::RuleInputs<'_>, grants: &[Grant], choices: &mut Vec<Choice>) {
+    use atlas_domain::GrantChoice;
+    let mut known = choices
+        .iter()
+        .flat_map(|c| &c.options)
+        .flat_map(|o| &o.slots)
+        .filter_map(|slot| slot.producer)
+        .collect::<std::collections::BTreeSet<_>>();
+    for step in grants.iter().flat_map(|g| &g.steps) {
+        if let Some(condition) = &step.condition {
+            super::grant_predicate::selections(condition, &mut |producer, _, parent| {
+                if known.insert(producer) {
+                    let entries = rules.literal_options(producer).unwrap_or_default();
+                    let values = entries.iter().map(|v| rules.checked_literal(v)).collect();
+                    let optional = matches!(rules.slots[producer].as_ref(),
+                        Some(atlas_foundry_model::RuleSource::ChoiceSet(c)) if c.allow_no_selection.as_value()==Some(&true));
+                    choices.push(Choice::single(
+                        producer,
+                        Domain::Literals(values),
+                        parent.cloned(),
+                        optional,
+                    ));
+                }
+            });
+        }
+        for effect in &step.effects {
+            let Effect::Receive(receipt) = effect else {
+                continue;
+            };
+            let Some(declaration) = &receipt.award.terms.declaration else {
+                continue;
+            };
+            for selection in &declaration.choices {
+                match &selection.output {
+                    GrantChoice::FromChoice {
+                        producer, values, ..
+                    } if known.insert(*producer) => choices.push(Choice::single(
+                        *producer,
+                        Domain::Literals(
+                            values
+                                .iter()
+                                .cloned()
+                                .map(|value| {
+                                    Some(Literal {
+                                        value,
+                                        eligibility: None,
+                                    })
+                                })
+                                .collect(),
+                        ),
+                        None,
+                        false,
+                    )),
+                    GrantChoice::KineticElement { producer, .. } if known.insert(*producer) => {
+                        choices.push(Choice::single(
+                            *producer,
+                            Domain::KineticElement,
+                            step.condition.clone(),
+                            false,
+                        ))
+                    }
+                    _ => (),
+                }
+            }
+        }
+    }
 }

@@ -3178,13 +3178,13 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         index.insert(&entry.record, &entry.source_path);
     }
     dependent.progression = prepare(
-        &dependent.record,
+        &atlas_record::progression::RuleInputs::read(&dependent.record),
         &dependent.source_path,
         &index,
         &dependent.content,
     );
     follow_up.progression = prepare(
-        &follow_up.record,
+        &atlas_record::progression::RuleInputs::read(&follow_up.record),
         &follow_up.source_path,
         &index,
         &follow_up.content,

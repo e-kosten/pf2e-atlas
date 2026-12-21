@@ -241,7 +241,7 @@ impl Context<'_> {
         }
         let claim = inheritance(self.record);
         let direct = || {
-            self.rules.iter().flatten().any(|r| {
+            self.rules.slots.iter().flatten().any(|r| {
             matches!(r, RuleSource::GrantItem(g) if g.uuid.as_value().is_some_and(|s| s.as_str()==ADDITIONAL_LORE))
         })
         };
@@ -278,7 +278,7 @@ impl Context<'_> {
             return false;
         };
         matches!(member(data, "label"), Some(SourceValue::String(v)) if v=="{item|name}")
-            && self.rules.iter().flatten().filter(|r| {
+            && self.rules.slots.iter().flatten().filter(|r| {
                 matches!(r, RuleSource::ActiveEffectLike(a) if matches!(whole_skill(a), Some((SCHEDULE, _))))
             }).count() == 1
     }
@@ -393,7 +393,7 @@ impl Context<'_> {
             .value()
             .into_iter()
             .flatten()
-            .zip(self.rules)
+            .zip(&self.rules.slots)
             .enumerate()
         {
             if raw.key.as_value().is_none_or(|k| k != "GrantItem") {
@@ -452,7 +452,7 @@ impl Context<'_> {
         }
         let mut slots = Vec::new();
         for &i in mirrors {
-            let RuleSource::ActiveEffectLike(rule) = self.rules.get(i)?.as_ref()? else {
+            let RuleSource::ActiveEffectLike(rule) = self.rules.slots.get(i)?.as_ref()? else {
                 return None;
             };
             if whole_skill(rule)?.0 != SCHEDULE || !super::super::subjects::supported_fields(rule) {

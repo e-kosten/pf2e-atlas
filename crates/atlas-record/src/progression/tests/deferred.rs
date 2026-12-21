@@ -55,9 +55,9 @@ fn advanced_vials_resolves_each_earlier_field_and_withholds_ambiguous_or_inactiv
     );
     let read = |records: &[&SourceBackedRecord]| {
         let mut prep = DeferredGrantPreparation::default();
-        prep.observe(&consumer);
+        prep.observe(&crate::progression::RuleInputs::read(&consumer));
         for item in records {
-            prep.observe(item);
+            prep.observe(&crate::progression::RuleInputs::read(item));
         }
         prep.finish(&[(consumer.key().clone(), Some(11))].into())
             .remove(consumer.key())
@@ -80,7 +80,7 @@ fn advanced_vials_resolves_each_earlier_field_and_withholds_ambiguous_or_inactiv
     assert_eq!(grant.timing.earliest_level, Some(11));
     let mut ordered = DeferredGrantPreparation::default();
     for item in [&consumer, &target, &bomber] {
-        ordered.observe(item);
+        ordered.observe(&crate::progression::RuleInputs::read(item));
     }
     let dates =
         |a, b| ordered.finish(&[(consumer.key().clone(), a), (bomber.key().clone(), b)].into());
@@ -106,6 +106,30 @@ fn advanced_vials_resolves_each_earlier_field_and_withholds_ambiguous_or_inactiv
         read(&[&bomber, &target, &duplicate, &other, &other_target]),
         read(&[&other, &other_target])
     );
+    for (path, survives) in [
+        ("flags.system.alchemist.advancedVials", false),
+        ("flags.system.alchemist.advancedVials.target", false),
+        ("flags.system.alchemist", false),
+        ("flags.system", false),
+        ("flags.system.alchemist.fieldDiscovery", true),
+        ("flags.system.alchemist.advancedVialsExtra", true),
+    ] {
+        let bad = json!({"key":"ActiveEffectLike","mode":"invalid","path":path,"value":1});
+        let contested = feature(
+            "7JbiaZ8bxODM5mzS",
+            "Bomber",
+            1,
+            "alchemist-research-field",
+            json!([supply("Bomber"), bad]),
+        );
+        let rules = crate::progression::RuleInputs::read(&contested);
+        assert!(rules.slots[1].is_none());
+        assert_eq!(
+            read(&[&target, &contested]).len(),
+            usize::from(survives),
+            "{path}"
+        );
+    }
     let mut gated = supply("Bomber");
     gated["predicate"] = json!(["feature:other"]);
     for (level, rules) in [
@@ -147,7 +171,7 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
             if matches!(value["type"].as_str(), Some("feat" | "action")) {
                 let source = record(pack, value);
                 resolver.insert_source(source.key(), source.source());
-                prep.observe(&source);
+                prep.observe(&crate::progression::RuleInputs::read(&source));
             }
         }
     }

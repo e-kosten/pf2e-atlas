@@ -5,10 +5,10 @@ use atlas_app_model::{
     SearchTableKind, SearchTableRulesText, SearchTableSkillGroup, SearchTableSkillOption,
 };
 use atlas_domain::{
-    OutcomeTrigger, ProficiencyDecision, ProficiencyGrant, ProficiencySubject, SkillGroup,
+    OutcomeTrigger, ProficiencyAlternative, ProficiencyDecision, ProficiencySubject, SkillGroup,
 };
 use atlas_record::progression::{CreationSupplement, StartingGroup};
-type Creation = (Option<CreationSupplement>, Vec<ProficiencyGrant>);
+type Creation = (Option<CreationSupplement>, Vec<ProficiencyAlternative>);
 use atlas_foundry_model::{ActorSourcePF2e, generated::PhysicalSystemSourceApexAttribute};
 use atlas_record::source_content::{
     ContentReferenceResolver, PublicTableRules, SourceContentLocator, hazard_disable_locator,
@@ -141,13 +141,13 @@ pub(super) fn item_facts(
                         .collect()
                 })
                 .unwrap_or_default();
-            let (supplement, grants) =
+            let (supplement, alternatives) =
                 creation.map_or((None, &[][..]), |(s, g)| (s.as_ref(), g.as_slice()));
-            let skill_groups = StartingGroup::for_background(supplement, grants)
+            let skill_groups = StartingGroup::for_background(supplement, alternatives)
                 .into_iter()
                 .map(starting_skill_group)
                 .collect();
-            let mut lore = starting_lore(grants);
+            let mut lore = starting_lore(alternatives);
             if let Some(supplement) = supplement {
                 for (position, literal) in &supplement.lore {
                     lore.insert((*position).min(lore.len()), literal.clone());
@@ -255,52 +255,49 @@ fn starting_skill_group(group: StartingGroup) -> SearchTableSkillGroup {
     }
 }
 
-fn starting_lore(grants: &[ProficiencyGrant]) -> Vec<String> {
+fn starting_lore(alternatives: &[ProficiencyAlternative]) -> Vec<String> {
     let mut lore = Vec::new();
-    for grant in grants {
-        for alt in &grant.alternatives {
-            let mut names = Vec::new();
-            for branch in &alt.effects {
-                let effect = &branch.effect;
-                if branch.timing.trigger != OutcomeTrigger::Acquisition
-                    || !effect.lifetime.supports_permanent_training()
-                    || effect.level.is_some()
-                    || effect.activation.is_some()
-                    || effect.availability.is_some()
-                    || effect.eligibility.is_some()
-                    || effect.option.is_some()
-                        && alt.effects.iter().any(|b| {
-                            matches!(b.effect.subject, ProficiencySubject::Skill { .. })
-                                && b.effect.option == effect.option
-                                && b.effect.producer == effect.producer
-                        })
-                {
-                    continue;
-                }
-                let label = match &effect.subject {
-                    ProficiencySubject::Lore { name } => name.clone(),
-                    ProficiencySubject::SkillGroup {
-                        group: SkillGroup::AnyLore,
-                    } => {
-                        if alt.picks > 1 {
-                            format!("{} Lore skills of your choice", alt.picks)
-                        } else {
-                            "One Lore skill of your choice".into()
-                        }
+    for alt in alternatives {
+        let mut names = Vec::new();
+        for branch in &alt.effects {
+            let effect = &branch.effect;
+            if branch.timing.trigger != OutcomeTrigger::Acquisition
+                || !effect.lifetime.supports_permanent_training()
+                || effect.level.is_some()
+                || effect.activation.is_some()
+                || effect.availability.is_some()
+                || effect.eligibility.is_some()
+                || effect.option.is_some()
+                    && alt.effects.iter().any(|b| {
+                        matches!(b.effect.subject, ProficiencySubject::Skill { .. })
+                            && b.effect.option == effect.option
+                            && b.effect.producer == effect.producer
+                    })
+            {
+                continue;
+            }
+            let label = match &effect.subject {
+                ProficiencySubject::Lore { name } => name.clone(),
+                ProficiencySubject::SkillGroup {
+                    group: SkillGroup::AnyLore,
+                } => {
+                    if alt.picks > 1 {
+                        format!("{} Lore skills of your choice", alt.picks)
+                    } else {
+                        "One Lore skill of your choice".into()
                     }
-                    _ => continue,
-                };
-                if !names.contains(&label) {
-                    names.push(label)
                 }
-                if let Some(ProficiencyDecision::LoreAlternative { restriction }) = &effect.decision
-                {
-                    names.push(restriction.clone())
-                }
+                _ => continue,
+            };
+            if !names.contains(&label) {
+                names.push(label)
             }
-            if !names.is_empty() {
-                lore.push(names.join(if alt.picks == 1 { " or " } else { ", " }));
+            if let Some(ProficiencyDecision::LoreAlternative { restriction }) = &effect.decision {
+                names.push(restriction.clone())
             }
+        }
+        if !names.is_empty() {
+            lore.push(names.join(if alt.picks == 1 { " or " } else { ", " }));
         }
     }
     lore

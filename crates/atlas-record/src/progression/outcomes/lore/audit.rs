@@ -57,18 +57,22 @@ fn comparable_slots(owner: &SourceBackedRecord) -> Result<Vec<(usize, String)>, 
     let SourceNodeView::Item(item) = SourceNodeView::from(owner.source()) else {
         return Err("missing item".into());
     };
-    let raw = match item.rules() {
-        crate::source_record::SourceFieldView::Missing => vec![],
-        _ => class_choices::rules(item).ok_or("malformed rules")?,
-    };
-    let rules = raw.into_iter().map(Some).collect::<Vec<_>>();
+    let rules = RuleInputs::read(owner);
+    if !matches!(
+        item.rules(),
+        crate::source_record::SourceFieldView::Value(_)
+            | crate::source_record::SourceFieldView::Missing
+    ) || rules.slots.iter().any(Option::is_none)
+    {
+        return Err("malformed rules".into());
+    }
     let ctx = Context {
         record: owner,
         item,
         rules: &rules,
     };
     let mut fields = vec![];
-    for (index, r) in rules.iter().enumerate() {
+    for (index, r) in rules.slots.iter().enumerate() {
         let Some(RuleSource::ActiveEffectLike(rule)) = r else {
             continue;
         };

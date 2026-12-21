@@ -21,29 +21,13 @@ fn cell(text: impl Into<String>) -> Cell {
         accessible_label: None,
     }
 }
-pub(super) struct Routes<'a>(pub(super) Vec<(&'a Effect, String)>);
-impl Routes<'_> {
-    fn destination(&self, effect: &Effect) -> Cell {
+/// The table displays the primary alternative. Each link follows its
+/// original branch index even if its row changes position.
+pub(super) struct Routes(pub(super) Vec<Option<String>>);
+impl Routes {
+    fn destination(&self, index: usize, effect: &Effect) -> Cell {
         let mut result = cell(rank(effect.rank));
-        result.route_id = self
-            .0
-            .iter()
-            .find(|(p, _)| {
-                p.alternative.unwrap_or(0) == 0
-                    && p.replacement.is_none()
-                    && p.with_replacement == effect.with_replacement
-                    && p.availability == effect.availability
-                    && p.eligibility == effect.eligibility
-                    && p.activation == effect.activation
-                    && p.decision == effect.decision
-                    && p.field == effect.field
-                    && p.rank == effect.rank
-                    && p.subject == effect.subject
-                    && p.level == effect.level
-                    && p.option == effect.option
-                    && p.producer == effect.producer
-            })
-            .map(|(_, id)| id.clone());
+        result.route_id = self.0.get(index).cloned().flatten();
         result.accessible_label = Some(format!("{} in {}", result.text, subject(&effect.subject)));
         result
     }
@@ -56,7 +40,7 @@ pub(super) fn comparison<'a>(
     render(|covered| {
         let mut choices = BTreeMap::new();
         let mut columns = BTreeMap::new();
-        for b in &grant.effects {
+        for (index, b) in grant.effects.iter().enumerate() {
             let p = &b.effect;
             let test = prior(p)?;
             if test.comparison != GrantComparison::Exact {
@@ -74,7 +58,7 @@ pub(super) fn comparison<'a>(
             let key = from.earned();
             columns.insert(key, format!("If {}", state(from).to_lowercase()));
             let options = choices.entry(subject(skill)).or_insert_with(BTreeMap::new);
-            if options.insert(key, routes.destination(p)).is_some() {
+            if options.insert(key, routes.destination(index, p)).is_some() {
                 return None;
             }
         }
@@ -110,8 +94,8 @@ pub(super) fn comparison<'a>(
 pub(super) fn bundled_options(grant: &Alternative, routes: &Routes) -> Option<Table> {
     let first = &grant.effects.first()?.effect;
     first.producer?;
-    let mut options = BTreeMap::<_, Vec<&Effect>>::new();
-    for branch in &grant.effects {
+    let mut options = BTreeMap::<_, Vec<(usize, &Effect)>>::new();
+    for (index, branch) in grant.effects.iter().enumerate() {
         let p = &branch.effect;
         if p.producer != first.producer
             || p.level.is_some()
@@ -125,27 +109,31 @@ pub(super) fn bundled_options(grant: &Alternative, routes: &Routes) -> Option<Ta
         {
             return None;
         }
-        options.entry(p.option?).or_default().push(p);
+        options.entry(p.option?).or_default().push((index, p));
     }
     let mut rows = Vec::new();
     let mut columns = Vec::new();
     for effects in options.values() {
-        let Some(Decision::OptionLabel { token, tradition }) = &effects[0].decision else {
+        let Some(Decision::OptionLabel { token, tradition }) = &effects[0].1.decision else {
             return None;
         };
-        if effects.len() < 2 || effects.iter().any(|p| p.decision != effects[0].decision) {
+        if effects.len() < 2
+            || effects
+                .iter()
+                .any(|(_, p)| p.decision != effects[0].1.decision)
+        {
             return None;
         }
         let mut cells = vec![cell(option_label(token, tradition.as_deref())?)];
         let mut headers = vec!["Choice".into()];
-        for p in effects {
+        for &(index, p) in effects {
             let kind = match p.subject {
                 Subject::Skill { .. } => "skill",
                 Subject::Lore { .. } => "Lore",
                 _ => return None,
             };
             headers.push(format!("{} {kind}", rank(p.rank)));
-            let mut dest = routes.destination(p);
+            let mut dest = routes.destination(index, p);
             dest.text = subject(&p.subject).into_owned();
             cells.push(dest);
         }
@@ -180,7 +168,7 @@ pub(super) fn options(grant: &Alternative, routes: &Routes) -> Option<Table> {
         return Some(table);
     }
     let mut groups = BTreeMap::new();
-    for b in &grant.effects {
+    for (index, b) in grant.effects.iter().enumerate() {
         let p = &b.effect;
         let Some(Decision::OptionLabel { token, tradition }) = &p.decision else {
             return None;
@@ -188,7 +176,7 @@ pub(super) fn options(grant: &Alternative, routes: &Routes) -> Option<Table> {
         let label = option_label(token, tradition.as_deref())?;
         let (dest, labels) = groups
             .entry((subject(&p.subject), p.rank))
-            .or_insert_with(|| (routes.destination(p), BTreeSet::new()));
+            .or_insert_with(|| (routes.destination(index, p), BTreeSet::new()));
         dest.text = dest.accessible_label.clone()?;
         labels.insert(label);
     }
@@ -274,8 +262,8 @@ pub(super) struct Ranges {
 
 pub(super) fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<Ranges> {
     use atlas_domain::{OutcomeTrigger, ProficiencyChange};
-    let mut tracks = BTreeMap::<String, Vec<&atlas_domain::ProficiencyBranch>>::new();
-    for branch in &choice.effects {
+    let mut tracks = BTreeMap::<String, Vec<(usize, &atlas_domain::ProficiencyBranch)>>::new();
+    for (index, branch) in choice.effects.iter().enumerate() {
         let p = &branch.effect;
         if !matches!(
             branch.timing.trigger,
@@ -291,7 +279,7 @@ pub(super) fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<R
             return None;
         }
         let track = tracks.entry(subject(&p.subject).into_owned()).or_default();
-        if let Some(previous) = track.last() {
+        if let Some((_, previous)) = track.last() {
             let prior = &previous.effect;
             if prior.subject != p.subject
                 || prior.option != p.option
@@ -310,7 +298,7 @@ pub(super) fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<R
         {
             return None;
         }
-        track.push(branch);
+        track.push((index, branch));
     }
 
     // Keep options in separate columns only if their full stage boundaries agree.
@@ -318,15 +306,14 @@ pub(super) fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<R
     if first.len() < 2
         || tracks.values().any(|track| {
             track.len() != first.len()
-                || track
-                    .iter()
-                    .zip(first)
-                    .any(|(a, b)| a.timing != b.timing || a.effect.level != b.effect.level)
+                || track.iter().zip(first).any(|((_, a), (_, b))| {
+                    a.timing != b.timing || a.effect.level != b.effect.level
+                })
         })
     {
         return None;
     }
-    let single = (tracks.len() == 1).then(|| match first[0].effect.subject {
+    let single = (tracks.len() == 1).then(|| match first[0].1.effect.subject {
         Subject::SkillGroup {
             group: atlas_domain::SkillGroup::AnyLore,
         } => "Chosen Lore skill".into(),
@@ -343,17 +330,17 @@ pub(super) fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<R
     // Keep the last stage at each attainable level, then drop redundant
     // confirmations of the same ranks without breaking the previous interval.
     let mut changes = Vec::<(usize, u8)>::new();
-    for (i, stage) in first.iter().enumerate() {
+    for (i, (_, stage)) in first.iter().enumerate() {
         let start = stage.timing.earliest_level?;
-        if first.get(i + 1).and_then(|b| b.timing.earliest_level) == Some(start)
+        if first.get(i + 1).and_then(|(_, b)| b.timing.earliest_level) == Some(start)
             || changes.last().is_some_and(|&(last, _)| {
                 tracks
                     .values()
-                    .all(|t| t[last].effect.rank == t[i].effect.rank)
+                    .all(|t| t[last].1.effect.rank == t[i].1.effect.rank)
             })
         {
             for track in tracks.values() {
-                folded_routes.extend(routes.destination(&track[i].effect).route_id);
+                folded_routes.extend(routes.destination(track[i].0, &track[i].1.effect).route_id);
             }
         } else {
             changes.push((i, start));
@@ -367,7 +354,11 @@ pub(super) fn effective_ranks(choice: &Alternative, routes: &Routes) -> Option<R
             Some(end) => format!("{start}–{}", end - 1),
         };
         let mut cells = vec![cell(interval)];
-        cells.extend(tracks.values().map(|t| routes.destination(&t[i].effect)));
+        cells.extend(
+            tracks
+                .values()
+                .map(|t| routes.destination(t[i].0, &t[i].1.effect)),
+        );
         rows.push(Row { cells });
     }
     Some(Ranges {
@@ -401,7 +392,7 @@ pub(super) fn schedule(
             grant.effects[0].effect.subject,
             Subject::RestrictedLore { .. }
         );
-    for b in &grant.effects {
+    for (index, b) in grant.effects.iter().enumerate() {
         let time = b.timing;
         let p = &b.effect;
         if !open {
@@ -413,7 +404,7 @@ pub(super) fn schedule(
         stages
             .entry((p.rank, p.level, time.earliest_level))
             .or_insert_with(Vec::new)
-            .push(p);
+            .push((index, p));
     }
     if stages.len() < 2 || stages.keys().all(|(_, level, _)| level.is_none()) {
         return Ok(None);
@@ -446,13 +437,13 @@ pub(super) fn schedule(
                 _ => "When acquired".into(),
             },
             |l| match earliest {
-                Some(e) if e > l && effects.iter().all(|p| p.stage.is_none()) => {
+                Some(e) if e > l && effects.iter().all(|(_, p)| p.stage.is_none()) => {
                     format!("When acquired (level {l} benefit)")
                 }
                 _ => format!("Level {l}"),
             },
         ));
-        if let Some(stage) = &effects[0].stage
+        if let Some(stage) = &effects[0].1.stage
             && let Some(feature) = &stage.feature
         {
             let key = RecordKey::parse(feature).map_err(graph::invalid_artifact)?;
@@ -476,7 +467,7 @@ pub(super) fn schedule(
         }
         let mut cells = vec![when];
         if open {
-            for effect in effects {
+            for (_, effect) in effects {
                 current[usize::from(effect.pick().unwrap_or(1) - 1)] = Some(r);
             }
             cells.extend(current.iter().map(|r| cell(r.map(rank).unwrap_or("—"))));
@@ -484,8 +475,8 @@ pub(super) fn schedule(
             for name in names.values() {
                 let dest = effects
                     .iter()
-                    .find(|p| &p.subject == *name)
-                    .map(|p| routes.destination(p))
+                    .find(|(_, p)| &p.subject == *name)
+                    .map(|(index, p)| routes.destination(*index, p))
                     .unwrap_or_else(|| cell("—"));
                 cells.push(dest);
             }
@@ -530,7 +521,7 @@ pub(super) fn armor_options<'a>(
         let producer = pairs[0][0].effect.producer?;
         let level = pairs[0][1].effect.level?;
         let mut rows = BTreeMap::new();
-        for [base, later] in pairs {
+        for (index, [base, later]) in pairs.iter().enumerate() {
             let (base, later) = (&base.effect, &later.effect);
             let order = ARMOR
                 .iter()
@@ -563,8 +554,8 @@ pub(super) fn armor_options<'a>(
                     cells: vec![
                         cell(when),
                         cell(subject(&base.subject)),
-                        routes.destination(base),
-                        routes.destination(later),
+                        routes.destination(2 * index, base),
+                        routes.destination(2 * index + 1, later),
                     ],
                 },
             );
@@ -585,8 +576,47 @@ pub(super) fn armor_options<'a>(
     })
 }
 
+/// Additive training has a separate class-feature trigger for unarmored
+/// defense. Display the level from the same prepared test as the rank.
+pub(super) fn armor_training_level(choice: &Alternative) -> Option<u8> {
+    use atlas_domain::{ClassProficiency::Unarmored, GuardTest, ProficiencyRank::Expert};
+    if !choice.effects.iter().all(|b| matches!(b.effect.subject,Subject::ClassCategory { category } if ARMOR.contains(&category))) {
+        return None;
+    }
+    let expert = choice
+        .effects
+        .iter()
+        .map(|b| &b.effect)
+        .find(|p| p.rank == Expert)?;
+    let Guard::Any(triggers) = expert.activation.as_ref()? else {
+        return None;
+    };
+    triggers.iter().find_map(|term| {
+        let Guard::All(terms) = term else {
+            return None;
+        };
+        match terms.as_slice() {
+            [
+                Guard::Test(GuardTest::ClassFeatureRank {
+                    subject:
+                        Subject::ClassCategory {
+                            category: Unarmored,
+                        },
+                    rank: Expert,
+                    class: None,
+                }),
+                Guard::Test(GuardTest::Level {
+                    comparison: GrantComparison::AtLeast,
+                    level,
+                }),
+            ] => Some(*level),
+            _ => None,
+        }
+    })
+}
+
 pub(super) fn armor_training(
-    schedule: &atlas_record::progression::ArmorTrainingSchedule<'_>,
+    grant: &super::Grant,
     routes: &Routes,
     retrieval: &AtlasRetrievalService,
     records: &Records,
@@ -603,12 +633,16 @@ pub(super) fn armor_training(
             cells: vec![armor, cell(when)],
         });
     };
-    for &p in &schedule.categories {
-        let mut armor = routes.destination(p);
+    for (index, branch) in grant.alternatives[0].effects.iter().enumerate() {
+        let p = &branch.effect;
+        if p.rank != atlas_domain::ProficiencyRank::Trained {
+            continue;
+        }
+        let mut armor = routes.destination(index, p);
         armor.text = subject(&p.subject).into_owned();
         add(armor, p.eligibility.as_ref());
     }
-    for piece in schedule.equipment {
+    for piece in &grant.equipment {
         let record = records.get(&piece.record).ok_or_else(|| {
             graph::invalid_artifact(format!("Missing armor reference {}", piece.record))
         })?;
@@ -651,8 +685,8 @@ pub(super) fn paired_table(
     if paired.is_empty() || alternative.picks != 1 || alternative.replacement.is_some() {
         return Ok(None);
     }
-    let mut choices = Vec::<((usize, usize), Vec<&Effect>)>::new();
-    for b in &alternative.effects {
+    let mut choices = Vec::<((usize, usize), Vec<(usize, &Effect)>)>::new();
+    for (index, b) in alternative.effects.iter().enumerate() {
         let p = &b.effect;
         let (Some(producer), Some(option)) = (p.producer, p.option) else {
             return Ok(None);
@@ -662,9 +696,9 @@ pub(super) fn paired_table(
             return Ok(None);
         }
         if let Some((_, effects)) = choices.iter_mut().find(|(k, _)| *k == key) {
-            effects.push(p);
+            effects.push((index, p));
         } else {
-            choices.push((key, vec![p]));
+            choices.push((key, vec![(index, p)]));
         }
     }
     let mut rows = vec![];
@@ -675,14 +709,14 @@ pub(super) fn paired_table(
     for (key, effects) in choices {
         let mut cells = vec![];
         let mut labels = vec![];
-        for p in effects {
+        for (index, p) in effects {
             let kind = match p.subject {
                 Subject::Skill { .. } => "skill",
                 Subject::Lore { .. } => "Lore",
                 _ => return Ok(None),
             };
             labels.push(format!("{} {kind}", rank(p.rank)));
-            let mut dest = routes.destination(p);
+            let mut dest = routes.destination(index, p);
             dest.text = subject(&p.subject).into_owned();
             cells.push(dest);
         }

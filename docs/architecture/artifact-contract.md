@@ -408,8 +408,13 @@ parts. Each nullable header section can be selected independently, including
 the entry clauses, access, choice definitions, creation supplements, class
 schedule, companion routes and restrictions. An inbound-only record needs
 no empty header. A grant records the decision, ordered steps and effects.
-A step carries its trigger and activation. Several effects can consume one
-selection, and a later step can refer back to that selection.
+A step carries its trigger and activation for proficiency, capability and
+record effects alike. Several effects can consume one selection, and a later
+step can refer back to that selection. A slot can identify a proficiency
+domain or an ordered set of records. A background offering both a skill and
+a feat through separate prompts has two distinct choices. A pair awarded by
+one pick shares a step. A receipt records when its condition is evaluated.
+An unresolved evaluation cannot establish an automatic award.
 
 The lookup tables are projections of those facts.
 

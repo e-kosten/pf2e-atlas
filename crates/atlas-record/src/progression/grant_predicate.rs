@@ -8,7 +8,7 @@ use atlas_domain::{
     UnsupportedGrantReason as Reason,
 };
 use atlas_foundry_model::{
-    RuleSource, SourceContext, SourcePresence,
+    RuleSource, SourcePresence,
     generated::{
         PredicateStatement as Statement, SourceFromSchemaChoiceSetSchemaChoices as Choices,
         SourceFromSchemaRollOptionSchemaSuboptions as Suboptions, StringOrNumber,
@@ -17,39 +17,16 @@ use atlas_foundry_model::{
 };
 
 pub(super) fn interpret(
-    record: &SourceBackedRecord,
+    rules: &super::RuleInputs<'_>,
     item: ItemSourceView<'_>,
     statements: &[Statement],
     target: Option<&str>,
 ) -> Condition {
-    let producers = item
-        .rules()
-        .value()
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter(|(_, rule)| {
-            matches!(
-                rule.key.as_value().map(String::as_str),
-                Some("ChoiceSet" | "RollOption")
-            )
-        })
-        .filter_map(|(index, rule)| {
-            Some((
-                index,
-                rule.interpret(SourceContext::new(
-                    record.key().to_string(),
-                    "grant option",
-                    format!("/system/rules/{index}"),
-                ))
-                .ok()?,
-            ))
-        })
-        .collect();
+    let record = rules.record;
     let parser = Predicate {
         record,
         item,
-        producers,
+        rules,
     };
     let condition = parser.group(
         statements,
@@ -67,7 +44,7 @@ pub(super) fn interpret(
             target.and_then(|uuid| uuid.strip_prefix("Compendium.pf2e.actionspf2e.Item."))
         && let Some(branch) = super::access::qualification::authored_branch(record, reason, title)
         && let Some((_, value)) = option.split_once(':')
-        && let Some(resolved) = branch_option(item, branch, value)
+        && let Some(resolved) = branch_option(rules, branch, value)
     {
         return resolved;
     }
@@ -120,7 +97,7 @@ pub(super) fn selection(mut guard: &Condition, mut before: usize) -> Option<Sele
 }
 
 fn branch_option(
-    item: ItemSourceView<'_>,
+    rules: &super::RuleInputs<'_>,
     branch: super::access::qualification::AuthoredBranch,
     slug: &str,
 ) -> Option<Condition> {
@@ -139,10 +116,9 @@ fn branch_option(
             ],
         ),
     };
-    let rules = class_choices::rules(item)?;
     let mut matching = None;
     let mut seen = std::collections::BTreeSet::new();
-    for (index, rule) in rules.iter().enumerate() {
+    for (index, rule) in rules.indexed() {
         let RuleSource::ActiveEffectLike(add) = rule else {
             continue;
         };
@@ -200,7 +176,7 @@ fn branch_option(
 struct Predicate<'a> {
     record: &'a SourceBackedRecord,
     item: ItemSourceView<'a>,
-    producers: Vec<(usize, RuleSource)>,
+    rules: &'a super::RuleInputs<'a>,
 }
 
 // Producer predicates can reference each other. Bound the total expansion as
@@ -386,7 +362,7 @@ impl Predicate<'_> {
     /// An interpolated RollOption is safe only with one writer for its flag.
     fn choice(&self, token: &str) -> Result<Option<Binding<'_>>, Reason> {
         let mut selected = None;
-        for (index, source) in &self.producers {
+        for (index, source) in self.rules.indexed() {
             let RuleSource::ChoiceSet(choice) = source else {
                 continue;
             };
@@ -406,11 +382,7 @@ impl Predicate<'_> {
                     if self.roll_option(&binding).is_none() {
                         continue;
                     }
-                    if self.producers.iter().any(|(other, rule)| {
-                        other != index
-                            && matches!(rule, RuleSource::ChoiceSet(other)
-                            if other.flag.as_value() == Some(flag))
-                    }) {
+                    if self.rules.prompt(flag).map(|(i, _)| i) != Some(index) {
                         return Err(Reason::AmbiguousFlag);
                     }
                     token
@@ -452,7 +424,7 @@ impl Predicate<'_> {
                 // The entry's own availability test restricts selection. Only the
                 // producer predicate determines which prompts precede this one.
                 selected = Some(Binding {
-                    producer: *index,
+                    producer: index,
                     option,
                     value: literal,
                     label: entry.label.as_value().map(String::as_str),
@@ -464,7 +436,7 @@ impl Predicate<'_> {
     }
 
     fn roll_option(&self, token: &str) -> Option<usize> {
-        let mut producers = self.producers.iter().filter_map(|(index, rule)| {
+        let mut producers = self.rules.indexed().filter_map(|(index, rule)| {
             let RuleSource::RollOption(roll) = rule else {
                 return None;
             };
@@ -473,7 +445,7 @@ impl Predicate<'_> {
             }
             let key = roll.option.as_value()?;
             if key == token {
-                return Some(*index);
+                return Some(index);
             }
             let value = token.strip_prefix(key)?.strip_prefix(':')?;
             let Suboptions::Array(choices) = roll.suboptions.as_value()? else {
@@ -482,7 +454,7 @@ impl Predicate<'_> {
             choices
                 .iter()
                 .any(|entry| entry.value.as_value().is_some_and(|s| s == value))
-                .then_some(*index)
+                .then_some(index)
         });
         let producer = producers.next()?;
         producers.next().is_none().then_some(producer)
@@ -543,4 +515,27 @@ fn valid_slug(value: &str) -> bool {
         && value
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+/// Walk the local decisions referenced by a condition, including the
+/// availability of nested prompts. A prompt's parent is not a Boolean child
+/// of the grant predicate.
+pub(super) fn selections<'a>(
+    condition: &'a Condition,
+    visit: &mut impl FnMut(usize, usize, Option<&'a Condition>),
+) {
+    condition.visit(&mut String::new(), 0, false, &mut |node, _, _, _| {
+        if let Condition::Test(GuardTest::Choice {
+            producer,
+            option,
+            parent,
+            ..
+        }) = node
+        {
+            if let Some(parent) = parent {
+                selections(parent, visit);
+            }
+            visit(*producer, *option, parent.as_deref());
+        }
+    });
 }

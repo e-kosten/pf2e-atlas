@@ -46,31 +46,15 @@ impl Witness {
                     (false, n) if n >= 0 => n as usize,
                     _ => return Err(stale()),
                 };
-                let mut rank = branch.at(index).ok_or_else(stale)?;
+                let rank = branch.at(index).ok_or_else(stale)?;
                 if proficiency_operation(&rank) != self.operation
                     || skill_rank_subject_key(rank.subject.clone(), rank.rank)? != self.target
                 {
                     return Err(stale());
                 }
-                rank.grant_key = Some(grant.key.clone());
-                rank.alternative = Some(step.option.unwrap_or(0));
-                if let Some(i) = grant.choice {
-                    let choice = choices.get(i).ok_or_else(stale)?;
-                    let option = choice
-                        .options
-                        .get(step.option.ok_or_else(stale)?)
-                        .ok_or_else(stale)?;
-                    rank.replacement.clone_from(&option.replacement);
-                    if rank.pick() == Some(2) && option.picks == 2 && option.distinct {
-                        let group = grant.proficiency(choices).ok_or_else(stale)?;
-                        rank.identify_first_pick(
-                            group.alternatives[step.option.ok_or_else(stale)?]
-                                .effects
-                                .iter()
-                                .map(|branch| &branch.effect),
-                        );
-                    }
-                }
+                let rank = grant
+                    .rank_occurrence(choices, step, rank)
+                    .ok_or_else(stale)?;
                 ProgressionOutcome::Proficiency(Box::new(rank))
             }
             Effect::Advancement(value) => {
@@ -79,7 +63,7 @@ impl Witness {
                 {
                     return Err(stale());
                 }
-                ProgressionOutcome::Advancement((**value).clone())
+                ProgressionOutcome::Advancement(step.advancement(value).ok_or_else(stale)?)
             }
             Effect::Receive(receipt) => {
                 let binding = receipt
@@ -134,45 +118,32 @@ impl SqliteIndexReader {
         page.diagnostics = decode_list(diagnostics)?;
         page.unresolved = decode_list(unresolved)?;
         if offset < count {
-            let choices = decode_list(choices)?;
+            page.choices = decode_list(choices)?;
             self.count_statement();
             let mut grants = self.native()?.prepare_cached(
                 "SELECT part,grant_json FROM record_progression WHERE record_id=? AND part>0 AND has_proficiency=1 ORDER BY part LIMIT ? OFFSET ?")?;
             let mut rows = grants.query(params![id, limit, offset])?;
-            let mut selected = BTreeMap::<usize, Grant>::new();
             while let Some(row) = rows.next()? {
                 let grant: Grant =
                     serde_json::from_str(row.get_ref(1)?.as_str().map_err(|_| stale())?)?;
-                for step in &grant.steps {
-                    for effect in &step.effects {
-                        if let Effect::Receive(r) = effect {
-                            for rank in &step.effects {
-                                if let Effect::Proficiency(p) = rank
-                                    && let Some(key) = p.producer.zip(p.option)
-                                {
-                                    page.paired.insert(key, r.award.target.clone());
-                                }
-                            }
-                        }
-                    }
-                }
-                page.grants
-                    .push(grant.proficiency(&choices).ok_or_else(stale)?);
-                selected.insert(row.get(0)?, grant);
+                page.grants.insert(row.get(0)?, grant);
             }
             self.count_statement();
             let mut stmt = self.native()?.prepare_cached(
                 "SELECT ?1,ordinal,target_subject,operation,0,timing,earliest_level,grant_part,step_index,effect_index,member_index
                  FROM progression_outcomes WHERE owner_record_id=?2 AND rank IS NOT NULL AND member_index=-1
                     AND grant_part IN (SELECT value FROM json_each(?3)) ORDER BY ordinal")?;
-            let parts = selected.keys().collect::<Vec<_>>();
+            let parts = page.grants.keys().collect::<Vec<_>>();
             for witness in stmt.query_map(
                 params![key.to_string(), id, serde_json::to_string(&parts)?],
                 Witness::read,
             )? {
                 let witness = witness?;
-                let grant = selected.get(&witness.address.part).ok_or_else(stale)?;
-                page.entries.push(witness.resolve(grant, &choices)?);
+                let a = witness.address;
+                let grant = page.grants.get(&a.part).ok_or_else(stale)?;
+                page.rank_routes
+                    .insert((a.part, a.step, a.effect), page.entries.len());
+                page.entries.push(witness.resolve(grant, &page.choices)?);
             }
             if offset.saturating_add(limit) < count {
                 page.has_more = true;

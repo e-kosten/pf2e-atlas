@@ -368,11 +368,8 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     .find(|g| g.alternatives.len() == 2)
                     .expect("missing corrected choice");
                 let index = choice.alternatives[0].effects[0].effect.producer.unwrap();
-                let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
-                    panic!("expected item")
-                };
-                let rules = class_choices::rules(item).unwrap();
-                let Some(RuleSource::ChoiceSet(prompt)) = rules.get(index) else {
+                let rules = RuleInputs::read(record);
+                let Some(Some(RuleSource::ChoiceSet(prompt))) = rules.slots.get(index) else {
                     panic!("missing prompt")
                 };
                 assert_eq!(prompt.flag.as_value(), Some(flag));

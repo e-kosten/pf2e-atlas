@@ -371,13 +371,10 @@ impl PublicationSpool {
             "pf2e",
             source.record.key().pack().as_str(),
         ) {
-            self.outcomes.observe(&source.record, &source.content_hash);
+            let rules = self.outcomes.observe(&source.record, &source.content_hash);
             if crate::prepared_progression::Preparation::needs_links(&source.record)? {
-                self.outcomes.observe_links(
-                    &source.record,
-                    &source.content_hash,
-                    &source.relationships,
-                );
+                self.outcomes
+                    .observe_links(&rules, &source.content_hash, &source.relationships);
             }
         }
         self.records.push(&PreparedRecordFrame {

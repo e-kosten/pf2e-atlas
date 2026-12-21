@@ -299,8 +299,10 @@ pub fn qualify<'a>(
     let entry = receipt.is_some_and(|receipt| {
         receipt.lane == ReceiptLane::Fixed
             || (receipt.lane == ReceiptLane::Declared
-                && declaration
-                    .is_some_and(|d| d.rule_index.is_some() && d.rechecks() == Some(false)))
+                && declaration.is_some_and(|d| {
+                    d.rule_index.is_some()
+                        && d.evaluation == atlas_domain::ProgressionGrantTriggerTiming::OnGrant
+                }))
     });
     let normal_entry = if viable
         && entry

@@ -948,7 +948,7 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
         let source = record(if class { "classes" } else { "backgrounds" }, doc.clone());
         let evidence = proficiency_evidence(&source);
         let input = CreationInput::read(&source);
-        let prepared = input.project(None, &evidence.grants);
+        let prepared = input.project(None, evidence.grants.iter().flat_map(|g| &g.alternatives));
         let rows = evidence.bindings();
         let names = |selection: Option<OutcomeSelection>| {
             rows.iter()
@@ -1017,7 +1017,10 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
             .unwrap_or_default()
             .into_iter()
             .collect();
-        let groups = StartingGroup::for_background(None, &evidence.grants);
+        let groups = StartingGroup::for_background(
+            None,
+            evidence.grants.iter().flat_map(|g| &g.alternatives),
+        );
         let choices: BTreeSet<_> = groups
             .iter()
             .filter(|g| g.picks > 0)
@@ -1079,7 +1082,7 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
         let raw =
             serde_json::from_slice(&std::fs::read(pin().join(format!("{name}.json"))).unwrap())
                 .unwrap();
-        capabilities::from_record(&record(pack, raw))
+        capabilities(&record(pack, raw))
             .into_iter()
             .map(|row| match row {
                 Advancement::Capability(c) => c,
@@ -1232,7 +1235,7 @@ fn unreviewed_predicate_does_not_grant_vision() {
             {"key":"Sense","selector":"darkvision","predicate":["self:effect:rage"]}
         ]}}),
     );
-    let facts = capabilities::from_record(&entry);
+    let facts = capabilities(&entry);
     assert_eq!(facts.len(), 1);
     assert_eq!(facts[0].field(), "/system/rules/1");
 }
@@ -1413,7 +1416,7 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
 fn darkvision_flags_are_disjunctive_and_incomplete_evidence_is_not_a_grant() {
     use atlas_domain::{Advancement, CapabilityGuard, OutcomeSelection};
     let change = |special: Value| {
-        capabilities::from_record(&record(
+        capabilities(&record(
             "feats-srd",
             json!({
               "_id":"VisionTraining01","name":"Sight","type":"feat","system":{"subfeatures":{"senses":{
@@ -1439,6 +1442,19 @@ fn darkvision_flags_are_disjunctive_and_incomplete_evidence_is_not_a_grant() {
                 otherwise: index == 0
             })
         );
+    }
+    use crate::progression::grants::{Effect, Grant};
+    let prepared = Grant::advancements(None, both.clone());
+    assert_eq!(prepared.len(), 2);
+    for (grant, original) in prepared.iter().zip(both) {
+        let stored: Grant = serde_json::from_value(serde_json::to_value(grant).unwrap()).unwrap();
+        let step = &stored.steps[0];
+        let [Effect::Advancement(change)] = &step.effects[..] else {
+            panic!("expected one vision benefit")
+        };
+        assert!(step.condition.is_some());
+        assert!(matches!(change.as_ref(), Advancement::Capability(c) if c.condition.is_none()));
+        assert_eq!(step.advancement(change), Some(original));
     }
     assert!(change(json!({"llv":true})).is_empty());
     assert!(change(json!({"ancestry":true,"llv":false,"second":true,"future":true})).is_empty());
@@ -1613,8 +1629,14 @@ fn a_conditional_sense_cannot_become_unrestricted_on_drift() {
         &std::fs::read(pin().join("feats/class/barbarian/level-6/nocturnal-senses.json")).unwrap(),
     )
     .unwrap();
-    let changes = |src| capabilities::from_record(&record("feats-srd", src));
+    let changes = |src| capabilities(&record("feats-srd", src));
     assert_eq!(changes(raw.clone()).len(), 1);
+    let mut moved = raw.clone();
+    moved["system"]["subfeatures"]["senses"] = json!({"darkvision":{}});
+    assert!(changes(moved.clone()).is_empty());
+    moved["system"]["rules"].as_array_mut().unwrap().pop();
+    assert!(changes(moved).is_empty());
+
     let mut changed = raw.clone();
     changed["system"]["rules"][1]
         .as_object_mut()
@@ -1635,6 +1657,111 @@ fn a_conditional_sense_cannot_become_unrestricted_on_drift() {
 }
 
 #[test]
+fn alternative_sense_sources_cannot_bypass_the_reviewed_target() {
+    use atlas_domain::{Advancement, Capability, CapabilityGuard};
+    let mut raw = json!({
+        "_id":"k0NNa5Ko4XhDdBYB","name":"Nocturnal Senses","type":"feat","system":{
+            "description":{"value":"<p>While raging, if you have low-light vision you gain darkvision, and if you have scent the range of your imprecise scent increases to 60 feet.</p>"},
+            "rules":[
+                {"key":"Sense","selector":"scent","range":60,"acuity":"imprecise","predicate":["self:effect:rage"]},
+                {"key":"Sense","selector":"low-light-vision","predicate":["self:effect:rage"]},
+                {"key":"Sense","selector":"darkvision","predicate":["self:effect:rage"]}
+            ]
+        }
+    });
+    let changes = |src| capabilities(&record("feats-srd", src));
+    let initial = changes(raw.clone());
+    assert_eq!(initial.len(), 2);
+    let Advancement::Capability(other) = &initial[0] else {
+        panic!()
+    };
+    assert_eq!(
+        other.target,
+        Capability::Sense {
+            sense: "low-light-vision".into()
+        }
+    );
+    assert_eq!(
+        other.condition,
+        Some(CapabilityGuard::Restriction {
+            text: "Only while raging.".into()
+        })
+    );
+    let independent = &initial[..1];
+    raw["system"]["subfeatures"]["senses"] = json!({"darkvision":{}});
+    // Duplicate, unsupported rule alongside an ordinary subfeature, then
+    // relocation to a subfeature that cannot establish the rage predicate.
+    assert_eq!(changes(raw.clone()), independent);
+    raw["system"]["rules"][2]["predicate"] = json!(["unsupported"]);
+    assert_eq!(changes(raw.clone()), independent);
+    raw["system"]["rules"].as_array_mut().unwrap().pop();
+    assert_eq!(changes(raw), independent);
+}
+
+#[test]
+fn a_rejected_sense_rule_contests_only_its_own_target() {
+    use atlas_domain::{Advancement, Capability};
+    let source = record(
+        "feats-srd",
+        json!({
+            "_id":"VisionTraining01","name":"Sight","type":"feat","system":{
+                "subfeatures":{"senses":{"darkvision": {}, "low-light-vision": {}}},
+                "rules":[{"key":"Sense", "selector":"darkvision", "force":"invalid"}]
+            }
+        }),
+    );
+    let rows = capabilities(&source);
+    let [Advancement::Capability(vision)] = rows.as_slice() else {
+        panic!("{rows:?}")
+    };
+    assert_eq!(
+        vision.target,
+        Capability::Sense {
+            sense: "low-light-vision".into()
+        }
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn a_narrower_vision_exclusion_requires_its_citation_and_matching_flags() {
+    use atlas_domain::{Advancement, Capability};
+    let raw: Value = serde_json::from_slice(
+        &std::fs::read(pin().join("feats/archetype/oatia-skysage/stargazers-eyes.json")).unwrap(),
+    )
+    .unwrap();
+    let target = Capability::Sense {
+        sense: "low-light-vision".into(),
+    };
+    let low_light = |src| {
+        capabilities(&record("feats-srd", src))
+            .into_iter()
+            .find_map(|effect| match effect {
+                Advancement::Capability(c) if c.target == target => Some(c),
+                _ => None,
+            })
+    };
+    let text = raw["system"]["description"]["value"].as_str().unwrap();
+    let clause = low_light(raw.clone()).unwrap().written.unwrap();
+    assert!(text.contains(&clause));
+    for body in [
+        text.replace("don't", "do not"),
+        format!("{text}<p>{clause}</p>"),
+    ] {
+        let mut changed = raw.clone();
+        changed["system"]["description"]["value"] = json!(body);
+        assert!(low_light(changed).is_none());
+    }
+    for flag in ["ancestry", "llv", "second"] {
+        let mut changed = raw.clone();
+        let enabled =
+            &mut changed["system"]["subfeatures"]["senses"]["darkvision"]["special"][flag];
+        *enabled = json!(!enabled.as_bool().unwrap());
+        assert!(capabilities(&record("feats-srd", changed)).is_empty());
+    }
+}
+
+#[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn suppression_survives_loss_of_replacement_evidence() {
     use atlas_domain::{Advancement, ChangeOperation};
@@ -1642,7 +1769,7 @@ fn suppression_survives_loss_of_replacement_evidence() {
         serde_json::from_slice(&std::fs::read(pin().join("class-features/runelord.json")).unwrap())
             .unwrap();
     let operation = |source| {
-        capabilities::from_record(&record("classfeatures", source))
+        capabilities(&record("classfeatures", source))
             .into_iter()
             .find_map(|change| match change {
                 Advancement::Capability(c) if c.field.contains("suppressedFeatures") => {
@@ -1700,7 +1827,7 @@ fn both_speed_paths_require_their_complete_passages() {
         "If you have the haniver gremlin heritage,",
     ] {
         raw["system"]["description"]["value"] = json!(text.replace(evidence, "Instead,"));
-        let rows = capabilities::from_record(&record("feats-srd", raw.clone()));
+        let rows = capabilities(&record("feats-srd", raw.clone()));
         assert_eq!(rows.len(), 1);
         assert!(
             matches!(&rows[0],Advancement::Capability(c) if c.operation==ChangeOperation::SpeedFloor {feet:15})

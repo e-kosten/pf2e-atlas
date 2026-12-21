@@ -513,14 +513,7 @@ pub struct ProgressionGrantDeclarationView {
     pub timing: ProgressionGrantTriggerTiming,
 }
 
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionGrantTriggerTiming {
-    OnGrant,
-    Rechecked,
-    Unresolved,
-}
+pub use atlas_domain::ProgressionGrantTriggerTiming;
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -618,7 +611,8 @@ pub struct ProgressionSelectorView {
     pub excluded_traits: Vec<String>,
     pub prerequisite_level: Option<ProgressionPrerequisiteLevelView>,
     pub repeatable: bool,
-    pub requires_bard_muse: bool,
+    pub option_tag: Option<atlas_domain::SelectedClassOption>,
+    pub facts: Vec<String>,
     pub authored_notes: Vec<String>,
     /// The checked selector declaration, distinct from any listing of the selector.
     pub occurrence_id: String,

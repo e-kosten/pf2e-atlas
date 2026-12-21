@@ -283,7 +283,7 @@ fn selector_key(value: ItemChoiceRequirement) -> &'static str {
 }
 
 pub(super) fn declared_choices(
-    key: &RecordKey,
+    evidence: &super::RuleInputs<'_>,
     item: crate::source_record::ItemSourceView<'_>,
 ) -> Vec<ItemChoiceRequirement> {
     use atlas_foundry_model::generated::{
@@ -293,6 +293,7 @@ pub(super) fn declared_choices(
     };
     use atlas_foundry_model::{RuleSource, SourcePresence};
 
+    let key = evidence.record.key();
     let expected: &[ItemChoiceRequirement] = match (key.pack().as_str(), key.id().as_str()) {
         ("heritages", "nlhVoQDfLKYM3j1l") => &[ItemChoiceRequirement::SwimmingAnimalAquatic],
         ("feats-srd", "VatkAzfBYjA6z6OP") => &[
@@ -310,12 +311,10 @@ pub(super) fn declared_choices(
         }
         _ => return Vec::new(),
     };
-    let Some(rules) = crate::source_record::class_choices::rules(item) else {
-        return Vec::new();
-    };
+    let rules = &evidence.slots;
     expected.iter().copied().filter(|expected| {
             if *expected == ItemChoiceRequirement::WitchLivingHair
-                && !rules.iter().any(|rule| {
+                && !rules.iter().flatten().any(|rule| {
                     matches!(rule, RuleSource::Strike(strike)
                         if strike.category.as_value() == Some(&WeaponSystemSourceCategory::Unarmed)
                             && crate::source_record::class_choices::unconditional(
@@ -330,7 +329,7 @@ pub(super) fn declared_choices(
             {
                 return false;
             }
-            let mut matching = rules.iter().filter_map(|rule| {
+            let mut matching = rules.iter().flatten().filter_map(|rule| {
                 let RuleSource::ChoiceSet(choice) = rule else { return None };
                 if !crate::source_record::class_choices::pending_choice(choice) {
                     return None;
@@ -338,7 +337,9 @@ pub(super) fn declared_choices(
                 let selector = if matches!(expected, ItemChoiceRequirement::SwimmingAnimalAquatic | ItemChoiceRequirement::WitchLivingHair) {
                     choice.roll_option.as_value()
                 } else {
-                    choice.flag.as_value()
+                    let flag = choice.flag.as_value()?;
+                    evidence.pending(flag)?;
+                    Some(flag)
                 };
                 (selector.is_some_and(|selector| selector == selector_key(*expected))).then_some(choice)
             });

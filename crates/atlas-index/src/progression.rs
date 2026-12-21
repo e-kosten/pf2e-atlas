@@ -901,6 +901,7 @@ mod tests {
     use crate::foundation_tests::{build, fixture, record, synchronize_fixture_terms};
     use crate::{SourceRelationshipDirection, SourceRelationshipRequest};
     use atlas_domain::{QueryRecordSelection, QueryRelationship, QueryRelationshipDirection};
+    use atlas_record::progression::RuleInputs;
     use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
     use serde_json::json;
 
@@ -1082,7 +1083,8 @@ mod tests {
         );
         let mut index = ProgressionIndex::new().unwrap();
         index.insert(&spell.record, &spell.source_path);
-        let replay = || prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let rules = RuleInputs::read(&owner.record);
+        let replay = || prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         let replayed = replay();
         let clause = &replayed.requirements[0];
         let mut modified = clause.clone();
@@ -1102,7 +1104,7 @@ mod tests {
         ));
 
         index.exclude_name("spells-srd", "Dispel Magic");
-        let excluded = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let excluded = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         assert!(excluded.record_targets().is_empty());
         assert!(validates_clause(
             &excluded.requirements[0],
@@ -1145,12 +1147,11 @@ mod tests {
                 );
                 index.insert(&candidate.record, &candidate.source_path);
             }
-            let replayed =
-                prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+            let rules = RuleInputs::read(&owner.record);
+            let replayed = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
             assert!(replayed.record_targets().len() >= 2, "{clause}");
             index.exclude_name("items", excluded);
-            let mut stored =
-                prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+            let mut stored = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
             assert_eq!(
                 stored.requirements[0].expression,
                 EntryCondition::Test(EntryTest::Unresolved {
@@ -1225,12 +1226,13 @@ mod tests {
         );
         let mut index = ProgressionIndex::new().unwrap();
         index.insert(&deity.record, &deity.source_path);
-        let replayed = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let rules = RuleInputs::read(&owner.record);
+        let replayed = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         let edges = projected_edges(owner.record.key(), Some(&replayed)).unwrap();
         assert!(edges[0].source_subject.is_some());
         assert!(edges[0].referenced_record.is_none());
         index.exclude_name("deities", "Walkena");
-        let stored = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let stored = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         assert_eq!(
             stored.requirements[0].expression,
             EntryCondition::Test(EntryTest::Unresolved {
@@ -1284,11 +1286,11 @@ mod tests {
         );
         let mut index = ProgressionIndex::new().unwrap();
         index.insert(&spell.record, &spell.source_path);
-        let replayed = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let rules = RuleInputs::read(&owner.record);
+        let replayed = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         assert_eq!(replayed.record_targets().len(), 1);
         index.exclude_name("spells-srd", "Fireball");
-        let mut stored =
-            prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let mut stored = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         assert!(stored.record_targets().is_empty());
         let replay = |stored: &ProgressionRecord| {
             validates_clause(
@@ -1797,6 +1799,35 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn class_slot_preparation_retains_familiar_acquisition_routes() {
+        use atlas_domain::CompanionCapability::Familiar;
+        let sources = [
+            ("classes", "classes/witch"),
+            ("classfeatures", "class-features/familiar-witch"),
+        ];
+        let witch = RecordKey::parse("classes:bYDXk9HUMKOuym9h").unwrap();
+        let familiar = RecordKey::parse("classfeatures:yksPhweBZYVCsE1A").unwrap();
+        for with_class in [true, false] {
+            let files = if with_class {
+                &sources[..]
+            } else {
+                &sources[1..]
+            };
+            let (_dir, path) = build(&pinned_input(files, false));
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let providers = reader.companion_providers(&[Familiar].into()).unwrap();
+            let provider = providers[&Familiar]
+                .iter()
+                .find(|p| p.key == familiar)
+                .unwrap();
+            assert_eq!(provider.paths.iter().any(|path| {
+                matches!(path.as_slice(), [step] if step.source == witch && step.target == familiar)
+            }), with_class);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
     fn all_selector_pools_support_compound_paged_membership() {
         use atlas_domain::{ResultSort, SortDirection, SortField};
         let input = pinned_input(
@@ -1935,12 +1966,27 @@ mod tests {
         let page = read(&named, 0);
         assert_eq!(page.grants.len(), 1);
         assert_eq!(page.entries.len(), 4);
+        assert_eq!(page.rank_routes.len(), 4);
+        for (&(part, step, index), &link) in &page.rank_routes {
+            let grant = &page.grants[&part];
+            let atlas_record::progression::grants::Effect::Proficiency(rank) =
+                &grant.steps[step].effects[index]
+            else {
+                panic!("link must address a rank")
+            };
+            let atlas_domain::ProgressionOutcome::Proficiency(linked) = &page.entries[link].outcome
+            else {
+                panic!("expected rank route")
+            };
+            assert_eq!((&rank.subject, rank.rank), (&linked.subject, linked.rank));
+            assert_eq!(rank.option, linked.option);
+        }
         assert!(page.has_more);
         let next = read(&named, 1);
         assert_eq!(next.entries.len(), 1);
         assert!(!next.has_more);
         let page = read(&broad, 0);
-        assert_eq!(page.grants[0].branches().count(), 3);
+        assert_eq!(page.grants.values().next().unwrap().ranks().count(), 3);
         assert!(page.entries.is_empty() && !page.has_more);
         assert!(reader.record_has_progression(&lore).unwrap());
         let page = read(&lore, 0);
@@ -1950,7 +1996,7 @@ mod tests {
         assert!(page.has_more);
         let next = read(&agent, 1);
         assert!(!next.has_more);
-        assert_ne!(page.grants[0].key, next.grants[0].key);
+        assert_ne!(page.grants.keys().next(), next.grants.keys().next());
         let target = atlas_record::progression::skill_rank_subject_key(
             atlas_domain::ProficiencySubject::Skill {
                 name: "Deception".into(),

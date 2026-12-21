@@ -9,10 +9,11 @@ use atlas_app_model::ProgressionGrantView as View;
 use atlas_domain::{
     ActivationCondition as Guard, GrantComparison, ProficiencyAlternative as Alternative,
     ProficiencyDecision as Decision, ProficiencyGrant as Grant, ProficiencyOutcome as Effect,
-    ProficiencyState, ProficiencySubject as Subject, ProgressionOutcome, RecordKey,
+    ProficiencyState, ProficiencySubject as Subject, RecordKey,
 };
-use atlas_search::{AtlasRetrievalService, OutcomePath};
-use std::collections::BTreeSet;
+use atlas_record::progression::grants::{Choice, Effect as PreparedEffect, Grant as PreparedGrant};
+use atlas_search::AtlasRetrievalService;
+use std::collections::{BTreeMap, BTreeSet};
 
 mod tables;
 use tables::{
@@ -688,25 +689,59 @@ fn alternative_notes(
     notes
 }
 
+/// Resolve each route at its prepared step and effect before formatting
+/// or sorting the table. The addresses never become part of the API.
+pub(in crate::progression) struct RankBlock {
+    pub grant: Grant,
+    pub paired: BTreeMap<(usize, usize), RecordKey>,
+    routes: Routes,
+}
+
+impl RankBlock {
+    pub(in crate::progression) fn project(
+        prepared: PreparedGrant,
+        choices: &[Choice],
+        route: impl Fn((usize, usize)) -> Option<String>,
+    ) -> crate::AppServiceResult<Self> {
+        let alternatives = prepared
+            .rank_alternatives(choices)
+            .ok_or_else(|| graph::invalid_artifact("Missing proficiency alternative"))?;
+        let mut links = vec![vec![]; alternatives.len()];
+        let mut paired = BTreeMap::new();
+        for (address, step, p) in prepared.ranks() {
+            links[step.option.unwrap_or(0)].push(route(address));
+            if let Some(key) = p.producer.zip(p.option) {
+                for effect in &step.effects {
+                    if let PreparedEffect::Receive(receipt) = effect {
+                        paired.insert(key, receipt.award.target.clone());
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            grant: Grant {
+                key: prepared.key,
+                alternatives,
+                inherited_from: prepared.inherited_from,
+                equipment: prepared.equipment,
+            },
+            paired,
+            routes: Routes(links.into_iter().flatten().collect()),
+        })
+    }
+}
+
 pub(in crate::progression) fn grant_view(
     key: &RecordKey,
-    grant: Grant,
-    paths: &[OutcomePath],
+    block: RankBlock,
     retrieval: &AtlasRetrievalService,
     records: &super::Records,
-    paired: &std::collections::BTreeMap<(usize, usize), RecordKey>,
 ) -> crate::AppServiceResult<View> {
-    let routes = Routes(
-        paths
-            .iter()
-            .filter_map(|path| match &path.outcome {
-                ProgressionOutcome::Proficiency(p) if p.grant_key.as_ref() == Some(&grant.key) => {
-                    Some((p.as_ref(), graph::outcome_id(path)))
-                }
-                _ => None,
-            })
-            .collect(),
-    );
+    let RankBlock {
+        grant,
+        paired,
+        routes,
+    } = block;
     let choice = &grant.alternatives[0];
     let browse_skills = grant.branches().any(|(_, b)| !b.effect.members.is_empty());
     let mut inheritance = if let Some(origin) = &grant.inherited_from {
@@ -721,11 +756,11 @@ pub(in crate::progression) fn grant_view(
     } else {
         None
     };
-    let armor = atlas_record::progression::armor_training_schedule(key, &grant);
+    let armor = tables::armor_training_level(choice);
     let mut covered = Coverage::default();
-    let (table, headline) = if let Some(schedule) = &armor {
+    let (table, headline) = if armor.is_some() {
         (
-            Some(armor_training(schedule, &routes, retrieval, records)?),
+            Some(armor_training(&grant, &routes, retrieval, records)?),
             None,
         )
     } else if let Some(text) = assigned_increases(choice) {
@@ -734,7 +769,8 @@ pub(in crate::progression) fn grant_view(
     } else if let Some(table) = armor_options(key, choice, &routes) {
         covered.merge(table.covered);
         (Some(table.value), None)
-    } else if let Some(table) = tables::paired_options(choice, &routes, paired, retrieval, records)?
+    } else if let Some(table) =
+        tables::paired_options(choice, &routes, &paired, retrieval, records)?
     {
         (Some(table), None)
     } else {
@@ -764,8 +800,7 @@ pub(in crate::progression) fn grant_view(
         });
         (table, text)
     };
-    let mut notes = if let Some(schedule) = armor {
-        let level = schedule.unarmored_expert_level;
+    let mut notes = if let Some(level) = armor {
         vec![
             "When a class feature grants you expert or higher proficiency in any armor, you gain that rank in the armor granted by this feat.".into(),
             format!("From level {level}, you also become an expert in that armor if a class feature grants you expert proficiency in unarmored defense."),
@@ -781,9 +816,10 @@ pub(in crate::progression) fn grant_view(
         }
     }
     let mut seen = Vec::new();
-    let destinations = routes
-        .0
-        .iter()
+    let destinations = grant
+        .branches()
+        .zip(&routes.0)
+        .filter_map(|((_, b), id)| Some((&b.effect, id.as_ref()?)))
         .filter(|(p, _)| {
             let key = (&p.subject, p.rank);
             if seen.contains(&key) {

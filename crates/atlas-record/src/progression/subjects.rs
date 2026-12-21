@@ -6,10 +6,10 @@ use super::{
     ProficiencySubject, STANDARD_SKILLS,
 };
 use crate::source_content::SourceContentLocator;
-use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
+use crate::source_record::{ItemSourceView, SourceNodeView, class_choices};
 use atlas_domain::{ActivationCondition, RecordKey, UnsupportedGrantReason};
 use atlas_foundry_model::{
-    RuleSource, SourceContext, SourcePresence,
+    RuleSource, SourcePresence,
     generated::{
         ActiveEffectLikeRule, SourceFromSchemaAELikeSchemaMode as Mode,
         SourceFromSchemaAELikeSchemaPhase as Phase,
@@ -50,7 +50,7 @@ pub struct AwardSkills {
 /// Take premises only from reconciled awards. A possible search result does not
 /// establish a necessary premise, even when the destination skill matches.
 pub(in crate::progression) fn coaward_training(
-    record: &SourceBackedRecord,
+    rules: &super::RuleInputs<'_>,
     grant: &Declaration,
     field: &str,
     target: &RecordKey,
@@ -58,12 +58,15 @@ pub(in crate::progression) fn coaward_training(
     evidence: &super::ProficiencyEvidence,
     received: Option<u8>,
 ) -> AwardSkills {
+    let record = rules.record;
     if !matches!(SourceNodeView::from(record.source()),SourceNodeView::Item(item) if !item.is_physical())
     {
         return AwardSkills::default();
     }
-    let Some(rechecked) = grant.rechecks() else {
-        return AwardSkills::default();
+    let rechecked = match grant.evaluation {
+        Evaluation::Unresolved => return AwardSkills::default(),
+        Evaluation::OnGrant => false,
+        Evaluation::Rechecked => true,
     };
     if grant.in_memory_only == Some(true) || !grant.plain_award || !grant.activation.supported() {
         return AwardSkills::default();
@@ -84,7 +87,7 @@ pub(in crate::progression) fn coaward_training(
     let written = (!rechecked)
         .then(|| {
             super::access::qualification::training_at_grant(
-                record,
+                rules,
                 field,
                 target,
                 name,
@@ -100,7 +103,7 @@ pub(in crate::progression) fn coaward_training(
             !rechecked
                 && grant.condition.is_none()
                 && super::access::qualification::unique_declaration(
-                    record,
+                    rules,
                     Some(target),
                     name,
                     field,
@@ -497,7 +500,7 @@ pub(super) fn supported_rank_change(rule: &ActiveEffectLikeRule, mode: Mode) -> 
 /// Initial training has two consumers. Discovery needs every possibility,
 /// while an award can only rely on the guaranteed part of the same declaration.
 pub(super) fn initial_training(
-    record: &SourceBackedRecord,
+    rules: &super::RuleInputs<'_>,
     item: ItemSourceView<'_>,
     creation: &super::outcomes::CreationInput<'_>,
 ) -> super::outcomes::SourceDecisions {
@@ -514,14 +517,14 @@ pub(super) fn initial_training(
                 subject,
                 ProficiencyRank::Trained,
             );
-            if super::outcomes::temporary::limited(record, &name, false) {
+            if super::outcomes::temporary::limited(rules.record, &name, false) {
                 row.lifetime = atlas_domain::GrantLifetime::Unknown;
             }
             slots.push(row);
         }
     }
     if matches!(item, ItemSourceView::BackgroundSource(_)) {
-        return background::reconcile(record, item, lore, slots);
+        return background::reconcile(rules, lore, slots);
     }
     for row in slots {
         result.grants.fixed(row);
@@ -537,30 +540,43 @@ pub struct Declaration {
     pub(super) plain_award: bool,
     pub condition: Option<ActivationCondition>,
     pub activation: super::qualification::Activation,
+    pub evaluation: Evaluation,
     pub reevaluate_on_update: Option<bool>,
     pub in_memory_only: Option<bool>,
 }
 
-impl Declaration {
-    /// Foundry validates explicit reevaluation before applying the in-memory default.
-    pub fn rechecks(&self) -> Option<bool> {
-        if self.reevaluate_on_update == Some(true)
-            && matches!(
-                self.condition,
-                None | Some(ActivationCondition::Test(GuardTest::Unsupported {
-                    reason: UnsupportedGrantReason::GrantActivation
-                }))
-            )
-        {
-            return None;
-        }
-        Some(self.in_memory_only == Some(true) || self.reevaluate_on_update == Some(true))
+use atlas_domain::ProgressionGrantTriggerTiming as Evaluation;
+
+/// Explicit reevaluation needs a valid predicate, even when the
+/// in-memory default would otherwise imply reevaluation.
+fn evaluation(
+    reevaluate: Option<bool>,
+    in_memory: Option<bool>,
+    condition: Option<&ActivationCondition>,
+) -> Evaluation {
+    if reevaluate == Some(true)
+        && matches!(
+            condition,
+            None | Some(ActivationCondition::Test(GuardTest::Unsupported {
+                reason: UnsupportedGrantReason::GrantActivation
+            }))
+        )
+    {
+        Evaluation::Unresolved
+    } else if in_memory == Some(true) || reevaluate == Some(true) {
+        Evaluation::Rechecked
+    } else {
+        Evaluation::OnGrant
     }
 }
 
 /// Interpret a condition only at the exact authored GrantItem declaration.
 /// A missing result leaves coverage unknown. A checked declaration may have no condition.
-pub fn declared_grant_condition(record: &SourceBackedRecord, field: &str) -> Option<Declaration> {
+pub(super) fn declared_grant_condition(
+    rules: &super::RuleInputs<'_>,
+    field: &str,
+) -> Option<Declaration> {
+    let record = rules.record;
     if crate::source_record::declares_feature_at(record, field) {
         return Some(Declaration {
             rule_index: None,
@@ -569,6 +585,7 @@ pub fn declared_grant_condition(record: &SourceBackedRecord, field: &str) -> Opt
             plain_award: true,
             condition: None,
             activation: super::qualification::Activation::Unconditional,
+            evaluation: Evaluation::OnGrant,
             reevaluate_on_update: None,
             in_memory_only: None,
         });
@@ -581,15 +598,7 @@ pub fn declared_grant_condition(record: &SourceBackedRecord, field: &str) -> Opt
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return None;
     };
-    let rule = item.rules().value()?.get(index)?;
-    let RuleSource::GrantItem(grant) = rule
-        .interpret(SourceContext::new(
-            record.key().to_string(),
-            "checked grant",
-            field,
-        ))
-        .ok()?
-    else {
+    let RuleSource::GrantItem(grant) = rules.slots.get(index)?.as_ref()? else {
         return None;
     };
     let flag = |input: &SourcePresence<bool>| match input {
@@ -614,7 +623,7 @@ pub fn declared_grant_condition(record: &SourceBackedRecord, field: &str) -> Opt
         SourcePresence::Missing => None,
         SourcePresence::Value(statements) if statements.is_empty() => None,
         SourcePresence::Value(statements) => Some(interpret(
-            record,
+            rules,
             item,
             statements,
             grant.uuid.as_value().map(String::as_str),
@@ -625,12 +634,29 @@ pub fn declared_grant_condition(record: &SourceBackedRecord, field: &str) -> Opt
     let mut choices = grant
         .preselect_choices
         .as_value()
-        .map(|map| super::awards::selections(item, index, &map.entries, condition.as_ref()))
+        .map(|map| super::awards::selections(rules, index, &map.entries, condition.as_ref()))
         .unwrap_or_default();
     if let [single] = choices.as_mut_slice()
         && let Some(uuid) = grant.uuid.as_value()
     {
-        single.read_qualifier(record, uuid, field);
+        single.read_qualifier(rules, uuid, field);
+    }
+    // Preserve the predicate for display even if the tested choice could
+    // not have been made when this rule ran.
+    let evaluation = evaluation(reevaluate_on_update, in_memory_only, condition.as_ref());
+    let mut activation = super::qualification::Activation::prepare(condition.as_ref());
+    if let Some(predicate) = &condition {
+        super::grant_predicate::selections(predicate, &mut |producer, option, _| {
+            if (evaluation == Evaluation::OnGrant && producer >= index)
+                || rules
+                    .literal_options(producer)
+                    .and_then(|entries| entries.get(option))
+                    .and_then(|entry| rules.checked_literal(entry))
+                    .is_none()
+            {
+                activation = super::qualification::Activation::Indeterminate;
+            }
+        });
     }
     Some(Declaration {
         rule_index: Some(index),
@@ -649,7 +675,8 @@ pub fn declared_grant_condition(record: &SourceBackedRecord, field: &str) -> Opt
                 SourcePresence::Missing | SourcePresence::Value(_)
             )
             && grant.additional_fields.fields().is_empty(),
-        activation: super::qualification::Activation::prepare(condition.as_ref()),
+        activation,
+        evaluation,
         condition,
         in_memory_only,
         reevaluate_on_update,

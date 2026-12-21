@@ -341,12 +341,12 @@ fn audit_proficiency_sources() {
     // Decipher Writing). They are witnesses, not passive training owners.
     visit(&root.join("actions"), &mut |_, doc| {
         let action = record("actionspf2e", doc);
-        support.observe(&action);
+        support.observe(&crate::progression::RuleInputs::read(&action));
         index.insert_source(action.key(), action.source());
     });
     visit(&root.join("equipment"), &mut |_, doc| {
         let item = record("equipment-srd", doc);
-        support.observe(&item);
+        support.observe(&crate::progression::RuleInputs::read(&item));
         index.insert_source(item.key(), item.source());
     });
     let mut candidates = vec![];
@@ -375,7 +375,7 @@ fn audit_proficiency_sources() {
         visit(&root.join(dir), &mut |_, doc| {
             let leads = inventory(&doc["system"]);
             let owner = record(pack, doc);
-            support.observe(&owner);
+            support.observe(&crate::progression::RuleInputs::read(&owner));
             if pack == "feats-srd" {
                 index.insert_source(owner.key(), owner.source());
             }
@@ -405,11 +405,9 @@ fn audit_proficiency_sources() {
         let qualified = catalog::qualified_flag(owner.key());
         if training.is_some() || qualified.is_some() || flags.is_some() {
             reviewed_inputs += 1;
-            let SourceNodeView::Item(item) = SourceNodeView::from(owner.source()) else {
-                panic!()
-            };
-            let rules = evidence_rules(&owner, item);
+            let rules = RuleInputs::read(&owner);
             let mut paths = rules
+                .slots
                 .iter()
                 .filter_map(|rule| {
                     let RuleSource::ActiveEffectLike(effect) = rule.as_ref()? else {
@@ -450,7 +448,7 @@ fn audit_proficiency_sources() {
         } else {
             support
                 .interpret_with_links(
-                    &owner,
+                    &crate::progression::RuleInputs::read(&owner),
                     &[],
                     &crate::progression::CreationInput::read(&owner),
                 )

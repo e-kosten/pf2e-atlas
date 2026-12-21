@@ -340,6 +340,25 @@ fn pinned_defense_triggers_preserve_their_source_and_exclusions() {
             );
         }
     }
+    for (path, count) in [
+        ("system.proficiencies.defenses.medium.rank", 1),
+        ("system.proficiencies.defenses.medium", 1),
+        ("system.proficiencies.defenses.medium.rank.value", 1),
+        ("system.proficiencies.defenses", 0),
+        ("system.proficiencies.defenses.light.rank", 2),
+    ] {
+        let mut doc = signifer.clone();
+        let other = json!({"key":"ActiveEffectLike","mode":"invalid","path":path,"value":1});
+        doc["system"]["rules"].as_array_mut().unwrap().push(other);
+        let rows = check(&doc);
+        assert_eq!(rows.len(), count, "{path}");
+        if count == 1 {
+            assert_eq!(
+                rows[0].subject,
+                ProficiencySubject::ClassCategory { category: Heavy }
+            );
+        }
+    }
     mountain["system"]["description"]["value"] =
         json!("You become trained in medium and heavy armor.");
     assert_eq!(check(&mountain).len(), 2);
