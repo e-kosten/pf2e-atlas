@@ -40,21 +40,21 @@ impl Witness {
         }
         let outcome = match step.effects.get(self.address.effect).ok_or_else(stale)? {
             Effect::Proficiency(p) => {
-                let branch = grant.rank(choices, step, p).ok_or_else(stale)?;
-                let index = match (branch.effect.members.is_empty(), self.address.member) {
-                    (true, -1) => 0,
-                    (false, n) if n >= 0 => n as usize,
-                    _ => return Err(stale()),
+                let member = match self.address.member {
+                    -1 => None,
+                    n => Some(usize::try_from(n).map_err(|_| stale())?),
                 };
-                let rank = branch.at(index).ok_or_else(stale)?;
-                if proficiency_operation(&rank) != self.operation
+                let rank = grant
+                    .rank_occurrence(choices, step, p, member)
+                    .ok_or_else(stale)?;
+                if matches!(
+                    rank.subject,
+                    atlas_domain::ProficiencySubject::RestrictedLore { .. }
+                ) || proficiency_operation(&rank) != self.operation
                     || skill_rank_subject_key(rank.subject.clone(), rank.rank)? != self.target
                 {
                     return Err(stale());
                 }
-                let rank = grant
-                    .rank_occurrence(choices, step, rank)
-                    .ok_or_else(stale)?;
                 ProgressionOutcome::Proficiency(Box::new(rank))
             }
             Effect::Advancement(value) => {

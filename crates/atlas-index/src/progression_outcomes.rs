@@ -213,29 +213,24 @@ impl Projection {
                     };
                     match effect {
                         Effect::Proficiency(p) => {
-                            let branch = grant.rank(&facts.choices, step, p).ok_or_else(stale)?;
-                            for (index, g) in branch.outcomes().enumerate() {
+                            let (g, members) =
+                                grant.rank(&facts.choices, step, p).ok_or_else(stale)?;
+                            for (index, (subject, option)) in g.subjects(members).enumerate() {
+                                let member = if members.is_empty() { -1 } else { index as i64 };
                                 rows.push(Row {
                                     ordinal: rows.len(),
                                     field: g.field.clone(),
                                     producer: g.producer,
-                                    option: g.option,
-                                    target: skill_rank_subject_key(g.subject.clone(), g.rank)?,
-                                    subject: searchable_subject(&g.subject)?,
+                                    option,
+                                    subject: searchable_subject(&subject)?,
+                                    target: skill_rank_subject_key(subject, g.rank)?,
                                     operation: proficiency_operation(&g).into(),
                                     rank: Some(g.rank.value()),
                                     selection: selection_name(g.selection).into(),
                                     duration: duration(g.lifetime.duration()),
                                     level: g.level,
                                     timing,
-                                    address: Address {
-                                        member: if branch.effect.members.is_empty() {
-                                            -1
-                                        } else {
-                                            index as i64
-                                        },
-                                        ..address
-                                    },
+                                    address: Address { member, ..address },
                                 });
                             }
                         }

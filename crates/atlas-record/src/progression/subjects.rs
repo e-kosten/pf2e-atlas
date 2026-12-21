@@ -50,15 +50,14 @@ pub struct AwardSkills {
 /// Take premises only from reconciled awards. A possible search result does not
 /// establish a necessary premise, even when the destination skill matches.
 pub(in crate::progression) fn coaward_training(
-    rules: &super::RuleInputs<'_>,
+    record: &crate::source_record::SourceBackedRecord,
     grant: &Declaration,
-    field: &str,
     target: &RecordKey,
-    name: &str,
+    unique: bool,
+    written: Option<(FixedSkillGrant, SourceContentLocator)>,
     evidence: &super::ProficiencyEvidence,
     received: Option<u8>,
 ) -> AwardSkills {
-    let record = rules.record;
     if !matches!(SourceNodeView::from(record.source()),SourceNodeView::Item(item) if !item.is_physical())
     {
         return AwardSkills::default();
@@ -84,31 +83,11 @@ pub(in crate::progression) fn coaward_training(
         }
         _ => return AwardSkills::default(),
     };
-    let written = (!rechecked)
-        .then(|| {
-            super::access::qualification::training_at_grant(
-                rules,
-                field,
-                target,
-                name,
-                grant.condition.as_ref(),
-            )
-        })
-        .flatten();
     let coaward = evidence
         .coawards
         .iter()
         .find(|(recipient, _)| recipient == target)
-        .filter(|_| {
-            !rechecked
-                && grant.condition.is_none()
-                && super::access::qualification::unique_declaration(
-                    rules,
-                    Some(target),
-                    name,
-                    field,
-                )
-        })
+        .filter(|_| !rechecked && grant.condition.is_none() && unique)
         .map(|(_, key)| key.as_str());
     let mut training = prepared_skills(
         evidence,
@@ -122,7 +101,7 @@ pub(in crate::progression) fn coaward_training(
             SourceNodeView::Item(ItemSourceView::BackgroundSource(_))
         ),
     );
-    if let Some((skill, passage)) = written {
+    if !rechecked && let Some((skill, passage)) = written {
         let found = training.fixed.iter().any(|g| g.subject == skill.subject);
         if found {
             training.passage = Some(passage);
@@ -272,13 +251,13 @@ fn distinct_training(
         if slot.rank != row.rank || slot.producer != row.producer || slot.field != row.field {
             return;
         }
-        for outcome in branch.outcomes() {
-            if !matches!(&outcome.subject, ProficiencySubject::Skill{name} if STANDARD_SKILLS.contains(&name.as_str()))
-                || slot.options.contains(&outcome.subject)
+        for (subject, _) in row.subjects(&row.members) {
+            if !matches!(&subject, ProficiencySubject::Skill{name} if STANDARD_SKILLS.contains(&name.as_str()))
+                || slot.options.contains(&subject)
             {
                 return;
             }
-            slot.options.push(outcome.subject);
+            slot.options.push(subject);
         }
         if slot.options.is_empty() {
             return;
@@ -447,7 +426,7 @@ fn prepared_skills(
                 complete = false;
                 continue;
             }
-            options.extend(branch.outcomes().map(|r| r.subject));
+            options.extend(row.subjects(&row.members).map(|(subject, _)| subject));
             if matches!(
                 row.decision,
                 Some(ProficiencyDecision::LoreAlternative { .. })

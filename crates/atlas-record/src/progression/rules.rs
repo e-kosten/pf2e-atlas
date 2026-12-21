@@ -16,6 +16,8 @@ pub struct RuleInputs<'a> {
     pub(super) record: &'a SourceBackedRecord,
     pub(super) slots: Vec<Option<RuleSource>>,
     prompts: BTreeMap<String, Option<usize>>,
+    pub(super) declaration_text:
+        std::cell::OnceCell<Option<(crate::source_content::SourceContentLocator, scraper::Html)>>,
 }
 
 impl<'a> RuleInputs<'a> {
@@ -24,6 +26,7 @@ impl<'a> RuleInputs<'a> {
             record,
             slots: Vec::new(),
             prompts: BTreeMap::new(),
+            declaration_text: Default::default(),
         };
         let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
             return inputs;

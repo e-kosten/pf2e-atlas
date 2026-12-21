@@ -829,7 +829,7 @@ fn pinned_background_open_lore_keeps_performance() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn written_choice_proves_only_its_simultaneous_grant() {
-    use crate::progression::{declared_grant_condition, subjects};
+    use crate::progression::declared_grant_condition;
     let mut doc = pinned("ancestry/orc/level-1/orc-warmask");
     let facts = read(doc.clone());
     let [grant] = facts.grants.as_slice() else {
@@ -861,18 +861,19 @@ fn written_choice_proves_only_its_simultaneous_grant() {
     }
     let proof = |doc: &serde_json::Value, field: &str| {
         let provider = record("feats-srd", doc.clone());
-        let grant =
-            declared_grant_condition(&crate::progression::RuleInputs::read(&provider), field)
-                .unwrap();
-        subjects::coaward_training(
-            &crate::progression::RuleInputs::read(&provider),
+        let rules = crate::progression::RuleInputs::read(&provider);
+        let grant = declared_grant_condition(&rules, field).unwrap();
+        let target = atlas_domain::RecordKey::parse("feats-srd:1Bt7uCW2WI4sM84P").unwrap();
+        crate::progression::awards::ReceiptTerms::for_feat(
+            &rules,
             &grant,
             field,
-            &atlas_domain::RecordKey::parse("feats-srd:1Bt7uCW2WI4sM84P").unwrap(),
+            &target,
             "Dubious Knowledge",
-            &crate::progression::proficiency_evidence(&provider),
+            Some(&crate::progression::proficiency_evidence(&provider)),
             crate::progression::timing::provider_level(&provider),
         )
+        .training
     };
     let field = "/system/rules/0/uuid";
     let skills = proof(&doc, field);

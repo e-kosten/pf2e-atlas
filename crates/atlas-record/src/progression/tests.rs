@@ -2123,14 +2123,9 @@ fn grant_predicate_keeps_exact_rank_branch_scope_and_timing() {
             parent: None,
         }))
     );
+    let (locator, html) = access::qualification::declaration_text(&provider).unwrap();
     let training = |branch: Option<&Gate>| {
-        access::qualification::training_at_grant(
-            &RuleInputs::read(&provider),
-            "/system/rules/1/uuid",
-            &RecordKey::parse("feats-srd:B6HbYsLBWb1RR6Fx").unwrap(),
-            "Charming Liar",
-            branch,
-        )
+        access::qualification::training_at_grant(&html, locator.clone(), "Charming Liar", branch)
     };
     assert_eq!(
         training(selected.condition.as_ref()).unwrap().0.subject,
@@ -2564,17 +2559,19 @@ fn an_offered_evolution_is_a_condition_only_on_its_exact_award() {
 
 fn award_skills(provider: &SourceBackedRecord, index: usize) -> AwardSkills {
     let field = format!("/system/rules/{index}/uuid");
-    let grant =
-        declared_grant_condition(&crate::progression::RuleInputs::read(provider), &field).unwrap();
-    subjects::coaward_training(
-        &crate::progression::RuleInputs::read(provider),
+    let rules = RuleInputs::read(provider);
+    let grant = declared_grant_condition(&rules, &field).unwrap();
+    let target = RecordKey::parse("feats-srd:exampletarget001").unwrap();
+    awards::ReceiptTerms::for_feat(
+        &rules,
         &grant,
         &field,
-        &RecordKey::parse("feats-srd:exampletarget001").unwrap(),
+        &target,
         "Example",
-        &proficiency_evidence(provider),
+        Some(&proficiency_evidence(provider)),
         timing::provider_level(provider),
     )
+    .training
 }
 
 #[test]

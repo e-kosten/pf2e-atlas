@@ -381,7 +381,7 @@ fn a_mandatory_choice_covers_only_requirements_met_by_every_possible_value() {
         let result = assess(&receipt, &[], target);
         assert!(result.residual.is_empty());
         assert_eq!(
-            result.training_fields,
+            result.training_fields(),
             BTreeSet::from(["/system/rules/1".into(), "/system/rules/2".into()])
         );
     }
@@ -450,7 +450,7 @@ fn lore_can_prove_a_broad_requirement_but_not_an_arbitrary_named_lore() {
     });
     let any_skill = single(need(group(SkillGroup::AnySkill), Trained));
     assert_eq!(
-        assess(&receipt, &[], &any_skill).training_fields,
+        assess(&receipt, &[], &any_skill).training_fields(),
         BTreeSet::from(["/system/trainedSkills/value/0".into()])
     );
 }
@@ -594,7 +594,7 @@ fn joint_training_checks_each_complete_branch_and_cites_its_actual_members() {
     let result = assess(&receipt, &[], &target);
     assert!(result.residual.is_empty());
     assert_eq!(
-        result.training_fields,
+        result.training_fields(),
         BTreeSet::from([
             "/Stealth".into(),
             "/Medicine".into(),
@@ -627,8 +627,8 @@ fn provider_level_prunes_only_branches_ending_before_acquisition() {
 #[test]
 fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skills() {
     use crate::progression::{
+        awards::ReceiptTerms,
         outcomes::{Picks, SourceDecisions},
-        subjects::coaward_training,
     };
     use atlas_domain::{OutcomeSelection, ProficiencyDecision, ProficiencyOutcome, SkillBinding};
     let source = crate::progression::tests::record(
@@ -669,20 +669,21 @@ fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skill
         );
         let evidence = decisions.finish(Some(1));
         let mut receipt = award(None);
-        receipt.terms.training = coaward_training(
+        receipt.terms.training = ReceiptTerms::for_feat(
             &crate::progression::RuleInputs::read(&source),
             receipt.terms.declaration.as_ref().unwrap(),
             &receipt.field,
             &receipt.target,
             "Recipient",
-            &evidence,
+            Some(&evidence),
             Some(1),
-        );
+        )
+        .training;
         let proof = assess(&receipt, &[], requirements);
         (
             evidence.bindings().len(),
             proof.residual.is_empty(),
-            proof.training_fields,
+            proof.training_fields(),
         )
     };
     let either = ["Arcana", "Deception"];

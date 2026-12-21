@@ -280,12 +280,12 @@ impl Grant {
         }
     }
 
-    pub fn rank(
+    pub fn rank<'a>(
         &self,
-        choices: &[Choice],
+        choices: &'a [Choice],
         step: &Step,
-        value: &ProficiencyOutcome,
-    ) -> Option<ProficiencyBranch> {
+        value: &'a ProficiencyOutcome,
+    ) -> Option<(ProficiencyOutcome, &'a [atlas_domain::SkillBinding])> {
         let mut effect = value.clone();
         // The option itself already supplies this guard on a mixed step.
         // Do not repeat it as a second prerequisite in the rank view.
@@ -295,7 +295,7 @@ impl Grant {
         {
             effect.activation.clone_from(&step.condition);
         }
-        if let Some(key) = self.choice {
+        let members = if let Some(key) = self.choice {
             let slot = choices
                 .get(key)?
                 .options
@@ -307,14 +307,13 @@ impl Grant {
             }
             effect.availability.clone_from(&slot.availability);
             effect.optional_choice = slot.optional;
-            slot.skills()?.clone_into(&mut effect.members);
+            slot.skills()?
         } else if step.slot.is_some() || step.option.is_some() {
             return None;
-        }
-        Some(ProficiencyBranch {
-            effect,
-            timing: step.timing,
-        })
+        } else {
+            &value.members
+        };
+        Some((effect, members))
     }
 
     /// Generation-local addresses in the same order as the prepared effects.
@@ -335,8 +334,15 @@ impl Grant {
         &self,
         choices: &[Choice],
         step: &Step,
-        mut rank: ProficiencyOutcome,
+        value: &ProficiencyOutcome,
+        member: Option<usize>,
     ) -> Option<ProficiencyOutcome> {
+        let (mut rank, members) = self.rank(choices, step, value)?;
+        match member {
+            Some(i) => rank.bind_skill(members.get(i)?),
+            None if !members.is_empty() => return None,
+            None => {}
+        }
         rank.grant_key = Some(self.key.clone());
         rank.alternative = Some(step.option.unwrap_or_default());
         let Some(key) = self.choice else {
@@ -397,10 +403,15 @@ impl Grant {
             }],
         };
         for (_, step, value) in self.ranks() {
+            let (mut effect, members) = self.rank(choices, step, value)?;
+            members.clone_into(&mut effect.members);
             alternatives
                 .get_mut(step.option.unwrap_or(0))?
                 .effects
-                .push(self.rank(choices, step, value)?);
+                .push(ProficiencyBranch {
+                    effect,
+                    timing: step.timing,
+                });
         }
         (!alternatives.is_empty()).then_some(alternatives)
     }

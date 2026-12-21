@@ -17,13 +17,7 @@ pub use activation::Activation;
 use atlas_domain::{ActivationCondition as Expression, RecordKey, SelectedClassOption};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Policy {
-    Applies,
-    Waived,
-    Adjusted,
-    Unresolved,
-}
+pub use atlas_domain::ProgressionRoutePrerequisitePolicy as Policy;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Alternative {
@@ -79,7 +73,21 @@ pub struct Qualification<'a> {
     pub normal_entry: Option<Vec<Requirement<'a>>>,
     pub waived: Vec<Requirement<'a>>,
     pub proved: Vec<Proof>,
-    pub training_fields: BTreeSet<String>,
+}
+
+impl Qualification<'_> {
+    pub fn training_fields(&self) -> BTreeSet<String> {
+        let mut fields = BTreeSet::new();
+        for proof in &self.proved {
+            if let Premise::Training { field, producer } = &proof.premise {
+                fields.insert(field.clone());
+                if let Some(index) = producer {
+                    fields.insert(format!("/system/rules/{index}"));
+                }
+            }
+        }
+        fields
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -164,7 +172,6 @@ pub fn qualify<'a>(
             normal_entry: None,
             waived: Vec::new(),
             proved: Vec::new(),
-            training_fields: BTreeSet::new(),
         };
     }
     let (mut policy, authored) = route.policy(!target_tree.is_empty());
@@ -204,13 +211,16 @@ pub fn qualify<'a>(
         }
         matches
     };
+    use std::borrow::Cow;
     let mut applicable = match policy {
-        Policy::Waived => Vec::new(),
-        Policy::Adjusted => target_tree
-            .iter()
-            .filter_map(|node| remaining(node, &mut waive))
-            .collect(),
-        _ => target_tree.to_vec(),
+        Policy::Waived => Cow::Borrowed(&[][..]),
+        Policy::Adjusted => Cow::Owned(
+            target_tree
+                .iter()
+                .filter_map(|node| remaining(node, &mut waive))
+                .collect::<Vec<_>>(),
+        ),
+        _ => Cow::Borrowed(target_tree),
     };
     match authored {
         Some(Authored::CountsAs(_)) if proved.is_empty() => policy = Policy::Applies,
@@ -226,7 +236,7 @@ pub fn qualify<'a>(
             class,
         }) => {
             let mut changed = false;
-            for node in &mut applicable {
+            for node in applicable.to_mut() {
                 changed |= substitute(node, original, alternative, class);
             }
             if !changed {
@@ -246,7 +256,6 @@ pub fn qualify<'a>(
             r.terms.substitution.is_some()
                 || declaration.is_some_and(super::Declaration::permits_proof)
         });
-    let mut training_fields = BTreeSet::new();
     let mut established = |node: &Requirement<'_>| {
         if !viable {
             return false;
@@ -263,10 +272,6 @@ pub fn qualify<'a>(
             )
         }) {
             for (field, producer) in addresses {
-                training_fields.insert(field.to_owned());
-                if let Some(index) = producer {
-                    training_fields.insert(format!("/system/rules/{index}"));
-                }
                 proved.push(Proof {
                     path: node.path.clone(),
                     premise: Premise::Training {
@@ -332,7 +337,6 @@ pub fn qualify<'a>(
         normal_entry,
         waived,
         proved,
-        training_fields,
     }
 }
 

@@ -192,23 +192,19 @@ fn listing_sentence(
     })
 }
 
-pub fn grant_rule(
-    rules: &crate::progression::RuleInputs<'_>,
-    target: &RecordKey,
-    name: &str,
-    declaration: &str,
-    condition: Option<&atlas_domain::ActivationCondition>,
-) -> Option<(AuthoredPrerequisiteRule, SourceContentLocator)> {
-    let record = rules.record;
-    if target.pack().as_str() != "feats-srd"
-        || name.is_empty()
-        || !unique_declaration(rules, Some(target), name, declaration)
-    {
-        return None;
-    }
+pub(in crate::progression) fn declaration_text(
+    record: &SourceBackedRecord,
+) -> Option<(SourceContentLocator, scraper::Html)> {
     let locator = super::description_locator(record);
     let text = record.authored_content_at(&locator).value()?;
-    let html = scraper::Html::parse_fragment(text);
+    Some((locator, scraper::Html::parse_fragment(text)))
+}
+
+pub(in crate::progression) fn grant_rule(
+    html: &scraper::Html,
+    name: &str,
+    condition: Option<&atlas_domain::ActivationCondition>,
+) -> Option<AuthoredPrerequisiteRule> {
     let mut recognized = None;
     for paragraph in html.select(&scraper::Selector::parse("p").ok()?) {
         let raw = paragraph.text().collect::<String>();
@@ -220,7 +216,7 @@ pub fn grant_rule(
         }
         recognized = Some(rule);
     }
-    recognized.map(|rule| (rule, locator))
+    recognized
 }
 
 fn at_grant_level<'a>(
@@ -474,20 +470,12 @@ pub fn authored_branch(
 /// grant time. A prompt branch and the award it contains are one piece of
 /// evidence. Two neighboring rules in Foundry establish no such ordering.
 pub(in crate::progression) fn training_at_grant(
-    rules: &crate::progression::RuleInputs<'_>,
-    field: &str,
-    target: &RecordKey,
+    html: &scraper::Html,
+    locator: SourceContentLocator,
     name: &str,
     condition: Option<&atlas_domain::ActivationCondition>,
 ) -> Option<(FixedSkillGrant, SourceContentLocator)> {
-    let record = rules.record;
     use atlas_domain::{ActivationCondition, GrantOption};
-    if target.pack().as_str() != "feats-srd"
-        || name.is_empty()
-        || !unique_declaration(rules, Some(target), name, field)
-    {
-        return None;
-    }
     let branch = match condition {
         Some(ActivationCondition::Test(GuardTest::Choice {
             value,
@@ -502,8 +490,7 @@ pub(in crate::progression) fn training_at_grant(
         })) => None,
         _ => return None,
     };
-    let locator = super::description_locator(record);
-    let subject = linked_training(record.authored_content_at(&locator).value()?, name, branch)?;
+    let subject = linked_training(html, name, branch)?;
     Some((
         FixedSkillGrant {
             producer: None,
@@ -516,11 +503,10 @@ pub(in crate::progression) fn training_at_grant(
 }
 
 fn linked_training(
-    text: &str,
+    html: &scraper::Html,
     name: &str,
     branch: Option<&str>,
 ) -> Option<atlas_domain::ProficiencySubject> {
-    let html = scraper::Html::parse_fragment(text);
     let paragraphs = scraper::Selector::parse("p").ok()?;
     let label = scraper::Selector::parse("strong").ok()?;
     let award = format!("@UUID[Compendium.pf2e.feats-srd.Item.{name}]");
@@ -611,6 +597,9 @@ mod tests {
 
     #[test]
     fn linked_training_requires_the_same_sentence_or_the_selected_branch() {
+        let linked_training = |text: &str, name: &str, branch: Option<&str>| {
+            super::linked_training(&scraper::Html::parse_fragment(text), name, branch)
+        };
         use atlas_domain::ProficiencySubject;
         let skill = Some(ProficiencySubject::Skill {
             name: "Society".into(),
@@ -671,28 +660,19 @@ mod tests {
             )
             .unwrap();
             let record = SourceBackedRecord::new("classfeatures", source.model.unwrap()).unwrap();
-            let result = training_at_grant(
-                &crate::progression::RuleInputs::read(&record),
-                "/system/rules/0/uuid",
-                &target,
-                "Example",
-                None,
-            );
+            let rules = crate::progression::RuleInputs::read(&record);
+            let training = |field| {
+                unique_declaration(&rules, Some(&target), "Example", field).then_some(())?;
+                let (locator, html) = declaration_text(&record)?;
+                training_at_grant(&html, locator, "Example", None)
+            };
+            let result = training("/system/rules/0/uuid");
             assert_eq!(result.is_some(), count == 1);
             assert_eq!(
                 result.map(|(_, l)| l.record),
                 (count == 1).then(|| record.key().clone())
             );
-            assert!(
-                training_at_grant(
-                    &crate::progression::RuleInputs::read(&record),
-                    "/system/rules/3/uuid",
-                    &target,
-                    "Example",
-                    None
-                )
-                .is_none()
-            );
+            assert!(training("/system/rules/3/uuid").is_none());
         }
     }
 

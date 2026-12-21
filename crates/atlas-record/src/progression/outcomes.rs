@@ -165,12 +165,10 @@ impl ProficiencyEvidence {
             let mut choices = vec![];
             let grant = super::grants::Grant::training(evidence.clone(), &mut choices);
             for (_, step, p) in grant.ranks() {
-                let branch = grant.rank(&choices, step, p).unwrap();
-                for row in branch
-                    .outcomes()
-                    .chain((branch.width() == 0).then(|| branch.effect.clone()))
-                {
-                    rows.push(grant.rank_occurrence(&choices, step, row).unwrap());
+                let (_, members) = grant.rank(&choices, step, p).unwrap();
+                for i in 0..members.len().max(1) {
+                    let member = (!members.is_empty()).then_some(i);
+                    rows.push(grant.rank_occurrence(&choices, step, p, member).unwrap());
                 }
             }
         }

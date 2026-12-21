@@ -1017,7 +1017,8 @@ fn a_secondary_award_retains_its_independent_requirements() {
         .rank_occurrence(
             &choices,
             &prepared.steps[1],
-            alternative.effects[0].effect.clone(),
+            &alternative.effects[0].effect,
+            None,
         )
         .unwrap();
     for notes in [
@@ -1077,15 +1078,23 @@ fn pinned_alternatives_and_focused_picks_keep_their_own_evidence() {
                     assert_eq!(table.value.rows.len(), 2);
                     assert_eq!(table.value.columns, ["Skill", "If untrained", "If trained"]);
                 }
-                for (_, step, p) in compiled.ranks() {
-                    let branch = compiled.rank(&choices, step, p).unwrap();
-                    let option = step.option.unwrap_or_default();
-                    for effect in branch.outcomes() {
-                        let bound = compiled.rank_occurrence(&choices, step, effect).unwrap();
+                for ((_, step, p), (option, branch)) in compiled.ranks().zip(evidence.branches()) {
+                    assert_eq!(step.option.unwrap_or_default(), option);
+                    let (_, members) = compiled.rank(&choices, step, p).unwrap();
+                    assert_eq!(members, branch.effect.members);
+                    for (i, expected) in branch.outcomes().enumerate() {
+                        let member = (!members.is_empty()).then_some(i);
+                        let bound = compiled.rank_occurrence(&choices, step, p, member).unwrap();
+                        assert_eq!(bound.subject, expected.subject, "{owner}");
+                        assert_eq!(bound.option, expected.option, "{owner}");
+                        assert_eq!(bound.availability, expected.availability, "{owner}");
+                        assert_eq!(bound.eligibility, expected.eligibility, "{owner}");
+                        assert_eq!(bound.activation, expected.activation, "{owner}");
+                        assert!(bound.members.is_empty());
                         assert_eq!(bound.grant_key.as_ref(), Some(&grant.key));
                         assert_eq!(bound.alternative, Some(option));
                         assert_eq!(bound.replacement, grant.alternatives[option].replacement);
-                        let Some(position) = branch.effect.pick() else {
+                        let Some(position) = p.pick() else {
                             continue;
                         };
                         if !matches!(bound.subject, Subject::Skill { .. }) {

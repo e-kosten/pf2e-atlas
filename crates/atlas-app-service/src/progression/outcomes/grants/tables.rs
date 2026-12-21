@@ -25,6 +25,23 @@ fn cell(text: impl Into<String>) -> Cell {
 /// original branch index even if its row changes position.
 pub(super) struct Routes(pub(super) Vec<Option<String>>);
 impl Routes {
+    fn skill_cells(&self, effects: &[(usize, &Effect)]) -> Option<(Vec<String>, Vec<Cell>)> {
+        let mut headers = Vec::new();
+        let mut cells = Vec::new();
+        for &(index, p) in effects {
+            let kind = match p.subject {
+                Subject::Skill { .. } => "skill",
+                Subject::Lore { .. } => "Lore",
+                _ => return None,
+            };
+            headers.push(format!("{} {kind}", rank(p.rank)));
+            let mut dest = self.destination(index, p);
+            dest.text = subject(&p.subject).into_owned();
+            cells.push(dest);
+        }
+        Some((headers, cells))
+    }
+
     fn destination(&self, index: usize, effect: &Effect) -> Cell {
         let mut result = cell(rank(effect.rank));
         result.route_id = self.0.get(index).cloned().flatten();
@@ -124,19 +141,9 @@ pub(super) fn bundled_options(grant: &Alternative, routes: &Routes) -> Option<Ta
         {
             return None;
         }
-        let mut cells = vec![cell(option_label(token, tradition.as_deref())?)];
-        let mut headers = vec!["Choice".into()];
-        for &(index, p) in effects {
-            let kind = match p.subject {
-                Subject::Skill { .. } => "skill",
-                Subject::Lore { .. } => "Lore",
-                _ => return None,
-            };
-            headers.push(format!("{} {kind}", rank(p.rank)));
-            let mut dest = routes.destination(index, p);
-            dest.text = subject(&p.subject).into_owned();
-            cells.push(dest);
-        }
+        let (mut headers, mut cells) = routes.skill_cells(effects)?;
+        headers.insert(0, "Choice".into());
+        cells.insert(0, cell(option_label(token, tradition.as_deref())?));
         if columns.is_empty() {
             columns = headers;
         } else if columns != headers {
@@ -707,19 +714,9 @@ pub(super) fn paired_table(
         return Ok(None);
     }
     for (key, effects) in choices {
-        let mut cells = vec![];
-        let mut labels = vec![];
-        for (index, p) in effects {
-            let kind = match p.subject {
-                Subject::Skill { .. } => "skill",
-                Subject::Lore { .. } => "Lore",
-                _ => return Ok(None),
-            };
-            labels.push(format!("{} {kind}", rank(p.rank)));
-            let mut dest = routes.destination(index, p);
-            dest.text = subject(&p.subject).into_owned();
-            cells.push(dest);
-        }
+        let Some((mut labels, mut cells)) = routes.skill_cells(&effects) else {
+            return Ok(None);
+        };
         labels.push("Skill feat".into());
         cells.push(match paired.get(&key) {
             Some(target) => destination(target)?,

@@ -264,7 +264,7 @@ fn directed_receipts_match_the_source_choice_and_timing() {
             &proof::requirements(&clauses),
         );
         assert_eq!(result.residual.is_empty(), covered, "{path} {result:?}");
-        assert_eq!(!result.training_fields.is_empty(), covered);
+        assert_eq!(!result.training_fields().is_empty(), covered);
     }
     let mut targets = [
         "charming-liar",

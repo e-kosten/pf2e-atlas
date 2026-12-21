@@ -367,6 +367,57 @@ pub struct ReceiptTerms {
     pub training: AwardSkills,
 }
 
+impl ReceiptTerms {
+    pub(super) fn for_feat(
+        rules: &RuleInputs<'_>,
+        grant: &Declaration,
+        field: &str,
+        target: &RecordKey,
+        name: &str,
+        training: Option<&ProficiencyEvidence>,
+        received: Option<u8>,
+    ) -> Self {
+        let unique = qualification::unique_declaration(rules, Some(target), name, field);
+        let passage = if unique && !name.is_empty() {
+            rules
+                .declaration_text
+                .get_or_init(|| qualification::declaration_text(rules.record))
+                .as_ref()
+        } else {
+            None
+        };
+        let condition = grant.condition.as_ref();
+        let exception =
+            passage
+                .filter(|_| grant.rule_index.is_some())
+                .and_then(|(locator, html)| {
+                    qualification::grant_rule(html, name, condition)
+                        .map(|rule| (rule, locator.clone()))
+                });
+        let training = training
+            .map(|evidence| {
+                let written = passage.and_then(|(locator, html)| {
+                    qualification::training_at_grant(html, locator.clone(), name, condition)
+                });
+                super::subjects::coaward_training(
+                    rules.record,
+                    grant,
+                    target,
+                    unique,
+                    written,
+                    evidence,
+                    received,
+                )
+            })
+            .unwrap_or_default();
+        Self {
+            exception,
+            training,
+            ..Self::default()
+        }
+    }
+}
+
 impl PreparedReceipt {
     pub(super) fn addressed_to(&self, provider: &RecordKey, target: &RecordKey) -> bool {
         self.target == *target
@@ -619,23 +670,14 @@ pub fn prepare_receipts<'a>(
             )
         };
         if let Some(grant) = &declaration {
-            if pair.is_none() && grant.rule_index.is_some() {
-                terms.exception = qualification::grant_rule(
-                    rules,
-                    target,
-                    &recipient.name,
-                    field,
-                    grant.condition.as_ref(),
-                );
-            }
-            if pair.is_none() && character && target.pack().as_str() == "feats-srd" {
-                terms.training = super::subjects::coaward_training(
+            if pair.is_none() && target.pack().as_str() == "feats-srd" {
+                terms = ReceiptTerms::for_feat(
                     rules,
                     grant,
                     field,
                     target,
                     &recipient.name,
-                    proficiency,
+                    character.then_some(proficiency),
                     level,
                 );
             }

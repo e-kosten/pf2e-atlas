@@ -304,36 +304,54 @@ pub struct SkillBinding {
     pub option: Option<usize>,
 }
 
+impl SkillBinding {
+    fn subject(&self) -> ProficiencySubject {
+        ProficiencySubject::Skill {
+            name: self.name.clone(),
+        }
+    }
+}
+
 impl ProficiencyBranch {
     pub fn width(&self) -> usize {
-        if matches!(
-            self.effect.subject,
-            ProficiencySubject::RestrictedLore { .. }
-        ) {
-            0
-        } else {
-            self.effect.members.len().max(1)
-        }
+        self.effect.width(&self.effect.members)
     }
 
     /// Bind only the members admitted for this branch.
     pub fn outcomes(&self) -> impl Iterator<Item = ProficiencyOutcome> + '_ {
-        (0..self.width()).filter_map(|i| self.at(i))
-    }
-
-    pub fn at(&self, index: usize) -> Option<ProficiencyOutcome> {
-        if index >= self.width() {
-            return None;
+        let mut base = std::borrow::Cow::Borrowed(&self.effect);
+        if !base.members.is_empty() {
+            base.to_mut().members.clear();
         }
-        let mut row = self.effect.clone();
-        if let Some(member) = self.effect.members.get(index) {
-            row.members.clear();
-            row.bind_skill(member);
-        }
-        Some(row)
+        (0..self.width()).map(move |index| {
+            let mut row = (*base).clone();
+            if let Some(member) = self.effect.members.get(index) {
+                row.bind_skill(member);
+            }
+            row
+        })
     }
 }
+
 impl ProficiencyOutcome {
+    pub fn width(&self, members: &[SkillBinding]) -> usize {
+        if matches!(self.subject, ProficiencySubject::RestrictedLore { .. }) {
+            0
+        } else {
+            members.len().max(1)
+        }
+    }
+
+    pub fn subjects<'a>(
+        &'a self,
+        members: &'a [SkillBinding],
+    ) -> impl Iterator<Item = (ProficiencySubject, Option<usize>)> + 'a {
+        (0..self.width(members)).map(|index| match members.get(index) {
+            Some(m) => (m.subject(), m.option),
+            None => (self.subject.clone(), self.option),
+        })
+    }
+
     fn visit_guards(&mut self, mut visit: impl FnMut(&mut ActivationCondition)) {
         fn walk(c: &mut ActivationCondition, visit: &mut impl FnMut(&mut ActivationCondition)) {
             visit(c);
@@ -359,10 +377,9 @@ impl ProficiencyOutcome {
         }
     }
 
-    fn bind_skill(&mut self, member: &SkillBinding) {
-        self.subject = ProficiencySubject::Skill {
-            name: member.name.clone(),
-        };
+    pub fn bind_skill(&mut self, member: &SkillBinding) {
+        self.members.clear();
+        self.subject = member.subject();
         self.option = member.option;
         let selected = self.subject.clone();
         self.visit_guards(|c| match c {

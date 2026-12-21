@@ -23,8 +23,8 @@ pub use progression::{
     ActorSave, AttackScope, Attribute, BuildCapability, ChampionReactionEffect, ClassProficiency,
     CompanionAttackName, CompanionKind, DistinctSkillSet, DivineFont, Element, ElementalPhilosophy,
     ItemChoiceRequirement, KitsuneForm, MagaambyanBranch, NecromancerSelector, ProficiencyRank,
-    ProficiencySubject, SelectedClassOption, SkillGroup, TraditionSelector, TraditionSkillSource,
-    UnarmedAttack, Werecreature,
+    ProficiencySubject, ProgressionRoutePrerequisitePolicy, SelectedClassOption, SkillGroup,
+    TraditionSelector, TraditionSkillSource, UnarmedAttack, Werecreature,
 };
 mod spell_advancement;
 pub use spell_advancement::{SpellAdvancement, SpellAdvancementEffect, SpellScheduleEvidence};

@@ -150,7 +150,7 @@ pub(super) fn project<'a, 'r>(
             }
             Some(Terms::Access(access)) => {
                 if let AccessMechanism::ArchetypeFeat { listing, .. } = access.as_ref()
-                    && result.policy == proof::Policy::Adjusted
+                    && result.policy == Policy::Adjusted
                 {
                     let locator = description(&provider);
                     if listing.exceptions.is_empty() {
@@ -184,12 +184,7 @@ fn project_result(
     provider: &RecordKey,
     projection: &super::RequirementProjection<'_>,
 ) -> ProgressionRouteQualificationView {
-    let policy = match result.policy {
-        proof::Policy::Unresolved => Policy::Unresolved,
-        proof::Policy::Applies => Policy::Applies,
-        proof::Policy::Adjusted => Policy::Adjusted,
-        proof::Policy::Waived => Policy::Waived,
-    };
+    let policy = result.policy;
     let render = |nodes: &[proof::Requirement<'_>]| {
         super::RequirementViews::new(projection).nodes(nodes, Some(&|_| false), Some(provider))
     };
@@ -197,15 +192,15 @@ fn project_result(
         residual(policy, super::group_requirements(render(nodes)))
     };
     let evidence = result
-        .training_fields
-        .iter()
+        .training_fields()
+        .into_iter()
         .map(|field| {
             occurrence::evidence_view(
                 EvidenceKind::Training,
                 &SourceContentLocator {
                     record: provider.clone(),
                     owners: vec![],
-                    field: field.clone(),
+                    field,
                 },
                 None,
             )

@@ -8,6 +8,7 @@ pub use requirements::{
 
 use crate::{ClassAdvancementView, ContentLocationView, RecordNavigationView};
 use atlas_domain::CompanionCapability;
+pub use atlas_domain::ProgressionRoutePrerequisitePolicy;
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -475,16 +476,6 @@ pub struct ProgressionRouteQualificationView {
     pub waived_requirements: Vec<ProgressionRequirementView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<ProgressionRouteEvidenceView>,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionRoutePrerequisitePolicy {
-    Applies,
-    Waived,
-    Adjusted,
-    Unresolved,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
