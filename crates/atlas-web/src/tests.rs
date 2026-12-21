@@ -3234,8 +3234,12 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     assert_eq!(status, StatusCode::OK, "{grant}");
     let route = &grant["result"]["page"]["links"][0]["route"];
     let outcome = &route["outcome"];
-    assert!(outcome.get("selection").is_none());
-    assert_eq!(outcome["effect"]["value"]["selection"], "named", "{grant}");
+    assert_eq!(outcome["selection"], "named", "{grant}");
+    let rank = &outcome["effect"]["value"];
+    assert_eq!(rank["selection"], outcome["selection"]);
+    assert_eq!(outcome["rank_context"]["alternative"], 0);
+    assert!(rank.get("alternative").is_none());
+    assert!(rank.get("grant_key").is_none());
     assert_eq!(route["kind"], "effect");
     type Relation = atlas_app_model::ProgressionRelatedSubjectView;
     serde_json::from_value::<Relation>(route.clone()).unwrap();
