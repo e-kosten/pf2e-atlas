@@ -275,10 +275,13 @@ pub(crate) fn bodies(
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let mut query = c.prepare_cached("SELECT r.key,p.part,p.grant_json,CASE WHEN json_type(p.grant_json,'$.shared') IS NOT NULL THEN
-        (SELECT h.choices_json FROM record_progression h WHERE h.record_id=p.record_id AND h.part=0) END FROM json_each(?1) k
-       JOIN records r ON r.key=json_extract(k.value,'$[0]')
-       JOIN record_progression p ON p.record_id=r.record_id AND p.part=json_extract(k.value,'$[1]') AND p.part>0")?;
+    // Decode the grant once in Rust, then read shared prompts only on first use.
+    let mut query = c.prepare_cached(
+        "SELECT r.key,p.part,p.grant_json,h.choices_json FROM json_each(?1) k
+         JOIN records r ON r.key=json_extract(k.value,'$[0]')
+         JOIN record_progression p ON p.record_id=r.record_id AND p.part=json_extract(k.value,'$[1]') AND p.part>0
+         LEFT JOIN record_progression h ON h.record_id=p.record_id AND h.part=0",
+    )?;
     let mut result = BTreeMap::new();
     let mut definitions = BTreeMap::new();
     let mut rows = query.query([serde_json::to_string(keys)?])?;

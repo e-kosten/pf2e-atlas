@@ -2196,6 +2196,11 @@ mod tests {
                 .unwrap();
             assert_eq!(local.entries.len(), 1);
             assert!(local.entries[0].prompts.is_empty());
+            let reverse = reader
+                .read_outcome_paths(None, Some(&local.entries[0].subject), 0, 1)
+                .unwrap();
+            assert_eq!(reverse.entries[0].record, stargazer);
+            assert!(reverse.entries[0].prompts.is_empty());
             assert!(
                 matches!(&local.entries[0].outcome, atlas_domain::Effect::Proficiency(p) if matches!(&p.subject,ProficiencySubject::Lore{name} if name=="Astronomy Lore"))
             );
