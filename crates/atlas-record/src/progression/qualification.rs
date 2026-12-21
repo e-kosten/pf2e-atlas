@@ -36,39 +36,32 @@ pub struct Alternative {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Requirement<'a> {
     pub body: &'a Fact,
+    pub locator: &'a crate::source_content::SourceContentLocator,
+    pub below_any: bool,
     pub path: String,
     pub children: Vec<Self>,
     pub alternative: Option<Alternative>,
 }
 
 pub fn requirements(clauses: &[PrerequisiteClause]) -> Vec<Requirement<'_>> {
-    let mut result = Vec::new();
+    let mut roots = Vec::<Requirement<'_>>::with_capacity(clauses.len());
     for (index, clause) in clauses.iter().enumerate() {
-        let mut nodes = Vec::new();
-        clause.visit_nodes(index, |body, path, depth, _| {
-            nodes.push((body, path.to_owned(), depth))
-        });
-        let mut stack = Vec::<(Requirement<'_>, usize)>::new();
-        for (body, path, depth) in nodes.into_iter().rev() {
-            let mut children = Vec::new();
-            while stack.last().is_some_and(|(_, d)| *d > depth) {
-                if let Some((child, _)) = stack.pop() {
-                    children.push(child);
-                }
+        clause.visit_nodes(index, |body, path, depth, below_any| {
+            let mut siblings = &mut roots;
+            for _ in 0..depth {
+                siblings = &mut siblings.last_mut().expect("parent visited first").children;
             }
-            stack.push((
-                Requirement {
-                    body,
-                    path,
-                    children,
-                    alternative: None,
-                },
-                depth,
-            ));
-        }
-        result.extend(stack.into_iter().map(|(root, _)| root));
+            siblings.push(Requirement {
+                body,
+                locator: &clause.locator,
+                path: path.into(),
+                below_any,
+                children: Vec::new(),
+                alternative: None,
+            });
+        });
     }
-    result
+    roots
 }
 
 #[derive(Default)]
@@ -447,6 +440,8 @@ fn remaining<'a>(
         1 => children.pop(),
         _ => Some(Requirement {
             body: node.body,
+            locator: node.locator,
+            below_any: node.below_any,
             path: node.path.clone(),
             alternative: node.alternative.clone(),
             children,

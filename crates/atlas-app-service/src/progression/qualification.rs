@@ -90,7 +90,7 @@ pub(super) fn project<'a, 'r>(
         }
         endpoints.push((route, provider, target, input));
     }
-    let page = SelectedPage::load(retrieval, selection, keys.clone())?;
+    let mut page = SelectedPage::load(retrieval, selection, &keys)?;
     let trees = keys
         .iter()
         .map(|key| {
@@ -99,7 +99,14 @@ pub(super) fn project<'a, 'r>(
                 .records
                 .get(key)
                 .map_or(&[][..], |r| r.requirements.as_slice());
-            (key, proof::requirements(clauses))
+            let nodes = proof::requirements(clauses);
+            if page.remaining.contains_key(key) {
+                page.trees.insert(
+                    key.clone(),
+                    super::render_requirements(&nodes, &page.projection, None),
+                );
+            }
+            (key, nodes)
         })
         .collect::<BTreeMap<_, _>>();
     for (route, provider, target, input) in endpoints {
@@ -115,7 +122,7 @@ pub(super) fn project<'a, 'r>(
             &trees[&provider],
             &trees[&target],
         );
-        let mut view = project_result(&result, &provider, page.requirements(&target))?;
+        let mut view = project_result(&result, &provider, &page.projection);
         let mut cite = |locator: &SourceContentLocator, path: Option<&str>| {
             let mut evidence =
                 occurrence::evidence_view(EvidenceKind::RoutePrerequisiteRule, locator, path);
@@ -175,54 +182,19 @@ fn description(provider: &RecordKey) -> SourceContentLocator {
 fn project_result(
     result: &proof::Qualification<'_>,
     provider: &RecordKey,
-    original: &[Requirement],
-) -> AppServiceResult<ProgressionRouteQualificationView> {
+    projection: &super::RequirementProjection<'_>,
+) -> ProgressionRouteQualificationView {
     let policy = match result.policy {
         proof::Policy::Unresolved => Policy::Unresolved,
         proof::Policy::Applies => Policy::Applies,
         proof::Policy::Adjusted => Policy::Adjusted,
         proof::Policy::Waived => Policy::Waived,
     };
-    let mut labels = BTreeMap::new();
-    fn collect<'a>(labels: &mut BTreeMap<&'a str, &'a Requirement>, roots: &'a [Requirement]) {
-        for node in roots {
-            labels.insert(&node.path, node);
-            collect(labels, node.children());
-        }
-    }
-    collect(&mut labels, original);
-    fn render(
-        nodes: &[proof::Requirement<'_>],
-        labels: &BTreeMap<&str, &Requirement>,
-        provider: &RecordKey,
-    ) -> AppServiceResult<Vec<Requirement>> {
-        nodes
-            .iter()
-            .map(|node| {
-                let mut view = (*labels
-                    .get(node.path.as_str())
-                    .ok_or_else(|| invalid_artifact("missing addressed prerequisite"))?)
-                .clone();
-                if let Fact::AllOf { children } | Fact::AnyOf { children } = &mut view.body {
-                    *children = render(&node.children, labels, provider)?;
-                }
-                if let Some(alternative) = &node.alternative {
-                    show_alternative(&mut view, alternative, &description(provider));
-                }
-                Ok(view)
-            })
-            .collect()
-    }
-    let residual_view = |nodes: &[proof::Requirement<'_>]| -> AppServiceResult<_> {
-        let mut views = render(nodes, &labels, provider)?;
-        if views.len() > 1
-            && let Some(root) = labels.get("/requirements")
-        {
-            let mut group = (*root).clone();
-            group.body = Fact::AllOf { children: views };
-            views = vec![group];
-        }
-        Ok(residual(policy, views))
+    let render = |nodes: &[proof::Requirement<'_>]| {
+        super::RequirementViews::new(projection).nodes(nodes, Some(&|_| false), Some(provider))
+    };
+    let residual_view = |nodes: &[proof::Requirement<'_>]| {
+        residual(policy, super::group_requirements(render(nodes)))
     };
     let evidence = result
         .training_fields
@@ -239,17 +211,13 @@ fn project_result(
             )
         })
         .collect();
-    Ok(ProgressionRouteQualificationView {
+    ProgressionRouteQualificationView {
         prerequisite_policy: policy,
-        route_requirements: residual_view(&result.residual)?,
-        normal_entry: result
-            .normal_entry
-            .as_deref()
-            .map(residual_view)
-            .transpose()?,
-        waived_requirements: render(&result.waived, &labels, provider)?,
+        route_requirements: residual_view(&result.residual),
+        normal_entry: result.normal_entry.as_deref().map(residual_view),
+        waived_requirements: render(&result.waived),
         evidence,
-    })
+    }
 }
 
 fn annotate_selections(route: &mut Occurrence, checked: &SourceDeclaration) {
@@ -338,11 +306,12 @@ pub(super) fn declared_mechanism(
     Mechanism::DeclaredGrant { declaration }
 }
 
-fn show_alternative(
+pub(super) fn show_alternative(
     node: &mut Requirement,
     terms: &proof::Alternative,
-    locator: &SourceContentLocator,
+    provider: &RecordKey,
 ) {
+    let locator = description(provider);
     let Fact::Proficiency {
         minimum,
         rank_label,

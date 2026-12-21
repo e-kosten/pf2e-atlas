@@ -37,6 +37,7 @@ use atlas_app_model::{
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary};
 use atlas_record::progression::access::{ARCHETYPES_JOURNAL, AccessMechanism};
 use atlas_record::progression::companions::RouteKind;
+use atlas_record::progression::qualification as proof;
 use atlas_record::progression::{
     Attribute, CastingRequirement, DistinctSkillSet, EntryCondition, ProficiencyRank,
     ProficiencySubject, ProgressionRecord, SkillGroup, SpellQualification, TraditionSkillSource,
@@ -1050,34 +1051,26 @@ fn requirement_views(
     projection: &RequirementProjection<'_>,
     graph_match: Option<&dyn Fn(&str) -> bool>,
 ) -> (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>) {
-    let mut rendered = RequirementViews {
-        retrieval: projection.retrieval,
-        titles: &projection.titles,
-        branches: &projection.branches,
-        witnesses: Vec::new(),
-    };
-    let mut roots = Vec::with_capacity(record.requirements.len());
-    let mut stack = Vec::new();
-    for (index, clause) in record.requirements.iter().enumerate() {
-        clause.visit_nodes(index, |expression, path, depth, alternative| {
-            finish_requirement_nodes(&mut stack, &mut roots, depth);
-            let mut node = rendered.node(expression, path, alternative, graph_match);
-            if let Ok(Some(atlas_record::progression::ProgressionSubject::Requirement(key))) =
-                expression.progression_subject(&clause.locator.record)
-            {
-                node.subject_key = Some(key);
-            }
-            if !matches!(
-                node.body,
-                ProgressionRequirementBody::AllOf { .. } | ProgressionRequirementBody::AnyOf { .. }
-            ) {
-                node.source_location =
-                    Some(crate::projection::content_location(clause.locator.clone()));
-            }
-            stack.push(node);
-        });
-    }
-    finish_requirement_nodes(&mut stack, &mut roots, 0);
+    render_requirements(
+        &proof::requirements(&record.requirements),
+        projection,
+        graph_match,
+    )
+}
+
+fn render_requirements(
+    nodes: &[proof::Requirement<'_>],
+    projection: &RequirementProjection<'_>,
+    graph_match: Option<&dyn Fn(&str) -> bool>,
+) -> (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>) {
+    let mut rendered = RequirementViews::new(projection);
+    let roots = rendered.nodes(nodes, graph_match, None);
+    (group_requirements(roots), rendered.witnesses)
+}
+
+fn group_requirements(
+    mut roots: Vec<ProgressionRequirementView>,
+) -> Vec<ProgressionRequirementView> {
     if roots.len() > 1 {
         roots = vec![ProgressionRequirementView {
             label_is_summary: false,
@@ -1091,55 +1084,70 @@ fn requirement_views(
             source_location: None,
         }];
     }
-    (roots, rendered.witnesses)
-}
-
-fn finish_requirement_nodes(
-    stack: &mut Vec<ProgressionRequirementView>,
-    roots: &mut Vec<ProgressionRequirementView>,
-    depth: usize,
-) {
-    while stack.len() > depth {
-        let Some(node) = stack.pop() else { break };
-        let siblings = match stack.last_mut().map(|parent| &mut parent.body) {
-            Some(
-                ProgressionRequirementBody::AllOf { children }
-                | ProgressionRequirementBody::AnyOf { children },
-            ) => children,
-            _ => &mut *roots,
-        };
-        siblings.push(node);
-    }
+    roots
 }
 
 struct RequirementViews<'a> {
-    retrieval: &'a AtlasRetrievalService,
-    titles: &'a BTreeMap<RecordKey, String>,
-    branches: &'a BTreeMap<RecordKey, PrerequisiteBranches>,
+    projection: &'a RequirementProjection<'a>,
     witnesses: Vec<ProgressionWitnessView>,
 }
 
-impl RequirementViews<'_> {
+impl<'a> RequirementViews<'a> {
+    fn new(projection: &'a RequirementProjection<'_>) -> Self {
+        Self {
+            projection,
+            witnesses: Vec::new(),
+        }
+    }
+
+    fn nodes(
+        &mut self,
+        nodes: &[proof::Requirement<'_>],
+        graph_match: Option<&dyn Fn(&str) -> bool>,
+        provider: Option<&RecordKey>,
+    ) -> Vec<ProgressionRequirementView> {
+        nodes
+            .iter()
+            .map(|node| {
+                let mut view = self.node(node, graph_match);
+                if let ProgressionRequirementBody::AllOf { children }
+                | ProgressionRequirementBody::AnyOf { children } = &mut view.body
+                {
+                    *children = self.nodes(&node.children, graph_match, provider);
+                } else {
+                    view.source_location =
+                        Some(crate::projection::content_location(node.locator.clone()));
+                }
+                if let (Some(provider), Some(terms)) = (provider, &node.alternative) {
+                    qualification::show_alternative(&mut view, terms, provider);
+                }
+                view
+            })
+            .collect()
+    }
+
     fn node(
         &mut self,
-        expression: &EntryCondition,
-        path: &str,
-        alternative: bool,
+        node: &proof::Requirement<'_>,
         graph_match: Option<&dyn Fn(&str) -> bool>,
     ) -> ProgressionRequirementView {
+        let expression = node.body;
+        let path = node.path.as_str();
         use EntryCondition as Expr;
         let RequirementLabel {
             label,
             link_suffix,
             target,
             ..
-        } = requirement_label(expression, self.titles);
+        } = requirement_label(expression, &self.projection.titles);
         let body = requirement_facts::body(expression);
-        let destination = target.as_ref().map(|key| navigation(key, self.retrieval));
+        let destination = target
+            .as_ref()
+            .map(|key| navigation(key, self.projection.retrieval));
         if graph_match.map_or(destination.is_some(), |matches| matches(path)) {
             self.witnesses.push(ProgressionWitnessView {
                 path: path.to_owned(),
-                alternative,
+                alternative: node.below_any,
                 retain_requirement: matches!(&body, ProgressionRequirementBody::Record{ qualification, .. } if !qualification.is_identity()) || matches!(
                     expression,
                     Expr::Test(EntryTest::Casting{
@@ -1156,14 +1164,19 @@ impl RequirementViews<'_> {
         }
         let has_prerequisites = expression
             .linked_record()
-            .and_then(|(key, _)| self.branches.get(key))
+            .and_then(|(key, _)| self.projection.branches.get(key))
             .is_some_and(|branch| branch.has_prerequisites);
         ProgressionRequirementView {
             label_is_summary: false,
             label,
             link_suffix,
             path: path.to_owned(),
-            subject_key: None,
+            subject_key: match expression.progression_subject(&node.locator.record) {
+                Ok(Some(atlas_record::progression::ProgressionSubject::Requirement(key))) => {
+                    Some(key)
+                }
+                _ => None,
+            },
             navigation: destination,
             has_prerequisites,
             body,

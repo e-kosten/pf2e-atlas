@@ -159,7 +159,6 @@ impl<'a> Projection<'a> {
                     .map_err(super::graph::invalid_artifact)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        selection.omit_witnesses = !self.include_entry_requirements;
         if self.include_entry_requirements {
             selection.neighbors.clone_from(&keys);
         }
@@ -685,7 +684,6 @@ pub(super) fn ancestry_routes(
         members.iter_mut().flat_map(|(_, occurrences)| occurrences),
         Selection {
             neighbors,
-            omit_witnesses: !projection.include_entry_requirements,
             omit_route_navigation: !include_evidence,
             ..Default::default()
         },
@@ -820,7 +818,6 @@ pub(super) fn reverse(
         Selection {
             summaries,
             terms,
-            omit_witnesses: !projection.include_entry_requirements,
             neighbors: keys.iter().copied().cloned().collect(),
             ..Default::default()
         },

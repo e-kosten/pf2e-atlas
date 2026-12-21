@@ -17,7 +17,6 @@ pub(super) enum Terms {
 pub(super) struct Selection {
     pub terms: BTreeMap<String, Terms>,
     pub neighbors: Vec<RecordKey>,
-    pub omit_witnesses: bool,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
     pub offers: Vec<SourceContentLocator>,
     /// Reverse ancestry can request only the raw evidence locations.
@@ -29,8 +28,8 @@ type Tree = (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>);
 pub(super) struct SelectedPage<'a> {
     pub projection: RequirementProjection<'a>,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
-    trees: BTreeMap<RecordKey, Tree>,
-    remaining: BTreeMap<RecordKey, usize>,
+    pub(super) trees: BTreeMap<RecordKey, Tree>,
+    pub(super) remaining: BTreeMap<RecordKey, usize>,
     addresses: Vec<(
         SourceContentLocator,
         BTreeMap<String, atlas_domain::SourcePassageAddress>,
@@ -41,11 +40,10 @@ impl<'a> SelectedPage<'a> {
     pub fn load(
         retrieval: &'a AtlasRetrievalService,
         selection: Selection,
-        endpoints: BTreeSet<RecordKey>,
+        endpoints: &BTreeSet<RecordKey>,
     ) -> AppServiceResult<Self> {
         let Selection {
             neighbors,
-            omit_witnesses,
             summaries,
             offers,
             ..
@@ -64,28 +62,10 @@ impl<'a> SelectedPage<'a> {
         let named = remaining.keys().cloned().collect();
         let (projection, summaries) =
             RequirementProjection::load_selected(retrieval, &keys, named, summaries)?;
-        let trees = endpoints
-            .into_iter()
-            .map(|key| {
-                let tree = if !omit_witnesses && remaining.contains_key(&key) {
-                    projection.tree(&key)
-                } else {
-                    // Proof inputs need the clauses but no display witnesses.
-                    projection
-                        .records
-                        .get(&key)
-                        .map(|record| {
-                            super::requirement_views(record, &projection, Some(&|_| false))
-                        })
-                        .unwrap_or_default()
-                };
-                (key, tree)
-            })
-            .collect();
         let mut page = Self {
             projection,
             summaries,
-            trees,
+            trees: BTreeMap::new(),
             remaining,
             addresses: Vec::new(),
         };
@@ -93,8 +73,12 @@ impl<'a> SelectedPage<'a> {
         Ok(page)
     }
 
-    pub fn requirements(&self, key: &RecordKey) -> &[ProgressionRequirementView] {
-        &self.trees[key].0
+    pub fn requirements(&mut self, key: &RecordKey) -> &[ProgressionRequirementView] {
+        &self
+            .trees
+            .entry(key.clone())
+            .or_insert_with(|| self.projection.tree(key))
+            .0
     }
 
     pub fn coverage(

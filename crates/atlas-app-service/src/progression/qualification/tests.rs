@@ -86,7 +86,7 @@ fn guarded_substitution_displays_the_original_threshold_and_cites_the_provider()
             skill: "Survival".into(),
             class: "ranger".into(),
         },
-        &description(&key),
+        &key,
     );
     let group = &changed;
     assert_eq!(
