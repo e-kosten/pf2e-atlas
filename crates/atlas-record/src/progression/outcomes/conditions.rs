@@ -200,9 +200,25 @@ impl RuleInputs<'_> {
             item,
             rules: self,
         };
+        let eligibility = context.eligibility(entry)?;
+        if let Some(guard) = &eligibility {
+            // A second prompt or a runtime option requires independent
+            // binding evidence. Here only rank restrictions stand alone.
+            let mut ranks_only = true;
+            guard.visit(&mut String::new(), 0, false, &mut |node, _, _, _| {
+                if let Condition::Test(test) = node {
+                    ranks_only &= matches!(test, GuardTest::PriorRank { .. });
+                }
+            });
+            if !ranks_only
+                || !crate::progression::qualification::Activation::prepare(Some(guard)).supported()
+            {
+                return None;
+            }
+        }
         Some(crate::progression::grants::Literal {
             value: value.clone(),
-            eligibility: context.eligibility(entry)?,
+            eligibility,
         })
     }
 }

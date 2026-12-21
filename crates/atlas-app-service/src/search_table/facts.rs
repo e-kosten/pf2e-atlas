@@ -143,7 +143,7 @@ pub(super) fn item_facts(
                 .unwrap_or_default();
             let (supplement, alternatives) =
                 creation.map_or((None, &[][..]), |(s, g)| (s.as_ref(), g.as_slice()));
-            let skill_groups = StartingGroup::for_background(supplement, alternatives)
+            let skill_groups = StartingGroup::from_training(supplement, alternatives)
                 .into_iter()
                 .map(starting_skill_group)
                 .collect();

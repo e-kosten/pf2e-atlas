@@ -410,8 +410,11 @@ schedule, companion routes and restrictions. An inbound-only record needs
 no empty header. A grant records the decision, ordered steps and effects.
 A step carries its trigger and activation for proficiency, capability and
 record effects alike. Several effects can consume one selection, and a later
-step can refer back to that selection. A slot can identify a proficiency
-domain or an ordered set of records. A background offering both a skill and
+step can refer back to that selection. A slot identifies a proficiency domain,
+an ordered set of records, literal options or a symbolic source of arguments.
+Parent conditions determine prompt availability. Each restricted literal
+retains its eligibility, and unsupported entries preserve their positions.
+A background offering both a skill and
 a feat through separate prompts has two distinct choices. A pair awarded by
 one pick shares a step. A receipt records when its condition is evaluated.
 An unresolved evaluation cannot establish an automatic award.

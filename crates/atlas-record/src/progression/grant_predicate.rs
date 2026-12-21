@@ -539,3 +539,44 @@ pub(super) fn selections<'a>(
         }
     });
 }
+
+/// The eligibility of a positively selected option restricts the same
+/// branch as the award. Do not promote it to a global condition across
+/// alternatives or negation.
+pub(super) fn activation(
+    rules: &super::RuleInputs<'_>,
+    condition: Option<&Condition>,
+    before: Option<usize>,
+) -> super::qualification::Activation {
+    use super::qualification::Activation;
+    let Some(predicate) = condition else {
+        return Activation::Unconditional;
+    };
+    let mut required = Vec::new();
+    let mut supported = true;
+    selections(predicate, &mut |producer, option, _| {
+        let Some(literal) = rules
+            .literal_options(producer)
+            .and_then(|entries| entries.get(option))
+            .and_then(|entry| rules.checked_literal(entry))
+        else {
+            supported = false;
+            return;
+        };
+        supported &= before.is_none_or(|consumer| producer < consumer);
+        if let Some(guard) = literal.eligibility {
+            required.push(guard);
+        }
+    });
+    if !supported {
+        return Activation::Indeterminate;
+    }
+    if required.is_empty() {
+        return Activation::prepare(condition);
+    }
+    if !matches!(predicate, Condition::Test(GuardTest::Choice { .. })) {
+        return Activation::Indeterminate;
+    }
+    required.push(predicate.clone());
+    Activation::prepare(Some(&Condition::All(required)))
+}

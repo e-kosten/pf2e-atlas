@@ -56,7 +56,7 @@ fn a_decline_is_distinct_from_a_required_choice_and_survives_projection() {
             .authored(&crate::progression::RuleInputs::read(&owner), None)
             .unwrap();
         let checked =
-            StartingGroup::for_background(None, grants.iter().flat_map(|g| &g.alternatives));
+            StartingGroup::from_training(None, grants.iter().flat_map(|g| &g.alternatives));
         assert_eq!(checked, authored.groups);
         assert_eq!(checked.len(), 1);
         assert_eq!((checked[0].picks, checked[0].optional), (1, optional));
@@ -115,7 +115,7 @@ fn unrecognized_lore_is_display_only_in_an_admitted_background() {
         .unwrap();
     assert_eq!(withheld.lore[2], (2, "Sailing Lore".into()));
     assert!(extra.groups.is_empty());
-    assert!(StartingGroup::for_background(Some(&extra), &[]).is_empty());
+    assert!(StartingGroup::from_training(Some(&extra), &[]).is_empty());
 }
 
 #[test]
@@ -127,7 +127,11 @@ fn class_skill_choices_require_one_uncontested_prompt_before_a_starting_rank_wri
             "classes",
             json!({"_id":"TestClass0000001","name":"Test","type":"class","system":{"rules":rules}}),
         );
-        RuleInputs::read(&class).class_skill_choice()
+        let inputs = RuleInputs::read(&class);
+        let grants = proficiency_evidence(&class).grants;
+        let choice = inputs.class_skill_choice(Some(&grants));
+        assert_eq!(choice, inputs.class_skill_choice(None));
+        choice
     };
     let other = json!({"key":"ChoiceSet","flag":"another","choices":123});
     assert_eq!(
@@ -138,6 +142,16 @@ fn class_skill_choices_require_one_uncontested_prompt_before_a_starting_rank_wri
     selected["selection"] = json!("athletics");
     let mut unknown = choice.clone();
     unknown["choices"][0]["value"] = json!("unknown");
+    let mut early = rank.clone();
+    early["phase"] = json!("beforeDerived");
+    assert_eq!(
+        read(json!([choice, early])),
+        Some(vec!["athletics".to_owned()])
+    );
+    let mut optional = choice.clone();
+    optional["allowNoSelection"] = json!(true);
+    let mut conditional = choice.clone();
+    conditional["choices"][0]["predicate"] = json!(["skill:athletics:rank:1"]);
     let mut later = rank.clone();
     later["phase"] = json!("beforeRoll");
     for rules in [
@@ -147,6 +161,8 @@ fn class_skill_choices_require_one_uncontested_prompt_before_a_starting_rank_wri
         json!([selected, rank]),
         json!([unknown, rank]),
         json!([choice, later]),
+        json!([conditional, rank]),
+        json!([optional, rank]),
     ] {
         assert_eq!(read(rules.clone()), None, "{rules}");
     }

@@ -289,6 +289,7 @@ fn directed_receipts_match_the_source_choice_and_timing() {
     for (source, i) in [
         ("backgrounds/charlatan", 0),
         ("backgrounds/raised-by-belief", 1),
+        ("backgrounds/adventure-paths/shades-of-blood/stargazer", 1),
         ("feats/ancestry/orc/level-1/orc-warmask", 5),
     ] {
         let awards = receipts(source);
@@ -531,12 +532,16 @@ fn nested_selections_retain_their_domains_and_require_evidence_at_the_consumer()
     selected["selection"] = json!("swim");
     let mut unknown = child.clone();
     unknown["choices"][0]["predicate"] = json!(["unknown:guard"]);
+    let mut impossible = child.clone();
+    impossible["choices"][0]["predicate"] =
+        json!(["skill:deception:rank:1", "skill:deception:rank:2"]);
     let mut ancestor = root.clone();
     ancestor["selection"] = json!("two");
     for rules in [
         json!([root, selected, grant]),
         json!([root, unknown, grant]),
         json!([root, grant, child]),
+        json!([root, impossible, grant]),
         json!([ancestor, child, grant]),
     ] {
         let (_, receipt) = grants(rules);
@@ -549,7 +554,7 @@ fn nested_selections_retain_their_domains_and_require_evidence_at_the_consumer()
 }
 
 #[test]
-fn preselected_arguments_use_only_an_unrestricted_producer_domain() {
+fn preselected_arguments_require_a_checked_producer_domain() {
     let check = |choices| {
         let provider = record(
             "backgrounds",
@@ -567,6 +572,18 @@ fn preselected_arguments_use_only_an_unrestricted_producer_domain() {
     };
     assert_eq!(check(json!([{"value":"arcana"}])).unwrap().1, ["arcana"]);
     assert!(check(json!([{"value":"arcana","predicate":["unknown:guard"]}])).is_none());
+    assert_eq!(
+        check(json!([{"value":"arcana","predicate":["skill:arcana:rank:0"]}]))
+            .unwrap()
+            .1,
+        ["arcana"]
+    );
+    assert!(
+        check(
+            json!([{"value":"arcana","predicate":["skill:arcana:rank:1","skill:arcana:rank:2"]}])
+        )
+        .is_none()
+    );
     assert!(check(json!({"config":"skills"})).is_some());
     assert!(check(json!({"config":"skills","predicate":["unknown:guard"]})).is_none());
 }

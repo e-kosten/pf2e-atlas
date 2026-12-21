@@ -66,44 +66,100 @@ fn starting_skill_write(effect: &ActiveEffectLikeRule) -> Option<PromptRef<'_>> 
     .then_some(reference)
 }
 
-impl RuleInputs<'_> {
-    /// A class's literal starting skill prompt must drive one unconditional rank write.
-    pub(in crate::progression) fn class_skill_choice(&self) -> Option<Vec<String>> {
-        use atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaPhase::ApplyAEs;
-        let mut prompts = self.indexed().filter_map(|(index, rule)| {
+impl Context<'_> {
+    /// Outside the progression universe a table or class reader can still
+    /// display a finite prompt from an unverified source.
+    fn literal_training_groups(&self) -> Vec<StartingGroup> {
+        let mut groups = Vec::new();
+        for (index, rule) in self.rules.indexed() {
             let RuleSource::ActiveEffectLike(effect) = rule else {
-                return None;
+                continue;
             };
-            let reference = starting_skill_write(effect)?;
-            if reference.member.is_some()
-                || !matches!(
-                    effect.phase,
-                    SourcePresence::Missing | SourcePresence::Value(ApplyAEs)
-                )
-                || effect.merge.as_value() == Some(&true)
-            {
-                return None;
-            }
-            let (producer, choice) = self.pending(reference.flag)?;
-            if producer >= index {
-                return None;
-            }
-            let Choices::Array(options) = choice.choices.as_value()? else {
-                return None;
+            let Some(reference) = starting_skill_write(effect) else {
+                continue;
             };
-            options
+            let Some((producer, prompt)) = self.skill_prompt(index, reference.flag) else {
+                continue;
+            };
+            let Some(Choices::Array(entries)) = prompt.choices.as_value() else {
+                continue;
+            };
+            let options = entries
                 .iter()
-                .map(|option| {
-                    if !matches!(option.predicate, SourcePresence::Missing) {
-                        return None;
-                    }
-                    class_choices::literal_skill_option(option.value.as_value()?, false)
+                .enumerate()
+                .map(|(i, entry)| {
+                    let name = class_choices::literal_skill_option(
+                        entry.value.as_value()?,
+                        reference.member.is_some(),
+                    )?;
+                    let mut row = ProficiencyOutcome::fixed(
+                        format!("/system/rules/{index}"),
+                        named_skill(&name)?,
+                        ProficiencyRank::Trained,
+                    );
+                    self.bind(&mut row, producer, i, prompt, entry)?;
+                    row.decision = self.choice(&row);
+                    StartingOption::from_row(&row)
                 })
-                .collect::<Option<Vec<_>>>()
-                .filter(|values| !values.is_empty())
-        });
-        let values = prompts.next()?;
-        prompts.next().is_none().then_some(values)
+                .collect::<Option<Vec<_>>>();
+            if let Some(options) = options.filter(|o| !o.is_empty()) {
+                groups.push(StartingGroup {
+                    picks: 1,
+                    optional: matches!(prompt.allow_no_selection, SourcePresence::Value(true)),
+                    options,
+                    ..Default::default()
+                });
+            }
+        }
+        groups
+    }
+}
+
+impl RuleInputs<'_> {
+    /// The class reader has room for one plain starting skill choice.
+    /// An admitted class always uses the same training as Progression.
+    pub(in crate::progression) fn class_skill_choice(
+        &self,
+        grants: Option<&[ProficiencyGrant]>,
+    ) -> Option<Vec<String>> {
+        let groups = if let Some(grants) = grants {
+            StartingGroup::from_training(
+                None,
+                grants
+                    .iter()
+                    .filter(|g| g.alternatives.len() == 1)
+                    .flat_map(|g| &g.alternatives),
+            )
+        } else {
+            let SourceNodeView::Item(item) = SourceNodeView::from(self.record.source()) else {
+                return None;
+            };
+            Context {
+                record: self.record,
+                item,
+                rules: self,
+            }
+            .literal_training_groups()
+        };
+        let mut prompts = groups.into_iter().filter(|g| g.picks > 0);
+        let choice = prompts.next()?;
+        (prompts.next().is_none()
+            && choice.picks == 1
+            && !choice.optional
+            && !choice.gm
+            && !choice.open
+            && choice.restrictions.is_empty()
+            && choice
+                .options
+                .iter()
+                .all(|v| v.eligibility.is_none() && v.lore.is_empty()))
+        .then(|| {
+            choice
+                .options
+                .into_iter()
+                .map(|v| v.name.to_ascii_lowercase())
+                .collect()
+        })
     }
 }
 
@@ -273,51 +329,14 @@ impl<'a> CreationInput<'a> {
                 groups.push(StartingGroup::fixed(skill));
             }
         }
-        let context = Context {
-            record,
-            item,
-            rules,
-        };
-        for (index, rule) in rules.indexed() {
-            let RuleSource::ActiveEffectLike(effect) = rule else {
-                continue;
-            };
-            let Some(reference) = starting_skill_write(effect) else {
-                continue;
-            };
-            let Some((producer, prompt)) = context.skill_prompt(index, reference.flag) else {
-                continue;
-            };
-            let Some(Choices::Array(entries)) = prompt.choices.as_value() else {
-                continue;
-            };
-            let options = entries
-                .iter()
-                .enumerate()
-                .map(|(i, entry)| {
-                    let name = class_choices::literal_skill_option(
-                        entry.value.as_value()?,
-                        reference.member.is_some(),
-                    )?;
-                    let mut row = ProficiencyOutcome::fixed(
-                        format!("/system/rules/{index}"),
-                        named_skill(&name)?,
-                        ProficiencyRank::Trained,
-                    );
-                    context.bind(&mut row, producer, i, prompt, entry)?;
-                    row.decision = context.choice(&row);
-                    StartingOption::from_row(&row)
-                })
-                .collect::<Option<Vec<_>>>();
-            if let Some(options) = options.filter(|o| !o.is_empty()) {
-                groups.push(StartingGroup {
-                    picks: 1,
-                    optional: matches!(prompt.allow_no_selection, SourcePresence::Value(true)),
-                    options,
-                    ..Default::default()
-                });
+        groups.extend(
+            Context {
+                record,
+                item,
+                rules,
             }
-        }
+            .literal_training_groups(),
+        );
         (!groups.is_empty() || !lore.is_empty()).then_some(CreationSupplement { groups, lore })
     }
 
@@ -329,7 +348,7 @@ impl<'a> CreationInput<'a> {
         let skill_training = if matches!(self.lore, Field::NotApplicable) {
             Field::NotApplicable
         } else {
-            let groups = StartingGroup::for_background(supplement, alternatives);
+            let groups = StartingGroup::from_training(supplement, alternatives);
             let skills: Vec<_> = groups
                 .iter()
                 .flat_map(|g| &g.options)
@@ -489,7 +508,7 @@ impl StartingGroup {
         }
     }
 
-    pub fn for_background<'g>(
+    pub fn from_training<'g>(
         supplement: Option<&CreationSupplement>,
         alternatives: impl IntoIterator<Item = &'g ProficiencyAlternative>,
     ) -> Vec<Self> {

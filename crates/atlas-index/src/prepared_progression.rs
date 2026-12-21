@@ -164,25 +164,29 @@ impl Prepared<'_> {
         let creation = CreationInput::read(record);
         let mut facts = Facts::default();
         let links = progression::ProficiencyLink::prepared(&source.content, &source.relationships);
-        let mut schedule = self.inputs.classes.schedule(
+        let inputs = self.inputs;
+        let prepared = admitted.then(|| {
+            inputs
+                .support
+                .interpret_with_links(rules, &links, &creation)
+        });
+        let mut schedule = inputs.classes.schedule(
             rules,
             &source.content_hash,
             &creation,
             &links,
             &source.content,
-            admitted,
+            prepared
+                .as_ref()
+                .map(|(evidence, _)| evidence.grants.as_slice()),
         );
-        if !admitted {
+        let Some((evidence, substitutions)) = prepared else {
             let supplement = creation.authored(rules, None);
             facts.sections.creation = encode(supplement.as_ref())?;
             facts.sections.advancement = encode(schedule.as_ref())?;
             return Ok((facts, creation.project(supplement.as_ref(), &[])));
-        }
-        let inputs = self.inputs;
+        };
         let provider = timing::provider_level(record);
-        let (evidence, substitutions) = inputs
-            .support
-            .interpret_with_links(rules, &links, &creation);
         let supplement = creation.authored(rules, Some(&evidence.grants));
         facts.sections.creation = encode(supplement.as_ref())?;
         let start = creation.project(

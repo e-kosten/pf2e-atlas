@@ -199,7 +199,7 @@ impl ClassPreparation {
         input: &CreationInput<'_>,
         links: &[ProficiencyLink],
         content: &[SourceContentOutcome],
-        admitted: bool,
+        grants: Option<&[atlas_domain::ProficiencyGrant]>,
     ) -> Option<ClassSchedule> {
         let source = rules.record;
         let SourceNodeView::Item(ItemSourceView::ClassSource(class)) =
@@ -210,7 +210,7 @@ impl ClassPreparation {
         let origin = CLASSES.iter().find(|class| {
             source.key().pack().as_str() == "classes" && class.id == source.key().id().as_str()
         });
-        let verified = origin.filter(|class| admitted && class.sha256 == hash);
+        let verified = origin.filter(|class| grants.is_some() && class.sha256 == hash);
         let slug = verified.map(|class| class.slug);
         let system = Field::from(&class.system);
         let slots = verified
@@ -284,7 +284,7 @@ impl ClassPreparation {
                 .into(),
             skills: input.skills.map(tokens).into(),
             additional_skills: input.additional_skills.map(Clone::clone).into(),
-            skill_choices: rules.class_skill_choice(),
+            skill_choices: rules.class_skill_choice(grants),
             weapon_group: if redundant {
                 Field::NotApplicable
             } else {

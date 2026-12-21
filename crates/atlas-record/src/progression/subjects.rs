@@ -644,20 +644,11 @@ pub(super) fn declared_grant_condition(
     // Preserve the predicate for display even if the tested choice could
     // not have been made when this rule ran.
     let evaluation = evaluation(reevaluate_on_update, in_memory_only, condition.as_ref());
-    let mut activation = super::qualification::Activation::prepare(condition.as_ref());
-    if let Some(predicate) = &condition {
-        super::grant_predicate::selections(predicate, &mut |producer, option, _| {
-            if (evaluation == Evaluation::OnGrant && producer >= index)
-                || rules
-                    .literal_options(producer)
-                    .and_then(|entries| entries.get(option))
-                    .and_then(|entry| rules.checked_literal(entry))
-                    .is_none()
-            {
-                activation = super::qualification::Activation::Indeterminate;
-            }
-        });
-    }
+    let activation = super::grant_predicate::activation(
+        rules,
+        condition.as_ref(),
+        (evaluation == Evaluation::OnGrant).then_some(index),
+    );
     Some(Declaration {
         rule_index: Some(index),
         allow_duplicate: Some(

@@ -57,7 +57,7 @@ pub(super) fn producer(
     for entry in entries {
         let option = rules.checked_literal(entry)?;
         let v = option.value;
-        if option.eligibility.is_some() || !literal(&v) || values.contains(&v) {
+        if !literal(&v) || values.contains(&v) {
             return None;
         }
         values.push(v);

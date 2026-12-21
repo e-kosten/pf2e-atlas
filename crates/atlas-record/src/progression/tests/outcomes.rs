@@ -1017,7 +1017,7 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
             .unwrap_or_default()
             .into_iter()
             .collect();
-        let groups = StartingGroup::for_background(
+        let groups = StartingGroup::from_training(
             None,
             evidence.grants.iter().flat_map(|g| &g.alternatives),
         );

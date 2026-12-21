@@ -631,8 +631,7 @@ fn referenced_choices(rules: &super::RuleInputs<'_>, grants: &[Grant], choices: 
         if let Some(condition) = &step.condition {
             super::grant_predicate::selections(condition, &mut |producer, _, parent| {
                 if known.insert(producer) {
-                    let entries = rules.literal_options(producer).unwrap_or_default();
-                    let values = entries.iter().map(|v| rules.checked_literal(v)).collect();
+                    let values = literal_domain(rules, producer).unwrap_or_default();
                     let optional = matches!(rules.slots[producer].as_ref(),
                         Some(atlas_foundry_model::RuleSource::ChoiceSet(c)) if c.allow_no_selection.as_value()==Some(&true));
                     choices.push(Choice::single(
@@ -657,7 +656,7 @@ fn referenced_choices(rules: &super::RuleInputs<'_>, grants: &[Grant], choices: 
                         producer, values, ..
                     } if known.insert(*producer) => choices.push(Choice::single(
                         *producer,
-                        Domain::Literals(
+                        Domain::Literals(literal_domain(rules, *producer).unwrap_or_else(|| {
                             values
                                 .iter()
                                 .cloned()
@@ -667,8 +666,8 @@ fn referenced_choices(rules: &super::RuleInputs<'_>, grants: &[Grant], choices: 
                                         eligibility: None,
                                     })
                                 })
-                                .collect(),
-                        ),
+                                .collect()
+                        })),
                         None,
                         false,
                     )),
@@ -685,4 +684,14 @@ fn referenced_choices(rules: &super::RuleInputs<'_>, grants: &[Grant], choices: 
             }
         }
     }
+}
+
+fn literal_domain(rules: &super::RuleInputs<'_>, producer: usize) -> Option<Vec<Option<Literal>>> {
+    Some(
+        rules
+            .literal_options(producer)?
+            .iter()
+            .map(|entry| rules.checked_literal(entry))
+            .collect(),
+    )
 }
