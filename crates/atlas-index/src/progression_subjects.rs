@@ -41,21 +41,6 @@ pub struct OutcomePath {
     pub condition: Option<atlas_domain::ActivationCondition>,
 }
 
-impl OutcomePath {
-    pub fn selection(&self) -> atlas_domain::OutcomeSelection {
-        use atlas_domain::Effect;
-        match &self.outcome {
-            Effect::Proficiency(p) => p.selection,
-            Effect::Advancement(a) => a.selection(self.condition.as_ref()),
-            Effect::Receive(r) => r
-                .earlier
-                .as_ref()
-                .expect("indexed receipt has an earlier choice")
-                .selection(),
-        }
-    }
-}
-
 impl SqliteIndexReader {
     pub fn companion_providers(
         &self,

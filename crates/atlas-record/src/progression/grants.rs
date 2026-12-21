@@ -111,11 +111,10 @@ pub fn collect_prompts(rules: &RuleInputs<'_>, grants: &mut [GrantPart]) -> Vec<
             availability,
             optional: source.allow_no_selection.as_value() == Some(&true),
         };
-        if parts.len() == 1 {
-            grants[*parts.first().expect("one grant")]
-                .grant
-                .prompts
-                .push(prompt)
+        if parts.len() == 1
+            && let Some(&index) = parts.first()
+        {
+            grants[index].grant.prompts.push(prompt);
         } else {
             for index in parts {
                 grants[index].shared.push(producer);

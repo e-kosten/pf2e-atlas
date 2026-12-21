@@ -662,7 +662,7 @@ fn outcome_link(
     retrieval: &AtlasRetrievalService,
     covered: &BTreeSet<&str>,
 ) -> AppServiceResult<ProgressionGraphLinkView> {
-    let (label, level, field, notes) = match (&path.outcome, &path.rank_context) {
+    let (label, level, field, notes, selection) = match (&path.outcome, &path.rank_context) {
         (Effect::Proficiency(p), Some(context)) => (
             "Grants proficiency",
             // The effect preserves the source threshold. Route labels refer
@@ -673,22 +673,30 @@ fn outcome_link(
             },
             p.field.clone(),
             super::outcomes::notes(&path.record, p, context, &path.condition, records),
+            p.selection,
         ),
         (Effect::Advancement(a), None) => {
             let (verb, notes) = super::outcomes::change_notes(a, path.condition.as_ref());
-            (verb, a.level(), a.field().to_owned(), notes)
+            (
+                verb,
+                a.level(),
+                a.field().to_owned(),
+                notes,
+                a.selection(path.condition.as_ref()),
+            )
         }
         (Effect::Receive(g), None) => {
-            let producer = g
+            let earlier = g
                 .earlier
                 .as_ref()
-                .and_then(|e| records.get(&e.producer))
-                .map(record_title);
+                .ok_or_else(|| invalid_artifact("missing earlier choice on indexed receipt"))?;
+            let producer = records.get(&earlier.producer).map(record_title);
             (
                 "Grants",
                 path.timing.earliest_level,
                 g.field.clone(),
-                super::outcomes::deferred_notes(g, producer.as_deref()),
+                super::outcomes::deferred_notes(earlier, producer.as_deref()),
+                earlier.selection(),
             )
         }
         _ => return Err(invalid_artifact("rank context disagrees with its effect").into()),
@@ -700,7 +708,7 @@ fn outcome_link(
             .as_ref()
             .map(|context| format!("{}:{}", path.record, context.grant_key))
             .filter(|id| covered.contains(id.as_str())),
-        selection: path.selection(),
+        selection,
         presentation: super::outcomes::presentation(&path, &id),
         timing: path.timing,
         effect: path.outcome,

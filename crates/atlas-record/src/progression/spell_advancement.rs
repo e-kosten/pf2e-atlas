@@ -84,9 +84,7 @@ impl Source {
         };
         SpellAdvancement {
             field: description().into(),
-            archetype: id.map(|id| {
-                RecordKey::parse(&format!("feats-srd:{id}")).expect("reviewed archetype key")
-            }),
+            archetype: id.and_then(|id| RecordKey::parse(&format!("feats-srd:{id}")).ok()),
             level: None,
             tradition,
             mode,
