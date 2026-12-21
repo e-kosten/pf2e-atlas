@@ -498,19 +498,12 @@ impl Context<'_> {
         option: &str,
     ) -> Option<(usize, &ChoiceSetConfig)> {
         use atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaPhase::BeforeDerived;
-        let mut prompts = self
-            .rules
-            .slots
-            .iter()
-            .enumerate()
-            .filter_map(|(i, rule)| match rule {
-                Some(RuleSource::RollOption(r))
-                    if r.option.as_value().is_some_and(|v| v == option) =>
-                {
-                    Some((i, r))
-                }
-                _ => None,
-            });
+        let mut prompts = self.rules.indexed().filter_map(|(i, rule)| match rule {
+            RuleSource::RollOption(r) if r.option.as_value().is_some_and(|v| v == option) => {
+                Some((i, r))
+            }
+            _ => None,
+        });
         let (producer, roll) = prompts.next()?;
         if producer >= index
             || prompts.next().is_some()

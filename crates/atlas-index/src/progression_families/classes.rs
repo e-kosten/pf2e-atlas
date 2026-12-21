@@ -76,24 +76,13 @@ impl SqliteIndexReader {
             state: state_key,
             value: (state_key == QueryFieldState::Value).then_some(ordered),
         });
-        for (i, name) in [
-            "simple_weapons",
-            "martial_weapons",
-            "advanced_weapons",
-            "unarmed_attacks",
-            "unarmored",
-            "light_armor",
-            "medium_armor",
-            "heavy_armor",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let state = state(row, 3 + 2 * i)?;
+        for &(_, name, _) in crate::projections::CLASS_PROFICIENCIES {
+            let column = row.as_ref().column_index(name)?;
+            let state = state(row, row.as_ref().column_index(&format!("{name}_state"))?)?;
             let value = row
-                .get::<_, Option<String>>(4 + 2 * i)?
+                .get::<_, Option<String>>(column)?
                 .map(|rank| {
-                    ["untrained", "trained", "expert", "master", "legendary"]
+                    atlas_record::source_record::PROFICIENCY_RANKS
                         .iter()
                         .position(|&value| value == rank)
                         .map(|rank| rank as u8)

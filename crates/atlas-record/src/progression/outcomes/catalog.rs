@@ -104,8 +104,8 @@ impl Context<'_> {
         let Effect::QualifyChoice { flag, eligible, .. } = &review.effect else {
             return None;
         };
-        let mut consumers = self.rules.slots.iter().enumerate().filter_map(|(i, rule)| {
-            let RuleSource::ActiveEffectLike(effect) = rule.as_ref()? else {
+        let mut consumers = self.rules.indexed().filter_map(|(i, rule)| {
+            let RuleSource::ActiveEffectLike(effect) = rule else {
                 return None;
             };
             let reference = PromptRef::skill_path(effect.path.as_value()?)?;

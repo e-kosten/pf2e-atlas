@@ -664,7 +664,7 @@ fn validate_relationships(
     reference_index: &atlas_record::source_record::SourceReferenceIndex,
 ) -> Result<(usize, Vec<SourceRelationshipOccurrence>), IndexError> {
     use atlas_record::source_content::ContentReferenceResolution;
-    let expected =
+    let mut expected =
         atlas_record::source_record::resolve_source_relationships(record, Some(reference_index));
     let mut seen = vec![false; expected.len()];
     let mut statement = c.prepare(&format!(
@@ -672,7 +672,6 @@ fn validate_relationships(
         crate::read_content::RELATIONSHIP_SELECT
     ))?;
     let mut n = 0;
-    let mut declared_grants = Vec::new();
     for stored in statement.query_map([id], crate::read_content::relationship_row)? {
         let stored = stored?;
         n += 1;
@@ -686,14 +685,14 @@ fn validate_relationships(
             continue;
         }
         let source = expected
-            .get(stored.ordinal)
+            .get_mut(stored.ordinal)
             .ok_or_else(|| bad("unexpected structured relationship"))?;
         if seen[stored.ordinal]
             || source.locator != stored.locator
             || source.authored_target != stored.authored_target
             || stored.details.availability.as_ref() != Some(&source.availability)
             || stored.details.reference_kind.is_some()
-            || stored.kind != serde_json::from_str::<String>(&serde_json::to_string(&source.kind)?)?
+            || serde_json::to_value(source.kind)? != stored.kind
         {
             return Err(bad("structured edge attribution differs from typed source"));
         }
@@ -709,18 +708,7 @@ fn validate_relationships(
             ));
         }
         seen[stored.ordinal] = true;
-        if source.kind == SourceRelationshipKind::DeclaredGrant && stored.locator.owners.is_empty()
-        {
-            // Use the checked publication's resolution. Replaying resolution
-            // against admitted roots can lose excluded-name ambiguity.
-            declared_grants.push(SourceRelationshipOccurrence {
-                locator: stored.locator,
-                kind: source.kind,
-                availability: source.availability.clone(),
-                authored_target: stored.authored_target,
-                resolution: stored.resolution,
-            });
-        }
+        source.resolution = stored.resolution;
     }
     if seen.iter().any(|v| !*v) {
         return Err(bad("structured relationship coverage is incomplete"));
@@ -733,7 +721,10 @@ fn validate_relationships(
             return Err(bad("relationship owned target is absent"));
         }
     }
-    Ok((n, declared_grants))
+    expected.retain(|source| {
+        source.kind == SourceRelationshipKind::DeclaredGrant && source.locator.owners.is_empty()
+    });
+    Ok((n, expected))
 }
 fn validate_aliases(c: &Connection) -> Result<(), IndexError> {
     let mut s=c.prepare("SELECT a.alias,a.alias_lookup_key,a.evidence_json,r.document_kind FROM verified_aliases a JOIN records r USING(record_id)")?;

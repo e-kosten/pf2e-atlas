@@ -31,85 +31,23 @@ pub(super) fn append(
                 return;
             };
             for (name, subject, entry) in [
-                (
-                    "advanced",
-                    Subject::ClassCategory {
-                        category: ClassProficiency::Advanced,
-                    },
-                    &p.advanced,
-                ),
-                (
-                    "fortitude",
-                    Subject::SavingThrow {
-                        save: ActorSave::Fortitude,
-                    },
-                    &p.fortitude,
-                ),
-                (
-                    "heavy",
-                    Subject::ClassCategory {
-                        category: ClassProficiency::Heavy,
-                    },
-                    &p.heavy,
-                ),
-                (
-                    "light",
-                    Subject::ClassCategory {
-                        category: ClassProficiency::Light,
-                    },
-                    &p.light,
-                ),
-                (
-                    "martial",
-                    Subject::ClassCategory {
-                        category: ClassProficiency::Martial,
-                    },
-                    &p.martial,
-                ),
-                (
-                    "medium",
-                    Subject::ClassCategory {
-                        category: ClassProficiency::Medium,
-                    },
-                    &p.medium,
-                ),
+                ("advanced", ClassProficiency::Advanced.into(), &p.advanced),
+                ("fortitude", ActorSave::Fortitude.into(), &p.fortitude),
+                ("heavy", ClassProficiency::Heavy.into(), &p.heavy),
+                ("light", ClassProficiency::Light.into(), &p.light),
+                ("martial", ClassProficiency::Martial.into(), &p.martial),
+                ("medium", ClassProficiency::Medium.into(), &p.medium),
                 ("perception", Subject::Perception, &p.perception),
-                (
-                    "reflex",
-                    Subject::SavingThrow {
-                        save: ActorSave::Reflex,
-                    },
-                    &p.reflex,
-                ),
-                (
-                    "simple",
-                    Subject::ClassCategory {
-                        category: ClassProficiency::Simple,
-                    },
-                    &p.simple,
-                ),
+                ("reflex", ActorSave::Reflex.into(), &p.reflex),
+                ("simple", ClassProficiency::Simple.into(), &p.simple),
                 ("spellcasting", Subject::Spellcasting, &p.spellcasting),
-                (
-                    "unarmed",
-                    Subject::ClassCategory {
-                        category: ClassProficiency::Unarmed,
-                    },
-                    &p.unarmed,
-                ),
+                ("unarmed", ClassProficiency::Unarmed.into(), &p.unarmed),
                 (
                     "unarmored",
-                    Subject::ClassCategory {
-                        category: ClassProficiency::Unarmored,
-                    },
+                    ClassProficiency::Unarmored.into(),
                     &p.unarmored,
                 ),
-                (
-                    "will",
-                    Subject::SavingThrow {
-                        save: ActorSave::Will,
-                    },
-                    &p.will,
-                ),
+                ("will", ActorSave::Will.into(), &p.will),
             ] {
                 if let Some(entry) = entry.as_value() {
                     add(
@@ -196,8 +134,8 @@ use ClassProficiency::{Heavy, Light, Medium};
 
 pub(super) fn append_rules(context: &Context<'_>, evidence: &mut SourceDecisions) {
     let mut armor_ranks = super::defense::reviewed_ranks(context, evidence);
-    for (index, rule) in context.rules.slots.iter().enumerate() {
-        let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
+    for (index, rule) in context.rules.indexed() {
+        let RuleSource::ActiveEffectLike(effect) = rule else {
             continue;
         };
         let Some(path) = effect.path.as_value() else {

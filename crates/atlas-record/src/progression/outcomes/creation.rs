@@ -166,7 +166,7 @@ impl RuleInputs<'_> {
 impl<'a> CreationInput<'a> {
     pub fn read(record: &'a SourceBackedRecord) -> Self {
         use ClassProficiency::*;
-        use ProficiencySubject::{ClassCategory, Perception, SavingThrow, Spellcasting};
+        use ProficiencySubject::{Perception, Spellcasting};
         let mut input = Self {
             skills: Field::NotApplicable,
             lore: Field::NotApplicable,
@@ -216,65 +216,57 @@ impl<'a> CreationInput<'a> {
                     ),
                     (
                         "savingThrows/fortitude",
-                        SavingThrow {
-                            save: ActorSave::Fortitude,
-                        },
+                        ActorSave::Fortitude.into(),
                         rank(saves.and_then(|s| Field::from(&s.fortitude))),
                     ),
                     (
                         "savingThrows/reflex",
-                        SavingThrow {
-                            save: ActorSave::Reflex,
-                        },
+                        ActorSave::Reflex.into(),
                         rank(saves.and_then(|s| Field::from(&s.reflex))),
                     ),
                     (
                         "savingThrows/will",
-                        SavingThrow {
-                            save: ActorSave::Will,
-                        },
+                        ActorSave::Will.into(),
                         rank(saves.and_then(|s| Field::from(&s.will))),
                     ),
                     (
                         "attacks/simple",
-                        ClassCategory { category: Simple },
+                        Simple.into(),
                         rank(attacks.and_then(|a| Field::from(&a.simple))),
                     ),
                     (
                         "attacks/martial",
-                        ClassCategory { category: Martial },
+                        Martial.into(),
                         rank(attacks.and_then(|a| Field::from(&a.martial))),
                     ),
                     (
                         "attacks/unarmed",
-                        ClassCategory { category: Unarmed },
+                        Unarmed.into(),
                         rank(attacks.and_then(|a| Field::from(&a.unarmed))),
                     ),
                     (
                         "attacks/advanced",
-                        ClassCategory { category: Advanced },
+                        Advanced.into(),
                         rank(attacks.and_then(|a| Field::from(&a.advanced))),
                     ),
                     (
                         "defenses/unarmored",
-                        ClassCategory {
-                            category: Unarmored,
-                        },
+                        Unarmored.into(),
                         rank(defenses.and_then(|a| Field::from(&a.unarmored))),
                     ),
                     (
                         "defenses/light",
-                        ClassCategory { category: Light },
+                        Light.into(),
                         rank(defenses.and_then(|a| Field::from(&a.light))),
                     ),
                     (
                         "defenses/medium",
-                        ClassCategory { category: Medium },
+                        Medium.into(),
                         rank(defenses.and_then(|a| Field::from(&a.medium))),
                     ),
                     (
                         "defenses/heavy",
-                        ClassCategory { category: Heavy },
+                        Heavy.into(),
                         rank(defenses.and_then(|a| Field::from(&a.heavy))),
                     ),
                 ];

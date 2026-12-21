@@ -73,7 +73,7 @@ impl<'a> RuleInputs<'a> {
 
     /// The raw selector on rejected evidence can veto an overlapping
     /// claim, but never supply positive evidence for a new grant.
-    pub(super) fn rejected(&self, key: &str) -> impl Iterator<Item = &'a RuleElementSource> {
+    fn rejected(&self, key: &str) -> impl Iterator<Item = &'a RuleElementSource> {
         let raw = match SourceNodeView::from(self.record.source()) {
             SourceNodeView::Item(item) => item.rules().value().unwrap_or_default(),
             _ => &[],
@@ -83,7 +83,7 @@ impl<'a> RuleInputs<'a> {
         })
     }
 
-    fn rejected_values(
+    pub(super) fn rejected_values(
         &self,
         key: &'static str,
         field: &'static str,

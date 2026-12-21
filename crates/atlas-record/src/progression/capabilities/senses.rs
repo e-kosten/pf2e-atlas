@@ -161,15 +161,11 @@ pub(super) fn prepare(
     if targets.is_empty() {
         return Vec::new();
     }
-    for rejected in rules.rejected("Sense") {
-        for (field, value) in rejected.additional_fields.fields() {
-            if field == "selector"
-                && let atlas_foundry_model::SourceValue::String(name) = value
-            {
-                unsupported.push(name.clone());
-            }
-        }
-    }
+    unsupported.extend(
+        rules
+            .rejected_values("Sense", "selector")
+            .map(str::to_owned),
+    );
     // A separate verified predicate still proves its own guarded award.
     // An unconditional claim cannot establish that a disputed target is free.
     targets.retain(|(name, row)| {

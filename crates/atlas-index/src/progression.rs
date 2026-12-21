@@ -1815,6 +1815,11 @@ mod tests {
             };
             let (_dir, path) = build(&pinned_input(files, false));
             let reader = crate::test_support::open_reader(&path).unwrap();
+            if with_class {
+                let schedule = reader.class_schedule(&witch).unwrap().unwrap();
+                assert_eq!(schedule.ranks["advanced_weapons"].value, Some(0));
+                assert_eq!(schedule.ranks["unarmed_attacks"].value, Some(1));
+            }
             let providers = reader.companion_providers(&[Familiar].into()).unwrap();
             let provider = providers[&Familiar]
                 .iter()

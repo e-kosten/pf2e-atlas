@@ -42,6 +42,18 @@ pub enum ProficiencySubject {
     ClassDc { class: String },
 }
 
+impl From<ClassProficiency> for ProficiencySubject {
+    fn from(category: ClassProficiency) -> Self {
+        Self::ClassCategory { category }
+    }
+}
+
+impl From<ActorSave> for ProficiencySubject {
+    fn from(save: ActorSave) -> Self {
+        Self::SavingThrow { save }
+    }
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

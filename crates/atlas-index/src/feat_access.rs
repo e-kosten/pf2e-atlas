@@ -120,46 +120,46 @@ impl AccessIds {
     }
 }
 
+fn routes(extra: &str, predicate: &str) -> String {
+    format!(
+        "SELECT s.key,t.key,e.field_path,e.mechanism_json,{extra}
+         FROM progression_edges e JOIN records s ON s.record_id=e.source_record_id
+         JOIN records t ON t.record_id=e.target_record_id
+         WHERE e.kind='feat_access' AND ({predicate}) ORDER BY e.ordinal"
+    )
+}
+
+fn route(row: &rusqlite::Row<'_>) -> Result<FeatAccess, IndexError> {
+    Ok(FeatAccess {
+        source: SourceContentLocator {
+            record: indexed_key(row.get(0)?)?,
+            owners: Vec::new(),
+            field: row.get(2)?,
+        },
+        target: indexed_key(row.get(1)?)?,
+        mechanism: serde_json::from_str(&row.get::<_, String>(3)?)?,
+    })
+}
+
 fn read(
     c: &Connection,
     predicate: &str,
     values: &[&dyn rusqlite::ToSql],
 ) -> Result<Vec<IndexedFeatAccess>, IndexError> {
-    let sql = format!(
-        "SELECT s.key,t.key,e.field_path,e.mechanism_json,json_array(s.key,t.key,e.field_path)
-         FROM progression_edges e JOIN records s ON s.record_id=e.source_record_id
-         JOIN records t ON t.record_id=e.target_record_id
-         WHERE e.kind='feat_access' AND ({predicate}) ORDER BY e.ordinal"
-    );
+    let sql = routes("json_array(s.key,t.key,e.field_path)", predicate);
     let mut statement = c.prepare_cached(&sql)?;
-    let rows = statement.query_map(values, |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, String>(4)?,
-        ))
-    })?;
+    let mut rows = statement.query(values)?;
     let mut ids = AccessIds::default();
-    rows.map(|row| {
-        let (source, target, field, mechanism, locator) = row?;
-        let mechanism = serde_json::from_str(&mechanism)?;
-        let occurrence_id = ids.next(&locator, &mechanism)?;
-        Ok(IndexedFeatAccess {
-            occurrence_id,
-            fact: FeatAccess {
-                source: SourceContentLocator {
-                    record: indexed_key(source)?,
-                    owners: Vec::new(),
-                    field,
-                },
-                target: indexed_key(target)?,
-                mechanism,
-            },
-        })
-    })
-    .collect()
+    let mut results = Vec::new();
+    while let Some(row) = rows.next()? {
+        let fact = route(row)?;
+        let locator: String = row.get(4)?;
+        results.push(IndexedFeatAccess {
+            occurrence_id: ids.next(&locator, &fact.mechanism)?,
+            fact,
+        });
+    }
+    Ok(results)
 }
 
 impl SqliteIndexReader {
@@ -206,31 +206,26 @@ pub(crate) fn validate(
 }
 
 fn validate_routes(c: &Connection, expected: &[FeatAccess]) -> Result<usize, IndexError> {
-    let stored = read(c, "1", &[])?;
-    let mut statement = c.prepare_cached(
-        "SELECT ordinal FROM progression_edges WHERE kind='feat_access' ORDER BY ordinal",
-    )?;
-    let ordinals = statement
-        .query_map([], |row| row.get::<_, usize>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut statement = c.prepare_cached(&routes("e.ordinal", "1"))?;
+    let mut rows = statement.query([])?;
     for (ordinal, fact) in expected.iter().enumerate() {
-        let Some(route) = stored.get(ordinal) else {
+        let Some(row) = rows.next()? else {
             return Err(IndexError::Invalid(format!(
                 "missing access route {} to {}",
                 fact.source.record, fact.target
             )));
         };
-        if &route.fact != fact || ordinals.get(ordinal) != Some(&ordinal) {
+        if &route(row)? != fact || row.get::<_, usize>(4)? != ordinal {
             return Err(IndexError::Invalid(format!(
                 "access route {} to {} differs from checked evidence at ordinal {ordinal}",
                 fact.source.record, fact.target
             )));
         }
     }
-    if stored.len() != expected.len() {
+    if rows.next()?.is_some() {
         return Err(IndexError::Invalid("unexpected access route".into()));
     }
-    Ok(stored.len())
+    Ok(expected.len())
 }
 
 #[cfg(test)]
