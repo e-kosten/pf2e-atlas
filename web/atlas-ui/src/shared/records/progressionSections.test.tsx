@@ -8,11 +8,15 @@ import type {
   ProgressionFeatGroupPool,
   ProgressionOutcomeSectionKind,
   ProgressionPathAccessKind,
+  ProgressionAccessOccurrenceView,
+  ProgressionRelatedSubjectView,
   ProgressionRequirementBody,
   ProgressionSubject,
 } from "../../generated/atlas";
+import { rootNavigation } from "./useReferenceReading";
 import { ProgressionSections, type ListPart } from "./ProgressionListLayout";
 import {
+  accessSection,
   section,
   withOutcomes,
   orderSections,
@@ -82,6 +86,10 @@ const outcomes = all<ProgressionOutcomeSectionKind>()(
   "replaced_features",
   "feature_choices",
 );
+// Both hosts share the same subject views. Only record roots have a
+// family and catalogs. Requirements use their two direction pages instead.
+// Pool kinds are section destinations. A class advancement table absorbs
+// class_features, and the dedicated feat browsers replace matching pools.
 const placement = {
   subjects: all<ProgressionSubject["kind"]>()("record", "requirement"),
   families: all<ProgressionFamilyDetails["kind"]>()(
@@ -108,6 +116,10 @@ const placement = {
     "class_feats",
     "archetype_feats",
   ),
+  // Read scopes never create headings. Records provide offers and grants,
+  // native ancestry supplies entry, and outcomes, companion and declared
+  // links are split below. Requirements, references and rank changes supply
+  // conditions, context or dependents for List and graph inspection.
   scopes: all<ProgressionConnectionScope>()(
     "records",
     "native_ancestry",
@@ -118,36 +130,9 @@ const placement = {
     "references",
     "rank_changes",
   ),
-  mechanisms: all<ProgressionAccessMechanismView["kind"]>()(
-    "class_feat",
-    "ancestry_feat",
-    "archetype_feat",
-    "multiclass_feat",
-    "scheduled_grant",
-    "fixed_grant",
-    "declared_grant",
-    "required_dedication",
-    "class_choice",
-    "class_archetype_choice",
-    "selectable",
-  ),
-  related: all<ProgressionPathAccessKind["kind"]>()(
-    "rank_increase",
-    "effect",
-    "reference",
-    "heritage_choice",
-    "companion_choice",
-    "companion_access",
-  ),
-  selections: all<AccessSelection["kind"]>()(
-    "general_feat",
-    "own_class_feat",
-    "applicable_ancestry_feat",
-    "adopted_ancestry_feat",
-    "elf_heritage",
-    "multiclass_dedication",
-    "daily_fighter_feat",
-  ),
+  // Requirement bodies live inside prerequisites, residual requirements
+  // and graph expressions, never as independent sections. All/any nest;
+  // unresolved text stays literal and a linked leaf keeps its typed target.
   requirements: all<ProgressionRequirementBody["kind"]>()(
     "all_of",
     "any_of",
@@ -163,6 +148,221 @@ const placement = {
     "class_is",
   ),
 };
+// Synthetic occurrences exercise the same section policy as record and
+// requirement Lists and the inspector. Keep expected destinations independent
+// of labels, server order, and the production sort priorities.
+const selections = {
+  general_feat: { kind: "general_feat", level: 1, distinct_on_repeat: true },
+  own_class_feat: { kind: "own_class_feat", level: 1 },
+  applicable_ancestry_feat: { kind: "applicable_ancestry_feat", level: 1 },
+  adopted_ancestry_feat: {
+    kind: "adopted_ancestry_feat",
+    requires_gm_ruling: true,
+  },
+  elf_heritage: { kind: "elf_heritage", requires_existing_features: true },
+  multiclass_dedication: {
+    kind: "multiclass_dedication",
+    level: 2,
+    waive_attributes_if_aiuvarin: true,
+    waive_prior_archetype_lock: true,
+  },
+  daily_fighter_feat: {
+    kind: "daily_fighter_feat",
+    pick: 1,
+    maximum_level: 8,
+    may_use_first_pick: false,
+    expires_at_next_daily_preparations: true,
+  },
+} satisfies {
+  [K in AccessSelection["kind"]]: Extract<AccessSelection, { kind: K }>;
+};
+const mechanisms = {
+  class_feat: [{ kind: "class_feat" }, "offer", "class_feats"],
+  ancestry_feat: [
+    { kind: "ancestry_feat", trait_key: "elf" },
+    "offer",
+    "ancestry_feats",
+  ],
+  archetype_feat: [
+    { kind: "archetype_feat", skill_feat: false },
+    "offer",
+    "archetype_feats",
+  ],
+  multiclass_feat: [
+    {
+      kind: "multiclass_feat",
+      selector: {
+        class: "fighter",
+        dedication: "dedication",
+        occurrence_id: "selector",
+        selector_level: 4,
+        authored_notes: [],
+        excluded_traits: [],
+        facts: [],
+        repeatable: false,
+        evidence: {
+          kind: "multiclass_selector",
+          location: {
+            record: "provider",
+            field: "/system/rules/0",
+            embedded_path: [],
+          },
+        },
+      },
+    },
+    "offer",
+    "multiclass_feats",
+  ],
+  scheduled_grant: [{ kind: "scheduled_grant" }, "grant", "class_features"],
+  fixed_grant: [{ kind: "fixed_grant" }, "grant", "fixed_grants"],
+  declared_grant: [{ kind: "declared_grant" }, "declared_grant", "declared_grants"],
+  required_dedication: [
+    { kind: "required_dedication" },
+    "required_dedication",
+    "class_archetype_dedication",
+  ],
+  class_choice: [{ kind: "class_choice" }, "offer", "class_choices"],
+  class_archetype_choice: [
+    { kind: "class_archetype_choice" },
+    "offer",
+    "class_archetype_entries",
+  ],
+  selectable: [
+    { kind: "selectable", selection: selections.general_feat },
+    "offer",
+    "selectable",
+  ],
+} satisfies {
+  [K in ProgressionAccessMechanismView["kind"]]: [
+    Extract<ProgressionAccessMechanismView, { kind: K }>,
+    ProgressionAccessOccurrenceView["kind"],
+    SectionKind,
+  ];
+};
+const related = {
+  rank_increase: [{ kind: "rank_increase" }, "previous_rank", "rank_increase"],
+  reference: [{ kind: "reference" }, "referenced_record", "referenced_by"],
+  heritage_choice: [{ kind: "heritage_choice" }, "parent", "heritage_choice"],
+  companion_choice: [
+    { kind: "companion_choice", choice: { kind: "choice" } },
+    "companion_sources",
+    "companion_choice",
+  ],
+  companion_access: [
+    {
+      kind: "companion_access",
+      companion_provider: {
+        title: "Familiar",
+        navigation: rootNavigation("feats-srd:7y1BCJLrdk9mKXlc"),
+      },
+    },
+    "providers",
+    "companion_access",
+  ],
+  effect: [
+    {
+      kind: "effect",
+      outcome: {
+        effect: {
+          kind: "receive",
+          value: {
+            field: "system",
+            lane: "outcome",
+            role: "conditional",
+            target: "feature",
+          },
+        },
+        timing: { trigger: "acquisition", earliest_level: null },
+        selection: "fixed",
+        presentation: {
+          group_id: "grant",
+          order: 0,
+          layout: { kind: "single" },
+          heading: { kind: "granted_features", label: "Same" },
+          reverse_heading: { kind: "conditional_grants", label: "Same" },
+        },
+      },
+    },
+    "conditional_grants",
+    "outcomes",
+  ],
+} satisfies {
+  [K in ProgressionPathAccessKind["kind"]]: [
+    Extract<ProgressionPathAccessKind, { kind: K }>,
+    SectionKind,
+    SectionKind,
+  ];
+};
+
+it("maps each related subject by direction, including incoming and outgoing effect headings", () => {
+  for (const [fields, incoming, outgoing] of Object.values(related)) {
+    const route: ProgressionRelatedSubjectView = {
+      ...fields,
+      id: "related",
+      label: "Same",
+      level: null,
+      evidence: null,
+    };
+    expect(accessSection(route, true).kind, fields.kind).toBe(incoming);
+    const result = accessSection(route, false);
+    expect(result.kind, fields.kind).toBe(outgoing);
+    if (fields.kind === "effect") expect(result.outcome).toBe("granted_features");
+  }
+});
+
+const occurrence = {
+  id: "occurrence",
+  provider: "source",
+  target: "target",
+  label: "Same",
+};
+it("places each record mechanism by direction and separates native ancestry from reverse routes and trait pools", () => {
+  for (const [mechanism, kind, outgoing] of Object.values(mechanisms)) {
+    const route = { ...occurrence, mechanism, kind };
+    expect(accessSection(route, false).kind, mechanism.kind).toBe(outgoing);
+    expect(accessSection(route, true).kind, mechanism.kind).toBe(
+      kind === "declared_grant" ? "granted_by" : "providers",
+    );
+    if (mechanism.kind === "ancestry_feat") {
+      expect(accessSection(route, true, undefined, true).kind).toBe("native_ancestry");
+      expect(
+        accessSection(route, false, {
+          details: { kind: "heritage", versatile: true },
+          feat_pools: [
+            {
+              label: "Elf",
+              level_kind: "printed",
+              pool: { kind: "heritage", trait_key: "elf" },
+              selections: [{ kind: "any" }],
+            },
+          ],
+        }),
+      ).toMatchObject({
+        kind: "heritage_feats",
+        key: '["heritage_feats","elf"]',
+      });
+    }
+  }
+});
+
+it("keeps selection restrictions with the row and identifies the ancestry decision separately", () => {
+  for (const selection of Object.values(selections)) {
+    const route: ProgressionAccessOccurrenceView = {
+      ...occurrence,
+      kind: "offer",
+      mechanism: { kind: "selectable", selection },
+    };
+    expect(accessSection(route, true).kind).toBe("providers");
+    expect(accessSection(route, false)).toMatchObject({
+      kind: "selectable",
+      title:
+        selection.kind === "adopted_ancestry_feat"
+          ? "Ancestry feat access"
+          : "Possible choices",
+    });
+  }
+});
+
 it("orders every section, pool and outcome by role independently of source and label order", () => {
   for (const variants of Object.values(placement))
     expect(new Set<string>(variants).size).toBe(variants.length);
@@ -176,7 +376,11 @@ it("orders every section, pool and outcome by role independently of source and l
       {
         heading: { kind, label: "Same title" },
         text: kind,
-        location: { record: "source", embedded_path: [], field: "/system/rules/0" },
+        location: {
+          record: "source",
+          embedded_path: [],
+          field: "/system/rules/0",
+        },
       },
     ],
   }));

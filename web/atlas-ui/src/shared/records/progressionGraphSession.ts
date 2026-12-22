@@ -18,6 +18,7 @@ import type {
   ProgressionGraphPageView,
   ProgressionRequirementView,
 } from "../../generated/atlas";
+import { useDelayedLoading } from "../ui/LoadingStatus";
 import { useDesktopTab } from "../../app/DesktopTabContext";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { revealGraphCard, type GraphCamera } from "./progressionGraphCamera";
@@ -281,12 +282,29 @@ function branchPageSource(
   return { kind: "query", read: readBranch(read) } as const;
 }
 
-type BranchInspection = {
+export type BranchInspection = {
   rows: InspectedChoice[];
   outcomePages?: ProgressionGraphPageView[];
   pending: boolean;
   error?: Error;
 };
+
+// The first pages for one direction can arrive in any order. Keep controls
+// for painted connections available, then reveal new groups together with
+// their actions. Release once per selection, even for a slow read or retry.
+export function useOpeningInspection(selected: string, branch?: BranchInspection) {
+  const selection = useMemo(() => ({ selected }), [selected]);
+  const [released, setReleased] = useState<typeof selection>();
+  const opening = !!branch?.pending && !branch.error && released !== selection;
+  const expired = useDelayedLoading(opening, selection);
+  if (branch && released !== selection && (!opening || expired)) setReleased(selection);
+  if (!opening || expired) return branch;
+  return {
+    ...branch,
+    rows: branch.rows.filter(({ connector, via }) => connector || via),
+    outcomePages: undefined,
+  };
+}
 
 function scanBranch(
   client: QueryClient,

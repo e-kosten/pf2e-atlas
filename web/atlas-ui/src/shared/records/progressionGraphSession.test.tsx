@@ -9,7 +9,12 @@ import type {
 } from "../../generated/atlas";
 import { detailFixture } from "../../test/fixtures";
 import type { GraphContents } from "./progressionGraphModel";
-import { useProgressionGraph } from "./progressionGraphSession";
+import { loadingFeedbackDelay } from "../ui/LoadingStatus";
+import {
+  type BranchInspection,
+  useOpeningInspection,
+  useProgressionGraph,
+} from "./progressionGraphSession";
 import {
   recordProgressionRoot,
   type ProgressionGraphRootRead,
@@ -108,6 +113,59 @@ function emptyBranch(request: ProgressionRequest) {
 
 beforeEach(() => {
   getProgression.mockReset();
+});
+
+it("opens new inspector rows together without hiding drawn rows or restarting on retry", () => {
+  const row = (name: string): BranchInspection["rows"][number] => ({
+    choice: {
+      kind: "dependent",
+      id: name,
+      label: name,
+      item: { kind: "record", label: name },
+      requirementLabel: "Subject",
+      clause: {
+        body: {
+          kind: "record",
+          record_key: subject.record_key,
+          qualification: "plain",
+        },
+        path: authoredPath,
+        label: "Subject",
+        navigation: subject,
+      },
+    },
+  });
+  const drawn = { ...row("Drawn"), connector: "line" };
+  const pending: BranchInspection = {
+    pending: true,
+    rows: [drawn, row("Discovered")],
+    outcomePages: [{ links: [], dependents: [] }],
+  };
+  vi.useFakeTimers();
+  try {
+    const hook = renderHook(
+      ({ selected, branch }) => useOpeningInspection(selected, branch),
+      { initialProps: { selected: "first", branch: pending } },
+    );
+    expect(hook.result.current?.rows).toEqual([drawn]);
+    expect(hook.result.current?.outcomePages).toBeUndefined();
+    const complete = { ...pending, pending: false };
+    hook.rerender({ selected: "first", branch: complete });
+    expect(hook.result.current).toEqual(complete);
+    hook.rerender({ selected: "slow", branch: pending });
+    act(() => vi.advanceTimersByTime(loadingFeedbackDelay - 1));
+    expect(hook.result.current?.rows).toEqual([drawn]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(hook.result.current).toEqual(pending);
+    const failure = { ...pending, error: new Error("one group failed") };
+    hook.rerender({ selected: "retry", branch: failure });
+    expect(hook.result.current).toEqual(failure);
+    hook.rerender({ selected: "retry", branch: pending });
+    expect(hook.result.current).toEqual(pending);
+    hook.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("leaves the previous inspector's focus behind when selecting a different card", async () => {

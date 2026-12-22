@@ -2240,6 +2240,12 @@ elapses. A slow optional read cannot block the rest of the page. Keep
 prepared views, later pages and retries readable. Never infer that a
 pending section is empty or show a final count before all contributors finish.
 
+Open embedded Progression at its final width so the toolbar, List anchors
+and Graph camera agree on the layout from the first frame. In the inspector,
+keep drawn relationships available. Group newly discovered rows and actions
+by direction on first display, releasing partial results at the same feedback
+delay or on error. Keep individual actions usable during slower reads.
+
 Use the shared feat browser for all four feat families. Start a new visit at
 Any level, keep the exact and unlisted selections distinct, and restore the
 displayed selection and page when returning to an opener. Show group labels

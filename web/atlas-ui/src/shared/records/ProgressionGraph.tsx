@@ -63,7 +63,9 @@ import {
 import {
   GraphClearanceError,
   canRestoreGraph,
+  useOpeningInspection,
   useProgressionGraph,
+  type BranchInspection,
   type BranchStatus,
   type GraphAction,
   type GraphScope,
@@ -83,7 +85,6 @@ import {
   inspectorRowPresentation,
   inspectorRowNode,
   type InspectorRow,
-  type InspectedChoice,
 } from "./progressionGraphInspection";
 import {
   useInspectorBookmark,
@@ -303,6 +304,18 @@ function GraphWorkspace({
     ),
     enabled: !!needsFamily,
   });
+  const upstream = useOpeningInspection(selected, graph.inspection.get("up"));
+  const scanned = graph.inspection.get("down");
+  const downstream = useOpeningInspection(
+    selected,
+    scanned && needsFamily
+      ? {
+          ...scanned,
+          pending: scanned.pending || family.isPending,
+          error: scanned.error ?? family.error ?? undefined,
+        }
+      : scanned,
+  );
   const relationshipKey = relationship?.id;
   const layoutPending = layoutRequest?.status === "pending";
   const preparationError =
@@ -1004,16 +1017,6 @@ function GraphWorkspace({
     readerSelection && navigation && sameSelection(navigation, readerSelection);
   const pivot = !connector && selected !== graph.rootId && graphSubject(item);
   const hiding = graph.operation("hide");
-  const upstream = graph.inspection.get("up");
-  const scanned = graph.inspection.get("down");
-  const downstream =
-    scanned && needsFamily
-      ? {
-          ...scanned,
-          pending: scanned.pending || family.isPending,
-          error: scanned.error ?? family.error ?? undefined,
-        }
-      : scanned;
   const groups = {
     up: inspectorGroups(
       selected,
@@ -2155,7 +2158,7 @@ function DirectionSection({
   bulkOperation?: Operation;
   direction: GraphDirection;
   branch?: BranchStatus;
-  inspection?: { rows: InspectedChoice[]; pending: boolean; error?: Error };
+  inspection?: BranchInspection;
   count?: number;
   retry: () => void;
   collapsible: boolean;
@@ -2179,16 +2182,9 @@ function DirectionSection({
           : undefined;
   const canExpand =
     expandAll || status === "ready" || status === "pending" || status === "failed";
-  if (
-    !hasRows &&
-    !inspection?.pending &&
-    !inspection?.error &&
-    !canExpand &&
-    !collapsible &&
-    !operation &&
-    status !== "checking"
-  )
-    return null;
+  const hasContent =
+    hasRows || canExpand || collapsible || operation || inspection?.error;
+  if (!hasContent && !inspection?.pending && status !== "checking") return null;
   return (
     <section
       className="progression-graph__requirements"
@@ -2197,7 +2193,7 @@ function DirectionSection({
       data-group-section={sectionKey}
       tabIndex={-1}
     >
-      {!grouped && (
+      {!grouped && hasContent && (
         <div className="progression-graph__section-heading">
           <h5>
             {title}

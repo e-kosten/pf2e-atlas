@@ -94,15 +94,8 @@
   .record-workspace[data-reading-mode="explore"]
     .progression-page__detail[data-embedded="true"]
 ) {
+  /* Restore List anchors and the Graph camera at the final pane width. */
   --progression-frame-width: 86rem;
-}
-@media (min-width: 601px) and (prefers-reduced-motion: no-preference) {
-  :is(
-    .record-view__pane--document,
-    .reference-reader--document .reference-reader__scroll > .detail-panel
-  ):has(.record-workspace[data-reading-mode="explore"]) {
-    transition: max-width 220ms ease-in-out;
-  }
 }
 
 .record-workspace {
