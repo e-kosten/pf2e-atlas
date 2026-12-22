@@ -2528,6 +2528,7 @@ test("Search linked previews add the linked record and retain the reading contex
     const url = page.url();
     await activate(link, info);
     const preview = page.getByRole("dialog", { name: "Off-Guard", exact: true });
+    await waitForReferenceDrawer(preview);
     const trigger = preview.getByRole("button", { name: "Add to list", exact: true });
     await activate(trigger, info);
     const picker = page.getByRole("dialog", { name: "Add to list", exact: true });
