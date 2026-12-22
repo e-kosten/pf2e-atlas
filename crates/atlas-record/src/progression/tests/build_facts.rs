@@ -260,13 +260,10 @@ fn pinned_476_selectors_and_variants_match_authored_source() {
     let root = std::path::PathBuf::from(
         std::env::var_os("ATLAS_PF2E_SOURCE").expect("set ATLAS_PF2E_SOURCE"),
     );
-    let load = |pack, path: &str| {
-        record(
-            pack,
-            serde_json::from_slice(&std::fs::read(root.join("packs/pf2e").join(path)).unwrap())
-                .unwrap(),
-        )
+    let read = |path: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(root.join("packs/pf2e").join(path)).unwrap()).unwrap()
     };
+    let load = |pack, path: &str| record(pack, read(path));
     let mut index = ProgressionIndex::new().unwrap();
     for (pack, path) in [
         (
@@ -287,6 +284,18 @@ fn pinned_476_selectors_and_variants_match_authored_source() {
         ("actionspf2e", "actions/ancestry/tengu/soaring-flight.json"),
     ] {
         index.insert(&load(pack, path), &format!("packs/pf2e/{path}"));
+        if pack == "heritages" {
+            let mut doc = read(path);
+            doc["system"]["rules"] = json!([]);
+            let changed = record(pack, doc);
+            assert!(
+                ProgressionCandidate::from_record(&changed, path)
+                    .unwrap()
+                    .item_choices
+                    .is_empty(),
+                "{path}"
+            );
+        }
     }
     let resolver = SourceReferenceIndex::default();
     for (path, target, choice) in [

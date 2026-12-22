@@ -178,12 +178,12 @@ fn living_hair_requires_the_checked_choice_and_its_unarmed_grant() {
         "Demon's Hair",
         &["Living Hair"],
     );
-    let make_armaments = |choice, predicate: &str| {
+    let make_armaments = |category, choice, predicate: &str| {
         record(
             "feats-srd",
             json!({
                 "_id": "XHaxSBOaFMnBbBKt", "type": "feat", "name": "Witch's Armaments",
-                "system": { "category": "class", "rules": [
+                "system": { "category": category, "rules": [
                     {"key": "ChoiceSet", "rollOption": "witchs-armaments",
                      "choices": [{"value": choice}]},
                     {"key": "Strike", "category": "unarmed", "predicate": [predicate]},
@@ -191,18 +191,22 @@ fn living_hair_requires_the_checked_choice_and_its_unarmed_grant() {
             }),
         )
     };
-    for (choice, predicate) in [
-        ("teeth", "witchs-armaments:hair"),
-        ("hair", "witchs-armaments:nails"),
+    for (category, choice, predicate) in [
+        ("class", "teeth", "witchs-armaments:hair"),
+        ("class", "hair", "witchs-armaments:nails"),
+        ("ancestry", "hair", "witchs-armaments:hair"),
     ] {
         let mut index = ProgressionIndex::new().unwrap();
-        index.insert(&make_armaments(choice, predicate), "witchs-armaments.json");
+        index.insert(
+            &make_armaments(category, choice, predicate),
+            "witchs-armaments.json",
+        );
         assert!(matches!(
             expression(&owner, &index),
             EntryCondition::Test(EntryTest::Unresolved { .. })
         ));
     }
-    let source = make_armaments("hair", "witchs-armaments:hair");
+    let source = make_armaments("class", "hair", "witchs-armaments:hair");
     let mut index = ProgressionIndex::new().unwrap();
     index.insert(&source, "witchs-armaments.json");
     assert!(

@@ -631,14 +631,21 @@ fn joint_training_checks_each_complete_branch_and_cites_its_actual_members() {
         pair("Stealth", "Crafting"),
         need(named("Medicine"), Trained),
     ]));
+    receipt.proof.training.fixed[2].producer = Some(2);
     let result = assess(&receipt, &[], &arms);
     assert!(result.residual.is_empty());
     assert_eq!(
-        result.training_fields(),
-        BTreeSet::from(["/Medicine".into()])
+        result.proved,
+        [Proof {
+            path: "/requirements/0/expression".into(),
+            premise: Premise::Training {
+                field: "/Medicine".into(),
+                producer: Some(2)
+            },
+        }]
     );
-    assert_eq!(result.proved[0].path, "/requirements/0/expression");
     receipt.proof.training.fixed.pop();
+    assert!(training_evidence(&requirements(&arms)[0], &receipt.proof.training, None).is_none());
     assert!(!assess(&receipt, &[], &target).residual.is_empty());
 }
 
@@ -647,9 +654,7 @@ fn joint_training_checks_each_complete_branch_and_cites_its_actual_members() {
 fn selecting_a_skill_does_not_prove_its_conditional_upgrade() {
     use crate::progression::{awards, tests};
     use serde_json::json;
-    let mut doc = crate::progression::tests::fixture(
-        "feats/archetype/magic-warrior/magic-warrior-dedication",
-    );
+    let mut doc = tests::fixture("feats/archetype/magic-warrior/magic-warrior-dedication");
     let rules = doc["system"]["rules"].as_array_mut().unwrap();
     rules.push(json!({"key":"RollOption","option":"{item|flags.system.rulesSelections.skill}"}));
     for recheck in [false, true] {
