@@ -421,16 +421,25 @@ like **Medicine**. Enter up to 180 characters. Search includes records and requi
 
 From a record, choose **Explore related records → Progression** or use the
 **Progression** shortcut when available. For example, start from **Battle
-Medicine** and select **Medic Dedication** in the List. You can now see its
-Medicine proficiency requirement and the feats it offers. Expand a branch to
-see its other requirements. For alternatives, Atlas shows the branch and its
-surrounding requirements together.
+Medicine** and select **Medic Dedication** in the List. Medic requires both
+**Trained in Medicine** and **Battle Medicine**. Since Battle Medicine only
+requires that same training, there is nothing more to expand on its row.
+Expand other rows to see additional requirements. Atlas keeps alternatives
+and their surrounding conditions together.
 
 Both entry points use the same List and Graph. Select a title to explore that
 subject, or use the book beside it to read its rules in a drawer. In Graph,
 **Follow** inspects a connection in the current graph. **Explore from here**
 makes the selected subject the new starting point. Use **Back** to return to
 your previous subject.
+
+Medic’s graph starts with **Trained in Medicine → Battle Medicine → Medic
+Dedication**. Select Medic to see both of its direct prerequisites. Choose
+**Draw direct line** on the training row to show that connection separately.
+For a larger group, such as Gnome ancestry feats, expand a level to browse
+its options. Draw individual options or choose **Draw remaining** to add the
+rest. Folding the level leaves the drawing intact. **Remove from graph**
+removes that group’s connections while keeping paths used elsewhere.
 
 In Explore, **Read document** returns to the original record. After you
 choose another record as your subject, use **Read record** to open it in a
@@ -455,9 +464,11 @@ You can also search for **familiar** in Progression and choose the requirement
 or the feat. A link to general animal companion options from a more specific
 requirement like a horse does not establish that a particular option qualifies.
 
-On long lists, use **Required by** to jump to the next feats, or expand
-**Multiclass** to compare options by dedication. Counts marked **loaded**
-cover just the results on the page so far. **On normal entry** explains
+Use **On this page** to jump to **Required by**, or expand **Multiclass** to
+compare options by dedication. Atlas fills in the current subject’s
+relationships automatically and shows counts when each section is complete.
+The subject finder still offers **More results** for longer searches.
+**On normal entry** explains
 which prerequisites a class already supplies. An **Earlier grant** can help
 you find a familiar, but you still need to have one.
 

@@ -460,6 +460,7 @@ test("a grant-only page stays visible while loading its named Lore continuation"
 }) => {
   const key = "feats-srd:QnB5ArlO4wlRXQ2E";
   const release = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<void>();
   let next: ProgressionView | undefined;
   await page.route("**/api/records/progression", async (route) => {
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
@@ -497,6 +498,7 @@ test("a grant-only page stays visible while loading its named Lore continuation"
       });
     }
     if (read.offset !== 1 || !next) return route.continue();
+    requested.resolve();
     await release.promise;
     return route.fulfill({
       json: next,
@@ -511,13 +513,7 @@ test("a grant-only page stays visible while loading its named Lore continuation"
     const browse = section.getByRole("link", { name: "Browse skills" });
     const lore = section.getByRole("link", { name: /Pathfinder Society Lore/ });
     await expect(browse).toHaveCount(1);
-    const pending = page.waitForRequest((request) => {
-      if (!request.url().endsWith("/api/records/progression")) return false;
-      const { read }: ProgressionRequest = request.postDataJSON();
-      return read.kind === "graph" && read.scope === "outcomes" && read.offset === 1;
-    });
-    await section.getByRole("button", { name: "Show more connections" }).press("Enter");
-    await pending;
+    await requested.promise;
     await expect(browse).toBeVisible();
     await expect(lore).toHaveCount(0);
     release.resolve();
@@ -602,7 +598,7 @@ test("an open grant keeps only the selected skill route in Graph", async ({ page
     .click();
   await entry
     .getByRole("button", {
-      name: "Show Memory of Skill in graph",
+      name: "Draw Memory of Skill in graph",
       exact: true,
     })
     .click();
@@ -616,7 +612,7 @@ test("an open grant keeps only the selected skill route in Graph", async ({ page
   await expect(skills.getByRole("link", { name: "Browse skills" })).toHaveCount(1);
   await expect(skills.getByText("The benefit lasts for 1 minute.")).toHaveCount(1);
   await expect(
-    skills.getByRole("button", { name: /Show .* in Acrobatics/ }),
+    skills.getByRole("button", { name: /Draw .* in Acrobatics/ }),
   ).toHaveCount(0);
   await expect(
     skills.getByRole("button", {
