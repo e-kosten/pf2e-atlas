@@ -90,10 +90,7 @@ import {
   routeLevel,
   accessRouteNotes,
   relationshipNotes,
-  grantOf,
-  qualificationNotes,
-  routeRequirements,
-  qualificationSource,
+  qualificationDetails,
   selectorSummary,
   selectionDetails,
 } from "./progressionAccessPresentation";
@@ -1441,34 +1438,21 @@ function AccessQualifications({
 }) {
   const grouped = occurrences.length > 1;
   function qualificationFor(occurrence: ProgressionAccessOccurrenceView) {
-    const { qualification } = occurrence;
-    if (!qualification) return null;
-    const notes = qualificationNotes(occurrence, incoming ? "incoming" : "outgoing");
-    const grant = grantOf(occurrence);
-    const source =
-      incoming ||
-      qualification.evidence?.some((item) => item.navigation?.passage) ||
-      grant === null ||
-      (grant?.condition && !grant.description)
-        ? qualificationSource(occurrence, ordinaryRead)
-        : undefined;
-    // The selected destination already displays its normal prerequisite tree.
-    // Incoming routes add their trigger, waiver or unresolved route policy here.
+    const details = qualificationDetails(
+      occurrence,
+      incoming ? "incoming" : "outgoing",
+      ordinaryRead,
+    );
+    if (!details) return null;
+    const { qualification, notes, source, additional, independent, covered } = details;
     const independentKey = JSON.stringify([
       ...context.path,
       "independent",
       occurrence.id,
     ]);
-    const residual = qualification.normal_entry ?? qualification.route_requirements;
-    const entries = incoming ? [] : routeRequirements(residual);
-    const covered =
-      (residual.kind === "covered" || residual.kind === "waived") &&
-      grant !== null &&
-      !grant?.condition &&
-      grant?.receipt.declaration?.evaluation !== "unresolved";
     return (
       <>
-        {grouped && !incoming && covered && !notes.length && !entries.length && (
+        {grouped && !incoming && covered && !notes.length && (
           <div className="record-progression__meta">No additional requirements</div>
         )}
         {!incoming && (
@@ -1486,24 +1470,19 @@ function AccessQualifications({
             )}
           />
         )}
-        {!incoming &&
-          qualification.normal_entry &&
-          routeRequirements(qualification.route_requirements).length > 0 && (
-            <details
-              open={context.expandedBranches.includes(independentKey)}
-              onToggle={(event) =>
-                context.setBranchExpanded(independentKey, event.currentTarget.open)
-              }
-            >
-              <summary>Without assuming normal entry</summary>
-              <RequirementProse
-                entries={routeRequirements(qualification.route_requirements)}
-                label="Prerequisites"
-              />
-            </details>
-          )}
-        {entries.length > 0 && (
-          <RequirementProse entries={entries} label="Also requires" />
+        {independent.length > 0 && (
+          <details
+            open={context.expandedBranches.includes(independentKey)}
+            onToggle={(event) =>
+              context.setBranchExpanded(independentKey, event.currentTarget.open)
+            }
+          >
+            <summary>Without assuming normal entry</summary>
+            <RequirementProse entries={independent} label="Prerequisites" />
+          </details>
+        )}
+        {additional.length > 0 && (
+          <RequirementProse entries={additional} label="Also requires" />
         )}
         {notes.map((note, index) => (
           <div key={index} className="record-progression__meta">
@@ -1605,13 +1584,17 @@ function AccessEntry({
     );
   const contexts = entry.context.filter((record) => record !== owner);
   const sharedLevel = group?.level != null;
+  const incoming =
+    sharedLevel && route
+      ? qualificationDetails(route, "incoming", entry.navigation)
+      : undefined;
   const compact =
     sharedLevel &&
     !entry.context.length &&
     !detailsNotes.length &&
     route &&
-    !qualificationNotes(route, "incoming").length &&
-    !qualificationSource(route, entry.navigation);
+    !incoming?.notes.length &&
+    !incoming?.source;
   return (
     <li
       onFocusCapture={onFocus}

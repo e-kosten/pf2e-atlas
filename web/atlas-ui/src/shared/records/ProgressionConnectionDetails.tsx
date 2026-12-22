@@ -24,9 +24,7 @@ import {
   progressionLevelFacts,
   routeLevel,
   distinctPrintedLevel,
-  qualificationNotes,
-  routeRequirements,
-  qualificationSource,
+  qualificationDetails,
 } from "./progressionAccessPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
 import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
@@ -158,16 +156,9 @@ export function ProgressionConnectionDetails({
                   const occurrence = "mechanism" in route ? route : undefined;
                   const level = routeLevel(route);
                   const printed = distinctPrintedLevel(route);
-                  const qualification = occurrence?.qualification;
-                  const additional = qualification
-                    ? routeRequirements(
-                        qualification.normal_entry ?? qualification.route_requirements,
-                      )
-                    : [];
-                  const independent = qualification?.normal_entry
-                    ? routeRequirements(qualification.route_requirements)
-                    : [];
-                  const source = occurrence && qualificationSource(occurrence);
+                  const details =
+                    occurrence && qualificationDetails(occurrence, "edge");
+                  const { source, additional = [], independent = [] } = details ?? {};
                   const description =
                     sharedOffer && (level == null || level === targetLevel)
                       ? route.label
@@ -206,10 +197,10 @@ export function ProgressionConnectionDetails({
                           {note}
                         </div>
                       ))}
-                      {qualification && occurrence && (
+                      {details && (
                         <>
                           <ProgressionEntryEvidence
-                            qualification={qualification}
+                            qualification={details.qualification}
                             onReference={onReference}
                           />
                           {additional.length > 0 && (
@@ -234,7 +225,7 @@ export function ProgressionConnectionDetails({
                               />
                             </>
                           )}
-                          {qualificationNotes(occurrence, "edge").map((note, index) => (
+                          {details.notes.map((note, index) => (
                             <div className="progression-graph__meta" key={index}>
                               {note}
                             </div>

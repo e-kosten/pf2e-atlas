@@ -1,4 +1,4 @@
-import { qualificationSource } from "./progressionAccessPresentation";
+import { qualificationDetails } from "./progressionAccessPresentation";
 import { expect, it } from "vitest";
 import type {
   ProgressionAccessOccurrenceView,
@@ -112,7 +112,7 @@ it("preserves training provenance without trying to open a structural field", ()
     prerequisite_policy: "applies",
     evidence: [training],
   };
-  expect(qualificationSource(route)).toBeUndefined();
+  expect(qualificationDetails(route, "edge")?.source).toBeUndefined();
   route.qualification.evidence = [
     training,
     {
@@ -121,7 +121,7 @@ it("preserves training provenance without trying to open a structural field", ()
       navigation: exact,
     },
   ];
-  expect(qualificationSource(route)).toEqual(exact);
+  expect(qualificationDetails(route, "edge")?.source).toEqual(exact);
 });
 
 it("offers the provider reading for an unresolved declaration only", () => {
@@ -146,12 +146,13 @@ it("offers the provider reading for an unresolved declaration only", () => {
       },
     },
   };
-  expect(qualificationSource(route)?.record_key).toBe(route.provider);
+  expect(qualificationDetails(route, "edge")?.source?.record_key).toBe(route.provider);
   for (const kind of ["fixed_grant", "scheduled_grant"] as const) {
     expect(
-      qualificationSource({ ...route, kind: "grant", mechanism: { kind } }),
+      qualificationDetails({ ...route, kind: "grant", mechanism: { kind } }, "edge")
+        ?.source,
     ).toBeUndefined();
   }
   route.award!.receipt.declaration = { evaluation: "on_grant" };
-  expect(qualificationSource(route)).toBeUndefined();
+  expect(qualificationDetails(route, "edge")?.source).toBeUndefined();
 });
