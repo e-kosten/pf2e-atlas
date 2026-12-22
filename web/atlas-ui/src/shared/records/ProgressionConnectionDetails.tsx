@@ -103,8 +103,13 @@ export function ProgressionConnectionDetails({
           </h4>
           <span className="progression-graph__meta">{label}</span>
         </div>
-        <Button type="text" size="small" aria-label="Close connection" onClick={close}>
-          Close
+        <Button
+          type="text"
+          size="small"
+          aria-label="Back to graph entry"
+          onClick={close}
+        >
+          Back
         </Button>
       </div>
       <div className="progression-graph__sections" ref={scroller} onScroll={onScroll}>

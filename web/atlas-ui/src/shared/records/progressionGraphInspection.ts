@@ -46,6 +46,7 @@ import {
   progressionLevelFacts,
   relationshipNotes,
   inheritedTiming,
+  selectorSummary,
   selectionDetails,
   selectionInstructions,
   accessSelector,
@@ -218,12 +219,7 @@ export function inspectorRowPresentation(
     }
     const selector = accessSelector(route);
     if (selector && direction === "up") {
-      return [
-        "Level " + selector.selector_level,
-        ...selector.facts,
-        ...selector.authored_notes,
-        ...(route.notes ?? []),
-      ];
+      return [...selectorSummary(selector), ...(route.notes ?? [])];
     }
     const decision = selectionDetails(
       route,
@@ -233,6 +229,14 @@ export function inspectorRowPresentation(
       return [
         ...(item.level == null ? [] : ["Level " + item.level]),
         ...decision.notes,
+      ];
+    }
+    if (group?.declaredGrants && route.kind === "declared_grant") {
+      const level = routeLevel(route);
+      return [
+        ...(level != null ? ["At level " + level] : []),
+        ...progressionLevelFacts(route),
+        ...relationshipNotes(route),
       ];
     }
     const labelInHeading =
@@ -678,7 +682,26 @@ export function inspectorGroups(
   );
 }
 
-export type InspectorSection = Section & OutcomeSection & { rows: InspectorRow[] };
+export type InspectorSection = Section &
+  OutcomeSection & {
+    rows: InspectorRow[];
+    declaredGrants?: boolean;
+  };
+
+export function completedInspectorSection(group: InspectorSection): InspectorSection {
+  if (group.kind !== "granted_by" || !group.rows.length) return group;
+  const declared = group.rows.every(
+    (row) =>
+      "choice" in row &&
+      row.choice.kind === "access" &&
+      row.choice.route.kind === "declared_grant" &&
+      (!row.occurrences ||
+        row.occurrences.every(({ route }) => route.kind === "declared_grant")),
+  );
+  return declared
+    ? { ...group, title: "Declared grants", declaredGrants: true }
+    : group;
+}
 
 export function levelSections(group: InspectorSection): InspectorSection[] {
   if (

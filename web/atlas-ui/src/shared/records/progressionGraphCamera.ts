@@ -69,6 +69,23 @@ export function revealGraphCard(
   return revealBox(screenBox(nodeBox(node), view), viewportBounds(viewport), view);
 }
 
+// Fresh visits keep the selected card legible. Explicit Fit and restored
+// cameras never use this minimum.
+export function initialGraphView(
+  selected: ProgressionNode,
+  viewport: CardSize,
+  fitted: GraphViewport,
+) {
+  const zoom = Math.min(0.9, focusGraphCard(selected, viewport).zoom);
+  if (fitted.zoom >= zoom) return fitted;
+  const scale = zoom / fitted.zoom;
+  return revealGraphCard(selected, viewport, {
+    zoom,
+    x: viewport.width / 2 + (fitted.x - viewport.width / 2) * scale,
+    y: viewport.height / 2 + (fitted.y - viewport.height / 2) * scale,
+  });
+}
+
 export function reorientGraphCamera(
   before: ProgressionNode | undefined,
   after: ProgressionNode,
