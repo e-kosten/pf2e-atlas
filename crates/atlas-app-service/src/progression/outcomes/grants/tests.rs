@@ -396,8 +396,29 @@ fn inherited_intervals_start_at_acquisition_and_link_to_the_resulting_rank() {
 }
 
 #[test]
+fn inherited_background_uses_acquisition_without_assuming_a_level() {
+    let mut group = choice(0, inherited_track(None, "Boneyard Lore"));
+    let ranges = project_ranges(&group).unwrap();
+    assert_eq!(ranges.summary.as_deref(), Some("Trained when acquired"));
+    assert_eq!(ranges.table.label, "Boneyard Lore ranks");
+    assert_eq!(ranges.table.columns, ["When", "Rank"]);
+    assert_eq!(
+        ranges
+            .table
+            .rows
+            .iter()
+            .map(|row| row.cells[0].text.as_str())
+            .collect::<Vec<_>>(),
+        ["When acquired", "Level 3", "Level 7", "Level 15"]
+    );
+    assert!(ranges.folded_routes.is_empty());
+    assert_eq!(ranges.table.rows[0].cells[1].route_id.as_deref(), Some("0"));
+    group.effects[1].timing.earliest_level = None;
+    assert!(project_ranges(&group).is_none());
+}
+
+#[test]
 fn inherited_schedules_keep_options_distinct_and_require_comparable_stages() {
-    assert!(project_ranges(&choice(0, inherited_track(None, "Lore"))).is_none());
     let mut group = choice(1, vec![]);
     for (i, name) in ["Hunting Lore", "Sailing Lore"].into_iter().enumerate() {
         group.effects.extend(

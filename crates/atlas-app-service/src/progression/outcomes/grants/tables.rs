@@ -297,7 +297,8 @@ pub(super) fn effective_ranks(choice: &Alternative<'_>, routes: &Routes) -> Opti
                 || prior.level >= p.level
                 || !(p.increase_from() == Some(ProficiencyState::Ranked(prior.rank))
                     || (p.change == ProficiencyChange::GrantMinimum && prior.rank == p.rank))
-                || previous.timing.earliest_level? > branch.timing.earliest_level?
+                || branch.timing.earliest_level.is_none()
+                || previous.timing.earliest_level > branch.timing.earliest_level
             {
                 return None;
             }
@@ -327,7 +328,10 @@ pub(super) fn effective_ranks(choice: &Alternative<'_>, routes: &Routes) -> Opti
         } => "Chosen Lore skill".into(),
         _ => label.clone(),
     });
-    let mut columns = vec!["Character level".into()];
+    // A background has no printed level. Preserve its acquisition trigger
+    // and named later milestones without assigning a numeric starting level.
+    let numbered = first[0].1.timing.earliest_level.is_some();
+    let mut columns = vec![if numbered { "Character level" } else { "When" }.into()];
     if single.is_some() {
         columns.push("Rank".into());
     } else {
@@ -337,10 +341,12 @@ pub(super) fn effective_ranks(choice: &Alternative<'_>, routes: &Routes) -> Opti
     let mut folded_routes = Vec::new();
     // Keep the last stage at each attainable level, then drop redundant
     // confirmations of the same ranks without breaking the previous interval.
-    let mut changes = Vec::<(usize, u8)>::new();
+    let mut changes = Vec::<(usize, Option<u8>)>::new();
     for (i, (_, stage)) in first.iter().enumerate() {
-        let start = stage.timing.earliest_level?;
-        if first.get(i + 1).and_then(|(_, b)| b.timing.earliest_level) == Some(start)
+        let start = stage.timing.earliest_level;
+        if first
+            .get(i + 1)
+            .is_some_and(|(_, b)| b.timing.earliest_level == start)
             || changes.last().is_some_and(|&(last, _)| {
                 tracks
                     .values()
@@ -355,11 +361,13 @@ pub(super) fn effective_ranks(choice: &Alternative<'_>, routes: &Routes) -> Opti
         }
     }
     for (index, &(i, start)) in changes.iter().enumerate() {
-        let next = changes.get(index + 1).map(|(_, level)| *level);
-        let interval = match next {
-            None => format!("{start}+"),
-            Some(end) if end - 1 == start => start.to_string(),
-            Some(end) => format!("{start}–{}", end - 1),
+        let next = changes.get(index + 1).and_then(|(_, level)| *level);
+        let interval = match (start, next) {
+            (None, _) => "When acquired".to_owned(),
+            (Some(level), _) if !numbered => format!("Level {level}"),
+            (Some(start), None) => format!("{start}+"),
+            (Some(start), Some(end)) if end - 1 == start => start.to_string(),
+            (Some(start), Some(end)) => format!("{start}–{}", end - 1),
         };
         let mut cells = vec![cell(interval)];
         cells.extend(
@@ -373,8 +381,12 @@ pub(super) fn effective_ranks(choice: &Alternative<'_>, routes: &Routes) -> Opti
     // including later providers which skip earlier ranks at acquisition.
     let summary = single.as_ref().map(|_| {
         let (i, start) = changes[0];
-        let mut text = format!("{} from level {start}", rank(first[i].1.effect.rank));
-        if let [_, (j, end)] = changes.as_slice() {
+        let initial = rank(first[i].1.effect.rank);
+        let Some(start) = start else {
+            return format!("{initial} when acquired");
+        };
+        let mut text = format!("{initial} from level {start}");
+        if let [_, (j, Some(end))] = changes.as_slice() {
             text.push_str(&format!(
                 " · {} from level {end}",
                 rank(first[*j].1.effect.rank)
