@@ -252,15 +252,7 @@ fn required_level_preserves_the_conjunction_but_does_not_cross_or_or_not() {
 fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
     use crate::source_content::{ContentReferenceResolution, ContentReferenceTarget};
     use crate::source_record::{SourceRelationshipKind, resolve_source_relationships};
-    let root =
-        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
-    let load = |pack: &str, path: &str| {
-        record(
-            pack,
-            serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap())
-                .unwrap(),
-        )
-    };
+    let load = |pack: &str, path: &str| record(pack, fixture(path));
     let feat = |name: &str| load("feats-srd", &format!("feats/{name}"));
     let additional = feat("skill/level-1/additional-lore");
     let aldori = feat("archetype/aldori-duelist/level-2/aldori-duelist-dedication");
@@ -545,14 +537,7 @@ fn unreviewed_passive_lore_prose_cannot_publish_awards() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn ordinary_lore_in_pinned_feats_and_backgrounds() {
-    let root =
-        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
-    let read = |pack, path: &str| {
-        let item =
-            serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap())
-                .unwrap();
-        proficiency_evidence(&record(pack, item)).bindings()
-    };
+    let read = |pack, path: &str| proficiency_evidence(&record(pack, fixture(path))).bindings();
     for (path, names) in [
         ("ancestry/vanara/level-1/vanara-lore", &["Vanara Lore"][..]),
         (
@@ -821,8 +806,6 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn linked_lore_uses_the_same_steps_across_source_encodings() {
     use atlas_domain::ProficiencyChange::{GrantMinimum, IncreaseOne};
-    let root =
-        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
     let load = |path: &str| {
         record(
             if path.starts_with("backgrounds/") {
@@ -830,8 +813,7 @@ fn linked_lore_uses_the_same_steps_across_source_encodings() {
             } else {
                 "feats-srd"
             },
-            serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap())
-                .unwrap(),
+            fixture(path),
         )
     };
     let target = load("feats/skill/level-1/additional-lore");
@@ -906,9 +888,7 @@ fn linked_lore_uses_the_same_steps_across_source_encodings() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn scheduled_choices_require_their_original_timing_but_keep_unrelated_grants() {
-    let path = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
-        .join("packs/pf2e/heritages/shisk/lorekeeper-shisk.json");
-    let mut item: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let mut item = fixture("heritages/shisk/lorekeeper-shisk");
     item["system"]["rules"] = json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","value":1}]);
     let text = item["system"]["description"]["value"]
         .as_str()
@@ -934,19 +914,7 @@ fn scheduled_choices_require_their_original_timing_but_keep_unrelated_grants() {
 #[test]
 #[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_daily_ranks_follow_permanent_lore() {
-    let load = |name: &str| {
-        record(
-            "feats-srd",
-            serde_json::from_slice(
-                &std::fs::read(
-                    std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
-                        .join(format!("packs/pf2e/feats/{name}.json")),
-                )
-                .unwrap(),
-            )
-            .unwrap(),
-        )
-    };
+    let load = |name: &str| record("feats-srd", fixture(&format!("feats/{name}")));
     let provider = load("archetype/twilight-talon/level-4/twilight-talon-dedication");
     let support = with_additional(&load("skill/level-1/additional-lore"));
     let mut evidence = support.interpret(&provider);
@@ -998,11 +966,7 @@ fn pinned_daily_ranks_follow_permanent_lore() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn a_verified_background_mirror_does_not_reserve_an_independent_slot() {
-    let root =
-        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
-    let mut raw: Value =
-        serde_json::from_slice(&std::fs::read(root.join("backgrounds/returned.json")).unwrap())
-            .unwrap();
+    let mut raw = fixture("backgrounds/returned");
     raw["system"]["trainedSkills"]["lore"] = json!(["Boneyard Lore", "Esoteric Lore"]);
     let owner = record("backgrounds", raw);
     let rows = proficiency_evidence(&owner).bindings();

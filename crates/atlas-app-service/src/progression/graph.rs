@@ -897,7 +897,6 @@ pub(super) fn invalid_artifact(error: impl ToString) -> atlas_search::SearchErro
 mod tests {
     use super::*;
     use crate::progression::graph_preparation;
-    use atlas_record::progression::{ProgressionIndex, prepare};
     use atlas_search::test_support::{input, open_input_fixture, record};
     use serde_json::json;
 
@@ -986,18 +985,8 @@ mod tests {
         );
         data.context.reference_preparation = Some(graph_preparation());
         let hash = data.context.preparation_sha256().unwrap();
-        let mut index = ProgressionIndex::new().unwrap();
-        for entry in &data.records {
-            index.insert(&entry.record, &entry.source_path);
-        }
         for entry in &mut data.records {
             entry.preparation_context_hash.clone_from(&hash);
-            entry.progression = prepare(
-                &atlas_record::progression::RuleInputs::read(&entry.record),
-                &entry.source_path,
-                &index,
-                &entry.content,
-            );
         }
         let provider = data.records[0].record.key().clone();
         let target = data.records[1].record.key().clone();
@@ -1059,18 +1048,8 @@ mod tests {
         );
         data.context.reference_preparation = Some(graph_preparation());
         let hash = data.context.preparation_sha256().unwrap();
-        let mut index = ProgressionIndex::new().unwrap();
-        for entry in &data.records {
-            index.insert(&entry.record, &entry.source_path);
-        }
         for entry in &mut data.records {
             entry.preparation_context_hash.clone_from(&hash);
-            entry.progression = prepare(
-                &atlas_record::progression::RuleInputs::read(&entry.record),
-                &entry.source_path,
-                &index,
-                &entry.content,
-            );
         }
         let key = data.records[0].record.key().clone();
         let (retrieval, _artifact) = open_input_fixture(data).unwrap();
@@ -1156,18 +1135,8 @@ mod tests {
         );
         data.context.reference_preparation = Some(graph_preparation());
         let hash = data.context.preparation_sha256().unwrap();
-        let mut index = ProgressionIndex::new().unwrap();
-        for entry in &data.records {
-            index.insert(&entry.record, &entry.source_path);
-        }
         for entry in &mut data.records {
             entry.preparation_context_hash.clone_from(&hash);
-            entry.progression = prepare(
-                &atlas_record::progression::RuleInputs::read(&entry.record),
-                &entry.source_path,
-                &index,
-                &entry.content,
-            );
         }
         let (reader, _fixture) = open_input_fixture(data).unwrap();
         let all = reader.progression_subject_evidence(None).unwrap();
@@ -1220,7 +1189,7 @@ mod tests {
 
     #[test]
     fn requirement_pages_count_rank_changes_and_keep_every_grant_path() {
-        let mut records = (0..101)
+        let records = (0..101)
             .map(|n| {
                 let rule = json!({
                     "key": "ActiveEffectLike", "mode": "upgrade",
@@ -1246,18 +1215,6 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
-        let mut index = ProgressionIndex::new().unwrap();
-        for entry in &records {
-            index.insert(&entry.record, &entry.source_path);
-        }
-        for entry in &mut records {
-            entry.progression = prepare(
-                &atlas_record::progression::RuleInputs::read(&entry.record),
-                &entry.source_path,
-                &index,
-                &entry.content,
-            );
-        }
         let mut input = input(records, false);
         input.context.reference_preparation = Some(graph_preparation());
         let hash = input.context.preparation_sha256().unwrap();
@@ -1378,7 +1335,7 @@ mod tests {
 
     #[test]
     fn skill_expansion_matches_exact_leaves_and_returns_fixed_providers() {
-        let mut records = vec![
+        let records = vec![
             record(
                 "feats",
                 "Item",
@@ -1432,18 +1389,6 @@ mod tests {
                 }),
             ),
         ];
-        let mut index = ProgressionIndex::new().unwrap();
-        for entry in &records {
-            index.insert(&entry.record, &entry.source_path);
-        }
-        for entry in &mut records {
-            entry.progression = prepare(
-                &atlas_record::progression::RuleInputs::read(&entry.record),
-                &entry.source_path,
-                &index,
-                &entry.content,
-            );
-        }
         let mut input = input(records, false);
         input.context.reference_preparation = Some(graph_preparation());
         let preparation_hash = input.context.preparation_sha256().unwrap();

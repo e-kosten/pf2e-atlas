@@ -1635,7 +1635,6 @@ mod tests {
     fn focused_progression_reads_keep_witnesses_on_the_same_generation_across_pages() {
         use crate::executor::RetrievalExecutor;
         use crate::test_support::fixture_worker_with_executor;
-        use atlas_record::progression::{ProgressionIndex, prepare};
         use atlas_search::test_support::{input, open_input_fixture, record};
         use serde_json::json;
 
@@ -1665,18 +1664,6 @@ mod tests {
                         json!([{"value":"Medicine Primer"},{"value":"expert in Medicine"}]),
                     )
                 }));
-                let mut progression = ProgressionIndex::new().unwrap();
-                for record in &records {
-                    progression.insert(&record.record, &record.source_path);
-                }
-                for entry in &mut records {
-                    entry.progression = prepare(
-                        &atlas_record::progression::RuleInputs::read(&entry.record),
-                        &entry.source_path,
-                        &progression,
-                        &entry.content,
-                    );
-                }
                 let mut input = input(records, false);
                 input.context.reference_preparation = Some(graph_preparation());
                 let preparation = input.context.preparation_sha256().unwrap();

@@ -920,7 +920,7 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         )
     };
     let ambition = key("feats-srd:NaturalAmbition1");
-    let mut records = vec![
+    let records = vec![
         class,
         record(
             "feats-srd",
@@ -959,18 +959,6 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
             json!([]),
         ),
     ];
-    let mut index = atlas_record::progression::ProgressionIndex::new().unwrap();
-    for record in &records {
-        index.insert(&record.record, &record.source_path);
-    }
-    for record in &mut records {
-        record.progression = atlas_record::progression::prepare(
-            &atlas_record::progression::RuleInputs::read(&record.record),
-            &record.source_path,
-            &index,
-            &record.content,
-        );
-    }
     let mut input = input(records, false);
     let preparation = super::super::graph_preparation();
     input.context.reference_preparation = Some(preparation);
@@ -1125,12 +1113,11 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
     use atlas_app_model::{
         ProgressionConnectionScope, ProgressionPathAccessView, ProgressionPathDirection,
     };
-    use atlas_record::progression::{ProgressionIndex, prepare};
 
     let ancestry = key("ancestries:Automaton0000001");
     let heritage = key("heritages:Defensive0000001");
     let feat = key("feats-srd:Chassis000000001");
-    let mut records = vec![
+    let records = vec![
         record(
             "ancestries",
             "Item",
@@ -1158,18 +1145,6 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
             }),
         ),
     ];
-    let mut index = ProgressionIndex::new().unwrap();
-    for item in &records {
-        index.insert(&item.record, &item.source_path);
-    }
-    for item in &mut records {
-        item.progression = prepare(
-            &atlas_record::progression::RuleInputs::read(&item.record),
-            &item.source_path,
-            &index,
-            &item.content,
-        );
-    }
     let mut input = input(records, false);
     input.context.reference_preparation = Some(super::super::graph_preparation());
     let hash = input.context.preparation_sha256().unwrap();

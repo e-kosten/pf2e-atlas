@@ -647,9 +647,9 @@ fn joint_training_checks_each_complete_branch_and_cites_its_actual_members() {
 fn selecting_a_skill_does_not_prove_its_conditional_upgrade() {
     use crate::progression::{awards, tests};
     use serde_json::json;
-    let path = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
-        .join("packs/pf2e/feats/archetype/magic-warrior/magic-warrior-dedication.json");
-    let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let mut doc = crate::progression::tests::fixture(
+        "feats/archetype/magic-warrior/magic-warrior-dedication",
+    );
     let rules = doc["system"]["rules"].as_array_mut().unwrap();
     rules.push(json!({"key":"RollOption","option":"{item|flags.system.rulesSelections.skill}"}));
     for recheck in [false, true] {

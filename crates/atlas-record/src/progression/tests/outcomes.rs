@@ -596,13 +596,7 @@ fn withdraw_disputed_nature_and_preserve_survival_in_discovery_and_award_proof()
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn written_expert_choice_depends_on_deception_for_both_targets() {
-    let mut doc: Value = serde_json::from_slice(
-        &std::fs::read(
-            pin().join("feats/archetype/rose-warden/level-2/rose-warden-dedication.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    let mut doc: Value = fixture("feats/archetype/rose-warden/level-2/rose-warden-dedication");
     let read = |doc: &Value| proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
     let span = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth.";
     let rows = read(&doc);
@@ -732,18 +726,10 @@ fn possible_expert_routes_do_not_establish_an_award_without_their_exact_trigger(
     }
 }
 
-fn pin() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e")
-}
-
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_pactbinder_requires_and_improves_diplomacy_and_one_other_skill() {
-    let mut source: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("feats/archetype/pactbinder/pactbinder-dedication.json"))
-            .unwrap(),
-    )
-    .unwrap();
+    let mut source: Value = fixture("feats/archetype/pactbinder/pactbinder-dedication");
     let provider = record("feats-srd", source.clone());
     let requirements = progression(
         &provider,
@@ -799,11 +785,7 @@ fn pinned_pactbinder_requires_and_improves_diplomacy_and_one_other_skill() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof() {
-    let mut input: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("class-features/thaumaturge/initiate-benefit-tome.json"))
-            .unwrap(),
-    )
-    .unwrap();
+    let mut input: Value = fixture("class-features/thaumaturge/initiate-benefit-tome");
     let rules = input["system"]["rules"].as_array_mut().unwrap();
     let award_index = rules.len();
     rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}));
@@ -817,10 +799,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
     ] {
         support.observe(&record(
             "classfeatures",
-            serde_json::from_slice(
-                &std::fs::read(pin().join(format!("class-features/{path}.json"))).unwrap(),
-            )
-            .unwrap(),
+            fixture(&format!("class-features/{path}")),
         ));
     }
     assert_eq!(proficiency_evidence(&provider).bindings().len(), 64);
@@ -904,10 +883,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
             }
         }
     }
-    let mut selector: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("class-features/implement-adept.json")).unwrap(),
-    )
-    .unwrap();
+    let mut selector: Value = fixture("class-features/implement-adept");
     for (level, earliest) in [(json!(11), Some(11)), (json!(0), None), (json!(7), Some(9))] {
         selector["system"]["level"]["value"] = level;
         support.observe(&record("classfeatures", selector.clone()));
@@ -1118,10 +1094,7 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
         } else {
             "feats-srd"
         };
-        let raw =
-            serde_json::from_slice(&std::fs::read(pin().join(format!("{name}.json"))).unwrap())
-                .unwrap();
-        capability_steps(&record(pack, raw))
+        capability_steps(&record(pack, fixture(name)))
             .into_iter()
             .map(|(row, condition)| match row {
                 Advancement::Capability(c) => (c, condition),
@@ -1371,13 +1344,7 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
-    let load = |pack: &str, path: &str| {
-        record(
-            pack,
-            serde_json::from_slice(&std::fs::read(pin().join(format!("{path}.json"))).unwrap())
-                .unwrap(),
-        )
-    };
+    let load = |pack: &str, path: &str| record(pack, fixture(path));
     let provider = load("feats-srd", "feats/archetype/monk/perfections-path");
     let rows = proficiency_evidence(&provider).bindings();
     assert_eq!(rows.len(), 3);
@@ -1534,12 +1501,7 @@ fn darkvision_flags_are_disjunctive_and_incomplete_evidence_is_not_a_grant() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
     use atlas_domain::{GrantLifetime, OutcomeTrigger, ProhibitedUse};
-    let load = |name: &str| -> Value {
-        serde_json::from_slice(
-            &std::fs::read(pin().join(format!("feats/ancestry/{name}.json"))).unwrap(),
-        )
-        .unwrap()
-    };
+    let load = |name: &str| fixture(&format!("feats/ancestry/{name}"));
     for (parent, child) in [
         (
             "elf/level-1/ancestral-longevity",
@@ -1688,10 +1650,7 @@ fn a_rank_write_cannot_override_limits_on_the_same_written_expertise() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn a_conditional_sense_cannot_become_unrestricted_on_drift() {
-    let raw: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("feats/class/barbarian/level-6/nocturnal-senses.json")).unwrap(),
-    )
-    .unwrap();
+    let raw: Value = fixture("feats/class/barbarian/level-6/nocturnal-senses");
     let changes = |src| capability_steps(&record("feats-srd", src));
     assert_eq!(changes(raw.clone()).len(), 1);
     let mut moved = raw.clone();
@@ -1790,10 +1749,7 @@ fn a_rejected_sense_rule_contests_only_its_own_target() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn a_narrower_vision_exclusion_requires_its_citation_and_matching_flags() {
     use atlas_domain::{Advancement, Capability};
-    let raw: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("feats/archetype/oatia-skysage/stargazers-eyes.json")).unwrap(),
-    )
-    .unwrap();
+    let raw: Value = fixture("feats/archetype/oatia-skysage/stargazers-eyes");
     let target = Capability::Sense {
         sense: "low-light-vision".into(),
     };
@@ -1829,9 +1785,7 @@ fn a_narrower_vision_exclusion_requires_its_citation_and_matching_flags() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn suppression_survives_loss_of_replacement_evidence() {
     use atlas_domain::{Advancement, ChangeOperation};
-    let mut raw: Value =
-        serde_json::from_slice(&std::fs::read(pin().join("class-features/runelord.json")).unwrap())
-            .unwrap();
+    let mut raw: Value = fixture("class-features/runelord");
     let operation = |source| {
         capabilities(&record("classfeatures", source))
             .into_iter()
@@ -1854,10 +1808,7 @@ fn suppression_survives_loss_of_replacement_evidence() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn armor_categories_preserve_source_positions_and_reject_duplicates() {
     use atlas_domain::ClassProficiency::Heavy;
-    let mut raw: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("feats/general/level-1/armor-proficiency.json")).unwrap(),
-    )
-    .unwrap();
+    let mut raw: Value = fixture("feats/general/level-1/armor-proficiency");
     let parse = |src| proficiency_evidence(&record("feats-srd", src)).bindings();
     raw["system"]["rules"][0]["choices"]
         .as_array_mut()
@@ -1878,10 +1829,7 @@ fn armor_categories_preserve_source_positions_and_reject_duplicates() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn both_speed_paths_require_their_complete_passages() {
     use atlas_domain::{Advancement, ChangeOperation};
-    let mut raw: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("feats/ancestry/gremlin/level-5/sea-gremlin.json")).unwrap(),
-    )
-    .unwrap();
+    let mut raw: Value = fixture("feats/ancestry/gremlin/level-5/sea-gremlin");
     let text = raw["system"]["description"]["value"]
         .as_str()
         .unwrap()

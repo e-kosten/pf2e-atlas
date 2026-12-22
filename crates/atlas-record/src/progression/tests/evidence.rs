@@ -179,14 +179,6 @@ fn literal_skill_choices_need_the_complete_untrained_domain() {
     );
 }
 
-fn fixture(path: &str) -> Value {
-    let root = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap());
-    serde_json::from_slice(
-        &std::fs::read(root.join("packs/pf2e").join(format!("{path}.json"))).unwrap(),
-    )
-    .unwrap()
-}
-
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_lore_conflicts_and_open_domain() {

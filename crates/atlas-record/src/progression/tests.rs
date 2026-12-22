@@ -222,7 +222,17 @@ fn progression(
     )
 }
 
-fn progression_at(
+fn pin() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e")
+}
+
+pub(super) fn fixture(path: &str) -> Value {
+    let file = pin().join(format!("{path}.json"));
+    let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+    serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
+pub(super) fn progression_at(
     record: &SourceBackedRecord,
     path: &str,
     index: &ProgressionIndex,
@@ -2653,9 +2663,7 @@ fn linked_limited_training_cannot_prove_a_permanent_co_award() {
 #[test]
 #[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn conflicting_skill_choices_cannot_establish_an_award() {
-    let path = std::path::Path::new(&std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
-        .join("packs/pf2e/feats/archetype/magic-warrior/magic-warrior-dedication.json");
-    let original: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let original = fixture("feats/archetype/magic-warrior/magic-warrior-dedication");
     for changed in [false, true] {
         let mut doc = original.clone();
         let rules = doc["system"]["rules"].as_array_mut().unwrap();

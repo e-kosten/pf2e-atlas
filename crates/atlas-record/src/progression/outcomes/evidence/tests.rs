@@ -1,14 +1,8 @@
 use super::*;
-use crate::progression::tests::{GrantFixture, record};
+use crate::progression::tests::{GrantFixture, fixture, record};
 use atlas_domain::GuardTest;
 use atlas_domain::SkillGroup;
 use serde_json::{Value, json};
-
-fn source(path: &str) -> Value {
-    let root = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap());
-    let file = root.join(format!("packs/pf2e/{path}.json"));
-    serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
-}
 
 fn is_lore(row: &ProficiencyOutcome) -> bool {
     matches!(
@@ -23,7 +17,7 @@ fn is_lore(row: &ProficiencyOutcome) -> bool {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_named_lore_and_conditional_choices() {
     let mut support = GrantFixture::default();
-    let additional = record("feats-srd", source("feats/skill/level-1/additional-lore"));
+    let additional = record("feats-srd", fixture("feats/skill/level-1/additional-lore"));
     support.observe(&additional);
     for (name, dir, lore) in [
         ("lion-blade", "", "Espionage Lore"),
@@ -36,7 +30,7 @@ fn pinned_named_lore_and_conditional_choices() {
         ("wylderheart", "", "Demon Lore"),
         ("gladiator", "", "Gladiatorial Lore"),
     ] {
-        let doc = source(&format!("feats/archetype/{name}/{dir}{name}-dedication"));
+        let doc = fixture(&format!("feats/archetype/{name}/{dir}{name}-dedication"));
         let owner = record("feats-srd", doc);
         assert_eq!(ProficiencySupport::dependencies(&owner), [additional.key()]);
         let evidence = support.interpret(&owner);
@@ -87,7 +81,7 @@ fn pinned_named_lore_and_conditional_choices() {
                     .any(|e| is_lore(e.effect) && e.effect.lifetime.supports_permanent_training())
         }));
     }
-    let mut doc = source("feats/archetype/hellbreaker/level-2/hellbreaker-dedication");
+    let mut doc = fixture("feats/archetype/hellbreaker/level-2/hellbreaker-dedication");
     let rows = support
         .interpret(&record("feats-srd", doc.clone()))
         .bindings();
@@ -141,7 +135,7 @@ fn pinned_named_lore_and_conditional_choices() {
             .any(|r| matches!(r.effect.subject, ProficiencySubject::Lore { .. }))
     );
 
-    let mut cat = source("feats/ancestry/catfolk/level-1/catfolk-lore");
+    let mut cat = fixture("feats/ancestry/catfolk/level-1/catfolk-lore");
     for (field, value) in [
         ("predicate", json!(["class:rogue"])),
         ("reevaluateOnUpdate", json!(true)),
@@ -249,7 +243,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
             "heritages" => "heritages",
             _ => "feats-srd",
         };
-        let record = record(pack, source(path));
+        let record = record(pack, fixture(path));
         support.observe(&record);
         assert!(sources.insert(record.key().clone(), record).is_none());
     }
@@ -399,7 +393,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
             } => {
                 let expected = format!("{token}:{{item|flags.system.rulesSelections.{flag}}}");
                 let witnesses = ["path-to-perfection", "second-path-to-perfection"]
-                    .map(|name| source(&format!("class-features/{name}")));
+                    .map(|name| fixture(&format!("class-features/{name}")));
                 assert_eq!(providers.len(), if *exclude { 1 } else { 2 });
                 for (provider, doc) in providers.iter().zip(witnesses) {
                     assert_eq!(
@@ -507,7 +501,7 @@ fn malformed_reviews_do_not_create_or_retarget_grants() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn an_omitted_prior_selection_test_cannot_make_an_option_unrestricted() {
     for path in ["second-path-to-perfection", "third-path-to-perfection"] {
-        let mut doc = source(&format!("class-features/{path}"));
+        let mut doc = fixture(&format!("class-features/{path}"));
         doc["system"]["rules"][0]["choices"][0]
             .as_object_mut()
             .unwrap()
@@ -521,7 +515,7 @@ fn an_omitted_prior_selection_test_cannot_make_an_option_unrestricted() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn independent_training_preserves_the_written_prior_rank_choice() {
-    let mut doc = source("feats/archetype/rose-warden/level-2/rose-warden-dedication");
+    let mut doc = fixture("feats/archetype/rose-warden/level-2/rose-warden-dedication");
     doc["system"]["rules"] = json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":1}]);
     let evidence = proficiency_evidence(&record("feats-srd", doc));
     assert_eq!(evidence.bindings().len(), 4);
@@ -594,7 +588,7 @@ fn pinned_armor_schedules() {
         } else {
             "feats-srd"
         };
-        let doc = source(source_path);
+        let doc = fixture(source_path);
         let check = |doc: &Value| {
             let evidence = proficiency_evidence(&record(pack, doc.clone()));
             let rows = evidence
@@ -712,7 +706,7 @@ fn pinned_armor_schedules() {
             assert_eq!(remaining.len(), usize::from(independent), "{source_path}");
         }
     }
-    let ruffian = record("classfeatures", source("class-features/ruffian"));
+    let ruffian = record("classfeatures", fixture("class-features/ruffian"));
     let rows = proficiency_evidence(&ruffian).bindings();
     let medium = rows
         .iter()

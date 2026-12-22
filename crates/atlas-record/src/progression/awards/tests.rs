@@ -1,6 +1,8 @@
 use super::*;
 use crate::progression::{
-    CreationInput, ProficiencySupport, tests::record, timing::provider_level,
+    CreationInput, ProficiencySupport,
+    tests::{fixture, progression_at, record},
+    timing::provider_level,
 };
 use crate::source_content::{ContentAudience, ContentVisibilityRule};
 use crate::source_record::{
@@ -206,8 +208,6 @@ fn direct_choices_require_a_single_mandatory_producer_and_checked_recipients() {
 #[test]
 #[ignore = "requires the pinned source"]
 fn directed_receipts_match_the_source_choice_and_timing() {
-    let root =
-        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
     let read = |path: &str| {
         record(
             if path.starts_with("backgrounds/") {
@@ -215,8 +215,7 @@ fn directed_receipts_match_the_source_choice_and_timing() {
             } else {
                 "feats-srd"
             },
-            serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap())
-                .unwrap(),
+            fixture(path),
         )
     };
     use crate::progression::{
@@ -255,20 +254,11 @@ fn directed_receipts_match_the_source_choice_and_timing() {
         let [receipt] = receipts.as_slice() else {
             panic!("expected a unique award for {path}")
         };
-        let clauses = crate::progression::prepare(
-            &crate::progression::RuleInputs::read(&target),
+        let clauses = progression_at(
+            &target,
             &format!("packs/pf2e/{target_path}.json"),
             &index,
-            &prepare_record_content(
-                &target,
-                ContentAudience {
-                    include_gm: false,
-                    include_owner: false,
-                    implicit_check_dc: ContentVisibilityRule::None,
-                },
-                None,
-                Some(&SourceReferenceIndex::default()),
-            ),
+            &SourceReferenceIndex::default(),
         )
         .unwrap()
         .requirements;
@@ -334,9 +324,7 @@ fn directed_receipts_match_the_source_choice_and_timing() {
     );
     let stranger = "backgrounds/adventure-paths/strength-of-thousands/sponsored-by-a-stranger";
     let independent = receipts(stranger);
-    let mut changed: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join(format!("{stranger}.json"))).unwrap())
-            .unwrap();
+    let mut changed = fixture(stranger);
     changed["system"]["rules"]
         .as_array_mut()
         .unwrap()
