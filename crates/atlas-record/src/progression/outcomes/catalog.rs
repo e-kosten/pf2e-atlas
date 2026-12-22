@@ -28,21 +28,6 @@ pub(super) fn qualified_flag(key: &atlas_domain::RecordKey) -> Option<&'static s
     }
 }
 
-/// Potential providers with no navigable target. Callers must verify the
-/// source before including them in progression availability.
-pub fn symbolic_providers() -> impl Iterator<Item = &'static atlas_domain::RecordKey> {
-    GRANTS.iter().flatten().filter_map(|(key, r)| {
-        matches!(
-            &r.effect,
-            Effect::Temporary {
-                target: Target::LoreGroup { .. } | Target::RestrictedLore { .. },
-                ..
-            }
-        )
-        .then_some(key)
-    })
-}
-
 // Hash the admitted evidence as a unit. In particular, an unchanged sentence
 // with a changed predicate, rank rule, action, level or trailing exception is
 // not the grant that was reviewed. No dependency on a title or source path.

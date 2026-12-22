@@ -24,19 +24,12 @@ fn selector_key(value: ItemChoiceRequirement) -> &'static str {
     }
 }
 
-pub(super) fn declared_choices(
-    evidence: &super::RuleInputs<'_>,
+pub(super) fn expected_choices(
+    key: &atlas_domain::RecordKey,
     item: crate::source_record::ItemSourceView<'_>,
-) -> Vec<ItemChoiceRequirement> {
-    use atlas_foundry_model::generated::{
-        FeatSystemSourceCategory, PredicateStatement,
-        SourceFromSchemaChoiceSetSchemaChoices as Choices, StringOrNumberOrObject,
-        WeaponSystemSourceCategory,
-    };
-    use atlas_foundry_model::{RuleSource, SourcePresence};
-
-    let key = evidence.record.key();
-    let expected: &[ItemChoiceRequirement] = match (key.pack().as_str(), key.id().as_str()) {
+) -> &'static [ItemChoiceRequirement] {
+    use atlas_foundry_model::generated::FeatSystemSourceCategory;
+    match (key.pack().as_str(), key.id().as_str()) {
         ("heritages", "nlhVoQDfLKYM3j1l") => &[ItemChoiceRequirement::SwimmingAnimalAquatic],
         ("feats-srd", "VatkAzfBYjA6z6OP") => &[
             ItemChoiceRequirement::IruxiFangs,
@@ -51,8 +44,20 @@ pub(super) fn declared_choices(
         {
             &[ItemChoiceRequirement::WitchLivingHair]
         }
-        _ => return Vec::new(),
+        _ => &[],
+    }
+}
+
+pub(super) fn declared_choices(
+    evidence: &super::RuleInputs<'_>,
+    expected: &[ItemChoiceRequirement],
+) -> Vec<ItemChoiceRequirement> {
+    use atlas_foundry_model::generated::{
+        PredicateStatement, SourceFromSchemaChoiceSetSchemaChoices as Choices,
+        StringOrNumberOrObject, WeaponSystemSourceCategory,
     };
+    use atlas_foundry_model::{RuleSource, SourcePresence};
+
     let rules = &evidence.slots;
     expected.iter().copied().filter(|expected| {
             if *expected == ItemChoiceRequirement::WitchLivingHair

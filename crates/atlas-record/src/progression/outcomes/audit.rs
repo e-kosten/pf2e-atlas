@@ -444,17 +444,7 @@ fn audit_proficiency_sources() {
             }
         }
         let paired = review.and_then(|entry| entry.paired.as_ref());
-        let facts = if ProficiencySupport::needs_links(&owner) {
-            super::links::resolve(&support, &owner, &index).0
-        } else {
-            support
-                .interpret_with_links(
-                    &crate::progression::RuleInputs::read(&owner),
-                    &[],
-                    &crate::progression::CreationInput::read(&owner),
-                )
-                .0
-        };
+        let facts = super::links::resolve(&support, &owner, &index).0;
         let key = owner.key().to_string();
         if let Some(binding) = paired {
             let checked = &facts.paired_awards;

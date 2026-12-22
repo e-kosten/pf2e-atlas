@@ -11,7 +11,6 @@ pub struct PairedAward {
     pub occurrence: Option<String>,
     pub target: RecordKey,
     pub producer: usize,
-    pub flag: String,
     pub option: usize,
     pub value: String,
 }
@@ -176,7 +175,6 @@ impl Context<'_> {
                 occurrence: link.occurrence.clone(),
                 target: fact.target.clone(),
                 producer,
-                flag: review.flag.clone(),
                 option,
                 value: fact.skill.to_ascii_lowercase(),
             });

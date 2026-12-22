@@ -164,12 +164,10 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                     }
                     outcomes.observe_links(&rules, &row.get::<_, String>(5)?, &links);
                 }
-                if let Some(candidate) =
-                    atlas_record::progression::ProgressionCandidate::from_record(
-                        &rules,
-                        &row.get::<_, String>(4)?,
-                    )
-                {
+                if let Some(candidate) = atlas_record::progression::ProgressionCandidate::from_rules(
+                    &rules,
+                    &row.get::<_, String>(4)?,
+                ) {
                     progression_index.insert_candidate(candidate);
                 }
                 atlas_record::source_record::owned_action_localizations(&record, context.audience)

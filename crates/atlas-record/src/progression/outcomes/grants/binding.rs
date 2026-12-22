@@ -356,11 +356,11 @@ impl Award {
         Some(rows)
     }
 
-    fn grant_key(&self, inputs: &Inputs) -> Option<String> {
+    fn grant_key(&self, rules: &RuleInputs<'_>) -> Option<String> {
         Some(match &self.key {
             AwardKey::Description(suffix) => format!("{}:{suffix}", access::description()),
             AwardKey::Producer { prompt } => {
-                format!("/system/rules/{}:training", inputs.prompt(prompt)?)
+                format!("/system/rules/{}:training", rules.prompt(prompt)?.0)
             }
         })
     }
@@ -372,7 +372,7 @@ impl Award {
         fields: &[&str],
         original: Vec<PendingRank>,
     ) -> Option<Pending> {
-        let key = self.grant_key(inputs)?;
+        let key = self.grant_key(context.rules)?;
         let mut base = if !self.options.is_empty() {
             self.bundles(fields, &original)?
         } else if self.grant.is_empty() {
@@ -690,7 +690,7 @@ pub(in crate::progression::outcomes) fn coawards(
         .flat_map(|t| &t.award)
         .filter_map(|award| {
             let target = award.coaward.as_ref()?;
-            let key = award.grant_key(&Inputs::new(rules))?;
+            let key = award.grant_key(rules)?;
             let grant = evidence.grants.iter().find(|g| g.key == key)?;
             let mut choices = grant.rank_options();
             let (Some(choice), None) = (choices.next(), choices.next()) else {

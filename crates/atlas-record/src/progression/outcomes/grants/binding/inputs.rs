@@ -78,7 +78,7 @@ impl Training {
             .iter()
             .map(|a| {
                 inputs.fields(a).unwrap();
-                a.grant_key(&inputs).unwrap()
+                a.grant_key(context.rules).unwrap()
             })
             .collect()
     }

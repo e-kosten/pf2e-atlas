@@ -29,8 +29,7 @@ pub use outcomes::{
     ActivationCondition, CheckedSubstitution, CreationInput, CreationProjection,
     CreationSupplement, OutcomeDuration, OutcomeSelection, PairedAward, ProficiencyDiagnostic,
     ProficiencyEvidence, ProficiencyIssue, ProficiencyLink, ProficiencyOutcome, ProficiencySupport,
-    StartingGroup, StartingOption, SubstitutionClaim, SubstitutionDecision, feat_substitutions,
-    proficiency_evidence, restricted_lore, symbolic_providers,
+    StartingGroup, StartingOption, SubstitutionDecision, proficiency_evidence, restricted_lore,
 };
 mod spell_advancement;
 pub use spell_advancement::SpellAdvancementPreparation;
@@ -294,8 +293,19 @@ pub struct ProgressionIndex {
 }
 
 impl ProgressionCandidate {
-    pub fn from_record(rules: &RuleInputs<'_>, source_path: &str) -> Option<Self> {
-        let record = rules.record;
+    pub fn from_record(record: &SourceBackedRecord, source_path: &str) -> Option<Self> {
+        Self::read(record, source_path, None)
+    }
+
+    pub fn from_rules(rules: &RuleInputs<'_>, source_path: &str) -> Option<Self> {
+        Self::read(rules.record, source_path, Some(rules))
+    }
+
+    fn read(
+        record: &SourceBackedRecord,
+        source_path: &str,
+        prepared: Option<&RuleInputs<'_>>,
+    ) -> Option<Self> {
         if !participates_in_title_lookup(record.key().pack().as_str()) {
             return None;
         }
@@ -307,6 +317,11 @@ impl ProgressionCandidate {
             return None;
         }
         let name = SourceNodeView::Item(item).name().value()?.to_owned();
+        let expected = build_condition::expected_choices(record.key(), item);
+        let assurance = name == "Assurance";
+        let decoded = (prepared.is_none() && (assurance || !expected.is_empty()))
+            .then(|| RuleInputs::read(record));
+        let rules = prepared.or(decoded.as_ref());
         let class_feature = item
             .feat_category()
             .value()
@@ -339,7 +354,7 @@ impl ProgressionCandidate {
             key: record.key().clone(),
             family,
             class_feature,
-            assurance_skill_choice: name == "Assurance" && has_assurance_skill_choice(rules),
+            assurance_skill_choice: assurance && rules.is_some_and(has_assurance_skill_choice),
             verified_example: binding::matches_example(record, item),
             name,
             archetype: archetype_folder(source_path).map(str::to_owned),
@@ -351,7 +366,9 @@ impl ProgressionCandidate {
                     .value()
                     .is_some_and(|traits| traits.iter().any(|key| key == "stance")),
             class_choices,
-            item_choices: build_condition::declared_choices(rules, item),
+            item_choices: rules
+                .map(|rules| build_condition::declared_choices(rules, expected))
+                .unwrap_or_default(),
             philosophy: matches!(item, ItemSourceView::DeitySource(deity)
                 if deity.system.as_value().is_some_and(|system| system.category.as_value()
                     == Some(&atlas_foundry_model::generated::DeityCategory::Philosophy))),
@@ -372,9 +389,7 @@ impl ProgressionIndex {
     }
 
     pub fn insert(&mut self, record: &SourceBackedRecord, source_path: &str) {
-        if let Some(candidate) =
-            ProgressionCandidate::from_record(&RuleInputs::read(record), source_path)
-        {
+        if let Some(candidate) = ProgressionCandidate::from_record(record, source_path) {
             self.insert_candidate(candidate);
         }
     }

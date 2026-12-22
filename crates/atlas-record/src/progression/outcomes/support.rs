@@ -1,5 +1,5 @@
 //! Only admitted linked records may supply evidence for a claim.
-//! Publication, deep validation and page replay use the same interpreter.
+//! Publication and deep validation use the same interpreter.
 use super::*;
 use atlas_domain::GuardTest;
 use atlas_domain::RecordKey;
@@ -96,7 +96,7 @@ impl Witness<'_> {
 #[derive(Default)]
 struct Links {
     targets: BTreeMap<&'static RecordKey, Vec<(&'static RecordKey, Witness<'static>)>>,
-    linked_owners: std::collections::BTreeSet<&'static RecordKey>,
+    #[cfg(test)]
     dependencies: BTreeMap<&'static RecordKey, Vec<&'static RecordKey>>,
     additional_lore: Option<&'static RecordKey>,
 }
@@ -105,14 +105,12 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
     let mut links = Links::default();
     for (owner, entry) in CATALOG.iter().flatten() {
         let mut link = |target: &'static RecordKey, witness: Witness<'static>| {
-            if !matches!(witness, Witness::Clause(_)) {
-                links.linked_owners.insert(owner);
-            }
             links
                 .targets
                 .entry(target)
                 .or_default()
                 .push((owner, witness));
+            #[cfg(test)]
             links.dependencies.entry(owner).or_default().push(target);
         };
         for paired in entry.paired.iter().flat_map(|p| &p.options) {
@@ -167,10 +165,7 @@ pub struct ProficiencySupport {
 }
 
 impl ProficiencySupport {
-    pub fn needs_links(record: &SourceBackedRecord) -> bool {
-        LINKS.linked_owners.contains(record.key()) || lore::inheritance(record).is_some()
-    }
-
+    #[cfg(test)]
     pub fn dependencies(record: &SourceBackedRecord) -> Vec<&'static RecordKey> {
         let mut deps = LINKS
             .dependencies

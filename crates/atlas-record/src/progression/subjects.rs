@@ -499,15 +499,14 @@ pub(super) fn initial_training(
     let lore = creation.lore.value().unwrap_or_default();
     let mut slots = Vec::new();
     for (index, skill) in skills.into_iter().flatten().enumerate() {
-        if let Some(name) = super::outcomes::creation::skill_name(skill)
-            && let Some(subject) = named_skill(&name)
-        {
+        if let Some(name) = super::outcomes::creation::skill_name(skill) {
+            let limited = super::outcomes::temporary::limited(rules.record, &name, false);
             let mut row = PendingRank::fixed(
                 format!("/system/trainedSkills/value/{index}"),
-                subject,
+                ProficiencySubject::Skill { name },
                 ProficiencyRank::Trained,
             );
-            if super::outcomes::temporary::limited(rules.record, &name, false) {
+            if limited {
                 row.effect.lifetime = atlas_domain::GrantLifetime::Unknown;
             }
             slots.push(row);

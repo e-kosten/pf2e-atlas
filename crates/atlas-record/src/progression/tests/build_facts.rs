@@ -20,6 +20,39 @@ fn iruxi_choice(flag: &str, value: &str) -> SourceBackedRecord {
 }
 
 #[test]
+fn title_evidence_checks_both_the_name_and_reviewed_item_key() {
+    let prompt = json!({"key": "ChoiceSet", "flag": "assurance", "choices": {"config": "skills"}});
+    for (writers, valid) in [
+        (vec![], false),
+        (vec![prompt.clone()], true),
+        (vec![prompt.clone(), prompt], false),
+        (
+            vec![json!({"key":"ChoiceSet","flag":"assurance","choices":false})],
+            false,
+        ),
+    ] {
+        let mut rules = vec![json!({"key":"ChoiceSet", "flag":"iruxiArmaments",
+            "choices":[{"value":"fangs","label":"Fangs"}]})];
+        rules.extend(writers);
+        let source = record(
+            "feats-srd",
+            json!({
+                "_id": IRUXI, "name":"Assurance", "type":"feat", "system":{"rules":rules}
+            }),
+        );
+        let inputs = RuleInputs::read(&source);
+        for candidate in [
+            ProgressionCandidate::from_record(&source, "item.json"),
+            ProgressionCandidate::from_rules(&inputs, "item.json"),
+        ] {
+            let candidate = candidate.unwrap();
+            assert_eq!(candidate.assurance_skill_choice, valid);
+            assert_eq!(candidate.item_choices, [ItemChoiceRequirement::IruxiFangs]);
+        }
+    }
+}
+
+#[test]
 fn qualified_attack_choice_keeps_exact_selector_and_does_not_resolve_a_namesake() {
     let text = "Iruxi Armaments (Fangs)";
     let user = feat("feats-srd", "BuildFeat0000001", "Envenom Fangs", &[text]);

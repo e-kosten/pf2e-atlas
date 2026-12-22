@@ -5,7 +5,6 @@ use atlas_domain::GuardTest;
 mod audit;
 pub(super) mod background;
 mod catalog;
-pub use catalog::symbolic_providers;
 mod choices;
 mod paired;
 pub use paired::PairedAward;
@@ -223,9 +222,7 @@ fn members() -> impl Iterator<Item = atlas_domain::SkillBinding> {
 pub(super) mod links;
 pub use links::ProficiencyLink;
 mod substitutions;
-pub use substitutions::{
-    CheckedSubstitution, SubstitutionClaim, SubstitutionDecision, feat_substitutions,
-};
+pub use substitutions::{CheckedSubstitution, SubstitutionDecision};
 
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
     ProficiencySupport::default()

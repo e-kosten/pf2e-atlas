@@ -6,7 +6,6 @@ use crate::progression::FixedSkillGrant;
 use atlas_domain::{
     FeatSubstitution, Grant, GrantLifetime, OutcomeSelection, ProficiencyChange, RecordKey,
 };
-use std::sync::LazyLock;
 
 #[derive(Clone)]
 pub struct CheckedSubstitution {
@@ -15,34 +14,10 @@ pub struct CheckedSubstitution {
 }
 
 /// A reviewed source claim survives a changed or unresolved destination.
-#[derive(Clone, Copy)]
-pub struct SubstitutionClaim {
-    pub owner: &'static RecordKey,
-    pub original_uuid: &'static str,
-    pub pair: &'static FeatSubstitution,
-}
-
-pub fn feat_substitutions() -> impl Iterator<Item = SubstitutionClaim> {
-    static CLAIMS: LazyLock<Vec<SubstitutionClaim>> = LazyLock::new(|| {
-        reviewed::CATALOG
-            .iter()
-            .flatten()
-            .filter_map(|(owner, entry)| {
-                let award = entry
-                    .training
-                    .as_ref()?
-                    .award
-                    .iter()
-                    .find(|a| a.with_replacement.is_some())?;
-                Some(SubstitutionClaim {
-                    owner,
-                    original_uuid: award.original_uuid.as_deref()?,
-                    pair: award.with_replacement.as_ref()?,
-                })
-            })
-            .collect()
-    });
-    CLAIMS.iter().copied()
+struct SubstitutionClaim {
+    owner: &'static RecordKey,
+    original_uuid: &'static str,
+    pair: &'static FeatSubstitution,
 }
 
 pub(super) fn claimed_rule(rule: &super::RuleSource, uuid: &str) -> bool {
@@ -67,7 +42,7 @@ impl ProficiencySupport {
         let source = rules.record;
         let mut evidence = super::interpret(rules, self, links, creation);
         let mut decision = SubstitutionDecision::default();
-        let Some(claim) = feat_substitutions().find(|c| c.owner == source.key()) else {
+        let Some(claim) = SubstitutionClaim::for_owner(source.key()) else {
             return (evidence, decision);
         };
         let pair = claim.pair;
@@ -126,6 +101,21 @@ impl ProficiencySupport {
 }
 
 impl SubstitutionClaim {
+    fn for_owner(key: &RecordKey) -> Option<Self> {
+        let (owner, entry) = reviewed::CATALOG.as_ref().ok()?.get_key_value(key)?;
+        let award = entry
+            .training
+            .as_ref()?
+            .award
+            .iter()
+            .find(|a| a.with_replacement.is_some())?;
+        Some(Self {
+            owner,
+            original_uuid: award.original_uuid.as_deref()?,
+            pair: award.with_replacement.as_ref()?,
+        })
+    }
+
     // A changed guard or a rewrite to a direct ID cannot free the original
     // automation. Prefer the exact claim so independent grants can coexist.
     fn reserved(&self, fields: &[String], field: &str, target: Option<&RecordKey>) -> bool {

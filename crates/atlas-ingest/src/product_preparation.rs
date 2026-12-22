@@ -440,10 +440,8 @@ pub(crate) fn prepare(
                                 "pf2e",
                                 &pack.pack_id,
                             ) {
-                                observation.progression = ProgressionCandidate::from_record(
-                                    &RuleInputs::read(&record),
-                                    &path_relative,
-                                );
+                                observation.progression =
+                                    ProgressionCandidate::from_record(&record, &path_relative);
                             }
                             let journal = node.document_kind() == "JournalEntry"
                                 && node
