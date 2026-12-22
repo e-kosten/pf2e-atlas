@@ -211,7 +211,7 @@ export function ProgressionPage() {
     >
       {({ detail, openingSubject, cancelActivation, onReload }) => (
         <main className="directory-page progression-page">
-          {finderOpen && <DirectoryHeader title="Progression" />}
+          {finderOpen && rejected && <DirectoryHeader title="Progression" />}
           {location.invalid && (
             <p role="status">
               This progression link is invalid. Choose a subject below.

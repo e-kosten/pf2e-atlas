@@ -457,7 +457,7 @@ test("distinguishes a spell and its qualified requirement in search", async ({
   ).toBeVisible();
   await expect(
     page
-      .getByRole("region", { name: "Referenced records" })
+      .getByRole("region", { name: "Referenced record", exact: true })
       .getByRole("link", { name: "Dispel Magic", exact: true }),
   ).toBeVisible();
   await page
@@ -1370,8 +1370,8 @@ test("opens the complete ancestry feat browser after heritage and grant rules", 
   expect(featsBox.x).toBeCloseTo(choicesBox.x, 0);
   expect(grantsBox.x).toBeCloseTo(choicesBox.x, 0);
   expect(featsBox.width).toBeCloseTo(choicesBox.width, 0);
-  expect(grantsBox.y).toBeGreaterThanOrEqual(choicesBox.bottom);
-  expect(featsBox.y).toBeGreaterThanOrEqual(grantsBox.bottom);
+  expect(choicesBox.y).toBeGreaterThanOrEqual(grantsBox.bottom);
+  expect(featsBox.y).toBeGreaterThanOrEqual(choicesBox.bottom);
 
   const evidence = feats.getByRole("link", {
     name: "Ancestry feat source",
@@ -2087,11 +2087,14 @@ test("shows full skill grant names and skips ancestry witness links", async ({
   await page.goto("/characters/progression?q=Irriseni%20Ice-Witch");
   await page.getByRole("link", { name: "Irriseni Ice-Witch", exact: true }).click();
   const access = page.getByRole("region", { name: "Ancestry access", exact: true });
-  await expect(access.getByText("Offered level 13", { exact: true })).toBeVisible();
+  await expect(
+    access.getByText("Ancestry feat at level 13", { exact: true }),
+  ).toBeVisible();
   await expect(
     access.getByRole("link", { name: "Read Human", exact: true }),
   ).toBeVisible();
-  await expect(access.getByText("Human ancestry feat pool")).toBeVisible();
+  await expect(access.getByRole("link", { name: "Human", exact: true })).toBeVisible();
+  await expect(access.getByText("Human ancestry feat pool")).toHaveCount(0);
   await expect(access.getByRole("link", { name: /source|rule/i })).toHaveCount(0);
   await expect(access.getByText("Rule details", { exact: true })).toHaveCount(0);
 });
@@ -2410,8 +2413,8 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   await trigger.press("Enter");
   for (const name of [
     "Advancement by level",
-    "Class archetypes",
     "Proficiencies",
+    "Class archetypes",
     "Class feats",
   ]) {
     await page.keyboard.press("Tab");
@@ -2581,4 +2584,63 @@ test("keeps two evolution conditions distinct within one source section", async 
       .filter({ has: page.locator("[data-atlas-passage-target]") });
     await expect(section.getByRole("link", { name: title, exact: true })).toBeVisible();
   }
+});
+
+test("keeps compact group jumps on the selected heading and the first entry reachable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/characters/progression?browse=archetypes");
+  const menus = page.locator(".progression-finder__menus");
+  await menus
+    .getByRole("combobox", { name: "Jump to directory section" })
+    .press("Enter");
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: "S–Z" })
+    .click();
+  const heading = page.getByRole("heading", { name: "S–Z", exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(
+    page
+      .getByRole("list", { name: "Other archetypes S–Z", exact: true })
+      .getByRole("link")
+      .first(),
+  ).toBeFocused();
+});
+
+test("Natural Ambition aligns access rows and keeps the same order in the outline and compact menu", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3APodajLVxqYSAqVox");
+  const outline = page.getByRole("navigation", { name: "On this page" });
+  const labels = ["Ancestry access", "Available through", "Possible choices"];
+  const list = page.locator(".progression-list-reading");
+  const buttons = outline.getByRole("button");
+  await expect(buttons).toHaveText([
+    "Ancestry access1",
+    "Available through2",
+    /^Possible choices\d{3,}$/,
+  ]);
+  await expect(list.locator("[data-list-section]")).toHaveText(labels);
+  const peers = list.locator(
+    ".record-progression__identity[data-peer] .record-progression__name",
+  );
+  await expect(peers).toHaveText(["Human", "Adopted Ancestry", "Ancestral Paragon"]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(() =>
+        peers.evaluateAll(
+          (els) => new Set(els.map((el) => el.getBoundingClientRect().left)).size,
+        ),
+      )
+      .toBe(1);
+  }
+  await outline.getByRole("button", { name: "On this page" }).click();
+  await expect(outline.getByRole("listitem")).toHaveText(labels);
+  await outline.getByRole("button", { name: "Possible choices" }).click();
+  await expect(list.getByRole("heading", { name: "Possible choices" })).toBeFocused();
 });

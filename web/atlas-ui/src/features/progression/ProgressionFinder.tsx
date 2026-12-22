@@ -2,12 +2,22 @@ import { progressionScrollOwner } from "../../shared/records/progressionScroller
 import { ProgressionRelationshipIdentity } from "../../shared/records/ProgressionRelationship";
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
-import { Button, Input, type InputRef } from "antd";
-import { BookOpen, Search } from "lucide-react";
+import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
+import { Button, Input, Select, type InputRef } from "antd";
+import {
+  BookOpen,
+  Search,
+  GraduationCap,
+  Shield,
+  Swords,
+  Dna,
+  PawPrint,
+} from "lucide-react";
 import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -96,7 +106,7 @@ export function ProgressionFinder({
   active: boolean;
 }) {
   const openReference = useReferenceRecordNavigation();
-  const categoriesLabel = useId();
+  const directoryId = useId();
   const field = useRef<InputRef>(null);
   const results = useRef<HTMLDivElement>(null);
   const scrollOwner = () => results.current && progressionScrollOwner(results.current);
@@ -149,7 +159,8 @@ export function ProgressionFinder({
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
   const matches = query.data?.pages.flatMap((page) => page.matches) ?? [];
-  const groups = query.data?.pages[0]?.directory ?? [];
+  const directory = query.data?.pages[0]?.directory;
+  const groups = directory ?? [];
   const hasMatches = matches.length > 0 || groups.length > 0;
   const previous = query.data?.pages[0]?.finderInput;
   const retaining = hasMatches && (pendingText || query.isPlaceholderData);
@@ -157,6 +168,87 @@ export function ProgressionFinder({
   const grid = shown?.kind === "browse" && shown.category === "skills";
   const compactCompanions = shown?.kind === "browse" && shown.category === "companions";
 
+  const directoryCategory = shown?.kind === "browse" ? shown.category : undefined;
+  const sections = useMemo(
+    () =>
+      (directory ?? []).map((group) => ({
+        ...group,
+        id: directoryId + "-" + directoryCategory + "-" + group.key,
+        ranges:
+          directoryCategory === "archetypes" && group.key === "other"
+            ? alphabeticalGroups(group)
+            : [],
+      })),
+    [directory, directoryCategory, directoryId],
+  );
+  const targets = useMemo(
+    () =>
+      directoryCategory === "classes"
+        ? []
+        : sections.flatMap(({ id, label, ranges }) => [
+            { id, label, sub: false },
+            ...ranges.map((range) => ({
+              id: id + "-" + range.key,
+              label: range.label,
+              sub: true,
+            })),
+          ]),
+    [sections, directoryCategory],
+  );
+  const [visible, setVisible] = useState<string>();
+  // The short landscape layout scrolls the entire Finder. Preserve the first
+  // visible entry when reflow changes either row heights or the scroll owner.
+  useLayoutEffect(() => {
+    const list = results.current;
+    if (!list) return;
+    let anchor: { row: HTMLElement; offset: number } | undefined;
+    let pane = progressionScrollOwner(list);
+    function capture() {
+      if (!list) return;
+      const top = pane.getBoundingClientRect().top;
+      const rows = list.getElementsByTagName("li");
+      let low = 0;
+      let high = rows.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (rows[middle].getBoundingClientRect().bottom > top) high = middle;
+        else low = middle + 1;
+      }
+      const row = rows[low];
+      anchor =
+        pane.scrollTop > 0 && row
+          ? { row, offset: row.getBoundingClientRect().top - top }
+          : undefined;
+      const current = [...targets]
+        .reverse()
+        .find(
+          ({ id }) =>
+            (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <=
+            top + 12,
+        );
+      setVisible(current?.id ?? targets[0]?.id);
+    }
+    function reflow() {
+      if (!list) return;
+      pane = progressionScrollOwner(list);
+      if (anchor?.row.isConnected)
+        pane.scrollTop +=
+          anchor.row.getBoundingClientRect().top -
+          pane.getBoundingClientRect().top -
+          anchor.offset;
+      capture();
+    }
+    const frame = list.parentElement;
+    frame?.addEventListener("scroll", capture, true);
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(reflow);
+    observer?.observe(list);
+    capture();
+    return () => {
+      frame?.removeEventListener("scroll", capture, true);
+      observer?.disconnect();
+    };
+  }, [targets]);
   const settledQuery = text ? settledText : "";
   const category = draft.category;
   const shownCriteria: ProgressionResults =
@@ -310,6 +402,7 @@ export function ProgressionFinder({
         );
       }}
     >
+      <DirectoryHeader title="Progression" />
       <div className="progression-finder__controls">
         <Input
           ref={field}
@@ -319,7 +412,7 @@ export function ProgressionFinder({
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          placeholder="Find a progression subject"
+          placeholder="Search all progression subjects"
           prefix={<Search size={16} aria-hidden="true" />}
           onChange={(event) =>
             update({ ...draft, text: limitProgressionText(event.target.value) })
@@ -333,32 +426,16 @@ export function ProgressionFinder({
             target.focus();
           }}
         />
-        <div className="progression-finder__category-caption">
-          <span id={categoriesLabel}>Browse by category</span>
-          <span aria-hidden={!text || undefined}>
-            Choosing a category clears the search.
-          </span>
-        </div>
-        <div
-          className="progression-finder__categories"
-          role="group"
-          aria-labelledby={categoriesLabel}
-        >
-          {categories.map(({ id, label }) => (
-            <Button
-              key={id}
-              type={!text && draft.category === id ? "primary" : "default"}
-              aria-pressed={!text && draft.category === id}
-              onClick={() => update({ text: "", category: id })}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
         <ProgressionPreparationStatus
           message={retaining ? `Updating results for ${text || label}…` : undefined}
         />
       </div>
+      <BrowseIndex
+        selected={text ? undefined : category}
+        select={(category) => update({ text: "", category })}
+        targets={text || retaining ? [] : targets}
+        current={visible}
+      />
       <div className="progression-finder__results" ref={results}>
         {!retaining && (pendingText || query.isPending) && (
           <LoadingStatus label="Finding progression subjects…" />
@@ -397,10 +474,17 @@ export function ProgressionFinder({
         {shown?.kind === "browse" && groups.length > 0 && (
           <ProgressionDirectory
             category={shown.category}
-            groups={groups}
+            groups={sections}
             subjectLink={(node) => subjectLink(node, node.label, true)}
             readResult={readResult}
           />
+        )}
+        {matches.length > 0 && shown?.kind === "search" && <h2>Search results</h2>}
+        {grid && matches.length > 0 && (
+          <div className="progression-directory__columns progression-directory__skills">
+            <span>Skill</span>
+            <span>Proficiency rank</span>
+          </div>
         )}
         {matches.length > 0 && (
           <ul
@@ -488,81 +572,99 @@ function jumpToHeading(id: string) {
   target?.focus({ preventScroll: true });
 }
 
-function DirectoryJumps({
-  label,
+type Jump = { id: string; label: string; sub: boolean };
+const icons = {
+  skills: GraduationCap,
+  classes: Shield,
+  archetypes: Swords,
+  ancestries: Dna,
+  companions: PawPrint,
+};
+
+function BrowseIndex({
+  selected,
+  select,
   targets,
+  current,
 }: {
-  label: string;
-  targets: { id: string; label: string }[];
+  selected?: ProgressionBrowseCategory;
+  select: (category: ProgressionBrowseCategory) => void;
+  targets: Jump[];
+  current?: string;
 }) {
-  if (targets.length < 2) return null;
-  return (
-    <nav className="progression-directory__jumps" aria-label={label}>
-      {targets.map((target) => (
+  const jumps = (nested: boolean) =>
+    targets
+      .filter((t) => t.sub === nested)
+      .map(({ id, label }) => (
         <Button
-          key={target.id}
+          key={id}
           type="link"
-          size="small"
-          onClick={() => jumpToHeading(target.id)}
+          aria-current={current === id ? "location" : undefined}
+          onClick={() => jumpToHeading(id)}
         >
-          {target.label}
+          {label}
         </Button>
-      ))}
-    </nav>
-  );
-}
-
-function ProgressionDirectory({
-  category,
-  groups,
-  ...actions
-}: DirectoryItemActions & {
-  category: ProgressionBrowseCategory;
-  groups: ProgressionDirectoryGroupView[];
-}) {
-  const prefix = useId();
-  const sectionId = (key: string) => `${prefix}-${category}-${key}`;
+      ));
   return (
-    <div className="progression-directory">
-      <DirectoryJumps
-        label="Jump to directory section"
-        targets={groups.map(({ key, label }) => ({ id: sectionId(key), label }))}
-      />
-      {groups.map((group) => (
-        <section className="progression-directory__group" key={group.key}>
-          {category !== "classes" && (
-            <h3 id={sectionId(group.key)} tabIndex={-1}>
-              {group.label}
-            </h3>
+    <aside className="progression-finder__index">
+      {!selected && <p>Choosing a category clears the search.</p>}
+      <div
+        className="progression-finder__categories"
+        role="group"
+        aria-label="Browse by category"
+      >
+        {categories.map(({ id, label }) => {
+          const Icon = icons[id];
+          return (
+            <Button
+              key={id}
+              type="text"
+              icon={<Icon size={18} aria-hidden="true" />}
+              aria-pressed={selected === id}
+              onClick={() => select(id)}
+            >
+              {label}
+            </Button>
+          );
+        })}
+      </div>
+      {!!targets.length && (
+        <nav
+          className="progression-directory__jumps"
+          aria-label="Jump to directory section"
+        >
+          {jumps(false)}
+          {targets.some((t) => t.sub) && (
+            <nav aria-label="Jump to other archetypes by name">{jumps(true)}</nav>
           )}
-          {category === "archetypes" && group.key === "other" ? (
-            <AlphabeticalDirectory
-              id={sectionId(group.key)}
-              group={group}
-              {...actions}
-            />
-          ) : (
-            <DirectoryEntries
-              category={category}
-              entries={group.entries}
-              label={category === "classes" ? "Progression subjects" : group.label}
-              {...actions}
-            />
-          )}
-        </section>
-      ))}
-    </div>
+        </nav>
+      )}
+      <div className="progression-finder__menus">
+        <Select
+          aria-label="Browse by category"
+          value={selected}
+          placeholder="Browse instead"
+          showSearch={false}
+          options={categories.map(({ id, label }) => ({ label, value: id }))}
+          onChange={select}
+        />
+        {!!targets.length && (
+          <Select
+            aria-label="Jump to directory section"
+            value={current}
+            placeholder="Jump to…"
+            showSearch={false}
+            options={targets.map(({ id, label }) => ({ label, value: id }))}
+            popupMatchSelectWidth={false}
+            onSelect={(id) => requestAnimationFrame(() => jumpToHeading(id))}
+          />
+        )}
+      </div>
+    </aside>
   );
 }
 
-function AlphabeticalDirectory({
-  id,
-  group,
-  ...actions
-}: DirectoryItemActions & {
-  id: string;
-  group: ProgressionDirectoryGroupView;
-}) {
+function alphabeticalGroups(group: ProgressionDirectoryGroupView) {
   const classified = group.entries.map((entry) => ({
     entry,
     initial: entry.node.label
@@ -589,106 +691,218 @@ function AlphabeticalDirectory({
       label: "Other titles",
       entries: unclassified,
     });
-  const visible = buckets.filter(({ entries }) => entries.length);
+  return buckets.filter(({ entries }) => entries.length);
+}
+
+function ProgressionDirectory({
+  category,
+  groups,
+  ...actions
+}: DirectoryItemActions & {
+  category: ProgressionBrowseCategory;
+  groups: (ProgressionDirectoryGroupView & {
+    id: string;
+    ranges: ReturnType<typeof alphabeticalGroups>;
+  })[];
+}) {
   return (
-    <>
-      <DirectoryJumps
-        label="Jump to other archetypes by name"
-        targets={visible.map(({ key, label }) => ({ id: `${id}-${key}`, label }))}
-      />
-      {visible.map(({ key, label, entries }) => (
-        <div className="progression-directory__range" key={key}>
-          <h4 id={`${id}-${key}`} tabIndex={-1}>
-            {label}
-          </h4>
-          <DirectoryEntries
-            category="archetypes"
-            entries={entries}
-            label={`${group.label} ${label}`}
-            {...actions}
-          />
-        </div>
+    <div className="progression-directory">
+      {groups.map(({ key, label, id, entries, ranges }) => (
+        <section className="progression-directory__group" key={key}>
+          {ranges.length ? (
+            <>
+              <h2 tabIndex={-1} id={id}>
+                {label}
+              </h2>
+              {ranges.map((range) => (
+                <DirectoryEntries
+                  key={range.key}
+                  id={id + "-" + range.key}
+                  category={category}
+                  group={key}
+                  label={label + " " + range.label}
+                  heading={range.label}
+                  entries={range.entries}
+                  nested
+                  {...actions}
+                />
+              ))}
+            </>
+          ) : (
+            <DirectoryEntries
+              id={id}
+              category={category}
+              group={key}
+              entries={entries}
+              heading={category === "classes" ? undefined : label}
+              label={category === "classes" ? "Progression subjects" : label}
+              {...actions}
+            />
+          )}
+        </section>
       ))}
-    </>
+    </div>
   );
 }
 
 function DirectoryEntries({
   category,
+  id,
+  group,
+  heading,
+  nested,
   entries,
   label,
   subjectLink,
   readResult,
 }: DirectoryItemActions & {
   category: ProgressionBrowseCategory;
+  id: string;
+  group: string;
+  heading?: string;
+  nested?: boolean;
   entries: ProgressionDirectoryEntryView[];
   label: string;
 }) {
   const rulesLabel = category === "classes" ? "Class rules" : "Archetype rules";
+  const ancestry = category === "ancestries";
+  const heritage = ancestry && (group === "versatile" || group === "unlinked");
+  const archetype = category === "archetypes";
+  const sourceTitle =
+    ancestry &&
+    entries[0]?.source &&
+    entries.every((e) => e.source === entries[0].source)
+      ? entries[0].source
+      : undefined;
+  const commonLevel =
+    archetype &&
+    entries[0]?.node.level != null &&
+    entries.every((e) => e.node.level === entries[0].node.level)
+      ? entries[0].node.level
+      : undefined;
+  const column = heritage
+    ? "Heritage"
+    : ancestry
+      ? "Ancestry"
+      : archetype
+        ? "Archetype"
+        : "Class";
+  const detailTitle = ancestry ? "Heritages" : archetype ? "Level" : "Key attribute";
+  const Heading = nested ? "h3" : "h2";
   return (
-    <ul
-      className="progression-finder__matches progression-directory__entries"
-      aria-label={label}
+    <div
+      className="progression-directory__table"
+      data-category={category}
+      data-heritage={heritage || undefined}
+      data-uniform={commonLevel != null || undefined}
     >
-      {entries.map(({ node, explorable, source, detail, journal, heritage_count }) => {
-        const facts = [
-          source,
-          category === "archetypes" && detail === `${node.label} Dedication`
-            ? undefined
-            : detail,
-          heritage_count > 0 &&
-            `${heritage_count} ${heritage_count === 1 ? "heritage" : "heritages"}`,
-        ].filter((fact): fact is string => Boolean(fact));
-        const record = explorable ? undefined : node.navigation;
-        const actions = (record || journal) && (
-          <>
-            {record && (
-              <AtlasLink
-                {...recordDestination({
-                  recordKey: record.record_key,
-                  selection: record,
-                })}
-                data-finder-result
-                data-progression-subject={JSON.stringify(node.subject)}
-                aria-label={`Read ${node.label}`}
-                onClick={(event) => readResult(event, node, record, false)}
+      <div className="progression-directory__header">
+        {heading && (
+          <div className="progression-directory__title">
+            <Heading id={id} tabIndex={-1}>
+              {heading}
+            </Heading>
+            {commonLevel != null && <span>Level {commonLevel}</span>}
+            {sourceTitle && <span>{sourceTitle}</span>}
+          </div>
+        )}
+        <div className="progression-directory__columns">
+          <span>{column}</span>
+          {!heritage && commonLevel == null && <span>{detailTitle}</span>}
+          {!sourceTitle && <span>Source</span>}
+        </div>
+      </div>
+      <ul
+        className="progression-finder__matches progression-directory__entries"
+        aria-label={label}
+      >
+        {entries.map(
+          ({ node, explorable, source, detail, journal, heritage_count }) => {
+            const record = explorable ? undefined : node.navigation;
+            const actions = (record || journal) && (
+              <>
+                {record && (
+                  <AtlasLink
+                    {...recordDestination({
+                      recordKey: record.record_key,
+                      selection: record,
+                    })}
+                    data-finder-result
+                    data-progression-subject={JSON.stringify(node.subject)}
+                    aria-label={`Read ${node.label}`}
+                    onClick={(event) => readResult(event, node, record, false)}
+                  >
+                    Read record
+                  </AtlasLink>
+                )}
+                {journal && (
+                  <AtlasTooltip title={rulesLabel}>
+                    <AtlasButtonLink
+                      {...recordDestination({
+                        recordKey: journal.record_key,
+                        selection: journal,
+                      })}
+                      className="inline-icon-action progression-directory__rules"
+                      type="text"
+                      icon={<BookOpen size={14} aria-hidden="true" />}
+                      aria-label={`Read ${node.label} ${rulesLabel.toLowerCase()}`}
+                      data-directory-rules
+                      data-progression-subject={JSON.stringify(node.subject)}
+                      onClick={(event) => readResult(event, node, journal, true)}
+                    />
+                  </AtlasTooltip>
+                )}
+              </>
+            );
+            return (
+              <li
+                key={JSON.stringify(node.subject)}
+                className="progression-directory__entry"
               >
-                Read record
-              </AtlasLink>
-            )}
-            {journal && (
-              <AtlasTooltip title={rulesLabel}>
-                <AtlasButtonLink
-                  {...recordDestination({
-                    recordKey: journal.record_key,
-                    selection: journal,
-                  })}
-                  className="inline-icon-action progression-directory__rules"
-                  type="text"
-                  icon={<BookOpen size={14} aria-hidden="true" />}
-                  aria-label={`Read ${node.label} ${rulesLabel.toLowerCase()}`}
-                  data-directory-rules
-                  data-progression-subject={JSON.stringify(node.subject)}
-                  onClick={(event) => readResult(event, node, journal, true)}
-                />
-              </AtlasTooltip>
-            )}
-          </>
-        );
-        return (
-          <li
-            key={JSON.stringify(node.subject)}
-            className="progression-directory__entry"
-          >
-            <ProgressionRelationshipIdentity
-              title={explorable ? subjectLink(node) : node.label}
-              level={node.level}
-              facts={facts}
-              actions={actions}
-            />
-          </li>
-        );
-      })}
-    </ul>
+                <div>
+                  <ProgressionRelationshipIdentity
+                    title={explorable ? subjectLink(node) : node.label}
+                    actions={actions}
+                  />
+                  {archetype && detail && detail !== node.label + " Dedication" && (
+                    <div className="progression-directory__dedication">{detail}</div>
+                  )}
+                </div>
+                {!heritage && commonLevel == null && (
+                  <div className="progression-directory__fact">
+                    {ancestry
+                      ? heritage_count > 0 && (
+                          <>
+                            {heritage_count}
+                            <span>
+                              {" "}
+                              {heritage_count === 1 ? "heritage" : "heritages"}
+                            </span>
+                          </>
+                        )
+                      : archetype
+                        ? node.level != null && (
+                            <>
+                              <span>Level </span>
+                              {node.level}
+                            </>
+                          )
+                        : detail && (
+                            <>
+                              <span>Key attribute · </span>
+                              {detail}
+                            </>
+                          )}
+                  </div>
+                )}
+                {!sourceTitle && (
+                  <div className="progression-directory__source">{source}</div>
+                )}
+              </li>
+            );
+          },
+        )}
+      </ul>
+    </div>
   );
 }

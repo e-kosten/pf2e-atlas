@@ -521,7 +521,10 @@ describe("Progression graph relationships", () => {
         },
       ],
     );
-    expect(groups.map((group) => group.notes)).toEqual([["One", "Three"], ["Two"]]);
+    expect(groups.map(({ key, notes }) => [key, notes])).toEqual([
+      ["outcomes/proficiencies", ["Two"]],
+      ["outcomes/spellcasting", ["One", "Three"]],
+    ]);
   });
 
   it("keeps a reverse skill witness on its provider without inventing other skill paths", () => {

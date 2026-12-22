@@ -1,12 +1,15 @@
+import { orderSections, type Section } from "./progressionSections";
 import {
   progressionScrollBounds,
   progressionScrollTarget,
   progressionScroller,
 } from "./progressionScroller";
 import {
+  Fragment,
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -20,8 +23,8 @@ import { Button, Popover } from "antd";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { progressionNeedsReload } from "./recordExploreQueries";
-import { LoadingStatus } from "../ui/LoadingStatus";
-import { ListReads, createListReads } from "./progressionListReads";
+import { LoadingStatus, loadingFeedbackDelay } from "../ui/LoadingStatus";
+import { FirstListPage, ListReads, createListReads } from "./progressionListReads";
 import { ProgressionError } from "./ProgressionError";
 import type { ProgressionViewState } from "./progressionVisit";
 import type { ProgressionMode } from "../../app/progressionLocation";
@@ -207,6 +210,53 @@ export function ProgressionListSection({
   );
 }
 
+// A read can supply several sections and several reads can supply a single
+// destination. Keep the read's body keyed independently from the heading.
+export type ListPart = Section & {
+  body: ReactNode;
+  stream?: string;
+  compact?: boolean;
+  standalone?: boolean;
+  navigable?: boolean;
+};
+
+export function ProgressionSections({ parts }: { parts: readonly ListPart[] }) {
+  const sections = new Map<string, ListPart[]>();
+  for (const part of orderSections(parts)) {
+    const peers = sections.get(part.key) ?? [];
+    peers.push(part);
+    sections.set(part.key, peers);
+  }
+  return [...sections].map(([key, peers]) => {
+    const first = peers[0];
+    if (peers.every((p) => p.navigable === false && p.body == null)) return null;
+    if (first.standalone) return <Fragment key={key}>{first.body}</Fragment>;
+    return (
+      <ProgressionListSection
+        key={key}
+        title={first.title}
+        sectionKey={key}
+        navigable={peers.some((p) => p.navigable !== false)}
+        className={first.compact ? "record-progression__compact-rows" : undefined}
+      >
+        {peers.map(({ body, stream }) =>
+          stream ? (
+            <div
+              key={stream}
+              data-progression-pages={stream}
+              className="record-progression__contribution"
+            >
+              {body}
+            </div>
+          ) : (
+            <Fragment key={stream ?? key}>{body}</Fragment>
+          ),
+        )}
+      </ProgressionListSection>
+    );
+  });
+}
+
 export function ProgressionReadStatus({
   error,
   errorTitle,
@@ -303,14 +353,43 @@ function useListReadingPosition(reading: RefObject<HTMLDivElement | null>) {
   }, [reading]);
 }
 
+// Measure the opening sections and their outline together. Release as soon as
+// the first pages settle, with a short upper bound for slow optional reads.
+// Once released, never block interaction again during this visit to List.
+function useListOpening(initialQuery?: QueryKey) {
+  const client = useQueryClient();
+  // A staged switch or a return already has content. Never blank the new
+  // view on account of a background read that outlives its preparation.
+  // undefined before registration, a count during the first batch, then
+  // null once released. Mounts and unmounts in one commit settle together.
+  const [waiting, setWaiting] = useState<number | null | undefined>(() =>
+    initialQuery && !client.getQueryData(initialQuery) ? undefined : null,
+  );
+  const register = useCallback(() => {
+    setWaiting((n) => (n === null ? null : (n ?? 0) + 1));
+    return () => setWaiting((n) => (n == null ? n : n - 1));
+  }, []);
+  if (waiting === 0) setWaiting(null);
+  const opening = !!waiting;
+  useEffect(() => {
+    if (!opening) return;
+    const limit = setTimeout(() => setWaiting(null), loadingFeedbackDelay);
+    return () => clearTimeout(limit);
+  }, [opening]);
+  return { opening, register: waiting === null ? null : register };
+}
+
 export function ProgressionListLayout({
   children,
   queryKey,
+  initialQuery,
 }: {
   children: ReactNode;
   queryKey: QueryKey;
+  initialQuery?: QueryKey;
 }) {
   const [enqueue] = useState(createListReads);
+  const initial = useListOpening(initialQuery);
   const cache = useQueryClient().getQueryCache();
   const isRetaining = () =>
     cache
@@ -335,9 +414,11 @@ export function ProgressionListLayout({
   }, []);
   const [targets, setTargets] = useState<SectionTarget[]>([]);
   const totals = completedCounts(counts);
-  const hasShortcut = targets.some(
-    ({ node }) => (totals.get(node.dataset.listSection ?? "") ?? 0) > 8,
-  );
+  // An incomplete group can already be long enough to need navigation.
+  // Reserve the outline now, while withholding the final number.
+  const hasShortcut =
+    counts.some(({ count }) => count > 8) ||
+    targets.some(({ node }) => (totals.get(node.dataset.listSection ?? "") ?? 0) > 8);
   const [wide, setWide] = useState(false);
   const [admitted, setAdmitted] = useState<boolean>();
   const [open, setOpen] = useState(false);
@@ -397,7 +478,7 @@ export function ProgressionListLayout({
     if (frame) observer.observe(frame);
     if (layout.current?.parentElement) observer.observe(layout.current.parentElement);
     return () => observer.disconnect();
-  }, [admitted, compactSlot, retaining, targets.length, hasShortcut]);
+  }, [admitted, compactSlot, retaining, targets.length, hasShortcut, initial.opening]);
 
   const ordered = [...targets].sort((a, b) =>
     a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
@@ -517,6 +598,7 @@ export function ProgressionListLayout({
     <SectionNavigation value={register}>
       <div
         className="progression-list-layout"
+        aria-busy={initial.opening || undefined}
         data-outline={Boolean(show && wide)}
         ref={layout}
       >
@@ -531,6 +613,7 @@ export function ProgressionListLayout({
               {links}
             </nav>
           ) : (
+            !initial.opening &&
             compactSlot &&
             createPortal(
               <nav
@@ -581,13 +664,15 @@ export function ProgressionListLayout({
             )
           ))}
         <div className="progression-list-reading" ref={reading}>
-          <ListReads value={enqueue}>
-            <RegisterCount value={registerCount}>
-              <HeadingCounts value={show && wide ? undefined : totals}>
-                {children}
-              </HeadingCounts>
-            </RegisterCount>
-          </ListReads>
+          <FirstListPage value={initial.register}>
+            <ListReads value={enqueue}>
+              <RegisterCount value={registerCount}>
+                <HeadingCounts value={show && wide ? undefined : totals}>
+                  {children}
+                </HeadingCounts>
+              </RegisterCount>
+            </ListReads>
+          </FirstListPage>
         </div>
       </div>
     </SectionNavigation>

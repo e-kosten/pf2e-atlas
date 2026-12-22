@@ -1,11 +1,23 @@
 .progression-page__detail {
-  --progression-reading-width: var(--document-measure);
+  --progression-reading-width: 60rem;
+  --progression-outline-width: 14rem;
+  --progression-list-width: calc(
+    var(--progression-reading-width) + var(--progression-outline-width) +
+      var(--space-section)
+  );
   container: progression-detail / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-group);
   min-block-size: 0;
   min-inline-size: 0;
+}
+
+/* Keep the title, jump control and first column on the same edge, even
+   when an outline appears or the pane needs a vertical scrollbar. */
+.progression-page__detail[data-embedded="false"][data-mode="list"] {
+  inline-size: min(100%, var(--progression-list-width));
+  margin-inline: auto;
 }
 
 .progression-page__main {
@@ -16,12 +28,8 @@
 }
 
 .progression-page__detail[data-mode="list"] > .progression-page__main {
-  scrollbar-gutter: stable both-edges;
+  scrollbar-gutter: stable;
   padding-block-end: var(--space-section);
-}
-
-.progression-page__detail:has(.progression-comparison) {
-  --progression-reading-width: 61rem;
 }
 
 .progression-page__list-controls {
@@ -88,6 +96,9 @@
   color: var(--heading-color);
   line-height: 1.875rem;
 }
+.progression-page__subject[aria-busy="true"] .progression-page__identity :is(h1, h2) {
+  min-block-size: 3.125rem;
+}
 .progression-page__subject p {
   color: var(--muted);
   font-size: 0.875rem;
@@ -138,21 +149,18 @@
 .progression-list-layout {
   --progression-outline-space: 65dvh;
   display: grid;
-  inline-size: min(100%, var(--progression-reading-width));
+  inline-size: min(100%, var(--progression-list-width));
   margin-inline: auto;
 }
 
 .progression-list-layout[data-outline="true"] {
-  grid-template-columns: minmax(0, var(--progression-reading-width)) 14rem;
+  grid-template-columns: minmax(0, 1fr) var(--progression-outline-width);
   gap: var(--space-section);
-  inline-size: min(
-    100%,
-    calc(var(--progression-reading-width) + 14rem + var(--space-section))
-  );
   align-items: start;
 }
 
 .progression-list-reading {
+  container: progression-reading / inline-size;
   grid-column: 1;
   grid-row: 1;
   min-inline-size: 0;
@@ -231,7 +239,7 @@
   }
 
   .progression-page__detail .record-progression__feat-level-group > h3 {
-    padding-block: var(--space-control);
+    padding-block: var(--space-micro);
   }
 
   .progression-page__detail .record-progression__feat-level-group:has(> h3) > :not(h3) {
@@ -254,16 +262,12 @@
   overflow: visible;
   scrollbar-gutter: auto;
 }
-.progression-page__detail[data-embedded="true"] .progression-page__identity {
-  display: flex;
-  gap: var(--space-control);
-  align-items: center;
-  flex-wrap: wrap;
+.progression-list-layout[aria-busy="true"] {
+  visibility: hidden;
 }
-.progression-page__detail[data-embedded="true"] .progression-page__subject h2 {
-  font-size: 1.125rem;
+.record-progression__contribution {
+  display: contents;
 }
-
 .record-progression__view {
   display: grid;
   gap: var(--space-group);
@@ -368,7 +372,7 @@
 .record-progression__facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-micro) var(--space-control);
+  gap: var(--space-micro) var(--space-group);
   font-variant-numeric: tabular-nums;
 }
 .record-progression__meta,
@@ -398,15 +402,28 @@
 }
 .record-progression__name,
 .record-progression__fact {
-  font-weight: 500;
+  font-weight: 600;
 }
 .record-progression__fact {
   min-block-size: var(--progression-action-size);
   align-content: center;
 }
-.record-progression__facts > span + span {
+/* Keep separators in the gap between facts. A fact that wraps onto a
+   new row starts directly under its label, without a leading divider. */
+.record-progression__facts {
+  overflow-x: clip;
+}
+.record-progression__facts > span {
+  position: relative;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.record-progression__facts > span + span::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.2em;
+  inset-inline-start: calc(-1 * var(--space-control));
   border-inline-start: 1px solid var(--line);
-  padding-inline-start: var(--space-control);
 }
 .record-progression__feat-level {
   min-inline-size: min(100%, 9rem);
@@ -558,4 +575,114 @@
 
 .record-progression__relation[data-companion-provider] .record-progression__facts {
   font-size: 1em;
+}
+
+/* Peer rows share their first column, including across section boundaries. */
+.record-progression__role,
+.record-progression__timing {
+  display: inline;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  font-weight: 550;
+}
+.record-progression__timing {
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.record-progression__timing::before {
+  content: " · ";
+}
+.record-progression__note {
+  margin-block-start: var(--space-micro);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  max-inline-size: 72ch;
+}
+.record-progression__comparison {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.record-progression__columns {
+  display: none;
+}
+.record-progression__identity[data-peer] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-group);
+}
+.record-progression__identity[data-peer] .record-progression__meta {
+  font-weight: 400;
+}
+.record-progression__comparison .record-progression__context-link {
+  font-size: inherit;
+}
+.record-progression__comparison .record-progression__access-offerings {
+  color: inherit;
+  padding-block-end: 0;
+  margin-block-start: var(--space-micro);
+}
+.record-progression__relation:has(> [data-peer]) {
+  padding-block: var(--space-control);
+}
+.record-progression section:has(> [data-list-section="selectable"]) > h4 {
+  padding-block: var(--space-control);
+  border-block-end: 1px solid var(--line);
+  color: var(--heading-color);
+}
+@container progression-reading (width >= 40.375rem) {
+  .record-progression {
+    --name-column: 34%;
+    --access-column: minmax(0, 1.33fr);
+    --level-column: minmax(9rem, 0.72fr);
+  }
+  .record-progression .progression-comparison thead th:first-child:nth-last-child(2) {
+    inline-size: calc(var(--name-column) + var(--space-group));
+  }
+  .record-progression__identity[data-peer],
+  .record-progression__columns {
+    display: grid;
+    grid-template-columns: var(--name-column) var(--access-column) var(--level-column);
+    column-gap: var(--space-group);
+  }
+  .record-progression__columns {
+    padding-block: var(--space-control);
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 550;
+    border-block-end: 1px solid var(--line);
+  }
+  .record-progression__identity[data-peer] > .record-progression__name {
+    grid-column: 1;
+    min-inline-size: 0;
+  }
+  .record-progression__comparison {
+    display: grid;
+    grid-column: 2/-1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+  }
+  .record-progression__comparison > * {
+    grid-column: 1/-1;
+  }
+  .record-progression__comparison:has(.record-progression__timing)
+    > .record-progression__role {
+    grid-column: 1;
+  }
+  .record-progression__comparison > .record-progression__timing {
+    grid-column: 2;
+  }
+  .record-progression__timing::before {
+    content: none;
+  }
+}
+
+.record-progression__relations .record-progression__access-details:empty,
+.record-progression__relations .record-progression__access-offerings:empty {
+  display: none;
+}
+.record-progression
+  :is(.record-progression__name, .record-progression__fact)
+  a[data-progression-subject] {
+  font-weight: inherit;
 }

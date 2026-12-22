@@ -463,9 +463,9 @@
 }
 .progression-graph__inspector-nav {
   display: flex;
-  padding-inline: 12px;
+  padding-inline: var(--space-group);
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-control);
 }
 .progression-graph__inspector-nav .ant-btn {
   padding-inline: 0;
@@ -699,6 +699,9 @@
   font-weight: 550;
 }
 @container graph-inspector (width < 21rem) {
+  .progression-graph__identity,
+  .progression-graph__actions,
+  .progression-graph__inspector-nav,
   .progression-graph__requirements {
     padding-inline: var(--space-control);
   }
@@ -765,6 +768,16 @@
     }
     .progression-graph--fullscreen .progression-graph__body {
       align-items: stretch;
+    }
+    .progression-graph__identity[data-header-record] {
+      padding-block: 0;
+    }
+    .progression-graph__identity[data-header-record] h4:not(:focus-visible) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
     .progression-graph__identity[data-header-record]
       :is(.progression-graph__meta, .progression-graph__read-record) {
@@ -861,4 +874,19 @@
   .progression-graph__node {
     animation: none;
   }
+}
+
+.progression-graph__choice-label
+  .record-progression__comparison
+  :is(
+    .record-progression__role,
+    .record-progression__timing,
+    .record-progression__note
+  ),
+.progression-graph__choice-label[data-peer] .record-progression__meta {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+.progression-graph__choice-label .record-progression__note {
+  color: var(--muted);
 }

@@ -994,7 +994,6 @@ function GraphWorkspace({
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
   const navigation = item.navigation;
   const headerHasRecord =
-    workspace &&
     !placement.fullscreen &&
     !connector &&
     selected === graph.rootId &&
@@ -1183,7 +1182,7 @@ function GraphWorkspace({
       highlight={highlight}
       getCamera={graph.getCamera}
       initialCenter={placement.center}
-      keepCenterOnResize={Boolean(workspace) && !placement.fullscreen}
+      keepCenterOnResize={!placement.fullscreen}
       branches={graph.branches}
       onVisible={(ids) => {
         if (fullscreenActive.current === placement.fullscreen) graph.setVisible(ids);
@@ -1714,6 +1713,8 @@ function GraphSection({
                   grouped ||
                   group.declaredGrants ||
                   group.grants ||
+                  group.kind === "providers" ||
+                  group.kind === "native_ancestry" ||
                   group.kind === "selectable"
                     ? group
                     : undefined
@@ -1869,10 +1870,12 @@ function InspectionRows({
             ? selector.dedication_title
             : undefined;
         const caption = captionFor(display, subgroup?.mixedKinds);
-        const summary =
-          subgroup?.level != null &&
-          choice?.kind === "access" &&
-          choice.route.kind === "offer"
+        const comparison = !subgroup ? display.comparison : undefined;
+        const summary = comparison
+          ? []
+          : subgroup?.level != null &&
+              choice?.kind === "access" &&
+              choice.route.kind === "offer"
             ? [
                 ...(choice.route.printed_level != null &&
                 choice.route.printed_level !== subject.level
@@ -1923,6 +1926,14 @@ function InspectionRows({
                   ) : (
                     label
                   )
+                }
+                comparison={
+                  comparison && {
+                    ...comparison,
+                    role: selector
+                      ? comparison.role + " through " + selector.dedication_title
+                      : comparison.role,
+                  }
                 }
                 level={level}
                 facts={caption ? [caption.text, ...summary] : summary}

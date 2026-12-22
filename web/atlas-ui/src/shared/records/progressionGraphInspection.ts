@@ -44,6 +44,7 @@ import {
 } from "./progressionGraphPresentation";
 import {
   progressionLevelFacts,
+  providerComparison,
   relationshipNotes,
   inheritedTiming,
   selectorSummary,
@@ -162,6 +163,16 @@ export function inspectorRowPresentation(
   const routes = accessRoute
     ? (occurrences?.map(({ route }) => route) ?? [accessRoute])
     : (relatedOffers ?? []).map((offer) => offer.route);
+  const comparison =
+    direction === "up" &&
+    accessRoute &&
+    (groupKind === "providers" || groupKind === "native_ancestry")
+      ? providerComparison(
+          routes,
+          subject.level,
+          groupKind === "native_ancestry" ? item.label : undefined,
+        )
+      : undefined;
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
     if (route.kind === "companion_access" || route.kind === "companion_choice")
@@ -276,6 +287,7 @@ export function inspectorRowPresentation(
     facts.push(occurrences.length + " paths");
   }
   return {
+    comparison,
     id: inspectorRowKey(row),
     identity: choice?.kind === "prerequisite" ? choice.clause.identity : item.identity,
     label: choice?.label ?? item.label,
@@ -534,6 +546,47 @@ export function inspectorRowKey(row: InspectorRow) {
   return row.choice.id;
 }
 
+// Reconstruct the reverse record list's display order from typed fields only.
+// Leave requirement pages, ancestry witnesses and canvas operations untouched.
+export function orderProviderRows(rows: readonly InspectorRow[]) {
+  const standard: { row: InspectorRow; level: number; provider: string; id: string }[] =
+    [];
+  const other: InspectorRow[] = [];
+  for (const row of rows) {
+    if (
+      !("choice" in row) ||
+      row.choice.kind !== "access" ||
+      !("mechanism" in row.choice.route) ||
+      row.choice.route.mechanism.kind === "ancestry_feat"
+    ) {
+      other.push(row);
+      continue;
+    }
+    const { route, item } = row.choice;
+    const mechanism = route.mechanism;
+    const level =
+      mechanism.kind === "multiclass_feat"
+        ? Infinity
+        : mechanism.kind === "selectable" &&
+            mechanism.selection.kind === "adopted_ancestry_feat"
+          ? item.level
+          : (routeLevel(route) ?? route.award?.timing.earliest_level);
+    if (level == null && route.kind === "offer") return rows;
+    standard.push({
+      row,
+      level: level ?? Infinity,
+      provider: route.provider,
+      id: route.id,
+    });
+  }
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  standard.sort(
+    (a, b) =>
+      a.level - b.level || compare(a.provider, b.provider) || compare(a.id, b.id),
+  );
+  return [...standard.map((v) => v.row), ...other];
+}
+
 export function inspectorGroups(
   selected: string,
   direction: GraphDirection,
@@ -665,6 +718,14 @@ export function inspectorGroups(
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
   ];
+  const providers = groups.find((group) => group.kind === "providers");
+  if (
+    incoming &&
+    providers &&
+    selectedItem &&
+    graphSubject(selectedItem)?.kind === "record"
+  )
+    providers.rows = [...orderProviderRows(providers.rows)];
   const selectable = groups.find((group) => group.kind === "selectable");
   if (selectable) {
     selectable.notes = selectionInstructions(

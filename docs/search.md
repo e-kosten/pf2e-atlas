@@ -419,6 +419,11 @@ also browse classes, archetypes, ancestries, and companions, or search for a nam
 like **Medicine**. Enter up to 180 characters. Search includes records and requirements, such as
 **Dispel Magic** and **Dispel Magic in your spell repertoire**.
 
+Choose a category to browse its directory. This clears any search text.
+In a long directory, jump to a group or a range of initials. On narrow
+screens, use the menus above the results. A skill’s four rank links each
+open a different requirement.
+
 From a record, choose **Explore related records → Progression** or use the
 **Progression** shortcut when available. For example, start from **Battle
 Medicine** and select **Medic Dedication** in the List. Medic requires both
@@ -432,6 +437,17 @@ subject, or use the book beside it to read its rules in a drawer. In Graph,
 **Follow** inspects a connection in the current graph. **Explore from here**
 makes the selected subject the new starting point. Use **Back** to return to
 your previous subject.
+
+Read from the requirements for a subject to how you can get it, what
+it grants, what depends on it and the choices it opens. For **Natural
+Ambition**, **Ancestry access** shows Human first. **Available through**
+lists other ways to get the feat. **Possible choices** lists the class feats
+you might select with it. Check the conditions alongside each option.
+
+A feat’s printed level can differ from the level at which a particular
+archetype offers it. For example, **Combat Grab** is a level 2 feat that
+**Wrestler Dedication** offers at level 4. A selector level describes the
+feat that lets you make a choice. Check the choice’s own level limit too.
 
 Medic’s graph starts with **Trained in Medicine → Battle Medicine → Medic
 Dedication**. Select Medic to see both of its direct prerequisites. Choose

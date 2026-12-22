@@ -476,10 +476,16 @@ Parties and Progression. Keep the Characters trigger active on these routes and
 mark the corresponding current page in its menu. The directories and details
 use their contextual navigation for records, sheets and rosters. In standalone
 Progression, keep one finder whose query, results position and focus follow its
-visit. Use the finder pane's width to lay out skill groups and the workspace's
-width to decide when the finder and subject fit side by side. Keep persistent
-controls outside the results scroll area. Make subject navigation, graph
-inspection, and contextual record reading distinct actions. On a compact selected-party view, put
+visit. Align the category index with the title and search with the directory.
+On compact panes, use category and group menus. Keep group jumps, selected
+rows and focus intact through a resize. Selecting a category clears search.
+Use the directory group key and complete set of entries to decide which
+facts can move into a shared heading. Keep skill rank and rules links
+individually accessible. On short screens let the controls scroll with
+the results. Keep subject navigation, graph inspection and contextual
+record reading distinct actions.
+
+On a compact selected-party view, put
 the roster identity and Add PC ahead of the roster. Keep New party in the
 directory view. Add PC identifies its menu with a chevron and transfers keyboard
 focus into the chosen editor. On compact rosters, put level and reference source
@@ -2203,12 +2209,36 @@ starts an independent standalone visit. Keep the current Explore subject
 visible until that page mounts. During import review, open full-page
 destinations in new tabs.
 
-Use the shared List section and relationship row components for records and
-requirements. Put the title and Read action together, with level and qualifying
-facts below. Keep choice conditions visible. Keep the class advancement table
-as a table. Keep Available through, rank increases and Required by separate in reading order. Place the
-dedicated feat browsers after the other sections so reading or expanding a feat
-list keeps earlier sections in place.
+In Explore, place the single Progression toolbar beside the tabs when it
+fits. Let the toolbar wrap as a unit. Preserve the tab strip’s keyboard
+order and available width. Show the active subject on a pivot, another
+inspector selection or in fullscreen. Avoid repeating the reader title
+when it already identifies the subject.
+
+Register new relationships in `progressionSections.ts` by semantic role and
+direction. Use a stable destination, including the trait key for a heritage
+pool. Compose sections from the actual results before ordering List and Graph.
+Start with parent or rank context, then prerequisites, access, incoming
+effects, direct results, dependents, choices and finally feat catalogs.
+Keep advancement tables, conditional groups and qualifications together.
+Keep provider order consistent with List when Graph has the corresponding
+typed timing and provider keys. Preserve source order within the other
+groups and whenever the comparison is uncertain. Test the new placement against mixed
+roles arriving in reverse order, including the outline and compact jumps.
+
+Align headings, ordinary rows, notes and the first table column at one
+leading edge. Indent actual children. Put level labels beside their entries
+when space permits. Test a singleton beside a group, a link beside a plain
+row and a wrapped fact at both widths. Keep a record’s Read action beside
+its name. Compare role and timing in aligned columns or stack them with
+the row. Distinguish printed, offer, grant and selector levels. Keep separate
+conditions and source evidence even when a provider has several routes.
+
+On a cold List, measure the first pages and outline together. Show the
+available sections when those reads settle or the loading feedback delay
+elapses. A slow optional read cannot block the rest of the page. Keep
+prepared views, later pages and retries readable. Never infer that a
+pending section is empty or show a final count before all contributors finish.
 
 Use the shared feat browser for all four feat families. Start a new visit at
 Any level, keep the exact and unlisted selections distinct, and restore the

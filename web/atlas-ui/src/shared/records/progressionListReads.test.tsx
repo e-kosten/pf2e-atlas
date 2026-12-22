@@ -3,9 +3,15 @@ import {
   QueryClientProvider,
   useInfiniteQuery,
 } from "@tanstack/react-query";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { DesktopTabContext } from "../../app/DesktopTabContext";
-import { createListReads, ListReads, useCompleteList } from "./progressionListReads";
+import { ProgressionListLayout } from "./ProgressionListLayout";
+import {
+  createListReads,
+  ListReads,
+  useCompleteList,
+  useFirstListPage,
+} from "./progressionListReads";
 
 function deferred() {
   let release!: () => void;
@@ -114,5 +120,45 @@ it("resumes a shared List query only on activation and never duplicates a contin
     held.release();
     view.unmount();
     client.clear();
+  }
+});
+
+it("coordinates missing first pages once and releases slow sections without blanking a prepared view", () => {
+  vi.useFakeTimers();
+  try {
+    const client = new QueryClient();
+    const family = ["family"];
+    function Read({ pending }: { pending: boolean }) {
+      useFirstListPage(pending);
+      return null;
+    }
+    function view(visit: string, pending: boolean) {
+      return (
+        <QueryClientProvider client={client}>
+          <ProgressionListLayout key={visit} queryKey={["list"]} initialQuery={family}>
+            <Read pending={pending} />
+            <Read pending={pending} />
+          </ProgressionListLayout>
+        </QueryClientProvider>
+      );
+    }
+    const { container, rerender } = render(view("cold", true));
+    const busy = () =>
+      container.querySelector(".progression-list-layout")?.getAttribute("aria-busy");
+    expect(busy()).toBe("true");
+    rerender(view("cold", false));
+    expect(busy()).toBeNull();
+    rerender(view("cold", true));
+    expect(busy()).toBeNull();
+    rerender(view("slow", true));
+    act(() => vi.advanceTimersByTime(499));
+    expect(busy()).toBe("true");
+    act(() => vi.advanceTimersByTime(1));
+    expect(busy()).toBeNull();
+    client.setQueryData(family, { loaded: true });
+    rerender(view("prepared", true));
+    expect(busy()).toBeNull();
+  } finally {
+    vi.useRealTimers();
   }
 });

@@ -1,5 +1,7 @@
+import { orderProviderRows, type InspectedChoice } from "./progressionGraphInspection";
 import {
   selectionInstructions,
+  providerComparison,
   sharedSelectionLevel,
   selectionDetails,
 } from "./progressionAccessPresentation";
@@ -216,4 +218,97 @@ it("keeps daily picks, individual exceptions and reverse instructions distinct",
     notes: ["One exception"],
   });
   expect(selectionDetails(first)).toBeUndefined();
+});
+
+it("orders the reverse record display before grouping, retaining conditional and separate ancestry paths", () => {
+  function provider(route: Occurrence, level?: number): InspectedChoice {
+    return {
+      choice: {
+        kind: "access",
+        id: route.id,
+        route,
+        source: route.provider,
+        target: "feat",
+        label: route.provider,
+        item: { kind: "record", label: route.provider, level },
+      },
+    };
+  }
+  const adopt = provider(
+    item("conditional", {
+      kind: "selectable",
+      selection: { kind: "adopted_ancestry_feat", requires_gm_ruling: true },
+    }).route,
+    1,
+  );
+  const paragon = provider(
+    item(
+      "paragon",
+      { kind: "selectable", selection: { kind: "applicable_ancestry_feat", level: 1 } },
+      { kind: "offered", level: 3 },
+    ).route,
+    3,
+  );
+  const ancestry = provider(
+    item("ancestry", { kind: "ancestry_feat", trait_key: "elf" }, { kind: "printed" })
+      .route,
+  );
+  const native = Array.from({ length: 6 }, (_, i) =>
+    provider(item("class" + i, { kind: "class_feat" }, { kind: "printed" }).route),
+  );
+  const mixed = [paragon, ancestry, ...native.slice(3), adopt, ...native.slice(0, 3)];
+  const ordered = orderProviderRows(mixed);
+  expect(ordered).toEqual([adopt, ...native, paragon, ancestry]);
+  const grouped = accessGroups(ordered, (row) => ({
+    route:
+      "choice" in row && row.choice.kind === "access" ? row.choice.route : undefined,
+  }));
+  expect(grouped.flatMap((g) => g.items)).toEqual([
+    adopt,
+    paragon,
+    ancestry,
+    ...native,
+  ]);
+  expect(mixed[0]).toBe(paragon);
+  if (adopt.choice.kind !== "access") throw new Error();
+  expect(providerComparison([adopt.choice.route])?.timing).toBeUndefined();
+  expect(
+    orderProviderRows([
+      paragon,
+      {
+        ...adopt,
+        choice: { ...adopt.choice, item: { kind: "record", label: "unspecified" } },
+      },
+    ])[0],
+  ).toBe(paragon);
+});
+it("keeps every pick qualification and only combines timing for the same proven pair", () => {
+  const pick = (n: number) => ({
+    ...item(
+      "provider",
+      {
+        kind: "selectable",
+        selection: {
+          kind: "daily_fighter_feat",
+          pick: n,
+          maximum_level: n === 1 ? 8 : 14,
+          may_use_first_pick: n === 2,
+          expires_at_next_daily_preparations: true,
+        },
+      },
+      { kind: "offered", level: 15 },
+    ).route,
+    id: "pick" + n,
+    notes: ["Limitation " + n],
+  });
+  const one = pick(1),
+    two = pick(2);
+  expect(providerComparison([one, two], 2)).toMatchObject({
+    role: "Two daily choices",
+    timing: "Offered at level 15",
+    notes: ["Limitation 1", "Limitation 2"],
+  });
+  expect(providerComparison([one, { ...two, provider: "another" }])).toBeUndefined();
+  expect(providerComparison([one, { ...two, route_level: undefined }])).toBeUndefined();
+  expect(providerComparison([one], 4)?.notes).toContain("Printed level 2");
 });

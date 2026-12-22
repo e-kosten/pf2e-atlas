@@ -645,14 +645,23 @@ test("keeps grant and offer levels distinct from the target's printed level", as
     printed: number,
     note?: string,
   ) {
+    const caption = timing.replace("Offers at", "Offered at");
     const row = providers
       .getByRole("listitem")
       .filter({
         has: page.getByRole("button", { name: `Details for ${provider}`, exact: true }),
       })
-      .filter({ has: page.getByText(timing, { exact: true }) });
+      .filter({ has: page.getByText(caption, { exact: true }) });
     const printedFact = `Printed level ${printed}`;
-    await expect(row.getByText(printedFact, { exact: true })).toBeVisible();
+    if (note) {
+      await expect(
+        page.getByText(`Class Feat ${printed}`, { exact: true }),
+      ).toBeVisible();
+      await expect(row.getByText(note, { exact: true })).toBeVisible();
+      await expect(row.getByText(printedFact, { exact: true })).toHaveCount(0);
+    } else {
+      await expect(row.getByText(printedFact, { exact: true })).toBeVisible();
+    }
     await row
       .getByRole("button", { name: `Details for ${provider}`, exact: true })
       .press("Enter");
@@ -848,6 +857,7 @@ test("shows the two Medic prerequisites without an extra conjunction row", async
   await expect(all).toHaveCount(1);
   await expect(trained).toHaveCount(0);
   await page.getByRole("radio", { name: "List", exact: true }).press("Space");
+  await expect(page.locator(".progression-list-reading")).toBeVisible();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   await expect(all).toHaveCount(1);
   await expect(trained).toHaveCount(0);
@@ -1295,8 +1305,11 @@ test("can read a specific offer before drawing it and returns focus to that offe
       exact: true,
     }),
   });
-  await expect(wrestler.getByText("Offers at level 4", { exact: true })).toBeVisible();
-  await expect(wrestler.getByText("Printed level 2", { exact: true })).toBeVisible();
+  await expect(wrestler.getByText("Offered at level 4", { exact: true })).toBeVisible();
+  await expect(wrestler.getByText("Printed level 2", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".record-reference__header").first()).toContainText(
+    "Class Feat 2",
+  );
   await offer.hover();
   await expect(page.getByRole("tooltip", { name: "Connection details" })).toBeVisible();
   await offer.press("Enter");

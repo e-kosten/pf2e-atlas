@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect } from "react";
 import {
   hashKey,
   useQueryClient,
@@ -44,6 +44,15 @@ export function createListReads() {
   };
 }
 
+// First pages can change the order and width of the entire reading pane.
+// Report only missing initial data. A continuation or refresh should never
+// take an already readable page away.
+export const FirstListPage = createContext<(() => () => void) | null>(null);
+export function useFirstListPage(pending: boolean) {
+  const register = useContext(FirstListPage);
+  useLayoutEffect(() => (pending ? register?.() : undefined), [pending, register]);
+}
+
 export const ListReads = createContext<ReturnType<typeof createListReads> | null>(null);
 
 export function useCompleteList(
@@ -64,11 +73,13 @@ export function useCompleteList(
     | "error"
     | "fetchNextPage"
   >,
+  enabled = true,
 ) {
   const enqueue = useContext(ListReads);
   const client = useQueryClient();
-  const active = useDesktopTab()?.active !== false;
+  const active = useDesktopTab()?.active !== false && enabled;
   const hash = hashKey(key);
+  useFirstListPage(active && !data && !error);
   useEffect(() => {
     if (!active || !enqueue || !hasNextPage || isFetching || isPlaceholderData || error)
       return;

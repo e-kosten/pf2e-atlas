@@ -72,6 +72,63 @@ export function progressionLevelFacts(
   return facts;
 }
 
+// A provider level is not necessarily a level at which it offers the target.
+// Keep route timing and the printed subject context independent.
+export function providerComparison(
+  routes: readonly ProgressionPathAccessView[],
+  targetLevel?: number | null,
+  nativeLabel?: string,
+) {
+  const first = routes[0];
+  if (!first || !("mechanism" in first) || first.kind !== "offer") return;
+  const mechanism = first.mechanism;
+  const daily =
+    mechanism.kind === "selectable" &&
+    mechanism.selection.kind === "daily_fighter_feat";
+  const paired =
+    daily &&
+    routes.length === 2 &&
+    routes.every(
+      (r, i) =>
+        r.kind === "offer" &&
+        r.provider === first.provider &&
+        r.target === first.target &&
+        r.mechanism.kind === "selectable" &&
+        r.mechanism.selection.kind === "daily_fighter_feat" &&
+        r.mechanism.selection.pick === i + 1 &&
+        r.route_level?.kind === "offered" &&
+        routeLevel(r) === routeLevel(first) &&
+        r.printed_level === first.printed_level,
+    );
+  if (routes.length > 1 && !paired) return;
+  const role = paired ? "Two daily choices" : daily ? "Daily choice" : first.label;
+  const selector = accessSelector(first);
+  const level = routeLevel(first);
+  const timing = selector
+    ? "Selector level " + selector.selector_level
+    : level == null
+      ? undefined
+      : mechanism.kind === "ancestry_feat" && first.route_level?.kind === "printed"
+        ? "at level " + level
+        : "Offered at level " + level;
+  const printed = distinctPrintedLevel(first);
+  const notes = routes.flatMap((r) => accessRouteNotes(r));
+  // The native stream names the pool in its own row. A different pool
+  // or additional note stays visible and the source route remains intact.
+  if (
+    nativeLabel &&
+    mechanism.kind === "ancestry_feat" &&
+    notes.length === 1 &&
+    notes[0] === nativeLabel + " ancestry feat pool"
+  )
+    notes.pop();
+  if (printed != null && printed !== targetLevel)
+    notes.unshift("Printed level " + printed);
+  if (mechanism.kind === "ancestry_feat" && timing)
+    return { role: role + " " + timing, timing: undefined, notes, paired };
+  return { role, timing, notes, paired };
+}
+
 export function selectorSummary(selector: ProgressionSelectorView): string[] {
   return [
     `Selector level ${selector.selector_level}`,

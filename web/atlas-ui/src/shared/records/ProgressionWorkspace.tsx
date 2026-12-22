@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import type { ProviderDisclosures } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
@@ -1075,17 +1076,34 @@ function ProgressionSubjectFrame({
   viewSwitch: React.RefObject<HTMLDivElement | null>;
 }) {
   const [listControls, setListControls] = useState<HTMLDivElement | null>(null);
+  const slot = header.embedded?.toolbar;
+  const controls = (
+    <ProgressionSubjectHeader
+      {...header}
+      viewControl={
+        <>
+          <div ref={viewSwitch}>{viewControl}</div>
+          {slot && (
+            <div className="progression-page__list-controls" ref={setListControls} />
+          )}
+        </>
+      }
+    />
+  );
   return (
     <div
       className="progression-page__detail"
       data-embedded={!!header.embedded}
       data-mode={header.mode ?? "list"}
     >
-      <ProgressionSubjectHeader
-        {...header}
-        viewControl={<div ref={viewSwitch}>{viewControl}</div>}
-      />
-      <div className="progression-page__list-controls" ref={setListControls} />
+      {slot ? (
+        createPortal(controls, slot)
+      ) : (
+        <>
+          {controls}
+          <div className="progression-page__list-controls" ref={setListControls} />
+        </>
+      )}
       <div className="progression-page__main" ref={content}>
         <ProgressionListControls value={listControls}>{body}</ProgressionListControls>
       </div>
@@ -1210,7 +1228,11 @@ function ProgressionSubjectHeader({
     }
   }
   return (
-    <header className="progression-page__subject">
+    <header
+      className="progression-page__subject"
+      aria-busy={preparing || undefined}
+      data-pivot={(!!embedded && (!embedded.outer || !!embedded.back)) || undefined}
+    >
       <div
         className={
           embedded?.outer && !embedded.back && !attribute
@@ -1253,7 +1275,7 @@ function ProgressionSubjectHeader({
           ref={heading}
           tabIndex={-1}
         >
-          {name}
+          {preparing ? <span className="sr-only">{name}</span> : name}
         </Heading>
         {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}
