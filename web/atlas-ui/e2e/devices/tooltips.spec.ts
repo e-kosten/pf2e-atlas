@@ -140,6 +140,9 @@ for (const scenario of ["focused action", "rapid repeat", "hovered action"] as c
       await expect(remove).toBeInViewport({ ratio: 1 });
       if (scenario === "hovered action") {
         await direction.focus();
+        await expect(
+          page.locator(".ant-popover").filter({ has: popover }),
+        ).not.toHaveClass(/ant-zoom-big-(appear|enter)/);
         await remove.hover();
       } else if (info.project.use.hasTouch) {
         // WebKit phone emulation can skip buttons in Tab order.
