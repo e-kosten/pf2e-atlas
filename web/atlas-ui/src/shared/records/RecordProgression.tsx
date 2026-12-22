@@ -3,11 +3,12 @@ import { ProgressionAccessRows } from "./ProgressionAccessRows";
 import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
 import type { AccessGroup } from "./progressionAccessGroups";
 import { ProgressionEntryEvidence } from "./ProgressionEntryEvidence";
-import { progressionScroller } from "./progressionScroller";
+import { progressionScrollBounds, progressionScroller } from "./progressionScroller";
 import {
   ProgressionReadStatus,
   listTarget,
   markListTarget,
+  rememberModeScroll,
   type ListTarget,
   ProgressionListHeading,
   ProgressionListCount,
@@ -389,7 +390,7 @@ function RecordProgressionContent({
     },
     [client, viewKey],
   );
-  const rememberMode = useCallback(() => {
+  function rememberMode(destination?: ListTarget) {
     const pending = pendingReaderRestore.current;
     const pendingOffset =
       pending?.key === viewKey && pending.mode === mode ? pending.offset : undefined;
@@ -401,10 +402,10 @@ function RecordProgressionContent({
       (previous) =>
         previous && {
           ...previous,
-          scroll: { ...previous.scroll, [mode]: scrollTop },
+          scroll: rememberModeScroll(previous.scroll, mode, scrollTop, destination),
         },
     );
-  }, [client, mode, viewKey]);
+  }
 
   // Only the graph staged for this switch should consume the List jump.
   if (mode === "graph" && target) setTarget(undefined);
@@ -446,21 +447,21 @@ function RecordProgressionContent({
   }
 
   function changeMode(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
+    let destination: ListTarget | undefined;
     if (next === "graph" && mode === "list") {
       const saved = client.getQueryData<GraphVisitSnapshot>(
         progressionVisitKey(visit, generation, selection, "graph"),
       );
-      setTarget(
-        listTarget(
-          surface.current,
-          progressionScroller(surface.current),
-          !!saved?.frame,
-        ),
+      destination = listTarget(
+        surface.current,
+        progressionScroller(surface.current),
+        !!saved?.frame,
       );
-    } else setTarget(undefined);
+    }
+    setTarget(destination);
     transition.request(
       next,
-      rememberMode,
+      () => rememberMode(destination),
       () =>
         prepareProgressionList(
           client,
@@ -854,7 +855,8 @@ function useFeatLevelReveal() {
       const section = target?.closest("section");
       const first = section?.querySelector(".record-progression__relations > li");
       if (!target?.isConnected || !section || !first) return;
-      const bounds = progressionScroller(section)?.getBoundingClientRect();
+      const pane = progressionScroller(section);
+      const bounds = pane && progressionScrollBounds(pane);
       if (
         bounds &&
         target.getBoundingClientRect().top >= bounds.top &&

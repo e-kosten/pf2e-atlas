@@ -23,8 +23,23 @@ import { progressionNeedsReload } from "./recordExploreQueries";
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { ListReads, createListReads } from "./progressionListReads";
 import { ProgressionError } from "./ProgressionError";
+import type { ProgressionViewState } from "./progressionVisit";
+import type { ProgressionMode } from "../../app/progressionLocation";
 
-export type ListTarget = { section: string; level?: string };
+export type ListTarget = { section: string; level?: string; explicit: boolean };
+
+// A new destination replaces the old Graph position only once the switch
+// commits. A cancelled switch must preserve both modes' reading positions.
+export function rememberModeScroll(
+  saved: ProgressionViewState["scroll"] | undefined,
+  mode: ProgressionMode,
+  scrollTop: number | undefined,
+  target?: ListTarget,
+): ProgressionViewState["scroll"] {
+  const scroll = { ...saved, [mode]: scrollTop };
+  if (target?.explicit) delete scroll.graph;
+  return scroll;
+}
 
 // Only a deliberate jump or a committed selection supersedes an existing visit.
 export function markListTarget(heading: HTMLElement | null) {
@@ -41,7 +56,7 @@ export function listTarget(
   restoring: boolean,
 ): ListTarget | undefined {
   const explicit = view?.querySelector<HTMLElement>("[data-explicit-section]");
-  const top = scroller?.getBoundingClientRect().top ?? 0;
+  const top = scroller ? progressionScrollBounds(scroller).top : 0;
   const heading =
     explicit ??
     (!restoring
@@ -57,6 +72,7 @@ export function listTarget(
     ?.dataset.progressionFeatLevel;
   return {
     section,
+    explicit: !!explicit,
     level:
       value && value !== "any"
         ? JSON.stringify([section, value === "unlisted" ? null : Number(value)])

@@ -3874,6 +3874,66 @@ test("shows Medic offers once while keeping prerequisites and their evidence", a
   ).toBeVisible();
 });
 
+for (const host of ["standalone", "Explore"] as const) {
+  test(`a plain phone switch keeps the drawing and Graph control in view in ${host}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto(
+      host === "Explore"
+        ? `/records/${MEDIC}?record_view=explore&record_tab=progression`
+        : `/characters/progression?record=${encodeURIComponent(MEDIC)}&view=list`,
+    );
+    await expect(
+      page.getByRole("link", { name: "Battle Medicine", exact: true }),
+    ).toBeVisible();
+    const mode = page.getByRole("radio", { name: "Graph", exact: true });
+    await page.getByRole("radio", { name: "List", exact: true }).press("ArrowRight");
+    const entry = graphEntry(page);
+    await expect(
+      entry.getByRole("button", { name: "Draw direct line for Trained in Medicine" }),
+    ).toBeVisible();
+    await expect(
+      entry.getByRole("button", {
+        name: "Draw on graph for Archetype feats",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(mode).toBeChecked();
+    await expect(mode).toBeFocused();
+    await expect(mode).toBeInViewport();
+    await expect(page.locator(".progression-graph__canvas")).toBeInViewport({
+      ratio: 0.6,
+    });
+  });
+}
+
+test("a new phone List jump replaces the previous Graph level and its scroll position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(
+    "/characters/progression?record=ancestries%3ACYlfsYLJcBOgqKtD&view=list",
+  );
+  const mode = (name: string) =>
+    page.getByRole("radio", { name, exact: true }).press("Space");
+  const feats = page.getByRole("region", { name: "Ancestry feats", exact: true });
+  await feats.getByRole("combobox").click();
+  await page.getByRole("option", { name: "Level 5", exact: true }).click();
+  await expect(feats.locator('[data-progression-feat-level="5"] > li')).toHaveCount(6);
+  const checkTarget = async (name: string) => {
+    await mode("Graph");
+    const button = graphEntry(page).getByRole("button", { name, exact: true });
+    await expect(button).toBeFocused();
+    await expect(button).toBeInViewport({ ratio: 1 });
+  };
+  await checkTarget("Ancestry feats, Level 5");
+  await mode("List");
+  await page.getByRole("button", { name: "On this page", exact: true }).click();
+  await page.getByRole("button", { name: "Heritage choices", exact: true }).click();
+  await checkTarget("Heritage choices");
+});
+
 test("keeps the List readable during a cold Graph switch and restores its scroll after leaving", async ({
   page,
 }) => {

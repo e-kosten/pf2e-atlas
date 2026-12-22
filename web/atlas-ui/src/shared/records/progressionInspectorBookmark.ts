@@ -1,4 +1,5 @@
-import { useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
+import type { ListTarget } from "./ProgressionListLayout";
 import {
   progressionScrollBounds,
   progressionScrollOwner,
@@ -83,6 +84,7 @@ export function useInspectorBookmark(
   pendingRows: boolean,
   fullscreen: boolean,
   identity?: string,
+  pendingTarget?: RefObject<ListTarget | undefined>,
 ) {
   const scroller = useRef<HTMLDivElement>(null);
   const restoredPanel = useRef<
@@ -99,7 +101,9 @@ export function useInspectorBookmark(
       restoredPanel.current.identity !== identity
     ) {
       const previousIdentity = restoredPanel.current?.identity;
-      if (previousIdentity !== identity) restore.current = bookmark;
+      // A deliberate List jump owns both scroll and focus for this return.
+      if (pendingTarget?.current?.explicit) restore.current = undefined;
+      else if (previousIdentity !== identity) restore.current = bookmark;
       else restore.current ??= bookmark;
       restoredPanel.current = { panel, identity };
       initialFocus.current = panel.ownerDocument.activeElement;

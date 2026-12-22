@@ -320,6 +320,7 @@ function GraphWorkspace({
   }>(() => ({ fullscreen: graph.bookmark?.fullscreen ?? false }));
   const fullscreenActive = useRef(placement.fullscreen);
   const ready = Boolean(frame && !onPrepared && !graph.staleError);
+  const pendingTarget = useRef(listTarget);
   const {
     scroller: entryScroller,
     rememberFocus: rememberEntryFocus,
@@ -338,6 +339,7 @@ function GraphWorkspace({
         [...graph.inspection.values()].some(({ pending }) => pending)),
     placement.fullscreen,
     selected,
+    pendingTarget,
   );
   const {
     scroller: detailScroller,
@@ -385,7 +387,6 @@ function GraphWorkspace({
   const restoreConnectionJump = useRef<GraphBookmark["detailJump"]>(undefined);
   const focusInspector = useRef(false);
   const inspectDirection = useRef<GraphDirection>(undefined);
-  const pendingTarget = useRef(listTarget);
   useLayoutEffect(() => {
     if (!ready || !pendingTarget.current) return;
     const panel = activeBody.current;
@@ -420,6 +421,14 @@ function GraphWorkspace({
       (needsFamily && family.isPending)
     )
       return;
+    const pane = progressionScrollOwner(panel);
+    const stacked = pane !== panel;
+    // A visible List heading is a hint for the side panel only. On a phone,
+    // scrolling the reader to that heading would skip the drawing entirely.
+    if (stacked && !target.explicit) {
+      pendingTarget.current = undefined;
+      return;
+    }
     const find = (key: string) =>
       panel.querySelector<HTMLElement>(`[data-group-section="${CSS.escape(key)}"]`);
     const section = find(target.section);
@@ -439,7 +448,16 @@ function GraphWorkspace({
     }
     pendingTarget.current = undefined;
     acceptEntryInput();
-    const pane = progressionScrollOwner(panel);
+    if (stacked) {
+      const active = document.activeElement;
+      if (active !== document.body && !active?.closest(".record-progression__mode"))
+        return;
+      const control =
+        destination.querySelector<HTMLElement>(
+          ':scope > .progression-graph__group-header [data-inspector-action="disclosure"]',
+        ) ?? destination;
+      control.focus({ preventScroll: true });
+    }
     const bounds = progressionScrollBounds(pane);
     const targetBounds = destination.getBoundingClientRect();
     // Keep the surrounding headings visible if the group is already in view.

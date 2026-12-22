@@ -9,6 +9,7 @@ import { progressionScroller } from "./progressionScroller";
 import {
   ProgressionReadStatus,
   listTarget,
+  rememberModeScroll,
   type ListTarget,
   ProgressionListCount,
   ProgressionListLayout,
@@ -149,18 +150,18 @@ export function RequirementProgression({
     const saved = client.getQueryData<{ frame?: unknown }>(
       progressionVisitKey(graphVisit, generation, subject, "graph"),
     );
-    setTarget(
+    const destination =
       next === "graph" && mode === "list"
         ? listTarget(surface.current, getScroller(), !!saved?.frame)
-        : undefined,
-    );
+        : undefined;
+    setTarget(destination);
     transition.request(
       next,
       () => {
         const scrollTop = getScroller()?.scrollTop;
         client.setQueryData<Partial<Record<ProgressionMode, number>>>(
           progressionVisitKey(graphVisit, generation, subject, "view"),
-          (previous) => ({ ...previous, [mode]: scrollTop }),
+          (previous) => rememberModeScroll(previous, mode, scrollTop, destination),
         );
       },
       undefined,
