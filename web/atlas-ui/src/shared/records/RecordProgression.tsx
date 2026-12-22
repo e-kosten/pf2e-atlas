@@ -79,6 +79,7 @@ import {
   type WorkspaceProgressionMode,
 } from "./ProgressionModeControl";
 import {
+  ProgressionDisclosure,
   ProgressionReadLink,
   ProgressionRelationshipIdentity,
 } from "./ProgressionRelationship";
@@ -1407,11 +1408,11 @@ function AncestryFeatPool({
   const key = JSON.stringify(poolContext.path);
   const expanded = context.expandedBranches.includes(key);
   return (
-    <details
+    <ProgressionDisclosure
+      label={label}
       open={expanded}
-      onToggle={(event) => context.setBranchExpanded(key, event.currentTarget.open)}
+      onOpenChange={(open) => context.setBranchExpanded(key, open)}
     >
-      <summary>{label}</summary>
       {expanded && (
         <AccessResults
           selection={selection}
@@ -1419,7 +1420,7 @@ function AncestryFeatPool({
           pool={{ kind: "ancestry", trait_key: traitKey }}
         />
       )}
-    </details>
+    </ProgressionDisclosure>
   );
 }
 
@@ -1471,15 +1472,13 @@ function AccessQualifications({
           />
         )}
         {independent.length > 0 && (
-          <details
+          <ProgressionDisclosure
+            label="Without assuming normal entry"
             open={context.expandedBranches.includes(independentKey)}
-            onToggle={(event) =>
-              context.setBranchExpanded(independentKey, event.currentTarget.open)
-            }
+            onOpenChange={(open) => context.setBranchExpanded(independentKey, open)}
           >
-            <summary>Without assuming normal entry</summary>
             <RequirementProse entries={independent} label="Prerequisites" />
-          </details>
+          </ProgressionDisclosure>
         )}
         {additional.length > 0 && (
           <RequirementProse entries={additional} label="Also requires" />

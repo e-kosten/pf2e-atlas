@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { InlineContext } from "../ui/actions/InlineAction";
-import { ReadRecord } from "./ProgressionRelationship";
+import { ProgressionDisclosure, ReadRecord } from "./ProgressionRelationship";
 import type {
   ProgressionGrantView,
   ProgressionGraphLinkView as Link,
@@ -158,17 +158,14 @@ function GrantTable({
       ? [table.label, ...table.columns.slice(1)].join(" · ")
       : table.label;
   const key = JSON.stringify(["schedule", disclosure]);
-  const open = schedules.isOpen(key);
   return (
-    <details
-      open={open}
-      onToggle={(e) => {
-        if (open !== e.currentTarget.open) schedules.setOpen(key, e.currentTarget.open);
-      }}
+    <ProgressionDisclosure
+      label={caption}
+      open={schedules.isOpen(key)}
+      onOpenChange={(open) => schedules.setOpen(key, open)}
     >
-      <summary>{caption}</summary>
       {content}
-    </details>
+    </ProgressionDisclosure>
   );
 }
 

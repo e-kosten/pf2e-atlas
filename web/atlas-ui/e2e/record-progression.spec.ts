@@ -5651,14 +5651,27 @@ test("returns to the independent prerequisite inside an expanded class offer", a
   });
   await expect(offer.getByRole("link", { name: "Bravery at level 3" })).toBeVisible();
   await expect(offer.getByText("Also requires", { exact: true })).toHaveCount(0);
-  await offer.locator("summary").press("Enter");
   const prerequisite = offer.getByRole("link", { name: "Bravery", exact: true });
+  const bravery = page
+    .locator(".progression-page__subject")
+    .getByRole("heading", { name: "Bravery", exact: true });
+  await offer.locator("details").evaluate((details) => {
+    const summary = details.querySelector("summary");
+    const link = details.querySelector("a");
+    if (!summary || !link) throw new Error("Missing prerequisite disclosure");
+    summary.click();
+    link.click();
+  });
+  await expect(bravery).toBeVisible();
+  await page.goBack();
+  await expect(prerequisite).toBeVisible();
+
+  const summary = offer.locator("summary");
+  await summary.press("Enter");
+  await expect(prerequisite).toBeHidden();
+  await summary.press("Enter");
   await prerequisite.press("Enter");
-  await expect(
-    page
-      .locator(".progression-page__subject")
-      .getByRole("heading", { name: "Bravery", exact: true }),
-  ).toBeVisible();
+  await expect(bravery).toBeVisible();
   await page.goBack();
   await expect(prerequisite).toBeVisible();
   await expect(prerequisite).toBeFocused();
