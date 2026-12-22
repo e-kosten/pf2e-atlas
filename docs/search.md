@@ -483,6 +483,8 @@ requirement like a horse does not establish that a particular option qualifies.
 Use **On this page** to jump to **Required by**, or expand **Multiclass** to
 compare options by dedication. Atlas fills in the current subject’s
 relationships automatically and shows counts when each section is complete.
+The number beside a feat heading counts the feats at the selected level.
+Choose **Any level** to see the total across levels.
 The subject finder still offers **More results** for longer searches.
 **On normal entry** explains
 which prerequisites a class already supplies. An **Earlier grant** can help

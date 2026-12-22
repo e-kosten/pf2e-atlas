@@ -1,4 +1,8 @@
-import { progressionScrollBounds, progressionScrollOwner } from "./progressionScroller";
+import {
+  progressionScrollBounds,
+  progressionScrollOwner,
+  trackProgressionReading,
+} from "./progressionScroller";
 import { conditionRows } from "./progressionRequirements";
 import { ProgressionInspectorGroup } from "./ProgressionInspectorGroup";
 import { requirementPhrase } from "./progressionRequirementPresentation";
@@ -334,6 +338,11 @@ function GraphWorkspace({
   const fullscreenActive = useRef(placement.fullscreen);
   const ready = Boolean(frame && !onPrepared && !graph.staleError);
   const pendingTarget = useRef(listTarget);
+  const inspecting =
+    !inspectionError &&
+    ((root.kind === "record" && !root.recordRoot) ||
+      !!upstream?.pending ||
+      !!downstream?.pending);
   const {
     scroller: entryScroller,
     rememberFocus: rememberEntryFocus,
@@ -347,13 +356,15 @@ function GraphWorkspace({
     graph.bookmark?.entry,
     (entry) => graph.rememberBookmark({ entry }),
     ready && !relationship,
-    !inspectionError &&
-      ((root.kind === "record" && !root.recordRoot) ||
-        [...graph.inspection.values()].some(({ pending }) => pending)),
+    inspecting,
     placement.fullscreen,
     selected,
     pendingTarget,
   );
+  useLayoutEffect(() => {
+    if (ready && !relationshipKey && entryScroller.current)
+      return trackProgressionReading(entryScroller.current, "inspector");
+  }, [ready, selected, relationshipKey, placement.fullscreen, entryScroller]);
   const {
     scroller: detailScroller,
     rememberFocus: rememberDetailFocus,
@@ -1328,6 +1339,7 @@ function GraphWorkspace({
           <div
             className="progression-graph__sections"
             ref={entryScroller}
+            data-inspecting={inspecting || undefined}
             onScroll={onEntryScroll}
           >
             {inspectionError && retryInspectionData && (

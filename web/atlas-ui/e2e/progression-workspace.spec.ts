@@ -989,6 +989,45 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   await expect(options).not.toContainText("Adapted Cantrip");
 });
 
+test("keeps the selected feat counts with their level pickers at every width", async ({
+  page,
+}) => {
+  for (const [record, headings] of [
+    ["feats-srd:Tt6WVxyR4YjmvZLO", [["Archetype feats", 8]]],
+    ["classes:3gweRQ5gn7szIWAv", [["Class feats", 96]]],
+    ["ancestries:CYlfsYLJcBOgqKtD", [["Ancestry feats", 34]]],
+    [
+      "heritages:N36ZR4lh9eCazDaN",
+      [
+        ["Elf feats", 50],
+        ["Aiuvarin feats", 7],
+      ],
+    ],
+  ] as const) {
+    await page.goto("/characters/progression?record=" + encodeURIComponent(record));
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const [title, total] of headings) {
+        const section = page.getByRole("region", { name: title, exact: true });
+        const heading = section.getByRole("heading", { name: title, exact: true });
+        await expect(heading.locator(".progression-section-count")).toHaveText(
+          `(${total})`,
+        );
+        await expect(section.locator("[data-progression-feat-level] > li")).toHaveCount(
+          total,
+        );
+        await expect(section.getByRole("combobox")).toBeVisible();
+        await expect(
+          page
+            .locator(".progression-list-outline")
+            .getByRole("button", { name: title, exact: true })
+            .locator(".progression-section-count"),
+        ).toHaveCount(0);
+      }
+    }
+  }
+});
+
 test("keeps Aiuvarin and Elf feat selections independent across Graph and List", async ({
   page,
 }) => {
@@ -1059,6 +1098,8 @@ test("browses a complete printed class feat level and preserves it after reading
     const section = list.closest("section")!.getBoundingClientRect();
     return { left: left - section.left, top: top - section.top };
   };
+  const total = feats.getByRole("heading", { name: "Class feats", exact: true });
+  await expect(total).toHaveAttribute("aria-description", "8");
   const initialPosition = await initialLevel.evaluate(listPosition);
   const pageKey = await initialLevel.getAttribute("data-progression-pages");
   expect(pageKey).toContain('"level":1');
@@ -1083,6 +1124,7 @@ test("browses a complete printed class feat level and preserves it after reading
     await pending.promise;
     await expect(initialLevel).toBeVisible();
     await expect(feats.getByRole("status")).toHaveText("Loading level 20…");
+    await expect(total).not.toHaveAttribute("aria-description");
     await expect(initialLevel).toHaveAttribute("data-progression-pages", pageKey!);
     const pendingPosition = await initialLevel.evaluate(listPosition);
     expect(pendingPosition.left).toBeCloseTo(initialPosition.left, 0);
@@ -1092,6 +1134,7 @@ test("browses a complete printed class feat level and preserves it after reading
   }
   const level20 = feats.getByRole("list", { name: "Level 20", exact: true });
   await expect(level20.locator(":scope > li")).toHaveCount(3);
+  await expect(total).toHaveAttribute("aria-description", "3");
   const readFeat = level20.getByRole("link", { name: /^Read / }).first();
   await readFeat.click();
   const reader = page.getByRole("dialog");

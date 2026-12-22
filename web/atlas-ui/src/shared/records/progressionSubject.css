@@ -204,6 +204,11 @@
   font-variant-numeric: tabular-nums;
   margin-inline-start: var(--space-control);
 }
+.progression-list-reading .progression-section-count {
+  margin-inline-start: 0;
+  font-size: 1rem;
+  white-space: nowrap;
+}
 .progression-list-outline button.ant-btn {
   inline-size: 100%;
   justify-content: space-between;
@@ -426,16 +431,27 @@
   border-inline-start: 1px solid var(--line);
 }
 .record-progression__feat-level {
-  min-inline-size: min(100%, 9rem);
+  inline-size: min(100%, 9rem);
 }
 .record-progression__feat-heading {
   display: flex;
+  max-inline-size: 21rem;
+  justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-control);
 }
 .record-progression__compact-rows .record-progression__relation {
   min-block-size: 0;
+}
+@container progression-reading (width < 20.5rem) {
+  .record-progression__feat-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .record-progression__feat-level {
+    inline-size: 100%;
+  }
 }
 .record-progression__feat-level-group {
   display: grid;

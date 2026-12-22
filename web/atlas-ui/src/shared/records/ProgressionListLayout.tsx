@@ -1,5 +1,6 @@
 import { orderSections, type Section } from "./progressionSections";
 import {
+  trackProgressionReading,
   progressionScrollBounds,
   progressionScrollTarget,
   progressionScroller,
@@ -89,7 +90,7 @@ type SectionTarget = { node: HTMLHeadingElement; title: string };
 type RegisterSection = (target: SectionTarget) => () => void;
 const SectionNavigation = createContext<RegisterSection | undefined>(undefined);
 
-type Count = { section: string; count: number; partial: boolean };
+type Count = { section: string; count: number; partial: boolean; filtered?: boolean };
 const RegisterCount = createContext<((value: Count) => () => void) | undefined>(
   undefined,
 );
@@ -107,11 +108,11 @@ function completedCounts(counts: Count[]) {
 
 // Each stream reports only its visible section. In particular, rank steps and
 // excluded archetype offers never contribute to the dependent count.
-export function ProgressionListCount({ section, count, partial }: Count) {
+export function ProgressionListCount({ section, count, partial, filtered }: Count) {
   const register = useContext(RegisterCount);
   useLayoutEffect(
-    () => register?.({ section, count, partial }),
-    [register, section, count, partial],
+    () => register?.({ section, count, partial, filtered }),
+    [register, section, count, partial, filtered],
   );
   return null;
 }
@@ -158,7 +159,7 @@ export function ProgressionListHeading({
       tabIndex={-1}
     >
       {title}
-      {total && <span className="progression-section-count">{total}</span>}
+      {total && <span className="progression-section-count">&nbsp;({total})</span>}
     </Heading>
   );
 }
@@ -293,66 +294,6 @@ export function ProgressionReadStatus({
   );
 }
 
-// Regrouping can insert headings or providers before the reader's row.
-// Track the live occurrence in this List, including on engines without
-// native scroll anchoring. A new scroll or focus always replaces the anchor.
-function useListReadingPosition(reading: RefObject<HTMLDivElement | null>) {
-  useLayoutEffect(() => {
-    const body = reading.current;
-    if (!body) return;
-    const doc = body.ownerDocument;
-    let anchor: { node: Element; pane: Element; offset: number } | undefined;
-    const capture = (event?: Event) => {
-      if (event?.type === "scroll" && !progressionScrollTarget(event)?.contains(body))
-        return;
-      const pane = progressionScroller(body);
-      anchor = undefined;
-      if (!pane || !pane.clientHeight) return;
-      const { top, bottom } = progressionScrollBounds(pane);
-      const focused = doc.activeElement;
-      const visible = (node: Element) => {
-        const rect = node.getBoundingClientRect();
-        return rect.bottom > top && rect.top < bottom;
-      };
-      const node =
-        focused && body.contains(focused) && visible(focused)
-          ? focused
-          : pane.scrollTop > 0 && body.querySelector(".progression-list-status")
-            ? [...body.querySelectorAll("[data-progression-subject]")].find(visible)
-            : undefined;
-      if (node) anchor = { node, pane, offset: node.getBoundingClientRect().top - top };
-    };
-    const observer = new MutationObserver(() => {
-      if (!anchor) return;
-      const { node, pane, offset } = anchor;
-      if (
-        !node.isConnected ||
-        !node.getClientRects().length ||
-        progressionScroller(body) !== pane
-      ) {
-        anchor = undefined;
-        return;
-      }
-      const delta =
-        node.getBoundingClientRect().top - progressionScrollBounds(pane).top - offset;
-      if (Math.abs(delta) > 1) pane.scrollTop += delta;
-    });
-    observer.observe(body, { childList: true, subtree: true, characterData: true });
-    doc.addEventListener("scroll", capture, true);
-    const clear = () => {
-      anchor = undefined;
-    };
-    doc.addEventListener("pointerdown", clear, true);
-    body.addEventListener("focusin", capture);
-    return () => {
-      observer.disconnect();
-      doc.removeEventListener("scroll", capture, true);
-      doc.removeEventListener("pointerdown", clear, true);
-      body.removeEventListener("focusin", capture);
-    };
-  }, [reading]);
-}
-
 // Measure the opening sections and their outline together. Release as soon as
 // the first pages settle, with a short upper bound for slow optional reads.
 // Once released, never block interaction again during this visit to List.
@@ -403,7 +344,9 @@ export function ProgressionListLayout({
   const compactSlot = useContext(ProgressionListControls);
   const layout = useRef<HTMLDivElement>(null);
   const reading = useRef<HTMLDivElement>(null);
-  useListReadingPosition(reading);
+  useLayoutEffect(() => {
+    if (reading.current) return trackProgressionReading(reading.current, "list");
+  }, []);
   const navigation = useRef<HTMLElement>(null);
   const focusKey = useRef<string | undefined>(undefined);
   const popoverId = useId();
@@ -552,10 +495,20 @@ export function ProgressionListLayout({
     body.ownerDocument.addEventListener("scroll", update, true);
     return () => body.ownerDocument.removeEventListener("scroll", update, true);
   }, [show, targets, wide]);
+  // A filtered total describes the displayed level. Keep it with its picker
+  // even when the outline has room for the other section counts.
+  const filteredSections = new Set(
+    counts.filter((c) => c.filtered).map((c) => c.section),
+  );
+  const headingTotals =
+    show && wide
+      ? new Map([...totals].filter(([key]) => filteredSections.has(key)))
+      : totals;
   const links = show && (
     <ul>
       {ordered.map((target) => {
-        const total = wide && totals.get(target.node.dataset.listSection ?? "");
+        const section = target.node.dataset.listSection ?? "";
+        const total = wide && !headingTotals.has(section) && totals.get(section);
         return (
           <li key={target.node.id}>
             <Button
@@ -667,9 +620,7 @@ export function ProgressionListLayout({
           <FirstListPage value={initial.register}>
             <ListReads value={enqueue}>
               <RegisterCount value={registerCount}>
-                <HeadingCounts value={show && wide ? undefined : totals}>
-                  {children}
-                </HeadingCounts>
+                <HeadingCounts value={headingTotals}>{children}</HeadingCounts>
               </RegisterCount>
             </ListReads>
           </FirstListPage>

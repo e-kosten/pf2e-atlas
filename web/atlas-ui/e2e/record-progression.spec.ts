@@ -2383,6 +2383,74 @@ test("scrolls the stacked inspector and drawing together in the reader", async (
   ).toBeFocused();
 });
 
+test("keeps the drawn phone row under the same touch point when earlier grants arrive", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 320, height: 740 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  const gate = Promise.withResolvers<void>();
+  try {
+    const page = await context.newPage();
+    await page.route("**/api/records/progression", async (route) => {
+      const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+      if (
+        record_key === WERECREATURE &&
+        read.kind === "graph" &&
+        read.direction === "outgoing" &&
+        read.offset === 0
+      )
+        await gate.promise;
+      await route.continue();
+    });
+    await page.goto(
+      `/records/${WERECREATURE}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+    );
+    await page
+      .getByRole("button", {
+        name: "Inspect downstream connections for Werecreature Dedication",
+      })
+      .tap();
+    const inspector = graphEntry(page);
+    const draw = inspector.getByRole("button", {
+      name: "Draw Animal Fleetness in graph",
+    });
+    await draw.evaluate((button) => button.scrollIntoView({ block: "center" }));
+    await draw.tap();
+    const follow = inspector.getByRole("button", {
+      name: "Follow Animal Fleetness in graph",
+    });
+    await expect(follow).toBeInViewport();
+    const point = await follow.evaluate((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    });
+    gate.resolve();
+    await expect(
+      inspector.getByRole("button", { name: "Draw downstream connections on graph" }),
+    ).toBeVisible();
+    await expect(follow).toBeInViewport();
+    expect(
+      await follow.evaluate(
+        (button, point) => button.contains(document.elementFromPoint(point.x, point.y)),
+        point,
+      ),
+    ).toBe(true);
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(
+      inspector.getByRole("heading", { name: "Animal Fleetness" }),
+    ).toBeFocused();
+  } finally {
+    gate.resolve();
+    await context.close();
+  }
+});
+
 test("inspects an oversized phone branch and returns to the graph after drawing one route", async ({
   browser,
   baseURL,

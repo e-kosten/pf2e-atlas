@@ -2245,6 +2245,7 @@ and Graph camera agree on the layout from the first frame. In the inspector,
 keep drawn relationships available. Group newly discovered rows and actions
 by direction on first display, releasing partial results at the same feedback
 delay or on error. Keep individual actions usable during slower reads.
+Preserve the visible row’s position when a late group or action arrives.
 
 Use the shared feat browser for all four feat families. Start a new visit at
 Any level, keep the exact and unlisted selections distinct, and restore the
@@ -2258,11 +2259,13 @@ page failures with one local retry control. Reserve **More results** for the fin
 Use the mounted section headings for **On this page**. Long Lists show a sticky
 right outline when the subject pane has sufficient width and height. Smaller
 panes put the same destinations in the subject header's compact popover. Show
-complete counts in the outline or beside headings when there is no persistent
-outline. Keep shortcuts for large groups even in a single-section List. A jump
-scrolls the subject pane and focuses its heading. Keep printed and offered feat
-levels distinct and leave the displayed level and rows readable while another
-selection loads.
+complete counts in the outline or in parentheses beside headings when there
+is no persistent outline. For a section with a level picker, keep the
+completed count beside its heading at every width. It describes the selected
+level and does not repeat in the outline. Keep shortcuts for large groups
+even in a single-section List. A jump scrolls the subject pane and focuses its
+heading. Keep printed and offered feat levels distinct and leave the displayed
+level and rows readable while another selection loads.
 
 List and the selected Graph entry share relationship headings and level semantics.
 Use the real pool for heritage-specific feats. Preserve distinct offers, grants

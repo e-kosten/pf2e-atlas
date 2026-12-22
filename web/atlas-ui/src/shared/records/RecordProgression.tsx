@@ -1026,6 +1026,7 @@ function FeatLevelSection({
     >
       <ProgressionListCount
         section={featDestination(pool).key}
+        filtered
         count={[...groups.values()].reduce((n, entries) => n + entries.length, 0)}
         partial={!settled || !!query.error || query.isFetching || query.hasNextPage}
       />
