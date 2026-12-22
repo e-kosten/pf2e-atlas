@@ -1,5 +1,6 @@
 import {
   selectionInstructions,
+  sharedSelectionLevel,
   selectionDetails,
 } from "./progressionAccessPresentation";
 import { accessGroups, groupLabel, type AccessItem } from "./progressionAccessGroups";
@@ -25,6 +26,26 @@ function item(
   };
   return { route };
 }
+it("shares the level only when all selectable offers agree on provider, timing and printed level", () => {
+  const route = item(
+    "same",
+    { kind: "selectable", selection: { kind: "own_class_feat", level: 1 } },
+    { kind: "offered", level: 1 },
+  ).route;
+  const first = { ...route, printed_level: 1 };
+  const next = { ...first, target: "another" };
+  expect(sharedSelectionLevel([first, next])).toBe(1);
+  expect(sharedSelectionLevel([first, route])).toBeUndefined();
+  expect(sharedSelectionLevel([first, undefined])).toBeUndefined();
+  expect(sharedSelectionLevel([first, { ...next, provider: "other" }])).toBeUndefined();
+  expect(
+    sharedSelectionLevel([
+      first,
+      { ...next, route_level: { kind: "offered", level: 4 } },
+    ]),
+  ).toBeUndefined();
+});
+
 it("keeps level roles and exact dedication keys separate even with identical captions", () => {
   const native = Array.from({ length: 7 }, (_, i) =>
     item(String(i), { kind: "class_feat" }, { kind: "printed" }),

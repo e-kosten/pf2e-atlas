@@ -95,6 +95,29 @@ export function accessRouteNotes(route: ProgressionPathAccessView): readonly str
   return route.notes ?? [];
 }
 
+// A single printed level can head a complete pool only if it also
+// describes the timing of every offer.
+export function sharedSelectionLevel(
+  routes: readonly (ProgressionPathAccessView | undefined)[],
+) {
+  if (routes.length < 2) return;
+  const first = routes[0];
+  if (!first || !("mechanism" in first) || first.printed_level == null) return;
+  const level = first.printed_level;
+  if (
+    routes.every(
+      (route) =>
+        route?.kind === "offer" &&
+        route.mechanism.kind === "selectable" &&
+        route.provider === first.provider &&
+        route.route_level?.kind === "offered" &&
+        route.route_level.level === level &&
+        route.printed_level === level,
+    )
+  )
+    return level;
+}
+
 // Only a selectable offer in the current pool can refer to the pool's
 // instructions. Reverse lookups and other mechanisms own their notes.
 export function selectionDetails(

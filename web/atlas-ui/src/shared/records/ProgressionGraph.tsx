@@ -1015,6 +1015,10 @@ function GraphWorkspace({
       downstream?.rows ?? [],
       family.data?.result,
       downstream?.outcomePages,
+    ).map((section) =>
+      downstream && !downstream.pending && !downstream.error
+        ? completedInspectorSection(section)
+        : section,
     ),
   };
   const highlight =
@@ -1663,6 +1667,9 @@ function GraphSection({
           {group.notes?.map((note) => (
             <p key={note}>{note}</p>
           ))}
+          {group.selectionLevel != null && (
+            <strong>Level {group.selectionLevel}</strong>
+          )}
           {group.grants && (
             <ProgressionGrants
               grants={group.grants}

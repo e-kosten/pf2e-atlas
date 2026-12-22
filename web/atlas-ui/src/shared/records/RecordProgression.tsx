@@ -95,6 +95,7 @@ import {
   relationshipNotes,
   qualificationDetails,
   selectorSummary,
+  sharedSelectionLevel,
   selectionDetails,
 } from "./progressionAccessPresentation";
 import { ClassAdvancement } from "./ReferenceProfiles";
@@ -1571,7 +1572,9 @@ function AccessEntry({
   onFocus,
   caption,
   selectionNotes,
+  selectionLevelInHeading,
 }: {
+  selectionLevelInHeading?: number;
   selectionNotes?: readonly string[];
   group?: AccessGroup<ProgressionAccessEntryView>;
   caption?: RecordCaption;
@@ -1643,7 +1646,10 @@ function AccessEntry({
         level={
           dedication && selector
             ? selector.selector_level
-            : sharedLevel || kind === "feat" || levelFact
+            : sharedLevel ||
+                selectionLevelInHeading != null ||
+                kind === "feat" ||
+                levelFact
               ? undefined
               : multiclass ||
                   ancestryPools.length ||
@@ -1764,8 +1770,19 @@ function AccessResults({
   );
   const pagesKey = JSON.stringify(options.queryKey);
   const partial = !!(query.hasNextPage || query.error || query.isFetching);
+  const commonLevel =
+    !partial && selectionNotes
+      ? sharedSelectionLevel(
+          entries.map((entry) =>
+            entry.routes.length === 1 && entry.level === entry.routes[0].printed_level
+              ? entry.routes[0]
+              : undefined,
+          ),
+        )
+      : undefined;
   return (
     <>
+      {commonLevel != null && <h4>Level {commonLevel}</h4>}
       {kind === "access_providers" && (
         <ProgressionListCount
           section="providers"
@@ -1804,6 +1821,7 @@ function AccessResults({
               onFocus={onFocus}
               group={group}
               selectionNotes={selectionNotes}
+              selectionLevelInHeading={commonLevel}
               multiclass={
                 pool?.kind === "access" && pool.access_pool === "multiclass_feats"
               }

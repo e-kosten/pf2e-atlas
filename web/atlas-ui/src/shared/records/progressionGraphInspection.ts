@@ -47,6 +47,7 @@ import {
   relationshipNotes,
   inheritedTiming,
   selectorSummary,
+  sharedSelectionLevel,
   selectionDetails,
   selectionInstructions,
   accessSelector,
@@ -227,7 +228,9 @@ export function inspectorRowPresentation(
     );
     if (decision) {
       return [
-        ...(item.level == null ? [] : ["Level " + item.level]),
+        ...(item.level == null || item.level === group?.selectionLevel
+          ? []
+          : ["Level " + item.level]),
         ...decision.notes,
       ];
     }
@@ -686,9 +689,24 @@ export type InspectorSection = Section &
   OutcomeSection & {
     rows: InspectorRow[];
     declaredGrants?: boolean;
+    selectionLevel?: number;
   };
 
 export function completedInspectorSection(group: InspectorSection): InspectorSection {
+  if (group.kind === "selectable") {
+    const level = sharedSelectionLevel(
+      group.rows.map((row) =>
+        "choice" in row &&
+        row.choice.kind === "access" &&
+        (row.occurrences?.length ?? 1) === 1 &&
+        "mechanism" in row.choice.route &&
+        row.choice.item.level === row.choice.route.printed_level
+          ? row.choice.route
+          : undefined,
+      ),
+    );
+    return level != null ? { ...group, selectionLevel: level } : group;
+  }
   if (group.kind !== "granted_by" || !group.rows.length) return group;
   const declared = group.rows.every(
     (row) =>
