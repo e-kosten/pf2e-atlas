@@ -73,7 +73,7 @@ export function ProgressionGrants({
                   <GrantTable
                     table={table}
                     routes={routes}
-                    disclosure={inheritance?.subject && summary ? id : undefined}
+                    disclosure={inheritance && summary ? id : undefined}
                     schedules={schedules}
                   />
                 )}
@@ -151,6 +151,12 @@ function GrantTable({
     </div>
   );
   if (!disclosure) return content;
+  // For a comparison the column headings name the alternatives. Keep
+  // those visible even when the individual rank rows are collapsed.
+  const caption =
+    table.columns.length > 2
+      ? [table.label, ...table.columns.slice(1)].join(" · ")
+      : table.label;
   const key = JSON.stringify(["schedule", disclosure]);
   const open = schedules.isOpen(key);
   return (
@@ -160,7 +166,7 @@ function GrantTable({
         if (open !== e.currentTarget.open) schedules.setOpen(key, e.currentTarget.open);
       }}
     >
-      <summary>{table.label}</summary>
+      <summary>{caption}</summary>
       {content}
     </details>
   );

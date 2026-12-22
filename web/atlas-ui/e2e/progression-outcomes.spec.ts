@@ -120,6 +120,38 @@ test("explains Captivator’s single choice once and preserves all four paths", 
   await expect(section).not.toContainText("You can choose Deception");
 });
 
+test("keeps Lore alternatives and unnumbered acquisition visible before expanding", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3AFhCsnHjdIUyKteCM");
+  const section = page.getByRole("region", { name: "Proficiencies", exact: true });
+  const schedule = section.locator("summary").filter({ hasText: "Astrology Lore" });
+  await expect(schedule).toContainText("Lizardfolk Lore");
+  await expect(section.getByText("Choose one Lore skill.")).toBeVisible();
+  const choices = section.getByRole("table", { name: "Proficiency ranks" });
+  await expect(choices).toBeHidden();
+  await schedule.press("Enter");
+  await expect(choices.getByRole("columnheader")).toHaveText([
+    "Character level",
+    "Astrology Lore",
+    "Lizardfolk Lore",
+  ]);
+  await expect(
+    choices.getByRole("link", { name: "Master in Astrology Lore" }),
+  ).toBeVisible();
+  await expect(
+    choices.getByRole("link", { name: "Master in Lizardfolk Lore" }),
+  ).toBeVisible();
+  await page.goto("/characters/progression?record=backgrounds%3ArzyRtasSTfHS3e0y");
+  await expect(
+    section.getByText("Trained when acquired", { exact: true }),
+  ).toBeVisible();
+  await section.getByText("Boneyard Lore ranks", { exact: true }).press("Enter");
+  await expect(
+    section.getByRole("table", { name: "Boneyard Lore ranks" }).getByRole("rowheader"),
+  ).toHaveText(["When acquired", "Level 3", "Level 7", "Level 15"]);
+});
+
 test("shows effective inherited ranks and opens the full source schedule", async ({
   page,
 }) => {
