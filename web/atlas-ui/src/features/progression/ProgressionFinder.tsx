@@ -1,3 +1,4 @@
+import { progressionScrollOwner } from "../../shared/records/progressionScroller";
 import { ProgressionRelationshipIdentity } from "../../shared/records/ProgressionRelationship";
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
@@ -98,6 +99,7 @@ export function ProgressionFinder({
   const categoriesLabel = useId();
   const field = useRef<InputRef>(null);
   const results = useRef<HTMLDivElement>(null);
+  const scrollOwner = () => results.current && progressionScrollOwner(results.current);
   const nextFocus = useRef<number>(null);
   const resetScroll = useRef(false);
   const initialBookmark = useRef<FinderBookmark | null>(getBookmark(criteria));
@@ -181,7 +183,8 @@ export function ProgressionFinder({
     if (!active || waitingForResults) return;
     if (!resetScroll.current) return;
     resetScroll.current = false;
-    if (results.current) results.current.scrollTop = 0;
+    const pane = scrollOwner();
+    if (pane) pane.scrollTop = 0;
     setBookmark({ scroll: 0 }, shownCriteria);
   });
 
@@ -204,7 +207,7 @@ export function ProgressionFinder({
     initialBookmark.current = null;
     setBookmark(bookmark, criteria);
     const list = results.current;
-    if (list) list.scrollTop = bookmark.scroll;
+    if (list) progressionScrollOwner(list).scrollTop = bookmark.scroll;
     const target = [...(list?.querySelectorAll<HTMLAnchorElement>("a") ?? [])].find(
       (link) =>
         link.dataset.progressionSubject === bookmark.subject &&
@@ -242,7 +245,7 @@ export function ProgressionFinder({
     }
     onActivateResult(
       {
-        scroll: results.current?.scrollTop ?? 0,
+        scroll: scrollOwner()?.scrollTop ?? 0,
         subject: JSON.stringify(node.subject),
         pages: query.data?.pages.length,
       },
@@ -259,7 +262,7 @@ export function ProgressionFinder({
     if (!isPrimaryActivation(event)) return;
     setBookmark(
       {
-        scroll: results.current?.scrollTop ?? 0,
+        scroll: scrollOwner()?.scrollTop ?? 0,
         subject: JSON.stringify(node.subject),
         pages: query.data?.pages.length,
         rules,
@@ -291,7 +294,22 @@ export function ProgressionFinder({
   }
 
   return (
-    <div className="progression-finder">
+    <div
+      className="progression-finder"
+      onScrollCapture={(event) => {
+        const pane = scrollOwner();
+        if (!pane || pane !== event.target) return;
+        const bookmark = getBookmark(shownCriteria);
+        setBookmark(
+          {
+            ...bookmark,
+            scroll: pane.scrollTop,
+            pages: Math.max(bookmark.pages ?? 0, query.data?.pages.length ?? 0),
+          },
+          shownCriteria,
+        );
+      }}
+    >
       <div className="progression-finder__controls">
         <Input
           ref={field}
@@ -341,21 +359,7 @@ export function ProgressionFinder({
           message={retaining ? `Updating results for ${text || label}…` : undefined}
         />
       </div>
-      <div
-        className="progression-finder__results"
-        ref={results}
-        onScroll={(event) => {
-          const bookmark = getBookmark(shownCriteria);
-          setBookmark(
-            {
-              ...bookmark,
-              scroll: event.currentTarget.scrollTop,
-              pages: Math.max(bookmark.pages ?? 0, query.data?.pages.length ?? 0),
-            },
-            shownCriteria,
-          );
-        }}
-      >
+      <div className="progression-finder__results" ref={results}>
         {!retaining && (pendingText || query.isPending) && (
           <LoadingStatus label="Finding progression subjects…" />
         )}

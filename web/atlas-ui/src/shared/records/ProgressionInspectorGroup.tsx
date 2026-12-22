@@ -10,10 +10,12 @@ type Command = {
 };
 
 function GraphCommand({
+  action,
   label,
   scope,
   command,
 }: {
+  action: "draw" | "remove";
   label: string;
   scope: string;
   command: Command;
@@ -22,6 +24,7 @@ function GraphCommand({
   return (
     <Button
       size="small"
+      data-inspector-action={action}
       aria-label={
         title === "Retry"
           ? `Retry ${label.toLowerCase()} for ${scope}`
@@ -85,6 +88,7 @@ export function ProgressionInspectorGroup({
             <Button
               type="text"
               size="small"
+              data-inspector-action="disclosure"
               aria-controls={bodyId}
               aria-expanded={open}
               aria-label={label}
@@ -108,6 +112,7 @@ export function ProgressionInspectorGroup({
             >
               {draw && (
                 <GraphCommand
+                  action="draw"
                   label={remove || shown ? "Draw remaining" : "Draw on graph"}
                   scope={label}
                   command={draw}
@@ -115,6 +120,7 @@ export function ProgressionInspectorGroup({
               )}
               {remove && (
                 <GraphCommand
+                  action="remove"
                   label="Remove from graph"
                   scope={label}
                   command={remove}

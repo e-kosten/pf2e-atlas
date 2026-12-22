@@ -3,7 +3,12 @@ import {
   sharedSelectionLevel,
   selectionDetails,
 } from "./progressionAccessPresentation";
-import { accessGroups, groupLabel, type AccessItem } from "./progressionAccessGroups";
+import {
+  accessGroups,
+  expandedProviderGroups,
+  groupLabel,
+  type AccessItem,
+} from "./progressionAccessGroups";
 import type { ProgressionAccessOccurrenceView as Occurrence } from "../../generated/atlas";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { useState } from "react";
@@ -26,6 +31,26 @@ function item(
   };
   return { route };
 }
+it("opens a provider arriving on a later page and preserves a deliberate fold", () => {
+  const first = { origin: "late", overrides: {} };
+  const neighbor = {
+    subject: { kind: "record", record_key: "late" },
+    label: "Late",
+  } as const;
+  const link = {
+    neighbor,
+    ...item("late", { kind: "class_feat" }, { kind: "printed" }),
+  };
+  expect(expandedProviderGroups([], first)).toEqual([]);
+  const [key] = expandedProviderGroups([link], first);
+  expect(key).toBeTruthy();
+  expect(
+    expandedProviderGroups([link], {
+      ...first,
+      overrides: { [key]: false, other: true },
+    }),
+  ).toEqual(["other"]);
+});
 it("shares the level only when all selectable offers agree on provider, timing and printed level", () => {
   const route = item(
     "same",

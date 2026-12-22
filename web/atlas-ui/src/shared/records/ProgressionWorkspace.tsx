@@ -1,4 +1,4 @@
-import { providerGroupsForOrigin } from "./progressionAccessGroups";
+import type { ProviderDisclosures } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
 import { progressionScroller } from "./progressionScroller";
@@ -461,11 +461,17 @@ export function ProgressionWorkspace({
           ? pane.parentElement?.querySelector<HTMLInputElement>(
               ".progression-modifier input",
             )
-          : (links[origin.occurrence] ?? links[0]);
+          : links[origin.occurrence];
         if (!link) return false;
         const scroller = progressionScroller(pane.firstElementChild ?? pane);
-        if (scroller && origin.scroll != null) scroller.scrollTop = origin.scroll;
+        if (scroller && origin.offset != null) {
+          const position =
+            link.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          scroller.scrollTop += position - origin.offset;
+        } else if (scroller && origin.scroll != null)
+          scroller.scrollTop = origin.scroll;
         link.focus({ preventScroll: true });
+        link.scrollIntoView?.({ block: "nearest" });
         return true;
       };
       if (restore()) return;
@@ -687,6 +693,9 @@ export function ProgressionWorkspace({
             heritageTrait: sectionDataset?.progressionHeritageTrait,
             pageKey: sectionDataset?.progressionPages,
           };
+    const scroller = progressionScroller(
+      content.current?.firstElementChild ?? content.current,
+    );
     return trigger instanceof HTMLAnchorElement ||
       trigger.closest(".progression-modifier")
       ? {
@@ -701,9 +710,12 @@ export function ProgressionWorkspace({
                 ).indexOf(trigger),
               }
             : { modifier: true as const }),
-          scroll: progressionScroller(
-            content.current?.firstElementChild ?? content.current,
-          )?.scrollTop,
+          scroll: scroller?.scrollTop,
+          offset:
+            scroller && trigger instanceof HTMLAnchorElement
+              ? trigger.getBoundingClientRect().top -
+                scroller.getBoundingClientRect().top
+              : undefined,
           featSelection,
           section:
             key && section && (section.pages.length > 1 || level !== undefined)
@@ -780,15 +792,10 @@ export function ProgressionWorkspace({
         active?.kind === "record" &&
         !intent.fromResults
       ) {
-        const groups = providerGroupsForOrigin(
-          next.overview.incoming.links,
-          active.detail.selected.record_key,
+        client.setQueryData<ProviderDisclosures>(
+          progressionVisitKey(scopedVisit, generation, next.subject, "expanded"),
+          { origin: active.detail.selected.record_key, overrides: {} },
         );
-        if (groups.length)
-          client.setQueryData(
-            progressionVisitKey(scopedVisit, generation, next.subject, "expanded"),
-            groups,
-          );
       }
       requestedFocus.current = identity(next.subject);
       setPending(undefined);

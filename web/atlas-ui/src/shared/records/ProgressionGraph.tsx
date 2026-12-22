@@ -1,3 +1,4 @@
+import { progressionScrollOwner } from "./progressionScroller";
 import { conditionRows } from "./progressionRequirements";
 import { ProgressionInspectorGroup } from "./ProgressionInspectorGroup";
 import { requirementPhrase } from "./progressionRequirementPresentation";
@@ -438,11 +439,12 @@ function GraphWorkspace({
     }
     pendingTarget.current = undefined;
     acceptEntryInput();
-    const bounds = panel.getBoundingClientRect();
+    const pane = progressionScrollOwner(panel);
+    const bounds = pane.getBoundingClientRect();
     const targetBounds = destination.getBoundingClientRect();
     // Keep the surrounding headings visible if the group is already in view.
     if (targetBounds.top < bounds.top || targetBounds.bottom > bounds.bottom)
-      panel.scrollBy(0, targetBounds.top - bounds.top);
+      pane.scrollBy(0, targetBounds.top - bounds.top);
   });
   const focusBeforeChange = useRef<{
     element: HTMLElement;
@@ -572,7 +574,10 @@ function GraphWorkspace({
       enterConnection.current = undefined;
       if (fromKeyboard && inspectorButton.current?.getClientRects().length)
         showInspector();
-      else connectionHeading.current.focus({ preventScroll: true });
+      else {
+        connectionHeading.current.focus({ preventScroll: true });
+        connectionHeading.current.scrollIntoView?.({ block: "nearest" });
+      }
     }
     if (!relationship && focusReturnedConnector.current) {
       const id = focusReturnedConnector.current;
@@ -1756,9 +1761,10 @@ function focusInspectorSection(
     `[data-inspector-direction="${direction}"]`,
   );
   if (!scroller || !section) return false;
-  scroller.scrollTop +=
-    section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  if (reveal) section.scrollIntoView({ block: "nearest" });
+  const pane = progressionScrollOwner(scroller);
+  pane.scrollTop +=
+    section.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  if (reveal && pane === scroller) section.scrollIntoView({ block: "nearest" });
   section.focus({ preventScroll: true });
   return true;
 }
@@ -1956,6 +1962,7 @@ function InspectionRows({
                 <Button
                   type="link"
                   size="small"
+                  data-inspector-action="direct"
                   aria-label={`${connection ? "Remove" : "Draw"} direct line for ${actionLabel}`}
                   loading={
                     operation?.status === "pending"

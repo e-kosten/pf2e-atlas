@@ -1,3 +1,7 @@
+import {
+  expandedProviderGroups,
+  type ProviderDisclosures,
+} from "./progressionAccessGroups";
 import { useCompleteList } from "./progressionListReads";
 import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
 import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
@@ -103,20 +107,20 @@ export function RequirementProgression({
   const graphVisit = scopeProgressionVisit(router, visit);
   const subject = overview.node.subject;
   const expandedKey = progressionVisitKey(graphVisit, generation, subject, "expanded");
-  const { data: expanded } = useQuery({
+  const { data: disclosures } = useQuery({
     ...progressionVisitQueryOptions,
     queryKey: expandedKey,
-    queryFn: () => [] as string[],
-    initialData: [] as string[],
+    initialData: { overrides: {} } as ProviderDisclosures,
     enabled: false,
   });
   const expansion = {
-    expanded,
+    disclosures,
     setExpanded: (key: string, open: boolean) => {
       transition.cancel();
-      client.setQueryData<string[]>(expandedKey, (prior = []) =>
-        open ? [...new Set([...prior, key])] : prior.filter((x) => x !== key),
-      );
+      client.setQueryData<ProviderDisclosures>(expandedKey, (prior) => ({
+        ...prior,
+        overrides: { ...prior?.overrides, [key]: open },
+      }));
     },
   };
   useLayoutEffect(
@@ -285,7 +289,7 @@ function Connections({
   generation,
   onReload,
 }: {
-  expansion: Pick<GroupState, "expanded" | "setExpanded">;
+  expansion: Pick<GroupState, "setExpanded"> & { disclosures: ProviderDisclosures };
   direction: ProgressionPathDirection;
   first: ProgressionGraphPageView;
   overview: RequirementOverview;
@@ -322,6 +326,10 @@ function Connections({
         route.kind !== "reference" && (index > 0 || route.kind !== "rank_increase"),
     ),
   );
+  const expanded =
+    direction === "incoming"
+      ? expandedProviderGroups(links, expansion.disclosures)
+      : [];
   const dependents = pages.flatMap((page) => page.dependents);
   const groups = groupedSections(links, ({ route }) =>
     accessSection(route, direction === "incoming"),
@@ -393,7 +401,8 @@ function Connections({
             state={
               direction === "incoming"
                 ? {
-                    ...expansion,
+                    expanded,
+                    setExpanded: expansion.setExpanded,
                     scope: group.key,
                     partial,
                   }

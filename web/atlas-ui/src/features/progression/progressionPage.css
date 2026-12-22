@@ -16,6 +16,7 @@
 }
 
 .progression-page__panes {
+  container: progression-pane / size;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   flex: 1;
@@ -31,6 +32,11 @@
   min-block-size: 0;
 }
 
+.progression-page:has(.progression-page__finder) {
+  max-inline-size: 96rem;
+  margin-inline: auto;
+  inline-size: 100%;
+}
 .progression-page > .directory-header {
   flex: none;
   inline-size: min(100%, 96rem);
@@ -85,14 +91,27 @@
 .progression-finder__results {
   min-block-size: 0;
   overflow: auto;
-  padding: 0 var(--space-micro) var(--space-control);
-  scrollbar-gutter: stable both-edges;
+  padding-block-end: var(--space-control);
+  scrollbar-gutter: stable;
 }
 
 .progression-finder__results
-  > :is(.progression-directory, .progression-finder__matches) {
-  inline-size: min(100%, 96rem);
-  margin-inline: auto;
+  > .progression-finder__matches:not(
+    .progression-finder__matches--skills,
+    .progression-finder__matches--companions
+  ) {
+  max-inline-size: var(--document-measure);
+}
+
+@container progression-pane (height < 24rem) {
+  .progression-finder {
+    overflow-y: auto;
+  }
+  .progression-finder__results {
+    overflow: visible;
+    flex: none;
+    scrollbar-gutter: auto;
+  }
 }
 
 .progression-finder__matches {
@@ -122,7 +141,7 @@
 
 .progression-finder__match [data-finder-result]:focus-visible {
   outline: 2px solid var(--selection-border);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 
 .progression-finder__match strong a,
@@ -176,6 +195,9 @@
   gap: var(--space-micro) var(--space-control);
 }
 
+.progression-directory__jumps button.ant-btn {
+  padding-inline: 0;
+}
 .progression-directory__group > .progression-directory__jumps {
   margin-block-end: var(--space-control);
 }

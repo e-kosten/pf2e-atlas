@@ -19,21 +19,19 @@
   gap: var(--graph-panel-gap);
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
 }
 .progression-graph__canvas {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(11rem, 1fr);
+  min-block-size: min-content;
   container: progression-canvas / inline-size;
-  height: var(--graph-inline-height);
+  height: clamp(17rem, 44dvh, 24rem);
+  margin-inline-end: var(--space-group);
   border: 1px solid var(--line);
   border-radius: 9px;
   overflow: clip;
   background: var(--panel);
-}
-@container progression-graph (width < 55rem) {
-  .progression-graph--workspace .progression-graph__canvas {
-    height: clamp(250px, 40dvh, 340px);
-  }
 }
 .progression-graph__viewport {
   position: relative;
@@ -204,7 +202,6 @@
   border: 1px solid var(--line);
 }
 .progression-graph--fullscreen {
-  --graph-inspector-min: 214px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   block-size: 100%;
@@ -217,19 +214,6 @@
   padding-block: 0;
   scrollbar-width: thin;
   white-space: nowrap;
-}
-.progression-graph--fullscreen .progression-graph__canvas {
-  height: 100%;
-}
-.progression-graph--fullscreen .progression-graph__body {
-  grid-template-rows: minmax(var(--graph-canvas-min), 1.3fr) minmax(
-      var(--graph-inspector-min),
-      1fr
-    );
-  min-height: calc(
-    var(--graph-canvas-min) + var(--graph-inspector-min) + var(--graph-panel-gap)
-  );
-  align-items: stretch;
 }
 .progression-graph__relation-text {
   position: absolute;
@@ -384,9 +368,6 @@
   border-radius: 9px;
   background: var(--panel);
 }
-.progression-graph:not(.progression-graph--fullscreen) .progression-graph__inspector {
-  max-block-size: var(--graph-inline-height);
-}
 .progression-graph__inspector-body {
   display: grid;
   grid-template: "body" minmax(0, 1fr) / minmax(0, 1fr);
@@ -402,8 +383,7 @@
   min-inline-size: 0;
 }
 .progression-graph__inspector [data-covered] {
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 .progression-graph__connection-layer {
   border-block-start: 1px solid var(--line);
@@ -459,10 +439,7 @@
   margin-block-start: 8px;
 }
 .progression-graph__sections {
-  flex: 1 1 auto;
-  overflow: auto;
-  min-block-size: 0;
-  overscroll-behavior-y: contain;
+  flex: none;
 }
 .progression-graph__identity,
 .progression-graph__actions {
@@ -748,58 +725,87 @@
 .progression-graph__legend svg {
   flex: none;
 }
-@container progression-graph (min-width: 55rem) {
-  .progression-graph__identity[data-header-record]
-    :is(.progression-graph__meta, .progression-graph__read-record) {
-    display: none;
-  }
-  .progression-graph .progression-graph__inspector-jump {
-    display: none;
-  }
-  .progression-graph__body {
-    grid-template-columns: minmax(0, 1fr) clamp(21.25rem, 29%, 25rem);
-  }
-  .progression-graph--workspace > .progression-graph__body {
-    /* Wrapped controls and the viewport minimum both take space before the legend. */
-    flex: 1 0 var(--graph-canvas-min);
-    min-block-size: min-content;
-    grid-template-rows: minmax(min-content, 1fr);
-    align-items: stretch;
-  }
-  .progression-graph--workspace
-    > .progression-graph__body
-    > .progression-graph__canvas {
-    height: auto;
-    min-block-size: 0;
-  }
-  .progression-graph--workspace
-    > .progression-graph__body
-    > .progression-graph__inspector {
-    max-block-size: none;
-  }
-  .progression-graph--workspace
-    :is(
-      .progression-graph__inspector,
-      .progression-graph__inspector-body,
-      .progression-graph__entry-layer,
-      .progression-graph__connection-layer
-    ) {
-    min-block-size: min-content;
-  }
-  .progression-graph--workspace .progression-graph__inspector-body {
-    grid-template-rows: minmax(min-content, 1fr);
-  }
-  /* The drawing and scrolling routes receive their size from the graph row. */
-  .progression-graph--workspace
-    :is(.progression-graph__viewport, .progression-graph__sections) {
-    contain: size;
-  }
-  .progression-graph--workspace .progression-graph__sections {
-    min-block-size: 4rem;
-  }
-  .progression-graph--fullscreen .progression-graph__body {
-    grid-template-rows: minmax(var(--graph-canvas-min), 1fr);
-    min-height: var(--graph-canvas-min);
+@media (min-height: 32rem) {
+  @container progression-graph (min-width: 55rem) {
+    .progression-graph__canvas {
+      grid-template-rows: auto minmax(0, 1fr);
+      min-block-size: 0;
+      height: var(--graph-inline-height);
+      margin-inline-end: 0;
+    }
+    .progression-graph:not(.progression-graph--fullscreen)
+      .progression-graph__inspector {
+      max-block-size: var(--graph-inline-height);
+    }
+    .progression-graph__inspector [data-covered] {
+      display: flex;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .progression-graph__sections {
+      flex: 1 1 auto;
+      overflow: auto;
+      min-block-size: 0;
+      overscroll-behavior-y: contain;
+    }
+    .progression-graph--fullscreen .progression-graph__canvas {
+      height: 100%;
+    }
+    .progression-graph--fullscreen .progression-graph__body {
+      align-items: stretch;
+    }
+    .progression-graph__identity[data-header-record]
+      :is(.progression-graph__meta, .progression-graph__read-record) {
+      display: none;
+    }
+    .progression-graph .progression-graph__inspector-jump {
+      display: none;
+    }
+    .progression-graph__body {
+      grid-template-columns: minmax(0, 1fr) clamp(21.25rem, 29%, 25rem);
+    }
+    .progression-graph--workspace > .progression-graph__body {
+      /* Wrapped controls and the viewport minimum both take space before the legend. */
+      flex: 1 0 var(--graph-canvas-min);
+      min-block-size: min-content;
+      grid-template-rows: minmax(min-content, 1fr);
+      align-items: stretch;
+    }
+    .progression-graph--workspace
+      > .progression-graph__body
+      > .progression-graph__canvas {
+      height: auto;
+      min-block-size: 0;
+    }
+    .progression-graph--workspace:not(.progression-graph--fullscreen)
+      > .progression-graph__body
+      > .progression-graph__inspector {
+      max-block-size: none;
+    }
+    .progression-graph--workspace
+      :is(
+        .progression-graph__inspector,
+        .progression-graph__inspector-body,
+        .progression-graph__entry-layer,
+        .progression-graph__connection-layer
+      ) {
+      min-block-size: min-content;
+    }
+    .progression-graph--workspace .progression-graph__inspector-body {
+      grid-template-rows: minmax(min-content, 1fr);
+    }
+    /* The drawing and scrolling routes receive their size from the graph row. */
+    .progression-graph--workspace
+      :is(.progression-graph__viewport, .progression-graph__sections) {
+      contain: size;
+    }
+    .progression-graph--workspace .progression-graph__sections {
+      min-block-size: 4rem;
+    }
+    .progression-graph--fullscreen .progression-graph__body {
+      grid-template-rows: minmax(var(--graph-canvas-min), 1fr);
+      min-height: var(--graph-canvas-min);
+    }
   }
 }
 @media (pointer: coarse) {

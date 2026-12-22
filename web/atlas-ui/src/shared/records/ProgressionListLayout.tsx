@@ -70,7 +70,19 @@ type Count = { section: string; count: number; partial: boolean };
 const RegisterCount = createContext<((value: Count) => () => void) | undefined>(
   undefined,
 );
-// Each pager reports only its visible section. In particular, rank steps and
+const HeadingCounts = createContext<ReadonlyMap<string, number> | undefined>(undefined);
+function completedCounts(counts: Count[]) {
+  const totals = new Map<string, number>();
+  for (const { section, count } of counts) {
+    if (count) totals.set(section, (totals.get(section) ?? 0) + count);
+  }
+  for (const { section, partial } of counts) {
+    if (partial) totals.delete(section);
+  }
+  return totals;
+}
+
+// Each stream reports only its visible section. In particular, rank steps and
 // excluded archetype offers never contribute to the dependent count.
 export function ProgressionListCount({ section, count, partial }: Count) {
   const register = useContext(RegisterCount);
@@ -111,14 +123,19 @@ export function ProgressionListHeading({
     [headingRef, navigable, register, title],
   );
   const Heading = heading;
+  const counts = useContext(HeadingCounts);
+  const total = sectionKey && counts?.get(sectionKey);
   return (
     <Heading
+      aria-label={total ? title : undefined}
+      aria-description={total ? String(total) : undefined}
       data-list-section={sectionKey}
       id={id ?? fallbackId}
       ref={captureHeading}
       tabIndex={-1}
     >
       {title}
+      {total && <span className="progression-section-count">{total}</span>}
     </Heading>
   );
 }
@@ -236,6 +253,10 @@ export function ProgressionListLayout({
     return () => setCounts((current) => current.filter((item) => item !== value));
   }, []);
   const [targets, setTargets] = useState<SectionTarget[]>([]);
+  const totals = completedCounts(counts);
+  const hasShortcut = targets.some(
+    ({ node }) => (totals.get(node.dataset.listSection ?? "") ?? 0) > 8,
+  );
   const [wide, setWide] = useState(false);
   const [admitted, setAdmitted] = useState<boolean>();
   const [open, setOpen] = useState(false);
@@ -273,9 +294,10 @@ export function ProgressionListLayout({
         // A long collapsed section still needs navigation. Reserve the same
         // outline before opening it so neither the header nor the text shifts.
         const nextAdmitted =
-          targets.length > 1 &&
-          (body.offsetHeight > space + 24 ||
-            !!body.querySelector("[data-access-fold]"));
+          hasShortcut ||
+          (targets.length > 1 &&
+            (body.offsetHeight > space + 24 ||
+              !!body.querySelector("[data-access-fold]")));
         // Remember settled admission. Initial pending sections can still contribute targets.
         if (nextAdmitted || !retaining) setAdmitted(nextAdmitted);
         if (!nextAdmitted) setOpen(false);
@@ -288,7 +310,7 @@ export function ProgressionListLayout({
     observer.observe(pane);
     if (layout.current?.parentElement) observer.observe(layout.current.parentElement);
     return () => observer.disconnect();
-  }, [admitted, compactSlot, retaining, targets.length]);
+  }, [admitted, compactSlot, retaining, targets.length, hasShortcut]);
 
   const ordered = [...targets].sort((a, b) =>
     a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
@@ -325,42 +347,71 @@ export function ProgressionListLayout({
     target.node.focus({ preventScroll: true });
   }
 
-  const summary = ordered.flatMap((target) => {
-    const parts = counts.filter(
-      ({ section }) => section === target.node.dataset.listSection,
-    );
-    const total = parts.reduce((sum, item) => sum + item.count, 0);
-    return total && !parts.some((item) => item.partial) ? [{ target, total }] : [];
-  });
   const show = admitted && ordered.length > 0;
+  const [active, setActive] = useState<string>();
+  useLayoutEffect(() => {
+    const body = reading.current;
+    if (!show || !body) return;
+    const update = (event?: Event) => {
+      if (event && (!(event.target instanceof Element) || !event.target.contains(body)))
+        return;
+      const pane = progressionScroller(body);
+      if (!pane) return;
+      const top = pane.getBoundingClientRect().top + 24;
+      let nearest = -Infinity;
+      let current: string | undefined;
+      for (const { node } of targets) {
+        const y = node.getBoundingClientRect().top;
+        if (y <= top && y > nearest) {
+          nearest = y;
+          current = node.id;
+        }
+      }
+      setActive(current);
+    };
+    update();
+    body.ownerDocument.addEventListener("scroll", update, true);
+    return () => body.ownerDocument.removeEventListener("scroll", update, true);
+  }, [show, targets, wide]);
   const links = show && (
     <ul>
-      {ordered.map((target) => (
-        <li key={target.node.id}>
-          <Button
-            type="link"
-            data-section-target={target.node.id}
-            onFocus={() => {
-              focusKey.current = target.node.id;
-            }}
-            onBlur={(event) => {
-              if (
-                event.relatedTarget instanceof HTMLElement &&
-                event.relatedTarget.isConnected
-              )
-                focusKey.current = undefined;
-            }}
-            onClick={() => jump(target)}
-            onKeyDown={(event) => {
-              if (wide || event.key !== "Escape") return;
-              setOpen(false);
-              navigation.current?.querySelector("button")?.focus();
-            }}
-          >
-            {target.title}
-          </Button>
-        </li>
-      ))}
+      {ordered.map((target) => {
+        const total = wide && totals.get(target.node.dataset.listSection ?? "");
+        return (
+          <li key={target.node.id}>
+            <Button
+              type="link"
+              aria-label={target.title}
+              aria-description={total ? String(total) : undefined}
+              aria-current={
+                (active ?? ordered[0]?.node.id) === target.node.id
+                  ? "location"
+                  : undefined
+              }
+              data-section-target={target.node.id}
+              onFocus={() => {
+                focusKey.current = target.node.id;
+              }}
+              onBlur={(event) => {
+                if (
+                  event.relatedTarget instanceof HTMLElement &&
+                  event.relatedTarget.isConnected
+                )
+                  focusKey.current = undefined;
+              }}
+              onClick={() => jump(target)}
+              onKeyDown={(event) => {
+                if (wide || event.key !== "Escape") return;
+                setOpen(false);
+                navigation.current?.querySelector("button")?.focus();
+              }}
+            >
+              {target.title}
+              {total && <span className="progression-section-count">{total}</span>}
+            </Button>
+          </li>
+        );
+      })}
     </ul>
   );
 
@@ -432,17 +483,12 @@ export function ProgressionListLayout({
             )
           ))}
         <div className="progression-list-reading" ref={reading}>
-          {summary.some(({ total }) => total > 8) && (
-            <nav className="progression-counts" aria-label="Progression summary">
-              {summary.map(({ target, total }) => (
-                <Button key={target.node.id} type="link" onClick={() => jump(target)}>
-                  {target.title} {total}
-                </Button>
-              ))}
-            </nav>
-          )}
           <ListReads value={enqueue}>
-            <RegisterCount value={registerCount}>{children}</RegisterCount>
+            <RegisterCount value={registerCount}>
+              <HeadingCounts value={show && wide ? undefined : totals}>
+                {children}
+              </HeadingCounts>
+            </RegisterCount>
           </ListReads>
         </div>
       </div>
