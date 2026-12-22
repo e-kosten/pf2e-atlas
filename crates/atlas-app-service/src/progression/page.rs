@@ -17,6 +17,7 @@ pub(super) enum Terms {
 pub(super) struct Selection {
     pub terms: BTreeMap<String, Terms>,
     pub neighbors: Vec<RecordKey>,
+    pub named: BTreeSet<RecordKey>,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
     pub offers: Vec<SourceContentLocator>,
     /// Reverse ancestry can request only the raw evidence locations.
@@ -57,10 +58,10 @@ impl<'a> SelectedPage<'a> {
         retrieval: &'a AtlasRetrievalService,
         selection: Selection,
         endpoints: &BTreeSet<RecordKey>,
-        mut named: BTreeSet<RecordKey>,
     ) -> AppServiceResult<Self> {
         let Selection {
             neighbors,
+            mut named,
             summaries,
             offers,
             ..

@@ -50,7 +50,6 @@ pub(super) fn project<'a, 'r>(
     let attach_navigation = !selection.omit_route_navigation;
     let terms = std::mem::take(&mut selection.terms);
     let mut keys = BTreeSet::new();
-    let mut dedications = BTreeSet::new();
     let mut endpoints = Vec::new();
     let mut prompts = Default::default();
     for route in occurrences {
@@ -58,7 +57,9 @@ pub(super) fn project<'a, 'r>(
         let target = RecordKey::parse(&route.target).map_err(invalid_artifact)?;
         keys.extend([provider.clone(), target.clone()]);
         if let Mechanism::MulticlassFeat { selector } = &route.mechanism {
-            dedications.insert(RecordKey::parse(&selector.dedication).map_err(invalid_artifact)?);
+            selection
+                .named
+                .insert(RecordKey::parse(&selector.dedication).map_err(invalid_artifact)?);
         }
         let input = terms.get(&route.id);
         let mut passage = |locator: &SourceContentLocator| {
@@ -106,7 +107,7 @@ pub(super) fn project<'a, 'r>(
         };
         endpoints.push((route, provider, target, context));
     }
-    let mut page = SelectedPage::load(retrieval, selection, &keys, dedications)?;
+    let mut page = SelectedPage::load(retrieval, selection, &keys)?;
     occurrence::describe_ancestry_access(
         retrieval,
         endpoints

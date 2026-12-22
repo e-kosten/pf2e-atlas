@@ -490,14 +490,58 @@ fn two_different_skills_are_required_for_a_distinct_pair() {
     }
 }
 
-#[test]
-fn familiar_trigger_proves_only_the_matching_capability() {
-    let trigger = Expression::Test(GuardTest::Option {
+fn familiar_trigger() -> Expression {
+    Expression::Test(GuardTest::Option {
         family: GrantOption::Familiar,
         value: "has-familiar".into(),
         producer: None,
         label_token: None,
-    });
+    })
+}
+
+#[test]
+fn prior_familiar_requires_the_exact_verified_guard_and_the_same_provider() {
+    let owner = provider();
+    let facts = [normal::Support::companion(
+        &owner,
+        "/system/description/value".into(),
+        1,
+        owner.clone(),
+        "Provider".into(),
+        CompanionCapability::Familiar,
+    )];
+    let check = |award: &Award, expected| {
+        let mut page = std::collections::BTreeMap::new();
+        Route::Award(award).collect_needs(&owner, &[], &mut page);
+        assert_eq!(
+            page.get(&owner)
+                .is_some_and(|needs| needs.companions.contains(&CompanionCapability::Familiar)),
+            expected
+        );
+        assert_eq!(normal::prior_familiar(award, &owner, &facts), expected);
+    };
+    let mut grant = award(Some(familiar_trigger()));
+    check(&grant, true);
+    assert!(!normal::prior_familiar(&grant, &target(), &facts));
+    assert!(!normal::prior_familiar(&grant, &owner, &[]));
+    grant.receipt.declaration.as_mut().unwrap().evaluation =
+        atlas_domain::ProgressionGrantTriggerTiming::Rechecked;
+    check(&grant, false);
+    let mut unchecked = award(Some(familiar_trigger()));
+    unchecked.proof.declaration.as_mut().unwrap().verified = false;
+    check(&unchecked, false);
+    check(
+        &award(Some(Expression::All(vec![
+            familiar_trigger(),
+            rank("Arcana", Op::AtLeast, Trained),
+        ]))),
+        false,
+    );
+}
+
+#[test]
+fn familiar_trigger_proves_only_the_matching_capability() {
+    let trigger = familiar_trigger();
     let needed = clauses(
         [
             CompanionCapability::Familiar,

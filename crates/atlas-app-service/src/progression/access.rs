@@ -145,6 +145,16 @@ impl<'a> Projection<'a> {
         }
     }
 
+    fn provider_selection<'k>(&self, keys: impl Iterator<Item = &'k RecordKey>) -> Selection {
+        let mut selection = Selection::default();
+        if self.include_entry_requirements || self.capabilities.is_some() {
+            selection.neighbors = keys.cloned().collect();
+        } else {
+            selection.named = keys.cloned().collect();
+        }
+        selection
+    }
+
     fn finish(
         &mut self,
         anchor: &RecordKey,
@@ -721,14 +731,13 @@ pub(super) fn ancestry_routes(
         }
         members.push((provider, occurrences));
     }
-    let neighbors = members.iter().map(|(key, _)| key.clone()).collect();
+    let selection = projection.provider_selection(members.iter().map(|(key, _)| key));
     let mut inputs = qualification::project(
         retrieval,
         members.iter_mut().flat_map(|(_, occurrences)| occurrences),
         Selection {
-            neighbors,
             omit_route_navigation: !include_evidence,
-            ..Default::default()
+            ..selection
         },
     )?;
     let mut entries = Vec::with_capacity(members.len());
@@ -855,8 +864,7 @@ pub(super) fn reverse(
         Selection {
             summaries,
             terms,
-            neighbors: keys.iter().copied().cloned().collect(),
-            ..Default::default()
+            ..projection.provider_selection(keys.iter().copied())
         },
     )?;
     let summaries = &inputs.summaries;
