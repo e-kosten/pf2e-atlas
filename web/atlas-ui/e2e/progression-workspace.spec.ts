@@ -563,6 +563,33 @@ test("reads complete ancestry and archetype groups and jumps by heading", async 
   await expect(page.getByRole("heading", { name: "S–Z", exact: true })).toBeFocused();
   const other = page.getByRole("list", { name: "Other archetypes S–Z", exact: true });
   expect(await other.getByRole("listitem").count()).toBeGreaterThan(12);
+  await alphabet.getByRole("button", { name: "M–R", exact: true }).click();
+  const first = page
+    .getByRole("list", { name: "Other archetypes M–R", exact: true })
+    .getByRole("listitem")
+    .first();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await alphabet.getByRole("button", { name: "S–Z", exact: true }).click();
+  const scout = other.getByRole("link", { name: "Scout", exact: true });
+  await scout.focus();
+  for (const [width, height] of [
+    [390, 740],
+    [568, 320],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(scout).toBeFocused();
+    await expect
+      .poll(() =>
+        scout.evaluate((node) => {
+          const { x, y, width, height } = node.getBoundingClientRect();
+          return node.contains(
+            document.elementFromPoint(x + width / 2, y + height / 2),
+          );
+        }),
+      )
+      .toBe(true);
+  }
   await expect(
     page.getByRole("link", {
       name: "Read Avenger (Class Archetype) archetype rules",

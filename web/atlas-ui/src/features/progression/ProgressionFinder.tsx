@@ -1,4 +1,7 @@
-import { progressionScrollOwner } from "../../shared/records/progressionScroller";
+import {
+  progressionScrollBounds,
+  progressionScrollOwner,
+} from "../../shared/records/progressionScroller";
 import { ProgressionRelationshipIdentity } from "../../shared/records/ProgressionRelationship";
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
@@ -196,56 +199,88 @@ export function ProgressionFinder({
     [sections, directoryCategory],
   );
   const [visible, setVisible] = useState<string>();
-  // The short landscape layout scrolls the entire Finder. Preserve the first
-  // visible entry when reflow changes either row heights or the scroll owner.
+  // Short landscapes scroll the whole Finder. Capture the focused result
+  // or the first visible row before the scroll container or row heights change.
   useLayoutEffect(() => {
     const list = results.current;
     if (!list) return;
-    let anchor: { row: HTMLElement; offset: number } | undefined;
+    const frame = list.parentElement;
+    let anchor: { node: HTMLElement; offset: number } | undefined;
     let pane = progressionScrollOwner(list);
-    function capture() {
-      if (!list) return;
-      const top = pane.getBoundingClientRect().top;
-      const rows = list.getElementsByTagName("li");
-      let low = 0;
-      let high = rows.length;
-      while (low < high) {
-        const middle = (low + high) >>> 1;
-        if (rows[middle].getBoundingClientRect().bottom > top) high = middle;
-        else low = middle + 1;
-      }
-      const row = rows[low];
-      anchor =
-        pane.scrollTop > 0 && row
-          ? { row, offset: row.getBoundingClientRect().top - top }
+    let width = pane.clientWidth;
+    let height = pane.clientHeight;
+
+    const capture = (event?: Event) => {
+      // Ignore scroll resets from the previous layout until resize has
+      // transferred its anchor. The category index also scrolls independently.
+      if (
+        event?.type === "scroll" &&
+        (event.target !== pane ||
+          pane !== progressionScrollOwner(list) ||
+          width !== pane.clientWidth ||
+          height !== pane.clientHeight)
+      )
+        return;
+      const { top, bottom } = progressionScrollBounds(pane);
+      const focused = list.ownerDocument.activeElement;
+      const entry =
+        focused instanceof HTMLElement &&
+        list.contains(focused) &&
+        focused.closest("li")
+          ? focused
           : undefined;
+      const rect = entry?.getBoundingClientRect();
+      if (entry && rect && rect.bottom > top && rect.top < bottom) {
+        anchor = { node: entry, offset: rect.top - top };
+      } else {
+        const row = firstVisibleRow(list, top);
+        anchor =
+          pane.scrollTop > 0 && row
+            ? { node: row, offset: row.getBoundingClientRect().top - top }
+            : undefined;
+      }
       const current = [...targets]
         .reverse()
         .find(
           ({ id }) =>
-            (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <=
-            top + 12,
+            (directoryStart(id)?.getBoundingClientRect().top ?? Infinity) <= top + 12,
         );
       setVisible(current?.id ?? targets[0]?.id);
-    }
-    function reflow() {
-      if (!list) return;
+    };
+    const reflow = () => {
       pane = progressionScrollOwner(list);
-      if (anchor?.row.isConnected)
-        pane.scrollTop +=
-          anchor.row.getBoundingClientRect().top -
-          pane.getBoundingClientRect().top -
-          anchor.offset;
+      width = pane.clientWidth;
+      height = pane.clientHeight;
+      if (anchor?.node.isConnected) {
+        const { node, offset } = anchor;
+        const rect = node.getBoundingClientRect();
+        const header =
+          node
+            .closest(".progression-directory__table")
+            ?.querySelector<HTMLElement>(".progression-directory__header") ??
+          list.querySelector<HTMLElement>(".progression-directory__skills");
+        const inset =
+          header && getComputedStyle(header).position === "sticky"
+            ? header.offsetHeight
+            : 0;
+        const desired =
+          node === list.ownerDocument.activeElement
+            ? Math.max(inset, Math.min(offset, height - rect.height - 4))
+            : offset;
+        pane.scrollTop += rect.top - progressionScrollBounds(pane).top - desired;
+      }
       capture();
-    }
-    const frame = list.parentElement;
+    };
     frame?.addEventListener("scroll", capture, true);
+    list.addEventListener("focusin", capture);
     const observer =
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(reflow);
     observer?.observe(list);
+    if (frame) observer?.observe(frame);
     capture();
     return () => {
       frame?.removeEventListener("scroll", capture, true);
+      list.removeEventListener("focusin", capture);
       observer?.disconnect();
     };
   }, [targets]);
@@ -566,10 +601,28 @@ const otherArchetypeRanges = [
   { key: "s-z", label: "S–Z", initial: /^[s-z]/i },
 ];
 
+function firstVisibleRow(list: HTMLElement, top: number) {
+  const rows = list.getElementsByTagName("li");
+  let low = 0;
+  let high = rows.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (rows[middle].getBoundingClientRect().bottom > top) high = middle;
+    else low = middle + 1;
+  }
+  return rows[low];
+}
+
+// A sticky heading can already be at the top even when its first row is
+// far above the viewport. Navigate and track the group's natural position.
+function directoryStart(id: string) {
+  const heading = document.getElementById(id);
+  return heading?.closest(".progression-directory__table") ?? heading;
+}
+
 function jumpToHeading(id: string) {
-  const target = document.getElementById(id);
-  target?.scrollIntoView({ block: "start" });
-  target?.focus({ preventScroll: true });
+  directoryStart(id)?.scrollIntoView({ block: "start" });
+  document.getElementById(id)?.focus({ preventScroll: true });
 }
 
 type Jump = { id: string; label: string; sub: boolean };
