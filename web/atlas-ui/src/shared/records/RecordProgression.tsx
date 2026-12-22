@@ -1400,6 +1400,7 @@ function PrerequisiteReference(props: ReferenceProps) {
                 <h4>{visible.additional ? "Also requires" : "Requires"}</h4>
                 <RequirementList
                   entries={visible.entries}
+                  original={original}
                   context={{
                     ...context,
                     ancestors: [...context.ancestors, navigation.record_key],
@@ -1983,14 +1984,18 @@ function alsoRequires(
 
 function RequirementList({
   entries,
+  original = entries,
   context,
 }: {
   entries: ProgressionRequirementView[];
+  original?: ProgressionRequirementView[];
   context: ProgressionContext;
 }) {
+  // A filtered list may have several remaining siblings. Only the original
+  // expression proves that those siblings are all mandatory.
   const shownPrerequisiteKeys = establishedFacts(
     context.shownPrerequisiteKeys,
-    entries,
+    original,
   );
   const captionFor = recordCaptions(entries, context.parent);
   const compact = attributeAndSkills(entries);

@@ -5,6 +5,10 @@ import {
   progressionListSelection,
   recordProgressionRoot,
 } from "./recordExploreQueries";
+import {
+  establishedFacts,
+  nestedRequirements,
+} from "./progressionRequirementPresentation";
 import { useContext } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -1310,6 +1314,129 @@ it.each([
     expect(screen.queryByText(/unverified/i)).not.toBeInTheDocument();
   },
 );
+
+it("only elides mandatory, typed facts on this prerequisite path", () => {
+  const trained = {
+    body: {
+      kind: "proficiency",
+      minimum: "trained",
+      rank_label: "Trained",
+      subject: { kind: "skill", name: "Medicine" },
+    },
+    path: "/medicine",
+    subject_key: "medicine-trained",
+    label: "Trained in Medicine",
+  } satisfies ProgressionRequirementView;
+  const all = (...children: ProgressionRequirementView[]) =>
+    [
+      {
+        label: "All of",
+        path: "/",
+        body: { kind: "all_of", children },
+      },
+    ] satisfies ProgressionRequirementView[];
+  const path = establishedFacts(new Set(), all(trained, speakerTraining));
+  const expert = {
+    ...trained,
+    body: { ...trained.body, minimum: "expert", rank_label: "Expert" },
+    label: "Expert in Medicine",
+  } satisfies ProgressionRequirementView;
+  const other = [
+    expert,
+    {
+      ...trained,
+      body: { ...trained.body, subject: { kind: "skill", name: "Nature" } },
+    },
+    { ...trained, subject_key: undefined },
+    { ...trained, body: { kind: "authored_text" } },
+    { ...trained, body: { kind: "unavailable" } },
+    { ...speakerTraining, link_suffix: " with a choice" },
+    {
+      ...speakerTraining,
+      body: { ...speakerTraining.body, qualification: "qualified_identity" },
+    },
+    { ...speakerTraining, body: { ...speakerTraining.body, qualification: "other" } },
+    { ...speakerTraining, navigation: undefined },
+    alternatives,
+  ] satisfies ProgressionRequirementView[];
+  expect(nestedRequirements(all(trained, expert), path)).toEqual({
+    entries: [expert],
+    additional: true,
+  });
+  for (const condition of other) {
+    expect(nestedRequirements([condition], path)).toEqual({
+      entries: [condition],
+      additional: false,
+    });
+  }
+  const mixed = all(trained, alternatives);
+  expect(nestedRequirements(mixed, path)).toEqual({
+    entries: mixed,
+    additional: false,
+  });
+  const differentParent = establishedFacts(new Set(), [alternatives]);
+  expect(nestedRequirements([speakerTraining], differentParent).additional).toBe(false);
+  expect(nestedRequirements([speakerTraining], path).entries).toEqual([]);
+});
+
+it("keeps different reading destinations and carries mandatory facts through a partial match", async () => {
+  const ordinary = rootNavigation("feats:OrdinaryRecord01");
+  const another = rootNavigation("feats:OtherRecord00001");
+  const record = (navigation: RecordNavigationView, label: string, path: string) =>
+    ({
+      body: {
+        kind: "record",
+        record_key: navigation.record_key,
+        qualification: "plain",
+      },
+      path,
+      navigation,
+      label,
+    }) satisfies ProgressionRequirementView;
+  const conjunction = (...children: ProgressionRequirementView[]) =>
+    [
+      {
+        path: "/requirements",
+        label: "All of",
+        body: { kind: "all_of", children },
+      },
+    ] satisfies ProgressionRequirementView[];
+  const first = record(ordinary, "First fact", "/fact");
+  const second = record(another, "Second fact", "/other");
+  const distinct = record(
+    { ...ordinary, field: "/system/description/value" },
+    "Specific source",
+    "/reading",
+  );
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (request.read.kind === "overview")
+      return overview(request, {
+        prerequisites: conjunction(first, {
+          ...buddingSpeaker,
+          has_prerequisites: true,
+        }),
+      });
+    const prerequisites =
+      request.record_key === heritage.record_key
+        ? conjunction(first, distinct, second, {
+            ...speakerTraining,
+            has_prerequisites: true,
+          })
+        : conjunction(first, second);
+    return response(request, { kind: "prerequisites", prerequisites });
+  });
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Expand Budding Speaker" }),
+  );
+  expect(await screen.findByRole("heading", { name: "Also requires" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Read Specific source" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "First fact" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Expand Speaker in Training" }));
+  expect(await screen.findByText("All prerequisites are listed above.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Second fact" })).toBeVisible();
+});
 
 it("checks a nested prerequisite once and retires a fully covered disclosure without losing keyboard focus", async () => {
   const parent = [

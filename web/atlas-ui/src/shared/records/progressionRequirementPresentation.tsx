@@ -1,8 +1,8 @@
 import {
-  qualifiedRecord,
   requirementChildren,
   walkProgressionRequirements,
 } from "./progressionRequirements";
+import { recordNavigationIdentity } from "./recordNavigationIdentity";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { Fragment, type ReactNode } from "react";
 import type { ProgressionRequirementView } from "../../generated/atlas";
@@ -21,15 +21,28 @@ export function flatPrerequisites(entries: ProgressionRequirementView[]) {
 // Only equate mandatory leaves with an exact, addressable typed identity.
 // In particular, a navigable record can carry a separate qualification.
 function visibleFact(item: ProgressionRequirementView) {
-  if (item.link_suffix || qualifiedRecord(item)) return;
-  const { body, subject_key: key } = item;
-  if (body.kind === "record") return JSON.stringify(["record", body.record_key, key]);
-  if (!key || body.kind === "unavailable" || body.kind === "authored_text") return;
-  return JSON.stringify([
-    body.kind,
-    key,
-    body.kind === "proficiency" ? body.minimum : undefined,
-  ]);
+  const { body, subject_key: key, navigation } = item;
+  if (item.link_suffix) return;
+  if (body.kind === "record") {
+    if (body.qualification !== "plain" || navigation?.record_key !== body.record_key)
+      return;
+    return JSON.stringify([
+      "record",
+      recordNavigationIdentity(body.record_key, navigation),
+      key,
+    ]);
+  }
+  if (!key || navigation) return;
+  switch (body.kind) {
+    case "proficiency":
+      return JSON.stringify([body.kind, key, body.minimum, body.subject]);
+    case "attribute_minimum":
+      return JSON.stringify([body.kind, key, body.attribute, body.minimum]);
+    case "distinct_skills":
+      return JSON.stringify([body.kind, key, body.minimums, body.skills]);
+    case "class_is":
+      return JSON.stringify([body.kind, key, body.class]);
+  }
 }
 
 export function establishedFacts(
