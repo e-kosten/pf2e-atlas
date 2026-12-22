@@ -41,6 +41,22 @@ it("bounds concurrent continuations, drops withdrawn work and lets other section
   );
 });
 
+it("keeps a queued shared branch when just one of its observers closes", async () => {
+  const queue = createListReads();
+  const gate = deferred();
+  queue("one", () => gate.promise);
+  queue("two", () => gate.promise);
+  const read = vi.fn(async () => undefined);
+  const withdrawn = vi.fn(async () => undefined);
+  queue("shared", read);
+  const close = queue("shared", withdrawn);
+  close();
+  expect(read).not.toHaveBeenCalled();
+  gate.release();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  expect(withdrawn).not.toHaveBeenCalled();
+});
+
 it("resumes a shared List query only on activation and never duplicates a continuation", async () => {
   const client = new QueryClient();
   const enqueue = createListReads();

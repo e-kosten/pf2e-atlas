@@ -27,13 +27,14 @@
   min-block-size: min-content;
   container: progression-canvas / inline-size;
   height: clamp(17rem, 44dvh, 24rem);
-  margin-inline-end: var(--space-group);
   border: 1px solid var(--line);
   border-radius: 9px;
   overflow: clip;
   background: var(--panel);
 }
 .progression-graph__viewport {
+  /* Leave a touch-scroll margin beside the pan surface, below the toolbar. */
+  margin-inline-end: var(--space-group);
   position: relative;
   overflow: hidden;
   touch-action: none;
@@ -358,6 +359,9 @@
   color: var(--muted);
   font-size: 0.75rem;
 }
+.progression-graph__inspector :is(a, button, h4) {
+  scroll-margin-block: var(--space-control);
+}
 .progression-graph__inspector {
   container: graph-inspector / inline-size;
   min-width: 0;
@@ -570,6 +574,12 @@
   white-space: normal;
   color: var(--link);
 }
+.progression-graph__section-actions:has(> .ant-btn:only-child) {
+  inline-size: min(100%, 8.75rem);
+}
+.progression-graph__section-actions > .ant-btn:only-child {
+  inline-size: 100%;
+}
 .progression-graph__commands .ant-btn {
   background: var(--panel);
   box-shadow: none;
@@ -731,6 +741,8 @@
       grid-template-rows: auto minmax(0, 1fr);
       min-block-size: 0;
       height: var(--graph-inline-height);
+    }
+    .progression-graph__viewport {
       margin-inline-end: 0;
     }
     .progression-graph:not(.progression-graph--fullscreen)

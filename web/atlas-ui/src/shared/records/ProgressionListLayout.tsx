@@ -1,4 +1,8 @@
-import { progressionScroller } from "./progressionScroller";
+import {
+  progressionScrollBounds,
+  progressionScrollTarget,
+  progressionScroller,
+} from "./progressionScroller";
 import {
   createContext,
   useCallback,
@@ -223,6 +227,66 @@ export function ProgressionReadStatus({
   );
 }
 
+// Regrouping can insert headings or providers before the reader's row.
+// Track the live occurrence in this List, including on engines without
+// native scroll anchoring. A new scroll or focus always replaces the anchor.
+function useListReadingPosition(reading: RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const body = reading.current;
+    if (!body) return;
+    const doc = body.ownerDocument;
+    let anchor: { node: Element; pane: Element; offset: number } | undefined;
+    const capture = (event?: Event) => {
+      if (event?.type === "scroll" && !progressionScrollTarget(event)?.contains(body))
+        return;
+      const pane = progressionScroller(body);
+      anchor = undefined;
+      if (!pane || !pane.clientHeight) return;
+      const { top, bottom } = progressionScrollBounds(pane);
+      const focused = doc.activeElement;
+      const visible = (node: Element) => {
+        const rect = node.getBoundingClientRect();
+        return rect.bottom > top && rect.top < bottom;
+      };
+      const node =
+        focused && body.contains(focused) && visible(focused)
+          ? focused
+          : pane.scrollTop > 0 && body.querySelector(".progression-list-status")
+            ? [...body.querySelectorAll("[data-progression-subject]")].find(visible)
+            : undefined;
+      if (node) anchor = { node, pane, offset: node.getBoundingClientRect().top - top };
+    };
+    const observer = new MutationObserver(() => {
+      if (!anchor) return;
+      const { node, pane, offset } = anchor;
+      if (
+        !node.isConnected ||
+        !node.getClientRects().length ||
+        progressionScroller(body) !== pane
+      ) {
+        anchor = undefined;
+        return;
+      }
+      const delta =
+        node.getBoundingClientRect().top - progressionScrollBounds(pane).top - offset;
+      if (Math.abs(delta) > 1) pane.scrollTop += delta;
+    });
+    observer.observe(body, { childList: true, subtree: true, characterData: true });
+    doc.addEventListener("scroll", capture, true);
+    const clear = () => {
+      anchor = undefined;
+    };
+    doc.addEventListener("pointerdown", clear, true);
+    body.addEventListener("focusin", capture);
+    return () => {
+      observer.disconnect();
+      doc.removeEventListener("scroll", capture, true);
+      doc.removeEventListener("pointerdown", clear, true);
+      body.removeEventListener("focusin", capture);
+    };
+  }, [reading]);
+}
+
 export function ProgressionListLayout({
   children,
   queryKey,
@@ -244,6 +308,7 @@ export function ProgressionListLayout({
   const compactSlot = useContext(ProgressionListControls);
   const layout = useRef<HTMLDivElement>(null);
   const reading = useRef<HTMLDivElement>(null);
+  useListReadingPosition(reading);
   const navigation = useRef<HTMLElement>(null);
   const focusKey = useRef<string | undefined>(undefined);
   const popoverId = useId();
@@ -271,6 +336,8 @@ export function ProgressionListLayout({
     const pane = progressionScroller(body);
     if (!body || !pane) return;
     const measure = () => {
+      const pane = progressionScroller(body);
+      if (!pane) return;
       // Only a sibling toolbar reduces the standalone scroll pane's height.
       // Explore's toolbar scrolls with its content. Counting it here can make
       // the outline repeatedly appear and disappear near the threshold.
@@ -281,8 +348,10 @@ export function ProgressionListLayout({
           : 0);
       const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const nextWide =
+        getComputedStyle(pane).containerName !== "progression-detail" &&
         (layout.current?.parentElement?.clientWidth ?? pane.clientWidth) >=
-          64 * rootSize && space >= 22 * rootSize;
+          64 * rootSize &&
+        space >= 22 * rootSize;
       setWide(nextWide);
       if (nextWide) setOpen(false);
       const bottomInset = parseFloat(getComputedStyle(pane).paddingBlockEnd);
@@ -290,7 +359,7 @@ export function ProgressionListLayout({
         "--progression-outline-space",
         `${Math.max(0, pane.clientHeight - bottomInset)}px`,
       );
-      if (!retaining || admitted === undefined) {
+      if (!retaining || !admitted) {
         // A long collapsed section still needs navigation. Reserve the same
         // outline before opening it so neither the header nor the text shifts.
         const nextAdmitted =
@@ -308,6 +377,8 @@ export function ProgressionListLayout({
     const observer = new ResizeObserver(measure);
     observer.observe(body);
     observer.observe(pane);
+    const frame = body.closest(".progression-page__detail");
+    if (frame) observer.observe(frame);
     if (layout.current?.parentElement) observer.observe(layout.current.parentElement);
     return () => observer.disconnect();
   }, [admitted, compactSlot, retaining, targets.length, hasShortcut]);
@@ -345,6 +416,7 @@ export function ProgressionListLayout({
     markListTarget(target.node);
     target.node.scrollIntoView({ block: "start" });
     target.node.focus({ preventScroll: true });
+    setActive(target.node.id);
   }
 
   const show = admitted && ordered.length > 0;
@@ -353,11 +425,21 @@ export function ProgressionListLayout({
     const body = reading.current;
     if (!show || !body) return;
     const update = (event?: Event) => {
-      if (event && (!(event.target instanceof Element) || !event.target.contains(body)))
-        return;
+      if (event && !progressionScrollTarget(event)?.contains(body)) return;
       const pane = progressionScroller(body);
       if (!pane) return;
-      const top = pane.getBoundingClientRect().top + 24;
+      const bounds = progressionScrollBounds(pane);
+      const explicit = targets.find(({ node }) =>
+        node.matches("[data-explicit-section]:focus"),
+      );
+      if (explicit) {
+        const rect = explicit.node.getBoundingClientRect();
+        if (rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1) {
+          setActive(explicit.node.id);
+          return;
+        }
+      }
+      const top = bounds.top + 25;
       let nearest = -Infinity;
       let current: string | undefined;
       for (const { node } of targets) {

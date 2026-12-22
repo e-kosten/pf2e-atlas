@@ -10,15 +10,20 @@ import { useDesktopTab } from "../../app/DesktopTabContext";
 // Pages and errors stay in Query. This queue orders only the mounted List's
 // continuation requests, so one large pool cannot block its sibling sections.
 export function createListReads() {
-  const waiting = new Map<string, () => Promise<unknown> | undefined>();
+  type Read = () => Promise<unknown> | undefined;
+  const waiting = new Map<string, Set<Read>>();
   let active = 0;
   function drain() {
     while (active < 2 && waiting.size) {
       const first = waiting.entries().next().value;
       if (!first) return;
-      const [key, read] = first;
+      const [key, observers] = first;
       waiting.delete(key);
-      const request = read();
+      let request: Promise<unknown> | undefined;
+      for (const read of observers) {
+        request = read();
+        if (request) break;
+      }
       if (!request) continue;
       active++;
       void request.finally(() => {
@@ -27,11 +32,14 @@ export function createListReads() {
       });
     }
   }
-  return (key: string, read: () => Promise<unknown> | undefined) => {
-    waiting.set(key, read);
+  return (key: string, read: Read) => {
+    const observers = waiting.get(key) ?? new Set<Read>();
+    observers.add(read);
+    waiting.set(key, observers);
     drain();
     return () => {
-      if (waiting.get(key) === read) waiting.delete(key);
+      observers.delete(read);
+      if (!observers.size && waiting.get(key) === observers) waiting.delete(key);
     };
   };
 }

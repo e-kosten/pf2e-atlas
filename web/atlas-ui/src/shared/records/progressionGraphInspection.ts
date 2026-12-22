@@ -86,6 +86,7 @@ export type ConnectionExplanation = {
   accessibleLabel?: string;
   routes: readonly ProgressionPathAccessView[];
   requirements?: Requirements;
+  prerequisiteSource?: RecordNavigationView;
   targetLevel?: number;
   prerequisite?: boolean;
   qualifier?: string;
@@ -494,7 +495,24 @@ export function explainConnection(
   const requirements = additional?.length
     ? [...additional, ...(printed ?? [])]
     : printed;
-  return { ...explanation, routes: [...routes.values()], requirements };
+  // The field identifies the authored witness. The supported reading
+  // destination is its verified owner, never a fabricated field anchor.
+  const destination = explanation.to.navigation;
+  const location = witnesses?.length === 1 ? witnesses[0].source_location : undefined;
+  const prerequisiteSource =
+    explanation.prerequisite &&
+    destination &&
+    location &&
+    location.record === destination.record_key &&
+    JSON.stringify(location.embedded_path) === JSON.stringify(destination.embedded_path)
+      ? destination
+      : undefined;
+  return {
+    ...explanation,
+    routes: [...routes.values()],
+    requirements,
+    prerequisiteSource,
+  };
 }
 
 export function inspectorRowNode(row: InspectorRow, direction: GraphDirection) {

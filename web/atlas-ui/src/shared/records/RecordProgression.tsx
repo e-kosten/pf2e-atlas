@@ -1227,14 +1227,27 @@ function RecordConnections({
           declarations.set(key, siblings);
           return siblings.length === 1;
         });
+        const incomingDeclarations =
+          scope === "declared_grants" &&
+          direction === "incoming" &&
+          entries.length > 0 &&
+          rows.every(({ route }) => route.kind === "declared_grant");
+        const partial = query.hasNextPage || query.isFetching || Boolean(query.error);
         return (
           <ProgressionListSection
             key={key}
-            title={title}
+            title={incomingDeclarations && !partial ? "Declared grants" : title}
             sectionKey={key}
             pages={JSON.stringify(options.queryKey)}
             className="record-progression__compact-rows"
           >
+            {incomingDeclarations && (
+              <ProgressionListCount
+                section={key}
+                count={entries.length}
+                partial={partial}
+              />
+            )}
             {notes?.map((text) => (
               <p key={text}>{text}</p>
             ))}

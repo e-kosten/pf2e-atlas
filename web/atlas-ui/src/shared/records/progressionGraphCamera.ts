@@ -196,7 +196,9 @@ export function frameGraphExpansion(
     (box, node) => union(box, screenBox(nodeBox(node), view)),
     anchorBox,
   );
-  const oversized = region.width > bounds.width || region.height > bounds.height;
+  // If the whole branch fits, let it use the gutter before hiding cards.
+  // revealBox centers a region that exceeds the padded bounds on either axis.
+  const oversized = region.width > viewport.width || region.height > viewport.height;
   const next = revealBox(oversized ? anchorBox : region, bounds, view);
   const offscreen =
     oversized &&

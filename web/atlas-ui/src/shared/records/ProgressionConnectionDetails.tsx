@@ -64,8 +64,16 @@ export function ProgressionConnectionDetails({
   onSelectEndpoint: (id: string) => void;
   onReference: ReferenceHandler;
 }) {
-  const { from, to, label, routes, requirements, targetLevel, prerequisite } =
-    explanation;
+  const {
+    from,
+    to,
+    label,
+    routes,
+    requirements,
+    targetLevel,
+    prerequisite,
+    prerequisiteSource,
+  } = explanation;
   const routeLinks = routes.map(connectionRuleLink);
   const unreadRuleLinks = new Set(
     distinctRuleLinks(routeLinks, from.navigation, to.navigation).map(ruleLinkKey),
@@ -133,6 +141,19 @@ export function ProgressionConnectionDetails({
                 </Button>
               ) : null,
             )}
+          </div>
+        )}
+        {prerequisiteSource && (
+          <div className="progression-graph__connection-fact">
+            <AtlasLink
+              {...recordDestination({
+                recordKey: prerequisiteSource.record_key,
+                selection: prerequisiteSource,
+              })}
+              onClick={(event) => onReference(event, prerequisiteSource)}
+            >
+              Read {to.label}
+            </AtlasLink>
           </div>
         )}
         {showTargetLevel && (

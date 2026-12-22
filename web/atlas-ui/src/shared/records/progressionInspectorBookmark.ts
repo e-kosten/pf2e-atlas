@@ -1,5 +1,9 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
-import { progressionScrollOwner } from "./progressionScroller";
+import {
+  progressionScrollBounds,
+  progressionScrollOwner,
+  progressionScrollTarget,
+} from "./progressionScroller";
 
 type InspectorFocus = { row?: string; group?: string; control: string };
 export type InspectorPosition = {
@@ -53,7 +57,7 @@ function rowHeading(row: HTMLElement) {
 function readingPosition(panel: HTMLElement | null): InspectorPosition {
   if (!panel) return {};
   const owner = progressionScrollOwner(panel);
-  const { top, bottom } = owner.getBoundingClientRect();
+  const { top, bottom } = progressionScrollBounds(owner);
   const first = [...panel.querySelectorAll<HTMLElement>("[data-inspector-row]")].find(
     (row) => {
       const bounds = rowHeading(row).getBoundingClientRect();
@@ -115,7 +119,7 @@ export function useInspectorBookmark(
         row && saved.row
           ? pane.scrollTop +
             rowHeading(row).getBoundingClientRect().top -
-            pane.getBoundingClientRect().top -
+            progressionScrollBounds(pane).top -
             saved.row.offset
           : pane === panel
             ? saved.inspectorTop
@@ -153,15 +157,14 @@ export function useInspectorBookmark(
   const saveOuter = useEffectEvent((event: Event) => {
     const panel = scroller.current;
     if (!panel || restore.current || event.target === panel) return;
-    if (event.target === progressionScrollOwner(panel))
+    if (progressionScrollTarget(event) === progressionScrollOwner(panel))
       remember(readingPosition(panel));
   });
   useLayoutEffect(() => {
     const panel = scroller.current;
     if (!panel || !ready) return;
     const onScroll = (event: Event) => {
-      if (event.target instanceof Element && event.target.contains(panel))
-        saveOuter(event);
+      if (progressionScrollTarget(event)?.contains(panel)) saveOuter(event);
     };
     panel.ownerDocument.addEventListener("scroll", onScroll, true);
     return () => panel.ownerDocument.removeEventListener("scroll", onScroll, true);

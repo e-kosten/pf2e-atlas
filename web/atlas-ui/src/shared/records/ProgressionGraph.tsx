@@ -1,4 +1,4 @@
-import { progressionScrollOwner } from "./progressionScroller";
+import { progressionScrollBounds, progressionScrollOwner } from "./progressionScroller";
 import { conditionRows } from "./progressionRequirements";
 import { ProgressionInspectorGroup } from "./ProgressionInspectorGroup";
 import { requirementPhrase } from "./progressionRequirementPresentation";
@@ -440,7 +440,7 @@ function GraphWorkspace({
     pendingTarget.current = undefined;
     acceptEntryInput();
     const pane = progressionScrollOwner(panel);
-    const bounds = pane.getBoundingClientRect();
+    const bounds = progressionScrollBounds(pane);
     const targetBounds = destination.getBoundingClientRect();
     // Keep the surrounding headings visible if the group is already in view.
     if (targetBounds.top < bounds.top || targetBounds.bottom > bounds.bottom)
@@ -560,10 +560,7 @@ function GraphWorkspace({
     registerCameraIntent();
     if (readerReturn.current?.scroller !== scroller)
       readerReturn.current = { scroller, top: scroller.scrollTop };
-    const top =
-      scroller === document.scrollingElement
-        ? 0
-        : scroller.getBoundingClientRect().top + scroller.clientTop;
+    const { top } = progressionScrollBounds(scroller);
     scroller.scrollTop += heading.getBoundingClientRect().top - top - 12;
     heading.focus({ preventScroll: true });
   }
@@ -1762,8 +1759,12 @@ function focusInspectorSection(
   );
   if (!scroller || !section) return false;
   const pane = progressionScrollOwner(scroller);
+  const start = section.getBoundingClientRect().top;
+  const title = heading?.getBoundingClientRect().top;
+  const keepTitle =
+    pane !== scroller && title != null && start - title < pane.clientHeight / 2;
   pane.scrollTop +=
-    section.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    (keepTitle ? title - 12 : start) - progressionScrollBounds(pane).top;
   if (reveal && pane === scroller) section.scrollIntoView({ block: "nearest" });
   section.focus({ preventScroll: true });
   return true;

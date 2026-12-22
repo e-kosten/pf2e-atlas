@@ -65,6 +65,14 @@ describe("expansion framing", () => {
     expect(result?.offscreen).toBe(false);
   });
 
+  it("uses the gutter when that is enough to show the whole branch", () => {
+    const after = { nodes: [anchor, card("end", 120, 464)], edges: [] };
+    expect(frameGraphExpansion(expansion, after, viewport, camera)).toEqual({
+      view: { ...camera, y: -134 },
+      offscreen: false,
+    });
+  });
+
   it("keeps the anchor steady when the branch is too wide", () => {
     const after = {
       nodes: [anchor, card("left", -300, 230), card("right", 500, 230)],
