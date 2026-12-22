@@ -4,6 +4,7 @@ use atlas_app_model::{
     ProgressionAccessEntryView, ProgressionAccessOccurrenceView as Route,
     ProgressionAccessPageView, ProgressionConnectionScope as Scope, ProgressionRequirementCoverage,
 };
+use atlas_record::progression::EntryTest;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -39,10 +40,10 @@ impl Audit {
                 .insert(format!("Missing qualification {witness}"));
         }
         if kind == "declared_grant" {
-            if mechanism["declaration"].is_null() {
+            if route.award.is_none() {
                 self.issues.insert(format!("Missing declaration {witness}"));
             }
-            qualification["declaration"] = mechanism["declaration"].clone();
+            qualification["declaration"] = serde_json::to_value(&route.award).unwrap();
         }
         let mut details = serde_json::to_value(route).unwrap();
         details.as_object_mut().unwrap().remove("qualification");
@@ -74,7 +75,7 @@ impl Audit {
             let mut leaves = Vec::new();
             for (index, clause) in record.requirements.iter().enumerate() {
                 clause.visit_nodes(index, |expression, path, _, _| {
-                    let PrerequisiteExpression::Unresolved { text } = expression else {
+                    let EntryCondition::Test(EntryTest::Unresolved { text }) = expression else {
                         return;
                     };
                     let leaf = loop {
@@ -385,6 +386,61 @@ fn route_keys(report: &Value, same_generation: bool) -> BTreeMap<String, &str> {
     keys
 }
 
+/// The control represented equivalent journal listings with exactly one
+/// authored address. Require that exact witness to survive on one distinct
+/// offer. Extra corroboration may sort before or after it. Keep the full
+/// address set on both reports and reject reused or ambiguous witnesses.
+fn match_listing_support<'a>(
+    prior: &BTreeMap<String, &str>,
+    current: BTreeMap<String, &'a str>,
+) -> BTreeMap<String, &'a str> {
+    let mut aligned = BTreeMap::new();
+    for (key, witness) in current {
+        let mut candidate: Value = serde_json::from_str(&key).unwrap();
+        let mut matches = Vec::new();
+        if candidate[2] == "archetype_feat"
+            && let Some(locations) = candidate[3].take().as_array()
+            && locations.len() > 1
+        {
+            for address in locations {
+                candidate[3] = json!([address]);
+                let historical = serde_json::to_string(&candidate).unwrap();
+                if prior.contains_key(&historical) {
+                    matches.push(historical);
+                }
+            }
+        }
+        if prior.contains_key(&key) {
+            matches.push(key.clone());
+        }
+        assert!(matches.len() <= 1, "collapsed distinct listings for {key}");
+        assert!(
+            aligned
+                .insert(matches.pop().unwrap_or(key), witness)
+                .is_none(),
+            "reused listing support for {witness}"
+        );
+    }
+    aligned
+}
+
+#[test]
+fn historical_listing_requires_the_exact_source_and_occurrence() {
+    let key = |addresses: Value| {
+        json!(["provider", "target", "archetype_feat", addresses, null]).to_string()
+    };
+    let old = key(json!([["page", "/2"]]));
+    let prior = BTreeMap::from([(old.clone(), "before")]);
+    let lookup =
+        |addresses| match_listing_support(&prior, BTreeMap::from([(key(addresses), "after")]));
+    assert_eq!(
+        lookup(json!([["page", "/1"], ["page", "/2"]]))[&old],
+        "after"
+    );
+    assert!(!lookup(json!([["page", "/1"], ["different", "/2"]])).contains_key(&old));
+    assert!(!lookup(json!([["page", "/1"], ["page", "/3"]])).contains_key(&old));
+}
+
 #[test]
 fn repeated_offers_match_by_pick_across_generations() {
     let report = |ids: [&str; 2]| {
@@ -417,21 +473,36 @@ fn has_unavailable_leaf(nodes: &Value) -> bool {
     })
 }
 
+fn test_kind(expr: &Value) -> &Value {
+    if expr["kind"] == "test" {
+        &expr["value"]
+    } else {
+        expr
+    }
+}
+
 fn families(expr: &Value, counts: &mut BTreeMap<String, usize>) {
     if expr.is_null() {
         return;
     }
-    let kind = expr["kind"].as_str().unwrap();
+    let test = test_kind(expr);
+    let kind = test["kind"].as_str().unwrap();
     let detail = ["reason", "family", "comparison"]
         .iter()
-        .find_map(|key| expr[*key].as_str())
+        .find_map(|key| test[*key].as_str())
         .unwrap_or("group");
     *counts
         .entry(format!("predicate/{kind}/{detail}"))
         .or_default() += 1;
-    families(&expr["child"], counts);
-    for child in expr["children"].as_array().into_iter().flatten() {
-        families(child, counts);
+    match kind {
+        "not" => families(&expr["value"], counts),
+        "all" | "any" => {
+            for child in expr["value"].as_array().unwrap() {
+                families(child, counts);
+            }
+        }
+        "choice" => families(&test["parent"], counts),
+        _ => {}
     }
 }
 
@@ -467,21 +538,7 @@ fn audit_route_qualification() {
             .map(|chunk| {
                 let path = path.clone();
                 scope.spawn(move || {
-                    let runtime =
-                        atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
-                            overrides: atlas_runtime::AtlasPathOverrides {
-                                index_path: Some(path),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        })
-                        .unwrap();
-                    let reader = AtlasRetrievalService::from_index(
-                        runtime.open_index().unwrap(),
-                        atlas_domain::SearchProfileId::new("bge-base"),
-                        None,
-                    )
-                    .unwrap();
+                    let reader = audit_reader(path);
                     let mut audit = Audit::default();
                     for (index, batch) in chunk.chunks(64).enumerate() {
                         if index % 8 == 0 {
@@ -564,14 +621,15 @@ fn audit_route_qualification() {
                 ));
             }
         }
-        let condition = &qualification["declaration"]["expression"]["kind"];
+        let condition = &test_kind(&qualification["declaration"]["condition"])["kind"];
         let policy = &qualification["prerequisite_policy"];
         *audit
             .counts
             .entry(format!("{kind}/{policy}/{residual}/{condition}"))
             .or_default() += 1;
-        let expr = &qualification["declaration"]["expression"];
+        let expr = &qualification["declaration"]["condition"];
         families(expr, &mut audit.counts);
+        let expr = test_kind(expr);
         let has_passage = passage(qualification);
         if matches!(expr["family"].as_str(), Some("evolution" | "enhancement")) {
             // Distinct branch references can share a section address.
@@ -679,6 +737,11 @@ fn audit_route_qualification() {
         );
         let prior = route_keys(&baseline, same);
         let current = route_keys(&report, same);
+        let current = if same {
+            current
+        } else {
+            match_listing_support(&prior, current)
+        };
         let mut changed = 0;
         for (key, old) in &prior {
             let new = current
@@ -715,4 +778,183 @@ fn audit_route_qualification() {
         );
     }
     assert!(audit.issues.is_empty());
+}
+
+fn audit_reader(path: PathBuf) -> AtlasRetrievalService {
+    let runtime = atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
+        overrides: atlas_runtime::AtlasPathOverrides {
+            index_path: Some(path),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .unwrap();
+    AtlasRetrievalService::from_index(
+        runtime.open_index().unwrap(),
+        atlas_domain::SearchProfileId::new("bge-base"),
+        None,
+    )
+    .unwrap()
+}
+
+/// The qualified route census intentionally keeps its historical seeds and
+/// keys. Check the additional earlier-choice population independently, down
+/// to the binding payload and the split between the two graph sections.
+#[test]
+#[ignore = "requires an explicit private full-corpus index"]
+fn audit_earlier_awards() {
+    use ProgressionPathDirection::{Incoming, Outgoing};
+    use atlas_app_model::{
+        ProgressionAccessMechanismView, ProgressionPathAccessView, ProgressionSubject,
+    };
+    let path = PathBuf::from(std::env::var_os("ATLAS_AUDIT_INDEX").expect("ATLAS_AUDIT_INDEX"));
+    let workspace = atlas_runtime::Workspace::at(&path).unwrap();
+    let read = workspace
+        .read(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
+        .unwrap();
+    let mut providers = BTreeSet::new();
+    let mut targets = BTreeSet::new();
+    let mut expected = BTreeMap::new();
+    let mut counts = BTreeMap::new();
+    let mut statement = read.connection().prepare(
+        "SELECT r.key,o.target_subject,o.field_path,o.ordinal,o.selection,e.lane,e.role
+         FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
+         LEFT JOIN progression_edges e USING(owner_record_id,grant_part,step_index,effect_index,member_index)
+         WHERE operation='deferred_grant'"
+    ).unwrap();
+    let witnesses = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, usize>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, String>(6)?,
+            ))
+        })
+        .unwrap();
+    for row in witnesses {
+        let (provider, target, field, ordinal, selection, lane, role) = row.unwrap();
+        providers.insert(RecordKey::parse(&provider).unwrap());
+        targets.insert(RecordKey::parse(&target).unwrap());
+        let declared = lane == "declared";
+        assert_eq!(
+            role,
+            if selection == "automatic" {
+                "conditional_grants"
+            } else {
+                "offers"
+            }
+        );
+        *counts.entry((declared, selection)).or_insert(0) += 1;
+        let id = if declared {
+            format!(
+                "{}:{provider}{}:{target}declared-grant:{field}",
+                provider.len(),
+                target.len()
+            )
+        } else {
+            assert_eq!(lane, "outcome");
+            format!("outcome:{provider}:{ordinal}:{target}")
+        };
+        assert!(
+            expected
+                .insert(id, (provider, target, field, declared))
+                .is_none()
+        );
+    }
+    drop(statement);
+    drop(read);
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            ((true, "automatic".into()), 12),
+            ((false, "automatic".into()), 45),
+            ((false, "named".into()), 44)
+        ])
+    );
+    assert_eq!((providers.len(), targets.len()), (18, 79));
+    let reader = audit_reader(path);
+    let collect = |anchors: &BTreeSet<RecordKey>, direction, scope, limit| {
+        let mut found = BTreeMap::new();
+        for key in anchors {
+            let mut offset = 0;
+            loop {
+                let page =
+                    graph::record_paths(&reader, key, direction, offset, scope, limit).unwrap();
+                for link in page.links {
+                    let route = &link.route;
+                    let (receipt, timing, declared) = match route {
+                        ProgressionPathAccessView::Access(occurrence) => {
+                            if !matches!(
+                                &occurrence.mechanism,
+                                ProgressionAccessMechanismView::DeclaredGrant {}
+                            ) {
+                                continue;
+                            }
+                            let terms = occurrence.award.as_deref().unwrap();
+                            if terms.receipt.earlier.is_none() {
+                                continue;
+                            }
+                            assert!(
+                                terms.condition.is_some() && occurrence.qualification.is_some()
+                            );
+                            assert_eq!(occurrence.target, terms.receipt.target.to_string());
+                            (&terms.receipt, terms.timing, true)
+                        }
+                        ProgressionPathAccessView::Relation(relation) => {
+                            let Some(effect) = relation.outcome() else {
+                                continue;
+                            };
+                            let atlas_domain::Effect::Receive(value) = &effect.effect else {
+                                continue;
+                            };
+                            assert!(value.earlier.is_some() && effect.grant_id.is_none());
+                            (value.as_ref(), effect.timing, false)
+                        }
+                    };
+                    assert_eq!(timing.trigger, atlas_domain::OutcomeTrigger::Acquisition);
+                    let ProgressionSubject::Record { record_key } = &link.neighbor.subject else {
+                        panic!("award must connect two records")
+                    };
+                    let (provider, target) = if direction == Incoming {
+                        (record_key.clone(), key.to_string())
+                    } else {
+                        (key.to_string(), record_key.clone())
+                    };
+                    assert_eq!(target, receipt.target.to_string());
+                    assert_eq!(
+                        expected[route.id()],
+                        (provider, target, receipt.field.clone(), declared)
+                    );
+                    assert!(
+                        found.insert(route.id().to_owned(), link.route).is_none(),
+                        "repeated earlier award at {key} {direction:?} {scope:?}"
+                    );
+                }
+                let Some(next) = page.next_offset else { break };
+                assert!(next > offset);
+                offset = next;
+            }
+        }
+        found
+    };
+    let mut outbound = None;
+    for (anchors, direction) in [(&providers, Outgoing), (&targets, Incoming)] {
+        let full = collect(anchors, direction, None, PAGE_SIZE);
+        let mut declared = collect(anchors, direction, Some(Scope::DeclaredGrants), 2);
+        let outcomes = collect(anchors, direction, Some(Scope::Outcomes), 2);
+        assert_eq!((full.len(), declared.len(), outcomes.len()), (101, 12, 89));
+        declared.extend(outcomes);
+        assert_eq!(declared, full);
+        if let Some(previous) = outbound.as_ref() {
+            assert_eq!(previous, &full);
+        }
+        outbound = Some(full);
+    }
+    if let Some(output) = std::env::var_os("ATLAS_AUDIT_EARLIER") {
+        std::fs::write(output, serde_json::to_vec(&outbound.unwrap()).unwrap()).unwrap();
+    }
 }

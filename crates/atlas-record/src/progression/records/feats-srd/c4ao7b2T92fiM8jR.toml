@@ -7,4 +7,4 @@ digest = "d670b17033ec8a1624036a054c5d1093fc9585a7661830c83c007d7fed5431ea"
 [[training.award]]
 key = "1:389:0"
 clause = "You become trained in Ancient Osirion Lore, or expert if you were already trained."
-grant = [{ subjects = ["Ancient Osirion Lore"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Ancient Osirion Lore"], selection = "automatic", rank = "trained_or_expert" }]

@@ -1,0 +1,7 @@
+# General Training
+owner = "feats-srd:D3SuA5MaKucO1flE"
+
+[selection]
+pool = "general_training"
+level = 1
+description = "00f7bd66a30cb92554be005081de59e5d8af61a59188ca46816aaabec27081c5"

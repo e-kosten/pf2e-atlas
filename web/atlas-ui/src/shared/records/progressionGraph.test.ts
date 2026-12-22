@@ -503,7 +503,8 @@ describe("Progression graph relationships", () => {
       level: null,
       notes: ["If already trained."],
       outcome: {
-        grant_id: "choice",
+        // A reverse witness has no visible provider block.
+        rank_context: { grant_key: "choice", alternative: 0, optional_choice: false },
         effect: {
           kind: "proficiency",
           value: {
@@ -516,13 +517,12 @@ describe("Progression graph relationships", () => {
             selection: "open",
             producer: null,
             option: null,
-            availability: null,
             eligibility: null,
-            activation: null,
             decision: null,
             written: null,
           },
         },
+        selection: "open",
         timing: { trigger: "acquisition", earliest_level: null },
         presentation: {
           group_id: "choice",
@@ -589,8 +589,36 @@ describe("Progression graph relationships", () => {
           id: "choice",
           grant: {
             key: "choice",
-            alternatives: [
-              { picks: 1, distinct: false, effects: [], replacement: null },
+            choice: {
+              options: [
+                {
+                  picks: 1,
+                  distinct: false,
+                  replacement: null,
+                  slots: [
+                    {
+                      producer: null,
+                      position: null,
+                      availability: null,
+                      optional: false,
+                      domain: {
+                        proficiency: [
+                          { name: "Deception", option: 0 },
+                          { name: "Diplomacy", option: 1 },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+            steps: [
+              {
+                option: 0,
+                slot: 0,
+                effects: [route.outcome.effect],
+                timing: route.outcome.timing,
+              },
             ],
           },
           summary: "Choose a skill.",
@@ -635,6 +663,28 @@ describe("Progression graph relationships", () => {
     const owner = contents.items.get(id)!;
     const details = inspectorRowPresentation(focused.rows[0], owner, "down", focused);
     expect(details.facts).toContain("If already trained.");
+    const displayed = {
+      ...focused,
+      grants: [{ ...page.grants![0], notes: ["If already trained."] }],
+    };
+    expect(
+      inspectorRowPresentation(focused.rows[0], owner, "down", displayed).facts,
+    ).not.toContain("If already trained.");
+    expect(
+      inspectorRowPresentation(focused.rows[0], owner, "up", displayed).facts,
+    ).toContain("If already trained.");
+    const anotherChoice = {
+      ...focused,
+      grants: [
+        {
+          ...displayed.grants[0],
+          grant: { ...displayed.grants[0].grant, key: "another" },
+        },
+      ],
+    };
+    expect(
+      inspectorRowPresentation(focused.rows[0], owner, "down", anotherChoice).facts,
+    ).toContain("If already trained.");
     const scoped = {
       ...focused,
       grants: [
@@ -981,9 +1031,12 @@ describe("Progression graph relationships", () => {
         body: {
           kind: "condition",
           condition: {
-            kind: "class_option",
-            selector: "bard_muse",
-            record_key: "maestro",
+            kind: "selection",
+            requirement: {
+              kind: "class_option",
+              selector: "bard_muse",
+              option: { record_key: "maestro" },
+            },
           },
         },
         subject_key: "selected-maestro",
@@ -1012,7 +1065,7 @@ describe("Progression graph relationships", () => {
     const casting = (label: string, path: string): ProgressionRequirementView => ({
       body: {
         kind: "casting",
-        requirement: { kind: "named_spell", record_key: "root" },
+        requirement: { kind: "named_spell", record_key: "root", qualification: null },
       },
       label,
       path,

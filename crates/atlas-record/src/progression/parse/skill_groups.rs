@@ -3,6 +3,7 @@ use super::{
     ClauseParser, Expression, Fragment, Operator, ProficiencySubject, core_skill_subject,
     normalize_title, proficiency_parts, rank_requirement,
 };
+use crate::progression::EntryTest;
 
 pub(super) fn skill_group(text: &str) -> Option<SkillGroup> {
     Some(match normalize_title(text).as_str() {
@@ -38,10 +39,10 @@ impl ClauseParser<'_> {
                 ) => DistinctSkillSet::MagicalTraditions,
                 _ => return None,
             };
-            Expression::DistinctSkillProficiencies {
+            Expression::Test(EntryTest::DistinctSkillProficiencies {
                 skills,
                 minimums: [minimum, other_minimum],
-            }
+            })
         } else if subject == "crafting, performance, or a lore skill" {
             Operator::Or.group(vec![
                 rank_requirement(minimum, core_skill_subject("crafting")?),

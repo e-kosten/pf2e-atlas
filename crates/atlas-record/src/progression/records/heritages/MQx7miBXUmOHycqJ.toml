@@ -7,6 +7,5 @@ digest = "835145a4de0439adcbf863630e67d756ce140313b46ab2fd42533cbf9d1380d6"
 [[training.award]]
 key = "0:98"
 clause = "You become trained in Athletics (or another skill if you're already trained in Athletics), and you gain the @UUID[Compendium.pf2e.feats-srd.Item.Hefty Hauler] skill feat."
-claim = [0]
-paths = ["system.skills.athletics.rank"]
+claim = ["system.skills.athletics.rank"]
 fallback = { condition = "you’re already trained in Athletics", when = "trained" }

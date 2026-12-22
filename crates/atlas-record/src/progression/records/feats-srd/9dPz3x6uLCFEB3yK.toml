@@ -7,6 +7,5 @@ digest = "a60c717d5af49b26e6246446b9dd25587168c9741e288a68abdf923be53cdb4d"
 [[training.award]]
 key = "0:153"
 clause = "You become trained in Crafting; if you were already trained in Crafting, you instead become trained in a skill of your choice."
-claim = [0]
-paths = ["system.skills.crafting.rank"]
+claim = ["system.skills.crafting.rank"]
 fallback = { condition = "you’re already trained in Crafting", when = "trained" }

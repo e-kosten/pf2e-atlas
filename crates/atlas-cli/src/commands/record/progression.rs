@@ -661,7 +661,9 @@ impl<'a> Connections<'a> {
             // A grant owns all its rank destinations, including cells in its table.
             if !incoming
                 && let Relation(r) = &link.route
-                && r.outcome().is_some_and(|o| o.grant_id.is_some())
+                && r.outcome()
+                    .and_then(|o| o.grant_id.as_ref())
+                    .is_some_and(|id| seen.contains(id))
             {
                 continue;
             }
@@ -976,31 +978,7 @@ fn print_selector(selector: &ProgressionSelectorView, indent: usize) {
         indent,
         &format!("Selector level {}", selector.selector_level),
     );
-    if let Some(maximum) = selector.maximum_feat_level {
-        line(
-            indent,
-            &format!("Choose a feat of level {maximum} or lower"),
-        );
-    }
-    for slug in &selector.excluded_traits {
-        line(indent, &format!("Excludes feats with the {slug} trait"));
-    }
-    if let Some(atlas_app_model::ProgressionPrerequisiteLevelView::HalfCharacterLevel {
-        authored_text,
-    }) = &selector.prerequisite_level
-    {
-        line(indent, authored_text);
-    }
-    if selector.repeatable {
-        line(indent, "Can be selected more than once");
-    }
-    if selector.requires_bard_muse {
-        line(
-            indent,
-            "Choose a muse through Bard Dedication to access its feats.",
-        );
-    }
-    for note in &selector.authored_notes {
+    for note in selector.facts.iter().chain(&selector.authored_notes) {
         line(indent, note);
     }
 }
@@ -1053,13 +1031,14 @@ fn print_qualification(
         .iter()
         .filter(|e| e.kind == atlas_app_model::ProgressionRouteEvidenceKind::RoutePrerequisiteRule)
         .peekable();
-    if let ProgressionAccessMechanismView::DeclaredGrant {
-        declaration: Some(grant),
-    } = &route.mechanism
+    if matches!(
+        route.mechanism,
+        ProgressionAccessMechanismView::DeclaredGrant {}
+    ) && let Some(grant) = route.award.as_deref()
     {
         if let Some(description) = &grant.description {
             line(indent, description);
-        } else if grant.expression.is_some() && rules.peek().is_none() {
+        } else if grant.condition.is_some() && rules.peek().is_none() {
             line(indent, &format!("Rule [{}]", route.provider));
         }
     }
@@ -1406,7 +1385,13 @@ mod tests {
         });
         let grant = |id: &str| {
             json!({
-                "id":id,"grant":{"key":id,"alternatives":[]},
+                "id":id,"grant":{"key":id,"steps":[{
+                    "timing":{"trigger":"acquisition","earliest_level":null},
+                    "effects":[{"kind":"proficiency","value":{
+                        "field":id,"selection":"fixed","subject":{"kind":"perception"},
+                        "rank":"expert","change":"grant_minimum","lifetime":{"kind":"permanent"}
+                    }}]
+                }]},
                 "heading":{"kind":"proficiencies","label":"Proficiencies"},
                 "notes":[],"destinations":[],"browse_skills":false,"summary":"One choice"
             })

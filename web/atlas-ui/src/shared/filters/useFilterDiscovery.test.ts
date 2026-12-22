@@ -939,6 +939,11 @@ it.each<{
     },
   },
   {
+    kind: "progression picker",
+    before: { kind: "progression_from_anchor", link_types: ["grants"] },
+    after: { kind: "progression_from_anchor", link_types: ["conditional_grants"] },
+  },
+  {
     kind: "progression",
     before: {
       kind: "progression_from",

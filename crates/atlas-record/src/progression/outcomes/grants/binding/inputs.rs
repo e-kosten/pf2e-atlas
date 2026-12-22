@@ -1,64 +1,56 @@
-//! Identify the original source inputs independently of their ordinals.
+//! Keep the selected inputs and their current source coordinates together.
 use super::*;
+use reviewed::evidence::{Claim, prompt_flag};
+use std::collections::BTreeMap;
 
-impl Award {
-    // A moved rule may only be rebound after checking the entire cited
-    // input and establishing an unambiguous path or producer.
-    pub(super) fn relocate(&self, context: &Context<'_>) -> Option<Self> {
-        let mut award = self.clone();
-        for (id, p) in award.claim.iter_mut().zip(&self.paths) {
-            if path(context, *id) == Some(p.as_str()) {
-                continue;
-            }
-            let mut matches =
-                (0..context.rules.len()).filter(|&i| path(context, i) == Some(p.as_str()));
-            *id = matches.next()?;
-            if matches.next().is_some() {
-                return None;
-            }
+pub(super) struct Inputs<'a> {
+    pub(super) paths: BTreeMap<&'a str, Vec<String>>,
+    rules: &'a RuleInputs<'a>,
+}
+
+impl<'a> Inputs<'a> {
+    pub(super) fn new(rules: &'a RuleInputs<'a>) -> Self {
+        Self {
+            paths: BTreeMap::new(),
+            rules,
         }
-        let prompt = |id| {
-            let flag = &self.prompts.iter().find(|p| p.rule == id)?.flag;
-            context.rules.iter().position(
-                |r| matches!(r,Some(RuleSource::ChoiceSet(c)) if c.flag.as_value()==Some(flag)),
-            )
-        };
-        if let Some(field) = self.key.strip_prefix("/system/rules/") {
-            let index = field.strip_suffix(":training")?.parse().ok()?;
-            award.key = format!("/system/rules/{}:training", prompt(index)?);
+    }
+
+    pub(super) fn prompt(&self, flag: &str) -> Option<usize> {
+        self.rules.prompt(flag).map(|(i, _)| i)
+    }
+
+    // An occurrence is local to a repeated path in the *verified* sequence.
+    // Every occurrence participates in the digest, including unclaimed guards.
+    pub(super) fn fields(&self, award: &Award) -> Option<Vec<&str>> {
+        for flag in &award.prompts {
+            self.prompt(flag)?;
         }
-        for lesson in award
-            .grant
-            .iter_mut()
-            .chain(award.fallback.iter_mut().flat_map(|f| &mut f.grant))
-        {
-            if let Some(ref mut id) = lesson.rule {
-                *id = *award.claim.get(self.claim.iter().position(|i| i == id)?)?;
-            }
-            if let Some(ref mut i) = lesson.prompt {
-                *i = prompt(*i)?;
-            }
-            if let Some(ref mut i) = lesson.different {
-                *i = prompt(*i)?;
-            }
-        }
-        Some(award)
+        award
+            .claim
+            .iter()
+            .map(|c| {
+                let paths = self.paths.get(c.path())?;
+                match c {
+                    Claim::Unique(_) if paths.len() == 1 => Some(paths[0].as_str()),
+                    Claim::Repeated { occurrence, .. } if paths.len() > 1 => {
+                        paths.get(*occurrence).map(String::as_str)
+                    }
+                    _ => None,
+                }
+            })
+            .collect()
     }
 }
-pub(super) fn path<'a>(context: &'a Context<'_>, index: usize) -> Option<&'a str> {
-    let RuleSource::ActiveEffectLike(effect) = context.rules.get(index)?.as_ref()? else {
-        return None;
-    };
-    effect.path.as_value().map(String::as_str)
-}
+
 // Verify the passive context and the rules that actually feed the decision.
 // Independent effects and linked Lore have their own evidence. Include every
 // occurrence of a claimed path or flag so that duplicates invalidate a grant.
 impl Training {
     pub(super) fn reserved(&self, path: &str) -> bool {
         self.award.iter().any(|a| {
-            a.paths.iter().any(|name| name == path)
-                || a.prompts.iter().any(|p| p.referenced_by(path))
+            a.claim.iter().any(|c| c.path() == path)
+                || prompt_flag(path).is_some_and(|flag| a.prompts.iter().any(|p| p == flag))
         })
     }
     #[cfg(test)]
@@ -69,25 +61,33 @@ impl Training {
         let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
             panic!("expected an item")
         };
-        let rules = evidence_rules(record, item);
+        let rules = RuleInputs::read(record);
         let context = Context {
             record,
             item,
             rules: &rules,
         };
+        let mut inputs = Inputs::new(context.rules);
         assert_eq!(
-            self.digest(&context).as_ref(),
+            self.digest(&context, &mut inputs).as_ref(),
             Some(&self.digest),
             "review training evidence for {}",
             record.key()
         );
         self.award
             .iter()
-            .map(|a| a.relocate(&context).unwrap().grant_key())
+            .map(|a| {
+                inputs.fields(a).unwrap();
+                a.grant_key(context.rules).unwrap()
+            })
             .collect()
     }
 
-    pub(super) fn digest(&self, context: &Context<'_>) -> Option<String> {
+    pub(super) fn digest<'a>(
+        &self,
+        context: &'a Context<'_>,
+        inputs: &mut Inputs<'a>,
+    ) -> Option<String> {
         use sha2::{Digest, Sha256};
         let prompts = || self.award.iter().flat_map(|a| &a.prompts);
         // No structured slot can independently anchor a purely written grant.
@@ -115,7 +115,7 @@ impl Training {
             .flatten()
             .enumerate()
         {
-            let include = match context.rules.get(i)?.as_ref() {
+            let include = match context.rules.slots.get(i)?.as_ref() {
                 Some(rule @ RuleSource::GrantItem(_)) => self.award.iter().any(|a| {
                     a.original_uuid
                         .as_deref()
@@ -124,11 +124,15 @@ impl Training {
                 Some(RuleSource::ChoiceSet(c)) => c
                     .flag
                     .as_value()
-                    .is_some_and(|flag| prompts().any(|p| p.flag == *flag)),
-                Some(RuleSource::ActiveEffectLike(e)) => e
-                    .path
-                    .as_value()
-                    .is_some_and(|path| self.reserved(path) || overlaps(path)),
+                    .is_some_and(|flag| prompts().any(|p| p == flag)),
+                Some(RuleSource::ActiveEffectLike(e)) => e.path.as_value().is_some_and(|path| {
+                    inputs
+                        .paths
+                        .entry(path)
+                        .or_default()
+                        .push(format!("/system/rules/{i}"));
+                    self.reserved(path) || overlaps(path)
+                }),
                 _ => false,
             };
             if include || written {
@@ -161,21 +165,20 @@ impl Training {
         Some(format!("{:x}", Sha256::digest(bytes)))
     }
 
-    pub(super) fn verified(&self, context: &Context<'_>) -> bool {
-        let Some(text) = context.description() else {
-            return false;
-        };
-        self.digest(context).as_ref() == Some(&self.digest)
-            && self.award.iter().all(|a| {
-                text.matches(&a.clause).count() == 1
-                    && a.grant
-                        .iter()
-                        .chain(a.fallback.iter().flat_map(|f| &f.grant))
-                        .all(|term| {
-                            term.clause
-                                .as_ref()
-                                .is_none_or(|c| text.matches(c).count() == 1)
-                        })
+    pub(super) fn verified<'a>(&self, context: &'a Context<'_>, inputs: &mut Inputs<'a>) -> bool {
+        self.digest(context, inputs).as_ref() == Some(&self.digest)
+            && context.description().is_some_and(|text| {
+                self.award.iter().all(|a| {
+                    text.matches(&a.clause).count() == 1
+                        && a.grant
+                            .iter()
+                            .chain(a.fallback.iter().flat_map(|f| &f.grant))
+                            .all(|term| {
+                                term.clause
+                                    .as_ref()
+                                    .is_none_or(|c| text.matches(c).count() == 1)
+                            })
+                })
             })
     }
 }

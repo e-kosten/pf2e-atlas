@@ -1,0 +1,7 @@
+# Waste Walker
+owner = "backgrounds:9l6q90sk8UM292CY"
+
+[lore.alternative]
+clause = "You're trained in the Survival skill, and Mana Wastes Lore (or another similar Lore skill associated with the wastes where you grew up)."
+name = "Mana Wastes Lore"
+restriction = "another similar Lore skill associated with the wastes where you grew up"

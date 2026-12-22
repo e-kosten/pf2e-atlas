@@ -5,6 +5,46 @@
  * OpenAPI spec version: 0.1.0
  */
 import { fetchGenerated } from '../api/atlasTransport';
+/**
+ * A possible choice. Actor-dependent restrictions remain on the route.
+ */
+export type AccessSelection = {
+  distinct_on_repeat: boolean;
+  kind: 'general_feat';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'own_class_feat';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'applicable_ancestry_feat';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'adopted_ancestry_feat';
+  requires_gm_ruling: boolean;
+} | {
+  kind: 'elf_heritage';
+  requires_existing_features: boolean;
+} | {
+  kind: 'multiclass_dedication';
+  /** @minimum 0 */
+  level: number;
+  /** Applies only to attribute prerequisites of this selected dedication. */
+  waive_attributes_if_aiuvarin: boolean;
+  /** Only the lock on taking another dedication is waived. */
+  waive_prior_archetype_lock: boolean;
+} | {
+  expires_at_next_daily_preparations: boolean;
+  kind: 'daily_fighter_feat';
+  /** @minimum 0 */
+  maximum_level: number;
+  may_use_first_pick: boolean;
+  /** @minimum 0 */
+  pick: number;
+};
+
 export interface RuntimeAdjustmentView {
   label: string;
   reason?: string;
@@ -1060,39 +1100,6 @@ export interface AdvanceEncounterTurnView {
   encounter_key: string;
 }
 
-export type DarkvisionExclusion = typeof DarkvisionExclusion[keyof typeof DarkvisionExclusion];
-
-
-export const DarkvisionExclusion = {
-  ancestry: 'ancestry',
-  any: 'any',
-} as const;
-
-export type CapabilityGuard = {
-  /**
-     * The enabled alternatives are disjunctive. Otherwise selects the
-     * complementary benefit when none of the alternatives applies.
-     */
-  prior_vision: {
-  ancestry_low_light: boolean;
-  exclude_darkvision: DarkvisionExclusion | null;
-  otherwise: boolean;
-  prior_low_light: boolean;
-  repeat: boolean;
-};
-} | 'raging' | 'raging_with_low_light_vision' | {
-  heritage: {
-  name: string;
-  /** @nullable */
-  or_repeat_for: string | null;
-};
-} | {
-  feat: {
-  name: string;
-  present: boolean;
-};
-} | 'witch' | 'common_or_accessible_language';
-
 export type Expiration = {
   kind: 'next_daily_preparations';
 } | {
@@ -1210,6 +1217,16 @@ export type ChangeOperation = {
   with: string;
 };
 
+export type Movement = typeof Movement[keyof typeof Movement];
+
+
+export const Movement = {
+  burrow: 'burrow',
+  climb: 'climb',
+  fly: 'fly',
+  swim: 'swim',
+} as const;
+
 export type SpellTradition = typeof SpellTradition[keyof typeof SpellTradition];
 
 
@@ -1233,7 +1250,7 @@ export type Capability = {
   kind: 'language_choice';
 } | {
   kind: 'speed';
-  movement: string;
+  movement: Movement;
 } | {
   kind: 'familiar_abilities';
 } | {
@@ -1247,7 +1264,6 @@ export type Capability = {
 };
 
 export interface CapabilityChange {
-  condition: CapabilityGuard | null;
   field: string;
   /**
      * @minimum 0
@@ -1878,6 +1894,455 @@ export const Attribute = {
   charisma: 'charisma',
 } as const;
 
+/**
+ * What an award specifies, independent of whether automation applies it. Producer ordinals are scoped to the granting item.
+ * Values identify options, they do not assert that every option is available.
+ */
+export type GrantChoice = {
+  flag: string;
+  kind: 'literal';
+  value: string;
+} | {
+  flag: string;
+  kind: 'from_choice';
+  /** @minimum 0 */
+  producer: number;
+  values: string[];
+} | {
+  flag: string;
+  kind: 'chosen_lore';
+} | {
+  flag: string;
+  kind: 'kinetic_element';
+  /** @minimum 0 */
+  producer: number;
+} | {
+  flag: string;
+  kind: 'unresolved';
+};
+
+/**
+ * When the condition on an award is evaluated, independent of its earliest level.
+ */
+export type ProgressionGrantTriggerTiming = typeof ProgressionGrantTriggerTiming[keyof typeof ProgressionGrantTriggerTiming];
+
+
+export const ProgressionGrantTriggerTiming = {
+  on_grant: 'on_grant',
+  rechecked: 'rechecked',
+  unresolved: 'unresolved',
+} as const;
+
+export interface AwardDeclaration {
+  /** The effective duplicate policy of a checked GrantItem. */
+  allow_duplicate?: boolean;
+  choices?: GrantChoice[];
+  evaluation: ProgressionGrantTriggerTiming;
+  /** Authored flags. Omission differs from an explicit false. */
+  in_memory_only?: boolean;
+  reevaluate_on_update?: boolean;
+}
+
+export type Werecreature = typeof Werecreature[keyof typeof Werecreature];
+
+
+export const Werecreature = {
+  werebat: 'werebat',
+  werebear: 'werebear',
+  wereboar: 'wereboar',
+  werecrocodile: 'werecrocodile',
+  weremoose: 'weremoose',
+  wererat: 'wererat',
+  wereshark: 'wereshark',
+  weretiger: 'weretiger',
+  werewolf: 'werewolf',
+} as const;
+
+export type ElementalPhilosophy = typeof ElementalPhilosophy[keyof typeof ElementalPhilosophy];
+
+
+export const ElementalPhilosophy = {
+  'elemental-cycle': 'elemental-cycle',
+  'inner-sea-elementalism': 'inner-sea-elementalism',
+} as const;
+
+export type Element = typeof Element[keyof typeof Element];
+
+
+export const Element = {
+  air: 'air',
+  earth: 'earth',
+  fire: 'fire',
+  metal: 'metal',
+  water: 'water',
+  wood: 'wood',
+} as const;
+
+export type CountRequirement = {
+  /** @minimum 0 */
+  count: number;
+  kind: 'exactly';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'at_least';
+};
+
+export interface ConditionReference {
+  record_key: RecordKey;
+}
+
+export type NecromancerSelector = typeof NecromancerSelector[keyof typeof NecromancerSelector];
+
+
+export const NecromancerSelector = {
+  grim_fascination: 'grim_fascination',
+  fatal_method: 'fatal_method',
+} as const;
+
+export type MagaambyanBranch = typeof MagaambyanBranch[keyof typeof MagaambyanBranch];
+
+
+export const MagaambyanBranch = {
+  cascade_bearers: 'cascade_bearers',
+  emerald_boughs: 'emerald_boughs',
+  rain_scribes: 'rain_scribes',
+  tempest_sun_mages: 'tempest_sun_mages',
+  uzunjati: 'uzunjati',
+} as const;
+
+export type KitsuneForm = typeof KitsuneForm[keyof typeof KitsuneForm];
+
+
+export const KitsuneForm = {
+  fox: 'fox',
+  tailless: 'tailless',
+} as const;
+
+export type ItemChoiceRequirement = typeof ItemChoiceRequirement[keyof typeof ItemChoiceRequirement];
+
+
+export const ItemChoiceRequirement = {
+  swimming_animal_aquatic: 'swimming_animal_aquatic',
+  iruxi_fangs: 'iruxi_fangs',
+  iruxi_claw: 'iruxi_claw',
+  iruxi_tail: 'iruxi_tail',
+  tsukumogami_metal_or_ceramic: 'tsukumogami_metal_or_ceramic',
+  witch_living_hair: 'witch_living_hair',
+} as const;
+
+export type SelectedClassOption = typeof SelectedClassOption[keyof typeof SelectedClassOption];
+
+
+export const SelectedClassOption = {
+  animistic_practice: 'animistic_practice',
+  champion_cause: 'champion_cause',
+  druid_order: 'druid_order',
+  oracle_mystery: 'oracle_mystery',
+  rogue_racket: 'rogue_racket',
+  bard_muse: 'bard_muse',
+  magus_hybrid_study: 'magus_hybrid_study',
+  alchemist_research_field: 'alchemist_research_field',
+  psychic_subconscious_mind: 'psychic_subconscious_mind',
+  cleric_doctrine: 'cleric_doctrine',
+  investigator_methodology: 'investigator_methodology',
+  inventor_innovation: 'inventor_innovation',
+  class_archetype: 'class_archetype',
+} as const;
+
+export type TraditionSelector = typeof TraditionSelector[keyof typeof TraditionSelector];
+
+
+export const TraditionSelector = {
+  sorcerer_bloodline: 'sorcerer_bloodline',
+  witch_patron: 'witch_patron',
+} as const;
+
+export type SelectionRequirement = {
+  kind: 'werecreature';
+  werecreature_type: Werecreature;
+} | {
+  accepted_philosophies: ElementalPhilosophy[];
+  element: Element;
+  kind: 'elemental_philosophy';
+} | {
+  count: CountRequirement;
+  kind: 'kinetic_element_count';
+} | {
+  kind: 'necromancer_option';
+  option: ConditionReference;
+  selector: NecromancerSelector;
+} | {
+  branch: MagaambyanBranch;
+  kind: 'magaambyan_affiliation';
+} | {
+  kind: 'versatile_heritage';
+} | {
+  excluded: RecordKey;
+  kind: 'heritage_except';
+} | {
+  ancestry: RecordKey;
+  kind: 'heritage_of_ancestry';
+} | {
+  form: KitsuneForm;
+  kind: 'kitsune_alternate_form';
+} | {
+  choice: ItemChoiceRequirement;
+  kind: 'item_choice';
+  source: RecordKey;
+} | {
+  kind: 'class_option';
+  option: ConditionReference;
+  selector: SelectedClassOption;
+} | {
+  kind: 'any_oracle_mystery';
+} | {
+  any_of: SpellTradition[];
+  kind: 'tradition';
+  selector: TraditionSelector;
+};
+
+export type DivineFont = typeof DivineFont[keyof typeof DivineFont];
+
+
+export const DivineFont = {
+  heal: 'heal',
+  harm: 'harm',
+} as const;
+
+export type Sanctification = typeof Sanctification[keyof typeof Sanctification];
+
+
+export const Sanctification = {
+  holy: 'holy',
+  unholy: 'unholy',
+} as const;
+
+export type DivineRequirement = {
+  kind: 'follows_a_deity';
+} | {
+  kind: 'no_patron_deity';
+} | {
+  deity: ConditionReference;
+  kind: 'selected_deity';
+} | {
+  deity: ConditionReference;
+  kind: 'worships';
+} | {
+  kind: 'follows_philosophy';
+  philosophy: ConditionReference;
+} | {
+  deity: RecordKey;
+  kind: 'does_not_worship';
+} | {
+  font: DivineFont;
+  kind: 'has_font';
+} | {
+  font: DivineFont;
+  kind: 'deity_offers_font';
+} | {
+  kind: 'deity_offers_both_fonts';
+} | {
+  kind: 'deity_lists_sanctification';
+} | {
+  kind: 'is_sanctified';
+  sanctification: Sanctification;
+} | {
+  kind: 'lacks_sanctification';
+  sanctification: Sanctification;
+} | {
+  kind: 'neither_sanctification';
+};
+
+export type Size = typeof Size[keyof typeof Size];
+
+
+export const Size = {
+  tiny: 'tiny',
+  sm: 'sm',
+  med: 'med',
+  lg: 'lg',
+  huge: 'huge',
+  grg: 'grg',
+} as const;
+
+/**
+ * A vocabulary identity, separate from a Foundry document's pack and ID.
+ */
+export type TraitKey = string;
+
+export type CharacterRequirement = {
+  kind: 'sense';
+  sense: string;
+} | {
+  kind: 'size';
+  size: Size;
+} | {
+  kind: 'has_speed';
+  movement: Movement;
+} | {
+  kind: 'lacks_speed';
+  movement: Movement;
+} | {
+  /** @minimum 0 */
+  feet: number;
+  kind: 'minimum_speed';
+  movement: Movement;
+} | {
+  kind: 'language';
+  language: string;
+} | {
+  kind: 'language_count';
+  /** @minimum 0 */
+  minimum: number;
+} | {
+  /** @minimum 0 */
+  hit_points: number;
+  kind: 'maximum_base_class_hp_per_level';
+} | {
+  kind: 'trait';
+  trait_key: TraitKey;
+} | {
+  count: CountRequirement;
+  kind: 'known_diacritic_runes';
+};
+
+export type QualifiedProficiencySubject = {
+  base: string;
+  kind: 'weapon_base';
+} | {
+  any_of: string[];
+  kind: 'armor_bases';
+} | {
+  kind: 'any_weapon';
+} | {
+  kind: 'any_weapon_or_unarmed';
+} | {
+  any_of: string[];
+  kind: 'weapons_in_groups';
+  usage?: string;
+} | {
+  /**
+     * @minItems 3
+     * @maxItems 3
+     */
+  bases: string[];
+  /**
+     * @minItems 2
+     * @maxItems 2
+     */
+  groups: string[];
+  kind: 'weapons_by_base_or_group';
+} | {
+  kind: 'unconventional_weaponry_selection';
+} | {
+  kind: 'any_saving_throw';
+};
+
+export type CompanionKind = typeof CompanionKind[keyof typeof CompanionKind];
+
+
+export const CompanionKind = {
+  animal: 'animal',
+  construct: 'construct',
+  dragon_animal: 'dragon_animal',
+  eidolon: 'eidolon',
+  phantom_eidolon: 'phantom_eidolon',
+  united: 'united',
+  pet: 'pet',
+} as const;
+
+export type CompanionAttackName = typeof CompanionAttackName[keyof typeof CompanionAttackName];
+
+
+export const CompanionAttackName = {
+  antlers: 'antlers',
+  claw: 'claw',
+  fangs: 'fangs',
+  fist: 'fist',
+  foot: 'foot',
+  head: 'head',
+  hoof: 'hoof',
+  horn: 'horn',
+  jaws: 'jaws',
+  pincer: 'pincer',
+  tail: 'tail',
+  talon: 'talon',
+} as const;
+
+export type CompanionQualification = {
+  kind: 'mature';
+} | {
+  kind: 'advanced';
+} | {
+  kind: 'nimble_or_savage';
+} | {
+  kind: 'specialized';
+} | {
+  kind: 'minimum_size';
+  size: Size;
+} | {
+  kind: 'horse';
+} | {
+  kind: 'wings';
+} | {
+  any_of: CompanionAttackName[];
+  kind: 'unarmed_attack_name';
+} | {
+  any_of: TraitKey[];
+  kind: 'unarmed_attack_trait';
+} | {
+  kind: 'damaging_support_benefit';
+} | {
+  kind: 'mount_special_ability';
+};
+
+export type QualifiedCompanionRequirement = {
+  companion: CompanionKind;
+  kind: 'has';
+  qualification?: CompanionQualification;
+} | {
+  companion: CompanionKind;
+  count: CountRequirement;
+  kind: 'count';
+};
+
+export type FeatCategory = typeof FeatCategory[keyof typeof FeatCategory];
+
+
+export const FeatCategory = {
+  ancestry: 'ancestry',
+  ancestryfeature: 'ancestryfeature',
+  bonus: 'bonus',
+  calling: 'calling',
+  class: 'class',
+  classfeature: 'classfeature',
+  curse: 'curse',
+  deityboon: 'deityboon',
+  general: 'general',
+  pfsboon: 'pfsboon',
+  skill: 'skill',
+} as const;
+
+export type CountedBuildFacts = {
+  kind: 'owned_records';
+  options: RecordKey[];
+} | {
+  candidate: RecordKey;
+  dedication: RecordKey;
+  kind: 'other_archetype_class_feats';
+} | {
+  category?: FeatCategory;
+  kind: 'owned_feats_with_traits';
+  traits: TraitKey[];
+} | {
+  kind: 'animist_stances';
+} | {
+  kind: 'available_stances';
+} | {
+  kind: 'ancestry_feat_pools';
+};
+
 export type UnarmedAttack = typeof UnarmedAttack[keyof typeof UnarmedAttack];
 
 
@@ -1904,11 +2369,27 @@ export const ChampionReactionEffect = {
   extra_strike_damage: 'extra_strike_damage',
 } as const;
 
-/**
- * Build requirements that need neither a source span nor a catalog translation.
- * The prepared fact and the public condition use the same tagged values.
- */
-export type BuildCapability = {
+export type BuildFact = {
+  excluded: Size;
+  kind: 'werecreature_animal_size_except';
+} | {
+  kind: 'werecreature_animal_speed';
+  movement: Movement;
+} | {
+  kind: 'lacks_traits';
+  traits: TraitKey[];
+} | {
+  action: RecordKey;
+  kind: 'lacks_action';
+} | {
+  count: CountRequirement;
+  kind: 'count';
+  subjects: CountedBuildFacts;
+} | {
+  assurance: RecordKey;
+  kind: 'assurance_in_recall_knowledge_skill';
+  minimum: ProficiencyRank;
+} | {
   any_of: UnarmedAttack[];
   kind: 'unarmed_attack';
   scope: AttackScope;
@@ -1959,6 +2440,66 @@ export type BuildCapability = {
   kind: 'implement_grants_reaction';
 };
 
+export type BuildCondition = {
+  kind: 'selection';
+  requirement: SelectionRequirement;
+} | {
+  kind: 'divine';
+  requirement: DivineRequirement;
+} | {
+  kind: 'character';
+  requirement: CharacterRequirement;
+} | {
+  kind: 'qualified_proficiency';
+  requirement: {
+  minimum: ProficiencyRank;
+  subject: QualifiedProficiencySubject;
+};
+} | {
+  kind: 'qualified_companion';
+  requirement: QualifiedCompanionRequirement;
+} | {
+  kind: 'fact';
+  requirement: BuildFact;
+};
+
+export type DarkvisionExclusion = typeof DarkvisionExclusion[keyof typeof DarkvisionExclusion];
+
+
+export const DarkvisionExclusion = {
+  ancestry: 'ancestry',
+  any: 'any',
+} as const;
+
+export type CapabilityGuard = {
+  /**
+     * The enabled alternatives are disjunctive. Otherwise selects the
+     * complementary benefit when none of the alternatives applies.
+     */
+  prior_vision: {
+  ancestry_low_light: boolean;
+  exclude_darkvision: DarkvisionExclusion | null;
+  otherwise: boolean;
+  prior_low_light: boolean;
+  repeat: boolean;
+};
+} | {
+  restriction: {
+  text: string;
+};
+} | {
+  heritage: {
+  name: string;
+  /** @nullable */
+  or_repeat_for: string | null;
+};
+} | {
+  feat: {
+  name: string;
+  present: boolean;
+};
+};
+
 export type RankComparison = typeof RankComparison[keyof typeof RankComparison];
 
 
@@ -1966,11 +2507,6 @@ export const RankComparison = {
   exact: 'exact',
   at_least: 'at_least',
 } as const;
-
-/**
- * A vocabulary identity, separate from a Foundry document's pack and ID.
- */
-export type TraitKey = string;
 
 export interface InnateSpellOrigin {
   ancestry: TraitKey;
@@ -2042,6 +2578,43 @@ export type CastingCriterion = {
   minimum: ProficiencyRank;
 } | {
   kind: 'summon_in_spellbook_or_repertoire';
+};
+
+export type NamedSpellAccess = {
+  kind: 'in_repertoire';
+} | {
+  kind: 'from_spell_slot';
+} | {
+  grant: SpellGrant;
+  kind: 'granted';
+};
+
+export type SpellQualification = typeof SpellQualification[keyof typeof SpellQualification];
+
+
+export const SpellQualification = {
+  cantrip: 'cantrip',
+  focus: 'focus',
+} as const;
+
+export type CastingRequirement = {
+  kind: 'focus_pool';
+} | {
+  kind: 'spell_slots';
+} | {
+  kind: 'spells';
+} | {
+  kind: 'focus_spells';
+} | {
+  kind: 'spellcasting_class_feature';
+} | {
+  access?: NamedSpellAccess;
+  kind: 'named_spell';
+  qualification: SpellQualification | null;
+  record_key: RecordKey;
+} | {
+  criterion: CastingCriterion;
+  kind: 'qualified';
 };
 
 export interface CharacterPartyView {
@@ -2304,6 +2877,265 @@ export interface CheckDetailsView {
   traits: RecordBadgeView[];
 }
 
+export type ReplacementScope = typeof ReplacementScope[keyof typeof ReplacementScope];
+
+
+export const ReplacementScope = {
+  whole: 'whole',
+  affected: 'affected',
+} as const;
+
+export type SkillGroup = typeof SkillGroup[keyof typeof SkillGroup];
+
+
+export const SkillGroup = {
+  any_skill: 'any_skill',
+  any_lore: 'any_lore',
+  terrain_lore: 'terrain_lore',
+  undead_lore: 'undead_lore',
+  recall_knowledge: 'recall_knowledge',
+  decipher_writing: 'decipher_writing',
+} as const;
+
+/**
+ * A choice of tradition selects Arcana (arcane), Nature (primal), Occultism
+ * (occult), or Religion (divine). Bloodrager only allows arcane or divine.
+ */
+export type TraditionSkillSource = typeof TraditionSkillSource[keyof typeof TraditionSkillSource];
+
+
+export const TraditionSkillSource = {
+  bloodrager_tradition: 'bloodrager_tradition',
+  sorcerer_bloodline: 'sorcerer_bloodline',
+  summoner_eidolon: 'summoner_eidolon',
+  witch_patron: 'witch_patron',
+} as const;
+
+export type ProficiencySubject = {
+  kind: 'skill';
+  name: string;
+} | {
+  kind: 'lore';
+  name: string;
+} | {
+  kind: 'restricted_lore';
+  restriction: string;
+} | {
+  group: SkillGroup;
+  kind: 'skill_group';
+} | {
+  kind: 'tradition_skill';
+  source: TraditionSkillSource;
+} | {
+  kind: 'perception';
+} | {
+  kind: 'saving_throw';
+  save: ActorSave;
+} | {
+  category: ClassProficiency;
+  kind: 'class_category';
+} | {
+  kind: 'martial_firearms';
+} | {
+  kind: 'spellcasting';
+} | {
+  class: string;
+  kind: 'class_dc';
+};
+
+/**
+ * One source decision. Each alternative describes the awards taken together.
+ */
+export interface ProficiencyReplacement {
+  condition: string;
+  scope: ReplacementScope;
+  subjects: ProficiencySubject[];
+}
+
+export type GrantComparison = typeof GrantComparison[keyof typeof GrantComparison];
+
+
+export const GrantComparison = {
+  exact: 'exact',
+  at_least: 'at_least',
+  above: 'above',
+  below: 'below',
+  at_most: 'at_most',
+} as const;
+
+export type ProficiencyState = {
+  kind: 'untrained';
+} | {
+  kind: 'ranked';
+  rank: ProficiencyRank;
+};
+
+export type GrantOption = typeof GrantOption[keyof typeof GrantOption];
+
+
+export const GrantOption = {
+  class: 'class',
+  feat: 'feat',
+  feature: 'feature',
+  heritage: 'heritage',
+  familiar: 'familiar',
+  junction: 'junction',
+  evolution: 'evolution',
+  enhancement: 'enhancement',
+  runtime: 'runtime',
+} as const;
+
+export type UnsupportedGrantReason = typeof UnsupportedGrantReason[keyof typeof UnsupportedGrantReason];
+
+
+export const UnsupportedGrantReason = {
+  grant_activation: 'grant_activation',
+  predicate_limit: 'predicate_limit',
+  dynamic_operand: 'dynamic_operand',
+  predicate_operator: 'predicate_operator',
+  cyclic_choice: 'cyclic_choice',
+  evolution_branch: 'evolution_branch',
+  enhancement_branch: 'enhancement_branch',
+  roll_option: 'roll_option',
+  ambiguous_flag: 'ambiguous_flag',
+  inactive_choice: 'inactive_choice',
+  dynamic_choice: 'dynamic_choice',
+  invalid_choice_predicate: 'invalid_choice_predicate',
+  ambiguous_choice: 'ambiguous_choice',
+  numeric_operand: 'numeric_operand',
+} as const;
+
+export type GuardTest = {
+  kind: 'capability';
+  test: CapabilityGuard;
+} | {
+  comparison: GrantComparison;
+  kind: 'prior_rank';
+  rank: ProficiencyState;
+  subject: ProficiencySubject;
+} | {
+  kind: 'different_pick';
+  /** @minimum 0 */
+  producer: number;
+} | {
+  flag: string;
+  kind: 'prior_selection';
+  providers: string[];
+  value: string;
+} | {
+  /** @nullable */
+  class: string | null;
+  kind: 'class_feature_rank';
+  rank: ProficiencyRank;
+  subject: ProficiencySubject;
+} | {
+  comparison: GrantComparison;
+  kind: 'level';
+  /** @minimum 0 */
+  level: number;
+} | {
+  family: GrantOption;
+  kind: 'option';
+  label_token?: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  producer?: number | null;
+  value: string;
+} | {
+  kind: 'choice';
+  /** Optional caption added for display. Compare choices by producer and option. */
+  label?: string;
+  label_token?: string;
+  /** @minimum 0 */
+  option: number;
+  parent?: Condition;
+  /** @minimum 0 */
+  producer: number;
+  value: string;
+} | {
+  kind: 'unsupported';
+  reason: UnsupportedGrantReason;
+};
+
+/**
+ * Logical structure is independent of the role of a test. The leaf type
+ * limits which facts can participate at a particular point in progression.
+ */
+export type Condition = {
+  kind: 'all';
+  value: Condition[];
+} | {
+  kind: 'any';
+  value: Condition[];
+} | {
+  kind: 'not';
+  value: Condition;
+} | {
+  kind: 'test';
+  value: GuardTest;
+};
+
+export interface SkillBinding {
+  name: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  option: number | null;
+}
+
+export interface Literal {
+  eligibility?: Condition;
+  value: string;
+}
+
+/**
+ * Named skills are identified by the effect's subject. Open skill slots
+ * carry their eligible bindings. Record options preserve prompt order.
+ */
+export type Domain = {
+  proficiency: SkillBinding[];
+} | {
+  records: RecordKey[];
+} | {
+  /** A missing entry is an unavailable or unverified source option. */
+  literals: (Literal | null)[];
+} | 'kinetic_element';
+
+/**
+ * Repeated stages reference the same checked prompt and domain. Two
+ * different producer ordinals never collapse just because the skills match.
+ */
+export interface Slot {
+  availability: Condition | null;
+  domain: Domain;
+  optional: boolean;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  position: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  producer: number | null;
+}
+
+export interface OptionTerms {
+  distinct: boolean;
+  /** @minimum 0 */
+  picks: number;
+  replacement: ProficiencyReplacement | null;
+  slots: Slot[];
+}
+
+export interface Choice {
+  options: OptionTerms[];
+}
+
 export type ClassScheduleKind = typeof ClassScheduleKind[keyof typeof ClassScheduleKind];
 
 
@@ -2322,6 +3154,7 @@ export const ProgressionLinkType = {
   prerequisites: 'prerequisites',
   offers: 'offers',
   grants: 'grants',
+  conditional_grants: 'conditional_grants',
   required_dedications: 'required_dedications',
 } as const;
 
@@ -2601,37 +3434,6 @@ export interface CompanionAcquisitionView {
   label: string;
   providers: CompanionProviderView[];
 }
-
-export type CompanionAttackName = typeof CompanionAttackName[keyof typeof CompanionAttackName];
-
-
-export const CompanionAttackName = {
-  antlers: 'antlers',
-  claw: 'claw',
-  fangs: 'fangs',
-  fist: 'fist',
-  foot: 'foot',
-  head: 'head',
-  hoof: 'hoof',
-  horn: 'horn',
-  jaws: 'jaws',
-  pincer: 'pincer',
-  tail: 'tail',
-  talon: 'talon',
-} as const;
-
-export type CompanionKind = typeof CompanionKind[keyof typeof CompanionKind];
-
-
-export const CompanionKind = {
-  animal: 'animal',
-  construct: 'construct',
-  dragon_animal: 'dragon_animal',
-  eidolon: 'eidolon',
-  phantom_eidolon: 'phantom_eidolon',
-  united: 'united',
-  pet: 'pet',
-} as const;
 
 export interface CompatibilityConflict {
   message: string;
@@ -3385,34 +4187,6 @@ export const DeferredGrantScope = {
   adept_benefit: 'adept_benefit',
 } as const;
 
-export interface DeferredGrant {
-  /**
-     * An option cannot be selected if this feature is already present.
-     * @nullable
-     */
-  excludes: string | null;
-  /** GrantItem UUID on the provider. */
-  field: string;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level: number | null;
-  /** Authored actor property or exact feature token consumed by this provider. */
-  option: string;
-  producer: RecordKey;
-  producer_field: string;
-  provider: RecordKey;
-  scope: DeferredGrantScope;
-  /**
-     * Local ChoiceSet supplying this grant from a pool of earlier contributions.
-     * @minimum 0
-     * @nullable
-     */
-  selector: number | null;
-  target: RecordKey;
-}
-
 export interface DefinitionDetailRequest {
   definition_key: string;
   /** @nullable */
@@ -3787,14 +4561,6 @@ export const DistinctSkillSet = {
   magical_traditions: 'magical_traditions',
 } as const;
 
-export type DivineFont = typeof DivineFont[keyof typeof DivineFont];
-
-
-export const DivineFont = {
-  heal: 'heal',
-  harm: 'harm',
-} as const;
-
 export interface EncounterDifficultyBudgetView {
   label: string;
   xp: number;
@@ -3892,25 +4658,178 @@ export interface DraftEncounterPreviewView {
   projected: EncounterDifficultyView;
 }
 
-export type Element = typeof Element[keyof typeof Element];
+/**
+ * Exact earlier prompt consumed by a receipt. Provider, target, trigger and
+ * occurrence belong to the enclosing grant.
+ */
+export interface EarlierChoice {
+  /**
+     * An option cannot be selected if this feature is already present.
+     * @nullable
+     */
+  excludes: string | null;
+  /** Authored actor property or exact feature token consumed by this provider. */
+  option: string;
+  producer: RecordKey;
+  producer_field: string;
+  scope: DeferredGrantScope;
+  /**
+     * Local ChoiceSet supplying this grant from a pool of earlier contributions.
+     * @minimum 0
+     * @nullable
+     */
+  selector: number | null;
+}
+
+export type ProficiencyChange = typeof ProficiencyChange[keyof typeof ProficiencyChange];
 
 
-export const Element = {
-  air: 'air',
-  earth: 'earth',
-  fire: 'fire',
-  metal: 'metal',
-  water: 'water',
-  wood: 'wood',
+export const ProficiencyChange = {
+  grant_minimum: 'grant_minimum',
+  increase_one: 'increase_one',
 } as const;
 
-export type ElementalPhilosophy = typeof ElementalPhilosophy[keyof typeof ElementalPhilosophy];
+export type ProficiencyDecision = {
+  kind: 'option_label';
+  token: string;
+  /** @nullable */
+  tradition: string | null;
+} | {
+  kind: 'game_master';
+} | {
+  kind: 'lore_alternative';
+  restriction: string;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'pick';
+  /** @minimum 0 */
+  position: number;
+};
+
+export type OutcomeSelection = typeof OutcomeSelection[keyof typeof OutcomeSelection];
 
 
-export const ElementalPhilosophy = {
-  'elemental-cycle': 'elemental-cycle',
-  'inner-sea-elementalism': 'inner-sea-elementalism',
+export const OutcomeSelection = {
+  fixed: 'fixed',
+  automatic: 'automatic',
+  named: 'named',
+  open: 'open',
 } as const;
+
+export interface ProficiencyGate {
+  feature: string;
+  label: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  level: number | null;
+  selector: string;
+}
+
+export interface ProficiencyStage {
+  /** @nullable */
+  feature: string | null;
+  label: string;
+  /** Earlier selections required for this same choice. */
+  requires: ProficiencyGate[];
+  /** @nullable */
+  selector: string | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  selector_level: number | null;
+}
+
+/**
+ * One acquisition alternative. The replacement feat and the training
+ * carrying this identity are awarded together. The condition is source text,
+ * not a predicate over a character.
+ */
+export interface FeatSubstitution {
+  condition: string;
+  original: RecordKey;
+  replacement: RecordKey;
+}
+
+export interface ProficiencyOutcome {
+  change: ProficiencyChange;
+  decision: ProficiencyDecision | null;
+  eligibility: Condition | null;
+  field: string;
+  /**
+     * Threshold of this stage. The provider's own level is independent.
+     * @minimum 0
+     * @nullable
+     */
+  level: number | null;
+  lifetime: GrantLifetime;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  option: number | null;
+  /**
+     * Rule ordinal and option ordinal within this provider. Configured skills use
+     * STANDARD_SKILLS order, independent of the character's current eligibility.
+     * @minimum 0
+     * @nullable
+     */
+  producer: number | null;
+  rank: ProficiencyRank;
+  /** Qualifications from the cited source that the player or GM evaluates. */
+  restrictions?: string[];
+  selection: OutcomeSelection;
+  stage?: ProficiencyStage;
+  subject: ProficiencySubject;
+  with_replacement?: FeatSubstitution;
+  /** @nullable */
+  written: string | null;
+}
+
+export type ReceiptLane = typeof ReceiptLane[keyof typeof ReceiptLane];
+
+
+export const ReceiptLane = {
+  scheduled: 'scheduled',
+  fixed: 'fixed',
+  declared: 'declared',
+  outcome: 'outcome',
+} as const;
+
+export type ReceiptRole = typeof ReceiptRole[keyof typeof ReceiptRole];
+
+
+export const ReceiptRole = {
+  automatic: 'automatic',
+  conditional: 'conditional',
+  offer: 'offer',
+  display_only: 'display_only',
+} as const;
+
+export interface Receipt {
+  declaration?: AwardDeclaration;
+  earlier?: EarlierChoice;
+  field: string;
+  lane: ReceiptLane;
+  occurrence?: string;
+  role: ReceiptRole;
+  substitution?: FeatSubstitution;
+  target: RecordKey;
+}
+
+export type Effect = {
+  kind: 'proficiency';
+  value: ProficiencyOutcome;
+} | {
+  kind: 'advancement';
+  value: Advancement;
+} | {
+  kind: 'receive';
+  value: Receipt;
+};
 
 export interface EmbeddedActivityAddress {
   owner: OwnedContentLocator;
@@ -5517,17 +6436,6 @@ export const FacetUnavailableReason = {
 } as const;
 
 /**
- * One acquisition alternative. The replacement feat and the training
- * carrying this identity are awarded together. The condition is source text,
- * not a predicate over a character.
- */
-export interface FeatSubstitution {
-  condition: string;
-  original: RecordKey;
-  replacement: RecordKey;
-}
-
-/**
  * One proposed change and the saved value observed when editing began.
  */
 export interface FieldEditOptionString {
@@ -5933,129 +6841,48 @@ export interface FlatCheckRollView {
 }
 
 /**
- * What an award specifies, independent of whether automation applies it. Producer ordinals are scoped to the granting item.
- * Values identify options, they do not assert that every option is available.
+ * A specific item covered by a grant without awarding proficiency in its entire category.
  */
-export type GrantChoice = {
-  flag: string;
-  kind: 'literal';
-  value: string;
-} | {
-  flag: string;
-  kind: 'from_choice';
+export interface ProficiencyEquipment {
+  eligibility: Condition | null;
+  record: RecordKey;
+}
+
+export interface Prompt {
+  availability: Condition | null;
+  domain: Domain;
+  optional: boolean;
   /** @minimum 0 */
   producer: number;
-  values: string[];
-} | {
-  flag: string;
-  kind: 'chosen_lore';
-} | {
-  flag: string;
-  kind: 'kinetic_element';
-  /** @minimum 0 */
-  producer: number;
-} | {
-  flag: string;
-  kind: 'unresolved';
-};
+}
 
-export type GrantComparison = typeof GrantComparison[keyof typeof GrantComparison];
-
-
-export const GrantComparison = {
-  exact: 'exact',
-  at_least: 'at_least',
-  above: 'above',
-  below: 'below',
-  at_most: 'at_most',
-} as const;
-
-export type ProficiencyState = {
-  kind: 'untrained';
-} | {
-  kind: 'ranked';
-  rank: ProficiencyRank;
-};
-
-export type GrantOption = typeof GrantOption[keyof typeof GrantOption];
-
-
-export const GrantOption = {
-  class: 'class',
-  feat: 'feat',
-  feature: 'feature',
-  heritage: 'heritage',
-  familiar: 'familiar',
-  junction: 'junction',
-  evolution: 'evolution',
-  enhancement: 'enhancement',
-  runtime: 'runtime',
-} as const;
-
-export type UnsupportedGrantReason = typeof UnsupportedGrantReason[keyof typeof UnsupportedGrantReason];
-
-
-export const UnsupportedGrantReason = {
-  grant_activation: 'grant_activation',
-  predicate_limit: 'predicate_limit',
-  dynamic_operand: 'dynamic_operand',
-  predicate_operator: 'predicate_operator',
-  cyclic_choice: 'cyclic_choice',
-  evolution_branch: 'evolution_branch',
-  enhancement_branch: 'enhancement_branch',
-  roll_option: 'roll_option',
-  ambiguous_flag: 'ambiguous_flag',
-  inactive_choice: 'inactive_choice',
-  dynamic_choice: 'dynamic_choice',
-  invalid_choice_predicate: 'invalid_choice_predicate',
-  ambiguous_choice: 'ambiguous_choice',
-  numeric_operand: 'numeric_operand',
-} as const;
-
-export type GrantExpression = {
-  comparison: GrantComparison;
-  kind: 'skill_rank';
-  rank: ProficiencyState;
-  skill: string;
-} | {
-  comparison: GrantComparison;
-  kind: 'level';
-  /** @minimum 0 */
-  level: number;
-} | {
-  family: GrantOption;
-  kind: 'option';
-  label_token?: string;
+export interface OutcomeTiming {
   /**
      * @minimum 0
      * @nullable
      */
-  producer?: number | null;
-  value: string;
-} | {
-  kind: 'choice';
-  /** Optional caption added for display. Compare choices by producer and option. */
-  label?: string;
-  label_token?: string;
+  earliest_level: number | null;
+  trigger: OutcomeTrigger;
+}
+
+export interface Step {
+  condition?: Condition;
+  effects: Effect[];
   /** @minimum 0 */
-  option: number;
-  parent?: GrantExpression;
+  option?: number;
   /** @minimum 0 */
-  producer: number;
-  value: string;
-} | {
-  children: GrantExpression[];
-  kind: 'all';
-} | {
-  children: GrantExpression[];
-  kind: 'any';
-} | {
-  child: GrantExpression;
-  kind: 'not';
-} | {
-  kind: 'unsupported';
-  reason: UnsupportedGrantReason;
-};
+  slot?: number;
+  timing: OutcomeTiming;
+}
+
+export interface Grant {
+  choice?: Choice;
+  equipment?: ProficiencyEquipment[];
+  inherited_from?: RecordKey;
+  key: string;
+  prompts?: Prompt[];
+  steps: Step[];
+}
 
 export type HpLifecycleRequiredFactView = typeof HpLifecycleRequiredFactView[keyof typeof HpLifecycleRequiredFactView];
 
@@ -6174,31 +7001,11 @@ export interface InitiativeRollView {
   rolls: ParticipantRollView[];
 }
 
-export type ItemChoiceRequirement = typeof ItemChoiceRequirement[keyof typeof ItemChoiceRequirement];
-
-
-export const ItemChoiceRequirement = {
-  swimming_animal_aquatic: 'swimming_animal_aquatic',
-  iruxi_fangs: 'iruxi_fangs',
-  iruxi_claw: 'iruxi_claw',
-  iruxi_tail: 'iruxi_tail',
-  tsukumogami_metal_or_ceramic: 'tsukumogami_metal_or_ceramic',
-  witch_living_hair: 'witch_living_hair',
-} as const;
-
 export interface JournalPageSearchResultView {
   category: string;
   navigation: RecordNavigationView;
   title: string;
 }
-
-export type KitsuneForm = typeof KitsuneForm[keyof typeof KitsuneForm];
-
-
-export const KitsuneForm = {
-  fox: 'fox',
-  tailless: 'tailless',
-} as const;
 
 export interface LevelOverrideInputView {
   /** @nullable */
@@ -6229,17 +7036,6 @@ export interface LexicalOptions {
   match?: LexicalMatch;
 }
 
-export type MagaambyanBranch = typeof MagaambyanBranch[keyof typeof MagaambyanBranch];
-
-
-export const MagaambyanBranch = {
-  cascade_bearers: 'cascade_bearers',
-  emerald_boughs: 'emerald_boughs',
-  rain_scribes: 'rain_scribes',
-  tempest_sun_mages: 'tempest_sun_mages',
-  uzunjati: 'uzunjati',
-} as const;
-
 export type MatchPreviewView = {
   blocks: string[];
   kind: 'text';
@@ -6252,144 +7048,6 @@ export type MatchPreviewView = {
 export interface NamedCreatureLinksView {
   base?: RecordTitleLinkView;
   named: RecordTitleLinkView[];
-}
-
-export type NamedSpellAccess = {
-  kind: 'in_repertoire';
-} | {
-  kind: 'from_spell_slot';
-} | {
-  grant: SpellGrant;
-  kind: 'granted';
-};
-
-export type NecromancerSelector = typeof NecromancerSelector[keyof typeof NecromancerSelector];
-
-
-export const NecromancerSelector = {
-  grim_fascination: 'grim_fascination',
-  fatal_method: 'fatal_method',
-} as const;
-
-export type SkillGroup = typeof SkillGroup[keyof typeof SkillGroup];
-
-
-export const SkillGroup = {
-  any_skill: 'any_skill',
-  any_lore: 'any_lore',
-  terrain_lore: 'terrain_lore',
-  undead_lore: 'undead_lore',
-  recall_knowledge: 'recall_knowledge',
-  decipher_writing: 'decipher_writing',
-} as const;
-
-/**
- * A choice of tradition selects Arcana (arcane), Nature (primal), Occultism
- * (occult), or Religion (divine). Bloodrager only allows arcane or divine.
- */
-export type TraditionSkillSource = typeof TraditionSkillSource[keyof typeof TraditionSkillSource];
-
-
-export const TraditionSkillSource = {
-  bloodrager_tradition: 'bloodrager_tradition',
-  sorcerer_bloodline: 'sorcerer_bloodline',
-  summoner_eidolon: 'summoner_eidolon',
-  witch_patron: 'witch_patron',
-} as const;
-
-export type ProficiencySubject = {
-  kind: 'skill';
-  name: string;
-} | {
-  kind: 'lore';
-  name: string;
-} | {
-  kind: 'restricted_lore';
-  restriction: string;
-} | {
-  group: SkillGroup;
-  kind: 'skill_group';
-} | {
-  kind: 'tradition_skill';
-  source: TraditionSkillSource;
-} | {
-  kind: 'perception';
-} | {
-  kind: 'saving_throw';
-  save: ActorSave;
-} | {
-  category: ClassProficiency;
-  kind: 'class_category';
-} | {
-  kind: 'martial_firearms';
-} | {
-  kind: 'spellcasting';
-} | {
-  class: string;
-  kind: 'class_dc';
-};
-
-export type OutcomeCondition = {
-  kind: 'prior_rank';
-  /** An absent condition makes no rank assertion. */
-  value: {
-  comparison: GrantComparison;
-  rank: ProficiencyState;
-  subject: ProficiencySubject;
-};
-} | {
-  kind: 'different_pick';
-  /** The current pick must differ from an earlier choice in this grant. */
-  value: {
-  /** @minimum 0 */
-  producer: number;
-};
-} | {
-  kind: 'prior_selection';
-  value: {
-  flag: string;
-  providers: string[];
-  value: string;
-};
-} | {
-  kind: 'class_feature_rank';
-  value: {
-  /** @nullable */
-  class: string | null;
-  rank: ProficiencyRank;
-  subject: ProficiencySubject;
-};
-} | {
-  kind: 'all';
-  value: OutcomeCondition[];
-} | {
-  kind: 'any';
-  value: OutcomeCondition[];
-} | {
-  kind: 'not';
-  value: OutcomeCondition;
-} | {
-  kind: 'grant';
-  value: GrantExpression;
-};
-
-export type OutcomeSelection = typeof OutcomeSelection[keyof typeof OutcomeSelection];
-
-
-export const OutcomeSelection = {
-  fixed: 'fixed',
-  automatic: 'automatic',
-  named: 'named',
-  open: 'open',
-} as const;
-
-export interface OutcomeTiming {
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  earliest_level: number | null;
-  trigger: OutcomeTrigger;
 }
 
 export interface PartySummaryView {
@@ -6635,6 +7293,11 @@ export interface PreparedPersistentDamageView {
   recovery_draft: PersistentRecoveryDraft | null;
 }
 
+export type PrerequisiteLevel = {
+  authored_text: string;
+  kind: 'half_character_level';
+};
+
 export interface PreviewEncounterDifficultyRequest {
   addition?: EncounterDifficultyAddition | null;
   expected_revision: number;
@@ -6654,163 +7317,6 @@ export interface PreviewImportDetailsRequest {
   json: string;
 }
 
-export type ProficiencyChange = typeof ProficiencyChange[keyof typeof ProficiencyChange];
-
-
-export const ProficiencyChange = {
-  grant_minimum: 'grant_minimum',
-  increase_one: 'increase_one',
-} as const;
-
-export type ProficiencyDecision = {
-  kind: 'option_label';
-  token: string;
-  /** @nullable */
-  tradition: string | null;
-} | {
-  kind: 'game_master';
-} | {
-  kind: 'lore_alternative';
-  restriction: string;
-} | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'pick';
-  /** @minimum 0 */
-  position: number;
-};
-
-export interface SkillBinding {
-  name: string;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  option: number | null;
-}
-
-export type ReplacementScope = typeof ReplacementScope[keyof typeof ReplacementScope];
-
-
-export const ReplacementScope = {
-  whole: 'whole',
-  affected: 'affected',
-} as const;
-
-export interface ProficiencyReplacement {
-  condition: string;
-  scope: ReplacementScope;
-  subjects: ProficiencySubject[];
-}
-
-export interface ProficiencyGate {
-  feature: string;
-  label: string;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level: number | null;
-  selector: string;
-}
-
-export interface ProficiencyStage {
-  /** @nullable */
-  feature: string | null;
-  label: string;
-  /** Earlier selections required for this same choice. */
-  requires: ProficiencyGate[];
-  /** @nullable */
-  selector: string | null;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  selector_level: number | null;
-}
-
-export interface ProficiencyOutcome {
-  activation: OutcomeCondition | null;
-  /**
-     * A concrete occurrence identifies its alternative within the grant.
-     * @minimum 0
-     */
-  alternative?: number;
-  availability: OutcomeCondition | null;
-  change: ProficiencyChange;
-  decision: ProficiencyDecision | null;
-  eligibility: OutcomeCondition | null;
-  field: string;
-  grant_key?: string;
-  /**
-     * Threshold of this stage. The provider's own level is independent.
-     * @minimum 0
-     * @nullable
-     */
-  level: number | null;
-  lifetime: GrantLifetime;
-  /** Present on the unbound branch, never on an individual lookup result. */
-  members?: SkillBinding[];
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  option: number | null;
-  /**
-     * Rule ordinal and option ordinal within this provider. Configured skills use
-     * STANDARD_SKILLS order, independent of the character's current eligibility.
-     * @minimum 0
-     * @nullable
-     */
-  producer: number | null;
-  rank: ProficiencyRank;
-  replacement?: ProficiencyReplacement;
-  /** Qualifications from the cited source that the player or GM evaluates. */
-  restrictions?: string[];
-  selection: OutcomeSelection;
-  stage?: ProficiencyStage;
-  subject: ProficiencySubject;
-  with_replacement?: FeatSubstitution;
-  /** @nullable */
-  written: string | null;
-}
-
-/**
- * The selected skill in an open branch is represented by AnySkill, including
- * in its prior-rank predicates. Only the verified members can bind that slot.
- */
-export interface ProficiencyBranch {
-  effect: ProficiencyOutcome;
-  timing: OutcomeTiming;
-}
-
-export interface ProficiencyAlternative {
-  distinct: boolean;
-  effects: ProficiencyBranch[];
-  /** @minimum 0 */
-  picks: number;
-  replacement: ProficiencyReplacement | null;
-}
-
-/**
- * A specific item covered by a grant without awarding proficiency in its entire category.
- */
-export interface ProficiencyEquipment {
-  eligibility: OutcomeCondition | null;
-  record: RecordKey;
-}
-
-/**
- * One source decision. Each alternative describes the awards taken together.
- */
-export interface ProficiencyGrant {
-  alternatives: ProficiencyAlternative[];
-  equipment?: ProficiencyEquipment[];
-  /** The verified source of this decision’s inherited rank schedule. */
-  inherited_from?: RecordKey;
-  key: string;
-}
-
 export interface ProgressionAccessContextView {
   navigation: RecordNavigationView;
   role?: string;
@@ -6825,355 +7331,6 @@ export const ProgressionRecordQualification = {
   qualified_identity: 'qualified_identity',
   other: 'other',
 } as const;
-
-export type SpellQualification = typeof SpellQualification[keyof typeof SpellQualification];
-
-
-export const SpellQualification = {
-  cantrip: 'cantrip',
-  focus: 'focus',
-} as const;
-
-export type ProgressionCastingRequirementView = {
-  kind: 'focus_pool';
-} | {
-  kind: 'spell_slots';
-} | {
-  kind: 'spells';
-} | {
-  kind: 'focus_spells';
-} | {
-  kind: 'spellcasting_class_feature';
-} | {
-  access?: NamedSpellAccess | null;
-  kind: 'named_spell';
-  qualification?: SpellQualification | null;
-  record_key: string;
-} | {
-  criterion: CastingCriterion;
-  kind: 'qualified';
-};
-
-export type SelectedClassOption = typeof SelectedClassOption[keyof typeof SelectedClassOption];
-
-
-export const SelectedClassOption = {
-  animistic_practice: 'animistic_practice',
-  champion_cause: 'champion_cause',
-  druid_order: 'druid_order',
-  oracle_mystery: 'oracle_mystery',
-  rogue_racket: 'rogue_racket',
-  bard_muse: 'bard_muse',
-  magus_hybrid_study: 'magus_hybrid_study',
-  alchemist_research_field: 'alchemist_research_field',
-  psychic_subconscious_mind: 'psychic_subconscious_mind',
-  cleric_doctrine: 'cleric_doctrine',
-  investigator_methodology: 'investigator_methodology',
-  inventor_innovation: 'inventor_innovation',
-  class_archetype: 'class_archetype',
-} as const;
-
-export type ProgressionFeatCategory = typeof ProgressionFeatCategory[keyof typeof ProgressionFeatCategory];
-
-
-export const ProgressionFeatCategory = {
-  ancestry: 'ancestry',
-  ancestry_feature: 'ancestry_feature',
-  bonus: 'bonus',
-  calling: 'calling',
-  class: 'class',
-  class_feature: 'class_feature',
-  curse: 'curse',
-  deity_boon: 'deity_boon',
-  general: 'general',
-  pfs_boon: 'pfs_boon',
-  skill: 'skill',
-} as const;
-
-export type ProgressionCountSubjectsView = {
-  kind: 'owned_records';
-  options: string[];
-} | {
-  candidate: string;
-  dedication: string;
-  kind: 'other_archetype_class_feats';
-} | {
-  category?: ProgressionFeatCategory | null;
-  kind: 'owned_feats_with_traits';
-  traits: string[];
-} | {
-  kind: 'animist_stances';
-} | {
-  kind: 'available_stances';
-} | {
-  kind: 'ancestry_feat_pools';
-};
-
-export type ProgressionSize = typeof ProgressionSize[keyof typeof ProgressionSize];
-
-
-export const ProgressionSize = {
-  tiny: 'tiny',
-  small: 'small',
-  medium: 'medium',
-  large: 'large',
-  huge: 'huge',
-  gargantuan: 'gargantuan',
-} as const;
-
-export type ProgressionCompanionQualificationView = {
-  kind: 'mature';
-} | {
-  kind: 'advanced';
-} | {
-  kind: 'nimble_or_savage';
-} | {
-  kind: 'specialized';
-} | {
-  kind: 'minimum_size';
-  size: ProgressionSize;
-} | {
-  kind: 'horse';
-} | {
-  kind: 'wings';
-} | {
-  any_of: CompanionAttackName[];
-  kind: 'unarmed_attack_name';
-} | {
-  any_of: string[];
-  kind: 'unarmed_attack_trait';
-} | {
-  kind: 'damaging_support_benefit';
-} | {
-  kind: 'mount_special_ability';
-};
-
-export type ProgressionQualifiedSubject = {
-  base: string;
-  kind: 'weapon_base';
-} | {
-  any_of: string[];
-  kind: 'armor_bases';
-} | {
-  kind: 'any_weapon';
-} | {
-  kind: 'any_weapon_or_unarmed';
-} | {
-  any_of: string[];
-  kind: 'weapons_in_groups';
-  /** @nullable */
-  usage?: string | null;
-} | {
-  bases: string[];
-  groups: string[];
-  kind: 'weapons_by_base_or_group';
-} | {
-  kind: 'unconventional_weaponry_selection';
-} | {
-  kind: 'any_saving_throw';
-};
-
-export type Werecreature = typeof Werecreature[keyof typeof Werecreature];
-
-
-export const Werecreature = {
-  werebat: 'werebat',
-  werebear: 'werebear',
-  wereboar: 'wereboar',
-  werecrocodile: 'werecrocodile',
-  weremoose: 'weremoose',
-  wererat: 'wererat',
-  wereshark: 'wereshark',
-  weretiger: 'weretiger',
-  werewolf: 'werewolf',
-} as const;
-
-export type TraditionSelector = typeof TraditionSelector[keyof typeof TraditionSelector];
-
-
-export const TraditionSelector = {
-  sorcerer_bloodline: 'sorcerer_bloodline',
-  witch_patron: 'witch_patron',
-} as const;
-
-export type ProgressionMovement = typeof ProgressionMovement[keyof typeof ProgressionMovement];
-
-
-export const ProgressionMovement = {
-  burrow: 'burrow',
-  climb: 'climb',
-  fly: 'fly',
-  swim: 'swim',
-} as const;
-
-export type ProgressionSanctification = typeof ProgressionSanctification[keyof typeof ProgressionSanctification];
-
-
-export const ProgressionSanctification = {
-  holy: 'holy',
-  unholy: 'unholy',
-} as const;
-
-/**
- * Conditions that require a resolved record, normalized source vocabulary,
- * count comparison, or a route-specific premise.
- */
-export type ProgressionProjectedCondition = {
-  class: string;
-  kind: 'class_is';
-} | {
-  kind: 'class_option';
-  record_key: string;
-  selector: SelectedClassOption;
-} | {
-  excluded: string;
-  kind: 'heritage_except';
-} | {
-  comparison: RankComparison;
-  /** @minimum 0 */
-  count: number;
-  kind: 'count';
-  subjects: ProgressionCountSubjectsView;
-} | {
-  font: DivineFont;
-  kind: 'has_font';
-} | {
-  font: DivineFont;
-  kind: 'deity_offers_font';
-} | {
-  companion: CompanionKind;
-  kind: 'has_companion';
-  qualification?: ProgressionCompanionQualificationView | null;
-} | {
-  companion: CompanionKind;
-  comparison: RankComparison;
-  /** @minimum 0 */
-  count: number;
-  kind: 'companion_count';
-} | {
-  kind: 'qualified_proficiency';
-  minimum: ProficiencyRank;
-  subject: ProgressionQualifiedSubject;
-} | {
-  kind: 'werecreature';
-  werecreature_type: Werecreature;
-} | {
-  accepted_philosophies: ElementalPhilosophy[];
-  element: Element;
-  kind: 'elemental_philosophy';
-} | {
-  comparison: RankComparison;
-  /** @minimum 0 */
-  count: number;
-  kind: 'kinetic_element_count';
-} | {
-  kind: 'necromancer_option';
-  record_key: string;
-  selector: NecromancerSelector;
-} | {
-  branch: MagaambyanBranch;
-  kind: 'magaambyan_affiliation';
-} | {
-  kind: 'versatile_heritage';
-} | {
-  ancestry: string;
-  kind: 'heritage_of_ancestry';
-} | {
-  form: KitsuneForm;
-  kind: 'kitsune_alternate_form';
-} | {
-  choice: ItemChoiceRequirement;
-  kind: 'item_choice';
-  source: string;
-} | {
-  kind: 'any_oracle_mystery';
-} | {
-  any_of: SpellTradition[];
-  kind: 'tradition';
-  selector: TraditionSelector;
-} | {
-  kind: 'sense';
-  sense: string;
-} | {
-  kind: 'size';
-  size: ProgressionSize;
-} | {
-  kind: 'has_speed';
-  movement: ProgressionMovement;
-} | {
-  kind: 'lacks_speed';
-  movement: ProgressionMovement;
-} | {
-  /** @minimum 0 */
-  feet: number;
-  kind: 'minimum_speed';
-  movement: ProgressionMovement;
-} | {
-  kind: 'language';
-  language: string;
-} | {
-  kind: 'language_count';
-  /** @minimum 0 */
-  minimum: number;
-} | {
-  /** @minimum 0 */
-  hit_points: number;
-  kind: 'maximum_base_class_hp_per_level';
-} | {
-  kind: 'trait';
-  trait_key: string;
-} | {
-  comparison: RankComparison;
-  /** @minimum 0 */
-  count: number;
-  kind: 'known_diacritic_runes';
-} | {
-  kind: 'follows_a_deity';
-} | {
-  kind: 'no_patron_deity';
-} | {
-  deity: string;
-  kind: 'selected_deity';
-} | {
-  deity: string;
-  kind: 'worships';
-} | {
-  kind: 'follows_philosophy';
-  philosophy: string;
-} | {
-  deity: string;
-  kind: 'does_not_worship';
-} | {
-  kind: 'deity_offers_both_fonts';
-} | {
-  kind: 'deity_lists_sanctification';
-} | {
-  kind: 'is_sanctified';
-  sanctification: ProgressionSanctification;
-} | {
-  kind: 'lacks_sanctification';
-  sanctification: ProgressionSanctification;
-} | {
-  kind: 'neither_sanctification';
-} | {
-  excluded: ProgressionSize;
-  kind: 'werecreature_animal_size_except';
-} | {
-  kind: 'werecreature_animal_speed';
-  movement: ProgressionMovement;
-} | {
-  kind: 'lacks_traits';
-  traits: string[];
-} | {
-  action: string;
-  kind: 'lacks_action';
-} | {
-  assurance: string;
-  kind: 'assurance_in_recall_knowledge_skill';
-  minimum: ProficiencyRank;
-};
-
-export type ProgressionConditionView = BuildCapability | ProgressionProjectedCondition;
 
 export type ProgressionRequirementBody = {
   children: ProgressionRequirementView[];
@@ -7208,13 +7365,16 @@ export type ProgressionRequirementBody = {
   minimum: number;
 } | {
   kind: 'casting';
-  requirement: ProgressionCastingRequirementView;
+  requirement: CastingRequirement;
 } | {
   capability: CompanionCapability;
   kind: 'companion';
 } | {
-  condition: ProgressionConditionView;
+  condition: BuildCondition;
   kind: 'condition';
+} | {
+  class: string;
+  kind: 'class_is';
 };
 
 export interface ProgressionRequirementView {
@@ -7247,6 +7407,13 @@ export type ProgressionRequirementCoverage = {
 } | {
   kind: 'omitted';
 };
+
+export interface ProgressionAwardView {
+  condition?: Condition;
+  description?: string;
+  receipt: Receipt;
+  timing: OutcomeTiming;
+}
 
 export type ProgressionRouteEvidenceKind = typeof ProgressionRouteEvidenceKind[keyof typeof ProgressionRouteEvidenceKind];
 
@@ -7281,57 +7448,13 @@ export const ProgressionAccessRole = {
   declared_grant: 'declared_grant',
 } as const;
 
-/**
- * A possible choice. Actor-dependent restrictions remain on the route.
- */
-export type ProgressionSelectionView = {
-  distinct_on_repeat: boolean;
-  kind: 'general_feat';
-  /** @minimum 0 */
-  level: number;
-} | {
-  kind: 'own_class_feat';
-  /** @minimum 0 */
-  level: number;
-} | {
-  kind: 'applicable_ancestry_feat';
-  /** @minimum 0 */
-  level: number;
-} | {
-  kind: 'adopted_ancestry_feat';
-  requires_gm_ruling: boolean;
-} | {
-  kind: 'elf_heritage';
-  requires_existing_features: boolean;
-} | {
-  kind: 'multiclass_dedication';
-  /** @minimum 0 */
-  level: number;
-  /** Applies only to attribute prerequisites of this selected dedication. */
-  waive_attributes_if_aiuvarin: boolean;
-  /** Only the lock on taking another dedication is waived. */
-  waive_prior_archetype_lock: boolean;
-} | {
-  expires_at_next_daily_preparations: boolean;
-  kind: 'daily_fighter_feat';
-  /** @minimum 0 */
-  maximum_level: number;
-  may_use_first_pick: boolean;
-  /** @minimum 0 */
-  pick: number;
-};
-
-export type ProgressionPrerequisiteLevelView = {
-  authored_text: string;
-  kind: 'half_character_level';
-};
-
 export interface ProgressionSelectorView {
   authored_notes: string[];
   class: string;
   dedication: string;
   evidence: ProgressionRouteEvidenceView;
   excluded_traits: string[];
+  facts: string[];
   /**
      * @minimum 0
      * @nullable
@@ -7339,31 +7462,11 @@ export interface ProgressionSelectorView {
   maximum_feat_level?: number | null;
   /** The checked selector declaration, distinct from any listing of the selector. */
   occurrence_id: string;
-  prerequisite_level?: ProgressionPrerequisiteLevelView | null;
+  option_tag?: SelectedClassOption | null;
+  prerequisite_level?: PrerequisiteLevel | null;
   repeatable: boolean;
-  requires_bard_muse: boolean;
   /** @minimum 0 */
   selector_level: number;
-}
-
-export type ProgressionGrantTriggerTiming = typeof ProgressionGrantTriggerTiming[keyof typeof ProgressionGrantTriggerTiming];
-
-
-export const ProgressionGrantTriggerTiming = {
-  on_grant: 'on_grant',
-  rechecked: 'rechecked',
-  unresolved: 'unresolved',
-} as const;
-
-export interface ProgressionGrantDeclarationView {
-  /** Display text only for a fully interpreted trigger. */
-  description?: string;
-  expression?: GrantExpression;
-  /** Authored automation flags. Omission differs from an explicit false. */
-  in_memory_only?: boolean;
-  reevaluate_on_update?: boolean;
-  substitution?: FeatSubstitution;
-  timing: ProgressionGrantTriggerTiming;
 }
 
 export type ProgressionAccessMechanismView = {
@@ -7379,7 +7482,7 @@ export type ProgressionAccessMechanismView = {
   kind: 'required_dedication';
 } | {
   kind: 'selectable';
-  selection: ProgressionSelectionView;
+  selection: AccessSelection;
 } | {
   kind: 'multiclass_feat';
   selector: ProgressionSelectorView;
@@ -7393,7 +7496,6 @@ export type ProgressionAccessMechanismView = {
 } | {
   kind: 'fixed_grant';
 } | {
-  declaration: ProgressionGrantDeclarationView | null;
   kind: 'declared_grant';
 };
 
@@ -7457,10 +7559,8 @@ export type ProgressionRouteLevelView = {
 };
 
 export interface ProgressionAccessOccurrenceView {
-  /** The effective duplicate policy of a checked GrantItem. */
-  allow_duplicate?: boolean;
+  award?: ProgressionAwardView;
   evidence?: ProgressionRouteEvidenceView[];
-  grant_choices?: GrantChoice[];
   /** Opaque occurrence identity in the response's reference generation. */
   id: string;
   kind: ProgressionAccessRole;
@@ -7507,6 +7607,11 @@ export interface ProgressionAccessEvidenceView {
   role: string;
 }
 
+/**
+ * Referenced definitions, keyed by provider and ordered by producer.
+ */
+export type ProgressionAccessPageViewPrompts = {[key: string]: Prompt[]};
+
 export interface ProgressionAccessPageView {
   entries: ProgressionAccessEntryView[];
   /**
@@ -7514,6 +7619,8 @@ export interface ProgressionAccessPageView {
      * @nullable
      */
   next_offset?: number | null;
+  /** Referenced definitions, keyed by provider and ordered by producer. */
+  prompts?: ProgressionAccessPageViewPrompts;
 }
 
 export type ProgressionAccessPoolKind = typeof ProgressionAccessPoolKind[keyof typeof ProgressionAccessPoolKind];
@@ -7616,19 +7723,6 @@ export interface ProgressionDirectoryGroupView {
   key: string;
   label: string;
 }
-
-export type ProgressionEffectView = {
-  kind: 'proficiency';
-  value: ProficiencyOutcome;
-} | {
-  kind: 'advancement';
-  selection: OutcomeSelection;
-  value: Advancement;
-} | {
-  kind: 'deferred';
-  selection: OutcomeSelection;
-  value: DeferredGrant;
-};
 
 export interface ProgressionEntryView {
   condensable_match?: string;
@@ -7819,7 +7913,7 @@ export interface ProgressionInheritanceView {
 export interface ProgressionGrantView {
   browse_skills: boolean;
   destinations: string[];
-  grant: ProficiencyGrant;
+  grant: Grant;
   heading: ProgressionOutcomeSection;
   id: string;
   inheritance?: ProgressionInheritanceView;
@@ -7844,10 +7938,44 @@ export interface ProgressionOutcomePresentation {
   reverse_heading: ProgressionOutcomeSection;
 }
 
+/**
+ * An earlier choice that can select this same skill. Its domain can
+ * have a different order or contain a different subset of skills.
+ */
+export interface SkillPickRef {
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  option: number | null;
+  /** @minimum 0 */
+  producer: number;
+}
+
+/**
+ * Context for an exact rank returned without its whole decision.
+ */
+export interface RankContext {
+  /** @minimum 0 */
+  alternative: number;
+  availability?: Condition;
+  earlier_pick?: SkillPickRef;
+  grant_key: string;
+  optional_choice: boolean;
+  replacement?: ProficiencyReplacement;
+}
+
 export interface ProgressionOutcomeView {
-  effect: ProgressionEffectView;
+  condition?: Condition;
+  effect: Effect;
+  /**
+     * References a proficiency block included in this response that presents
+     * this exact rank. Shared decision identity alone never hides an effect.
+     */
   grant_id?: string;
   presentation: ProgressionOutcomePresentation;
+  rank_context?: RankContext;
+  selection: OutcomeSelection;
   timing: OutcomeTiming;
 }
 
@@ -7884,6 +8012,11 @@ export interface ProgressionGraphLinkView {
   route: ProgressionPathAccessView;
 }
 
+/**
+ * Referenced definitions, keyed by provider and ordered by producer.
+ */
+export type ProgressionGraphPageViewPrompts = {[key: string]: Prompt[]};
+
 export interface ProgressionSourceNoteView {
   heading: ProgressionOutcomeSection;
   location: ContentLocationView;
@@ -7899,6 +8032,8 @@ export interface ProgressionGraphPageView {
      * @nullable
      */
   next_offset?: number | null;
+  /** Referenced definitions, keyed by provider and ordered by producer. */
+  prompts?: ProgressionGraphPageViewPrompts;
   record_routes?: ProgressionEntryView[];
   source_notes?: ProgressionSourceNoteView[];
 }
@@ -7929,10 +8064,17 @@ export interface ProgressionPoolPageView {
   pool: ProgressionPoolId;
 }
 
+/**
+ * Referenced definitions, keyed by provider and ordered by producer.
+ */
+export type ProgressionPageViewPrompts = {[key: string]: Prompt[]};
+
 export interface ProgressionPageView {
   entries: ProgressionEntryView[];
   /** @minimum 0 */
   next_offset?: number;
+  /** Referenced definitions, keyed by provider and ordered by producer. */
+  prompts?: ProgressionPageViewPrompts;
 }
 
 export type ProgressionRulesView = {
@@ -8948,9 +9090,27 @@ export interface SearchTableExcerpt {
   truncated: boolean;
 }
 
-export interface SearchTableSkillChoice {
-  conditional: boolean;
-  skills: ReferenceValueView[];
+export interface SearchTableSkillOption {
+  branch?: string;
+  eligibility?: string;
+  lore: string[];
+  skill: string;
+}
+
+export interface SearchTableSkillGroup {
+  distinct: boolean;
+  gm: boolean;
+  open: boolean;
+  optional: boolean;
+  options: SearchTableSkillOption[];
+  /**
+     * Zero means a fixed award. Open choices keep their eligible members
+     * for structured clients and one concise description for the table.
+     * @minimum 0
+     */
+  picks: number;
+  restrictions: string[];
+  summary: string;
 }
 
 export type SearchTableRulesText = {
@@ -8977,8 +9137,7 @@ export type SearchTableFacts = {
   boosts: SearchTableBoost[];
   kind: 'backgrounds';
   lore: string[];
-  skill_choices: SearchTableSkillChoice[];
-  trained_skills: ReferenceValueView[];
+  skill_groups: SearchTableSkillGroup[];
 } | {
   armor_class: NumberFactView;
   hit_points: NumberFactView;

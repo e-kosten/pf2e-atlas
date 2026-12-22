@@ -7,6 +7,10 @@ digest = "39b51ff8c2d7a265b7f9b57bffd032df63acc9d652f14af4b9f6ead22c2d76a2"
 [[training.award]]
 key = "0:176"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.occultism.rank", "system.skills.survival.rank"]
+claim = ["system.skills.occultism.rank", "system.skills.survival.rank"]
 fallback = { condition = "you would automatically become trained in Occultism or Survival", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Jotunborn Lore."
+via = "schedule"
+topics = ["Jotunborn Lore"]

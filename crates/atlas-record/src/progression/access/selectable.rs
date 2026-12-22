@@ -2,39 +2,66 @@
 //! Validate both the written restrictions and the selected item consumer. If
 //! either changes, withdraw the offer until the new source has been reviewed.
 use super::*;
-use crate::source_record::class_choices::{pending_choice, rules, selected_grant, unconditional};
+use crate::source_record::class_choices::{pending_choice, selected_grant, unconditional};
 use atlas_foundry_model::generated::{
     ChoiceSetPackQueryItemType as ItemType, FeatSystemSourceCategory as Category, JSONValue,
     SourceFromSchemaAELikeSchemaMode as Mode,
 };
 use sha2::{Digest, Sha256};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Pool {
-    GeneralTraining,
-    NaturalAmbition,
-    AncestralParagon,
-    AdoptedAncestry,
-    ElfAtavism,
-    Multitalented,
-    CombatFlexibility,
-    ImprovedFlexibilityFirst,
-    ImprovedFlexibilitySecond,
-}
+pub use super::super::outcomes::admission::Pool;
+use super::super::outcomes::{CATALOG, admission::Selection};
 use Pool::*;
 
-/// The limits refer to the selected feat, not to the provider's own level.
 impl Pool {
-    pub fn maximum_level(self) -> Option<u8> {
-        match self {
-            GeneralTraining | NaturalAmbition | AncestralParagon => Some(1),
-            Multitalented => Some(2),
-            CombatFlexibility | ImprovedFlexibilityFirst => Some(8),
-            ImprovedFlexibilitySecond => Some(14),
-            AdoptedAncestry | ElfAtavism => None,
+    pub fn mechanism(self, level: u8) -> AccessMechanism {
+        use atlas_domain::AccessSelection as Choice;
+        let selection = match self {
+            GeneralTraining => Choice::GeneralFeat {
+                level: 1,
+                distinct_on_repeat: true,
+            },
+            NaturalAmbition => Choice::OwnClassFeat { level: 1 },
+            AncestralParagon => Choice::ApplicableAncestryFeat { level: 1 },
+            AdoptedAncestry => Choice::AdoptedAncestryFeat {
+                requires_gm_ruling: true,
+            },
+            ElfAtavism => Choice::ElfHeritage {
+                requires_existing_features: true,
+            },
+            Multitalented => Choice::MulticlassDedication {
+                level: 2,
+                waive_prior_archetype_lock: true,
+                waive_attributes_if_aiuvarin: true,
+            },
+            CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => {
+                let second = self == ImprovedFlexibilitySecond;
+                Choice::DailyFighterFeat {
+                    pick: if second { 2 } else { 1 },
+                    maximum_level: if second { 14 } else { 8 },
+                    may_use_first_pick: second,
+                    expires_at_next_daily_preparations: true,
+                }
+            }
+        };
+        let witnesses = match self {
+            CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => Vec::new(),
+            AdoptedAncestry => vec![
+                DESCRIPTION.into(),
+                "/system/rules/1".into(),
+                "/system/rules/2".into(),
+            ],
+            _ => vec![DESCRIPTION.into(), "/system/rules/1/uuid".into()],
+        };
+        AccessMechanism::Selectable {
+            level,
+            pool: self,
+            selection,
+            witnesses,
+            offered: self != AdoptedAncestry,
         }
     }
+
     pub fn field(self) -> &'static str {
         match self {
             CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => DESCRIPTION,
@@ -43,104 +70,37 @@ impl Pool {
     }
 }
 
-struct Review {
-    key: &'static str,
-    pool: Pool,
-    level: u8,
-    category: Category,
-    // SHA-256 over the full authored description, including qualifying clauses.
-    description: &'static str,
-}
-const REVIEWED: &[Review] = &[
-    Review {
-        key: "feats-srd:D3SuA5MaKucO1flE",
-        pool: GeneralTraining,
-        level: 1,
-        category: Category::Ancestry,
-        description: "00f7bd66a30cb92554be005081de59e5d8af61a59188ca46816aaabec27081c5",
-    },
-    Review {
-        key: "feats-srd:PodajLVxqYSAqVox",
-        pool: NaturalAmbition,
-        level: 1,
-        category: Category::Ancestry,
-        description: "c7aeb246265c5d540456ee4b8d71e13e6385afa4fb54bdc447a66706181b9249",
-    },
-    Review {
-        key: "feats-srd:m7KjpkAAh9PptJsY",
-        pool: AncestralParagon,
-        level: 3,
-        category: Category::General,
-        description: "798c7e5adbc1c40c32ee5d4d53aa953f4ca66b5fa980d97fdc42791efbfa4d91",
-    },
-    Review {
-        key: "feats-srd:ihN8gkHSdPG9Trte",
-        pool: AdoptedAncestry,
-        level: 1,
-        category: Category::General,
-        description: "5ec9f0f3a4af14fa30fe0806840121d3cf20af944b927d5331f9df3fd13843ff",
-    },
-    Review {
-        key: "feats-srd:7BVl9lFf0wuTjBgM",
-        pool: ElfAtavism,
-        level: 1,
-        category: Category::Ancestry,
-        description: "2df961c8bde5a7d5db1e78cdf5476f52075f6540ef00174649d5afd504bc68d0",
-    },
-    Review {
-        key: "feats-srd:C80vQCKQBGRaqcmq",
-        pool: Multitalented,
-        level: 9,
-        category: Category::Ancestry,
-        description: "970c39332c6c8ab28c8e5953571e8185b00f9e529ae5f95facf0c0501e9792f1",
-    },
-    Review {
-        key: "classfeatures:8g6HzARbhfcgilP8",
-        pool: CombatFlexibility,
-        level: 9,
-        category: Category::Classfeature,
-        description: "168157ab99e87e8c718f079a9510b310af6797d050ebb15b7bccdac70b3b6a1a",
-    },
-    Review {
-        key: "classfeatures:W2rwudMNcAxs8VoX",
-        pool: ImprovedFlexibilityFirst,
-        level: 15,
-        category: Category::Classfeature,
-        description: "aded93d27deb1ea9d09baed933d48977689d004008eeabe1321ce7382b2c4f28",
-    },
-];
-
-pub fn providers() -> impl Iterator<Item = &'static str> {
-    REVIEWED.iter().map(|entry| entry.key)
+fn selection(key: &RecordKey) -> Option<&'static Selection> {
+    CATALOG.as_ref().ok()?.get(key)?.selection.as_ref()
 }
 
-pub fn checked(source: &SourceBackedRecord) -> Option<(Pool, u8)> {
-    let key = source.key().to_string();
-    let entry = REVIEWED.iter().find(|review| review.key == key)?;
-    let SourceNodeView::Item(item @ ItemSourceView::FeatSource(feat)) =
-        SourceNodeView::from(source.source())
-    else {
-        return None;
+pub fn checked(inputs: &crate::progression::RuleInputs<'_>) -> Option<(Pool, u8)> {
+    let source = inputs.record;
+    let entry = selection(source.key())?;
+    let category = match entry.pool {
+        GeneralTraining | NaturalAmbition | ElfAtavism | Multitalented => Category::Ancestry,
+        AdoptedAncestry | AncestralParagon => Category::General,
+        CombatFlexibility | ImprovedFlexibilityFirst => Category::Classfeature,
+        ImprovedFlexibilitySecond => return None,
     };
-    let description = source
-        .authored_content_at(&SourceContentLocator {
-            record: source.key().clone(),
-            owners: vec![],
-            field: DESCRIPTION.into(),
-        })
-        .value()?;
-    if feat.system.as_value()?.category.as_value() != Some(&entry.category)
-        || feat_facts(source)?.0 != entry.level
+    let feat = feat_source(source)?;
+    let item = ItemSourceView::FeatSource(feat);
+    let system = feat.system.as_value()?;
+    let description = description_text(source)?;
+    if system.category.as_value() != Some(&category)
+        || feat_level(system)? != entry.level
+        || system.traits.as_value()?.value.as_value().is_none()
         || format!("{:x}", Sha256::digest(description.as_bytes())) != entry.description
     {
         return None;
     }
-    let rules = rules(item)?;
+    item.rules().value()?;
+    let rules = inputs.slots.as_slice();
     let verified = match entry.pool {
         CombatFlexibility | ImprovedFlexibilityFirst => {
             rules.is_empty() && item.traits().value()?.iter().any(|t| t == "fighter")
         }
-        _ => checked_selection(entry.pool, &rules)?,
+        _ => checked_selection(entry.pool, rules)?,
     };
     verified.then_some((entry.pool, entry.level))
 }
@@ -162,15 +122,9 @@ const EXCLUDED_CLASS_FEATS: &[&str] = &[
 ];
 
 /// Foundry tests the item slug, which may differ from its display name.
-pub fn allowed_by_ambition_slug(source: &SourceBackedRecord) -> bool {
-    let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
-        SourceNodeView::from(source.source())
-    else {
-        return false;
-    };
-    feat.system
-        .as_value()
-        .and_then(|system| item_slug(&system.slug, &feat.name))
+fn allowed_by_ambition_slug(source: &SourceBackedRecord) -> bool {
+    feat_source(source)
+        .and_then(|feat| item_slug(&feat.system.as_value()?.slug, &feat.name))
         .is_some_and(|slug| {
             !slug.trim().is_empty() && !EXCLUDED_CLASS_FEATS.contains(&slug.as_str())
         })
@@ -200,7 +154,7 @@ fn negated(term: &PredicateStatement, name: &str) -> bool {
         && matches!(n.not.as_value(), Some(PredicateStatement::String(s)) if s == name))
 }
 
-fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
+fn checked_selection(pool: Pool, rules: &[Option<RuleSource>]) -> Option<bool> {
     let (item_type, flag, prompt) = match pool {
         GeneralTraining => (ItemType::Feat, "feat", "GeneralTraining.Prompt"),
         NaturalAmbition => (
@@ -218,7 +172,7 @@ fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
         Multitalented => (ItemType::Feat, "multitalented", "Multitalented.Prompt"),
         _ => return None,
     };
-    let RuleSource::ChoiceSet(choice) = rules.first()? else {
+    let RuleSource::ChoiceSet(choice) = rules.first()?.as_ref()? else {
         return None;
     };
     let ChoiceSetPackQuery(query) = choice.choices.as_value()? else {
@@ -239,8 +193,8 @@ fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
     if pool == AdoptedAncestry {
         let [
             _,
-            RuleSource::ActiveEffectLike(a),
-            RuleSource::ActiveEffectLike(b),
+            Some(RuleSource::ActiveEffectLike(a)),
+            Some(RuleSource::ActiveEffectLike(b)),
         ] = rules
         else {
             return None;
@@ -259,10 +213,10 @@ fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
             })
         );
     }
-    let [_, RuleSource::GrantItem(grant)] = rules else {
+    let [_, Some(RuleSource::GrantItem(grant))] = rules else {
         return None;
     };
-    if !selected_grant(rules, flag)
+    if !selected_grant(rules.iter().flatten(), flag)
         || grant.in_memory_only.as_value() == Some(&true)
         || grant.reevaluate_on_update.as_value() == Some(&true)
         || !grant.additional_fields.fields().is_empty()
@@ -334,14 +288,9 @@ fn checked_selection(pool: Pool, rules: &[RuleSource]) -> Option<bool> {
 }
 
 /// The universal tag is independent of ancestry and heritage traits.
-pub fn universal(source: &SourceBackedRecord) -> bool {
-    let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
-        SourceNodeView::from(source.source())
-    else {
-        return false;
-    };
-    feat.system
-        .as_value()
+fn universal(source: &SourceBackedRecord) -> bool {
+    feat_source(source)
+        .and_then(|feat| feat.system.as_value())
         .and_then(|s| s.traits.as_value())
         .and_then(|t| t.other_tags.as_value())
         .is_some_and(|tags| tags.iter().any(|tag| tag == "universal"))
@@ -349,7 +298,7 @@ pub fn universal(source: &SourceBackedRecord) -> bool {
 
 /// A versatile heritage contributes its own recognized ancestry slug, not
 /// incidental creature traits such as amphibious or oni.
-pub fn heritage_trait(source: &SourceBackedRecord) -> Option<String> {
+fn heritage_trait(source: &SourceBackedRecord) -> Option<String> {
     let SourceNodeView::Item(ItemSourceView::HeritageSource(heritage)) =
         SourceNodeView::from(source.source())
     else {
@@ -360,4 +309,57 @@ pub fn heritage_trait(source: &SourceBackedRecord) -> Option<String> {
         .catalogs
         .contains(&"ancestryTraits")
         .then_some(slug)
+}
+
+/// The candidate properties not supplied by the common level, category and
+/// trait indexes. A property alone neither offers a feat nor proves eligibility.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MembershipTerms {
+    AllowedAmbitionSlug,
+    UniversalAncestry,
+    HeritageTrait { slug: String },
+}
+
+pub fn membership_terms(source: &SourceBackedRecord) -> Option<MembershipTerms> {
+    if let Some(slug) = heritage_trait(source) {
+        return Some(MembershipTerms::HeritageTrait { slug });
+    }
+    let system = feat_source(source)?.system.as_value()?;
+    if feat_level(system)? != 1 {
+        return None;
+    }
+    match system.category.as_value()? {
+        Category::Class if allowed_by_ambition_slug(source) => {
+            Some(MembershipTerms::AllowedAmbitionSlug)
+        }
+        Category::Ancestry if universal(source) => Some(MembershipTerms::UniversalAncestry),
+        _ => None,
+    }
+}
+
+#[test]
+fn selected_feat_limits_are_independent_of_the_providers_level() {
+    for (pool, maximum) in [
+        (GeneralTraining, Some(1)),
+        (NaturalAmbition, Some(1)),
+        (AncestralParagon, Some(1)),
+        (AdoptedAncestry, None),
+        (ElfAtavism, None),
+        (Multitalented, Some(2)),
+        (CombatFlexibility, Some(8)),
+        (ImprovedFlexibilityFirst, Some(8)),
+        (ImprovedFlexibilitySecond, Some(14)),
+    ] {
+        let AccessMechanism::Selectable {
+            selection, offered, ..
+        } = pool.mechanism(15)
+        else {
+            panic!("missing selection for {pool:?}");
+        };
+        assert_eq!(selection.maximum_level(), maximum, "{pool:?}");
+        assert_eq!(offered, pool != AdoptedAncestry);
+    }
+    let missing_limit = serde_json::json!({"kind":"general_feat","distinct_on_repeat":true});
+    assert!(serde_json::from_value::<atlas_domain::AccessSelection>(missing_limit).is_err());
 }

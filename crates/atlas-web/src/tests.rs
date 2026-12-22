@@ -3147,8 +3147,6 @@ async fn related_request_transports_complete_selection_and_generation() {
 
 #[tokio::test]
 async fn progression_transport_projects_both_directions_and_alternative_witness() {
-    use atlas_record::progression::{ProgressionIndex, prepare};
-
     let make_feat = |id, name, requirements, level| {
         atlas_search::test_support::record(
             "feats",
@@ -3161,33 +3159,17 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     };
     let seed = make_feat("prerequisite0001", "Battle Medicine", json!([]), 1);
     let alternative = make_feat("prerequisite0002", "Steady Hands", json!([]), 1);
-    let mut dependent = make_feat(
+    let dependent = make_feat(
         "prerequisite0003",
         "Emergency Medic",
         json!([{"value":"Battle Medicine or Steady Hands"},{"value":"trained in Medicine"}]),
         2,
     );
-    let mut follow_up = make_feat(
+    let follow_up = make_feat(
         "prerequisite0004",
         "Aftercare",
         json!([{"value":"Emergency Medic"}]),
         4,
-    );
-    let mut index = ProgressionIndex::new().unwrap();
-    for entry in [&seed, &alternative, &dependent, &follow_up] {
-        index.insert(&entry.record, &entry.source_path);
-    }
-    dependent.progression = prepare(
-        &dependent.record,
-        &dependent.source_path,
-        &index,
-        &dependent.content,
-    );
-    follow_up.progression = prepare(
-        &follow_up.record,
-        &follow_up.source_path,
-        &index,
-        &follow_up.content,
     );
     let training = atlas_search::test_support::record(
         "feats",
@@ -3234,8 +3216,12 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     assert_eq!(status, StatusCode::OK, "{grant}");
     let route = &grant["result"]["page"]["links"][0]["route"];
     let outcome = &route["outcome"];
-    assert!(outcome.get("selection").is_none());
-    assert_eq!(outcome["effect"]["value"]["selection"], "named", "{grant}");
+    assert_eq!(outcome["selection"], "named", "{grant}");
+    let rank = &outcome["effect"]["value"];
+    assert_eq!(rank["selection"], outcome["selection"]);
+    assert_eq!(outcome["rank_context"]["alternative"], 0);
+    assert!(rank.get("alternative").is_none());
+    assert!(rank.get("grant_key").is_none());
     assert_eq!(route["kind"], "effect");
     type Relation = atlas_app_model::ProgressionRelatedSubjectView;
     serde_json::from_value::<Relation>(route.clone()).unwrap();

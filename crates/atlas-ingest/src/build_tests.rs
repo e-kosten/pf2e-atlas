@@ -1,3 +1,4 @@
+use atlas_record::progression::EntryTest;
 mod progression;
 use crate::*;
 use std::{
@@ -2183,7 +2184,7 @@ fn incremental_preparation_reuses_admission_and_replays_missing_and_renamed_targ
 
 #[test]
 fn class_choice_links_follow_source_admission_across_rebuilds() {
-    use atlas_record::progression::PrerequisiteExpression;
+    use atlas_record::progression::EntryCondition;
     use serde_json::json;
 
     let fixture = Fixture::new();
@@ -2228,9 +2229,9 @@ fn class_choice_links_follow_source_admission_across_rebuilds() {
         } else {
             assert_eq!(
                 prepared.requirements[0].expression,
-                PrerequisiteExpression::Unresolved {
+                EntryCondition::Test(EntryTest::Unresolved {
                     text: "maestro muse".into(),
-                }
+                })
             );
             assert!(reverse.entries.is_empty());
         }
@@ -2255,7 +2256,7 @@ fn class_choice_links_follow_source_admission_across_rebuilds() {
 
     let connection = rusqlite::Connection::open(&options.output_path).unwrap();
     assert_eq!(connection.execute(
-        "UPDATE record_progression SET requirements_json=json_set(requirements_json,'$[0].expression.condition.requirement.option.name_range.start',1)",
+        "UPDATE record_progression SET requirements_json=json_set(requirements_json,'$[0].expression.value.name_range.start',1) WHERE part=0 AND json_type(requirements_json, '$[0].expression.value.name_range.start')='integer'",
         [],
     ).unwrap(), 1);
     assert!(atlas_index::validate_artifact(&options.output_path).is_err());

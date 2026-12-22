@@ -5,8 +5,8 @@ mod actor_query;
 mod availability;
 pub(crate) mod class_choices;
 pub use class_choices::{
-    alchemist_discovery_grant, class_firearms_and_crossbows, class_option_key_attributes,
-    class_option_selector, class_option_tag, class_skill_choice, literal_feature_grants,
+    alchemist_discovery_grant, class_option_key_attributes, class_option_tag,
+    literal_feature_grants,
 };
 mod content;
 mod core_sections;
@@ -51,9 +51,7 @@ pub use content::{
 pub use core_sections::{CoreSearchSelection, core_search_selection};
 pub use identity::{SourceIdentityError, source_record_key};
 pub use item_query::{PhysicalBaseType, spell_casting_form};
-pub use kind_query::{
-    AttributeSlotFacts, BackgroundSkillChoice, PROFICIENCY_RANKS, SpellRange, hazard_disable_skills,
-};
+pub use kind_query::{AttributeSlotFacts, PROFICIENCY_RANKS, SpellRange, hazard_disable_skills};
 pub use model::{SourceBackedRecord, SourceRecordConstructionError, source_owned_document_count};
 pub use nodes::{ItemSourceView, SourceNodeView};
 pub use query::{SourceQueryView, source_family_record_kind};

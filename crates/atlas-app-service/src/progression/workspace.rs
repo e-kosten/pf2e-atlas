@@ -12,12 +12,13 @@ use atlas_app_model::{
     ProgressionSubjectView,
 };
 use atlas_domain::{
-    QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, RecordKey, SourceRecordSummary,
-    normalize_record_name,
+    CompanionCapability, QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, RecordKey,
+    SourceRecordSummary, normalize_record_name,
 };
+use atlas_record::progression::EntryTest;
 use atlas_record::progression::{
-    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability,
-    companions::catalogs, proficiency_rank, skill_rank, skill_rank_subject_key,
+    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability, proficiency_rank,
+    skill_rank, skill_rank_subject_key,
 };
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
 use std::collections::{BTreeMap, BTreeSet};
@@ -420,23 +421,26 @@ impl RequirementCandidate {
 }
 
 fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>> {
-    catalogs()
-        .map_err(graph::invalid_artifact)?
-        .keys()
-        .map(|capability| {
-            let mut node = graph::companion_node(*capability)?;
-            if browse {
-                use atlas_domain::CompanionCapability::*;
-                node.label = match capability {
-                    Familiar => "Familiar",
-                    AnimalCompanion => "Animal companion",
-                    ConstructCompanion => "Construct companion",
-                }
-                .into();
+    [
+        CompanionCapability::Familiar,
+        CompanionCapability::AnimalCompanion,
+        CompanionCapability::ConstructCompanion,
+    ]
+    .iter()
+    .map(|capability| {
+        let mut node = graph::companion_node(*capability)?;
+        if browse {
+            use atlas_domain::CompanionCapability::*;
+            node.label = match capability {
+                Familiar => "Familiar",
+                AnimalCompanion => "Animal companion",
+                ConstructCompanion => "Construct companion",
             }
-            Ok(node)
-        })
-        .collect()
+            .into();
+        }
+        Ok(node)
+    })
+    .collect()
 }
 
 fn attribute_context(
@@ -464,10 +468,11 @@ fn resolve_requirement(
 ) -> AppServiceResult<RequirementCandidate> {
     let key = visit.key;
     if let Some((attribute, minimum)) = atlas_record::progression::attribute_minimum(key) {
-        let expression = atlas_record::progression::PrerequisiteExpression::AttributeMinimum {
-            attribute,
-            minimum,
-        };
+        let expression =
+            atlas_record::progression::EntryCondition::Test(EntryTest::AttributeMinimum {
+                attribute,
+                minimum,
+            });
         return Ok(RequirementCandidate::new(ProgressionSubjectView {
             subject: ProgressionSubject::Requirement { key: key.into() },
             label: format!("{} {minimum:+}", super::attribute_name(attribute)),

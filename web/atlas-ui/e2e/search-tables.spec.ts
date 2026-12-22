@@ -310,6 +310,45 @@ test("opens the exact Search match from the shared drawer with local Back", asyn
   await expect(match).toBeVisible();
 });
 
+test("keeps each background choice, Lore pairing and open restriction together", async ({
+  page,
+}) => {
+  const table = page.getByRole("table", { name: "Search results" });
+  for (const [name, key, skills] of [
+    ["Streetfood Vendor", "rUMHUzZhOMOVbxRO", "Choose Crafting or Society"],
+    [
+      "Child of Notoriety",
+      "KLWxwhCOdqrbepbu",
+      "Choose Diplomacy and Genealogy Lore or Intimidation and Underworld Lore",
+    ],
+    [
+      "Chosen One",
+      "w2GSRC5uMcSUfPGJ",
+      "related to the prophecy you and the GM decide on",
+    ],
+    [
+      "Mechanical Symbiosis",
+      "wGB222d5UIBGYWsK",
+      "The GM chooses a skill the clockwork entity knows well.",
+    ],
+  ] as const) {
+    await page.goto(tableSearch(["background"], `&q=${encodeURIComponent(name)}`));
+    await page.getByText("Table", { exact: true }).click();
+    const row = table
+      .getByRole("row")
+      .filter({ has: page.locator(`[data-record-key="backgrounds:${key}"]`) });
+    const training = row.getByRole("cell").nth(1);
+    await expect(training).toContainText(skills);
+    await expect(training).not.toContainText("Acrobatics");
+    if (name === "Mechanical Symbiosis")
+      await expect(training.getByText("Arcana", { exact: true })).toBeVisible();
+    if (name === "Chosen One") await expect(training).toContainText("untrained");
+    await expect(row.locator(".search-results-table__excerpt")).not.toContainText(
+      "Choose Crafting or Society",
+    );
+  }
+});
+
 test("shows Background facts without Traits and hides Table for incompatible kinds", async ({
   page,
 }) => {

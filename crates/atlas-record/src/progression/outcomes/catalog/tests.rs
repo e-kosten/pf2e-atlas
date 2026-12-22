@@ -1,5 +1,6 @@
 use super::*;
 use crate::progression::tests::record;
+use atlas_domain::GuardTest;
 use atlas_domain::{Expiration, OutcomeTrigger, ProficiencyRank::*, ProhibitedUse};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -93,11 +94,13 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
         let review = &GRANTS.as_ref().unwrap()[source.key()];
         let evidence = proficiency_evidence(&source);
         let qualified = matches!(review.effect, Effect::QualifyChoice { .. });
-        let is_reviewed = |row: &&ProficiencyOutcome| {
+        let source_field = review.field.as_deref().unwrap_or("/system/rules/1");
+        let is_reviewed = |row: &&atlas_domain::BoundRank| {
             if qualified {
-                row.field == review.field
+                row.effect.field == source_field
             } else {
-                row.grant_key.is_some() && row.lifetime.duration() == OutcomeDuration::Temporary
+                !row.context.grant_key.is_empty()
+                    && row.effect.lifetime.duration() == OutcomeDuration::Temporary
             }
         };
         if qualified {
@@ -117,8 +120,11 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             rules.extend([prompt, effect]);
             let field = format!("/system/rules/{}", rules.len() - 1);
             let retained = proficiency_evidence(&record(pack, sibling)).bindings();
-            assert!(retained.iter().any(|p| p.field == field), "{path}");
-            assert!(!retained.iter().any(|p| p.field == review.field), "{path}");
+            assert!(retained.iter().any(|p| p.effect.field == field), "{path}");
+            assert!(
+                !retained.iter().any(|p| p.effect.field == source_field),
+                "{path}"
+            );
             let mut renamed = doc.clone();
             let rules = &mut renamed["system"]["rules"];
             let flag = rules[0]["flag"].as_str().unwrap().to_owned();
@@ -134,11 +140,20 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
                 "key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":1
             }));
             let rows = proficiency_evidence(&record(pack, moved)).bindings();
-            assert!(!rows.iter().any(|r| r.field == "/system/rules/2"), "{path}");
-            assert!(rows.iter().any(|r| r.field == "/system/rules/0"), "{path}");
+            assert!(
+                !rows.iter().any(|r| r.effect.field == "/system/rules/2"),
+                "{path}"
+            );
+            assert!(
+                rows.iter().any(|r| r.effect.field == "/system/rules/0"),
+                "{path}"
+            );
             let renamed = proficiency_evidence(&record(pack, renamed));
             assert!(
-                !renamed.bindings().iter().any(|r| r.field == review.field),
+                !renamed
+                    .bindings()
+                    .iter()
+                    .any(|r| r.effect.field == source_field),
                 "{path}"
             );
             let mut shifted = doc.clone();
@@ -148,19 +163,22 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             let updated = proficiency_evidence(&record(pack, shifted));
             let rows = updated.bindings();
             assert!(
-                rows.iter().any(|r| r.field == "/system/rules/1"
-                    && r.subject == named_skill("survival").unwrap()),
+                rows.iter().any(|r| r.effect.field == "/system/rules/1"
+                    && r.effect.subject == named_skill("survival").unwrap()),
                 "{path}"
             );
-            assert!(!rows.iter().any(|r| r.field == "/system/rules/2"), "{path}");
+            assert!(
+                !rows.iter().any(|r| r.effect.field == "/system/rules/2"),
+                "{path}"
+            );
         }
         let bound = evidence.bindings();
         let rows: Vec<_> = bound.iter().filter(is_reviewed).collect();
         assert_eq!(rows.len(), expected, "{path} {:?}", evidence.diagnostics);
         for row in &rows {
-            assert_eq!(row.written.as_ref(), Some(&review.clause));
+            assert_eq!(row.effect.written.as_ref(), Some(&review.clause));
             if !qualified {
-                assert!(!row.lifetime.supports_permanent_training());
+                assert!(!row.effect.lifetime.supports_permanent_training());
             }
         }
         check_grant(doc["name"].as_str().unwrap(), &rows);
@@ -176,7 +194,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
         let reviewed: Vec<_> = grants
             .iter()
             .filter(|g| {
-                g.branches()
+                g.rank_steps()
                     .map(|(_, b)| b)
                     .any(|b| b.effect.written.as_ref() == Some(&review.clause))
             })
@@ -190,7 +208,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             },
             "{path}"
         );
-        let effects = reviewed.iter().flat_map(|g| g.branches().map(|(_, b)| b));
+        let effects = reviewed.iter().flat_map(|g| g.rank_steps().map(|(_, b)| b));
         let count = effects
             .map(|branch| {
                 if matches!(
@@ -226,7 +244,7 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
             );
             assert!(
                 result.diagnostics.iter().any(
-                    |d| d.field == review.field && d.reason == ProficiencyIssue::MissingWitness
+                    |d| d.field == source_field && d.reason == ProficiencyIssue::MissingWitness
                 ),
                 "{path}"
             );
@@ -235,74 +253,78 @@ fn every_review_is_bound_to_an_admitted_source_and_fails_closed_on_drift() {
     assert_eq!(seen.len(), GRANTS.as_ref().unwrap().len());
 }
 
-fn check_grant(name: &str, rows: &[&ProficiencyOutcome]) {
+fn check_grant(name: &str, rows: &[&atlas_domain::BoundRank]) {
     use OutcomeTrigger::*;
     use ProhibitedUse::*;
     let first = rows[0];
     let ranks = || {
         rows.iter()
-            .map(|row| (row.rank, row.level))
+            .map(|row| (row.effect.rank, row.effect.level))
             .collect::<Vec<_>>()
     };
     match name {
         "Mechanical Symbiosis" => {
-            assert!(rows.iter().all(|r| r.selection == OutcomeSelection::Open
-                && r.option.is_some()
-                && matches!(r.decision, Some(ProficiencyDecision::GameMaster))))
+            assert!(
+                rows.iter()
+                    .all(|r| r.effect.selection == OutcomeSelection::Open
+                        && r.effect.option.is_some()
+                        && matches!(r.effect.decision, Some(ProficiencyDecision::GameMaster)))
+            )
         }
-        "Mystic Tutor" | "Ley Seeker" => assert!(
-            rows.iter()
-                .all(|r| { r.selection == OutcomeSelection::Named && !r.restrictions.is_empty() })
-        ),
+        "Mystic Tutor" | "Ley Seeker" => assert!(rows.iter().all(|r| {
+            r.effect.selection == OutcomeSelection::Named && !r.effect.restrictions.is_empty()
+        })),
         "Chosen One" => assert!(
             rows.iter()
-                .all(|r| !r.restrictions.is_empty() && r.eligibility.is_some())
+                .all(|r| !r.effect.restrictions.is_empty() && r.effect.eligibility.is_some())
         ),
         "Memory of Skill" | "S1-Q11 - Amateur Genealogist" => {
+            assert!(rows.iter().all(|r| r.effect.increase_from()
+                == Some(r.effect.rank.preceding())
+                && r.effect.rank <= Master));
             assert!(
                 rows.iter()
-                    .all(|r| r.increase_from() == Some(r.rank.preceding()) && r.rank <= Master)
-            );
-            assert!(
-                rows.iter()
-                    .any(|r| r.increase_from() == Some(ProficiencyState::Untrained))
+                    .any(|r| r.effect.increase_from() == Some(ProficiencyState::Untrained))
             );
             if name == "Memory of Skill" {
                 assert_eq!(
-                    first.lifetime,
+                    first.effect.lifetime,
                     GrantLifetime::event(Expiration::Minutes { minutes: 1 })
                 );
             } else {
-                assert!(rows.iter().all(|r| r.selection==OutcomeSelection::Named &&
-                    matches!(&r.subject,ProficiencySubject::Lore{name} if matches!(name.as_str(),"Genealogy Lore"|"Heraldry Lore"))));
+                assert!(rows.iter().all(|r| r.effect.selection==OutcomeSelection::Named &&
+                    matches!(&r.effect.subject,ProficiencySubject::Lore{name} if matches!(name.as_str(),"Genealogy Lore"|"Heraldry Lore"))));
             }
         }
-        "Haunting Memories" => assert!(rows.iter().all(|r| matches!(&r.lifetime,
+        "Haunting Memories" => assert!(rows.iter().all(|r| matches!(&r.effect.lifetime,
             GrantLifetime::Temporary{permission: Some(ScopedPermission::DependentSelection{
                 pool: SelectionPool::SkillFeat,minimum_rank,level_divisor:2
-            }),prohibited,..} if *minimum_rank==r.rank && prohibited==&[PermanentOption]))),
+            }),prohibited,..} if *minimum_rank==r.effect.rank && prohibited==&[PermanentOption]))),
         "Eclectic Obsession" | "Consult the Stars" => {
             let expiry = if name == "Eclectic Obsession" {
                 Expiration::Unknown
             } else {
                 Expiration::NextDailyPreparations
             };
-            assert!(rows.iter().all(|r| r.rank==Trained && matches!(&r.lifetime,
+            assert!(rows.iter().all(|r| r.effect.rank==Trained && matches!(&r.effect.lifetime,
                 GrantLifetime::Temporary{trigger:Event,expires,prohibited,..} if *expires==expiry && prohibited==&[SkillIncrease,PermanentOption])));
         }
         "Quick Study" => {
             assert!(matches!(
-                first.subject,
+                first.effect.subject,
                 ProficiencySubject::RestrictedLore { .. }
             ));
             assert_eq!(
-                first.lifetime,
+                first.effect.lifetime,
                 GrantLifetime::daily(vec![SkillIncrease, PermanentOption])
             );
         }
         "Pact of Eldritch Eyes" => {
-            assert_eq!(first.decision, Some(ProficiencyDecision::GameMaster));
-            assert_eq!(first.lifetime, GrantLifetime::event(Expiration::Unknown));
+            assert_eq!(first.effect.decision, Some(ProficiencyDecision::GameMaster));
+            assert_eq!(
+                first.effect.lifetime,
+                GrantLifetime::event(Expiration::Unknown)
+            );
         }
         "Twilight Talon Dedication" => {
             assert_eq!(ranks(), [(Trained, None), (Expert, None), (Master, None)]);
@@ -312,21 +334,24 @@ fn check_grant(name: &str, rows: &[&ProficiencyOutcome]) {
                 (GrantComparison::Exact, Legendary),
             ]) {
                 assert_eq!(
-                    row.eligibility,
-                    Some(OutcomeCondition::PriorRank {
+                    row.effect.eligibility,
+                    Some(ActivationCondition::Test(GuardTest::PriorRank {
                         subject: ProficiencySubject::Lore {
                             name: "Espionage Lore".into()
                         },
                         comparison,
                         rank: ProficiencyState::Ranked(rank),
-                    })
+                    }))
                 );
             }
         }
         "Inherit the Dreaming Heirloom" => {
-            assert_eq!((first.pick(), rows[1].pick()), (Some(1), Some(2)));
-            assert_ne!(first.subject, rows[1].subject);
-            assert_eq!(first.grant_key, rows[1].grant_key);
+            assert_eq!(
+                (first.effect.pick(), rows[1].effect.pick()),
+                (Some(1), Some(2))
+            );
+            assert_ne!(first.effect.subject, rows[1].effect.subject);
+            assert_eq!(first.context.grant_key, rows[1].context.grant_key);
         }
         "Animist Dedication" => {
             assert_eq!(
@@ -334,34 +359,34 @@ fn check_grant(name: &str, rows: &[&ProficiencyOutcome]) {
                 [(Trained, None), (Expert, Some(8)), (Master, Some(16))]
             );
             assert!(rows.iter().all(|r| matches!(
-                r.lifetime,
+                r.effect.lifetime,
                 GrantLifetime::Temporary {
                     trigger: DailyPreparations,
                     expires: Expiration::WhileActive,
                     ..
                 }
-            ) && r.selection == OutcomeSelection::Automatic
-                && matches!(r.subject, ProficiencySubject::RestrictedLore { .. })
-                && !r.restrictions.is_empty()));
+            ) && r.effect.selection == OutcomeSelection::Automatic
+                && matches!(r.effect.subject, ProficiencySubject::RestrictedLore { .. })
+                && !r.effect.restrictions.is_empty()));
         }
         "Borrowed Ability" => assert!(rows.iter().all(|r| {
-            r.lifetime == GrantLifetime::event(Expiration::Unknown)
+            r.effect.lifetime == GrantLifetime::event(Expiration::Unknown)
                 && matches!(
-                    (r.rank, r.level, r.restrictions.len()),
+                    (r.effect.rank, r.effect.level, r.effect.restrictions.len()),
                     (Trained, None, 2) | (Expert, Some(12), 3)
                 )
         })),
         "S1-23 - Seasoned Diplomat" => {
             assert_eq!(
                 rows.iter()
-                    .map(|r| &r.grant_key)
+                    .map(|r| &r.context.grant_key)
                     .collect::<BTreeSet<_>>()
                     .len(),
                 2
             );
-            assert!(rows.iter().all(|r| r.rank <= Expert
-                && r.selection == OutcomeSelection::Automatic
-                && r.option.is_none()));
+            assert!(rows.iter().all(|r| r.effect.rank <= Expert
+                && r.effect.selection == OutcomeSelection::Automatic
+                && r.effect.option.is_none()));
         }
         _ => panic!("{name}"),
     }

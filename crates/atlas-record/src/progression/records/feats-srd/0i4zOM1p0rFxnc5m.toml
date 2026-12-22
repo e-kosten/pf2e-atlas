@@ -7,8 +7,7 @@ digest = "a76a247931f752b90b4299f94d816d8f3b77618d4ae2e0f5d1db3a786a0b9e02"
 [[training.award]]
 key = "0:0"
 clause = "You become trained in Occultism; if you are already trained in this skill, you become trained in a different skill of your choice instead."
-claim = [0]
-paths = ["system.skills.occultism.rank"]
+claim = ["system.skills.occultism.rank"]
 fallback = { condition = "you’re already trained in Occultism", when = "trained" }
 
 [[training.award]]

@@ -7,6 +7,10 @@ digest = "f852cc07b2cc6fbb654da8f8b24d2ae9a320a157a7ea2f37c62cd5a3226c5625"
 [[training.award]]
 key = "0:113"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.arcana.rank", "system.skills.society.rank"]
+claim = ["system.skills.arcana.rank", "system.skills.society.rank"]
 fallback = { condition = "you would automatically become trained in Arcana or Society", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Merfolk Lore."
+via = "schedule"
+topics = ["Merfolk Lore"]

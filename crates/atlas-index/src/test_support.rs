@@ -213,7 +213,7 @@ fn spool_input_in(
                         source.record.key().pack().as_str(),
                     ) {
                         atlas_record::progression::prepare(
-                            &source.record,
+                            &atlas_record::progression::RuleInputs::read(&source.record),
                             &source.source_path,
                             &progression_index,
                             &source.content,

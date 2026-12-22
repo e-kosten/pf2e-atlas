@@ -1,0 +1,7 @@
+# School Medic
+owner = "backgrounds:ahdyHviGqtnE7eBk"
+
+[lore.alternative]
+clause = "You're also trained in the Academia Lore skill or a Lore skill associated with your school."
+name = "Academia Lore"
+restriction = "a Lore skill associated with your school"

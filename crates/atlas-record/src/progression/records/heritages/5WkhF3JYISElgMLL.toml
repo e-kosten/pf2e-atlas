@@ -7,6 +7,5 @@ digest = "5de615195553b0eb68e3651e6167f31656275f9ba80511317aa7366b45a2fc24"
 [[training.award]]
 key = "0:193"
 clause = "You become trained in Deception (or another skill if you were already trained in Deception)."
-claim = [1]
-paths = ["system.skills.deception.rank"]
+claim = ["system.skills.deception.rank"]
 fallback = { condition = "you’re already trained in Deception", when = "trained" }

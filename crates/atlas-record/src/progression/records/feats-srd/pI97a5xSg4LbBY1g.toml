@@ -1,0 +1,14 @@
+# Aldori Duelist Dedication
+owner = "feats-srd:pI97a5xSg4LbBY1g"
+
+[lore.inherit]
+clause = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Dueling Lore;"
+via = "grant"
+topics = ["Dueling Lore"]
+extra = { when = "if you were already trained in Dueling Lore", recipient = "you also become", object = "trained in a Lore skill of your choice" }
+
+[capability]
+kind = "weapon"
+weapon = "aldori-dueling-sword"
+category = "martial"
+clause = "You have familiarity with Aldori dueling swords, treating them as martial weapons for the purposes of proficiency."

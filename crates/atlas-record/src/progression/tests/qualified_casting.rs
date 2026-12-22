@@ -1,4 +1,5 @@
 use super::*;
+use crate::progression::{EntryConditionExt, EntryTest};
 
 #[test]
 fn qualified_casting_preserves_rank_scope_and_innate_origin() {
@@ -56,9 +57,9 @@ fn qualified_casting_preserves_rank_scope_and_innate_origin() {
     for (clause, expected) in result.requirements.iter().zip(tests) {
         assert!(matches!(
             &clause.expression,
-            PrerequisiteExpression::Casting {
-                requirement: CastingRequirement::Qualified { criterion, .. }
-            } if criterion == &expected
+            EntryCondition::Test(EntryTest::Casting{
+                requirement: CastingRequirement::Qualified { criterion, .. }, ..
+            }) if criterion == &expected
         ));
     }
 }
@@ -79,12 +80,13 @@ fn repertoire_membership_links_only_the_named_spell_and_respects_exclusion() {
     let expression = &result.requirements[0].expression;
     assert!(matches!(
         expression,
-        PrerequisiteExpression::Casting {
+        EntryCondition::Test(EntryTest::Casting {
             requirement: CastingRequirement::NamedSpell {
                 access: Some(NamedSpellAccess::InRepertoire),
                 ..
             },
-        }
+            ..
+        })
     ));
     assert_eq!(
         expression.linked_record(),
@@ -95,7 +97,7 @@ fn repertoire_membership_links_only_the_named_spell_and_respects_exclusion() {
     let without = progression(&owner, &index, &resolver).unwrap();
     assert!(matches!(
         without.requirements[0].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     assert!(without.record_targets().is_empty());
 }
@@ -124,9 +126,9 @@ fn named_devotion_grant_does_not_change_bare_spell_or_reviewed_mapping() {
     for (clause, access) in result.requirements.iter().zip(expected) {
         assert!(matches!(
             &clause.expression,
-            PrerequisiteExpression::Casting {
-                requirement: CastingRequirement::NamedSpell { access: actual, .. }
-            } if *actual == access
+            EntryCondition::Test(EntryTest::Casting{
+                requirement: CastingRequirement::NamedSpell { access: actual, .. }, ..
+            }) if *actual == access
         ));
         assert_eq!(clause.expression.linked_record().unwrap().0, spell.key());
     }
@@ -141,7 +143,7 @@ fn named_devotion_grant_does_not_change_bare_spell_or_reviewed_mapping() {
     let reserved = progression(&source, &index, &resolver).unwrap();
     assert!(matches!(
         reserved.requirements[0].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     assert_eq!(reserved.record_targets().len(), 1);
 }
@@ -155,7 +157,7 @@ fn a_normalized_spell_name_without_a_written_span_cannot_link_a_feat() {
     let result = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
     assert!(matches!(
         result.requirements[0].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     assert!(result.record_targets().is_empty());
 }
@@ -177,18 +179,16 @@ fn a_missing_heritage_keeps_its_authored_alternative_and_the_typed_spell_route()
     );
     index.insert(&gnome, "fixture.json");
     let with = pass(&index);
-    let PrerequisiteExpression::AnyOf { children: absent } = &without.requirements[0].expression
-    else {
+    let EntryCondition::Any(absent) = &without.requirements[0].expression else {
         panic!("expected alternatives");
     };
-    let PrerequisiteExpression::AnyOf { children: admitted } = &with.requirements[0].expression
-    else {
+    let EntryCondition::Any(admitted) = &with.requirements[0].expression else {
         panic!("expected alternatives");
     };
     assert_eq!(absent[1], admitted[1]);
     assert!(matches!(
         absent[0],
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     assert_eq!(with.record_targets()[0].target_key, gnome.key());
     assert_eq!(
@@ -233,38 +233,37 @@ fn reviewed_alternative_keeps_the_independent_casting_route() {
     assert!(without.record_targets().is_empty());
     index.insert(&mapped, "reviewed.json");
     let with = progression(&owner, &index, &resolver).unwrap();
-    let PrerequisiteExpression::AnyOf { children: absent } = &without.requirements[0].expression
-    else {
+    let EntryCondition::Any(absent) = &without.requirements[0].expression else {
         panic!("expected the missing mapping to preserve the alternatives");
     };
-    let PrerequisiteExpression::AnyOf { children: admitted } = &with.requirements[0].expression
-    else {
+    let EntryCondition::Any(admitted) = &with.requirements[0].expression else {
         panic!("expected reviewed alternatives");
     };
     assert!(matches!(
         admitted[0],
-        PrerequisiteExpression::Record {
+        EntryCondition::Test(EntryTest::Record {
             evidence: PrerequisiteEvidence::ReviewedMapping,
             ..
-        }
+        })
     ));
     assert!(matches!(
         admitted[1],
-        PrerequisiteExpression::Casting { .. }
+        EntryCondition::Test(EntryTest::Casting { .. })
     ));
     assert_eq!(admitted[1], absent[1]);
     assert_eq!(with.record_targets()[0].target_key, mapped.key());
 }
 
 #[test]
-fn existing_named_casting_json_round_trips_without_optional_fields() {
-    let old = json!({
-        "kind":"named_spell", "record_key":"spells-srd:FireballSpell001",
-        "name":"Fireball", "qualification":null,
-        "operand_range":{"start":0,"end":24}, "text_range":{"start":16,"end":24},
+fn named_casting_keeps_the_operand_independent_of_its_source_spelling() {
+    let expression = json!({
+        "kind":"casting",
+        "requirement":{"kind":"named_spell", "record_key":"spells-srd:FireballSpell001", "qualification":null},
+        "evidence":{"kind":"named_spell","name":"Fireball","label":null,
+            "operand_range":{"start":0,"end":24}, "text_range":{"start":16,"end":24}},
     });
-    let requirement: CastingRequirement = serde_json::from_value(old.clone()).unwrap();
-    assert_eq!(serde_json::to_value(requirement).unwrap(), old);
+    let leaf: EntryTest = serde_json::from_value(expression.clone()).unwrap();
+    assert_eq!(serde_json::to_value(leaf).unwrap(), expression);
 }
 
 #[test]

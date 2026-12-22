@@ -3,20 +3,20 @@
 use super::{
     AppServiceResult, AtlasRetrievalService, BTreeMap, BTreeSet, ProgressionRequirementView,
     ProgressionWitnessView, RecordKey, RequirementProjection, SourceRecordSummary,
-    condensable_match, graph,
+    condensable_match,
 };
 use atlas_app_model::ProgressionRequirementCoverage;
-use atlas_record::progression::access::{
-    JournalOffers,
-    qualification::{ListingRule, listing_rules},
-};
-use atlas_record::source_content::{ContentReferenceOccurrence, SourceContentLocator};
+use atlas_record::source_content::SourceContentLocator;
+
+pub(super) enum Terms {
+    Award(Box<atlas_record::progression::awards::Award>),
+    Access(Box<atlas_record::progression::access::AccessMechanism>),
+}
 
 #[derive(Default)]
 pub(super) struct Selection {
-    pub grants: super::qualification::Grants,
+    pub terms: BTreeMap<String, Terms>,
     pub neighbors: Vec<RecordKey>,
-    pub omit_witnesses: bool,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
     pub offers: Vec<SourceContentLocator>,
     /// Reverse ancestry can request only the raw evidence locations.
@@ -25,31 +25,41 @@ pub(super) struct Selection {
 
 type Tree = (Vec<ProgressionRequirementView>, Vec<ProgressionWitnessView>);
 
+pub(super) type Prompts = BTreeMap<String, Vec<atlas_domain::Prompt>>;
+
+pub(super) fn include_prompts(
+    definitions: &mut Prompts,
+    owner: impl ToString,
+    prompts: impl IntoIterator<Item = atlas_domain::Prompt>,
+) {
+    for prompt in prompts {
+        let list = definitions.entry(owner.to_string()).or_default();
+        if let Err(i) = list.binary_search_by_key(&prompt.producer, |p| p.producer) {
+            list.insert(i, prompt);
+        }
+    }
+}
+
 pub(super) struct SelectedPage<'a> {
+    pub prompts: Prompts,
     pub projection: RequirementProjection<'a>,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
-    trees: BTreeMap<RecordKey, Tree>,
-    remaining: BTreeMap<RecordKey, usize>,
+    pub(super) trees: BTreeMap<RecordKey, Tree>,
+    pub(super) remaining: BTreeMap<RecordKey, usize>,
     addresses: Vec<(
         SourceContentLocator,
         BTreeMap<String, atlas_domain::SourcePassageAddress>,
     )>,
-    pub journals: Vec<JournalOffers>,
-    pub listing_rules: BTreeMap<RecordKey, Vec<ListingRule>>,
 }
 
 impl<'a> SelectedPage<'a> {
     pub fn load(
         retrieval: &'a AtlasRetrievalService,
         selection: Selection,
-        endpoints: BTreeSet<RecordKey>,
-        mut named: BTreeSet<RecordKey>,
-        waiver_fields: &[SourceContentLocator],
-        providers: &BTreeSet<RecordKey>,
+        endpoints: &BTreeSet<RecordKey>,
     ) -> AppServiceResult<Self> {
         let Selection {
             neighbors,
-            omit_witnesses,
             summaries,
             offers,
             ..
@@ -65,42 +75,27 @@ impl<'a> SelectedPage<'a> {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        named.extend(remaining.keys().cloned());
+        let named = remaining.keys().cloned().collect();
         let (projection, summaries) =
             RequirementProjection::load_selected(retrieval, &keys, named, summaries)?;
-        let trees = endpoints
-            .into_iter()
-            .map(|key| {
-                let tree = if !omit_witnesses && remaining.contains_key(&key) {
-                    projection.tree(&key)
-                } else {
-                    // Proof inputs need the clauses but no display witnesses.
-                    projection
-                        .records
-                        .get(&key)
-                        .map(|record| {
-                            super::requirement_views(record, &projection, Some(&|_| false))
-                        })
-                        .unwrap_or_default()
-                };
-                (key, tree)
-            })
-            .collect();
         let mut page = Self {
+            prompts: Default::default(),
             projection,
             summaries,
-            trees,
+            trees: BTreeMap::new(),
             remaining,
             addresses: Vec::new(),
-            journals: Vec::new(),
-            listing_rules: BTreeMap::new(),
         };
-        page.read_offer_evidence(offers, waiver_fields, providers)?;
+        page.read_passages(offers)?;
         Ok(page)
     }
 
-    pub fn requirements(&self, key: &RecordKey) -> &[ProgressionRequirementView] {
-        &self.trees[key].0
+    pub fn requirements(&mut self, key: &RecordKey) -> &[ProgressionRequirementView] {
+        &self
+            .trees
+            .entry(key.clone())
+            .or_insert_with(|| self.projection.tree(key))
+            .0
     }
 
     pub fn coverage(
@@ -173,90 +168,26 @@ impl<'a> SelectedPage<'a> {
             .cloned()
     }
 
-    fn read_offer_evidence(
-        &mut self,
-        mut fields: Vec<SourceContentLocator>,
-        waiver_fields: &[SourceContentLocator],
-        providers: &BTreeSet<RecordKey>,
-    ) -> AppServiceResult<()> {
-        let navigation_fields = fields.len();
-        fields.extend(providers.iter().map(|record| SourceContentLocator {
-            record: record.clone(),
-            owners: Vec::new(),
-            field: "/system/description/value".into(),
-        }));
-        for field in waiver_fields {
-            if !fields.contains(field) {
-                fields.push(field.clone());
-            }
-        }
+    /// Only resolve presentation addresses. The references to use and the
+    /// qualification they support have already been selected at publication.
+    fn read_passages(&mut self, fields: Vec<SourceContentLocator>) -> AppServiceResult<()> {
         if fields.is_empty() {
             return Ok(());
         }
-        let mut bundle = self.projection.retrieval.read_attributed_content(&fields)?;
-        // Read the provider wording before parsing any journals. Only a
-        // section-scoped exception requires checked journal membership.
-        bundle
-            .content
-            .fields
-            .sort_by_key(|field| !providers.contains(&field.locator.record));
+        let bundle = self.projection.retrieval.read_attributed_content(&fields)?;
         for field in bundle.content.fields {
-            let Some(html) = &field.html else { continue };
-            let references = bundle
-                .relationships
-                .iter()
-                .filter(|r| r.locator == field.locator);
-            // A section address says where to read. Only a checked journal
-            // member can establish an exception to a prerequisite.
-            let provider = providers.contains(&field.locator.record)
-                && field.locator.owners.is_empty()
-                && field.locator.field == "/system/description/value";
-            let needed_journal = self
-                .listing_rules
-                .values()
-                .flatten()
-                .any(|rule| rule.required_journal() == Some(&field.locator));
-            if provider || needed_journal {
-                let declarations = references
-                    .clone()
-                    .filter_map(|reference| {
-                        Some(ContentReferenceOccurrence {
-                            ordinal: reference.ordinal,
-                            path: reference.occurrence_path.clone()?,
-                            kind: reference.details.reference_kind.clone()?,
-                            authored_target: reference.authored_target.clone()?,
-                            resolution: reference.resolution.clone(),
-                            visible: true,
-                            audiences: reference.details.audiences.clone(),
-                            label: reference.details.label.clone()?,
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                if provider {
-                    let rules = listing_rules(html, &declarations);
-                    if !rules.is_empty() {
-                        self.listing_rules
-                            .insert(field.locator.record.clone(), rules);
-                    }
-                } else {
-                    self.journals.push(
-                        JournalOffers::read_field(&field.locator, html, &declarations)
-                            .map_err(graph::invalid_artifact)?,
-                    );
-                }
-            }
-            if (fields[..navigation_fields].contains(&field.locator)
-                || self.listing_rules.contains_key(&field.locator.record))
+            if let Some(html) = field.html.as_deref()
                 && let Ok(mut addresses) = atlas_record::source_record::reference_section_addresses(
                     html,
                     field.locator.clone(),
                 )
             {
-                let paths = references
-                    .filter_map(|reference| {
-                        let path = reference.occurrence_path.clone()?;
-                        let address = addresses.remove(&reference.ordinal)?;
-                        Some((path, address))
+                let paths = bundle
+                    .relationships
+                    .iter()
+                    .filter(|r| r.locator == field.locator)
+                    .filter_map(|r| {
+                        Some((r.occurrence_path.clone()?, addresses.remove(&r.ordinal)?))
                     })
                     .collect();
                 self.addresses.push((field.locator, paths));

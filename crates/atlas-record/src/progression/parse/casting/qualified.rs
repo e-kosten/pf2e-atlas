@@ -1,5 +1,6 @@
 use super::super::build_conditions::name_fragment;
 use super::super::{ClauseParser, Expression, Fragment, Operator, normalize_title};
+use crate::progression::EntryTest;
 use crate::progression::{
     CastingCriterion as Criterion, CastingMode, CastingRequirement, InnateSpellOrigin,
     NamedSpellAccess, ProficiencyRank, Qualification, RankComparison, SpellGrant,
@@ -121,11 +122,15 @@ impl ClauseParser<'_> {
             })
             .map_or_else(
                 || fragment.unresolved(),
-                |candidate| Expression::Record {
-                    record_key: candidate.key.clone(),
-                    label: fragment.text.to_owned(),
-                    evidence: crate::progression::PrerequisiteEvidence::qualified(&candidate.key),
-                    text_range: Some(name.range()),
+                |candidate| {
+                    Expression::Test(EntryTest::Record {
+                        record_key: candidate.key.clone(),
+                        label: fragment.text.to_owned(),
+                        evidence: crate::progression::PrerequisiteEvidence::qualified(
+                            &candidate.key,
+                        ),
+                        text_range: Some(name.range()),
+                    })
                 },
             )
     }
@@ -269,12 +274,12 @@ fn casting_criterion(text: &str) -> Option<Criterion> {
 }
 
 fn qualified(fragment: Fragment<'_>, criterion: Criterion) -> Expression {
-    Expression::Casting {
-        requirement: CastingRequirement::Qualified {
-            criterion,
+    Expression::Test(EntryTest::Casting {
+        requirement: CastingRequirement::Qualified { criterion },
+        evidence: crate::progression::CastingEvidence::Authored {
             label: fragment.text.to_owned(),
         },
-    }
+    })
 }
 
 fn cast_traits<const N: usize>(traits: [&str; N]) -> Option<Criterion> {

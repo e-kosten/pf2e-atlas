@@ -2,9 +2,11 @@ use crate::presentation::{self, hazard_readouts};
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
     AppErrorCode, ReferenceValueView, SearchTableBoost, SearchTableExcerpt, SearchTableFacts,
-    SearchTableKind, SearchTableRulesText, SearchTableSkillChoice,
+    SearchTableKind, SearchTableRulesText, SearchTableSkillGroup, SearchTableSkillOption,
 };
-use atlas_domain::RecordKey;
+use atlas_domain::{Grant, OutcomeTrigger, ProficiencyDecision, ProficiencySubject, SkillGroup};
+use atlas_record::progression::{CreationSupplement, StartingGroup};
+type Creation = (Option<CreationSupplement>, Vec<Grant>);
 use atlas_foundry_model::{ActorSourcePF2e, generated::PhysicalSystemSourceApexAttribute};
 use atlas_record::source_content::{
     ContentReferenceResolver, PublicTableRules, SourceContentLocator, hazard_disable_locator,
@@ -19,6 +21,7 @@ pub(super) fn table_facts(
     unit_price_cp: Option<f64>,
     labels: &dyn ContentReferenceResolver,
     bounded: &[SourceContentLocator],
+    creation: Option<&Creation>,
 ) -> AppServiceResult<SearchTableFacts> {
     use ItemSourceView::*;
     let node = SourceNodeView::from(source.source());
@@ -57,7 +60,7 @@ pub(super) fn table_facts(
                 flaws: basics.flaws,
             })
         }
-        (_, SourceNodeView::Item(item)) => item_facts(kind, item, source.key(), unit_price_cp),
+        (_, SourceNodeView::Item(item)) => item_facts(kind, item, creation, unit_price_cp),
         _ => Err(inconsistent_kind()),
     }
 }
@@ -65,7 +68,7 @@ pub(super) fn table_facts(
 pub(super) fn item_facts(
     kind: SearchTableKind,
     item: ItemSourceView<'_>,
-    key: &RecordKey,
+    creation: Option<&Creation>,
     unit_price_cp: Option<f64>,
 ) -> AppServiceResult<SearchTableFacts> {
     use ItemSourceView::*;
@@ -136,32 +139,166 @@ pub(super) fn item_facts(
                         .collect()
                 })
                 .unwrap_or_default();
-            let training = system.and_then(|system| system.trained_skills.as_value());
-            let trained_skills = training
-                .and_then(|skills| skills.value.as_value())
-                .map(|skills| skills.iter().filter_map(label).collect())
-                .unwrap_or_default();
-            let skill_choices = item
-                .background_skill_choices(key)
+            let (supplement, alternatives) =
+                creation.map_or((None, &[][..]), |(s, g)| (s.as_ref(), g.as_slice()));
+            let skill_groups = StartingGroup::from_training(supplement, alternatives)
                 .into_iter()
-                .map(|choice| SearchTableSkillChoice {
-                    skills: choice.skills.iter().filter_map(label).collect(),
-                    conditional: choice.conditional,
-                })
+                .map(starting_skill_group)
                 .collect();
-            let lore = training
-                .and_then(|skills| skills.lore.as_value())
-                .cloned()
-                .unwrap_or_default();
+            let mut lore = starting_lore(alternatives);
+            if let Some(supplement) = supplement {
+                for (position, literal) in &supplement.lore {
+                    lore.insert((*position).min(lore.len()), literal.clone());
+                }
+            }
             Ok(SearchTableFacts::Backgrounds {
                 boosts,
-                trained_skills,
-                skill_choices,
+                skill_groups,
                 lore,
             })
         }
         _ => Err(inconsistent_kind()),
     }
+}
+
+fn starting_skill_group(group: StartingGroup) -> SearchTableSkillGroup {
+    let untrained = group.open
+        && !group.options.is_empty()
+        && group.options.iter().all(|option| {
+            matches!(
+                &option.eligibility,
+                Some(atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::PriorRank{
+                   comparison:atlas_domain::GrantComparison::Exact,
+                   rank:atlas_domain::ProficiencyState::Untrained,
+                   subject:ProficiencySubject::Skill{name}
+                })) if name==&option.name
+            )
+        });
+    let options: Vec<_> = group
+        .options
+        .into_iter()
+        .map(|option| SearchTableSkillOption {
+            skill: option.name,
+            branch: option
+                .label
+                .as_deref()
+                .and_then(crate::progression::starting_option_label)
+                .map(str::to_owned),
+            eligibility: option
+                .eligibility
+                .as_ref()
+                .and_then(crate::progression::starting_guard),
+            lore: option.lore,
+        })
+        .collect();
+    let mut notes = group.restrictions.iter().map(String::as_str);
+    let mut summary = if group.open {
+        notes
+            .next()
+            .map(str::to_owned)
+            .unwrap_or_else(|| match group.picks {
+                1 if group.gm => "The GM chooses one skill".into(),
+                1 => "Choose one skill".into(),
+                n => format!("Choose {n} skills"),
+            })
+    } else {
+        let members = options
+            .iter()
+            .map(|option| {
+                let mut name = option.skill.clone();
+                if let Some(branch) = &option.branch {
+                    name.push_str(&format!(" ({branch})"))
+                }
+                if !option.lore.is_empty() {
+                    name.push_str(&format!(" and {}", option.lore.join(" and ")))
+                }
+                if let Some(test) = &option.eligibility {
+                    name.push_str(&format!(" if {test}"))
+                }
+                name
+            })
+            .collect::<Vec<_>>();
+        match group.picks {
+            0 => members.join(", "),
+            1 if !group.restrictions.is_empty() => members.join(" or "),
+            1 => format!("Choose {}", members.join(" or ")),
+            n => format!("Choose {n} of {}", members.join(", ")),
+        }
+    };
+    if group.optional {
+        summary.push_str(" (optional)");
+    }
+    if untrained {
+        if !summary.ends_with('.') {
+            summary.push('.');
+        }
+        summary.push_str(" You must be untrained in it.");
+    }
+    for text in notes {
+        if !summary.ends_with('.') {
+            summary.push('.')
+        }
+        summary.push(' ');
+        summary.push_str(text);
+    }
+    SearchTableSkillGroup {
+        picks: group.picks,
+        open: group.open,
+        optional: group.optional,
+        distinct: group.distinct,
+        gm: group.gm,
+        options,
+        restrictions: group.restrictions,
+        summary,
+    }
+}
+
+fn starting_lore(alternatives: &[Grant]) -> Vec<String> {
+    let mut lore = Vec::new();
+    for alt in alternatives.iter().flat_map(Grant::rank_options) {
+        let mut names = Vec::new();
+        for branch in &alt.effects {
+            let effect = &branch.effect;
+            if branch.timing.trigger != OutcomeTrigger::Acquisition
+                || !effect.lifetime.supports_permanent_training()
+                || effect.level.is_some()
+                || branch.activation.is_some()
+                || branch.availability.is_some()
+                || effect.eligibility.is_some()
+                || effect.option.is_some()
+                    && alt.effects.iter().any(|b| {
+                        matches!(b.effect.subject, ProficiencySubject::Skill { .. })
+                            && b.effect.option == effect.option
+                            && b.effect.producer == effect.producer
+                    })
+            {
+                continue;
+            }
+            let label = match &effect.subject {
+                ProficiencySubject::Lore { name } => name.clone(),
+                ProficiencySubject::SkillGroup {
+                    group: SkillGroup::AnyLore,
+                } => {
+                    if alt.picks > 1 {
+                        format!("{} Lore skills of your choice", alt.picks)
+                    } else {
+                        "One Lore skill of your choice".into()
+                    }
+                }
+                _ => continue,
+            };
+            if !names.contains(&label) {
+                names.push(label)
+            }
+            if let Some(ProficiencyDecision::LoreAlternative { restriction }) = &effect.decision {
+                names.push(restriction.clone())
+            }
+        }
+        if !names.is_empty() {
+            lore.push(names.join(if alt.picks == 1 { " or " } else { ", " }));
+        }
+    }
+    lore
 }
 
 fn inconsistent_kind() -> AppServiceError {

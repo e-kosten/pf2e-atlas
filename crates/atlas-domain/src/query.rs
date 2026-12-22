@@ -103,14 +103,16 @@ pub enum ProgressionLinkType {
     Prerequisites,
     Offers,
     Grants,
+    ConditionalGrants,
     RequiredDedications,
 }
 
 impl ProgressionLinkType {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Prerequisites,
         Self::Offers,
         Self::Grants,
+        Self::ConditionalGrants,
         Self::RequiredDedications,
     ];
 }

@@ -176,7 +176,7 @@ fn lower(
                 let invalid_types = || {
                     error(
                         "progression_from",
-                        "Use a list of connection types: prerequisites, offers, grants, required_dedications",
+                        "Use a list of connection types: prerequisites, offers, grants, conditional_grants, required_dedications",
                         None,
                     )
                 };

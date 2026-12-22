@@ -85,8 +85,7 @@ pub enum SearchTableFacts {
     },
     Backgrounds {
         boosts: Vec<SearchTableBoost>,
-        trained_skills: Vec<ReferenceValueView>,
-        skill_choices: Vec<SearchTableSkillChoice>,
+        skill_groups: Vec<SearchTableSkillGroup>,
         lore: Vec<String>,
     },
     Creatures {
@@ -138,7 +137,28 @@ pub struct SearchTableBoost {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SearchTableSkillChoice {
-    pub skills: Vec<ReferenceValueView>,
-    pub conditional: bool,
+pub struct SearchTableSkillGroup {
+    /// Zero means a fixed award. Open choices keep their eligible members
+    /// for structured clients and one concise description for the table.
+    pub picks: u8,
+    pub open: bool,
+    pub optional: bool,
+    pub distinct: bool,
+    pub gm: bool,
+    pub options: Vec<SearchTableSkillOption>,
+    pub restrictions: Vec<String>,
+    pub summary: String,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SearchTableSkillOption {
+    pub skill: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub eligibility: Option<String>,
+    pub lore: Vec<String>,
 }

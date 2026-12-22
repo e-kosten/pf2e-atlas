@@ -7,6 +7,10 @@ digest = "dc0eea4ba05ec2171af0a92e007778fdf0710265f2827676855168d7f224e658"
 [[training.award]]
 key = "0:177"
 clause = "If you automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.athletics.rank", "system.skills.nature.rank"]
+claim = ["system.skills.athletics.rank", "system.skills.nature.rank"]
 fallback = { condition = "you would automatically become trained in Athletics or Nature", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Athamaru Lore."
+via = "schedule"
+topics = ["Athamaru Lore"]

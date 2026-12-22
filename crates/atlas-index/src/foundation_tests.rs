@@ -1728,7 +1728,17 @@ fn physical_projection_keeps_price_state_and_amount_across_equipment_families() 
             json!({"_id":"aaaaaaaaaaaaaaaa","type":family,"system":{"price":{"value":{"gp":2},"per":1},"bulk":{"value":1}}}),
         );
         let mut ids = crate::projections::ProjectionIds::default();
-        let rows = crate::projections::root_rows(&input, "Items", 1, &mut ids).unwrap();
+        let creation = atlas_record::progression::CreationInput::read(&input.record);
+        let prepared = creation.project(
+            creation
+                .authored(
+                    &atlas_record::progression::RuleInputs::read(&input.record),
+                    None,
+                )
+                .as_ref(),
+            &[],
+        );
+        let rows = crate::projections::root_rows(&input, "Items", 1, &mut ids, &prepared).unwrap();
         let physical = rows
             .iter()
             .find(|row| row.table == "physical_projection")

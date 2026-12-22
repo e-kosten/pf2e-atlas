@@ -1,0 +1,10 @@
+# Glory Hound
+owner = "backgrounds:Lue29rc3ZDt64iyL"
+
+[paired]
+flag = "choice"
+clause = "You're trained in either the Intimidation or Performance skill, as well as the Games Lore skill. If you choose Intimidation, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] skill feat. If you choose Performance, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Impressive Performance] skill feat."
+options = [
+    { skill = "Intimidation", target = "feats-srd:xQMz6eDgX75WX2ce", uuid = "Compendium.pf2e.feats-srd.Item.Intimidating Glare" },
+    { skill = "Performance", target = "feats-srd:xqAdXRd2gSQcqp5E", uuid = "Compendium.pf2e.feats-srd.Item.Impressive Performance" },
+]

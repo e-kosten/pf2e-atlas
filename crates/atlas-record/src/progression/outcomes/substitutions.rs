@@ -2,12 +2,10 @@
 //! Independent bonus feats are never inferred from nearby references.
 use super::ProficiencyLink;
 use super::{ProficiencySupport, reviewed};
-use crate::{progression::FixedSkillGrant, source_record::SourceBackedRecord};
+use crate::progression::FixedSkillGrant;
 use atlas_domain::{
-    FeatSubstitution, GrantComparison, GrantLifetime, OutcomeCondition, OutcomeSelection,
-    ProficiencyChange, ProficiencyGrant, ProficiencyState, RecordKey,
+    FeatSubstitution, Grant, GrantLifetime, OutcomeSelection, ProficiencyChange, RecordKey,
 };
-use std::sync::LazyLock;
 
 #[derive(Clone)]
 pub struct CheckedSubstitution {
@@ -16,34 +14,10 @@ pub struct CheckedSubstitution {
 }
 
 /// A reviewed source claim survives a changed or unresolved destination.
-#[derive(Clone, Copy)]
-pub struct SubstitutionClaim {
-    pub owner: &'static RecordKey,
-    pub original_uuid: &'static str,
-    pub pair: &'static FeatSubstitution,
-}
-
-pub fn feat_substitutions() -> impl Iterator<Item = SubstitutionClaim> {
-    static CLAIMS: LazyLock<Vec<SubstitutionClaim>> = LazyLock::new(|| {
-        reviewed::CATALOG
-            .iter()
-            .flatten()
-            .filter_map(|(owner, entry)| {
-                let award = entry
-                    .training
-                    .as_ref()?
-                    .award
-                    .iter()
-                    .find(|a| a.with_replacement.is_some())?;
-                Some(SubstitutionClaim {
-                    owner,
-                    original_uuid: award.original_uuid.as_deref()?,
-                    pair: award.with_replacement.as_ref()?,
-                })
-            })
-            .collect()
-    });
-    CLAIMS.iter().copied()
+struct SubstitutionClaim {
+    owner: &'static RecordKey,
+    original_uuid: &'static str,
+    pair: &'static FeatSubstitution,
 }
 
 pub(super) fn claimed_rule(rule: &super::RuleSource, uuid: &str) -> bool {
@@ -61,16 +35,18 @@ pub struct SubstitutionDecision {
 impl ProficiencySupport {
     pub fn interpret_with_links(
         &self,
-        source: &SourceBackedRecord,
+        rules: &super::RuleInputs<'_>,
         links: &[ProficiencyLink],
+        creation: &super::CreationInput<'_>,
     ) -> (super::ProficiencyEvidence, SubstitutionDecision) {
-        let mut evidence = super::interpret(source, self, links);
+        let source = rules.record;
+        let mut evidence = super::interpret(rules, self, links, creation);
         let mut decision = SubstitutionDecision::default();
-        let Some(claim) = feat_substitutions().find(|c| c.owner == source.key()) else {
+        let Some(claim) = SubstitutionClaim::for_owner(source.key()) else {
             return (evidence, decision);
         };
         let pair = claim.pair;
-        let fields = claim.fields(source);
+        let fields = claim.fields(rules);
         for (i, link) in links.iter().enumerate() {
             if link.occurrence.is_none()
                 && claim.reserved(&fields, &link.field, link.target.as_ref())
@@ -79,10 +55,8 @@ impl ProficiencySupport {
             }
         }
         let grant = evidence.grants.iter().position(|g| {
-            g.alternatives
-                .iter()
-                .flat_map(|a| &a.effects)
-                .any(|b| b.effect.with_replacement.as_deref() == Some(pair))
+            g.ranks()
+                .any(|(_, _, row)| row.with_replacement.as_deref() == Some(pair))
         });
         let written = |target: &RecordKey| {
             let mut hits = links.iter().enumerate().filter(|(_, link)| {
@@ -127,13 +101,19 @@ impl ProficiencySupport {
 }
 
 impl SubstitutionClaim {
-    pub fn reserves_rule(
-        &self,
-        source: &SourceBackedRecord,
-        field: &str,
-        target: &RecordKey,
-    ) -> bool {
-        self.owner == source.key() && self.reserved(&self.fields(source), field, Some(target))
+    fn for_owner(key: &RecordKey) -> Option<Self> {
+        let (owner, entry) = reviewed::CATALOG.as_ref().ok()?.get_key_value(key)?;
+        let award = entry
+            .training
+            .as_ref()?
+            .award
+            .iter()
+            .find(|a| a.with_replacement.is_some())?;
+        Some(Self {
+            owner,
+            original_uuid: award.original_uuid.as_deref()?,
+            pair: award.with_replacement.as_ref()?,
+        })
     }
 
     // A changed guard or a rewrite to a direct ID cannot free the original
@@ -145,14 +125,11 @@ impl SubstitutionClaim {
                 && target == Some(&self.pair.original))
     }
 
-    fn fields(&self, source: &SourceBackedRecord) -> Vec<String> {
-        let super::SourceNodeView::Item(item) = super::SourceNodeView::from(source.source()) else {
-            return vec![];
-        };
+    fn fields(&self, rules: &super::RuleInputs<'_>) -> Vec<String> {
         let mut exact = vec![];
         let mut guarded = vec![];
-        for (i, rule) in super::evidence_rules(source, item).iter().enumerate() {
-            if let Some(rule @ super::RuleSource::GrantItem(grant)) = rule
+        for (i, rule) in rules.indexed() {
+            if let rule @ super::RuleSource::GrantItem(grant) = rule
                 && grant
                     .uuid
                     .as_value()
@@ -172,8 +149,8 @@ impl SubstitutionClaim {
 
 // A replacement for duplicate training preserves the floor only when
 // taking it already requires the same rank in the very same skill.
-fn guaranteed_training(grant: &ProficiencyGrant) -> Option<FixedSkillGrant> {
-    let (base, others) = grant.alternatives.split_first()?;
+fn guaranteed_training(grant: &Grant) -> Option<FixedSkillGrant> {
+    let base = crate::progression::subjects::guaranteed_alternative(grant)?;
     let [branch] = base.effects.as_slice() else {
         return None;
     };
@@ -184,32 +161,15 @@ fn guaranteed_training(grant: &ProficiencyGrant) -> Option<FixedSkillGrant> {
         || e.lifetime != GrantLifetime::Permanent
         || e.level.is_some()
         || e.eligibility.is_some()
-        || e.availability.is_some()
-        || e.activation.is_some()
+        || branch.availability.is_some()
+        || branch.activation.is_some()
         || e.stage.is_some()
         || !e.restrictions.is_empty()
     {
         return None;
     }
-    for alternative in others {
-        if alternative.effects.is_empty() {
-            return None;
-        }
-        for branch in &alternative.effects {
-            let Some(OutcomeCondition::PriorRank {
-                subject,
-                comparison: GrantComparison::AtLeast,
-                rank: ProficiencyState::Ranked(rank),
-            }) = &branch.effect.availability
-            else {
-                return None;
-            };
-            if subject != &e.subject || *rank < e.rank {
-                return None;
-            }
-        }
-    }
     Some(FixedSkillGrant {
+        producer: None,
         field: e.field.clone(),
         subject: e.subject.clone(),
         rank: e.rank,
@@ -237,8 +197,8 @@ mod tests {
             .unwrap()
         };
         let original = record("feats-srd", get("general/level-1/armor-proficiency"));
-        support.observe(&original);
-        let resolver = |other: &SourceBackedRecord| {
+        support.observe(&crate::progression::RuleInputs::read(&original));
+        let resolver = |other: &crate::source_record::SourceBackedRecord| {
             let mut index = crate::source_record::SourceReferenceIndex::default();
             for target in [&original, other] {
                 index.insert_source(target.key(), target.source());
@@ -249,10 +209,14 @@ mod tests {
         let other = record("feats-srd", alternate.clone());
         let index = resolver(&other);
         assert!(resolve(&support, &source, &index).0.grants.is_empty());
-        support.observe(&other);
+        support.observe(&crate::progression::RuleInputs::read(&other));
         assert!(
             support
-                .interpret_with_links(&source, &[])
+                .interpret_with_links(
+                    &crate::progression::RuleInputs::read(&source),
+                    &[],
+                    &crate::progression::CreationInput::read(&source)
+                )
                 .0
                 .grants
                 .is_empty()
@@ -264,7 +228,7 @@ mod tests {
             matches!(checked.training.unwrap().subject,atlas_domain::ProficiencySubject::Skill{name} if name=="Athletics")
         );
         let grant = &mut evidence.grants[0];
-        grant.alternatives[1].effects[0].effect.availability = None;
+        grant.choice.as_mut().unwrap().options[1].slots[0].availability = None;
         assert!(guaranteed_training(grant).is_none());
         let decide =
             |raw: serde_json::Value| resolve(&support, &record("heritages", raw), &index).1;

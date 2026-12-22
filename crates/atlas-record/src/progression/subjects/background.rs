@@ -7,7 +7,7 @@ use crate::progression::{
     access::description,
     outcomes::{
         SourceDecisions,
-        background::{parse, parts, subject, training_body},
+        background::{mixed, parse, parts, subject, training_body},
         clauses, lore,
     },
     parse::proficiency_subject,
@@ -49,22 +49,6 @@ fn statements(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
     })
 }
 
-pub(in crate::progression) fn confirms_skill_choice(
-    text: &str,
-    choices: &[ProficiencySubject],
-) -> bool {
-    statements(text)
-        .filter(|(_, _, after)| clauses::independent_tail(after))
-        .flat_map(|(clause, body, _)| parts(body).filter_map(move |s| parse(clause, s)))
-        .filter(|award| {
-            award.is_choice()
-                && award.subjects.len() == choices.len()
-                && award.subjects.iter().all(|s| choices.contains(s))
-        })
-        .count()
-        == 1
-}
-
 fn conflict(result: &mut SourceDecisions, field: &str) {
     result.diagnostics.push(ProficiencyDiagnostic {
         field: field.to_owned(),
@@ -73,23 +57,17 @@ fn conflict(result: &mut SourceDecisions, field: &str) {
 }
 
 pub(super) fn reconcile(
-    record: &SourceBackedRecord,
-    item: ItemSourceView<'_>,
+    rules: &super::super::RuleInputs<'_>,
     lore_slots: &[String],
-    skills: Vec<ProficiencyOutcome>,
+    skills: Vec<PendingRank>,
 ) -> SourceDecisions {
+    let record = rules.record;
     let mut result = SourceDecisions::default();
-    let text = record
-        .authored_content_at(&SourceContentLocator {
-            record: record.key().clone(),
-            owners: vec![],
-            field: description().into(),
-        })
-        .value()
-        .unwrap_or_default();
-    let linked = lore::linked_background_slot(text, lore_slots);
+    let text = crate::progression::access::description_text(record).unwrap_or_default();
+    let reviewed = lore::binding(record);
+    let alternative = reviewed.and_then(|b| b.alternative.as_ref());
     let only_skill = match skills.as_slice() {
-        [s] => match &s.subject {
+        [s] => match &s.effect.subject {
             Skill { name } => Some(name.as_str()),
             _ => None,
         },
@@ -102,7 +80,14 @@ pub(super) fn reconcile(
     // disputed. Its structured mirrors must not become permanent proof.
     let (mut parsed, mut limited) = (Vec::new(), Vec::new());
     for &(clause, body, after) in &statements {
-        if let Some(claim) = parse(clause, body) {
+        let claim = if let Some(a) = alternative.filter(|a| {
+            a.clause == clause && body.contains(&a.name) && body.contains(&a.restriction)
+        }) {
+            mixed(clause, &a.name, &a.restriction)
+        } else {
+            parse(clause, body)
+        };
+        if let Some(claim) = claim {
             if clauses::independent_tail(after) {
                 parsed.push(claim);
             } else if claim.is_choice() || qualifies_training(after) {
@@ -112,15 +97,31 @@ pub(super) fn reconcile(
     }
     let mut slots = Vec::new();
     for (index, name) in lore_slots.iter().enumerate() {
-        if Some(index) == linked {
-            continue;
-        }
         let field = format!("/system/trainedSkills/lore/{index}");
         let Some(subject @ Lore { .. }) = subject(name) else {
             conflict(&mut result, &field);
             continue;
         };
-        let mut row = ProficiencyOutcome::fixed(field, subject, ProficiencyRank::Trained);
+        // A typed slot can mirror an inherited award or a named alternative.
+        // Require independent training before using such a slot as fixed proof.
+        if !parsed.iter().any(|p| p.subjects.contains(&subject)) {
+            if alternative.is_some_and(|a| a.name == *name) {
+                conflict(&mut result, &field);
+                continue;
+            }
+            let inherited = reviewed.and_then(|b| b.inherit.as_ref());
+            if inherited.is_some_and(|b| b.topics.contains(name))
+                || (text.contains("Additional Lore")
+                    && !inherited.is_some_and(|b| {
+                        text.matches("Additional Lore").count() == 1
+                            && text.contains(&b.clause)
+                            && b.topics.iter().any(|topic| lore_slots.contains(topic))
+                    }))
+            {
+                continue;
+            }
+        }
+        let mut row = PendingRank::fixed(field, subject, ProficiencyRank::Trained);
         let mut relevant = statements
             .iter()
             .filter(|(_, s, after)| clauses::independent_tail(after) && s.contains(" Lore"))
@@ -134,22 +135,22 @@ pub(super) fn reconcile(
                     clause == format!("You're trained in the {s} skill and the {corrected} skill.")
                 })
             {
-                conflict(&mut result, &row.field);
+                conflict(&mut result, &row.effect.field);
                 continue;
             }
             let Some(corrected) = proficiency_subject(corrected) else {
-                conflict(&mut result, &row.field);
+                conflict(&mut result, &row.effect.field);
                 continue;
             };
-            row.subject = corrected;
-            row.written = Some(clause.into());
+            row.effect.subject = corrected;
+            row.effect.written = Some(clause.into());
         }
         slots.push(row);
     }
     slots.extend(skills);
     slots.retain(|row| {
-        if limited.contains(&row.subject) {
-            conflict(&mut result, &row.field);
+        if limited.contains(&row.effect.subject) {
+            conflict(&mut result, &row.effect.field);
             return false;
         }
         true
@@ -157,17 +158,16 @@ pub(super) fn reconcile(
 
     // Structured rank writes have their own verified conditions and
     // prompt ordering. Do not introduce a second unconditional choice.
-    let rules = std::cell::LazyCell::new(|| class_choices::rules(item).unwrap_or_default());
     for (i, claim) in parsed.iter().enumerate() {
         let is_lore = !matches!(claim.subjects[0], Skill { .. });
         let slot = slots
             .iter()
-            .find(|slot| claim.subjects.contains(&slot.subject));
+            .find(|slot| claim.subjects.contains(&slot.effect.subject));
         if !claim.is_choice() && slot.is_some() {
             continue;
         }
         if !is_lore
-            && rules.iter().enumerate().any(|(index, rule)| {
+            && rules.indexed().any(|(index, rule)| {
                 let RuleSource::ActiveEffectLike(rule) = rule else {
                     return false;
                 };
@@ -183,7 +183,7 @@ pub(super) fn reconcile(
                         }
                         // Unknown object paths still need the checked prompt
                         // reader. A disjoint literal prompt is independent.
-                        crate::progression::awards::producer(item, index, p)
+                        crate::progression::awards::producer(rules, index, p)
                             .is_none_or(|(_, names)| names.iter().any(|name| overlaps(name)))
                     })
             })
@@ -193,7 +193,7 @@ pub(super) fn reconcile(
         let field = if claim.alternative.is_some()
             && let Some(row) = slot
         {
-            row.field.clone()
+            row.effect.field.clone()
         } else {
             description().into()
         };
@@ -204,7 +204,7 @@ pub(super) fn reconcile(
         {
             continue;
         }
-        slots.retain(|slot| !claim.subjects.contains(&slot.subject));
+        slots.retain(|slot| !claim.subjects.contains(&slot.effect.subject));
         if parsed
             .iter()
             .filter(|p| p.subjects == claim.subjects)
@@ -218,7 +218,7 @@ pub(super) fn reconcile(
         claim.emit(field, key, &mut result.grants);
     }
     for row in slots {
-        if let Lore { name } = &row.subject {
+        if let Lore { name } = &row.effect.subject {
             let unverified = statements.iter().any(|(_, s, after)| {
                 (s.contains(name)
                     && ((!clauses::independent_tail(after) && s.contains("either "))
@@ -232,10 +232,10 @@ pub(super) fn reconcile(
             let wrong_subject = parsed.iter().any(|p| {
                 matches!(p.subjects[0], Lore { .. })
                     && !p.is_choice()
-                    && !p.subjects.contains(&row.subject)
+                    && !p.subjects.contains(&row.effect.subject)
             });
             if unverified || (wrong_subject && lore_slots.len() == 1) {
-                conflict(&mut result, &row.field);
+                conflict(&mut result, &row.effect.field);
                 continue;
             }
         }

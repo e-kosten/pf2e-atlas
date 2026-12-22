@@ -7,6 +7,5 @@ digest = "0502aee8275a87c69a503738235728648718831c3004108feaaa0aa882930331"
 [[training.award]]
 key = "0:36"
 clause = "You become trained in Intimidation and gain the @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] skill feat. If you're already trained in Intimidation, you instead become trained in a skill of your choice."
-claim = [0]
-paths = ["system.skills.intimidation.rank"]
+claim = ["system.skills.intimidation.rank"]
 fallback = { condition = "you’re already trained in Intimidation", when = "trained" }

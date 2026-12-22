@@ -2,8 +2,9 @@
 //! The source rule identifies the affected armor. Its text supplies the
 //! breadth of the trigger, which is sometimes only partially automated.
 use super::*;
-use OutcomeCondition as Condition;
+use ActivationCondition as Condition;
 use ProficiencyRank::*;
+use atlas_domain::GuardTest;
 use atlas_domain::{
     ClassProficiency::{self, *},
     ProficiencyState,
@@ -15,11 +16,11 @@ use sha2::{Digest, Sha256};
 mod tests;
 
 fn class_rank(category: ClassProficiency, rank: ProficiencyRank, class: Option<&str>) -> Condition {
-    Condition::ClassFeatureRank {
+    Condition::Test(GuardTest::ClassFeatureRank {
         class: class.map(str::to_owned),
         subject: subject(category),
         rank,
-    }
+    })
 }
 
 fn subject(category: ClassProficiency) -> ProficiencySubject {
@@ -43,11 +44,11 @@ impl Schedule<'_> {
             .filter(|&base| base != target)
             .map(|base| match self.trigger {
                 ArmorTrigger::ClassFeature { class } => class_rank(base, rank, class.as_deref()),
-                ArmorTrigger::PriorRank => Condition::PriorRank {
+                ArmorTrigger::PriorRank => Condition::Test(GuardTest::PriorRank {
                     subject: subject(base),
                     rank: ProficiencyState::Ranked(rank),
                     comparison: GrantComparison::AtLeast,
-                },
+                }),
             })
             .collect::<Vec<_>>();
         if rank == Expert
@@ -55,7 +56,7 @@ impl Schedule<'_> {
         {
             triggers.push(Condition::All(vec![
                 class_rank(Unarmored, Expert, None),
-                Condition::Grant(GrantExpression::Level {
+                ActivationCondition::Test(GuardTest::Level {
                     comparison: GrantComparison::AtLeast,
                     level,
                 }),
@@ -75,17 +76,17 @@ impl Schedule<'_> {
         target: ClassProficiency,
         training: Option<&str>,
         eligibility: Option<&Condition>,
-    ) -> Vec<ProficiencyOutcome> {
+    ) -> Vec<PendingRank> {
         [Trained, Expert, Master, Legendary]
             .into_iter()
             .filter(|&rank| rank <= self.through)
             .filter_map(|rank| {
                 let written = if rank == Trained { training? } else { clause };
-                let mut row = ProficiencyOutcome::fixed(field.into(), subject(target), rank);
-                row.written = Some(written.to_owned());
-                row.eligibility = eligibility.cloned();
+                let mut row = PendingRank::fixed(field.into(), subject(target), rank);
+                row.effect.written = Some(written.to_owned());
+                row.effect.eligibility = eligibility.cloned();
                 if rank != Trained || eligibility.is_some() {
-                    row.selection = OutcomeSelection::Automatic;
+                    row.effect.selection = OutcomeSelection::Automatic;
                 }
                 if rank != Trained {
                     row.activation = Some(self.activation(target, rank));
@@ -94,59 +95,6 @@ impl Schedule<'_> {
             })
             .collect()
     }
-}
-
-fn training_key() -> String {
-    format!("{}:armor", super::super::access::description())
-}
-
-/// Projection of one checked additive award, in declaration order.
-pub struct ArmorTrainingSchedule<'a> {
-    pub categories: Vec<&'a ProficiencyOutcome>,
-    pub equipment: &'a [atlas_domain::ProficiencyEquipment],
-    pub unarmored_expert_level: u8,
-}
-
-/// Only verified additive armor grants receive this key. Bind the declared
-/// categories to their acquisition rows without interpreting upgrade branches.
-pub fn armor_training_schedule<'a>(
-    owner: &atlas_domain::RecordKey,
-    grant: &'a atlas_domain::ProficiencyGrant,
-) -> Option<ArmorTrainingSchedule<'a>> {
-    let review = reviewed::CATALOG
-        .as_ref()
-        .ok()?
-        .get(owner)?
-        .review
-        .as_ref()?;
-    let Rule::ArmorTraining {
-        base,
-        additional,
-        unarmored_expert_level,
-        ..
-    } = &review.rule
-    else {
-        return None;
-    };
-    if grant.key != training_key() {
-        return None;
-    }
-    let mut categories = Vec::new();
-    for target in base.iter().chain(additional) {
-        if let Armor::Category(category) = target {
-            categories.push(
-                grant
-                    .branches()
-                    .map(|(_, b)| &b.effect)
-                    .find(|p| p.rank == Trained && p.subject == subject(*category))?,
-            );
-        }
-    }
-    Some(ArmorTrainingSchedule {
-        categories,
-        equipment: &grant.equipment,
-        unarmored_expert_level: *unarmored_expert_level,
-    })
 }
 
 fn category(path: &str) -> Option<ClassProficiency> {
@@ -200,7 +148,7 @@ fn trained_by_subfeature(context: &Context<'_>, target: ClassProficiency) -> Opt
 pub(super) fn reviewed_ranks(
     context: &Context<'_>,
     evidence: &mut SourceDecisions,
-) -> std::collections::BTreeMap<usize, Vec<ProficiencyOutcome>> {
+) -> std::collections::BTreeMap<usize, Vec<PendingRank>> {
     let mut rows = std::collections::BTreeMap::new();
     let Some(Review {
         clause,
@@ -236,16 +184,16 @@ pub(super) fn reviewed_ranks(
     };
     let verified = written(clause) && initial.is_none_or(written);
     for target in targets {
-        let mut matches = context.rules.iter().enumerate().filter_map(|(i, r)| {
-            let RuleSource::ActiveEffectLike(effect) = r.as_ref()? else {
+        let candidate = context.rules.indexed().find_map(|(i, rule)| {
+            let RuleSource::ActiveEffectLike(effect) = rule else {
                 return None;
             };
-            (category(effect.path.as_value()?) == Some(target.category)).then_some(i)
+            let path = effect.path.as_value()?;
+            (category(path) == Some(target.category)).then_some((i, path))
         });
-        let index = matches.next();
-        let checked = index.filter(|&i| {
+        let checked = candidate.filter(|&(i, path)| {
             verified
-                && matches.next().is_none()
+                && !context.rules.conflicting_write(i, path)
                 && (!matches!(training, ArmorTrainingSource::Subfeature)
                     || trained_by_subfeature(context, target.category) == Some(true))
                 && context
@@ -256,11 +204,11 @@ pub(super) fn reviewed_ranks(
                     .and_then(|r| serde_json::to_vec(r).ok())
                     .is_some_and(|b| format!("{:x}", Sha256::digest(b)) == target.digest)
         });
-        let field = index.map_or_else(
+        let field = candidate.map_or_else(
             || super::super::access::description().into(),
-            |i| format!("/system/rules/{i}"),
+            |(i, _)| format!("/system/rules/{i}"),
         );
-        if let Some(i) = checked {
+        if let Some((i, _)) = checked {
             rows.insert(
                 i,
                 schedule.expand(&field, clause, target.category, initial, None),
@@ -300,10 +248,12 @@ pub(super) fn training(
     let prior = Condition::All(
         requires
             .iter()
-            .map(|&category| Condition::PriorRank {
-                subject: subject(category),
-                rank: ProficiencyState::Ranked(Trained),
-                comparison: GrantComparison::AtLeast,
+            .map(|&category| {
+                Condition::Test(GuardTest::PriorRank {
+                    subject: subject(category),
+                    rank: ProficiencyState::Ranked(Trained),
+                    comparison: GrantComparison::AtLeast,
+                })
             })
             .collect(),
     );
@@ -336,6 +286,6 @@ pub(super) fn training(
             }
         }
     }
-    grants.with_equipment(training_key(), Picks::Fixed, rows, equipment);
+    grants.with_equipment(format!("{field}:armor"), Picks::Fixed, rows, equipment);
     verified
 }

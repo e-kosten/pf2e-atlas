@@ -1,12 +1,81 @@
 //! Exact native heritage choices and ancestry feat membership.
+mod classes;
 use crate::{
     IndexError, ProgressionPage, SourceRelationshipDirection, SqliteIndexReader,
     progression::{FeatLevelSelection, indexed_key, page, query_limit},
     progression_paths::ancestry_feat_sql,
 };
 use atlas_domain::{OwnedContentLocator, RecordKey};
+use atlas_record::{
+    progression::access::selectable,
+    source_content::{ContentReferenceResolution, ContentReferenceTarget},
+    source_record::{SourceBackedRecord, SourceContentOutcome, SourceContentStatus},
+};
 use rusqlite::params;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+/// Compact owner context missing from the existing projection tables.
+/// Neither a candidate tag nor a chapter reference constitutes a grant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MembershipTerms {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selector: Option<selectable::MembershipTerms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    class_trait: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    chapters: Vec<Chapter>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Chapter {
+    key: RecordKey,
+    owners: [OwnedContentLocator; 1],
+}
+
+pub(crate) fn membership_terms(
+    record: &SourceBackedRecord,
+    content: &[SourceContentOutcome],
+) -> Option<MembershipTerms> {
+    let selector = selectable::membership_terms(record);
+    let class_trait = atlas_record::progression::class_sources::feature_trait(record);
+    let mut chapters = Vec::new();
+    for outcome in content {
+        let SourceContentStatus::Prepared(body) = &outcome.status else {
+            continue;
+        };
+        if body.locator.record != *record.key()
+            || !body.locator.owners.is_empty()
+            || body.locator.field != "/system/description/value"
+        {
+            continue;
+        }
+        for reference in &body.references {
+            if let ContentReferenceResolution::Resolved(ContentReferenceTarget::OwnedNode {
+                key,
+                owners,
+            }) = &reference.resolution
+                && let [page] = owners.as_slice()
+                && page.collection == "/pages"
+            {
+                let chapter = Chapter {
+                    key: key.clone(),
+                    owners: [page.clone()],
+                };
+                if !chapters.contains(&chapter) {
+                    chapters.push(chapter);
+                }
+            }
+        }
+    }
+    (selector.is_some() || class_trait.is_some() || !chapters.is_empty()).then_some(
+        MembershipTerms {
+            selector,
+            class_trait,
+            chapters,
+        },
+    )
+}
 
 pub struct ProgressionJournalLink {
     pub journal: RecordKey,
@@ -44,7 +113,11 @@ pub(crate) fn admitted_pack(alias: &str, packs: &str) -> String {
 
 pub(crate) fn native_ancestry_definitions(packs: &str) -> String {
     format!(
-        "heritage_choices AS MATERIALIZED (
+        "ancestry_names AS MATERIALIZED (
+             SELECT other.record_id,({other_name}) AS slug FROM records other
+             WHERE other.source_type='ancestry' AND other.document_kind='Item' AND {other_pack}
+         ),
+         heritage_choices AS MATERIALIZED (
              SELECT p.record_id AS source, h.root_record_id AS target,
                     r.key AS heritage_key, h.ancestry_slug AS slug
              FROM heritage_projection h
@@ -57,10 +130,8 @@ pub(crate) fn native_ancestry_definitions(packs: &str) -> String {
                    substr(p.key, length(p.pack_id)+2)
                AND {heritage_pack} AND {parent_pack}
                AND NOT EXISTS (
-                   SELECT 1 FROM records other
-                   WHERE other.record_id<>p.record_id AND other.source_type='ancestry'
-                     AND other.document_kind='Item' AND {other_pack}
-                     AND ({other_name})=h.ancestry_slug
+                   SELECT 1 FROM ancestry_names other
+                   WHERE other.record_id<>p.record_id AND other.slug=h.ancestry_slug
                      AND replace(p.name_lookup_key,' ','-') IS NOT h.ancestry_slug
                )
          ),
@@ -119,7 +190,16 @@ impl SqliteIndexReader {
             .reference_preparation
             .as_ref()
             .filter(|policy| policy.source_package.as_deref() == Some("pf2e"))
-            .map(|policy| Ok(serde_json::to_string(&policy.pack_systems)?))
+            .map(|policy| {
+                // Omitted and PF2e packs are admitted. Only explicit
+                // exclusions need to travel through the membership joins.
+                let excluded = policy
+                    .pack_systems
+                    .iter()
+                    .filter(|(_, system)| system.as_deref() != Some("pf2e"))
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                Ok(serde_json::to_string(&excluded)?)
+            })
             .transpose()
     }
 
@@ -202,18 +282,15 @@ impl SqliteIndexReader {
         let sql = format!(
             "WITH links AS (
                  SELECT DISTINCT r.key AS source,target.key AS journal,
-                     o.target_owners_json AS owners,lu.definition_terms AS title
+                     lu.owners_json AS owners,lu.definition_terms AS title
                  FROM json_each(?1) requested
                  CROSS JOIN records r ON r.key=requested.value
-                 CROSS JOIN relationship_occurrences o ON o.record_id=r.record_id
-                 CROSS JOIN records target ON target.record_id=o.target_record_id
+                 CROSS JOIN record_progression h ON h.record_id=r.record_id AND h.part=0
+                 CROSS JOIN json_each(h.membership_json,'$.chapters') chapter
+                 CROSS JOIN records target ON target.key=json_extract(chapter.value,'$.key')
                  CROSS JOIN lexical_units lu ON lu.record_id=target.record_id
-                  AND lu.owners_json=o.target_owners_json AND lu.unit_kind='owned_name'
-                 WHERE o.origin='content' AND o.field_path='/system/description/value'
-                   AND o.owners_json='[]' AND o.resolution='resolved_owned'
-                   AND target.document_kind='JournalEntry' AND (?2 IS NULL OR target.key=?2)
-                   AND json_array_length(o.target_owners_json)=1
-                   AND json_extract(o.target_owners_json,'$[0].collection')='/pages'
+                  AND lu.owners_json=json_extract(chapter.value,'$.owners') AND lu.unit_kind='owned_name'
+                 WHERE target.document_kind='JournalEntry' AND (?2 IS NULL OR target.key=?2)
                    AND {scope}
              )
              SELECT source,journal,owners,title FROM links GROUP BY source HAVING count(*)=1"

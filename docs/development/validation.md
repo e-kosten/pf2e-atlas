@@ -40,14 +40,30 @@ List, Graph, exact selections, grouped offers and incoming provider reads. Run
 from the checkout with the matching source pin and a compatible task index.
 
 ```sh
-ATLAS_AUDIT_INDEX="$PWD/.atlas/workspace.sqlite" \
-ATLAS_AUDIT_SOURCE="/path/to/pinned/pf2e" \
-ATLAS_AUDIT_CANDIDATE="$(git rev-parse HEAD)" \
-ATLAS_AUDIT_REPORT="$PWD/.atlas/route-qualification.json" \
+export ATLAS_AUDIT_INDEX="$PWD/.atlas/workspace.sqlite"
+export ATLAS_AUDIT_SOURCE="/path/to/pinned/pf2e"
+export ATLAS_PF2E_SOURCE="$ATLAS_AUDIT_SOURCE"
+export ATLAS_PROGRESSION_CORPUS="$ATLAS_AUDIT_INDEX"
+export ATLAS_TRAINING_REPORT="$PWD/.atlas/training.json"
+export ATLAS_AUDIT_CANDIDATE="$(git rev-parse HEAD)"
+export ATLAS_AUDIT_REPORT="$PWD/.atlas/route-qualification.json"
+export ATLAS_AUDIT_EARLIER="$PWD/.atlas/earlier-awards.json"
+
+cargo test --locked -p atlas-record --lib progression:: -- --include-ignored
+cargo test --locked -p atlas-ingest --lib audit_prerequisite_declarations -- --ignored
+cargo test --locked -p atlas-index --lib progression -- --include-ignored
+cargo test --locked -p atlas-cli --test progression -- --include-ignored
 cargo test --locked -p atlas-app-service --lib progression:: -- --ignored --nocapture
 ```
 
-Use the local PF2e checkout matching the index for `ATLAS_AUDIT_SOURCE`.
+Run these commands in order on the committed candidate. The service compares
+rendered training groups with the report written by the record audit. The
+ingest audit checks the pin against the prepared index. The index audit walks
+reverse pages against all matching witnesses, including lookahead and empty
+pages. The earlier-awards report checks that an earlier selection and a
+declaration of the same award share one connection in both directions.
+Use separate files for each candidate and keep reports outside version control.
+
 The ignored tests also compare choice captions to the pinned English catalog
 and print SQL and content read counts for representative pages. Compare counts
 on the same pages and generation. Inspect new label keys and changes to parent

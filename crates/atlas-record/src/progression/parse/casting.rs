@@ -1,3 +1,4 @@
+use crate::progression::{CastingEvidence, EntryConditionExt, EntryTest};
 mod qualified;
 
 use super::super::{CastingRequirement, NamedSpellAccess, SpellQualification};
@@ -50,7 +51,8 @@ impl ClauseParser<'_> {
         self.atom(fragment).filter(|atom| {
             matches!(
                 atom,
-                Expression::Record { .. } | Expression::AttributeMinimum { .. }
+                Expression::Test(EntryTest::Record { .. })
+                    | Expression::Test(EntryTest::AttributeMinimum { .. })
             )
         })
     }
@@ -97,7 +99,10 @@ impl ClauseParser<'_> {
                 return self.named_spell(operand, name, None);
             }
         };
-        Some(Expression::Casting { requirement })
+        Some(Expression::Test(EntryTest::Casting {
+            requirement,
+            evidence: CastingEvidence::Standard,
+        }))
     }
 
     fn named_spell(
@@ -122,16 +127,20 @@ impl ClauseParser<'_> {
             .index
             .resolve_spell(mapping, name.text, qualification)?;
         let label = label.or_else(|| mapping.map(|_| operand.text.to_owned()));
-        (&candidate.key != self.owner).then(|| Expression::Casting {
-            requirement: CastingRequirement::NamedSpell {
-                record_key: candidate.key.clone(),
-                name: candidate.name.clone(),
-                qualification,
-                operand_range: operand.range(),
-                text_range: name.range(),
-                access,
-                label,
-            },
+        (&candidate.key != self.owner).then(|| {
+            Expression::Test(EntryTest::Casting {
+                requirement: CastingRequirement::NamedSpell {
+                    record_key: candidate.key.clone(),
+                    qualification,
+                    access,
+                },
+                evidence: CastingEvidence::NamedSpell {
+                    name: candidate.name.clone(),
+                    operand_range: operand.range(),
+                    text_range: name.range(),
+                    label,
+                },
+            })
         })
     }
 }

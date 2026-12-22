@@ -1,31 +1,36 @@
 //! Only admitted linked records may supply evidence for a claim.
-//! Publication, deep validation and page replay use the same interpreter.
+//! Publication and deep validation use the same interpreter.
 use super::*;
+use atlas_domain::GuardTest;
 use atlas_domain::RecordKey;
 use reviewed::{CATALOG, evidence::Rule, sentence};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::LazyLock};
 
-pub(super) fn description(record: &SourceBackedRecord) -> Option<&str> {
-    record
-        .authored_content_at(&crate::source_content::SourceContentLocator {
-            record: record.key().clone(),
-            owners: vec![],
-            field: "/system/description/value".into(),
-        })
-        .value()
-}
+pub(super) use crate::progression::access::description_text as description;
 
-/// Check the actual granted subject. Ordinary Lore can have the same kind
-/// of proficiency definition without prohibiting standard increases.
-pub fn restricts_increases(record: &SourceBackedRecord, name: &str) -> bool {
-    description(record).is_some_and(|text| {
-        ["rank in", "in"].iter().any(|prefix| {
-            text.contains(&format!(
-                "you can't increase your proficiency {prefix} {name} by any other means."
-            ))
-        })
-    })
+/// Wording drift is a declaration audit finding. The restriction survives it
+/// only for the original owner and its actual, accepted Trained witness.
+pub fn restricted_lore(record: &SourceBackedRecord, evidence: &ProficiencyEvidence) -> Vec<String> {
+    let Some(review) = CATALOG
+        .as_ref()
+        .ok()
+        .and_then(|c| c.get(record.key()))
+        .and_then(|e| e.lore.as_ref())
+        .and_then(|b| b.restricted.as_ref())
+    else {
+        return Vec::new();
+    };
+    let present = evidence.grants.iter().any(|g| {
+        g.inherited_from.is_none()
+            && g.ranks().any(|(_, _, row)| {
+                row.rank == ProficiencyRank::Trained
+                    && row.selection == OutcomeSelection::Fixed
+                    && row.lifetime.supports_permanent_training()
+                    && matches!(&row.subject,ProficiencySubject::Lore{name} if name==&review.name)
+            })
+    });
+    present.then(|| review.name.clone()).into_iter().collect()
 }
 
 enum Witness<'a> {
@@ -37,16 +42,20 @@ enum Witness<'a> {
 }
 
 impl Witness<'_> {
-    fn verified(&self, record: &SourceBackedRecord) -> bool {
+    fn verified(&self, rules: &RuleInputs<'_>) -> bool {
+        let record = rules.record;
         match self {
             Self::Daily(expected) => {
-                let evidence = proficiency_evidence(record);
+                let evidence = ProficiencySupport::default()
+                    .interpret_with_links(rules, &[], &CreationInput::read(record))
+                    .0;
                 SourceNodeView::from(record.source())
                     .name()
                     .value()
                     .is_some_and(|n| n == *expected)
                     && evidence.grants.iter().any(|grant| {
-                        let [alt] = grant.alternatives.as_slice() else {
+                        let mut options = grant.rank_options();
+                        let (Some(alt), None) = (options.next(), options.next()) else {
                             return false;
                         };
                         let [branch] = alt.effects.as_slice() else {
@@ -55,7 +64,7 @@ impl Witness<'_> {
                         alt.picks == 1
                             && branch.effect.subject == selected_skill()
                             && branch.effect.rank == ProficiencyRank::Trained
-                            && members().all(|m| branch.effect.members.contains(&m))
+                            && members().all(|m| branch.members.contains(&m))
                             && matches!(
                                 branch.effect.lifetime,
                                 atlas_domain::GrantLifetime::Temporary {
@@ -87,25 +96,26 @@ impl Witness<'_> {
 #[derive(Default)]
 struct Links {
     targets: BTreeMap<&'static RecordKey, Vec<(&'static RecordKey, Witness<'static>)>>,
-    linked_owners: std::collections::BTreeSet<&'static RecordKey>,
+    #[cfg(test)]
     dependencies: BTreeMap<&'static RecordKey, Vec<&'static RecordKey>>,
-    grants: BTreeMap<&'static str, &'static RecordKey>,
+    additional_lore: Option<&'static RecordKey>,
 }
 
 static LINKS: LazyLock<Links> = LazyLock::new(|| {
     let mut links = Links::default();
     for (owner, entry) in CATALOG.iter().flatten() {
         let mut link = |target: &'static RecordKey, witness: Witness<'static>| {
-            if !matches!(witness, Witness::Clause(_)) {
-                links.linked_owners.insert(owner);
-            }
             links
                 .targets
                 .entry(target)
                 .or_default()
                 .push((owner, witness));
+            #[cfg(test)]
             links.dependencies.entry(owner).or_default().push(target);
         };
+        for paired in entry.paired.iter().flat_map(|p| &p.options) {
+            link(&paired.target, Witness::Feat);
+        }
         for pair in entry
             .training
             .iter()
@@ -128,9 +138,7 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
                     }
                 }
             }
-            Rule::LoreIncreases { title, .. } => {
-                links.grants.insert(title, owner);
-            }
+            Rule::LoreIncreases { .. } => links.additional_lore = Some(owner),
             Rule::DailyChoice {
                 parent: Some(parent),
                 name: Some(name),
@@ -152,43 +160,36 @@ static LINKS: LazyLock<Links> = LazyLock::new(|| {
 
 #[derive(Default)]
 pub struct ProficiencySupport {
-    schedules: BTreeMap<&'static RecordKey, lore::Schedule>,
+    pub(super) additional_lore: Option<&'static RecordKey>,
     pub(super) verified: BTreeMap<(&'static RecordKey, &'static RecordKey), Option<u8>>,
 }
 
 impl ProficiencySupport {
-    pub fn needs_links(record: &SourceBackedRecord) -> bool {
-        LINKS.linked_owners.contains(record.key()) || lore::may_inherit(record)
-    }
-
+    #[cfg(test)]
     pub fn dependencies(record: &SourceBackedRecord) -> Vec<&'static RecordKey> {
         let mut deps = LINKS
             .dependencies
             .get(record.key())
             .cloned()
             .unwrap_or_default();
-        if let Some(reference) = lore::linked_grant(record)
-            && let Some(target) = LINKS.grants.get(reference)
+        if lore::inheritance(record).is_some()
+            && let Some(target) = LINKS.additional_lore
         {
-            deps.push(*target);
+            deps.push(target);
         }
         deps
     }
 
-    pub(super) fn schedule(&self, reference: &str) -> Option<(&RecordKey, &lore::Schedule)> {
-        let key = *LINKS.grants.get(reference)?;
-        Some((key, self.schedules.get(key)?))
-    }
-    pub fn observe(&mut self, record: &SourceBackedRecord) {
-        if let Some(&key) = LINKS.grants.values().find(|k| **k == record.key()) {
-            self.schedules.remove(key);
-            if let Some(schedule) = lore::verified_schedule(record) {
-                self.schedules.insert(key, schedule);
-            }
+    pub fn observe(&mut self, rules: &RuleInputs<'_>) {
+        let record = rules.record;
+        if let Some(key) = LINKS.additional_lore
+            && key == record.key()
+        {
+            self.additional_lore = lore::schedule_base(record).map(|_| key);
         }
         if let Some((key, witnesses)) = LINKS.targets.get_key_value(record.key()) {
             for (owner, witness) in witnesses {
-                if witness.verified(record) {
+                if witness.verified(rules) {
                     self.verified.insert(
                         (owner, key),
                         crate::progression::timing::provider_level(record),
@@ -258,7 +259,7 @@ impl ProficiencySupport {
                 trigger,
                 expires: Expiration::WithSource { source },
                 ..
-            } = &mut row.lifetime
+            } = &mut row.effect.lifetime
             else {
                 continue;
             };
@@ -268,7 +269,7 @@ impl ProficiencySupport {
             });
             if !valid {
                 *trigger = OutcomeTrigger::Unknown;
-                diagnostic(&row.field, ProficiencyIssue::MissingWitness);
+                diagnostic(&row.effect.field, ProficiencyIssue::MissingWitness);
             }
         }
 
@@ -294,11 +295,11 @@ impl ProficiencySupport {
             } => {
                 let subject = ProficiencySubject::Lore { name: lore.clone() };
                 // Only a single matching, verified formula can witness this correction.
-                let affected = |row: &ProficiencyOutcome| {
-                    row.subject == subject
-                        && row.producer.is_none()
-                        && row.rank == ProficiencyRank::Expert
-                        && matches!(row.activation, Some(OutcomeCondition::Any(_)))
+                let affected = |row: &PendingRank| {
+                    row.effect.subject == subject
+                        && row.effect.producer.is_none()
+                        && row.effect.rank == ProficiencyRank::Expert
+                        && matches!(row.activation, Some(ActivationCondition::Any(_)))
                 };
                 let valid = written(&review.clause)
                     && linked(action, None)
@@ -307,23 +308,23 @@ impl ProficiencySupport {
                     if !affected(row) {
                         return true;
                     }
-                    diagnostic(&row.field, ProficiencyIssue::Conflict);
+                    diagnostic(&row.effect.field, ProficiencyIssue::Conflict);
                     if !valid {
                         return false;
                     }
-                    row.activation = Some(OutcomeCondition::PriorRank {
+                    row.activation = Some(ActivationCondition::Test(GuardTest::PriorRank {
                         subject: ProficiencySubject::SkillGroup { group: *group },
                         comparison: GrantComparison::AtLeast,
                         rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Legendary),
-                    });
-                    row.written = Some(review.clause.clone());
+                    }));
+                    row.effect.written = Some(review.clause.clone());
                     true
                 });
             }
             Rule::DailyPicks { gates, .. } => {
                 // Later gates depend on all earlier gates as well.
                 for row in evidence.grants.iter_mut() {
-                    let Some(stage) = &mut row.stage else {
+                    let Some(stage) = &mut row.effect.stage else {
                         continue;
                     };
                     let Some(selector) = stage.selector.as_deref() else {
@@ -355,10 +356,10 @@ impl ProficiencySupport {
                     return;
                 };
                 evidence.grants.retain(|row| {
-                    if row.stage.is_none() || row.rank < gate.rank {
+                    if row.effect.stage.is_none() || row.effect.rank < gate.rank {
                         return true;
                     }
-                    diagnostic(&row.field, ProficiencyIssue::MissingWitness);
+                    diagnostic(&row.effect.field, ProficiencyIssue::MissingWitness);
                     false
                 });
             }

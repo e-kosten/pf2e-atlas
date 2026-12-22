@@ -7,4 +7,4 @@ digest = "ecdc2825acf310601e9aef89aaa1836b59efa7dc863f137378ff03d4015c547a"
 [[training.award]]
 key = "1:420:1"
 clause = "You become trained in Society and Katapesh Lore; if you were already trained, you become an expert instead."
-grant = [{ subjects = ["Katapesh Lore"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Katapesh Lore"], selection = "automatic", rank = "trained_or_expert" }]

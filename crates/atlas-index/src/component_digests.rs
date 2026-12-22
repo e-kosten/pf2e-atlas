@@ -71,10 +71,11 @@ impl DerivedComponents {
         record: PreparedRecordRef<'_>,
         label: &str,
         audience: atlas_record::source_content::ContentAudience,
+        creation: &atlas_record::progression::CreationProjection<'_>,
     ) -> Result<Self, IndexError> {
         let source = record.source;
         let mut ids = crate::projections::ProjectionIds::default();
-        let rows = crate::projections::root_rows(source, label, 0, &mut ids)?;
+        let rows = crate::projections::root_rows(source, label, 0, &mut ids, creation)?;
         let sections = crate::selected_sections::project(
             &source.record,
             record.selection,
@@ -121,8 +122,9 @@ impl ComponentDigests {
         record: PreparedRecordRef<'_>,
         label: &str,
         audience: atlas_record::source_content::ContentAudience,
+        creation: &atlas_record::progression::CreationProjection<'_>,
     ) -> Result<Self, IndexError> {
-        Ok(DerivedComponents::project(record, label, audience)?.digests)
+        Ok(DerivedComponents::project(record, label, audience, creation)?.digests)
     }
     pub(crate) fn read(c: &Connection, id: i64) -> Result<Option<Self>, IndexError> {
         let row: Option<(String, String)> = c
@@ -303,6 +305,7 @@ pub(crate) fn actual(
         },
         &label,
         context.audience,
+        &crate::prepared_progression::creation_projection(c, &source)?,
     )
 }
 pub(crate) fn validate_present(

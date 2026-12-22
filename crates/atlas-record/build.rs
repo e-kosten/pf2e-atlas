@@ -30,6 +30,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "declarations.rs",
         "build.rs",
         "src/progression/outcomes/evidence/types.rs",
+        "src/progression/outcomes/evidence/lore.rs",
+        "src/progression/outcomes/evidence/admission.rs",
         "src/progression/outcomes/evidence/validation.rs",
         "src/progression/outcomes/catalog/types.rs",
         "src/progression/outcomes/catalog/validation.rs",

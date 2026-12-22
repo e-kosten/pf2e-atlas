@@ -7,8 +7,7 @@ digest = "ff93d6b5b56c36ab69a8114fa3f9b569ac19106dc53e2ea317c4f66b54295826"
 [[training.award]]
 key = "1:64"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.diplomacy.rank", "system.skills.society.rank"]
+claim = ["system.skills.diplomacy.rank", "system.skills.society.rank"]
 fallback = { condition = "you would automatically become trained in Diplomacy or Society", affected = true }
 
 [[training.award]]

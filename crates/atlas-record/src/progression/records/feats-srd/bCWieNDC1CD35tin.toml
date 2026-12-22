@@ -7,11 +7,10 @@ digest = "4b7f7a639933ed67fb826e3a0b1c8534fb44fc56e7dea7c0660a944aee50aca8"
 [[training.award]]
 key = "selection"
 clause = "In addition, you become trained in Stealth or Thievery plus one skill of your choice; if you are already trained in both Stealth and Thievery, you become trained in an additional skill of your choice."
-claim = [1]
-paths = ["{item|flags.system.rulesSelections.rogueDedication}"]
-prompts = [{ rule = 0, flag = "rogueDedication" }]
+claim = ["{item|flags.system.rulesSelections.rogueDedication}"]
+prompts = ["rogueDedication"]
 picks = 1
-grant = [{ subjects = ["Stealth", "Thievery"], selection = "named", rule = 1, prompt = 0, option = 0 }]
+grant = [{ subjects = ["Stealth", "Thievery"], selection = "named", source = 0, prompt = "rogueDedication", option = 0 }]
 fallback = { condition = "you’re already trained in both Stealth and Thievery", when = "trained" }
 
 [[training.award]]

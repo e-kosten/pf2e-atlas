@@ -123,3 +123,35 @@ it("preserves training provenance without trying to open a structural field", ()
   ];
   expect(qualificationSource(route)).toEqual(exact);
 });
+
+it("offers the provider reading for an unresolved declaration only", () => {
+  const route: ProgressionAccessOccurrenceView = {
+    id: "award",
+    kind: "declared_grant",
+    provider: "provider",
+    target: "target",
+    label: "Grants",
+    mechanism: { kind: "declared_grant" },
+    qualification: {
+      route_requirements: { kind: "covered" },
+      prerequisite_policy: "applies",
+    },
+    award: {
+      timing: { trigger: "acquisition", earliest_level: null },
+      receipt: {
+        lane: "declared",
+        role: "display_only",
+        field: "/system/rules/1/uuid",
+        target: "target",
+      },
+    },
+  };
+  expect(qualificationSource(route)?.record_key).toBe(route.provider);
+  for (const kind of ["fixed_grant", "scheduled_grant"] as const) {
+    expect(
+      qualificationSource({ ...route, kind: "grant", mechanism: { kind } }),
+    ).toBeUndefined();
+  }
+  route.award!.receipt.declaration = { evaluation: "on_grant" };
+  expect(qualificationSource(route)).toBeUndefined();
+});

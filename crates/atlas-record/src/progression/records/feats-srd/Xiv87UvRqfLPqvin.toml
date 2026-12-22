@@ -7,9 +7,9 @@ digest = "3c24e68e304b5363773e9f9326fa7f1d08ade3801d8b543b1ae5e4f18202d713"
 [[training.award]]
 key = "1:95:0"
 clause = "You become trained in Society and in Theater Lore; if you were already trained in either, you become an expert in that skill instead."
-grant = [{ subjects = ["Society"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Society"], selection = "automatic", rank = "trained_or_expert" }]
 
 [[training.award]]
 key = "1:95:1"
 clause = "You become trained in Society and in Theater Lore; if you were already trained in either, you become an expert in that skill instead."
-grant = [{ subjects = ["Theater Lore"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Theater Lore"], selection = "automatic", rank = "trained_or_expert" }]

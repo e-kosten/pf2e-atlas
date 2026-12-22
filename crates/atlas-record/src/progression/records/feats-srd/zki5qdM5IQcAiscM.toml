@@ -7,6 +7,10 @@ digest = "3f6f17110fabcdde77dda39ff16b49d3c476c34fc4bc928b99ebba6409ce62ea"
 [[training.award]]
 key = "0:153"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.arcana.rank", "system.skills.nature.rank"]
+claim = ["system.skills.arcana.rank", "system.skills.nature.rank"]
 fallback = { condition = "you would automatically become trained in Arcana or Nature", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Elf Lore."
+via = "schedule"
+topics = ["Elf Lore"]

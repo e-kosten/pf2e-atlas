@@ -1,8 +1,10 @@
 use super::*;
+use crate::progression::EntryTest;
 use ProficiencyRank::*;
-use atlas_domain::{GrantComparison, GrantExpression};
+use atlas_domain::GuardTest;
+use atlas_domain::{ActivationCondition, GrantComparison};
 
-fn outcomes(rules: Value) -> Vec<ProficiencyOutcome> {
+fn outcomes(rules: Value) -> Vec<atlas_domain::BoundRank> {
     proficiency_evidence(&record(
         "feats-srd",
         json!({
@@ -16,15 +18,15 @@ fn eligible(
     name: &str,
     comparison: GrantComparison,
     rank: Option<ProficiencyRank>,
-) -> OutcomeCondition {
-    OutcomeCondition::PriorRank {
+) -> ActivationCondition {
+    ActivationCondition::Test(GuardTest::PriorRank {
         subject: atlas_domain::ProficiencySubject::Skill { name: name.into() },
         comparison,
         rank: rank.map_or(
             atlas_domain::ProficiencyState::Untrained,
             atlas_domain::ProficiencyState::Ranked,
         ),
-    }
+    })
 }
 
 fn upgrade(skill: &str, value: Value) -> Value {
@@ -59,29 +61,31 @@ fn captivator_and_guerrilla_preserve_entry_eligibility_independently_of_prompt_a
         let rows = outcomes(json!(rules));
         assert_eq!(rows.len(), 4);
         for (i, row) in rows.iter().enumerate() {
-            assert_eq!(row.selection, OutcomeSelection::Named);
-            assert_eq!(row.producer, Some(0));
-            assert_eq!(row.option, Some(i));
-            assert_eq!(row.field, format!("/system/rules/{}", i + 1));
+            assert_eq!(row.effect.selection, OutcomeSelection::Named);
+            assert_eq!(row.effect.producer, Some(0));
+            assert_eq!(row.effect.option, Some(i));
+            assert_eq!(row.effect.field, format!("/system/rules/{}", i + 1));
             assert_eq!(
-                timing::initial_proficiency(Some(2), row),
+                timing::initial_proficiency(Some(2), &row.effect, row.condition.as_ref()),
                 atlas_domain::OutcomeTiming {
                     trigger: atlas_domain::OutcomeTrigger::Acquisition,
                     earliest_level: Some(2)
                 }
             );
-            assert!(matches!(&row.availability,Some(OutcomeCondition::Any(v)) if v.len()==2));
-            assert!(row.activation.is_none());
+            assert!(
+                matches!(&row.context.availability,Some(ActivationCondition::Any(v)) if v.len()==2)
+            );
+            assert!(row.condition.is_none());
         }
         assert_eq!(
-            rows[0].eligibility,
+            rows[0].effect.eligibility,
             Some(eligible("Deception", GrantComparison::Exact, None))
         );
         let trained = eligible("Deception", GrantComparison::Exact, Some(Trained));
         assert_eq!(
-            rows[1].eligibility,
+            rows[1].effect.eligibility,
             Some(if both {
-                OutcomeCondition::All(vec![
+                ActivationCondition::All(vec![
                     trained,
                     eligible("Thievery", GrantComparison::AtLeast, Some(Trained)),
                 ])
@@ -89,12 +93,12 @@ fn captivator_and_guerrilla_preserve_entry_eligibility_independently_of_prompt_a
                 trained
             })
         );
-        assert_eq!(rows[1].rank, Expert);
+        assert_eq!(rows[1].effect.rank, Expert);
         rules[0]["rollOption"] = json!("stale");
         rules.push(upgrade("medicine", json!(1)));
         let rows = outcomes(json!(rules));
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].selection, OutcomeSelection::Fixed);
+        assert_eq!(rows[0].effect.selection, OutcomeSelection::Fixed);
     }
 }
 
@@ -117,13 +121,13 @@ fn dandy_automatically_resolves_two_independent_ranks() {
     assert_eq!(rows.len(), 4);
     assert!(
         rows.iter()
-            .all(|r| r.selection == OutcomeSelection::Automatic)
+            .all(|r| r.effect.selection == OutcomeSelection::Automatic)
     );
-    assert_eq!(rows[0].producer, Some(0));
-    assert_eq!(rows[2].producer, Some(2));
-    assert_eq!(rows[0].rank, Expert);
+    assert_eq!(rows[0].effect.producer, Some(0));
+    assert_eq!(rows[2].effect.producer, Some(2));
+    assert_eq!(rows[0].effect.rank, Expert);
     assert_eq!(
-        rows[0].eligibility,
+        rows[0].effect.eligibility,
         Some(eligible(
             "Deception",
             GrantComparison::AtLeast,
@@ -131,7 +135,7 @@ fn dandy_automatically_resolves_two_independent_ranks() {
         ))
     );
     assert_eq!(
-        rows[3].eligibility,
+        rows[3].effect.eligibility,
         Some(eligible("Society", GrantComparison::AtMost, None))
     );
 }
@@ -166,7 +170,8 @@ fn daily_consumers_must_agree_on_one_effect_and_preserve_the_first_witness() {
     let [grant] = duplicate.grants.as_slice() else {
         panic!()
     };
-    let [choice] = grant.alternatives.as_slice() else {
+    let choices: Vec<_> = grant.rank_options().collect();
+    let [choice] = choices.as_slice() else {
         panic!()
     };
     assert_eq!(choice.picks, 1);
@@ -181,7 +186,7 @@ fn daily_consumers_must_agree_on_one_effect_and_preserve_the_first_witness() {
         assert!(
             bindings
                 .iter()
-                .any(|row| row.subject == skill(name) && row.rank == Trained)
+                .any(|row| row.effect.subject == skill(name) && row.effect.rank == Trained)
         );
     }
 
@@ -194,9 +199,16 @@ fn daily_consumers_must_agree_on_one_effect_and_preserve_the_first_witness() {
     let [daily, fixed] = mixed.grants.as_slice() else {
         panic!()
     };
-    assert_eq!(daily.alternatives[0].effects[0].effect.producer, Some(0));
     assert_eq!(
-        fixed.alternatives[0].effects[0].effect.subject,
+        daily.rank_options().next().unwrap().effects[0]
+            .effect
+            .producer,
+        Some(0)
+    );
+    assert_eq!(
+        fixed.rank_options().next().unwrap().effects[0]
+            .effect
+            .subject,
         skill("Athletics")
     );
 
@@ -216,7 +228,7 @@ fn daily_consumers_must_agree_on_one_effect_and_preserve_the_first_witness() {
         assert!(!evidence.diagnostics.is_empty());
         let rows = evidence.bindings();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].subject, skill("Athletics"));
+        assert_eq!(rows[0].effect.subject, skill("Athletics"));
     }
 }
 
@@ -249,23 +261,23 @@ fn longevity_requires_exact_expiration_and_bound_selection() {
         let rows = proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
         assert_eq!(rows.len(), 16);
         for row in rows {
-            let ProficiencySubject::Skill { name } = row.subject else {
+            let ProficiencySubject::Skill { name } = row.effect.subject else {
                 panic!()
             };
-            assert_eq!(row.selection, OutcomeSelection::Open);
-            assert_eq!(row.rank, Expert);
+            assert_eq!(row.effect.selection, OutcomeSelection::Open);
+            assert_eq!(row.effect.rank, Expert);
             assert_eq!(
-                row.eligibility,
+                row.effect.eligibility,
                 Some(eligible(&name, GrantComparison::Exact, Some(Trained)))
             );
-            assert_eq!(row.lifetime.duration(), OutcomeDuration::Temporary);
-            assert_eq!(row.lifetime.parent(), Some(parent));
+            assert_eq!(row.effect.lifetime.duration(), OutcomeDuration::Temporary);
+            assert_eq!(row.effect.lifetime.parent(), Some(parent));
         }
         let rules = doc["system"]["rules"].as_array_mut().unwrap();
         rules.insert(0, json!({"key":"Note"}));
         let moved = proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
         assert_eq!(moved.len(), 16);
-        assert_eq!(moved[0].producer, Some(1));
+        assert_eq!(moved[0].effect.producer, Some(1));
         let mut other = doc.clone();
         other["_id"] = json!("LongevityExample");
         assert!(
@@ -291,14 +303,20 @@ fn canny_acumen_keeps_later_master_on_the_same_selected_target() {
     ]));
     assert_eq!(rows.len(), 4);
     for group in rows.as_chunks::<2>().0 {
-        assert_eq!(group[0].option, group[1].option);
-        assert_eq!(group[0].subject, group[1].subject);
-        assert_eq!((group[0].level, group[0].rank), (None, Expert));
-        assert_eq!((group[1].level, group[1].rank), (Some(17), Master));
+        assert_eq!(group[0].effect.option, group[1].effect.option);
+        assert_eq!(group[0].effect.subject, group[1].effect.subject);
+        assert_eq!(
+            (group[0].effect.level, group[0].effect.rank),
+            (None, Expert)
+        );
+        assert_eq!(
+            (group[1].effect.level, group[1].effect.rank),
+            (Some(17), Master)
+        );
     }
-    assert_eq!(rows[0].subject, ProficiencySubject::Perception);
+    assert_eq!(rows[0].effect.subject, ProficiencySubject::Perception);
     assert_eq!(
-        rows[2].subject,
+        rows[2].effect.subject,
         ProficiencySubject::SavingThrow {
             save: ActorSave::Will
         }
@@ -342,9 +360,12 @@ fn background_options_retain_the_prompt_entry_for_both_strings_and_objects() {
         let rows = read(json!([prompt, effect]));
         assert_eq!(rows.len(), 2);
         for (i, name) in expected.iter().enumerate() {
-            assert_eq!(rows[i].subject, skill(name));
-            assert_eq!(rows[i].selection, OutcomeSelection::Named);
-            assert_eq!((rows[i].producer, rows[i].option), (Some(0), Some(i)));
+            assert_eq!(rows[i].effect.subject, skill(name));
+            assert_eq!(rows[i].effect.selection, OutcomeSelection::Named);
+            assert_eq!(
+                (rows[i].effect.producer, rows[i].effect.option),
+                (Some(0), Some(i))
+            );
         }
         assert!(read(json!([effect, prompt])).is_empty());
         assert!(read(json!([prompt, effect, prompt])).is_empty());
@@ -369,15 +390,15 @@ fn object_choice_cannot_cross_product_skill_with_rank() {
     let rows = read("skill");
     assert_eq!(rows.len(), 2);
     assert_eq!(
-        (&rows[0].subject, rows[0].rank),
+        (&rows[0].effect.subject, rows[0].effect.rank),
         (&skill("Acrobatics"), Trained)
     );
     assert_eq!(
-        (&rows[1].subject, rows[1].rank),
+        (&rows[1].effect.subject, rows[1].effect.rank),
         (&skill("Athletics"), Expert)
     );
     assert_eq!(
-        rows[1].eligibility,
+        rows[1].effect.eligibility,
         Some(eligible("Athletics", GrantComparison::Exact, Some(Trained)))
     );
     assert!(read("other").is_empty());
@@ -400,7 +421,25 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
     ]);
     let independent = outcomes(prompts.clone());
     assert_eq!(independent.len(), 32);
-    assert!(independent.iter().all(|r| r.pick().is_none()));
+    assert!(independent.iter().all(|r| r.effect.pick().is_none()));
+    let mut distinct = prompts.clone();
+    let other =
+        json!({"not":{"eq":["{choice|value}","{item|flags.system.rulesSelections.skillOne}"]}});
+    distinct[2]["choices"]["predicate"]
+        .as_array_mut()
+        .unwrap()
+        .push(other);
+    let picks = outcomes(distinct.clone());
+    assert_eq!(picks.len(), 32);
+    assert_eq!(
+        (picks[0].effect.pick(), picks[16].effect.pick()),
+        (Some(1), Some(2))
+    );
+    distinct[2]["choices"]["predicate"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    assert_eq!(outcomes(distinct), picks);
     let natural = proficiency_evidence(&record(
         "feats-srd",
         json!({"_id":"Proficiencies001","name":"Training","type":"feat","system":{"rules":prompts,"description":{"value":"You gain the trained proficiency rank in two skills of your choice."}}}),
@@ -410,15 +449,15 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
         raise("skillOne", 1)
     ]));
     assert_eq!(single.len(), 16);
-    assert!(single.iter().all(|r| r.pick().is_none()));
+    assert!(single.iter().all(|r| r.effect.pick().is_none()));
     assert_eq!(natural.len(), 32);
-    assert_eq!(natural[0].pick(), Some(1));
-    assert_eq!(natural[16].pick(), Some(2));
+    assert_eq!(natural[0].effect.pick(), Some(1));
+    assert_eq!(natural[16].effect.pick(), Some(2));
     for (i, row) in natural.iter().enumerate() {
-        assert_eq!(row.selection, OutcomeSelection::Open);
-        assert_eq!(row.producer, Some(if i < 16 { 0 } else { 2 }));
+        assert_eq!(row.effect.selection, OutcomeSelection::Open);
+        assert_eq!(row.effect.producer, Some(if i < 16 { 0 } else { 2 }));
         assert_eq!(
-            row.eligibility,
+            row.effect.eligibility,
             Some(eligible(
                 STANDARD_SKILLS[i % 16],
                 GrantComparison::Exact,
@@ -452,21 +491,24 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
     let rows = read(text, &rules).bindings();
     assert_eq!(rows.len(), 32);
     for row in rows {
-        let ProficiencySubject::Skill { name } = row.subject else {
+        let ProficiencySubject::Skill { name } = row.effect.subject else {
             panic!()
         };
-        let (prior, pick) = if row.rank == Master {
+        let (prior, pick) = if row.effect.rank == Master {
             (Expert, 0)
         } else {
             (Trained, 1)
         };
-        assert_eq!(row.producer, Some(pick));
-        assert_eq!(row.change, atlas_domain::ProficiencyChange::IncreaseOne);
+        assert_eq!(row.effect.producer, Some(pick));
         assert_eq!(
-            row.eligibility,
+            row.effect.change,
+            atlas_domain::ProficiencyChange::IncreaseOne
+        );
+        assert_eq!(
+            row.effect.eligibility,
             Some(eligible(&name, GrantComparison::Exact, Some(prior)))
         );
-        assert!(row.written.is_some());
+        assert!(row.effect.written.is_some());
     }
     let mut moved = rules.clone();
     moved.as_array_mut().unwrap().swap(2, 3);
@@ -476,19 +518,38 @@ fn open_skills_retain_distinct_pick_identities_and_checked_prior_ranks() {
         .insert(2, upgrade("survival", json!(1)));
     let shifted = read(text, &moved);
     assert_eq!(shifted.bindings().len(), 33);
+    let pair = shifted
+        .grants
+        .iter()
+        .find(|g| g.rank_options().next().unwrap().picks == 2)
+        .unwrap();
+    assert_eq!(pair.key, "/system/rules/4:increases");
     assert_eq!(
-        shifted
-            .grants
+        pair.rank_options()
+            .next()
+            .unwrap()
+            .effects
             .iter()
-            .filter(|g| g.alternatives[0].picks == 2)
-            .count(),
-        1
+            .map(|b| (b.effect.rank, b.effect.pick()))
+            .collect::<Vec<_>>(),
+        [(Master, Some(1)), (Expert, Some(2))]
     );
+    for replacement in ["changed", "differentSkill"] {
+        let changed =
+            serde_json::from_str(&rules.to_string().replace("skillExpert", replacement)).unwrap();
+        assert!(read(text, &changed).bindings().is_empty());
+    }
+    let mut duplicate = moved.clone();
+    duplicate
+        .as_array_mut()
+        .unwrap()
+        .push(raise("skillExpert", 2));
+    assert_eq!(read(text, &duplicate).bindings().len(), 1);
     moved.as_array_mut().unwrap().remove(0);
     let partial = read(text, &moved).bindings();
     assert_eq!(partial.len(), 1);
     assert_eq!(
-        partial[0].subject,
+        partial[0].effect.subject,
         ProficiencySubject::Skill {
             name: "Survival".into()
         }
@@ -526,7 +587,7 @@ fn withdraw_disputed_nature_and_preserve_survival_in_discovery_and_award_proof()
             .any(|d| d.reason == ProficiencyIssue::MissingWitness)
     );
     assert_eq!(evidence.bindings().len(), 1);
-    assert_eq!(evidence.bindings()[0].subject, skill("Survival"));
+    assert_eq!(evidence.bindings()[0].effect.subject, skill("Survival"));
     let award = award_skills(&source, 2);
     assert_eq!(award.fixed.len(), 1);
     assert_eq!(award.fixed[0].subject, skill("Survival"));
@@ -535,36 +596,30 @@ fn withdraw_disputed_nature_and_preserve_survival_in_discovery_and_award_proof()
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn written_expert_choice_depends_on_deception_for_both_targets() {
-    let mut doc: Value = serde_json::from_slice(
-        &std::fs::read(
-            pin().join("feats/archetype/rose-warden/level-2/rose-warden-dedication.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    let mut doc: Value = fixture("feats/archetype/rose-warden/level-2/rose-warden-dedication");
     let read = |doc: &Value| proficiency_evidence(&record("feats-srd", doc.clone())).bindings();
     let span = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth.";
     let rows = read(&doc);
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0].rank, Trained);
-    assert_eq!(rows[0].subject, skill("Deception"));
-    assert!(rows[0].eligibility.is_none());
+    assert_eq!(rows[0].effect.rank, Trained);
+    assert_eq!(rows[0].effect.subject, skill("Deception"));
+    assert!(rows[0].effect.eligibility.is_none());
     for (i, name) in ["Deception", "Stealth"].iter().enumerate() {
         let row = &rows[i + 1];
-        assert_eq!(row.subject, skill(name));
-        assert_eq!(row.rank, Expert);
+        assert_eq!(row.effect.subject, skill(name));
+        assert_eq!(row.effect.rank, Expert);
         assert_eq!(
-            row.eligibility,
+            row.effect.eligibility,
             Some(eligible(
                 "Deception",
                 GrantComparison::AtLeast,
                 Some(Trained)
             ))
         );
-        assert_eq!(row.written.as_deref(), Some(span));
+        assert_eq!(row.effect.written.as_deref(), Some(span));
     }
     doc["system"]["rules"] = json!([upgrade("stealth", json!(1))]);
-    assert!(read(&doc).iter().all(|r| r.rank != Expert));
+    assert!(read(&doc).iter().all(|r| r.effect.rank != Expert));
     doc["system"]["rules"] = json!([]);
     doc["system"]["description"]["value"] = json!(span.replace("Stealth", "Thievery"));
     assert!(read(&doc).is_empty());
@@ -588,14 +643,14 @@ fn lore_stages_derive_from_the_whole_skill_and_legendary_guard() {
         lore("unknown-lore", "match(when(gte(@actor.level, 5), 4),1)")
     ]));
     assert_eq!(rows.len(), 6);
-    assert!(rows[..4].iter().all(|r| r.subject
+    assert!(rows[..4].iter().all(|r| r.effect.subject
         == ProficiencySubject::Lore {
             name: "Elf Lore".into()
         }));
     assert_eq!(
         rows[..4]
             .iter()
-            .map(|r| (r.level, r.rank))
+            .map(|r| (r.effect.level, r.effect.rank))
             .collect::<Vec<_>>(),
         vec![
             (None, Trained),
@@ -604,15 +659,15 @@ fn lore_stages_derive_from_the_whole_skill_and_legendary_guard() {
             (Some(15), Legendary)
         ]
     );
-    assert_eq!(rows[5].rank, Expert);
+    assert_eq!(rows[5].effect.rank, Expert);
     assert_eq!(
-        rows[5].subject,
+        rows[5].effect.subject,
         ProficiencySubject::Lore {
             name: "Bardic Lore".into()
         }
     );
     assert_eq!(
-        rows[5].activation,
+        rows[5].condition,
         Some(eligible(
             "Occultism",
             GrantComparison::AtLeast,
@@ -636,8 +691,8 @@ fn unsupported_guards_withdraw_skills_without_losing_spellcasting() {
         }),
     )).bindings();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].subject, ProficiencySubject::Spellcasting);
-    assert_eq!(rows[0].rank, Trained);
+    assert_eq!(rows[0].effect.subject, ProficiencySubject::Spellcasting);
+    assert_eq!(rows[0].effect.rank, Trained);
 }
 
 #[test]
@@ -660,7 +715,7 @@ fn possible_expert_routes_do_not_establish_an_award_without_their_exact_trigger(
     assert_eq!(rows.len(), 2);
     assert!(
         rows.iter()
-            .all(|r| r.rank == Expert && r.selection == OutcomeSelection::Named)
+            .all(|r| r.effect.rank == Expert && r.effect.selection == OutcomeSelection::Named)
     );
     let award = award_skills(&provider, 3);
     assert!(award.fixed.is_empty() && award.choices.is_empty());
@@ -671,18 +726,10 @@ fn possible_expert_routes_do_not_establish_an_award_without_their_exact_trigger(
     }
 }
 
-fn pin() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e")
-}
-
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_pactbinder_requires_and_improves_diplomacy_and_one_other_skill() {
-    let mut source: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("feats/archetype/pactbinder/pactbinder-dedication.json"))
-            .unwrap(),
-    )
-    .unwrap();
+    let mut source: Value = fixture("feats/archetype/pactbinder/pactbinder-dedication");
     let provider = record("feats-srd", source.clone());
     let requirements = progression(
         &provider,
@@ -692,37 +739,35 @@ fn pinned_pactbinder_requires_and_improves_diplomacy_and_one_other_skill() {
     .unwrap()
     .requirements;
     let choices = ["Arcana", "Nature", "Occultism", "Religion"];
-    let trained = |name| PrerequisiteExpression::Proficiency {
-        subject: skill(name),
-        minimum: Trained,
+    let trained = |name| {
+        EntryCondition::Test(EntryTest::Proficiency {
+            subject: skill(name),
+            minimum: Trained,
+        })
     };
     assert_eq!(requirements.len(), 1);
     assert_eq!(
         requirements[0].expression,
-        PrerequisiteExpression::AllOf {
-            children: vec![
-                trained("Diplomacy"),
-                PrerequisiteExpression::AnyOf {
-                    children: choices.map(trained).to_vec()
-                }
-            ]
-        }
+        EntryCondition::All(vec![
+            trained("Diplomacy"),
+            EntryCondition::Any(choices.map(trained).to_vec())
+        ])
     );
 
     let evidence = proficiency_evidence(&provider);
     assert_eq!(evidence.grants.len(), 1);
-    assert_eq!(evidence.grants[0].alternatives[0].picks, 1);
+    assert_eq!(evidence.grants[0].rank_options().next().unwrap().picks, 1);
     let awards = evidence.bindings();
     assert_eq!(awards.len(), 5);
     for (award, name) in awards.iter().zip(choices.into_iter().chain(["Diplomacy"])) {
-        assert_eq!(award.subject, skill(name));
+        assert_eq!(award.effect.subject, skill(name));
         assert_eq!(
-            award.eligibility,
+            award.effect.eligibility,
             Some(eligible(name, GrantComparison::Exact, Some(Trained)))
         );
-        assert_eq!(award.rank, Expert);
+        assert_eq!(award.effect.rank, Expert);
         assert_eq!(
-            award.selection,
+            award.effect.selection,
             if name == "Diplomacy" {
                 OutcomeSelection::Fixed
             } else {
@@ -740,11 +785,7 @@ fn pinned_pactbinder_requires_and_improves_diplomacy_and_one_other_skill() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof() {
-    let mut input: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("class-features/thaumaturge/initiate-benefit-tome.json"))
-            .unwrap(),
-    )
-    .unwrap();
+    let mut input: Value = fixture("class-features/thaumaturge/initiate-benefit-tome");
     let rules = input["system"]["rules"].as_array_mut().unwrap();
     let award_index = rules.len();
     rules.push(json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example"}));
@@ -758,10 +799,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
     ] {
         support.observe(&record(
             "classfeatures",
-            serde_json::from_slice(
-                &std::fs::read(pin().join(format!("class-features/{path}.json"))).unwrap(),
-            )
-            .unwrap(),
+            fixture(&format!("class-features/{path}")),
         ));
     }
     assert_eq!(proficiency_evidence(&provider).bindings().len(), 64);
@@ -779,9 +817,12 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
     for (pick, expert, master) in [(1, 3, None), (2, 5, Some(9))] {
         let chosen = rows
             .iter()
-            .filter(|r| r.producer == Some(pick) && r.subject == skill("Deception"))
+            .filter(|r| r.effect.producer == Some(pick) && r.effect.subject == skill("Deception"))
             .collect::<Vec<_>>();
-        let stages = chosen.iter().map(|r| (r.rank, r.level)).collect::<Vec<_>>();
+        let stages = chosen
+            .iter()
+            .map(|r| (r.effect.rank, r.effect.level))
+            .collect::<Vec<_>>();
         assert_eq!(
             stages,
             [
@@ -795,13 +836,15 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
             let when = evidence
                 .grants
                 .iter()
-                .flat_map(|g| g.branches())
-                .find(|(_, b)| b.effect.pick() == row.pick() && b.effect.rank == row.rank)
+                .flat_map(|g| g.rank_steps())
+                .find(|(_, b)| {
+                    b.effect.pick() == row.effect.pick() && b.effect.rank == row.effect.rank
+                })
                 .unwrap()
                 .1
                 .timing;
-            if row.rank == Legendary {
-                let stage = row.stage.as_ref().unwrap();
+            if row.effect.rank == Legendary {
+                let stage = row.effect.stage.as_ref().unwrap();
                 assert_eq!(stage.selector_level, Some(17));
                 assert_eq!(stage.requires.len(), 1);
                 assert_eq!(stage.requires[0].level, Some(7));
@@ -812,37 +855,35 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
             );
             assert_eq!(
                 when.earliest_level,
-                match row.rank {
+                match row.effect.rank {
                     Trained => Some(1),
                     Expert => Some(expert),
                     Master => Some(if pick == 1 { 7 } else { 9 }),
                     Legendary => Some(17),
                 }
             );
-            assert_eq!(row.lifetime.duration(), OutcomeDuration::Temporary);
+            assert_eq!(row.effect.lifetime.duration(), OutcomeDuration::Temporary);
             assert!(
-                row.written
+                row.effect
+                    .written
                     .as_deref()
                     .unwrap()
                     .contains("you can't use them as a prerequisite")
             );
             if pick == 2 {
-                let Some(OutcomeCondition::All(guards)) = &row.eligibility else {
+                let Some(ActivationCondition::All(guards)) = &row.effect.eligibility else {
                     panic!()
                 };
-                let OutcomeCondition::Not(earlier) = &guards[0] else {
+                let ActivationCondition::Not(earlier) = &guards[0] else {
                     panic!()
                 };
                 assert!(
-                    matches!(earlier.as_ref(),OutcomeCondition::Grant(GrantExpression::Choice{producer:1,option,value,..}) if Some(*option)==row.option && value=="deception")
+                    matches!(earlier.as_ref(),ActivationCondition::Test(GuardTest::Choice{producer:1,option,value,..}) if Some(*option)==row.effect.option && value=="deception")
                 );
             }
         }
     }
-    let mut selector: Value = serde_json::from_slice(
-        &std::fs::read(pin().join("class-features/implement-adept.json")).unwrap(),
-    )
-    .unwrap();
+    let mut selector: Value = fixture("class-features/implement-adept");
     for (level, earliest) in [(json!(11), Some(11)), (json!(0), None), (json!(7), Some(9))] {
         selector["system"]["level"]["value"] = level;
         support.observe(&record("classfeatures", selector.clone()));
@@ -850,7 +891,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
         let second = evidence
             .grants
             .iter()
-            .flat_map(|g| g.branches())
+            .flat_map(|g| g.rank_steps())
             .find(|(_, b)| b.effect.pick() == Some(2) && b.effect.rank == Master)
             .unwrap()
             .1;
@@ -859,7 +900,7 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
         let last = evidence
             .grants
             .iter()
-            .flat_map(|g| g.branches())
+            .flat_map(|g| g.rank_steps())
             .find(|(_, b)| b.effect.rank == Legendary)
             .unwrap()
             .1;
@@ -874,11 +915,16 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
         .unwrap()
         .remove(0);
     let isolated = support.interpret(&record("classfeatures", no_prior.clone()));
-    assert_eq!(isolated.grants[0].alternatives[0].picks, 1);
-    assert!(isolated.bindings().iter().all(|r| r.pick().is_none()));
+    assert_eq!(isolated.grants[0].rank_options().next().unwrap().picks, 1);
+    assert!(
+        isolated
+            .bindings()
+            .iter()
+            .all(|r| r.effect.pick().is_none())
+    );
     let remaining = changed(no_prior);
     assert_eq!(remaining.len(), 64);
-    assert!(remaining.iter().all(|r| r.producer == Some(1)));
+    assert!(remaining.iter().all(|r| r.effect.producer == Some(1)));
     let mut missing_gate = input.clone();
     missing_gate["system"]["rules"][7]["predicate"] = json!(["feature:adept-benefit-tome"]);
     assert_eq!(changed(missing_gate).len(), 112);
@@ -905,8 +951,8 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
     files(&pin().join("backgrounds"), &mut docs);
     files(&pin().join("classes"), &mut docs);
     let mut existing = 0;
-    let mut extra = 0;
-    let mut owners = 0;
+    let mut ranks = [0usize; 5];
+    let mut heavy = [0usize; 5];
     let mut classes = 0;
     let mut backgrounds = 0;
     let mut starters = 0;
@@ -914,17 +960,19 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
     for doc in docs {
         let class = doc["type"] == "class";
         let source = record(if class { "classes" } else { "backgrounds" }, doc.clone());
-        let SourceNodeView::Item(item) = SourceNodeView::from(source.source()) else {
-            panic!()
-        };
-        let rows = proficiency_evidence(&source).bindings();
+        let evidence = proficiency_evidence(&source);
+        let input = CreationInput::read(&source);
+        let prepared = input.project(None, &evidence.grants);
+        let rows = evidence.bindings();
         let names = |selection: Option<OutcomeSelection>| {
             rows.iter()
                 .filter_map(|r| {
-                    if selection.is_some_and(|scope| scope != r.selection) || r.rank != Trained {
+                    if selection.is_some_and(|scope| scope != r.effect.selection)
+                        || r.effect.rank != Trained
+                    {
                         return None;
                     }
-                    let ProficiencySubject::Skill { name } = &r.subject else {
+                    let ProficiencySubject::Skill { name } = &r.effect.subject else {
                         return None;
                     };
                     Some(name.to_ascii_lowercase())
@@ -934,70 +982,93 @@ fn pinned_background_filter_and_class_reader_reconcile_with_discovery() {
         let name = doc["name"].as_str().unwrap();
         if name == "Chosen One" {
             assert_eq!(
-                rows.iter().filter(|r| !r.restrictions.is_empty()).count(),
+                rows.iter()
+                    .filter(|r| !r.effect.restrictions.is_empty())
+                    .count(),
                 16
             );
         }
         let named = names(Some(OutcomeSelection::Named));
         if class {
             classes += 1;
-            let reader = crate::source_record::class_skill_choice(item).unwrap_or_default();
-            starters += reader.len();
-            assert_eq!(named, reader.into_iter().collect(), "{name}");
+            starters += named.len();
+            use atlas_domain::ClassProficiency::*;
+            for (category, family, field) in [
+                (Simple, "attacks", "simple"),
+                (Martial, "attacks", "martial"),
+                (Advanced, "attacks", "advanced"),
+                (Unarmed, "attacks", "unarmed"),
+                (Unarmored, "defenses", "unarmored"),
+                (Light, "defenses", "light"),
+                (Medium, "defenses", "medium"),
+                (Heavy, "defenses", "heavy"),
+            ] {
+                let state = prepared.category(category).value().unwrap();
+                assert_eq!(
+                    doc["system"][family][field].as_u64(),
+                    Some(state.value().into()),
+                    "{name}"
+                );
+                ranks[state.value() as usize] += 1;
+                if category == Heavy {
+                    heavy[state.value() as usize] += 1
+                }
+                let earned: Vec<_> = rows
+                    .iter()
+                    .filter_map(|r| {
+                        (r.effect.subject == ProficiencySubject::ClassCategory { category })
+                            .then_some(r.effect.rank)
+                    })
+                    .collect();
+                assert_eq!(
+                    earned,
+                    state.earned().into_iter().collect::<Vec<_>>(),
+                    "{name}"
+                );
+            }
             continue;
         }
         backgrounds += 1;
-        let expected = item
-            .background_skill_options(source.key())
+        let expected: BTreeSet<_> = prepared
+            .skill_training
             .value()
             .unwrap_or_default()
             .into_iter()
-            .map(|s| {
-                serde_json::to_value(s)
-                    .unwrap()
-                    .as_str()
-                    .unwrap()
-                    .to_owned()
-            })
-            .collect::<BTreeSet<_>>();
-        let choices = item
-            .background_skill_choices(source.key())
-            .into_iter()
-            .flat_map(|c| c.skills)
-            .map(|s| {
-                serde_json::to_value(s)
-                    .unwrap()
-                    .as_str()
-                    .unwrap()
-                    .to_owned()
-            })
-            .collect::<BTreeSet<_>>();
-        let discovered = names(None);
-        assert!(expected.is_subset(&discovered), "{name}");
-        let mut selectable = named.clone();
-        selectable.extend(names(Some(OutcomeSelection::Open)));
-        assert!(choices.is_subset(&selectable), "{name}");
+            .collect();
+        let groups = StartingGroup::from_training(None, &evidence.grants);
+        let choices: BTreeSet<_> = groups
+            .iter()
+            .filter(|g| g.picks > 0)
+            .flat_map(|g| g.options.iter().map(|o| o.name.to_ascii_lowercase()))
+            .collect();
+        assert_eq!(expected, names(None), "{name}");
         if name == "Mechanical Symbiosis" {
             assert_eq!(choices, names(Some(OutcomeSelection::Open)));
             assert_eq!(choices.len(), 15);
-            assert!(named.is_empty());
-        }
-        let additional = expected
-            .difference(&names(Some(OutcomeSelection::Fixed)))
-            .count();
-        extra += additional;
-        owners += usize::from(additional > 0);
-        existing += expected.len();
-        if expected != discovered {
-            extras.insert(name.to_owned(), discovered.difference(&expected).count());
+            assert!(!choices.contains("arcana"));
+            assert!(groups.iter().any(|g| g.gm && g.open));
         }
         if matches!(name, "Able Carter" | "Glory Hound") {
             assert_eq!(choices.len(), 2);
             assert_eq!(choices, named);
         }
+        if matches!(
+            name,
+            "Anti-Thrune Saboteur"
+                | "Streetfood Vendor"
+                | "Brevic Noble"
+                | "Banished Celestial"
+                | "Chosen One"
+                | "The Returned"
+        ) {
+            extras.insert(name.to_owned(), expected.len());
+        }
+        existing += expected.len();
     }
     assert_eq!((classes, starters, backgrounds), (29, 6, 547));
-    assert_eq!((existing, extra, owners), (582, 119, 46));
+    assert_eq!(ranks, [87, 141, 4, 0, 0]);
+    assert_eq!(heavy, [25, 4, 0, 0, 0]);
+    assert_eq!(existing, 640);
     assert_eq!(
         extras,
         BTreeMap::from([
@@ -1023,13 +1094,10 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
         } else {
             "feats-srd"
         };
-        let raw =
-            serde_json::from_slice(&std::fs::read(pin().join(format!("{name}.json"))).unwrap())
-                .unwrap();
-        capabilities::from_record(&record(pack, raw))
+        capability_steps(&record(pack, fixture(name)))
             .into_iter()
-            .map(|row| match row {
-                Advancement::Capability(c) => c,
+            .map(|(row, condition)| match row {
+                Advancement::Capability(c) => (c, condition),
                 _ => panic!("spell in capability projection"),
             })
             .collect::<Vec<_>>()
@@ -1037,7 +1105,7 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
     let sight = changes("feats/ancestry/versatile-heritages/dragonblood/draconic-sight");
     assert_eq!(sight.len(), 2);
     assert_eq!(
-        sight[0].condition,
+        sight[0].1,
         Some(Guard::PriorVision {
             exclude_darkvision: None,
             ancestry_low_light: true,
@@ -1047,7 +1115,7 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
         })
     );
     assert_eq!(
-        sight[1].condition,
+        sight[1].1,
         Some(Guard::PriorVision {
             exclude_darkvision: None,
             ancestry_low_light: true,
@@ -1063,25 +1131,39 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
         (&stargazer[1], atlas_domain::DarkvisionExclusion::Ancestry),
         (&ember[1], atlas_domain::DarkvisionExclusion::Ancestry),
     ] {
-        assert!(matches!(&change.condition, Some(Guard::PriorVision {
+        assert!(matches!(&change.1, Some(Guard::PriorVision {
             exclude_darkvision: Some(scope), repeat: true, ..
         }) if *scope == exclusion));
     }
     let acute = changes("feats/class/barbarian/level-1/acute-vision");
-    assert_eq!(acute[0].target, sight[1].target);
-    assert_eq!(acute[0].lifetime.duration(), OutcomeDuration::Temporary);
-    assert_eq!(acute[0].condition, Some(Guard::Raging));
+    assert_eq!(acute[0].0.target, sight[1].0.target);
+    assert_eq!(acute[0].0.lifetime.duration(), OutcomeDuration::Temporary);
+    assert_eq!(
+        acute[0].1,
+        Some(Guard::Restriction {
+            text: "Only while raging.".into()
+        })
+    );
     let nocturnal = changes("feats/class/barbarian/level-6/nocturnal-senses");
     assert_eq!(
-        nocturnal[0].condition,
-        Some(Guard::RagingWithLowLightVision)
+        nocturnal[0].1,
+        Some(Guard::Restriction {
+            text: "Only while raging and only if you have low-light vision.".into()
+        })
     );
-    assert_eq!(nocturnal[0].lifetime.duration(), OutcomeDuration::Temporary);
+    assert_eq!(
+        nocturnal[0].0.lifetime.duration(),
+        OutcomeDuration::Temporary
+    );
     let language = changes("feats/ancestry/elf/level-1/ancestral-linguistics");
-    assert_eq!(language[0].target, Target::LanguageChoice);
-    assert_eq!(language[0].lifetime.duration(), OutcomeDuration::Temporary);
+    assert_eq!(language[0].0.target, Target::LanguageChoice);
+    assert_eq!(
+        language[0].0.lifetime.duration(),
+        OutcomeDuration::Temporary
+    );
     assert!(
         language[0]
+            .0
             .written
             .as_ref()
             .unwrap()
@@ -1090,7 +1172,7 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
     let swim = changes("feats/ancestry/gremlin/level-5/sea-gremlin");
     assert_eq!(
         swim.iter()
-            .map(|row| (&row.operation, &row.condition))
+            .map(|row| (&row.0.operation, &row.1))
             .collect::<Vec<_>>(),
         [
             (
@@ -1110,34 +1192,38 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
         ]
     );
     let items = changes("feats/archetype/hedge-mage/level-10/keepsake-of-power");
-    assert_eq!(items[0].operation, Op::BaseCapacity { count: 12 });
+    assert_eq!(items[0].0.operation, Op::BaseCapacity { count: 12 });
     assert_eq!(
-        items[0].condition,
+        items[0].1,
         Some(Guard::Feat {
             name: "Incredible Investiture".into(),
             present: false
         })
     );
-    assert_eq!(items[1].operation, Op::BaseCapacity { count: 14 });
+    assert_eq!(items[1].0.operation, Op::BaseCapacity { count: 14 });
     assert_eq!(
-        items[1].condition,
+        items[1].1,
         Some(Guard::Feat {
             name: "Incredible Investiture".into(),
             present: true
         })
     );
     assert_eq!(
-        changes("feats/class/shared-class-feats/level-2/enhanced-familiar")[0].operation,
+        changes("feats/class/shared-class-feats/level-2/enhanced-familiar")[0]
+            .0
+            .operation,
         Op::BaseCapacity { count: 4 }
     );
     assert_eq!(
-        changes("feats/class/shared-class-feats/level-8/incredible-familiar")[0].operation,
+        changes("feats/class/shared-class-feats/level-8/incredible-familiar")[0]
+            .0
+            .operation,
         Op::BaseCapacity { count: 6 }
     );
     assert_eq!(
         changes("class-features/familiar-witch")
             .iter()
-            .map(|c| (c.level, &c.operation))
+            .map(|c| (c.0.level, &c.0.operation))
             .collect::<Vec<_>>(),
         [
             (None, &Op::AdditionalCapacity { count: 2 }),
@@ -1149,15 +1235,17 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
     assert!(
         changes("class-features/runelord")
             .iter()
-            .any(|c| matches!(c.operation, Op::Replace { .. }))
+            .any(|c| matches!(c.0.operation, Op::Replace { .. }))
     );
-    assert!(changes("class-features/avenger").iter().any(
-        |c| matches!(c.operation, Op::Suppress) && c.target.search_term() == "surprise attack"
-    ));
+    assert!(changes("class-features/avenger").iter().any(|c| matches!(
+        c.0.operation,
+        Op::Suppress
+    ) && c.0.target.search_term()
+        == "surprise attack"));
     assert!(
         changes("class-features/battle-creed")
             .iter()
-            .filter(|c| matches!(c.operation, Op::Suppress))
+            .filter(|c| matches!(c.0.operation, Op::Suppress))
             .count()
             >= 6
     );
@@ -1172,7 +1260,7 @@ fn unreviewed_predicate_does_not_grant_vision() {
             {"key":"Sense","selector":"darkvision","predicate":["self:effect:rage"]}
         ]}}),
     );
-    let facts = capabilities::from_record(&entry);
+    let facts = capabilities(&entry);
     assert_eq!(facts.len(), 1);
     assert_eq!(facts[0].field(), "/system/rules/1");
 }
@@ -1185,7 +1273,11 @@ fn named_choice_on_a_save_binds_the_same_option_as_a_skill() {
     ]));
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        (rows[0].selection, rows[0].producer, rows[0].option),
+        (
+            rows[0].effect.selection,
+            rows[0].effect.producer,
+            rows[0].effect.option
+        ),
         (OutcomeSelection::Named, Some(0), Some(1))
     );
 }
@@ -1200,10 +1292,11 @@ fn selected_untrained_branch_does_not_hide_acquisition_timing() {
     ]));
     assert_eq!(rows.len(), 2);
     for row in rows {
-        assert!(row.availability.is_some() && row.eligibility.is_some());
-        assert_eq!(row.activation, None);
+        assert!(row.context.availability.is_some() && row.effect.eligibility.is_some());
+        assert_eq!(row.condition, None);
         assert_eq!(
-            timing::initial_proficiency(Some(1), &row).earliest_level,
+            timing::initial_proficiency(Some(1), &row.effect, row.condition.as_ref())
+                .earliest_level,
             Some(1)
         );
     }
@@ -1220,8 +1313,10 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
     );
     let mut action = load("actions/skill/decipher-writing.json");
     let mut context = GrantFixture::default();
-    assert!(restricts_increases(&provider, "Loremaster Lore"));
-    assert!(!restricts_increases(&provider, "Warfare Lore"));
+    assert_eq!(
+        restricted_lore(&provider, &context.interpret(&provider)),
+        ["Loremaster Lore"]
+    );
     assert_eq!(context.interpret(&provider).bindings().len(), 1);
     context.observe(&record("actionspf2e", action.clone()));
     let evidence = context.interpret(&provider);
@@ -1232,14 +1327,14 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
             .any(|d| d.reason == ProficiencyIssue::Conflict)
     );
     assert!(matches!(
-        &evidence.bindings()[1].activation,
-        Some(OutcomeCondition::PriorRank {
+        &evidence.bindings()[1].condition,
+        Some(ActivationCondition::Test(GuardTest::PriorRank {
             subject: ProficiencySubject::SkillGroup {
                 group: atlas_domain::SkillGroup::DecipherWriting
             },
             rank: atlas_domain::ProficiencyState::Ranked(Legendary),
             ..
-        })
+        }))
     ));
     action["system"]["description"]["value"] = json!("changed");
     context.observe(&record("actionspf2e", action));
@@ -1249,27 +1344,26 @@ fn pinned_loremaster_depends_on_the_checked_decipher_writing_action() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
-    let load = |pack: &str, path: &str| {
-        record(
-            pack,
-            serde_json::from_slice(&std::fs::read(pin().join(format!("{path}.json"))).unwrap())
-                .unwrap(),
-        )
-    };
+    let load = |pack: &str, path: &str| record(pack, fixture(path));
     let provider = load("feats-srd", "feats/archetype/monk/perfections-path");
     let rows = proficiency_evidence(&provider).bindings();
     assert_eq!(rows.len(), 3);
     for (i, row) in rows.iter().enumerate() {
         assert_eq!(
-            (row.producer, row.option, row.rank),
+            (row.effect.producer, row.effect.option, row.effect.rank),
             (Some(1), Some(i), Master)
         );
         assert_eq!(
-            timing::initial_proficiency(timing::provider_level(&provider), row).earliest_level,
+            timing::initial_proficiency(
+                timing::provider_level(&provider),
+                &row.effect,
+                row.condition.as_ref()
+            )
+            .earliest_level,
             Some(12)
         );
         assert!(
-            matches!(&row.eligibility,Some(OutcomeCondition::PriorRank{subject,rank:atlas_domain::ProficiencyState::Ranked(Expert),comparison:GrantComparison::Exact}) if subject==&row.subject)
+            matches!(&row.effect.eligibility,Some(ActivationCondition::Test(GuardTest::PriorRank{subject,rank:atlas_domain::ProficiencyState::Ranked(Expert),comparison:GrantComparison::Exact})) if subject==&row.effect.subject)
         );
     }
     let provider = load(
@@ -1278,9 +1372,11 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     );
     let rows = proficiency_evidence(&provider).bindings();
     assert_eq!(rows.len(), 80);
-    assert!(rows.iter().filter(|r|r.producer==Some(1)).all(|r|matches!(&r.eligibility,Some(OutcomeCondition::All(terms)) if matches!(terms[1],OutcomeCondition::Not(_)))));
+    assert!(rows.iter().filter(|r|r.effect.producer==Some(1)).all(|r|matches!(&r.effect.eligibility,Some(ActivationCondition::All(terms)) if matches!(terms[1],ActivationCondition::Not(_)))));
     assert_eq!(
-        rows.iter().filter(|r| r.increase_from().is_some()).count(),
+        rows.iter()
+            .filter(|r| r.effect.increase_from().is_some())
+            .count(),
         48
     );
     let pin = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap());
@@ -1302,7 +1398,7 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
         ambiguous
             .bindings()
             .iter()
-            .all(|r| r.increase_from().is_some())
+            .all(|r| r.effect.increase_from().is_some())
     );
     let evidence = proficiency_evidence(&record(
         "boons-and-curses",
@@ -1315,7 +1411,7 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     assert_eq!(
         grants
             .iter()
-            .flat_map(|g| &g.alternatives)
+            .flat_map(|g| g.rank_options())
             .find(|g| g.picks == 2)
             .unwrap()
             .effects
@@ -1325,7 +1421,7 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     assert_eq!(
         grants
             .iter()
-            .flat_map(|g| g.branches().map(|(_, b)| b))
+            .flat_map(|g| g.rank_steps().map(|(_, b)| b))
             .map(|b| b.width())
             .sum::<usize>(),
         80
@@ -1336,46 +1432,55 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
         .iter()
         .filter(|r| {
             matches!(
-                r.subject,
+                r.effect.subject,
                 ProficiencySubject::ClassCategory {
                     category: atlas_domain::ClassProficiency::Medium
                 }
             )
         })
-        .map(|r| r.rank)
+        .map(|r| r.effect.rank)
         .collect::<Vec<_>>();
     assert_eq!(ranks, [Trained, Expert, Master]);
 }
 
 #[test]
 fn darkvision_flags_are_disjunctive_and_incomplete_evidence_is_not_a_grant() {
-    use atlas_domain::{Advancement, CapabilityGuard, OutcomeSelection};
+    use atlas_domain::{Advancement, CapabilityGuard, Effect, Grant, OutcomeSelection};
     let change = |special: Value| {
-        capabilities::from_record(&record(
+        capabilities::from_record(&RuleInputs::read(&record(
             "feats-srd",
             json!({
               "_id":"VisionTraining01","name":"Sight","type":"feat","system":{"subfeatures":{"senses":{
                 "low-light-vision":{},"darkvision":{"special":special}
               }}}
             }),
-        ))
+        )))
     };
     let both = change(json!({"ancestry":false,"llv":true,"second":true}));
     assert_eq!(both.len(), 2);
-    for (index, row) in both.iter().enumerate() {
-        assert_eq!(row.selection(), OutcomeSelection::Automatic);
-        let Advancement::Capability(c) = row else {
-            panic!()
+    for (index, grant) in both.iter().enumerate() {
+        let stored: Grant = serde_json::from_value(serde_json::to_value(grant).unwrap()).unwrap();
+        assert_eq!(&stored, grant);
+        let [step] = &stored.steps[..] else { panic!() };
+        let [Effect::Advancement(change)] = &step.effects[..] else {
+            panic!("expected one vision benefit")
         };
+        assert!(matches!(change.as_ref(), Advancement::Capability(_)));
         assert_eq!(
-            c.condition,
-            Some(CapabilityGuard::PriorVision {
-                exclude_darkvision: Some(atlas_domain::DarkvisionExclusion::Ancestry),
-                ancestry_low_light: false,
-                prior_low_light: true,
-                repeat: true,
-                otherwise: index == 0
-            })
+            change.selection(step.condition.as_ref()),
+            OutcomeSelection::Automatic
+        );
+        assert_eq!(
+            step.condition,
+            Some(ActivationCondition::Test(GuardTest::Capability {
+                test: CapabilityGuard::PriorVision {
+                    exclude_darkvision: Some(atlas_domain::DarkvisionExclusion::Ancestry),
+                    ancestry_low_light: false,
+                    prior_low_light: true,
+                    repeat: true,
+                    otherwise: index == 0
+                }
+            }))
         );
     }
     assert!(change(json!({"llv":true})).is_empty());
@@ -1385,7 +1490,10 @@ fn darkvision_flags_are_disjunctive_and_incomplete_evidence_is_not_a_grant() {
     assert!(
         grants
             .iter()
-            .all(|a| a.selection() == OutcomeSelection::Fixed)
+            .all(|grant| {
+                let step=&grant.steps[0];
+                matches!(&step.effects[..], [Effect::Advancement(a)] if a.selection(step.condition.as_ref())==OutcomeSelection::Fixed)
+            })
     );
 }
 
@@ -1393,12 +1501,7 @@ fn darkvision_flags_are_disjunctive_and_incomplete_evidence_is_not_a_grant() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
     use atlas_domain::{GrantLifetime, OutcomeTrigger, ProhibitedUse};
-    let load = |name: &str| -> Value {
-        serde_json::from_slice(
-            &std::fs::read(pin().join(format!("feats/ancestry/{name}.json"))).unwrap(),
-        )
-        .unwrap()
-    };
+    let load = |name: &str| fixture(&format!("feats/ancestry/{name}"));
     for (parent, child) in [
         (
             "elf/level-1/ancestral-longevity",
@@ -1414,7 +1517,7 @@ fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
         let grants = proficiency_evidence(&record("feats-srd", parent.clone())).bindings();
         assert_eq!(grants.len(), 16);
         assert!(
-            matches!(&grants[0].lifetime,GrantLifetime::Temporary{prohibited,..} if prohibited==&[ProhibitedUse::SkillIncrease,ProhibitedUse::PermanentOption])
+            matches!(&grants[0].effect.lifetime,GrantLifetime::Temporary{prohibited,..} if prohibited==&[ProhibitedUse::SkillIncrease,ProhibitedUse::PermanentOption])
         );
         let mut duplicate = parent.clone();
         let rules = duplicate["system"]["rules"].as_array_mut().unwrap();
@@ -1433,7 +1536,7 @@ fn daily_timing_requires_a_verified_parent_but_expiry_is_explicit() {
             }
             let rows = support.interpret(&child).bindings();
             assert_eq!(rows.len(), 16);
-            assert!(rows.iter().all(|r|r.lifetime.parent().is_some() && matches!(&r.lifetime,GrantLifetime::Temporary{trigger,prohibited,..} if *trigger==expected && prohibited.is_empty())));
+            assert!(rows.iter().all(|r|r.effect.lifetime.parent().is_some() && matches!(&r.effect.lifetime,GrantLifetime::Temporary{trigger,prohibited,..} if *trigger==expected && prohibited.is_empty())));
         }
     }
 }
@@ -1463,7 +1566,7 @@ fn corrected_or_moved_skill_conflict_is_scoped_to_its_evidence() {
             evidence
                 .bindings()
                 .iter()
-                .filter(|row| row.subject == skill("Nature"))
+                .filter(|row| row.effect.subject == skill("Nature"))
                 .count(),
             expected
         );
@@ -1496,11 +1599,11 @@ fn broad_increases_have_the_same_timing_as_each_binding() {
         );
         effect.change = atlas_domain::ProficiencyChange::IncreaseOne;
         effect.selection = OutcomeSelection::Open;
-        let when = timing::initial_proficiency(None, &effect);
+        let when = timing::initial_proficiency(None, &effect, None);
         assert_eq!(when.earliest_level, Some(level));
         for name in STANDARD_SKILLS {
             effect.subject = skill(name);
-            assert_eq!(when, timing::initial_proficiency(None, &effect));
+            assert_eq!(when, timing::initial_proficiency(None, &effect, None));
         }
     }
 }
@@ -1540,6 +1643,206 @@ fn a_rank_write_cannot_override_limits_on_the_same_written_expertise() {
                 .fixed
                 .iter()
                 .any(|p| matches!(&p.subject,ProficiencySubject::Skill{name} if name=="Survival"))
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn a_conditional_sense_cannot_become_unrestricted_on_drift() {
+    let raw: Value = fixture("feats/class/barbarian/level-6/nocturnal-senses");
+    let changes = |src| capability_steps(&record("feats-srd", src));
+    assert_eq!(changes(raw.clone()).len(), 1);
+    let mut moved = raw.clone();
+    moved["system"]["subfeatures"]["senses"] = json!({"darkvision":{}});
+    assert!(changes(moved.clone()).is_empty());
+    moved["system"]["rules"].as_array_mut().unwrap().pop();
+    assert!(changes(moved).is_empty());
+
+    let mut changed = raw.clone();
+    changed["system"]["rules"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("predicate");
+    assert!(changes(changed).is_empty());
+    let mut changed = raw;
+    changed["system"]["description"]["value"] = json!("Changed");
+    changed["system"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"key":"Sense","selector":"low-light-vision"}));
+    let independent = changes(changed);
+    assert_eq!(independent.len(), 1);
+    assert!(matches!(
+        &independent[0],
+        (atlas_domain::Advancement::Capability(_), None)
+    ));
+}
+
+#[test]
+fn alternative_sense_sources_cannot_bypass_the_reviewed_target() {
+    use atlas_domain::{Advancement, Capability, CapabilityGuard};
+    let mut raw = json!({
+        "_id":"k0NNa5Ko4XhDdBYB","name":"Nocturnal Senses","type":"feat","system":{
+            "description":{"value":"<p>While raging, if you have low-light vision you gain darkvision, and if you have scent the range of your imprecise scent increases to 60 feet.</p>"},
+            "rules":[
+                {"key":"Sense","selector":"scent","range":60,"acuity":"imprecise","predicate":["self:effect:rage"]},
+                {"key":"Sense","selector":"low-light-vision","predicate":["self:effect:rage"]},
+                {"key":"Sense","selector":"darkvision","predicate":["self:effect:rage"]}
+            ]
+        }
+    });
+    let changes = |src| capability_steps(&record("feats-srd", src));
+    let initial = changes(raw.clone());
+    assert_eq!(initial.len(), 2);
+    let Advancement::Capability(other) = &initial[0].0 else {
+        panic!()
+    };
+    assert_eq!(
+        other.target,
+        Capability::Sense {
+            sense: "low-light-vision".into()
+        }
+    );
+    assert_eq!(
+        initial[0].1,
+        Some(CapabilityGuard::Restriction {
+            text: "Only while raging.".into()
+        })
+    );
+    let independent = &initial[..1];
+    raw["system"]["subfeatures"]["senses"] = json!({"darkvision":{}});
+    // Duplicate, unsupported rule alongside an ordinary subfeature, then
+    // relocation to a subfeature that cannot establish the rage predicate.
+    assert_eq!(changes(raw.clone()), independent);
+    raw["system"]["rules"][2]["predicate"] = json!(["unsupported"]);
+    assert_eq!(changes(raw.clone()), independent);
+    raw["system"]["rules"].as_array_mut().unwrap().pop();
+    assert_eq!(changes(raw), independent);
+}
+
+#[test]
+fn a_rejected_sense_rule_contests_only_its_own_target() {
+    use atlas_domain::{Advancement, Capability};
+    let source = record(
+        "feats-srd",
+        json!({
+            "_id":"VisionTraining01","name":"Sight","type":"feat","system":{
+                "subfeatures":{"senses":{"darkvision": {}, "low-light-vision": {}}},
+                "rules":[{"key":"Sense", "selector":"darkvision", "force":"invalid"}]
+            }
+        }),
+    );
+    let rows = capabilities(&source);
+    let [Advancement::Capability(vision)] = rows.as_slice() else {
+        panic!("{rows:?}")
+    };
+    assert_eq!(
+        vision.target,
+        Capability::Sense {
+            sense: "low-light-vision".into()
+        }
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn a_narrower_vision_exclusion_requires_its_citation_and_matching_flags() {
+    use atlas_domain::{Advancement, Capability};
+    let raw: Value = fixture("feats/archetype/oatia-skysage/stargazers-eyes");
+    let target = Capability::Sense {
+        sense: "low-light-vision".into(),
+    };
+    let low_light = |src| {
+        capabilities(&record("feats-srd", src))
+            .into_iter()
+            .find_map(|effect| match effect {
+                Advancement::Capability(c) if c.target == target => Some(c),
+                _ => None,
+            })
+    };
+    let text = raw["system"]["description"]["value"].as_str().unwrap();
+    let clause = low_light(raw.clone()).unwrap().written.unwrap();
+    assert!(text.contains(&clause));
+    for body in [
+        text.replace("don't", "do not"),
+        format!("{text}<p>{clause}</p>"),
+    ] {
+        let mut changed = raw.clone();
+        changed["system"]["description"]["value"] = json!(body);
+        assert!(low_light(changed).is_none());
+    }
+    for flag in ["ancestry", "llv", "second"] {
+        let mut changed = raw.clone();
+        let enabled =
+            &mut changed["system"]["subfeatures"]["senses"]["darkvision"]["special"][flag];
+        *enabled = json!(!enabled.as_bool().unwrap());
+        assert!(capabilities(&record("feats-srd", changed)).is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn suppression_survives_loss_of_replacement_evidence() {
+    use atlas_domain::{Advancement, ChangeOperation};
+    let mut raw: Value = fixture("class-features/runelord");
+    let operation = |source| {
+        capabilities(&record("classfeatures", source))
+            .into_iter()
+            .find_map(|change| match change {
+                Advancement::Capability(c) if c.field.contains("suppressedFeatures") => {
+                    Some(c.operation)
+                }
+                _ => None,
+            })
+    };
+    assert!(matches!(
+        operation(raw.clone()),
+        Some(ChangeOperation::Replace { .. })
+    ));
+    raw["system"]["description"]["value"] = json!("Changed");
+    assert_eq!(operation(raw), Some(ChangeOperation::Suppress));
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn armor_categories_preserve_source_positions_and_reject_duplicates() {
+    use atlas_domain::ClassProficiency::Heavy;
+    let mut raw: Value = fixture("feats/general/level-1/armor-proficiency");
+    let parse = |src| proficiency_evidence(&record("feats-srd", src)).bindings();
+    raw["system"]["rules"][0]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 2);
+    let rows = parse(raw.clone());
+    assert_eq!(rows.len(), 6);
+    let heavy = rows
+        .iter()
+        .find(|row| row.effect.subject == ProficiencySubject::ClassCategory { category: Heavy })
+        .unwrap();
+    assert_eq!(heavy.effect.option, Some(0));
+    raw["system"]["rules"][0]["choices"][1] = raw["system"]["rules"][0]["choices"][0].clone();
+    assert!(parse(raw).is_empty());
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn both_speed_paths_require_their_complete_passages() {
+    use atlas_domain::{Advancement, ChangeOperation};
+    let mut raw: Value = fixture("feats/ancestry/gremlin/level-5/sea-gremlin");
+    let text = raw["system"]["description"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for evidence in [
+        "If you're a fuath,",
+        "If you have the haniver gremlin heritage,",
+    ] {
+        raw["system"]["description"]["value"] = json!(text.replace(evidence, "Instead,"));
+        let rows = capabilities(&record("feats-srd", raw.clone()));
+        assert_eq!(rows.len(), 1);
+        assert!(
+            matches!(&rows[0],Advancement::Capability(c) if c.operation==ChangeOperation::SpeedFloor {feet:15})
         );
     }
 }

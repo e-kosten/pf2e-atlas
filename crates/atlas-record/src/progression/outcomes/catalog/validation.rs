@@ -106,12 +106,7 @@ impl Review {
             && distinct(&self.restrictions)
             && self.restrictions.iter().all(|s| text(s))
             && match &self.effect {
-                Effect::QualifyChoice {
-                    producer,
-                    flag,
-                    eligible,
-                    ..
-                } => {
+                Effect::QualifyChoice { flag, eligible, .. } => {
                     text(flag)
                         && eligible.as_ref().is_none_or(|names| {
                             !names.is_empty()
@@ -119,13 +114,7 @@ impl Review {
                                 && names.iter().all(|n| STANDARD_SKILLS.contains(&n.as_str()))
                         })
                         && !self.restrictions.is_empty()
-                        && self
-                            .field
-                            .strip_prefix("/system/rules/")
-                            .and_then(|s| s.parse::<usize>().ok())
-                            .is_some_and(|index| {
-                                index > *producer && self.field == format!("/system/rules/{index}")
-                            })
+                        && self.field.is_none()
                 }
                 Effect::Temporary {
                     key: id,
@@ -136,7 +125,7 @@ impl Review {
                     paired_skill_feat_divisor,
                     ranks,
                 } => {
-                    self.field == "/system/description/value"
+                    self.field.as_deref() == Some("/system/description/value")
                         && key(id)
                         && target.valid()
                         && ranks.valid()

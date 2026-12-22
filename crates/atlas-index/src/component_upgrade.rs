@@ -350,7 +350,13 @@ fn apply_projections(
                 return Ok(());
             }
             let mut footprint = crate::projections::ProjectionIds::default();
-            let rows = crate::projections::root_rows(&source, &label, id, &mut footprint)?;
+            let rows = crate::projections::root_rows(
+                &source,
+                &label,
+                id,
+                &mut footprint,
+                &crate::prepared_progression::creation_projection(c, &source)?,
+            )?;
             crate::publication_delta::replace_query_rows(c, id, footprint.end(), rows)?;
             c.execute(
                 "DELETE FROM developer_diagnostics WHERE record_id=? AND stage='projection'",

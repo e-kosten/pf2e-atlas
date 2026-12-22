@@ -1,0 +1,6 @@
+# Gossip Lore
+owner = "feats-srd:7jqBwXq9jVsghCva"
+
+[lore.restricted]
+name = "Gossip Lore"
+clause = "you can't increase your proficiency rank in Gossip Lore by any other means."

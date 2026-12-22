@@ -87,9 +87,10 @@ mod progression_families;
 pub use progression_families::{
     NativeAncestryConnection, NativeAncestryFeat, ProgressionHeritage, ProgressionJournalLink,
 };
+mod prepared_progression;
 mod progression_grants;
-mod progression_substitutions;
-pub use progression_grants::CheckedProgressionGrant;
+pub use prepared_progression::ProgressionCreation;
+pub use progression_grants::ProgressionAward;
 mod progression_outcomes;
 mod progression_paths;
 mod progression_subjects;
@@ -97,9 +98,7 @@ pub use progression_paths::{
     ClassFeatProviders, ClassFeatSelection, ProgressionAccessKind, ProgressionPathNeighbor,
     ProgressionPathRoute,
 };
-pub use progression_subjects::{
-    DeclaredGrantPath, OutcomePage, OutcomePath, ProgressionSubjectEvidence,
-};
+pub use progression_subjects::{OutcomePage, OutcomePath, ProgressionSubjectEvidence};
 mod projections;
 mod publication_delta;
 pub mod query;

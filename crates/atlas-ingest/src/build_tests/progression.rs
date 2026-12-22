@@ -4,9 +4,10 @@ use super::{Fixture, build_artifact};
 use crate::{BuildArtifactOptions, CapturedBuildInputs};
 use atlas_domain::{RecordKey, normalize_record_name};
 use atlas_record::progression::{
-    CastingRequirement, PrerequisiteClause, PrerequisiteEvidence as Proof,
-    PrerequisiteExpression as Expr, prerequisite_mappings,
+    CastingRequirement, EntryCondition as Expr, PrerequisiteClause, PrerequisiteEvidence as Proof,
+    prerequisite_mappings,
 };
+use atlas_record::progression::{EntryConditionExt, EntryTest};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -27,7 +28,7 @@ fn check_claims(key: &RecordKey, fields: &[(&str, &PrerequisiteClause)]) -> Resu
         field.visit_nodes(0, |node, _, _, _| {
             if !matches!(
                 node,
-                Expr::Unresolved { .. } | Expr::AllOf { .. } | Expr::AnyOf { .. }
+                Expr::Test(EntryTest::Unresolved { .. }) | Expr::All(_) | Expr::Any(_)
             ) {
                 typed = true;
             }
@@ -35,17 +36,18 @@ fn check_claims(key: &RecordKey, fields: &[(&str, &PrerequisiteClause)]) -> Resu
                 return;
             };
             let qualified = match node {
-                Expr::Record {
+                Expr::Test(EntryTest::Record {
                     evidence: Proof::QualifiedIdentity,
                     ..
-                } => target.pack().as_str() == "feats-srd",
-                Expr::Record {
+                }) => target.pack().as_str() == "feats-srd",
+                Expr::Test(EntryTest::Record {
                     evidence: Proof::QualifiedTitle,
                     ..
-                } => target.pack().as_str() == "classfeatures",
-                Expr::Casting {
+                }) => target.pack().as_str() == "classfeatures",
+                Expr::Test(EntryTest::Casting {
                     requirement: CastingRequirement::NamedSpell { .. },
-                } => target.pack().as_str() == "spells-srd",
+                    ..
+                }) => target.pack().as_str() == "spells-srd",
                 _ => false,
             };
             if qualified && let Some(span) = text.get(range.start..range.end) {
@@ -261,27 +263,27 @@ fn an_alias_match_in_another_field_cannot_hide_fallback() {
     };
     let good = row(
         1,
-        Expr::Record {
+        Expr::Test(EntryTest::Record {
             record_key: RecordKey::parse("feats-srd:EpBG4CFMNSZQx7vI").unwrap(),
             evidence: Proof::QualifiedIdentity,
             label: "Counterspell".into(),
             text_range: Some(TextRange { start: 0, end: 12 }),
-        },
+        }),
     );
     assert_eq!(check_claims(&key, &[("Counterspell", &good)]), Ok(1));
     let mut bad = good.clone();
-    if let Expr::Record {
+    if let Expr::Test(EntryTest::Record {
         ref mut evidence, ..
-    } = bad.expression
+    }) = bad.expression
     {
         *evidence = Proof::ExactTitle;
     }
     assert!(check_claims(&key, &[("Counterspell", &bad), ("Counterspell.", &good)]).is_err());
     let missing = row(
         0,
-        Expr::Unresolved {
+        Expr::Test(EntryTest::Unresolved {
             text: "Counterspell".into(),
-        },
+        }),
     );
     assert!(check_claims(&key, &[("Counterspell", &missing)]).is_err());
 }

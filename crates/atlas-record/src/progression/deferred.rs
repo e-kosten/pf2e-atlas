@@ -1,14 +1,14 @@
 //! Cross-record choices consumed by a later GrantItem. Keep each possible
 //! producer separate and never select a default when no character is present.
+use super::awards::Award;
 use super::{access::feat_facts, awards};
 use crate::{
     source_content::ContentReferenceTarget,
     source_record::{
-        ItemSourceView, SourceBackedRecord, SourceNodeView, SourceReferenceIndex, class_choices,
-        foundry_slug,
+        ItemSourceView, SourceNodeView, SourceReferenceIndex, class_choices, foundry_slug,
     },
 };
-use atlas_domain::{DeferredGrant, DeferredGrantScope as Scope, RecordKey};
+use atlas_domain::{DeferredGrantScope as Scope, Receipt, ReceiptLane, RecordKey};
 use atlas_foundry_model::{
     RuleSource, SourceObject, SourcePresence, SourceValue,
     generated::{
@@ -53,7 +53,8 @@ struct Producer {
 }
 
 impl DeferredGrantPreparation {
-    pub fn observe(&mut self, record: &SourceBackedRecord) {
+    pub fn observe(&mut self, rules: &super::RuleInputs<'_>) {
+        let record = rules.record;
         let key = record.key();
         match key.pack().as_str() {
             "classfeatures" => self.resolver.insert_source(key, record.source()),
@@ -75,7 +76,7 @@ impl DeferredGrantPreparation {
             self.duplicates.insert(key.clone());
             return;
         }
-        let SourceNodeView::Item(item @ ItemSourceView::FeatSource(feat)) =
+        let SourceNodeView::Item(ItemSourceView::FeatSource(feat)) =
             SourceNodeView::from(record.source())
         else {
             return;
@@ -93,12 +94,9 @@ impl DeferredGrantPreparation {
         let Some((level, _, _, _)) = feat_facts(record) else {
             return;
         };
-        let Some(rules) = class_choices::rules(item) else {
-            return;
-        };
-        for (i, rule) in rules.iter().enumerate() {
+        for (i, rule) in rules.indexed() {
             if let RuleSource::GrantItem(grant) = rule
-                && let Some(consumer) = consumer(key, level, i, grant, &rules)
+                && let Some(consumer) = consumer(key, level, i, grant, rules)
             {
                 self.consumers.push(consumer);
             }
@@ -132,14 +130,14 @@ impl DeferredGrantPreparation {
                     excludes: None,
                 });
         }
-        for (i, rule) in rules.iter().enumerate() {
+        for (i, rule) in rules.indexed() {
             let RuleSource::ActiveEffectLike(effect) = rule else {
                 continue;
             };
             let Some(path) = effect.path.as_value() else {
                 continue;
             };
-            if !path.starts_with("flags.system.") || conflicting(&rules, i, path) {
+            if !path.starts_with("flags.system.") {
                 continue;
             }
             for Binding {
@@ -150,6 +148,9 @@ impl DeferredGrantPreparation {
                 excludes,
             } in bindings(effect, path, tags, &slug)
             {
+                if rules.conflicting_write(i, &option) {
+                    continue;
+                }
                 self.producers.entry(option).or_default().push(Producer {
                     key: key.clone(),
                     field: format!("/system/rules/{i}/value{member}"),
@@ -162,8 +163,11 @@ impl DeferredGrantPreparation {
         }
     }
 
-    pub fn finish(&self) -> BTreeMap<RecordKey, Vec<DeferredGrant>> {
-        let mut result = BTreeMap::<RecordKey, Vec<DeferredGrant>>::new();
+    pub fn finish(
+        &self,
+        slots: &BTreeMap<RecordKey, Option<u8>>,
+    ) -> BTreeMap<RecordKey, Vec<Award>> {
+        let mut result = BTreeMap::<RecordKey, Vec<Award>>::new();
         for read in &self.consumers {
             let Some(writes) = self.producers.get(&read.option) else {
                 continue;
@@ -171,9 +175,23 @@ impl DeferredGrantPreparation {
             if self.duplicates.contains(&read.key) || read.target.is_some() && writes.len() != 1 {
                 continue;
             }
+            // A class feature's printed level does not prove the character
+            // receives it there. Feats have a standalone acquisition floor.
+            let opportunity = if self.features.contains(&read.key) {
+                slots.get(&read.key).copied().flatten()
+            } else {
+                Some(read.level)
+            };
             for write in writes {
-                if write.level > read.level
-                    || write.key == read.key
+                // Unscheduled options (such as a Way) supply a minimum.
+                // A conflicting schedule cannot prove the option came first.
+                let Some(prior) = slots.get(&write.key).copied().unwrap_or(Some(write.level))
+                else {
+                    continue;
+                };
+                if opportunity.is_none_or(|level| {
+                    prior > level || (prior == level && write.scope != Scope::Doctrine)
+                }) || write.key == read.key
                     || self.duplicates.contains(&write.key)
                 {
                     continue;
@@ -207,27 +225,44 @@ impl DeferredGrantPreparation {
                 {
                     continue;
                 }
-                result
-                    .entry(read.key.clone())
-                    .or_default()
-                    .push(DeferredGrant {
-                        provider: read.key.clone(),
-                        field: read.field.clone(),
+                let earlier = atlas_domain::EarlierChoice {
+                    producer: write.key.clone(),
+                    producer_field: write.field.clone(),
+                    scope: write.scope,
+                    option: read.option.clone(),
+                    selector: read.selector,
+                    excludes: write.excludes.clone(),
+                };
+                result.entry(read.key.clone()).or_default().push(Award {
+                    prompts: vec![],
+                    condition: None,
+                    proof: Default::default(),
+                    timing: atlas_domain::OutcomeTiming {
+                        trigger: atlas_domain::OutcomeTrigger::Acquisition,
+                        earliest_level: opportunity,
+                    },
+                    receipt: Receipt {
                         target,
-                        level: Some(read.level),
-                        producer: write.key.clone(),
-                        producer_field: write.field.clone(),
-                        scope: write.scope,
-                        option: read.option.clone(),
-                        selector: read.selector,
-                        excludes: write.excludes.clone(),
-                    });
+                        field: read.field.clone(),
+                        occurrence: None,
+                        declaration: None,
+                        substitution: None,
+                        lane: ReceiptLane::Outcome,
+                        role: earlier.role(),
+                        earlier: Some(earlier),
+                    },
+                });
             }
         }
         for rows in result.values_mut() {
-            rows.sort_by(|a, b| {
-                (&a.field, &a.producer, &a.target).cmp(&(&b.field, &b.producer, &b.target))
-            });
+            fn key(a: &Award) -> (&str, Option<&RecordKey>, &RecordKey) {
+                (
+                    &a.receipt.field,
+                    a.receipt.earlier.as_ref().map(|e| &e.producer),
+                    &a.receipt.target,
+                )
+            }
+            rows.sort_by(|a, b| key(a).cmp(&key(b)));
         }
         result
     }
@@ -238,7 +273,7 @@ fn consumer(
     level: u8,
     i: usize,
     grant: &Grant,
-    rules: &[RuleSource],
+    rules: &super::RuleInputs<'_>,
 ) -> Option<Consumer> {
     if !matches!(grant.spinoff, SourcePresence::Missing)
         || grant.reevaluate_on_update.as_value() == Some(&true)
@@ -276,21 +311,12 @@ fn consumer(
         row.option = option.into();
     } else {
         let flag = awards::binding_flag(uuid)?;
-        let mut matches = rules.iter().enumerate().filter_map(|(i, rule)| match rule {
-            RuleSource::ChoiceSet(prompt) if prompt.flag.as_value().is_some_and(|v| v == flag) => {
-                Some((i, prompt))
-            }
-            _ => None,
-        });
-        let (n, prompt) = matches.next()?;
+        let (n, prompt) = rules.granted_choice(flag)?;
         let Choices::String(path) = prompt.choices.as_value()? else {
             return None;
         };
-        if matches.next().is_some()
-            || n >= i
+        if n >= i
             || !matches!(path.as_str(), ADEPT | PARAGON)
-            || !class_choices::pending_choice(prompt)
-            || !class_choices::selected_grant(rules, flag)
             || !matches!(prompt.spinoff, SourcePresence::Missing)
         {
             return None;
@@ -299,25 +325,6 @@ fn consumer(
         row.selector = Some(n);
     }
     Some(row)
-}
-
-// Two writes to the same field or an enclosing object are ambiguous.
-fn conflicting(rules: &[RuleSource], index: usize, path: &str) -> bool {
-    let child_of = |field: &str, prefix: &str| {
-        field
-            .strip_prefix(prefix)
-            .is_some_and(|suffix| suffix.starts_with('.'))
-    };
-    rules.iter().enumerate().any(|(n, rule)| {
-        let RuleSource::ActiveEffectLike(other) = rule else {
-            return false;
-        };
-        n != index
-            && other
-                .path
-                .as_value()
-                .is_some_and(|p| p == path || child_of(p, path) || child_of(path, p))
-    })
 }
 
 struct Binding {

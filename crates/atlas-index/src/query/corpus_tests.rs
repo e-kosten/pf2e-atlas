@@ -340,7 +340,14 @@ fn pinned_corpus_item_and_common_projection_oracle() {
                 progression: None,
                 diagnostics: vec![],
             };
-            let rows = root_rows(&input, label, roots as i64, &mut ids)
+            let creation = atlas_record::progression::CreationInput::read(&input.record);
+            let prepared = if raw["type"] == "background" {
+                let training = atlas_record::progression::proficiency_evidence(&input.record);
+                creation.project(None, &training.grants)
+            } else {
+                creation.project(None, &[])
+            };
+            let rows = root_rows(&input, label, roots as i64, &mut ids, &prepared)
                 .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             children += rows.iter().filter(|r| r.table == "actor_items").count();
             let traits = atlas_record::source_record::trait_record_memberships(

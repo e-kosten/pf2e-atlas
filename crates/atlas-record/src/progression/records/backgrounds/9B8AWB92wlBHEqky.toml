@@ -4,7 +4,6 @@ owner = "backgrounds:9B8AWB92wlBHEqky"
 [grant]
 digest = "d8f6c6a5fe5060e29354088db5fb0952c357b4d3a736e0f53a7e4009978df014"
 reason = "The skill follows the tradition of the ley line rather than a free selection."
-field = "/system/rules/1"
 clause = "You're trained in the skill associated with the tradition of the ley line you encountered (Arcana for arcane, Nature for primal, Occultism for occult, and Religion for divine)."
 restrictions = ["The ley line you encountered determines the skill. Arcane gives Arcana, primal gives Nature, occult gives Occultism, and divine gives Religion."]
-effect = { kind = "qualify_choice", flag = "skill", eligible = ["Arcana", "Nature", "Occultism", "Religion"], producer = 0 }
+effect = { kind = "qualify_choice", flag = "skill", eligible = ["Arcana", "Nature", "Occultism", "Religion"] }

@@ -1,0 +1,7 @@
+# Viking Dedication
+owner = "feats-srd:JuEUNrvsxOYdXeYL"
+
+[lore.inherit]
+clause = "You gain the Additional Lore general feat for Sailing Lore and Warfare Lore."
+via = "written"
+topics = ["Sailing Lore", "Warfare Lore"]

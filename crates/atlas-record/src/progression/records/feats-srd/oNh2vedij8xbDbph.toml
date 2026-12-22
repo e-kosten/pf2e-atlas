@@ -7,6 +7,5 @@ digest = "7ebd951fa43142399480f6d4d18a66d2f89778db81330b32064747e77a07f890"
 [[training.award]]
 key = "intimidation"
 clause = "You gain expert proficiency rank in Intimidation (or in another skill in which you're trained of your choice, if you were already an expert in Intimidation)."
-claim = [1]
-paths = ["system.skills.intimidation.rank"]
+claim = ["system.skills.intimidation.rank"]
 fallback = { condition = "you’re already an expert in Intimidation", when = "expert", grant = [{ subjects = ["any_skill"], rank = "expert", requires = "trained", selection = "open" }] }

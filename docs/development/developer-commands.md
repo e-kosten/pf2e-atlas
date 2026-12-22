@@ -131,7 +131,7 @@ node scripts/development/progression-audit.mjs compare before.json after.json > 
 cargo test --locked --release -p atlas-ingest --lib audit_prerequisite_declarations -- --ignored
 ```
 
-Use the same snapshot script for both sides. Format 3 captures expressions,
+Use the snapshot script from each corresponding checkout. Format 3 captures expressions,
 published links and mapping status in a read transaction. It compares clauses
 by owner and field. The Rust audit separately checks source and preparation
 identity, ordered root field coverage, exact declaration attachment, complete

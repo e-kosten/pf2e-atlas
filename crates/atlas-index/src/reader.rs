@@ -17,9 +17,6 @@ pub struct SqliteIndexReader {
     instance: ArtifactInstance,
     session: atlas_storage::ReadSession,
     vector_error: Option<String>,
-    pub(crate) progression_grants: crate::progression_grants::ProgressionGrantCache,
-    pub(crate) progression_provider_keys: std::cell::OnceCell<String>,
-    pub(crate) full_progression_membership: std::cell::OnceCell<String>,
     #[cfg(any(test, feature = "test-support"))]
     read_metrics: std::cell::Cell<SourceReadMetrics>,
 }
@@ -173,9 +170,6 @@ impl SqliteIndexReader {
             instance,
             session,
             vector_error,
-            progression_grants: Default::default(),
-            progression_provider_keys: Default::default(),
-            full_progression_membership: Default::default(),
             #[cfg(any(test, feature = "test-support"))]
             read_metrics: std::cell::Cell::new(SourceReadMetrics::default()),
         })

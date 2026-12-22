@@ -7,6 +7,5 @@ digest = "677404de350aab425315cba0bebbb9715b7dd484eb73545ce6335a76f52b36be"
 [[training.award]]
 key = "0:73"
 clause = "You become trained in Deception (or another skill of your choice, if you're already trained in Deception), and you gain the @UUID[Compendium.pf2e.feats-srd.Item.Lengthy Diversion] skill feat as a bonus feat."
-claim = [1]
-paths = ["system.skills.deception.rank"]
+claim = ["system.skills.deception.rank"]
 fallback = { condition = "you’re already trained in Deception", when = "trained" }

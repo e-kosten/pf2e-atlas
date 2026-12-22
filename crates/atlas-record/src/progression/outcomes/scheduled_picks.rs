@@ -1,33 +1,36 @@
 //! Daily choices preserve the identity of each pick through level and feature
 //! changes. Check the prompt's eligibility as well as each effect's guard.
 use super::*;
+use atlas_domain::GuardTest;
 use atlas_domain::{GrantOption, ProficiencyStage};
 use atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaPhase::BeforeDerived;
 use reviewed::evidence::{Gate, Rule};
 
-fn minimum_level(level: u8) -> OutcomeCondition {
-    OutcomeCondition::Grant(GrantExpression::Level {
+fn minimum_level(level: u8) -> ActivationCondition {
+    ActivationCondition::Test(GuardTest::Level {
         comparison: GrantComparison::AtLeast,
         level,
     })
 }
 
 fn gates_match(
-    allowed: &OutcomeCondition,
+    allowed: &ActivationCondition,
     subject: &ProficiencySubject,
     expert: u8,
     gates: &[Gate],
     second: bool,
 ) -> bool {
     use ProficiencyRank::*;
-    let prior = |comparison, rank: ProficiencyRank| OutcomeCondition::PriorRank {
-        subject: subject.clone(),
-        comparison,
-        rank: rank.preceding(),
+    let prior = |comparison, rank: ProficiencyRank| {
+        ActivationCondition::Test(GuardTest::PriorRank {
+            subject: subject.clone(),
+            comparison,
+            rank: rank.preceding(),
+        })
     };
     let mut expected = vec![
         prior(GrantComparison::Exact, Trained),
-        OutcomeCondition::All(vec![
+        ActivationCondition::All(vec![
             minimum_level(expert),
             prior(GrantComparison::AtMost, Expert),
         ]),
@@ -40,9 +43,9 @@ fn gates_match(
         if second && let Some(level) = gate.second_level {
             terms.push(minimum_level(level))
         }
-        expected.push(OutcomeCondition::All(terms));
+        expected.push(ActivationCondition::All(terms));
     }
-    allowed == &OutcomeCondition::Any(expected)
+    allowed == &ActivationCondition::Any(expected)
 }
 
 impl Context<'_> {
@@ -58,8 +61,8 @@ impl Context<'_> {
         flag: &str,
         value: &JSONValue,
         field: &str,
-        activation: Option<OutcomeCondition>,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+        activation: Option<ActivationCondition>,
+    ) -> Option<Vec<PendingRank>> {
         let review = self.review()?;
         let Rule::DailyPicks {
             prohibited,
@@ -71,12 +74,12 @@ impl Context<'_> {
             return None;
         };
         reviewed::sentence(self.description()?, &review.clause)?;
-        if self.rules.iter().any(|r| {
+        if self.rules.slots.iter().any(|r| {
             matches!(r, Some(RuleSource::ChoiceSet(c)) if c.flag.as_value().is_some_and(|f| f == flag))
         }) {
             return None;
         }
-        let RuleSource::ActiveEffectLike(effect) = self.rules.get(index)?.as_ref()? else {
+        let RuleSource::ActiveEffectLike(effect) = self.rules.slots.get(index)?.as_ref()? else {
             return None;
         };
         if effect.phase.as_value() != Some(&BeforeDerived)
@@ -110,7 +113,7 @@ impl Context<'_> {
         }
         let mut rows = self.configured(&eligibility, producer, field, value)?;
         if activation.is_none()
-            && !matches!(rows.as_slice(),[base,next] if base.rank==ProficiencyRank::Trained && base.level.is_none() && next.rank==ProficiencyRank::Expert && next.level==Some(pick.expert))
+            && !matches!(rows.as_slice(),[base,next] if base.effect.rank==ProficiencyRank::Trained && base.effect.level.is_none() && next.effect.rank==ProficiencyRank::Expert && next.effect.level==Some(pick.expert))
         {
             return None;
         }
@@ -123,15 +126,15 @@ impl Context<'_> {
                 feature: None,
                 selector: None,
             };
-            match (row.rank, row.level, &activation) {
+            match (row.effect.rank, row.effect.level, &activation) {
                 (Trained, None, None) => {}
                 (Expert, Some(level), None) if level == pick.expert => {}
                 (rank, None, Some(guard)) => {
                     let gate = gates.iter().find(|g| g.rank == rank)?;
                     let feature = reviewed::token(GrantOption::Feature, &gate.option);
                     let expected = if second && let Some(level) = gate.second_level {
-                        row.level = Some(level);
-                        OutcomeCondition::All(vec![feature, minimum_level(level)])
+                        row.effect.level = Some(level);
+                        ActivationCondition::All(vec![feature, minimum_level(level)])
                     } else {
                         feature
                     };
@@ -144,23 +147,23 @@ impl Context<'_> {
                 }
                 _ => return None,
             }
-            let allowed = row.eligibility.take()?;
-            if !gates_match(&allowed, &row.subject, pick.expert, gates, second) {
+            let allowed = row.effect.eligibility.take()?;
+            if !gates_match(&allowed, &row.effect.subject, pick.expert, gates, second) {
                 return None;
             }
-            row.eligibility = Some(if second {
-                OutcomeCondition::All(vec![
-                    OutcomeCondition::DifferentPick { producer: first.0 },
+            row.effect.eligibility = Some(if second {
+                ActivationCondition::All(vec![
+                    ActivationCondition::Test(GuardTest::DifferentPick { producer: first.0 }),
                     allowed,
                 ])
             } else {
                 allowed
             });
             row.activation = activation.clone();
-            row.lifetime = atlas_domain::GrantLifetime::daily(prohibited.clone());
-            row.stage = Some(stage);
-            row.restrictions.push(restriction.clone());
-            row.written = Some(review.clause.clone());
+            row.effect.lifetime = atlas_domain::GrantLifetime::daily(prohibited.clone());
+            row.effect.stage = Some(stage);
+            row.effect.restrictions.push(restriction.clone());
+            row.effect.written = Some(review.clause.clone());
         }
         Some(rows)
     }
@@ -169,15 +172,18 @@ impl Context<'_> {
 /// Within a checked pick, each rank names one stage. Never merge
 /// across producers or let a third copy revive a disputed stage.
 fn reconcile(
-    rows: Vec<ProficiencyOutcome>,
+    rows: Vec<PendingRank>,
     diagnostics: &mut Vec<ProficiencyDiagnostic>,
-) -> Vec<ProficiencyOutcome> {
-    let mut accepted: Vec<ProficiencyOutcome> = Vec::new();
+) -> Vec<PendingRank> {
+    let mut accepted: Vec<PendingRank> = Vec::new();
     let mut conflicts = std::collections::BTreeSet::new();
     for row in rows {
-        let key = (row.producer, row.rank);
-        if let Some(first) = accepted.iter().find(|r| (r.producer, r.rank) == key) {
-            let field = row.field.clone();
+        let key = (row.effect.producer, row.effect.rank);
+        if let Some(first) = accepted
+            .iter()
+            .find(|r| (r.effect.producer, r.effect.rank) == key)
+        {
+            let field = row.effect.field.clone();
             if !temporary::same_effect(first, row) && conflicts.insert(key) {
                 diagnostics.push(ProficiencyDiagnostic {
                     field,
@@ -188,29 +194,29 @@ fn reconcile(
             accepted.push(row);
         }
     }
-    accepted.retain(|r| !conflicts.contains(&(r.producer, r.rank)));
+    accepted.retain(|r| !conflicts.contains(&(r.effect.producer, r.effect.rank)));
     accepted
 }
 
 /// Each scheduled position is a source prompt. A dependent position is
 /// usable only with its own initial choice and the preceding prompt.
 #[derive(Default)]
-pub(super) struct Schedule([Vec<ProficiencyOutcome>; 2]);
+pub(super) struct Schedule([Vec<PendingRank>; 2]);
 
 impl Schedule {
-    pub(super) fn collect(&mut self, position: usize, rows: Vec<ProficiencyOutcome>) {
+    pub(super) fn collect(&mut self, position: usize, rows: Vec<PendingRank>) {
         self.0[position].extend(rows)
     }
     pub(super) fn publish(self, evidence: &mut SourceDecisions) {
         let [first, second] = self
             .0
             .map(|rows| reconcile(rows, &mut evidence.diagnostics));
-        let prompt = |rows: &[ProficiencyOutcome]| {
-            let producer = rows.first()?.producer?;
-            (rows.iter().all(|r| r.producer == Some(producer))
+        let prompt = |rows: &[PendingRank]| {
+            let producer = rows.first()?.effect.producer?;
+            (rows.iter().all(|r| r.effect.producer == Some(producer))
                 && [ProficiencyRank::Trained, ProficiencyRank::Expert]
                     .iter()
-                    .all(|rank| rows.iter().any(|r| r.rank == *rank)))
+                    .all(|rank| rows.iter().any(|r| r.effect.rank == *rank)))
             .then_some(producer)
         };
         let Some(producer) = prompt(&first) else {
@@ -228,7 +234,7 @@ impl Schedule {
             picks,
             positions.into_iter().enumerate().flat_map(|(i, rows)| {
                 rows.into_iter().map(move |mut row| {
-                    row.decision = picks.locator(i as u8 + 1);
+                    row.effect.decision = picks.locator(i as u8 + 1);
                     row
                 })
             }),
@@ -252,14 +258,15 @@ mod tests {
     #[test]
     fn conflicting_stage_stays_withdrawn_without_erasing_other_stages() {
         let row = |rank| {
-            let mut effect = ProficiencyOutcome::fixed("original".into(), selected_skill(), rank);
-            effect.producer = Some(1);
-            effect
+            let mut pending = PendingRank::fixed("original".into(), selected_skill(), rank);
+            pending.effect.producer = Some(1);
+            pending
         };
         let master = row(ProficiencyRank::Master);
         let mut conflicting = master.clone();
-        conflicting.field = "later".into();
+        conflicting.effect.field = "later".into();
         conflicting
+            .effect
             .restrictions
             .push("Only during exploration".into());
         let mut diagnostics = vec![];

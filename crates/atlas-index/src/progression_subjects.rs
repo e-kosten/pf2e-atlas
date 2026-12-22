@@ -1,11 +1,11 @@
 //! Graph-only paths for typed subjects and general declared-grant evidence.
 use crate::{
     IndexError, PrerequisiteDependent, ProgressionPage, SourceRelationshipDirection,
-    SourceRelationshipRequest, SqliteIndexReader,
+    SqliteIndexReader,
     progression::{indexed_key, page, query_limit},
 };
 use atlas_domain::{CompanionCapability, RecordKey};
-use atlas_record::progression::companions::{CompanionEvidence, CompanionProvider, catalogs};
+use atlas_record::progression::companions::CompanionProvider;
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,7 +18,10 @@ pub struct ProgressionSubjectEvidence {
 
 #[derive(Default)]
 pub struct OutcomePage {
-    pub grants: Vec<atlas_domain::ProficiencyGrant>,
+    pub grants: BTreeMap<usize, atlas_domain::Grant>,
+    /// A concrete provider rank's (part, step, effect) points at its exact
+    /// entry. Open and symbolic branches have no individual forward link.
+    pub rank_routes: BTreeMap<atlas_domain::EffectAddress, usize>,
     pub entries: Vec<OutcomePath>,
     pub has_more: bool,
     pub diagnostics: Vec<atlas_record::progression::ProficiencyDiagnostic>,
@@ -26,21 +29,16 @@ pub struct OutcomePage {
 }
 
 pub struct OutcomePath {
+    pub prompts: Vec<atlas_domain::Prompt>,
     /// Computed over every matching witness of a reverse provider before paging.
     pub broad_only: bool,
     pub timing: atlas_domain::OutcomeTiming,
     pub record: RecordKey,
     pub subject: String,
     pub ordinal: usize,
-    pub outcome: atlas_domain::ProgressionOutcome,
-}
-
-pub struct DeclaredGrantPath {
-    pub substitution: Option<atlas_record::progression::CheckedSubstitution>,
-    pub occurrence: Option<String>,
-    pub record: RecordKey,
-    pub owner: RecordKey,
-    pub field: String,
+    pub outcome: atlas_domain::Effect,
+    pub rank_context: Option<atlas_domain::RankContext>,
+    pub condition: Option<atlas_domain::ActivationCondition>,
 }
 
 impl SqliteIndexReader {
@@ -51,61 +49,31 @@ impl SqliteIndexReader {
         if capabilities.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let selected = catalogs()
-            .map_err(|error| IndexError::Invalid(error.into()))?
+        self.count_statement();
+        let mut result = capabilities
             .iter()
-            .filter(|(capability, _)| capabilities.contains(capability))
-            .collect::<Vec<_>>();
-        let preparation = self.context().reference_preparation.as_ref();
-        let keys = selected
-            .iter()
-            .flat_map(|(_, catalog)| catalog.keys())
-            .filter(|key| crate::reference_pack_applies(preparation, "pf2e", key.pack().as_str()))
-            .cloned()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>();
-        let declared_sources = selected
-            .iter()
-            .flat_map(|(_, catalog)| catalog.declared_sources())
-            .collect::<BTreeSet<_>>();
-        let readable = self
-            .read_summaries(&keys)?
-            .records
-            .into_iter()
-            .filter_map(|record| record.name.as_value().is_some().then_some(record.key))
-            .collect::<BTreeSet<_>>();
-        let mut evidence = BTreeMap::new();
-        for record in self.read_source_records(&keys)? {
-            if !readable.contains(record.key()) {
-                continue;
-            }
-            let relationships = if declared_sources.contains(record.key()) {
-                self.read_non_content_relationships(&SourceRelationshipRequest {
-                    record: record.key().clone(),
-                    owners: Some(vec![]),
-                    fields: vec![],
-                    direction: SourceRelationshipDirection::Outgoing,
-                    limit: 128,
-                })?
-                .occurrences
-            } else {
-                Vec::new()
-            };
-            if let Some(facts) = CompanionEvidence::from_record(
-                &record,
-                relationships
-                    .iter()
-                    .filter(|link| link.kind == "DeclaredGrant")
-                    .map(|link| (link.locator.field.as_str(), &link.resolution)),
-            ) {
-                evidence.insert(record.key().clone(), facts);
-            }
+            .map(|&c| (c, Vec::new()))
+            .collect::<BTreeMap<_, _>>();
+        let mut stmt = self.native()?.prepare_cached("SELECT value FROM record_progression p, json_each(p.companions_json)
+           WHERE p.part=0 AND p.companions_json IS NOT NULL AND json_extract(value,'$[0]') IN (SELECT value FROM json_each(?1)) ORDER BY p.record_id")?;
+        let mut rows = stmt.query([serde_json::to_string(capabilities)?])?;
+        while let Some(row) = rows.next()? {
+            let (cap, provider): (CompanionCapability, CompanionProvider) =
+                serde_json::from_str(&row.get::<_, String>(0)?)?;
+            result.entry(cap).or_default().push(provider);
         }
-        Ok(selected
-            .into_iter()
-            .map(|(capability, catalog)| (*capability, catalog.providers(&evidence)))
-            .collect())
+        Ok(result)
+    }
+
+    pub fn companion_capabilities(
+        &self,
+        key: &RecordKey,
+    ) -> Result<BTreeSet<CompanionCapability>, IndexError> {
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached("SELECT json_extract(c.value,'$[0]') FROM records r JOIN record_progression p ON p.record_id=r.record_id AND p.part=0, json_each(p.companions_json) c WHERE r.key=?1")?;
+        let rows = stmt.query_map([key.to_string()], |r| r.get::<_, String>(0))?;
+        rows.map(|v| Ok(serde_json::from_value(serde_json::Value::String(v?))?))
+            .collect()
     }
 
     pub fn progression_subject_evidence(
@@ -147,51 +115,18 @@ impl SqliteIndexReader {
     }
 
     pub fn lore_increases_restricted(&self, name: &str) -> Result<bool, IndexError> {
-        let trained = atlas_record::progression::skill_rank_subject_key(
-            atlas_domain::ProficiencySubject::Lore { name: name.into() },
-            atlas_domain::ProficiencyRank::Trained,
-        )?;
-        Ok(self.restricted_lore(Some(&trained))?.contains(name))
+        Ok(self.restricted_lore(Some(name))?.contains(name))
     }
 
-    // The finder checks all training declarations in a batch. A focused read
-    // needs only the Trained witnesses, even when visiting a higher rank.
-    fn restricted_lore(&self, trained: Option<&str>) -> Result<BTreeSet<String>, IndexError> {
-        let scope = if trained.is_some() {
-            "AND o.target_subject=?1"
-        } else {
-            ""
-        };
+    fn restricted_lore(&self, name: Option<&str>) -> Result<BTreeSet<String>, IndexError> {
         self.count_statement();
-        let mut stmt = self.native()?.prepare_cached(&format!(
-            "SELECT r.key, o.target_subject FROM progression_outcomes o
-             JOIN records r ON r.record_id=o.owner_record_id
-             WHERE o.rank=1 AND o.subject LIKE '% lore' AND o.field_path LIKE '/system/rules/%' {scope}",
-        ))?;
-        let mut sources = BTreeMap::<RecordKey, Vec<String>>::new();
-        let mut rows = stmt.query(rusqlite::params_from_iter(trained))?;
-        while let Some(row) = rows.next()? {
-            let key: String = row.get(1)?;
-            if let Some((atlas_domain::ProficiencySubject::Lore { name }, _)) =
-                atlas_record::progression::skill_rank(&key)
-            {
-                sources
-                    .entry(indexed_key(row.get(0)?)?)
-                    .or_default()
-                    .push(name);
-            }
-        }
-        let mut restricted = BTreeSet::new();
-        for batch in sources.keys().cloned().collect::<Vec<_>>().chunks(256) {
-            for record in self.read_source_records(batch)? {
-                for name in &sources[record.key()] {
-                    if atlas_record::progression::restricts_increases(&record, name) {
-                        restricted.insert(name.clone());
-                    }
-                }
-            }
-        }
-        Ok(restricted)
+        let mut stmt = self.native()?.prepare_cached(
+            "SELECT s.value FROM record_progression p,json_each(p.restrictions_json) s
+           WHERE p.part=0 AND p.restrictions_json IS NOT NULL AND (?1 IS NULL OR s.value=?1)",
+        )?;
+        Ok(stmt
+            .query_map([name], |r| r.get(0))?
+            .collect::<Result<_, _>>()?)
     }
 
     pub fn attribute_modifiers(
@@ -202,7 +137,7 @@ impl SqliteIndexReader {
         // the indexed scan to siblings, then validate each complete identity.
         let pattern = format!(r#"{{"attribute":{},*"#, serde_json::to_string(&attribute)?);
         self.count_statement();
-        let mut statement=self.native()?.prepare_cached("SELECT DISTINCT source_subject FROM progression_edges WHERE source_subject GLOB ? AND kind='prerequisite'")?;
+        let mut statement = self.native()?.prepare_cached("SELECT DISTINCT source_subject FROM progression_edges WHERE source_subject GLOB ? AND kind='prerequisite'")?;
         let mut modifiers = BTreeMap::new();
         for row in statement.query_map([pattern], |row| row.get::<_, String>(0))? {
             let key = row?;
@@ -301,33 +236,42 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
     ) -> Result<(Vec<crate::progression_outcomes::Witness>, bool), IndexError> {
-        let (neighbor, filter, priority) = if forward {
+        let (neighbor, filter, priority, join) = if forward {
             (
                 "e.target_subject",
-                "r.key=?1 AND e.operation NOT IN ('proficiency_floor','proficiency_increase')",
+                "r.key=?1 AND e.rank IS NULL",
                 "0",
+                "e.target_subject=p.neighbor",
             )
         } else {
             (
-                "r.key",
+                "e.owner_record_id",
                 "e.target_subject=?1",
                 "e.selection='open' AND e.rank IS NOT NULL",
+                "e.owner_record_id=p.neighbor",
             )
         };
+        // A combined declaration belongs to the declared lane before counting
+        // in either direction. The independent Search projection includes it.
+        let scope="(e.operation<>'deferred_grant' OR NOT EXISTS (
+            SELECT 1 FROM progression_edges a WHERE a.kind='award' AND a.owner_record_id=e.owner_record_id
+             AND a.grant_part=e.grant_part AND a.step_index=e.step_index AND a.effect_index=e.effect_index
+             AND a.member_index=e.member_index AND a.lane='declared'))";
         self.count_statement();
-        let sql=format!("WITH edges AS MATERIALIZED (
-            SELECT {neighbor} AS neighbor,r.key AS owner,e.target_subject,
-                   e.ordinal,e.operation,e.binding_json,e.timing,e.earliest_level,r.level,r.name_lookup_key,{priority} AS broad
+        let sql=format!("WITH neighbors AS MATERIALIZED (
+            SELECT {neighbor} AS neighbor,r.level,r.name_lookup_key,MIN({priority}) AS broad_only,
+              {stable_key} AS stable_key
             FROM progression_outcomes e JOIN records r ON r.record_id=e.owner_record_id
-            WHERE {filter}
-        ), neighbors AS (
-            SELECT neighbor,level,name_lookup_key,min(broad) AS broad_only FROM edges
-            GROUP BY neighbor,level,name_lookup_key
-            ORDER BY broad_only,level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
+            WHERE {filter} AND {scope}
+            GROUP BY {neighbor}
+            ORDER BY broad_only,r.level IS NULL,r.level,r.name_lookup_key,stable_key LIMIT ?2 OFFSET ?3
         )
-        SELECT e.owner,e.ordinal,e.target_subject,e.operation,e.binding_json,p.broad_only,e.timing,e.earliest_level
-        FROM neighbors p JOIN edges e USING(neighbor)
-        ORDER BY p.broad_only,p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal");
+        SELECT r.key,e.ordinal,e.target_subject,e.operation,p.broad_only,e.timing,e.earliest_level,
+               e.grant_part,e.step_index,e.effect_index,e.member_index,e.field_path,e.producer,e.option_index
+        FROM neighbors p JOIN progression_outcomes e ON {join} JOIN records r ON r.record_id=e.owner_record_id
+        WHERE {filter} AND {scope}
+        ORDER BY p.broad_only,p.level IS NULL,p.level,p.name_lookup_key,p.stable_key,e.ordinal",
+        stable_key=if forward{"e.target_subject"}else{"r.key"});
         let mut statement = self.native()?.prepare_cached(&sql)?;
         let mut entries = statement
             .query_map(
@@ -355,123 +299,12 @@ impl SqliteIndexReader {
         &self,
         anchor: &RecordKey,
         direction: SourceRelationshipDirection,
-        checked: &[crate::CheckedProgressionGrant],
         offset: usize,
         limit: usize,
-    ) -> Result<ProgressionPage<DeclaredGrantPath>, IndexError> {
-        let requested = query_limit(limit)?;
-        let Some(policy) = self
-            .context()
-            .reference_preparation
-            .as_ref()
-            .filter(|policy| policy.source_package.as_deref() == Some("pf2e"))
-        else {
-            return Ok(page(Vec::new(), limit));
-        };
-        let pack_systems = serde_json::to_string(&policy.pack_systems)?;
-        let (near, far) = match direction {
-            SourceRelationshipDirection::Incoming => ("t", "s"),
-            SourceRelationshipDirection::Outgoing => ("s", "t"),
-        };
-        let reviewed = self.reviewed_substitutions(Some(std::slice::from_ref(anchor)))?;
-        let grants = declared_grant_relation("?4");
-        let checked = serde_json::to_string(
-            &checked
-                .iter()
-                .map(|grant| (&grant.evidence.record, &grant.evidence.field, &grant.target))
-                .collect::<Vec<_>>(),
-        )?;
-        self.count_statement();
-        let mut statement = self.native()?.prepare_cached(&format!(
-            "WITH edges AS MATERIALIZED (
-                 SELECT {far}.key AS neighbor,s.key AS owner,o.field_path AS field,
-                        {far}.level,{far}.name_lookup_key,o.ordinal,o.occurrence_id,o.occurrence_path
-                 {grants} AND o.occurrence_id NOT IN (SELECT value FROM json_each(?6)) AND {near}.key=?1 AND NOT EXISTS (
-                   SELECT 1 FROM json_each(?5) checked
-                   WHERE json_extract(checked.value,'$[0]')=s.key
-                     AND json_extract(checked.value,'$[1]')=o.field_path
-                     AND json_extract(checked.value,'$[2]')=t.key
-                 )
-                 UNION ALL
-                 SELECT {far}.key,s.key,o.field_path,{far}.level,{far}.name_lookup_key,o.ordinal,o.occurrence_id,o.occurrence_path
-                 FROM relationship_occurrences o JOIN records s ON s.record_id=o.record_id
-                 JOIN records t ON t.record_id=o.target_record_id
-                 WHERE o.occurrence_id IN (SELECT value FROM json_each(?7)) AND o.origin='content' AND {near}.key=?1
-             ),
-             neighbors AS (
-                 SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
-                 ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
-             )
-             SELECT e.neighbor,e.owner,e.field,e.occurrence_id,e.occurrence_path FROM neighbors p JOIN edges e USING(neighbor)
-             ORDER BY p.level IS NULL,p.level,p.name_lookup_key,p.neighbor,e.ordinal"
-        ))?;
-        let rows = statement.query_map(
-            params![
-                anchor.to_string(),
-                requested,
-                offset,
-                pack_systems,
-                checked,
-                serde_json::to_string(&reviewed.excluded())?,
-                serde_json::to_string(&reviewed.occurrences())?
-            ],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, i64>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                ))
-            },
-        )?;
-        let entries = rows.collect::<Result<Vec<_>, _>>()?;
-        let grouped = entries.chunk_by(|a, b| a.0 == b.0);
-        let has_more = grouped.clone().count() > limit;
-        let entries = grouped
-            .take(limit)
-            .flatten()
-            .map(|(record, owner, field, id, path)| {
-                Ok(DeclaredGrantPath {
-                    substitution: reviewed.admitted.get(id).cloned(),
-                    occurrence: path.clone(),
-                    record: indexed_key(record.clone())?,
-                    owner: indexed_key(owner.clone())?,
-                    field: field.clone(),
-                })
-            })
-            .collect::<Result<_, IndexError>>()?;
+    ) -> Result<ProgressionPage<crate::ProgressionAward>, IndexError> {
+        query_limit(limit)?;
+        let (entries, has_more) =
+            self.incident_awards(anchor, direction, "e.lane='declared'", offset, limit)?;
         Ok(ProgressionPage { entries, has_more })
     }
-}
-
-pub(crate) fn declared_grant_relation(packs: &str) -> String {
-    let admitted = declared_grant_constraints(packs);
-    format!(
-        "FROM relationship_occurrences o
-         JOIN records s ON s.record_id=o.record_id
-         JOIN records t ON t.record_id=o.target_record_id
-         WHERE {admitted}"
-    )
-}
-
-/// Enumerate only DeclaredGrant occurrences through the owner/origin/kind index.
-pub(crate) fn batched_declared_grant_relation(packs: &str) -> String {
-    let admitted = declared_grant_constraints(packs);
-    format!(
-        "FROM records s
-         CROSS JOIN relationship_occurrences o ON o.record_id=s.record_id
-         CROSS JOIN records t ON t.record_id=o.target_record_id
-         WHERE {admitted}"
-    )
-}
-
-fn declared_grant_constraints(packs: &str) -> String {
-    format!(
-        "o.kind='DeclaredGrant' AND o.origin='structured'
-           AND o.resolution='resolved_record' AND o.owners_json='[]' AND s.record_id<>t.record_id
-           AND s.document_kind<>'Macro' AND t.document_kind<>'Macro'
-           AND NOT EXISTS(SELECT 1 FROM json_each({packs}) policy
-             WHERE policy.key IN (s.pack_id,t.pack_id) AND policy.value IS NOT 'pf2e')"
-    )
 }

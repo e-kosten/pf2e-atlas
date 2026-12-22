@@ -7,13 +7,12 @@ digest = "b7209ae2a176777d0c6da628fdf86c4e1377f250dde68f106f870bdfa3598c6a"
 [[training.award]]
 key = "selection"
 clause = "If you're trained in both skills, you become trained in a different skill of your choice instead and can choose from either skill feat."
-claim = [1]
-paths = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
-prompts = [{ rule = 0, flag = "skill" }]
+claim = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
+prompts = ["skill"]
 picks = 1
 when = "untrained"
 test = ["Diplomacy", "Deception"]
 grant = [
-    { subjects = ["Deception", "Diplomacy"], selection = "named", rule = 1, prompt = 0, option = 0, requires = "untrained" },
+    { subjects = ["Deception", "Diplomacy"], selection = "named", source = 0, prompt = "skill", option = 0, requires = "untrained" },
 ]
 fallback = { condition = "you’re already trained in both Deception and Diplomacy", when = "trained" }

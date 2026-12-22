@@ -7,6 +7,10 @@ digest = "589fe6e154c3f9393804d26341ed7b8a0ac295c3e155b5c2420836199c4962e2"
 [[training.award]]
 key = "0:236"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.acrobatics.rank", "system.skills.stealth.rank"]
+claim = ["system.skills.acrobatics.rank", "system.skills.stealth.rank"]
 fallback = { condition = "you would automatically become trained in Acrobatics or Stealth", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Halfling Lore."
+via = "schedule"
+topics = ["Halfling Lore"]

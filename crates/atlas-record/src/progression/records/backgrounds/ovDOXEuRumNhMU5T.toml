@@ -1,0 +1,10 @@
+# Child of the Polis
+owner = "backgrounds:ovDOXEuRumNhMU5T"
+
+[paired]
+flag = "choice"
+clause = "You're trained in either the Diplomacy or Society skill, as well as the Lore skill associated with one Iblydan city-state (Pol-Bailax or Pol-Dhuraxilis is recommended). If you choose Diplomacy, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Bargain Hunter] skill feat. If you choose Society, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Streetwise] skill feat."
+options = [
+    { skill = "Diplomacy", target = "feats-srd:5nc5ridFBfYpn2Om", uuid = "Compendium.pf2e.feats-srd.Item.Bargain Hunter" },
+    { skill = "Society", target = "feats-srd:X2jGFfLU5qI5XVot", uuid = "Compendium.pf2e.feats-srd.Item.Streetwise" },
+]

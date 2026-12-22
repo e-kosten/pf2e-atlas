@@ -9,6 +9,60 @@ fn distinct<T: PartialEq>(values: &[T]) -> bool {
             .all(|(i, v)| !values[..i].contains(v))
 }
 
+impl super::types::lore::Binding {
+    pub(crate) fn valid(&self, owner: &RecordKey) -> bool {
+        use super::types::lore::Source;
+        let bg = owner.pack().as_str() == "backgrounds";
+        if let Some(review) = &self.restricted {
+            return owner.pack().as_str() == "feats-srd"
+                && self.inherit.is_none()
+                && self.alternative.is_none()
+                && super::is_named_lore(&review.name)
+                && review.clause.contains(&review.name)
+                && review.clause.ends_with('.');
+        }
+        if let Some(a) = &self.alternative
+            && (!bg
+                || a.restriction.trim().is_empty()
+                || !super::is_named_lore(&a.name)
+                || !a.clause.contains(&a.name)
+                || !a.clause.contains(&a.restriction)
+                || !a.clause.ends_with('.'))
+        {
+            return false;
+        }
+        let Some(b) = &self.inherit else {
+            return self.alternative.is_some();
+        };
+        matches!(
+            owner.pack().as_str(),
+            "backgrounds" | "feats-srd" | "heritages"
+        ) && b.clause.matches("Additional Lore").count() == 1
+            && b.clause.ends_with(['.', ';'])
+            && b.topics.len() <= 2
+            && (b.topics.is_empty() || distinct(&b.topics))
+            && b.topics
+                .iter()
+                .all(|n| super::is_named_lore(n) && b.clause.contains(n))
+            && (!b.either || b.topics.len() == 2 && b.via == Source::Schedule)
+            && b.extra.as_ref().is_none_or(|s| {
+                !b.topics.is_empty()
+                    && !b.either
+                    && !s.when.trim().is_empty()
+                    && !s.recipient.trim().is_empty()
+                    && !s.object.trim().is_empty()
+                    && [&s.when, &s.recipient, &s.object]
+                        .iter()
+                        .all(|s| !s.contains(['.', ';', ',']))
+            })
+            && match b.via {
+                Source::Background => bg && b.topics.len() == 1 && self.alternative.is_none(),
+                Source::Schedule => !bg && !b.topics.is_empty(),
+                _ => true,
+            }
+    }
+}
+
 impl Review {
     pub(super) fn valid(&self, owner: &RecordKey) -> bool {
         let nonempty = |s: &str| !s.trim().is_empty() && s.trim() == s;
@@ -101,26 +155,17 @@ impl Review {
                     && field != "value"
                     && self.clause.ends_with('.')
             }
-            Rule::CorrectedChoice { skills, .. } => {
-                distinct(skills)
-                    && skills.iter().all(skill)
-                    && self
-                        .clause
-                        .contains(&format!("either {} or {}.", skills[0], skills[1]))
-                    && self
-                        .clause
-                        .contains("automatically become trained in one of those skills")
-            }
             Rule::LoreIncreases { title, repeat } => {
-                nonempty(title) && nonempty(repeat) && owner.pack().as_str() == "feats-srd"
+                title == "Additional Lore"
+                    && nonempty(repeat)
+                    && owner.pack().as_str() == "feats-srd"
             }
             Rule::NamedLore { name, replaces } => {
                 super::is_named_lore(name)
                     && self.clause.contains(name)
-                    && replaces.as_ref().is_none_or(|source| {
-                        source.ends_with(" Lore") && source != name && !self.clause.contains(source)
-                    })
-                    && (owner.pack().as_str() != "backgrounds" || replaces.is_some())
+                    && replaces.ends_with(" Lore")
+                    && replaces != name
+                    && !self.clause.contains(replaces)
             }
             Rule::ExactIncreases { flags } => distinct(flags) && flags.iter().all(|s| nonempty(s)),
             Rule::UntrainedChoice { flag } => nonempty(flag),
@@ -251,8 +296,17 @@ impl Review {
 
 impl super::types::Training {
     pub(crate) fn valid(&self) -> bool {
+        use super::types::{AwardKey, LessonRank::TrainedOrExpert, prompt_flag};
         let mut keys = std::collections::BTreeSet::new();
         let mut claims = std::collections::BTreeSet::new();
+        if self.independent.iter().enumerate().any(|(i, choice)| {
+            choice.flag.trim().is_empty()
+                || choice.requires >= choice.rank
+                || self.independent[..i].iter().any(|c| c.flag == choice.flag)
+                || self.award.iter().any(|a| a.prompts.contains(&choice.flag))
+        }) {
+            return false;
+        }
         let mut coawards = std::collections::BTreeSet::new();
         let subject = |s: &String| {
             STANDARD_SKILLS.contains(&s.as_str())
@@ -275,12 +329,11 @@ impl super::types::Training {
                             .any(|p| p.label == b.label || p.subjects == b.subjects)
                 })
         };
-        let lessons = |rows: &[super::types::Lesson], picks: u8, rules: &[usize]| {
+        let lessons = |rows: &[super::types::Lesson], picks: u8, claims: usize| {
             rows.iter().all(|row| {
                 distinct(&row.subjects)
-                    && (!row.upgrade_if_trained
-                        || (row.rank.is_none()
-                            && row.active.is_none()
+                    && (row.rank != TrainedOrExpert
+                        || (row.active.is_none()
                             && row.requires.is_none()
                             && row.then.is_empty()
                             && !row.increase
@@ -291,27 +344,27 @@ impl super::types::Training {
                     })
                     && row.then.first().is_none_or(|stage| {
                         stage.level > row.level.unwrap_or(0)
-                            && stage.rank.value() > row.rank.unwrap_or(Trained).value()
+                            && stage.rank.value() > row.rank.base().value()
                     })
                     && row.subjects.iter().all(subject)
                     && row.level.is_none_or(|n| (1..=20).contains(&n))
                     && row
                         .position
                         .is_none_or(|n| picks == 2 && (1..=2).contains(&n))
-                    && row.rule.is_none_or(|i| rules.contains(&i))
-                    && row.different.is_none_or(|i| {
+                    && row.source.is_none_or(|i| i < claims)
+                    && row.different.as_ref().is_none_or(|i| {
                         row.requires.is_some()
                             && row.also_trained.is_none()
-                            && row.prompt.is_some_and(|p| p != i)
+                            && row.prompt.as_ref().is_some_and(|p| p != i)
                     })
                     && row.clause.as_ref().is_none_or(|s| !s.trim().is_empty())
                     && row.restrictions.iter().all(|s| !s.trim().is_empty())
                     && row.active.is_some() == row.comparison.is_some()
-                    && (!row.structured || row.rule.is_some() && row.clause.is_none())
+                    && (!row.structured || row.source.is_some() && row.clause.is_none())
                     && row.also_trained.as_ref().is_none_or(|s| {
                         subject(s)
                             && (row.requires.is_some()
-                                || row.upgrade_if_trained
+                                || row.rank == TrainedOrExpert
                                 || row.selection == Some(atlas_domain::OutcomeSelection::Named)
                                     && row.active.is_none())
                     })
@@ -343,35 +396,33 @@ impl super::types::Training {
                                 .count()
                                 == 1
                     })
-                    && !a.key.trim().is_empty()
-                    && (!a.key.starts_with('/')
-                        || a.prompts
-                            .iter()
-                            .any(|p| a.key == format!("/system/rules/{}:training", p.rule)))
+                    && match &a.key {
+                        AwardKey::Description(key) => {
+                            !key.trim().is_empty() && !key.starts_with('/')
+                        }
+                        AwardKey::Producer { prompt } => {
+                            a.prompts.contains(prompt) && a.coaward.is_none()
+                        }
+                    }
                     && a.restriction
                         .as_ref()
                         .is_none_or(|r| !a.options.is_empty() && !r.trim().is_empty())
                     && keys.insert(&a.key)
                     && !a.clause.trim().is_empty()
-                    && a.claim.len() == a.paths.len()
+                    && (a.prompts.is_empty() || distinct(&a.prompts))
                     && a.prompts.iter().all(|p| {
-                        !p.flag.is_empty()
-                            && (a.paths.iter().any(|s| p.referenced_by(s))
-                                || a.grant.iter().any(|row| row.prompt == Some(p.rule)))
-                            && a.prompts
-                                .iter()
-                                .filter(|x| x.rule == p.rule || x.flag == p.flag)
-                                .count()
-                                == 1
+                        !p.is_empty()
+                            && (a.claim.iter().any(|c| prompt_flag(c.path()) == Some(p))
+                                || a.grant.iter().any(|r| r.prompt.as_ref() == Some(p)))
                     })
                     && a.grant
                         .iter()
                         .chain(a.fallback.iter().flat_map(|f| &f.grant))
                         .all(|t| {
-                            [t.prompt, t.different]
+                            [&t.prompt, &t.different]
                                 .into_iter()
                                 .flatten()
-                                .all(|i| a.prompts.iter().any(|p| p.rule == i))
+                                .all(|flag| a.prompts.contains(flag))
                         })
                     && (a.options.is_empty()
                         || (a.picks == 1
@@ -388,17 +439,28 @@ impl super::types::Training {
                             && a.written_choice()
                             && coawards.insert(target)
                     })
-                    && a.claim.iter().all(|i| claims.insert(i))
-                    && a.paths.iter().all(|s| {
+                    && a.conflict.as_ref().is_none_or(|c| {
+                        STANDARD_SKILLS.contains(&c.skill.as_str())
+                            && c.clause.contains(&c.skill)
+                            && a.clause.contains(&c.clause)
+                            && a.grant.iter().any(|lesson| {
+                                lesson.selection == Some(atlas_domain::OutcomeSelection::Named)
+                                    && lesson.subjects.len() > 1
+                                    && lesson.subjects.contains(&c.skill)
+                                    && lesson.subjects.iter().all(|name| c.clause.contains(name))
+                            })
+                    })
+                    && a.claim.iter().all(|c| claims.insert(c.path()))
+                    && a.claim.iter().map(|c| c.path()).all(|s| {
                         if s.contains('{') {
-                            a.prompts.iter().any(|p| p.referenced_by(s))
+                            prompt_flag(s).is_some_and(|flag| a.prompts.iter().any(|p| p == flag))
                         } else {
                             s.starts_with("system.skills.") && s.ends_with(".rank")
                         }
                     })
                     && (!a.grant.is_empty() || !a.claim.is_empty() || !a.options.is_empty())
                     && a.picks <= 2
-                    && lessons(&a.grant, a.picks, &a.claim)
+                    && lessons(&a.grant, a.picks, a.claim.len())
                     && a.when.is_some() != a.test.is_empty()
                     && a.test.iter().all(subject)
                     && a.fallback.as_ref().is_none_or(|f| {
@@ -408,7 +470,7 @@ impl super::types::Training {
                                 .is_none_or(|v| distinct(v) && v.iter().all(subject))
                             && (!f.selected || f.when.is_none() && !a.claim.is_empty())
                             && matches!(f.picks, None | Some(1 | 2))
-                            && lessons(&f.grant, f.picks.unwrap_or(1), &a.claim)
+                            && lessons(&f.grant, f.picks.unwrap_or(1), a.claim.len())
                     })
             })
     }

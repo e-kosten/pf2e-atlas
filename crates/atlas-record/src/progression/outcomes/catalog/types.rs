@@ -12,7 +12,7 @@ pub type Catalog = BTreeMap<RecordKey, Review>;
 #[serde(deny_unknown_fields)]
 pub struct Review {
     pub reason: String,
-    pub field: String,
+    pub field: Option<String>,
     pub digest: String,
     pub clause: String,
     pub restrictions: Vec<String>,
@@ -26,7 +26,6 @@ pub enum Effect {
         /// Literal options or the standard skills configuration when omitted.
         eligible: Option<Vec<String>>,
         flag: String,
-        producer: usize,
         #[serde(default)]
         gm: bool,
         /// A finite automation list implements a broader restricted choice.

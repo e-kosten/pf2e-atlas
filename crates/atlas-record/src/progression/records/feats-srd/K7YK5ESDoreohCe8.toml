@@ -7,8 +7,7 @@ digest = "8492180ff1c366ee725f70738a29c7970655dc334e29410cb0b681c0825e0944"
 [[training.award]]
 key = "0:204"
 clause = "You become trained in your choice of Athletics or Acrobatics, if you are already trained in both skills, you instead become trained in another skill of your choice."
-claim = [1]
-paths = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
-prompts = [{ rule = 0, flag = "skill" }]
+claim = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
+prompts = ["skill"]
 picks = 1
 fallback = { condition = "you’re already trained in both Athletics and Acrobatics", subjects = ["Athletics", "Acrobatics"], when = "trained" }

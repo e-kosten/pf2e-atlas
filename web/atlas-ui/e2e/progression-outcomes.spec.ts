@@ -676,11 +676,26 @@ test("keeps the original armor condition on the focused level 13 rank", async ({
 }) => {
   await page.goto("/characters/progression?record=feats-srd%3ABStw1cANwx5baL6d");
   const grants = page.getByRole("region", { name: "Proficiencies" });
-  const condition = "untrained in it when you took the feat";
-  await expect(grants.getByText(condition)).toHaveCount(1);
-  const expert = grants
-    .getByRole("row", { name: /Level 13/ })
-    .getByRole("link", { name: /Expert in light armor/i });
+  const table = grants.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "Starting proficiency",
+    "Armor",
+    "When acquired",
+    "Level 13",
+  ]);
+  await expect(table.getByRole("rowheader")).toHaveText([
+    "Untrained in light armor",
+    "Trained in light armor and untrained in medium armor",
+    "Trained in light armor and medium armor",
+  ]);
+  await expect(table.getByRole("link")).toHaveCount(6);
+  const light = table.getByRole("row").nth(1);
+  await expect(light.getByRole("cell")).toHaveText([
+    "light armor",
+    "Trained",
+    "Expert",
+  ]);
+  const expert = light.getByRole("link", { name: /Expert in light armor/i });
   await expert.press("Enter");
   const providers = page.getByRole("region", {
     name: "Available through",

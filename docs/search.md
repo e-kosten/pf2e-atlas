@@ -104,7 +104,7 @@ For **Base Type**, search with a readable name such as “Chain Mail,” or use
 
 Choose **Kind** to start browsing with an empty search box or narrow your
 current search. Search brings frequently used filters into the quick row.
-**Background** shows **Restricted boost** and **Skill training**. **All spells**
+**Background** shows **Restricted boost** and **Starting skill**. **All spells**
 shows **Rank**, **Tradition**, **Cast actions**, and **Defense**.
 
 For a selection of several kinds, quick filters generally cover the entire
@@ -237,11 +237,16 @@ of a starting record. Choose which connections to follow.
 - **Offers** follows options you can choose. Wrestler Dedication offers Combat
   Grab at level 4. Combat Grab has printed level 2 for the Search Level filter.
   Ancestries and versatile heritages offer feats from their verified feat pools.
-- **Grants** follows records automatically granted by their providers.
+- **Automatic grants** follows records you gain when you take the option or
+  reach a scheduled level. For example, Charlatan grants Charming Liar.
+- **Conditional grants** follows records you gain if a condition is met.
+  Advanced Deed grants Finish the Job if you chose Way of the Drifter.
 - **Required dedications** follows class archetypes to their required dedication.
 
-All four are selected by default. Each step can use any selected connection
-type, including a different type from the preceding step.
+New conditions start with **Automatic grants**. Select any combination.
+Each step can use a different selected connection type. Saved filters keep
+their selections. To include conditional grants in an older filter, select
+**Conditional grants** explicitly.
 
 **Direct only** follows one connection. **Direct and indirect** follows the
 whole chain. **Indirect only** finds records whose shortest path under the
@@ -321,10 +326,11 @@ with **Charisma** and **Has a free attribute boost** with **Yes** inside the
 group. A background can match by offering Charisma in a limited slot or by
 offering a free slot that you can use for Charisma.
 
-To also require Medicine, add **Skill training option** with **Medicine**
+To also require Medicine, add **Starting skill** with **Medicine**
 outside that group and keep the outer group set to **All conditions match**.
-Skill training includes named skills offered as a choice. Check the background
-description for any prerequisites and special benefits.
+A background matches if it grants that training or lets you choose it, including
+through an open skill choice. Two matches can be alternatives within one choice.
+Check the background’s skill options for restrictions.
 
 ## Find similar options
 
