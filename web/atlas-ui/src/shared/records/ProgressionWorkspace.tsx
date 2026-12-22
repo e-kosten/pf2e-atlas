@@ -367,7 +367,9 @@ export function ProgressionWorkspace({
       committingMode.current = undefined;
       return;
     }
-    if (tab?.active === false || !active) return;
+    // On a reader remount, wait for the real toolbar host before consuming
+    // this entry's focus restoration. The tab bar registers it during commit.
+    if (tab?.active === false || !active || embedded?.toolbar === null) return;
     const target = requestedFocus.current;
     const followed = Boolean(route.state.atlasProgressionFollow);
     const lastGraph = lastGraphEntry.current;
@@ -459,7 +461,7 @@ export function ProgressionWorkspace({
           ? []
           : matchingOpenerLinks(pane, origin.href, origin.featSelection);
         const link = origin.modifier
-          ? pane.parentElement?.querySelector<HTMLInputElement>(
+          ? (embedded?.toolbar ?? pane.parentElement)?.querySelector<HTMLInputElement>(
               ".progression-modifier input",
             )
           : links[origin.occurrence];
@@ -1096,7 +1098,7 @@ function ProgressionSubjectFrame({
       data-embedded={!!header.embedded}
       data-mode={header.mode ?? "list"}
     >
-      {slot ? (
+      {slot === null ? null : slot ? (
         createPortal(controls, slot)
       ) : (
         <>
