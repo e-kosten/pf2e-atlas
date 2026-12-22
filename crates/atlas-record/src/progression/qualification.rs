@@ -68,15 +68,14 @@ pub fn requirements<'a>(clauses: &'a [PrerequisiteClause]) -> Vec<Requirement<'a
     roots
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub enum Route<'a> {
     #[default]
     Offer,
     Native {
         level: u8,
-        facts: &'a [normal::Support],
     },
-    Explicit(&'a AccessMechanism, &'a [normal::Support]),
+    Explicit(&'a AccessMechanism),
     Award(&'a Award),
 }
 
@@ -136,7 +135,7 @@ impl Route<'_> {
                     Policy::Applies
                 },
             ),
-            Self::Explicit(AccessMechanism::ArchetypeFeat { listing, .. }, _) => (
+            Self::Explicit(AccessMechanism::ArchetypeFeat { listing, .. }) => (
                 listing.exception.as_ref(),
                 if listing.uncertain {
                     Policy::Unresolved
@@ -144,17 +143,14 @@ impl Route<'_> {
                     Policy::Applies
                 },
             ),
-            Self::Explicit(
-                AccessMechanism::Selectable {
-                    selection:
-                        atlas_domain::AccessSelection::MulticlassDedication {
-                            waive_attributes_if_aiuvarin: true,
-                            ..
-                        },
-                    ..
-                },
-                _,
-            ) => (None, Policy::Adjusted),
+            Self::Explicit(AccessMechanism::Selectable {
+                selection:
+                    atlas_domain::AccessSelection::MulticlassDedication {
+                        waive_attributes_if_aiuvarin: true,
+                        ..
+                    },
+                ..
+            }) => (None, Policy::Adjusted),
             _ => (None, Policy::Applies),
         };
         (
@@ -173,6 +169,7 @@ pub fn qualify<'a>(
     provider: &RecordKey,
     target: &RecordKey,
     route: Route<'_>,
+    facts: &[normal::Support],
     provider_tree: &[Requirement<'_>],
     target_tree: &[Requirement<'a>],
 ) -> Qualification<'a> {
@@ -342,26 +339,12 @@ pub fn qualify<'a>(
             })
             .collect::<Vec<_>>();
         (normal != residual).then_some(normal)
-    } else if viable && !residual.is_empty() && matches!(policy, Policy::Applies | Policy::Adjusted)
+    } else if viable
+        && !facts.is_empty()
+        && !residual.is_empty()
+        && matches!(policy, Policy::Applies | Policy::Adjusted)
     {
-        match route {
-            Route::Native { level, facts } if !facts.is_empty() => {
-                normal::resolve(provider, &residual, level, true, facts, &mut entry_evidence)
-            }
-            Route::Explicit(AccessMechanism::ArchetypeFeat { level, .. }, facts)
-                if !facts.is_empty() =>
-            {
-                normal::resolve(
-                    provider,
-                    &residual,
-                    *level,
-                    false,
-                    facts,
-                    &mut entry_evidence,
-                )
-            }
-            _ => None,
-        }
+        normal::resolve(route, provider, &residual, facts, &mut entry_evidence)
     } else {
         None
     };

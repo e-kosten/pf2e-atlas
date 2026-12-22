@@ -66,7 +66,7 @@ pub(super) fn project<'a, 'r>(
                 selection.offers.push(locator.clone());
             }
         };
-        match input {
+        let context = match input {
             Some(Terms::Award(receipt)) => {
                 super::page::include_prompts(
                     &mut prompts,
@@ -81,7 +81,7 @@ pub(super) fn project<'a, 'r>(
                 {
                     annotate_selections(route, checked, &proof.captions);
                 }
-                route.award = Some(Box::new(award_view(receipt, &selection.summaries)));
+                Route::Award(receipt)
             }
             Some(Terms::Access(mechanism)) => {
                 if let AccessMechanism::ArchetypeFeat { listing, .. } = mechanism.as_ref()
@@ -89,6 +89,7 @@ pub(super) fn project<'a, 'r>(
                 {
                     passage(&description(&provider));
                 }
+                Route::Explicit(mechanism)
             }
             None if matches!(
                 &route.mechanism,
@@ -99,9 +100,11 @@ pub(super) fn project<'a, 'r>(
             {
                 return Err(invalid_artifact("missing receipt for progression occurrence").into());
             }
-            None => {}
-        }
-        endpoints.push((route, provider, target, input));
+            None => {
+                normal::native_level(route).map_or(Route::Offer, |level| Route::Native { level })
+            }
+        };
+        endpoints.push((route, provider, target, context));
     }
     let mut page = SelectedPage::load(retrieval, selection, &keys, dedications)?;
     occurrence::describe_ancestry_access(
@@ -128,57 +131,22 @@ pub(super) fn project<'a, 'r>(
             (key, nodes)
         })
         .collect::<BTreeMap<_, _>>();
-    let mut needs = BTreeMap::<RecordKey, proof::normal::Needs>::new();
-    for (route, provider, target, input) in &endpoints {
-        if matches!(input, Some(Terms::Award(award)) if familiar_on_grant(award)) {
-            needs
-                .entry(provider.clone())
-                .or_default()
-                .companions
-                .insert(atlas_domain::CompanionCapability::Familiar);
-        }
-        let native = normal::native_level(route).is_some();
-        if native || matches!(route.mechanism, Mechanism::ArchetypeFeat { .. }) {
-            needs
-                .entry(provider.clone())
-                .or_default()
-                .collect(&trees[target], native);
-        }
+    let mut needs = BTreeMap::new();
+    for (_, provider, target, context) in &endpoints {
+        context.collect_needs(provider, &trees[target], &mut needs);
     }
     let entry = retrieval.normal_entry(&needs)?;
-    for (route, provider, target, input) in endpoints {
+    for (route, provider, target, context) in endpoints {
         if let Mechanism::MulticlassFeat { selector } = &mut route.mechanism {
             let key = RecordKey::parse(&selector.dedication).map_err(invalid_artifact)?;
             selector.dedication_title = page.summaries.get(&key).map(super::record_title);
         }
         let facts = entry.get(&provider).map_or(&[][..], Vec::as_slice);
-        let context = match input {
-            Some(Terms::Award(receipt)) => {
-                if familiar_on_grant(receipt)
-                    && facts.iter().any(|fact| {
-                        matches!(
-                            &fact.fact,
-                            proof::normal::Established::Companion {
-                                key,
-                                capability: atlas_domain::CompanionCapability::Familiar,
-                                ..
-                            } if key == &provider
-                        )
-                    })
-                    && let Some(view) = route.award.as_deref_mut()
-                {
-                    view.description = Some("If you already have a familiar".into());
-                }
-                Route::Award(receipt)
-            }
-            Some(Terms::Access(access)) => Route::Explicit(access, facts),
-            None => normal::native_level(route)
-                .map_or(Route::Offer, |level| Route::Native { level, facts }),
-        };
         let result = proof::qualify(
             &provider,
             &target,
             context,
+            facts,
             &trees[&provider],
             &trees[&target],
         );
@@ -194,8 +162,14 @@ pub(super) fn project<'a, 'r>(
             }
             view.evidence.push(evidence);
         };
-        match input {
-            Some(Terms::Award(receipt)) => {
+        match context {
+            Route::Award(receipt) => {
+                route.award = Some(Box::new(award_view(
+                    receipt,
+                    &page.summaries,
+                    &provider,
+                    facts,
+                )));
                 let terms = &receipt.proof;
                 if let Some((locator, path)) = &terms.passage {
                     cite(locator, Some(path));
@@ -208,20 +182,18 @@ pub(super) fn project<'a, 'r>(
                     cite(locator, None);
                 }
             }
-            Some(Terms::Access(access)) => {
-                if let AccessMechanism::ArchetypeFeat { listing, .. } = access.as_ref()
-                    && result.policy == Policy::Adjusted
-                {
-                    let locator = description(&provider);
-                    if listing.exceptions.is_empty() {
-                        cite(&locator, None);
-                    }
-                    for path in &listing.exceptions {
-                        cite(&locator, Some(path));
-                    }
+            Route::Explicit(AccessMechanism::ArchetypeFeat { listing, .. })
+                if result.policy == Policy::Adjusted =>
+            {
+                let locator = description(&provider);
+                if listing.exceptions.is_empty() {
+                    cite(&locator, None);
+                }
+                for path in &listing.exceptions {
+                    cite(&locator, Some(path));
                 }
             }
-            None => {}
+            _ => {}
         }
         route.qualification = Some(Box::new(view));
         if attach_navigation {
@@ -315,27 +287,11 @@ fn annotate_selections(
     }
 }
 
-// Only an exact acquisition-time guard on a verified familiar provider
-// says “already”. Rechecked and composite conditions retain their full wording.
-fn familiar_on_grant(award: &Award) -> bool {
-    award
-        .receipt
-        .declaration
-        .as_ref()
-        .is_some_and(|d| d.evaluation == Timing::OnGrant)
-        && award.proof.declaration.as_ref().is_some_and(|d| d.verified)
-        && matches!(
-            &award.condition,
-            Some(Expression::Test(atlas_domain::GuardTest::Option {
-                family: atlas_domain::GrantOption::Familiar,
-                ..
-            }))
-        )
-}
-
 fn award_view(
     award: &Award,
     records: &BTreeMap<RecordKey, atlas_domain::SourceRecordSummary>,
+    provider: &RecordKey,
+    facts: &[proof::normal::Support],
 ) -> ProgressionAwardView {
     let receipt = &award.receipt;
     let evaluation = receipt
@@ -343,7 +299,9 @@ fn award_view(
         .as_ref()
         .map_or(Timing::OnGrant, |d| d.evaluation);
     let condition = award.condition.clone().map(predicate::project);
-    let description = if let Some(pair) = &receipt.substitution {
+    let description = if proof::normal::prior_familiar(award, provider, facts) {
+        Some("If you already have a familiar".into())
+    } else if let Some(pair) = &receipt.substitution {
         let condition = &pair.condition;
         Some(if receipt.target == pair.replacement {
             let name = records

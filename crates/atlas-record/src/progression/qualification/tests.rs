@@ -133,6 +133,7 @@ fn assess<'a>(
         &provider(),
         &target(),
         Route::Award(receipt),
+        &[],
         &requirements(entry),
         &requirements(target_tree),
     )
@@ -181,12 +182,12 @@ fn provider_identity_requires_a_checked_occurrence_and_an_exact_reference() {
     let needed = single(record(&provider(), PrerequisiteEvidence::QualifiedIdentity));
     let tree = requirements(&needed);
     assert!(
-        qualify(&provider(), &target(), Route::Offer, &[], &tree)
+        qualify(&provider(), &target(), Route::Offer, &[], &[], &tree)
             .residual
             .is_empty()
     );
     assert_eq!(
-        qualify(&provider(), &provider(), Route::Offer, &[], &tree).residual,
+        qualify(&provider(), &provider(), Route::Offer, &[], &[], &tree).residual,
         tree
     );
     let mut unknown = award(None);
@@ -251,7 +252,7 @@ fn muse_waiver_is_specific_to_selector_and_option() {
     assert_eq!(result.residual, tree[1..]);
     assert_eq!(assess(&receipt, &[], &needed[1..]).policy, Policy::Applies);
     assert_eq!(
-        qualify(&provider(), &target(), Route::Offer, &[], &tree).residual,
+        qualify(&provider(), &target(), Route::Offer, &[], &[], &tree).residual,
         tree
     );
 }
@@ -687,6 +688,7 @@ fn selecting_a_skill_does_not_prove_its_conditional_upgrade() {
             &target(),
             Route::Award(receipt),
             &[],
+            &[],
             &requirements(&wanted),
         );
         assert_eq!(result.residual, requirements(&wanted)[1..], "{receipt:?}");
@@ -846,10 +848,8 @@ fn scheduled_features_require_a_plain_reference_and_strictly_earlier_same_class_
         let result = qualify(
             owner,
             &target(),
-            Route::Native {
-                level,
-                facts: &facts,
-            },
+            Route::Native { level },
+            &facts,
             &[],
             &tree,
         );
@@ -890,10 +890,8 @@ fn intrinsic_training_is_present_at_one_and_companion_context_only_follows_survi
         let result = qualify(
             &owner,
             &target(),
-            Route::Native {
-                level,
-                facts: &facts,
-            },
+            Route::Native { level },
+            &facts,
             &[],
             &tree,
         );
@@ -910,10 +908,8 @@ fn intrinsic_training_is_present_at_one_and_companion_context_only_follows_survi
     let result = qualify(
         &owner,
         &target(),
-        Route::Native {
-            level: 2,
-            facts: &facts,
-        },
+        Route::Native { level: 2 },
+        &facts,
         &[],
         &choice,
     );
@@ -924,10 +920,8 @@ fn intrinsic_training_is_present_at_one_and_companion_context_only_follows_survi
     let context = qualify(
         &owner,
         &target(),
-        Route::Native {
-            level: 2,
-            facts: &facts,
-        },
+        Route::Native { level: 2 },
+        &facts,
         &[],
         &requirements(&ordinary),
     );
@@ -937,16 +931,14 @@ fn intrinsic_training_is_present_at_one_and_companion_context_only_follows_survi
     let result = qualify(
         &owner,
         &target(),
-        Route::Native {
-            level: 2,
-            facts: &facts,
-        },
+        Route::Native { level: 2 },
+        &facts,
         &[],
         &requirements(&higher),
     );
     assert_eq!(result.normal_entry, None);
     assert!(result.entry_evidence.is_empty());
-    let result = qualify(&owner, &target(), Route::Offer, &[], &tree);
+    let result = qualify(&owner, &target(), Route::Offer, &facts, &[], &tree);
     assert_eq!(result.normal_entry, None);
     assert!(result.entry_evidence.is_empty());
 }

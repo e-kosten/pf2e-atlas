@@ -1,8 +1,8 @@
 //! Prepared premises for a native offer. An earlier companion grant explains
 //! a requirement, but never establishes present possession.
 use super::{
-    EntryTest, Fact, PrerequisiteEvidence, ProficiencyRank, ProficiencySubject, Requirement,
-    remaining,
+    AccessMechanism, Award, EntryTest, Expression, Fact, PrerequisiteEvidence, ProficiencyRank,
+    ProficiencySubject, Requirement, Route, remaining,
 };
 use crate::progression::class_sources::{ClassFeature, ClassFeatureRole};
 use crate::source_content::SourceContentLocator;
@@ -10,7 +10,7 @@ use atlas_domain::{
     CompanionCapability, Effect, Grant, OutcomeTrigger, ProficiencyOutcome, ReceiptLane,
     ReceiptRole, RecordKey,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub struct Needs {
@@ -19,8 +19,67 @@ pub struct Needs {
     pub companions: BTreeSet<CompanionCapability>,
 }
 
+impl Route<'_> {
+    fn normal_offer(self) -> Option<(u8, bool)> {
+        match self {
+            Self::Native { level } => Some((level, true)),
+            Self::Explicit(AccessMechanism::ArchetypeFeat { level, .. }) => Some((*level, false)),
+            _ => None,
+        }
+    }
+
+    pub fn collect_needs(
+        self,
+        provider: &RecordKey,
+        tree: &[Requirement<'_>],
+        page: &mut BTreeMap<RecordKey, Needs>,
+    ) {
+        if let Self::Award(award) = self
+            && familiar_on_grant(award)
+        {
+            page.entry(provider.clone())
+                .or_default()
+                .companions
+                .insert(CompanionCapability::Familiar);
+        } else if !tree.is_empty()
+            && let Some((_, native)) = self.normal_offer()
+        {
+            page.entry(provider.clone())
+                .or_default()
+                .collect(tree, native);
+        }
+    }
+}
+
+// Only an exact acquisition-time guard on a verified familiar provider
+// says “already”. Rechecked and composite conditions retain their full wording.
+fn familiar_on_grant(award: &Award) -> bool {
+    award
+        .receipt
+        .declaration
+        .as_ref()
+        .is_some_and(|d| d.evaluation == atlas_domain::ProgressionGrantTriggerTiming::OnGrant)
+        && award.proof.declaration.as_ref().is_some_and(|d| d.verified)
+        && matches!(
+            &award.condition,
+            Some(Expression::Test(atlas_domain::GuardTest::Option {
+                family: atlas_domain::GrantOption::Familiar,
+                ..
+            }))
+        )
+}
+
+pub fn prior_familiar(award: &Award, provider: &RecordKey, facts: &[Support]) -> bool {
+    familiar_on_grant(award) && facts.iter().any(|support| {
+        &support.source.record == provider && matches!(
+            &support.fact,
+            Established::Companion {key, capability: CompanionCapability::Familiar, ..} if key == provider
+        )
+    })
+}
+
 impl Needs {
-    pub fn collect(&mut self, tree: &[Requirement<'_>], native: bool) {
+    fn collect(&mut self, tree: &[Requirement<'_>], native: bool) {
         for node in tree {
             match node.body {
                 Fact::Test(EntryTest::Record {
@@ -185,13 +244,13 @@ pub struct Evidence<'a> {
 }
 
 pub(super) fn resolve<'a>(
+    route: Route<'_>,
     provider: &RecordKey,
     residual: &[Requirement<'a>],
-    level: u8,
-    native: bool,
     facts: &[Support],
     evidence: &mut Vec<Evidence<'a>>,
 ) -> Option<Vec<Requirement<'a>>> {
+    let (level, native) = route.normal_offer()?;
     let mut normal = Vec::new();
     for root in residual {
         if let Some(node) = remaining(root, &mut |node| {
