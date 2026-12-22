@@ -18,6 +18,7 @@ import type {
   ProgressionGraphPageView,
   ProgressionRequirementView,
 } from "../../generated/atlas";
+import { useDesktopTab } from "../../app/DesktopTabContext";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { revealGraphCard, type GraphCamera } from "./progressionGraphCamera";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
@@ -563,7 +564,9 @@ export function useProgressionGraph(
   root: ProgressionGraphRoot,
   visit: string,
   surface: RefObject<HTMLDivElement | null>,
+  staged = false,
 ) {
+  const active = useDesktopTab()?.active !== false && !staged;
   const client = useQueryClient();
   const generation =
     root.kind === "record" ? root.detail.artifact_generation : root.generation;
@@ -816,7 +819,7 @@ export function useProgressionGraph(
 
   useEffect(() => {
     const owner = attachment.current;
-    if (!owner || owner.stale) return;
+    if (!active || !owner || owner.stale) return;
     const pending = new Map<string, BranchRead>();
     for (const [id, retry] of owner.retries) {
       if (
@@ -846,7 +849,15 @@ export function useProgressionGraph(
             refreshCache((value) => value + 1);
         });
     }
-  }, [client, invalidate, reads, relationship, relationshipState.reads, selected]);
+  }, [
+    active,
+    client,
+    invalidate,
+    reads,
+    relationship,
+    relationshipState.reads,
+    selected,
+  ]);
 
   const pruning = useMemo(() => {
     const actions = new Set<GraphAction>();

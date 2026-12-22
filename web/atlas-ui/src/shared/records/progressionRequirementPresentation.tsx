@@ -1,4 +1,5 @@
 import {
+  qualifiedRecord,
   requirementChildren,
   walkProgressionRequirements,
 } from "./progressionRequirements";
@@ -15,6 +16,48 @@ export function flatPrerequisites(entries: ProgressionRequirementView[]) {
   } else if (requirementChildren(first).length === 0) {
     return entries;
   }
+}
+
+// Only equate mandatory leaves with an exact, addressable typed identity.
+// In particular, a navigable record can carry a separate qualification.
+function visibleFact(item: ProgressionRequirementView) {
+  if (item.link_suffix || qualifiedRecord(item)) return;
+  const { body, subject_key: key } = item;
+  if (body.kind === "record") return JSON.stringify(["record", body.record_key, key]);
+  if (!key || body.kind === "unavailable" || body.kind === "authored_text") return;
+  return JSON.stringify([
+    body.kind,
+    key,
+    body.kind === "proficiency" ? body.minimum : undefined,
+  ]);
+}
+
+export function establishedFacts(
+  inherited: ReadonlySet<string>,
+  entries: ProgressionRequirementView[],
+) {
+  const facts = new Set(inherited);
+  for (const item of flatPrerequisites(entries) ?? []) {
+    const key = visibleFact(item);
+    if (key) facts.add(key);
+  }
+  return facts;
+}
+
+export function nestedRequirements(
+  entries: ProgressionRequirementView[],
+  established: ReadonlySet<string>,
+) {
+  const simple = flatPrerequisites(entries);
+  if (simple) {
+    const remaining = simple.filter((item) => {
+      const key = visibleFact(item);
+      return !key || !established.has(key);
+    });
+    if (remaining.length !== simple.length)
+      return { entries: remaining, additional: true };
+  }
+  return { entries, additional: false };
 }
 
 export function requirementPhrase(

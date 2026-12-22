@@ -144,13 +144,13 @@ export function groupLabel<T>(
   { title, items, dedications, level }: AccessGroup<T>,
   partial: boolean,
 ) {
+  if (partial) return level != null ? `${title} · Offered at level ${level}` : title;
   const count = items.length;
-  if (level != null)
-    return `${title} (${count}${partial ? " loaded" : ""}) · Offered at level ${level}`;
+  if (level != null) return `${title} (${count}) · Offered at level ${level}`;
   const suffix = dedications
     ? ` ${count === 1 ? "option" : "options"} from ${dedications.size} ${dedications.size === 1 ? "dedication" : "dedications"}`
     : "";
-  return `${title} · ${count}${suffix}${partial ? " loaded" : ""}`;
+  return `${title} · ${count}${suffix}`;
 }
 
 export function accessGroupKey(scope: string | undefined, group: string) {

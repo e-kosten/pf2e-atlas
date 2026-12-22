@@ -1,8 +1,9 @@
+import { useCompleteList } from "./progressionListReads";
 import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
 import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
 import { progressionScroller } from "./progressionScroller";
 import {
-  ProgressionListContinuation,
+  ProgressionReadStatus,
   listTarget,
   type ListTarget,
   ProgressionListCount,
@@ -313,6 +314,7 @@ function Connections({
           ).result.page,
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
+  useCompleteList(queryKey, query);
   const pages = isArtifactGenerationChanged(query.error) ? [] : query.data.pages;
   const links = pages.flatMap((page, index) =>
     page.links.filter(
@@ -446,29 +448,13 @@ function Connections({
           </ul>
         </ProgressionListSection>
       )}
-      <ProgressionListContinuation
+      <ProgressionReadStatus
         error={query.error}
         errorTitle="Progression connections could not load"
         retry={() => void query.fetchNextPage()}
         onReload={onReload}
         reloadLabel="Refresh reference data"
-        more={
-          query.hasNextPage
-            ? {
-                label:
-                  direction === "incoming"
-                    ? groups.every(
-                        (group) =>
-                          group.kind === "providers" || group.kind === "skill_choices",
-                      )
-                      ? "Show more ways to get it"
-                      : "Show more incoming connections"
-                    : "Show more connections",
-                loading: query.isFetchingNextPage,
-                activate: () => void query.fetchNextPage(),
-              }
-            : undefined
-        }
+        pending={query.hasNextPage}
       />
     </>
   );

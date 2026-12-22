@@ -16,6 +16,8 @@ import { Button, Popover } from "antd";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { progressionNeedsReload } from "./recordExploreQueries";
+import { LoadingStatus } from "../ui/LoadingStatus";
+import { ListReads, createListReads } from "./progressionListReads";
 import { ProgressionError } from "./ProgressionError";
 
 export type ListTarget = { section: string; level?: string };
@@ -168,20 +170,20 @@ export function ProgressionListSection({
   );
 }
 
-export function ProgressionListContinuation({
+export function ProgressionReadStatus({
   error,
   errorTitle,
   retry,
   onReload,
   reloadLabel,
-  more,
+  pending,
 }: {
   error: unknown;
   errorTitle?: string;
   retry: () => void;
   onReload?: () => void;
   reloadLabel?: string;
-  more?: { label: string; loading: boolean; activate: () => void };
+  pending: boolean;
 }) {
   return (
     <>
@@ -194,17 +196,11 @@ export function ProgressionListContinuation({
           reloadLabel={reloadLabel}
         />
       )}
-      {error == null && more && (
-        <Button
-          className="record-progression__more"
-          aria-label={more.label}
-          aria-busy={more.loading}
-          size="small"
-          loading={more.loading}
-          onClick={more.activate}
-        >
-          {more.label}
-        </Button>
+      {error == null && pending && (
+        <LoadingStatus
+          label="Loading relationships…"
+          className="progression-list-status"
+        />
       )}
     </>
   );
@@ -217,6 +213,7 @@ export function ProgressionListLayout({
   children: ReactNode;
   queryKey: QueryKey;
 }) {
+  const [enqueue] = useState(createListReads);
   const cache = useQueryClient().getQueryCache();
   const isRetaining = () =>
     cache
@@ -333,9 +330,7 @@ export function ProgressionListLayout({
       ({ section }) => section === target.node.dataset.listSection,
     );
     const total = parts.reduce((sum, item) => sum + item.count, 0);
-    return total
-      ? [{ target, total, partial: parts.some((item) => item.partial) }]
-      : [];
+    return total && !parts.some((item) => item.partial) ? [{ target, total }] : [];
   });
   const show = admitted && ordered.length > 0;
   const links = show && (
@@ -437,17 +432,18 @@ export function ProgressionListLayout({
             )
           ))}
         <div className="progression-list-reading" ref={reading}>
-          {summary.some(({ total, partial }) => total > 8 || partial) && (
+          {summary.some(({ total }) => total > 8) && (
             <nav className="progression-counts" aria-label="Progression summary">
-              {summary.map(({ target, total, partial }) => (
+              {summary.map(({ target, total }) => (
                 <Button key={target.node.id} type="link" onClick={() => jump(target)}>
                   {target.title} {total}
-                  {partial ? " loaded" : ""}
                 </Button>
               ))}
             </nav>
           )}
-          <RegisterCount value={registerCount}>{children}</RegisterCount>
+          <ListReads value={enqueue}>
+            <RegisterCount value={registerCount}>{children}</RegisterCount>
+          </ListReads>
         </div>
       </div>
     </SectionNavigation>

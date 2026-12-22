@@ -282,7 +282,7 @@ function GraphWorkspace({
   const readerSelection = useContext(ProgressionActivation)?.readerSelection;
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
-  const graph = useProgressionGraph(root, visit, surface);
+  const graph = useProgressionGraph(root, visit, surface, !!onPrepared);
   const { frame, selected, connector, relationship, layoutRequest } = graph;
   const [highlightKey, setHighlightKey] = useState<string>();
   const selectedRecord = frame?.contents.items.get(selected)?.navigation?.record_key;

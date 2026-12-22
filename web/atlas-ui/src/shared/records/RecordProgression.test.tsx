@@ -661,13 +661,19 @@ it("shows a terminal match’s additional conditions without loading the branch"
     },
   ] satisfies ProgressionRequirementView[];
   const reload = vi.fn();
+  let release!: () => void;
+  const continuation = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const stalledBranch = new Promise<ProgressionView>(() => {});
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     request.read.kind === "required_by"
-      ? response(
-          request,
-          { kind: "required_by", page: { entries: [] } },
-          { artifact_generation: "changed" },
+      ? continuation.then(() =>
+          response(
+            request,
+            { kind: "required_by", page: { entries: [] } },
+            { artifact_generation: "changed" },
+          ),
         )
       : request.record_key === heritage.record_key
         ? overview(request, {
@@ -697,7 +703,14 @@ it("shows a terminal match’s additional conditions without loading the branch"
   ).not.toBeInTheDocument();
   expect(screen.queryByText("All of")).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  await waitFor(() =>
+    expect(
+      getProgression.mock.calls.some(
+        ([request]) => request.read.kind === "required_by",
+      ),
+    ).toBe(true),
+  );
+  release();
   fireEvent.click(await screen.findByRole("button", { name: "Reload record" }));
   expect(reload).toHaveBeenCalledOnce();
   expect(screen.queryByText("can't have a patron deity")).not.toBeInTheDocument();
@@ -939,7 +952,7 @@ it("loads a pool on demand and continues it with the returned offset", async () 
   ).toHaveLength(1);
   fireEvent.click(summary);
   expect(await screen.findByRole("link", { name: "Elven Instincts" })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   await waitFor(() =>
     expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible(),
   );
@@ -1020,45 +1033,51 @@ it("pages access routes independently and opens a route's record in the drawer",
       },
     ] satisfies ProgressionAccessOccurrenceView[],
   };
+  let release!: () => void;
+  const continuation = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     request.read.kind === "access_providers"
-      ? response(request, {
-          kind: "access_providers",
-          page: {
-            entries: [
-              {
-                ...route(training, "Second route", 4),
-                routes: [
-                  {
-                    ...occurrence,
-                    provider: training.record_key,
-                    id: "separate-rule",
-                    kind: "grant",
-                    label: "Fixed grant",
-                    notes: ["Selected for you — forest"],
-                    route_level: { kind: "granted", level: 4 },
-                    mechanism: { kind: "fixed_grant" },
-                    qualification: {
-                      prerequisite_policy: "waived",
-                      route_requirements: { kind: "waived" },
-                      evidence: [
-                        {
-                          kind: "route_prerequisite_rule",
-                          location: {
-                            record: speaker.record_key,
-                            embedded_path: [],
-                            field: "/system/description/value",
+      ? continuation.then(() =>
+          response(request, {
+            kind: "access_providers",
+            page: {
+              entries: [
+                {
+                  ...route(training, "Second route", 4),
+                  routes: [
+                    {
+                      ...occurrence,
+                      provider: training.record_key,
+                      id: "separate-rule",
+                      kind: "grant",
+                      label: "Fixed grant",
+                      notes: ["Selected for you — forest"],
+                      route_level: { kind: "granted", level: 4 },
+                      mechanism: { kind: "fixed_grant" },
+                      qualification: {
+                        prerequisite_policy: "waived",
+                        route_requirements: { kind: "waived" },
+                        evidence: [
+                          {
+                            kind: "route_prerequisite_rule",
+                            location: {
+                              record: speaker.record_key,
+                              embedded_path: [],
+                              field: "/system/description/value",
+                            },
                           },
-                        },
-                      ],
+                        ],
+                      },
                     },
-                  },
-                ],
-              },
-            ],
-            next_offset: null,
-          },
-        })
+                  ],
+                },
+              ],
+              next_offset: null,
+            },
+          }),
+        )
       : overview(request, {
           available_through: {
             ...emptyAccess,
@@ -1080,7 +1099,7 @@ it("pages access routes independently and opens a route's record in the drawer",
   expect(screen.queryByRole("link", { name: /^Read rule$/ })).not.toBeInTheDocument();
   expect(screen.queryByText("No additional requirements")).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  release();
   expect(await screen.findByRole("link", { name: "Second route" })).toBeVisible();
   expect(screen.getByText("Granted at level 4")).toBeVisible();
   expect(screen.getByText("Selected for you — forest")).toBeVisible();
@@ -1223,6 +1242,38 @@ it.each([
     expect(screen.queryByText(/unverified/i)).not.toBeInTheDocument();
   },
 );
+
+it("checks a nested prerequisite once and retires a fully covered disclosure without losing keyboard focus", async () => {
+  const parent = [
+    {
+      path: "/requirements",
+      label: "All of",
+      body: {
+        kind: "all_of",
+        children: [speakerTraining, { ...buddingSpeaker, has_prerequisites: true }],
+      },
+    },
+  ] satisfies ProgressionRequirementView[];
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    request.read.kind === "overview"
+      ? overview(request, { prerequisites: parent })
+      : response(request, { kind: "prerequisites", prerequisites: [speakerTraining] }),
+  );
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  const toggle = await screen.findByRole("button", { name: "Expand Budding Speaker" });
+  expect(
+    getProgression.mock.calls.some(
+      ([request]) => request.read.kind === "prerequisites",
+    ),
+  ).toBe(false);
+  act(() => toggle.focus());
+  fireEvent.click(toggle);
+  expect(await screen.findByText("All prerequisites are listed above.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Budding Speaker" })).toHaveFocus();
+  expect(screen.getAllByRole("link", { name: "Speaker in Training" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /Budding Speaker/ })).toBeNull();
+});
 
 it("reads only prerequisite branches under Prerequisites and separates subject and record links", async () => {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {

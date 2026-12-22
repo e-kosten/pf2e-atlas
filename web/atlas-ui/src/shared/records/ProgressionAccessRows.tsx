@@ -101,12 +101,14 @@ export function ProgressionAccessRows<T>({
                 )}
                 {!open && noted.length > 0 && (
                   <div className="progression-access-exceptions">
-                    {exception && exception.length <= 120
-                      ? exception
-                      : "Rule notes for " +
-                        (noted.length === 1
-                          ? noted[0].label
-                          : noted.length + " sources")}
+                    {state?.partial
+                      ? "Rule notes"
+                      : exception && exception.length <= 120
+                        ? exception
+                        : "Rule notes for " +
+                          (noted.length === 1
+                            ? noted[0].label
+                            : noted.length + " sources")}
                   </div>
                 )}
                 {!open && group.restrictions && (

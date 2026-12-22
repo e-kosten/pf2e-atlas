@@ -60,6 +60,11 @@ export function progressionNeedsReload(error: unknown) {
   );
 }
 
+function validContinuation(page: { next_offset?: number | null }, offset = 0) {
+  const next = page.next_offset;
+  return next == null || (Number.isSafeInteger(next) && next > offset);
+}
+
 function matchesProgressionRead<Read extends ProgressionRead>(
   view: ProgressionView,
   read: Read,
@@ -72,16 +77,28 @@ function matchesProgressionRead<Read extends ProgressionRead>(
   const matches = (page: { entries: ProgressionAccessEntryView[] }) =>
     page.entries.every(({ requirements }) => requirements?.kind === expected);
   const result = view.result;
+  if (
+    "page" in result &&
+    !validContinuation(result.page, "offset" in read ? read.offset : 0)
+  )
+    return false;
   switch (result.kind) {
     case "overview":
     case "available_through": {
       const available = result.kind === "overview" ? result.available_through : result;
+      if (
+        !validContinuation(available.access_providers) ||
+        !validContinuation(available.ancestry_routes) ||
+        (result.kind === "overview" && !validContinuation(result.required_by))
+      )
+        return false;
       if (!matches(available.access_providers) || !matches(available.ancestry_routes))
         return false;
       return (
         result.kind !== "overview" ||
         !result.pool_preview ||
-        matches(result.pool_preview.page)
+        (validContinuation(result.pool_preview.page) &&
+          matches(result.pool_preview.page))
       );
     }
     case "access_providers":
@@ -715,7 +732,9 @@ export function requirementOverviewQuery(key: string, generation: string) {
         view.key !== key ||
         view.result.kind !== "overview" ||
         view.result.node.subject.kind !== "requirement" ||
-        view.result.node.subject.key !== key
+        view.result.node.subject.key !== key ||
+        !validContinuation(view.result.incoming) ||
+        !validContinuation(view.result.outgoing)
       )
         throw invalidProgressionResponse();
       return view.result;
@@ -749,7 +768,7 @@ export function requirementConnectionsQuery(
         view.result.kind !== "connections" ||
         view.result.direction !== direction ||
         view.result.offset !== offset ||
-        (view.result.page.next_offset != null && view.result.page.next_offset <= offset)
+        !validContinuation(view.result.page, offset)
       )
         throw invalidProgressionResponse();
       return {

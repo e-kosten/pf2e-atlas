@@ -120,7 +120,7 @@ it("keeps the focused occurrence mounted when the next page crosses the threshol
   fireEvent.focus(button);
   rerender(<Training count={10} partial />);
   expect(screen.getByRole("button", { name: "Item 2" })).toBe(button);
-  const group = screen.getByRole("button", { name: "Backgrounds · 10 loaded" });
+  const group = screen.getByRole("button", { name: "Backgrounds" });
   expect(group).toHaveAttribute("aria-expanded", "true");
   fireEvent.click(group);
   expect(screen.queryByText("Item 2")).toBeNull();
