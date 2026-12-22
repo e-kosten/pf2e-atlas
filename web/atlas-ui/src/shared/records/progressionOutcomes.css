@@ -14,6 +14,11 @@
 .progression-grant + .progression-grant {
   border-block-start: 1px solid var(--line);
 }
+.progression-grant summary {
+  cursor: pointer;
+  min-block-size: var(--progression-action-size, 2rem);
+  align-content: center;
+}
 .progression-grant p {
   margin: 0;
 }

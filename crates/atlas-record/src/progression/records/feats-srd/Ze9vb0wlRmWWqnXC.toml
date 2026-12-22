@@ -19,6 +19,6 @@ key = "0:0:0"
 clause = "You become trained in either Acrobatics or Occultism; if you were already trained in both these skills, you become an expert in one of them instead."
 picks = 1
 grant = [
-    { subjects = ["Acrobatics"], selection = "named", option = 0, upgrade_if_trained = true, also_trained = "Occultism" },
-    { subjects = ["Occultism"], selection = "named", option = 1, upgrade_if_trained = true, also_trained = "Acrobatics" },
+    { subjects = ["Acrobatics"], selection = "named", option = 0, rank = "trained_or_expert", also_trained = "Occultism" },
+    { subjects = ["Occultism"], selection = "named", option = 1, rank = "trained_or_expert", also_trained = "Acrobatics" },
 ]

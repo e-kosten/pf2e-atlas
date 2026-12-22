@@ -167,9 +167,10 @@ fn reverse_provider_fixture(
     else {
         unreachable!();
     };
-    *option_tag = Some("bard-muse".into());
-    *effective_level =
-        Some("For prerequisites, your bard level is half your character level.".into());
+    *option_tag = Some(atlas_domain::SelectedClassOption::BardMuse);
+    *effective_level = Some(atlas_domain::PrerequisiteLevel::HalfCharacterLevel {
+        authored_text: "For prerequisites, your bard level is half your character level.".into(),
+    });
     let mut alternate = offers[10].clone();
     alternate.source.field = "/system/rules/1/choices/filter".into();
     offers.extend([
@@ -300,7 +301,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
     );
     assert_eq!(
         reader.read_metrics().source_body_decodes,
-        1,
+        0,
         "checked fixed grant"
     );
     let levels = first.entries[..3]
@@ -328,7 +329,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
     assert_eq!(second.next_offset, None);
     assert_eq!(
         reader.read_metrics().source_body_decodes,
-        1,
+        0,
         "typed muse context needs no source reload"
     );
 
@@ -466,7 +467,7 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
         assert_eq!(providers.native_classes.len(), 1);
         assert_eq!(providers.multiclass.len(), matches);
         let graph = reader
-            .read_progression_paths(&member, SourceRelationshipDirection::Incoming, 0, 32)
+            .read_progression_paths(&member, SourceRelationshipDirection::Incoming, 0, 32, false)
             .unwrap();
         let graph_routes = graph
             .entries
@@ -513,7 +514,7 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
 
 #[test]
 fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
-    use atlas_app_model::{ProgressionPathDirection, ProgressionPrerequisiteLevelView};
+    use atlas_app_model::ProgressionPathDirection;
     let (reader, _fixture, _) = reverse_provider_fixture(vec![]);
     let member = key(MEMBER);
     let selector_summary = reader
@@ -544,6 +545,10 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     let Mechanism::MulticlassFeat { selector: basic } = &route.mechanism else {
         panic!("wrong mechanism");
     };
+    assert_eq!(
+        basic.dedication_title.as_deref(),
+        Some("Fixture Dedication")
+    );
     assert_eq!(basic.maximum_feat_level, Some(4));
     assert!(basic.prerequisite_level.is_none());
 
@@ -570,6 +575,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
                 ProgressionPathDirection::Incoming,
                 page * PAGE_SIZE,
                 PAGE_SIZE,
+                false,
             )
             .unwrap()
             .entries
@@ -593,9 +599,17 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     assert_eq!(advanced.maximum_feat_level, None);
     assert!(matches!(
         advanced.prerequisite_level,
-        Some(ProgressionPrerequisiteLevelView::HalfCharacterLevel { .. })
+        Some(atlas_domain::PrerequisiteLevel::HalfCharacterLevel { .. })
     ));
-    assert!(advanced.repeatable && advanced.requires_bard_muse);
+    assert!(advanced.repeatable);
+    assert_eq!(
+        advanced.option_tag,
+        Some(atlas_domain::SelectedClassOption::BardMuse)
+    );
+    assert_eq!(
+        advanced.facts.last().unwrap(),
+        "Choose a muse through Bard Dedication to access its feats."
+    );
 
     let other = super::super::path_page(
         &reader,
@@ -603,6 +617,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
         ProgressionPathDirection::Incoming,
         0,
         PAGE_SIZE,
+        false,
     )
     .unwrap()
     .entries
@@ -633,6 +648,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
             source: source.clone(),
             target: selector(0),
             mechanism: AccessMechanism::ArchetypeFeat {
+                listing: Default::default(),
                 level: 4,
                 skill: false,
                 notes: vec![note.into()],
@@ -679,6 +695,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         atlas_app_model::ProgressionPathDirection::Outgoing,
         0,
         PAGE_SIZE,
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -715,6 +732,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
         source: source.clone(),
         target: key(MEMBER),
         mechanism: AccessMechanism::ArchetypeFeat {
+            listing: Default::default(),
             level,
             skill,
             evidence: JournalEvidence {
@@ -909,7 +927,7 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         )
     };
     let ambition = key("feats-srd:NaturalAmbition1");
-    let mut records = vec![
+    let records = vec![
         class,
         record(
             "feats-srd",
@@ -948,18 +966,6 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
             json!([]),
         ),
     ];
-    let mut index = atlas_record::progression::ProgressionIndex::new().unwrap();
-    for record in &records {
-        index.insert(&record.record, &record.source_path);
-    }
-    for record in &mut records {
-        record.progression = atlas_record::progression::prepare(
-            &record.record,
-            &record.source_path,
-            &index,
-            &record.content,
-        );
-    }
     let mut input = input(records, false);
     let preparation = super::super::graph_preparation();
     input.context.reference_preparation = Some(preparation);
@@ -1114,12 +1120,11 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
     use atlas_app_model::{
         ProgressionConnectionScope, ProgressionPathAccessView, ProgressionPathDirection,
     };
-    use atlas_record::progression::{ProgressionIndex, prepare};
 
     let ancestry = key("ancestries:Automaton0000001");
     let heritage = key("heritages:Defensive0000001");
     let feat = key("feats-srd:Chassis000000001");
-    let mut records = vec![
+    let records = vec![
         record(
             "ancestries",
             "Item",
@@ -1147,13 +1152,6 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
             }),
         ),
     ];
-    let mut index = ProgressionIndex::new().unwrap();
-    for item in &records {
-        index.insert(&item.record, &item.source_path);
-    }
-    for item in &mut records {
-        item.progression = prepare(&item.record, &item.source_path, &index, &item.content);
-    }
     let mut input = input(records, false);
     input.context.reference_preparation = Some(super::super::graph_preparation());
     let hash = input.context.preparation_sha256().unwrap();
@@ -1199,6 +1197,7 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
             0,
             Some(ProgressionConnectionScope::NativeAncestry),
             PAGE_SIZE,
+            false,
         )
         .unwrap();
         let mut offers = graph.links.iter().filter_map(|link| match &link.route {
@@ -1363,9 +1362,7 @@ fn embedded_ancestry_rows_separate_ordinary_requirements_and_route_navigation() 
 
 #[test]
 fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
-    use atlas_app_model::{
-        ProgressionRoutePrerequisitePolicy as Policy, ProgressionSelectionView as Choice,
-    };
+    use atlas_domain::{AccessSelection as Choice, ProgressionRoutePrerequisitePolicy as Policy};
     // Reviewed source text is part of the selector witness. A changed
     // exception or unmatched consumer must withdraw the candidate route.
     let mut records = vec![
@@ -1565,6 +1562,15 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
     let improved = "classfeatures:W2rwudMNcAxs8VoX";
     let skill = read(general, 0);
     assert_eq!(skill.next_offset, None);
+    assert!(matches!(
+        skill.entries[0].routes[0].mechanism,
+        Mechanism::Selectable {
+            selection: Choice::GeneralFeat {
+                level: 1,
+                distinct_on_repeat: true
+            }
+        }
+    ));
     assert_eq!(
         skill.entries[0].navigation.record_key,
         "feats-srd:SkillCandidate01"
@@ -1646,6 +1652,7 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
             SourceRelationshipDirection::Incoming,
             0,
             20,
+            false,
         )
         .unwrap();
     assert_eq!(

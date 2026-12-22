@@ -318,6 +318,11 @@ export function progressionConnectionsQuery(
 const recordConnectionSections = [
   {
     direction: "incoming",
+    scope: "companion_access",
+    sectionKey: "companion_sources",
+  },
+  {
+    direction: "incoming",
     scope: "declared_grants",
     sectionKey: "granted_by",
   },

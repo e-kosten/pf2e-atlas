@@ -11,10 +11,8 @@ use crate::source_record::{
 };
 use atlas_domain::RecordKey;
 use atlas_foundry_model::{
-    RuleSource, SourceContext, SourcePresence,
-    generated::{
-        FeatSystemSourceCategory, ItemSystemSourceRules, PredicateStatement, StringOrNumber,
-    },
+    RuleSource, SourcePresence,
+    generated::{FeatSystemSourceCategory, PredicateStatement, StringOrNumber},
 };
 use scraper::{ElementRef, Html, Selector};
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,12 +65,12 @@ impl ClassArchetypeAccess {
 
     pub(super) fn observe_feature(
         &mut self,
-        record: &SourceBackedRecord,
+        rules: &crate::progression::RuleInputs<'_>,
         content: &PreparedSourceContent,
         relationships: &[SourceRelationshipOccurrence],
     ) {
-        if let Some(feature) = EntryFeature::read(record, content, relationships) {
-            self.features.insert(record.key().clone(), feature);
+        if let Some(feature) = EntryFeature::read(rules, content, relationships) {
+            self.features.insert(rules.record.key().clone(), feature);
         }
     }
 
@@ -206,10 +204,11 @@ fn marked_target<'a>(
 
 impl EntryFeature {
     fn read(
-        record: &SourceBackedRecord,
+        rules: &crate::progression::RuleInputs<'_>,
         content: &PreparedSourceContent,
         relationships: &[SourceRelationshipOccurrence],
     ) -> Option<Self> {
+        let record = rules.record;
         if record.key().pack().as_str() != "classfeatures"
             || &content.locator.record != record.key()
             || content.locator.field != description()
@@ -238,9 +237,8 @@ impl EntryFeature {
             else {
                 return None;
             };
-            (key.pack().as_str() == "feats-srd"
-                && has_level_two_grant(record, &system.rules, relationship))
-            .then_some((&relationship.locator, key))
+            (key.pack().as_str() == "feats-srd" && has_level_two_grant(rules, relationship))
+                .then_some((&relationship.locator, key))
         });
         let (grant, dedication) = grants.next().filter(|_| grants.next().is_none())?;
         let requirements = system
@@ -273,12 +271,11 @@ fn mandatory_slot_names(text: &str) -> Vec<String> {
 }
 
 fn has_level_two_grant(
-    record: &SourceBackedRecord,
-    rules: &SourcePresence<ItemSystemSourceRules>,
+    rules: &crate::progression::RuleInputs<'_>,
     relationship: &SourceRelationshipOccurrence,
 ) -> bool {
     if relationship.kind != SourceRelationshipKind::DeclaredGrant
-        || &relationship.locator.record != record.key()
+        || &relationship.locator.record != rules.record.key()
         || !relationship.locator.owners.is_empty()
     {
         return false;
@@ -291,14 +288,7 @@ fn has_level_two_grant(
     else {
         return false;
     };
-    let Some(rule) = rules.as_value().and_then(|rules| rules.get(index)) else {
-        return false;
-    };
-    let Ok(RuleSource::GrantItem(grant)) = rule.interpret(SourceContext::new(
-        record.key().to_string(),
-        "class archetype entry",
-        format!("$.system.rules[{index}]"),
-    )) else {
+    let Some(Some(RuleSource::GrantItem(grant))) = rules.slots.get(index) else {
         return false;
     };
     grant.uuid.as_value() == relationship.authored_target.as_ref()
@@ -346,7 +336,7 @@ mod tests {
     fn record(pack: &str, kind: &str, body: Value) -> SourceBackedRecord {
         let admitted = admit_document_source(
             kind,
-            SourceContext::new(pack, "class archetype fixture", "$"),
+            atlas_foundry_model::SourceContext::new(pack, "class archetype fixture", "$"),
             &serde_json::to_vec(&body).unwrap(),
         )
         .unwrap();
@@ -416,7 +406,11 @@ mod tests {
         let relationships = resolve_source_relationships(&feature, Some(&resolver));
         for outcome in prepare_record_content(&feature, audience, None, Some(&resolver)) {
             if let SourceContentStatus::Prepared(content) = outcome.status {
-                access.observe_feature(&feature, &content, &relationships);
+                access.observe_feature(
+                    &crate::progression::RuleInputs::read(&feature),
+                    &content,
+                    &relationships,
+                );
             }
         }
         access.routes(

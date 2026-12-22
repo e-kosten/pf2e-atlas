@@ -1,0 +1,11 @@
+# Anti-Thrune Saboteur
+owner = "backgrounds:0tVUXurNRQEyXKfs"
+
+[paired]
+flag = "skill"
+clause = "You're trained in either Deception or Thievery, as well as either the Cheliax Lore or Engineering Lore skill. If you chose Deception, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Lengthy Diversion] skill feat. If you chose Thievery, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Dirty Trick] skill feat."
+missing_slug = true
+options = [
+    { skill = "Deception", target = "feats-srd:HEBXaS656MZTiWFu", uuid = "Compendium.pf2e.feats-srd.Item.Lengthy Diversion" },
+    { skill = "Thievery", target = "feats-srd:5eNKs6738aykAhK2", uuid = "Compendium.pf2e.feats-srd.Item.Dirty Trick" },
+]

@@ -1,3 +1,7 @@
+import {
+  selectionInstructions,
+  selectionDetails,
+} from "./progressionAccessPresentation";
 import { accessGroups, groupLabel, type AccessItem } from "./progressionAccessGroups";
 import type { ProgressionAccessOccurrenceView as Occurrence } from "../../generated/atlas";
 import { render, screen, fireEvent } from "@testing-library/react";
@@ -39,7 +43,12 @@ it("keeps level roles and exact dedication keys separate even with identical cap
         dedication: "dedication" + (i % 7),
         selector_level: i < 7 ? 4 : 6,
         excluded_traits: i % 7 === 1 ? ["wandering"] : [],
-        requires_bard_muse: i % 7 === 2,
+        restrictions:
+          i % 7 === 1
+            ? ["Excludes feats with the wandering trait"]
+            : i % 7 === 2
+              ? ["Choose a muse through Bard Dedication to access its feats."]
+              : [],
         repeatable: i >= 7,
         occurrence_id: String(i),
       } as Extract<Occurrence["mechanism"], { kind: "multiclass_feat" }>["selector"],
@@ -133,4 +142,30 @@ it("keeps service notes from each pick of the same provider with its source", ()
     { label: "Source 0", notes: ["The GM chooses the skill."] },
     { label: "Source 1", notes: ["The GM chooses the skill."] },
   ]);
+});
+
+it("keeps daily picks, individual exceptions and reverse instructions distinct", () => {
+  function pick(n: number, ...notes: string[]) {
+    const { route } = item("same-provider", {
+      kind: "selectable",
+      selection: {
+        kind: "daily_fighter_feat",
+        pick: n,
+        maximum_level: n === 1 ? 8 : 14,
+        may_use_first_pick: n === 2,
+        expires_at_next_daily_preparations: true,
+      },
+    });
+    return { ...route, notes };
+  }
+  const first = pick(1, "First pick");
+  const second = pick(2, "Second pick", "One exception");
+  const shared = selectionInstructions([first, second, pick(2, "Second pick")]);
+  expect(shared).toEqual(["First pick", "Second pick"]);
+  expect(selectionDetails(first, shared)).toEqual({ pick: "Choice 1", notes: [] });
+  expect(selectionDetails(second, shared)).toEqual({
+    pick: "Choice 2",
+    notes: ["One exception"],
+  });
+  expect(selectionDetails(first)).toBeUndefined();
 });

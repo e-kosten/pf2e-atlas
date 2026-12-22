@@ -5175,12 +5175,17 @@ test("follows companion prerequisites in the current reader and restores the ori
   await expect(
     list.getByRole("link", { name: /^Prototype Companion( ·|$)/ }).first(),
   ).toBeVisible();
+  const dedication = list.getByRole("link", { name: /^Inventor Dedication( ·|$)/ });
+  await expect(dedication).toHaveCount(0);
+  await list
+    .getByRole("link", { name: /^Construct Innovation( ·|$)/ })
+    .first()
+    .click();
+  await expect(dedication.first()).toBeVisible();
+  await dedication.first().click();
   await expect(
-    list.getByRole("link", { name: /^Inventor Dedication( ·|$)/ }).first(),
+    list.getByRole("link", { name: /^Construct Innovation( ·|$)/ }).first(),
   ).toBeVisible();
-  await expect(
-    list.locator(".record-progression__acquisition-routes").first(),
-  ).toContainText(/choose/i);
   expect(reads.length).toBeGreaterThan(0);
   expect(reads.every(Boolean)).toBe(true);
 });
@@ -5205,17 +5210,19 @@ test("compares Enhanced Familiar offers and jumps to the downstream feats", asyn
   const before = await rect();
   await expect(list.getByText(/Excludes feats with the wandering trait/)).toBeVisible();
   await more.press("Enter");
-  const table = list.getByRole("table", { name: "Multiclass options by dedication" });
-  await expect(table.getByRole("row")).toHaveCount(8);
-  const wizard = table.getByRole("row", { name: /Wizard Dedication/ });
-  await expect(wizard).toContainText("Basic Arcana");
-  await expect(wizard).toContainText("Advanced Arcana");
-  const rules = list.locator(".multiclass-rules");
-  await expect(rules).toContainText("choose a class feat of level 2 or lower");
-  await expect(rules).toContainText(
-    "your level in that class is half your character level",
-  );
-  await expect(rules).toContainText("take the archetype feat again");
+  const wizard = list
+    .locator("[data-dedication]")
+    .filter({ hasText: "Wizard Dedication" });
+  await expect(wizard).toHaveCount(1);
+  const basic = list.locator("[data-dedication]").filter({ hasText: "Basic Arcana" });
+  await expect(basic).toContainText("Level 4");
+  await expect(basic).toContainText("Choose a feat of level 2 or lower");
+  const advanced = list
+    .locator("[data-dedication]")
+    .filter({ hasText: "Advanced Arcana" });
+  await expect(advanced).toContainText("Level 6");
+  await expect(advanced).toContainText(/half your character level/i);
+  await expect(advanced).toContainText("Can be selected more than once");
   expect(await rect()).toEqual(before);
   await expect(
     list.getByRole("link", { name: "Basic Arcana", exact: true }),

@@ -1,111 +1,339 @@
-//! Class reference qualifications and exact links over the current checked snapshot.
-mod sources;
+//! Class Read and Family share a roster with the exact checked grant addresses.
 mod spell_search;
-
 use super::reference_profiles::attribute_label;
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::*;
 use atlas_domain::{
-    OwnedContentIdentity, OwnedContentLocator, QueryCompare, QueryExpression, QueryFieldState,
-    QueryLiteral, QueryPredicate, QuerySetMatch, RecordKey,
+    QueryCompare, QueryExpression, QueryFieldState, QueryLiteral, QueryPredicate, QuerySetMatch,
+    RecordKey,
+};
+use atlas_record::progression::class_sources::{
+    Chapter, ClassChoice, ClassChoiceKind, ClassFeatureRole, ClassField, ClassSchedule,
 };
 use atlas_record::source_content::SourceContentLocator;
-use atlas_record::source_record::{
-    ItemSourceView, SourceNodeView, class_chapter_addresses, class_firearms_and_crossbows,
-    class_option_key_attributes, class_option_tag, class_skill_choice,
-    without_standalone_reference,
-};
-use atlas_search::{
-    AtlasRetrievalService, GetRecordRequest, GetRecordsRequest, SourceRecordDetail,
-};
+use atlas_record::source_record::{class_chapter_addresses, without_standalone_reference};
+use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
 
-const DESCRIPTION_FIELD: &str = "/system/description/value";
+const RANKS: [&str; 5] = ["Untrained", "Trained", "Expert", "Master", "Legendary"];
 
-pub(crate) fn attach(
-    detail: &SourceRecordDetail,
-    presentation: &mut RecordPresentationView,
-    relationships: &[RecordRelationshipView],
+fn invalid() -> AppServiceError {
+    AppServiceError::new(
+        AppErrorCode::InternalError,
+        "Incomplete published class schedule",
+    )
+}
+fn fact<T>(field: ClassField<T>) -> FactView<T> {
+    FactView {
+        state: field.state,
+        value: field.value,
+    }
+}
+fn number(field: ClassField<serde_json::Number>) -> NumberFactView {
+    NumberFactView {
+        state: field.state,
+        value: field.value,
+        adjustment: None,
+    }
+}
+fn rank(field: ClassField<u8>) -> FactView<String> {
+    FactView {
+        state: field.state,
+        value: field.value.map(|value| RANKS[value as usize].to_owned()),
+    }
+}
+fn attribute(value: String) -> ReferenceValueView {
+    ReferenceValueView {
+        label: attribute_label(&value).to_owned(),
+        value,
+        help: None,
+    }
+}
+fn navigation(key: &RecordKey) -> RecordNavigationView {
+    RecordNavigationView {
+        record_key: key.to_string(),
+        owners: vec![],
+        source_fingerprint: None,
+        spell_rank: None,
+        field: None,
+        passage: None,
+    }
+}
+fn choice(value: &ClassChoice) -> ClassChoiceView {
+    ClassChoiceView {
+        label: match value.kind {
+            ClassChoiceKind::DeitySkill => "One skill from your deity",
+            ClassChoiceKind::WarfareLore => "Trained in Warfare Lore",
+            ClassChoiceKind::OrderSkill => "One skill from your druidic order",
+            ClassChoiceKind::WaySkills => "Skills from your gunslinger's way",
+            ClassChoiceKind::MethodologySkills => "Skills from your methodology",
+            ClassChoiceKind::MysterySkills => "Skills from your mystery",
+            ClassChoiceKind::RacketSkills => "Skills from your racket",
+            ClassChoiceKind::BloodlineSkills => "Skills from your bloodline",
+            ClassChoiceKind::EidolonSkills => "Skills from your eidolon",
+            ClassChoiceKind::StyleSkill => "One skill from your style",
+            ClassChoiceKind::PatronSkill => "One skill from your patron",
+            ClassChoiceKind::PatronTradition => "Tradition determined by your patron",
+            ClassChoiceKind::Doctrine => "Doctrine",
+            ClassChoiceKind::SubconsciousMind => "Subconscious Mind",
+            ClassChoiceKind::Racket => "Rogue's Racket",
+        }
+        .to_owned(),
+        options: value.options.iter().cloned().map(attribute).collect(),
+        navigation: value.target.as_ref().map(navigation),
+    }
+}
+
+pub(crate) fn profile(
     retrieval: &AtlasRetrievalService,
-) -> AppServiceResult<()> {
-    let RecordBodyView::Class(view) = &mut presentation.body else {
-        return Ok(());
+    key: &RecordKey,
+) -> AppServiceResult<Option<RecordBodyView>> {
+    let Some(mut schedule) = retrieval.class_schedule(key)? else {
+        return Ok(None);
     };
-    let SourceNodeView::Item(item) = SourceNodeView::from(detail.source.source()) else {
-        return Ok(());
+    let advancement = advancement(&schedule, retrieval)?;
+    let journal = schedule
+        .chapter
+        .as_ref()
+        .map(|chapter| journal(retrieval, chapter))
+        .transpose()?
+        .flatten();
+    let spell_search = match schedule.slug.as_deref() {
+        Some(slug) => spell_search::project(schedule.spell_lists, slug, retrieval)?,
+        None => None,
     };
-    let key = detail.source.key();
-    let origin = class_origin(key);
-    let verified_class = verified_class(&detail.summary);
-    if let Some(skills) = class_skill_choice(item) {
-        view.starting_skill = Some(ClassChoiceView {
-            label: "Trained in".into(),
-            options: skills.into_iter().map(skill_value).collect(),
-            navigation: None,
-        });
-    }
-    let weapons = class_firearms_and_crossbows(item);
-    if verified_class.is_some_and(|class| class.slug == "gunslinger")
-        && weapons.len() == 3
-        && view.other_weapons.value.as_deref() == Some("Simple Firearms, Martial Firearms")
-        && view.other_weapon_rank.value.as_deref() == Some("Expert")
-    {
-        view.other_weapons = FactView {
-            state: QueryFieldState::NotApplicable,
-            value: None,
-        };
-        view.other_weapon_rank = FactView {
-            state: QueryFieldState::NotApplicable,
-            value: None,
-        };
-    }
-    let ranks = ["Untrained", "Trained", "Expert", "Master", "Legendary"];
-    view.weapon_exceptions = weapons
-        .into_iter()
-        .map(|(label, rank)| ClassWeaponProficiencyView {
-            label: label.into(),
-            rank: ranks[rank as usize].into(),
-        })
-        .collect();
+    let keys = schedule.key_attributes.ok_or_else(invalid)?;
+    let mut proficiency = |name: &str| schedule.ranks.remove(name).map(rank).ok_or_else(invalid);
+    Ok(Some(RecordBodyView::Class(Box::new(ClassReferenceView {
+        hit_points: number(schedule.hit_points),
+        standard_hit_points: schedule.slug.is_some(),
+        key_attributes: FactView {
+            state: keys.state,
+            value: keys
+                .value
+                .map(|keys| keys.into_iter().map(attribute).collect()),
+        },
+        perception: proficiency("perception")?,
+        fortitude: proficiency("savingThrows/fortitude")?,
+        reflex: proficiency("savingThrows/reflex")?,
+        will: proficiency("savingThrows/will")?,
+        simple_weapons: proficiency("simple_weapons")?,
+        martial_weapons: proficiency("martial_weapons")?,
+        advanced_weapons: proficiency("advanced_weapons")?,
+        unarmed: proficiency("unarmed_attacks")?,
+        unarmored: proficiency("unarmored")?,
+        light_armor: proficiency("light_armor")?,
+        medium_armor: proficiency("medium_armor")?,
+        heavy_armor: proficiency("heavy_armor")?,
+        spellcasting: proficiency("spellcasting")?,
+        other_weapons: fact(schedule.weapon_group),
+        other_weapon_rank: rank(schedule.weapon_rank),
+        trained_skills: FactView {
+            state: schedule.skills.state,
+            value: schedule
+                .skills
+                .value
+                .map(|values| values.into_iter().map(skill_value).collect()),
+        },
+        additional_skills: number(schedule.additional_skills),
+        advancement,
+        key_attribute_choice: schedule.key_choice.as_ref().map(choice),
+        starting_skill: schedule
+            .skill_choices
+            .map(|skills| ClassChoiceView {
+                label: "Trained in".into(),
+                options: skills.into_iter().map(skill_value).collect(),
+                navigation: None,
+            })
+            .or_else(|| schedule.starting_skill.as_ref().map(choice)),
+        casting_choice: schedule.casting_choice.as_ref().map(choice),
+        class_dc: schedule
+            .class_dc
+            .map(|value| RANKS[value as usize].to_owned()),
+        weapon_exceptions: schedule
+            .weapons
+            .into_iter()
+            .map(|(label, rank)| ClassWeaponProficiencyView {
+                label,
+                rank: RANKS[rank as usize].to_owned(),
+            })
+            .collect(),
+        journal,
+        feat_search: schedule.slug.as_deref().map(feat_search),
+        spell_search,
+    }))))
+}
 
-    attach_advancement_choices(&mut view.advancement, &detail.summary);
-    let Some(origin) = origin else {
-        return Ok(());
+pub(crate) fn advancement(
+    schedule: &ClassSchedule,
+    retrieval: &AtlasRetrievalService,
+) -> AppServiceResult<ClassAdvancementView> {
+    let mut rows = std::collections::BTreeMap::new();
+    let mut unplaced_features = vec![];
+    let mut unavailable_schedules = vec![];
+    let row = |level| ClassLevelView {
+        level,
+        features: vec![],
+        choices: vec![],
     };
-    let class_verified = verified_class.is_some();
-    if class_verified {
-        view.standard_hit_points = true;
-        view.feat_search = Some(feat_search(origin.slug));
-        view.spell_search = spell_search::project(view, origin.slug, retrieval)?;
-        attach_key_choice(view, origin.slug, retrieval)?;
-    }
-    let Some((reference, navigation)) = journal_reference(relationships, origin.page) else {
-        return Ok(());
-    };
-    let Some((locator, html)) = readable_journal(retrieval, navigation)? else {
-        return Ok(());
-    };
-    let journal_verified = class_verified
-        && retrieval
+    let unnamed = schedule
+        .features
+        .value
+        .iter()
+        .flatten()
+        .filter(|slot| slot.name.value.is_none())
+        .filter_map(|slot| slot.target.clone())
+        .collect::<Vec<_>>();
+    let mut titles = std::collections::BTreeMap::new();
+    if !unnamed.is_empty() {
+        for target in retrieval
             .get_records(GetRecordsRequest {
-                record_keys: std::slice::from_ref(&locator.record),
+                record_keys: &unnamed,
             })?
             .records
-            .first()
-            .is_some_and(|summary| summary.content_hash == sources::JOURNAL_SHA256);
-    if journal_verified {
-        add_authored_qualifications(view, origin.slug);
+        {
+            let summary = crate::projection::localized_summary_view(&target, retrieval);
+            titles.insert(target.key, summary.title);
+        }
     }
-    let headings = match origin.slug {
-        "wizard" => &["Arcane Schools", "Arcane Thesis"][..],
-        "psychic" => &["Subconscious Mind"][..],
-        "rogue" => &["Rogue's Racket"][..],
-        "cleric" => &["Doctrine"][..],
-        "witch" => &["Patron"][..],
-        "kineticist" => &["Kinetic Gate", "Gate Junctions"][..],
-        _ => &[],
+    for slot in schedule.features.value.iter().flatten() {
+        let level = slot
+            .level
+            .value
+            .as_ref()
+            .and_then(|n| u8::try_from(n.as_u64()?).ok());
+        let mut name = fact(slot.name.clone());
+        if name.value.is_none()
+            && let Some(title) = slot.target.as_ref().and_then(|key| titles.get(key))
+        {
+            name = FactView {
+                state: QueryFieldState::Value,
+                value: Some(title.clone()),
+            };
+        }
+        let grant = ReferenceGrantView {
+            name,
+            target: fact(slot.uuid.clone()),
+            level: number(slot.level.clone()),
+            navigation: slot.target.as_ref().map(navigation),
+        };
+        let kind = match slot.role {
+            ClassFeatureRole::Listed => ClassFeatureKind::ListedFeature,
+            ClassFeatureRole::Choice => ClassFeatureKind::Choice,
+            ClassFeatureRole::DoctrineBenefit => ClassFeatureKind::ChoiceBenefit,
+        };
+        let depends_on = if slot.role == ClassFeatureRole::DoctrineBenefit {
+            schedule.doctrine.as_ref().map(choice)
+        } else {
+            None
+        };
+        let feature = ClassFeatureView {
+            grant,
+            kind,
+            depends_on,
+        };
+        if let Some(level) = level {
+            rows.entry(level)
+                .or_insert_with(|| row(level))
+                .features
+                .push(feature);
+        } else {
+            unplaced_features.push(feature);
+        }
+    }
+    for (kind, levels) in [
+        (ClassScheduleKind::AncestryFeat, &schedule.ancestry_levels),
+        (ClassScheduleKind::ClassFeat, &schedule.feat_levels),
+        (ClassScheduleKind::GeneralFeat, &schedule.general_levels),
+        (ClassScheduleKind::SkillFeat, &schedule.skill_levels),
+        (ClassScheduleKind::SkillIncrease, &schedule.increase_levels),
+    ] {
+        if let Some(levels) = &levels.value {
+            for &level in levels {
+                let choices = &mut rows.entry(level).or_insert_with(|| row(level)).choices;
+                if !choices.iter().any(|choice| choice.kind == kind) {
+                    choices.push(ClassScheduleChoiceView {
+                        kind,
+                        search: feat_slot_search(kind, level, schedule.slug.as_deref()),
+                    });
+                }
+            }
+        } else {
+            unavailable_schedules.push(ClassUnavailableScheduleView {
+                kind,
+                state: levels.state,
+            });
+        }
+    }
+    Ok(ClassAdvancementView {
+        levels: rows.into_values().collect(),
+        unplaced_features,
+        features_state: schedule.features.state,
+        unavailable_schedules,
+    })
+}
+
+pub(crate) fn origin(
+    retrieval: &AtlasRetrievalService,
+    key: &RecordKey,
+) -> AppServiceResult<Option<RecordTitleLinkView>> {
+    let Some(class_key) = retrieval.class_feature_origin(key)? else {
+        return Ok(None);
     };
-    let sections = journal_verified
-        .then(|| class_chapter_addresses(&html, locator.clone(), headings).ok())
+    let classes = retrieval.get_records(GetRecordsRequest {
+        record_keys: &[class_key],
+    })?;
+    Ok(classes.records.first().map(|class| {
+        let summary = crate::projection::localized_summary_view(class, retrieval);
+        RecordTitleLinkView {
+            record_key: summary.record_key,
+            title: summary.title,
+        }
+    }))
+}
+pub(crate) fn chapter_link(
+    retrieval: &AtlasRetrievalService,
+    chapter: &Chapter,
+) -> RecordNavigationView {
+    crate::definitions::record_navigation(
+        chapter.journal.clone(),
+        vec![chapter.page.clone()],
+        retrieval.source_fingerprint(),
+    )
+}
+pub(crate) fn progression_rules(
+    retrieval: &AtlasRetrievalService,
+    key: &RecordKey,
+) -> AppServiceResult<Option<RecordNavigationView>> {
+    Ok(retrieval
+        .class_chapter(key)?
+        .as_ref()
+        .map(|chapter| chapter_link(retrieval, chapter)))
+}
+fn journal(
+    retrieval: &AtlasRetrievalService,
+    chapter: &Chapter,
+) -> AppServiceResult<Option<ClassJournalView>> {
+    let navigation = chapter_link(retrieval, chapter);
+    let locator = SourceContentLocator {
+        record: chapter.journal.clone(),
+        owners: vec![chapter.page.clone()],
+        field: "/text/content".into(),
+    };
+    let fields = retrieval
+        .read_attributed_content(std::slice::from_ref(&locator))?
+        .content
+        .fields;
+    let Some(html) = fields.into_iter().next().and_then(|field| field.html) else {
+        return Ok(None);
+    };
+    let headings = chapter
+        .headings
+        .iter()
+        .map(|(heading, _)| heading.as_str())
+        .collect::<Vec<_>>();
+    let sections = chapter
+        .verified
+        .then(|| class_chapter_addresses(&html, locator.clone(), &headings).ok())
         .flatten();
     let landing = |passage| RecordNavigationView {
         field: Some(locator.field.clone()),
@@ -118,22 +346,12 @@ pub(crate) fn attach(
                 .choices
                 .into_iter()
                 .map(|(label, address)| {
-                    let feature_name = match label.as_str() {
-                        "Arcane Schools" => "Arcane School",
-                        "Gate Junctions" => "Gate's Threshold",
-                        _ => label.as_str(),
-                    };
-                    let feature_key = view.advancement.features().find_map(|feature| {
-                        (feature.grant.name.value.as_deref() == Some(feature_name))
-                            .then(|| {
-                                feature
-                                    .grant
-                                    .navigation
-                                    .as_ref()
-                                    .map(|link| link.record_key.clone())
-                            })
-                            .flatten()
-                    });
+                    let feature_key = chapter
+                        .headings
+                        .iter()
+                        .find(|(heading, _)| heading == &label)
+                        .and_then(|(_, target)| target.as_ref())
+                        .map(ToString::to_string);
                     ClassJournalChoiceView {
                         label,
                         feature_key,
@@ -148,13 +366,34 @@ pub(crate) fn attach(
                 choices,
             )
         });
-    view.journal = Some(ClassJournalView {
-        navigation: navigation.clone(),
+    Ok(Some(ClassJournalView {
+        navigation,
         advancement,
         spell_slots,
         starting_skills,
         choices,
-    });
+    }))
+}
+
+pub(crate) fn omit_chapter_link(
+    presentation: &mut RecordPresentationView,
+    relationships: &[RecordRelationshipView],
+) {
+    let RecordBodyView::Class(view) = &presentation.body else {
+        return;
+    };
+    let Some(chapter) = &view.journal else { return };
+    let Some(reference) = relationships.iter().find(|link| {
+        link.origin == "content"
+            && link.source.field == "/system/description/value"
+            && link.source.owners.is_empty()
+            && link.destination.record_target().is_some_and(|target| {
+                target.record_key == chapter.navigation.record_key
+                    && target.owners == chapter.navigation.owners
+            })
+    }) else {
+        return;
+    };
     if let Some(field) = presentation
         .content
         .iter_mut()
@@ -165,168 +404,13 @@ pub(crate) fn attach(
     {
         *html = reading;
     }
-    Ok(())
 }
-
-pub(crate) fn class_for_feature(
-    key: &RecordKey,
-    node: SourceNodeView<'_>,
-    retrieval: &AtlasRetrievalService,
-) -> AppServiceResult<Option<RecordTitleLinkView>> {
-    use atlas_foundry_model::generated::FeatSystemSourceCategory::Classfeature;
-
-    let SourceNodeView::Item(item @ ItemSourceView::FeatSource(_)) = node else {
-        return Ok(None);
-    };
-    if item.feat_category().value() != Some(&Classfeature) {
-        return Ok(None);
-    }
-    let classes = retrieval.declaring_classes(key)?;
-    let (class_key, expected_hash) = match classes.as_slice() {
-        [class] => (class.clone(), None),
-        [] => {
-            let Some(origin) = class_from_trait(item) else {
-                return Ok(None);
-            };
-            (
-                RecordKey::parse(&format!("classes:{}", origin.id)).map_err(|error| {
-                    AppServiceError::new(AppErrorCode::InternalError, error.to_string())
-                })?,
-                Some(origin.sha256),
-            )
-        }
-        _ => return Ok(None),
-    };
-    let classes = retrieval.get_records(GetRecordsRequest {
-        record_keys: &[class_key],
-    })?;
-    Ok(classes
-        .records
-        .first()
-        .filter(|class| expected_hash.is_none_or(|hash| class.content_hash == hash))
-        .map(|class| {
-            let summary = crate::projection::localized_summary_view(class, retrieval);
-            RecordTitleLinkView {
-                record_key: summary.record_key,
-                title: summary.title,
-            }
-        }))
-}
-
-fn class_from_trait(item: ItemSourceView<'_>) -> Option<&'static sources::ClassSource> {
-    let traits = item.traits().value()?;
-    if traits.iter().any(|value| value == "archetype") {
-        return None;
-    }
-    let mut classes = traits.iter().filter(|value| {
-        atlas_foundry_model::generated::trait_definition(value)
-            .is_some_and(|definition| definition.catalogs.contains(&"classTraits"))
-    });
-    let class = classes.next().filter(|_| classes.next().is_none())?;
-    sources::CLASSES.iter().find(|origin| origin.slug == class)
-}
-
-fn class_origin(key: &RecordKey) -> Option<&'static sources::ClassSource> {
-    sources::CLASSES
-        .iter()
-        .find(|origin| key.pack().as_str() == "classes" && key.id().as_str() == origin.id)
-}
-
-fn readable_journal(
-    retrieval: &AtlasRetrievalService,
-    navigation: &RecordNavigationView,
-) -> AppServiceResult<Option<(SourceContentLocator, String)>> {
-    let Ok(record) = RecordKey::parse(&navigation.record_key) else {
-        return Ok(None);
-    };
-    let locator = SourceContentLocator {
-        record,
-        owners: navigation.owners.clone(),
-        field: "/text/content".into(),
-    };
-    let selected = retrieval.read_attributed_content(std::slice::from_ref(&locator))?;
-    Ok(selected
-        .content
-        .fields
-        .into_iter()
-        .next()
-        .and_then(|field| field.html)
-        .map(|html| (locator, html)))
-}
-
-pub(crate) fn progression_rules(
-    retrieval: &AtlasRetrievalService,
-    key: &RecordKey,
-) -> AppServiceResult<Option<RecordNavigationView>> {
-    let Some(origin) = class_origin(key) else {
-        return Ok(None);
-    };
-    let source = SourceContentLocator {
-        record: key.clone(),
-        owners: Vec::new(),
-        field: DESCRIPTION_FIELD.into(),
-    };
-    let attributed = retrieval.read_attributed_content(&[source])?;
-    let references = attributed
-        .relationships
-        .into_iter()
-        .map(|occurrence| {
-            crate::projection::relationship_view(occurrence, retrieval.source_fingerprint())
-        })
-        .collect::<Vec<_>>();
-    let Some((_, navigation)) = journal_reference(&references, origin.page) else {
-        return Ok(None);
-    };
-    Ok(readable_journal(retrieval, navigation)?.map(|_| navigation.clone()))
-}
-
-fn journal_reference<'a>(
-    relationships: &'a [RecordRelationshipView],
-    page: &str,
-) -> Option<(&'a RecordRelationshipView, &'a RecordNavigationView)> {
-    let mut matching = relationships.iter().filter_map(|reference| {
-        if reference.origin != "content"
-            || reference.source.field != DESCRIPTION_FIELD
-            || !reference.source.owners.is_empty()
-        {
-            return None;
-        }
-        let target = reference.destination.record_target()?;
-        let [
-            OwnedContentLocator {
-                collection,
-                identity: OwnedContentIdentity::Stable(id),
-            },
-        ] = target.owners.as_slice()
-        else {
-            return None;
-        };
-        (target.record_key == sources::JOURNAL_KEY && collection == "/pages" && id == page)
-            .then_some((reference, target))
-    });
-    matching.next().filter(|_| matching.next().is_none())
-}
-
-pub(crate) use atlas_record::progression::class_sources::verified_class;
-
 fn feat_search(slug: &str) -> ReferenceFilterActionView {
     ReferenceFilterActionView {
         label: "Browse class feats".into(),
         predicate: QueryPredicate::new(QueryExpression::AllOf {
             children: class_feat_filters(slug).into(),
         }),
-    }
-}
-
-pub(crate) fn attach_advancement_choices(
-    advancement: &mut ClassAdvancementView,
-    record: &atlas_domain::SourceRecordSummary,
-) {
-    let class_slug = verified_class(record).map(|origin| origin.slug);
-    for row in &mut advancement.levels {
-        for choice in &mut row.choices {
-            choice.search = feat_slot_search(choice.kind, row.level, class_slug);
-        }
     }
 }
 
@@ -391,210 +475,6 @@ fn skill_value(value: String) -> ReferenceValueView {
         value,
         label,
         help: None,
-    }
-}
-
-struct KeyChoice {
-    feature: &'static str,
-    label: &'static str,
-    tag: &'static str,
-    summarize_options: bool,
-    // Exact published option inventory, with values read from the current checked records.
-    options: &'static [&'static str],
-}
-
-fn attach_key_choice(
-    view: &mut ClassReferenceView,
-    slug: &str,
-    retrieval: &AtlasRetrievalService,
-) -> AppServiceResult<()> {
-    let choice = match slug {
-        "psychic" => KeyChoice {
-            feature: "classfeatures:79ZetrRF6S01P4Vf",
-            label: "Subconscious Mind",
-            tag: "psychic-subconscious-mind",
-            summarize_options: true,
-            options: &[
-                "classfeatures:PNihL10QAB1sYSRn",
-                "classfeatures:EMErBnhrgUHEKAsZ",
-                "classfeatures:0UKDEtZ7ffTEsqCK",
-                "classfeatures:Qrhw4SILfT8YNQgB",
-            ],
-        },
-        "rogue" => KeyChoice {
-            feature: "classfeatures:uGuCGQvUmioFV2Bd",
-            label: "Rogue's Racket",
-            tag: "rogue-racket",
-            summarize_options: false,
-            options: &["classfeatures:3KPZ7svIO6kmmEKH"],
-        },
-        _ => return Ok(()),
-    };
-    let Some(feature) = view.advancement.features_mut().find(|feature| {
-        feature
-            .grant
-            .navigation
-            .as_ref()
-            .is_some_and(|link| link.record_key == choice.feature)
-    }) else {
-        return Ok(());
-    };
-    let Some(chooser) = checked_record(retrieval, choice.feature)? else {
-        return Ok(());
-    };
-    let SourceNodeView::Item(item) = SourceNodeView::from(chooser.source.source()) else {
-        return Ok(());
-    };
-    let Some(tag) = class_option_tag(item) else {
-        return Ok(());
-    };
-    if tag != choice.tag {
-        return Ok(());
-    }
-    let Some(options) = checked_key_options(retrieval, choice.options, &tag)? else {
-        return Ok(());
-    };
-    let options = if choice.summarize_options {
-        options
-    } else {
-        vec![]
-    };
-    feature.kind = ClassFeatureKind::Choice;
-    view.key_attribute_choice = Some(ClassChoiceView {
-        label: choice.label.into(),
-        options,
-        navigation: feature.grant.navigation.clone(),
-    });
-    Ok(())
-}
-
-fn checked_key_options(
-    retrieval: &AtlasRetrievalService,
-    keys: &[&str],
-    tag: &str,
-) -> AppServiceResult<Option<Vec<ReferenceValueView>>> {
-    let mut options = Vec::new();
-    for key in keys {
-        let Some(record) = checked_record(retrieval, key)? else {
-            return Ok(None);
-        };
-        let SourceNodeView::Item(item) = SourceNodeView::from(record.source.source()) else {
-            return Ok(None);
-        };
-        let Some(attributes) = class_option_key_attributes(item, tag) else {
-            return Ok(None);
-        };
-        if attributes.is_empty() {
-            return Ok(None);
-        }
-        for attribute in attributes {
-            let Ok(serde_json::Value::String(value)) = serde_json::to_value(attribute) else {
-                return Ok(None);
-            };
-            if !options
-                .iter()
-                .any(|option: &ReferenceValueView| option.value == value)
-            {
-                options.push(ReferenceValueView {
-                    label: attribute_label(&value).into(),
-                    value,
-                    help: None,
-                });
-            }
-        }
-    }
-    options.sort_by(|a, b| b.value.cmp(&a.value));
-    Ok(Some(options))
-}
-
-fn checked_record(
-    retrieval: &AtlasRetrievalService,
-    key: &str,
-) -> AppServiceResult<Option<SourceRecordDetail>> {
-    let Ok(key) = RecordKey::parse(key) else {
-        return Ok(None);
-    };
-    Ok(retrieval.get_record(GetRecordRequest {
-        record_key: &key,
-        selected_content: &[],
-    })?)
-}
-
-fn add_authored_qualifications(view: &mut ClassReferenceView, slug: &str) {
-    let from_feature = |label: &str, name: &str| {
-        let navigation = view.advancement.features().find_map(|feature| {
-            (feature.grant.name.value.as_deref() == Some(name))
-                .then_some(feature.grant.navigation.clone())
-                .flatten()
-        });
-        ClassChoiceView {
-            label: label.into(),
-            options: vec![],
-            navigation,
-        }
-    };
-    let starting_skill = match slug {
-        "champion" => Some(("One skill from your deity", "Deity (Champion)")),
-        "cleric" => Some(("One skill from your deity", "Deity")),
-        "commander" => Some(("Trained in Warfare Lore", "")),
-        "druid" => Some(("One skill from your druidic order", "Druidic Order")),
-        "gunslinger" => Some(("Skills from your gunslinger's way", "Gunslinger's Way")),
-        "investigator" => Some(("Skills from your methodology", "Methodology")),
-        "oracle" => Some(("Skills from your mystery", "Mystery")),
-        "rogue" => Some(("Skills from your racket", "Rogue's Racket")),
-        "sorcerer" => Some(("Skills from your bloodline", "Bloodline")),
-        "summoner" => Some(("Skills from your eidolon", "Eidolon")),
-        "swashbuckler" => Some(("One skill from your style", "Swashbuckler's Style")),
-        "witch" => Some(("One skill from your patron", "Patron")),
-        _ => None,
-    };
-    if view.starting_skill.is_none()
-        && let Some((label, feature)) = starting_skill
-    {
-        view.starting_skill = Some(from_feature(label, feature));
-    }
-    if slug == "witch" {
-        view.casting_choice = Some(from_feature(
-            "Tradition determined by your patron",
-            "Patron",
-        ));
-    }
-    if slug == "kineticist" {
-        view.class_dc = Some("Trained".into());
-    }
-    let doctrine = (slug == "cleric").then(|| from_feature("Doctrine", "Doctrine"));
-    for feature in view.advancement.features_mut() {
-        let name = feature.grant.name.value.as_deref().unwrap_or_default();
-        let kind = advancement_feature_kind(slug, name);
-        if kind != ClassFeatureKind::ListedFeature {
-            feature.kind = kind;
-        }
-        if feature.kind == ClassFeatureKind::ChoiceBenefit {
-            feature.depends_on = doctrine.clone();
-        }
-    }
-}
-
-pub(crate) fn advancement_feature_kind(slug: &str, name: &str) -> ClassFeatureKind {
-    match (slug, name) {
-        ("cleric", "Doctrine" | "Deity")
-        | ("wizard", "Arcane School" | "Arcane Thesis")
-        | (
-            "kineticist",
-            "Kinetic Gate"
-            | "Gate's Threshold"
-            | "Second Gate's Threshold"
-            | "Third Gate's Threshold"
-            | "Fourth Gate's Threshold",
-        )
-        | ("witch", "Patron")
-        | ("gunslinger", "Gunslinger's Way") => ClassFeatureKind::Choice,
-        (
-            "cleric",
-            "First Doctrine" | "Second Doctrine" | "Third Doctrine" | "Fourth Doctrine"
-            | "Fifth Doctrine" | "Final Doctrine",
-        ) => ClassFeatureKind::ChoiceBenefit,
-        _ => ClassFeatureKind::ListedFeature,
     }
 }
 

@@ -15,7 +15,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { LoadingStatus } from "../ui/LoadingStatus";
-import { CompanionPaths } from "./CompanionPaths";
+import { CompanionContext } from "./CompanionContext";
 import { ProgressionEntryEvidence } from "./ProgressionEntryEvidence";
 import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
@@ -178,12 +178,12 @@ export function ProgressionConnectionDetails({
                     <li key={route.id} data-inspector-row={route.id}>
                       {provider ? (
                         <>
-                          {provider.record.level != null && (
+                          {provider.level != null && (
                             <div className="progression-graph__meta">
-                              Level {provider.record.level}
+                              Level {provider.level}
                             </div>
                           )}
-                          <CompanionPaths
+                          <CompanionContext
                             provider={provider}
                             onReference={onReference}
                           />

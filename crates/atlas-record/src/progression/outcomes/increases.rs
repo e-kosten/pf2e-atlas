@@ -1,5 +1,6 @@
 //! Configured picks that depend on another pick or on an existing rank.
 use super::*;
+use atlas_domain::GuardTest;
 use atlas_foundry_model::generated::StringOrNumber;
 
 impl Context<'_> {
@@ -9,16 +10,22 @@ impl Context<'_> {
         producer: usize,
         field: &str,
         value: &JSONValue,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         if !config.additional_fields.fields().is_empty() {
             return None;
         }
-        let Some([rank, Statement::Negation(negated)]) =
-            config.predicate.as_value().map(Vec::as_slice)
-        else {
+        let Some([a, b]) = config.predicate.as_value().map(Vec::as_slice) else {
             return self.configured(config, producer, field, value);
         };
-        let Some(Statement::EqualTo(eq)) = negated.not.as_value() else {
+        let Some((rank, negated, eq)) = [(a, b), (b, a)].into_iter().find_map(|(rank, guard)| {
+            let Statement::Negation(negated) = guard else {
+                return None;
+            };
+            let Statement::EqualTo(eq) = negated.not.as_value()? else {
+                return None;
+            };
+            Some((rank, negated, eq))
+        }) else {
             return self.configured(config, producer, field, value);
         };
         if !negated.additional_fields.fields().is_empty()
@@ -46,9 +53,9 @@ impl Context<'_> {
         local.predicate = SourcePresence::Value(vec![rank.clone()]);
         let mut rows = self.configured(&local, producer, field, value)?;
         for row in &mut rows {
-            row.eligibility = Some(OutcomeCondition::All(vec![
-                row.eligibility.take()?,
-                OutcomeCondition::DifferentPick { producer: first },
+            row.effect.eligibility = Some(ActivationCondition::All(vec![
+                row.effect.eligibility.take()?,
+                ActivationCondition::Test(GuardTest::DifferentPick { producer: first }),
             ]));
         }
         Some(rows)
@@ -59,7 +66,7 @@ impl Context<'_> {
         index: usize,
         rule: &ActiveEffectLikeRule,
         path: &str,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         use ProficiencyRank::*;
         let flag =
             awards::binding_flag(path.strip_prefix("system.skills.")?.strip_suffix(".rank")?)?;
@@ -96,19 +103,19 @@ impl Context<'_> {
         for (prior, rank) in [(Trained, Expert), (Expert, Master), (Master, Legendary)] {
             let subject = selected_skill();
             let mut row =
-                ProficiencyOutcome::fixed(format!("/system/rules/{index}"), subject.clone(), rank);
+                PendingRank::fixed(format!("/system/rules/{index}"), subject.clone(), rank);
             row.members = members().collect();
-            row.selection = OutcomeSelection::Open;
-            row.producer = Some(producer);
+            row.effect.selection = OutcomeSelection::Open;
+            row.effect.producer = Some(producer);
 
-            row.change = atlas_domain::ProficiencyChange::IncreaseOne;
+            row.effect.change = atlas_domain::ProficiencyChange::IncreaseOne;
             row.availability = self.condition(&prompt.predicate, None)?;
             row.activation = self.condition(&rule.predicate, None)?;
-            row.eligibility = Some(OutcomeCondition::PriorRank {
+            row.effect.eligibility = Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject,
                 comparison: GrantComparison::Exact,
                 rank: atlas_domain::ProficiencyState::Ranked(prior),
-            });
+            }));
             rows.push(row);
         }
         Some(rows)

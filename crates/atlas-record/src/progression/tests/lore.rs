@@ -1,5 +1,6 @@
 use super::*;
 use ProficiencyRank::*;
+use atlas_domain::GuardTest;
 use atlas_domain::{Advancement, Capability, ChangeOperation, GrantComparison, SkillGroup};
 
 const ALDORI: &str = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Dueling Lore; if you were already trained in Dueling Lore, you also become trained in a Lore skill of your choice.";
@@ -40,13 +41,16 @@ fn additional_lore_stages_share_one_open_subcategory() {
     assert_eq!(
         rows.iter()
             .map(|r| r
+                .effect
                 .increase_from()
                 .and_then(atlas_domain::ProficiencyState::earned))
             .collect::<Vec<_>>(),
         [None, Some(Trained), Some(Expert), Some(Master)]
     );
     assert_eq!(
-        rows.iter().map(|r| (r.level, r.rank)).collect::<Vec<_>>(),
+        rows.iter()
+            .map(|r| (r.effect.level, r.effect.rank))
+            .collect::<Vec<_>>(),
         [
             (None, Trained),
             (Some(3), Expert),
@@ -55,11 +59,11 @@ fn additional_lore_stages_share_one_open_subcategory() {
         ]
     );
     for row in rows {
-        assert_eq!(row.subject, any_lore());
-        assert_eq!(row.selection, OutcomeSelection::Open);
-        assert_eq!(row.field, "/system/description/value");
-        assert!(row.written.unwrap().contains(REPEAT));
-        assert_eq!(row.restrictions, [REPEAT]);
+        assert_eq!(row.effect.subject, any_lore());
+        assert_eq!(row.effect.selection, OutcomeSelection::Open);
+        assert_eq!(row.effect.field, "/system/description/value");
+        assert!(row.effect.written.unwrap().contains(REPEAT));
+        assert_eq!(row.effect.restrictions, [REPEAT]);
     }
     for drift in [
         ADDITIONAL.replace("7th", "8th"),
@@ -89,7 +93,11 @@ fn an_unresolved_written_award_keeps_only_the_independent_choice() {
     let rows = |links: &[ProficiencyLink]| {
         support
             .support
-            .interpret_with_links(&owner, links)
+            .interpret_with_links(
+                &crate::progression::RuleInputs::read(&owner),
+                links,
+                &crate::progression::CreationInput::read(&owner),
+            )
             .0
             .bindings()
     };
@@ -113,31 +121,31 @@ fn assert_aldori(support: &GrantFixture, source: &SourceBackedRecord, grant: usi
     };
     let lore = rows
         .iter()
-        .filter(|r| r.subject == named || r.subject == any_lore())
+        .filter(|r| r.effect.subject == named || r.effect.subject == any_lore())
         .collect::<Vec<_>>();
     assert_eq!(lore.len(), 5);
-    assert_eq!(lore[0].subject, named);
-    assert_eq!(lore[0].selection, OutcomeSelection::Fixed);
-    assert_eq!(lore[0].field, format!("/system/rules/{grant}/uuid"));
+    assert_eq!(lore[0].effect.subject, named);
+    assert_eq!(lore[0].effect.selection, OutcomeSelection::Fixed);
+    assert_eq!(lore[0].effect.field, format!("/system/rules/{grant}/uuid"));
     assert!(access::grants_fixed_feat(
-        source,
-        &lore[0].field,
+        &crate::progression::RuleInputs::read(source),
+        &lore[0].effect.field,
         "Compendium.pf2e.feats-srd.Item.Additional Lore"
     ));
-    assert_eq!(lore[4].selection, OutcomeSelection::Open);
-    assert_eq!(lore[4].subject, any_lore());
+    assert_eq!(lore[4].effect.selection, OutcomeSelection::Open);
+    assert_eq!(lore[4].effect.subject, any_lore());
     assert_eq!(
-        lore[4].eligibility,
-        Some(OutcomeCondition::PriorRank {
+        lore[4].effect.eligibility,
+        Some(ActivationCondition::Test(GuardTest::PriorRank {
             subject: named,
             comparison: GrantComparison::AtLeast,
             rank: atlas_domain::ProficiencyState::Ranked(Trained)
-        })
+        }))
     );
     use atlas_domain::ProficiencyChange::{GrantMinimum, IncreaseOne};
     assert_eq!(
         lore.iter()
-            .map(|r| (r.level, r.rank, r.change))
+            .map(|r| (r.effect.level, r.effect.rank, r.effect.change))
             .collect::<Vec<_>>(),
         [
             (None, Trained, GrantMinimum),
@@ -147,13 +155,17 @@ fn assert_aldori(support: &GrantFixture, source: &SourceBackedRecord, grant: usi
             (None, Trained, GrantMinimum)
         ]
     );
-    assert!(lore[..4].iter().all(|p| p.subject == lore[0].subject));
+    assert!(
+        lore[..4]
+            .iter()
+            .all(|p| p.effect.subject == lore[0].effect.subject)
+    );
     assert!(
         !rows
             .iter()
-            .any(|r| matches!(&r.subject, ProficiencySubject::ClassCategory { .. }))
+            .any(|r| matches!(&r.effect.subject, ProficiencySubject::ClassCategory { .. }))
     );
-    let changes = capabilities::from_record(source);
+    let changes = capabilities(source);
     let [Advancement::Capability(change)] = changes.as_slice() else {
         panic!("{changes:?}")
     };
@@ -187,14 +199,14 @@ fn aldori_inherits_a_category_and_fallback_lore_is_conditional() {
         let mut body = aldori();
         body["system"]["rules"][1][field] = change;
         let source = record("feats-srd", body);
-        assert!(capabilities::from_record(&source).is_empty());
+        assert!(capabilities(&source).is_empty());
         assert_eq!(support.interpret(&source).bindings().len(), 5);
     }
     let mut body = aldori();
     body["system"]["rules"][0]["predicate"] = json!(["class:fighter"]);
     let source = record("feats-srd", body);
     assert!(proficiency_evidence(&source).bindings().is_empty());
-    assert_eq!(capabilities::from_record(&source).len(), 1);
+    assert_eq!(capabilities(&source).len(), 1);
 }
 
 #[test]
@@ -217,8 +229,8 @@ fn required_level_preserves_the_conjunction_but_does_not_cross_or_or_not() {
         rows
     };
     for row in read(json!([threshold, defense])) {
-        assert_eq!(row.level, Some(13));
-        assert!(matches!(&row.activation,Some(OutcomeCondition::All(parts)) if parts.len()==2));
+        assert_eq!(row.effect.level, Some(13));
+        assert!(matches!(&row.condition,Some(ActivationCondition::All(parts)) if parts.len()==2));
     }
     for (guard, level) in [
         (json!([{"or":[threshold,defense]}]), None),
@@ -230,7 +242,7 @@ fn required_level_preserves_the_conjunction_but_does_not_cross_or_or_not() {
         (json!([{"lte":["self:level",13]}, defense]), None),
     ] {
         for row in read(guard) {
-            assert_eq!(row.level, level);
+            assert_eq!(row.effect.level, level);
         }
     }
 }
@@ -240,15 +252,7 @@ fn required_level_preserves_the_conjunction_but_does_not_cross_or_or_not() {
 fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
     use crate::source_content::{ContentReferenceResolution, ContentReferenceTarget};
     use crate::source_record::{SourceRelationshipKind, resolve_source_relationships};
-    let root =
-        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
-    let load = |pack: &str, path: &str| {
-        record(
-            pack,
-            serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap())
-                .unwrap(),
-        )
-    };
+    let load = |pack: &str, path: &str| record(pack, fixture(path));
     let feat = |name: &str| load("feats-srd", &format!("feats/{name}"));
     let additional = feat("skill/level-1/additional-lore");
     let aldori = feat("archetype/aldori-duelist/level-2/aldori-duelist-dedication");
@@ -274,8 +278,8 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
         ),
     ] {
         let rows = support.interpret(&feat(path)).bindings();
-        assert!(rows.iter().any(|r|r.subject==any_lore() && matches!(&r.eligibility,
-            Some(OutcomeCondition::PriorRank{subject:ProficiencySubject::Lore{name},..}) if name==expected)));
+        assert!(rows.iter().any(|r|r.effect.subject==any_lore() && matches!(&r.effect.eligibility,
+            Some(ActivationCondition::Test(GuardTest::PriorRank{subject:ProficiencySubject::Lore{name},..})) if name==expected)));
     }
     for path in [
         "heritages/jotunborn/sage-jotunborn",
@@ -287,19 +291,19 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
             !proficiency_evidence(&owner)
                 .bindings()
                 .iter()
-                .any(|r| r.subject == any_lore())
+                .any(|r| r.effect.subject == any_lore())
         );
         let rows = support.interpret(&owner).bindings();
-        assert!(rows.iter().any(|r| r.subject == any_lore()
-            && r.eligibility.is_none()
-            && r.selection == OutcomeSelection::Open));
+        assert!(rows.iter().any(|r| r.effect.subject == any_lore()
+            && r.effect.eligibility.is_none()
+            && r.effect.selection == OutcomeSelection::Open));
     }
     assert!(
         !support
             .interpret(&feat("archetype/pirate/level-2/pirate-dedication"))
             .bindings()
             .iter()
-            .any(|r| r.subject == any_lore())
+            .any(|r| r.effect.subject == any_lore())
     );
     for (path, base, category) in [
         (
@@ -314,7 +318,7 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
         ),
     ] {
         let source = feat(&format!("archetype/crossbow-infiltrator/{path}"));
-        let changes = capabilities::from_record(&source);
+        let changes = capabilities(&source);
         let [Advancement::Capability(c)] = changes.as_slice() else {
             panic!()
         };
@@ -329,16 +333,16 @@ fn pinned_lore_grant_resolves_exactly_and_inheritance_remains_separate() {
     let first = load("classfeatures", "class-features/first-doctrine-warpriest");
     let rows = proficiency_evidence(&first).bindings();
     for i in [1, 2] {
-        assert!(rows.iter().any(|r| r.field == format!("/system/rules/{i}")
-            && r.level == Some(13)
-            && matches!(&r.activation,Some(OutcomeCondition::All(terms)) if terms.len()==2)));
+        assert!(rows.iter().any(|r| r.effect.field == format!("/system/rules/{i}")
+            && r.effect.level == Some(13)
+            && matches!(&r.condition,Some(ActivationCondition::All(terms)) if terms.len()==2)));
     }
 }
 
 #[test]
 fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
     let support = with_additional(&additional(&format!("{ADDITIONAL} {REPEAT}")));
-    let check = |text: &str, predicate: Option<&str>| {
+    let check = |id: &str, text: &str, predicate: Option<&str>| {
         let mut grant =
             json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Additional Lore"});
         if let Some(p) = predicate {
@@ -347,39 +351,60 @@ fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
         support.interpret(&record(
             "feats-srd",
             json!({
-                "_id":"FreshLoreAward01","type":"feat","name":"Independent source",
+                "_id":id,"type":"feat","name":"Independent source",
                 "system":{"description":{"value":text},"rules":[grant]}
             }),
         ))
     };
-    let fixed = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Theater Lore";
-    let extra = "you were already trained in Theater Lore, you become trained in a Lore skill of your choice.";
-    for connector in [". If", "; if"] {
-        let text = format!("{fixed}{connector} {extra}");
+    assert!(
+        check("FreshLoreAward01", ALDORI, None)
+            .bindings()
+            .is_empty()
+    );
+    let check = |text: &str, predicate: Option<&str>| check("pI97a5xSg4LbBY1g", text, predicate);
+    let fixed = ALDORI.split_once(';').unwrap().0;
+    {
+        let text = ALDORI.to_string();
         let evidence = check(&text, None);
         assert_eq!(evidence.bindings().len(), 5);
         let time_limited = check(&format!("{text} This training lasts only one day."), None);
         assert_eq!(time_limited.bindings().len(), 4);
-        assert_ne!(time_limited.bindings()[0].subject, any_lore());
+        assert_ne!(time_limited.bindings()[0].effect.subject, any_lore());
+        for restricted in [
+            format!("{text} This proficiency in Dueling Lore lasts only one day."),
+            text.replace(
+                "choice.",
+                "choice, but your training in Dueling Lore lasts only one day.",
+            ),
+            text.replace(
+                "choice.",
+                "choice if your training in Dueling Lore has expired.",
+            ),
+        ] {
+            assert!(
+                check(&restricted, None).bindings().is_empty(),
+                "{restricted}"
+            );
+        }
         let row = &evidence.bindings()[4];
-        assert_eq!(row.subject, any_lore());
+        assert_eq!(row.effect.subject, any_lore());
         assert_eq!(
-            row.eligibility,
-            Some(OutcomeCondition::PriorRank {
+            row.effect.eligibility,
+            Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject: ProficiencySubject::Lore {
-                    name: "Theater Lore".into()
+                    name: "Dueling Lore".into()
                 },
                 comparison: GrantComparison::AtLeast,
                 rank: atlas_domain::ProficiencyState::Ranked(Trained),
-            })
+            }))
         );
         assert!(check(&text, Some("class:rogue")).bindings().is_empty());
         let changed = check(
-            &text.replace("already trained in Theater", "already trained in Music"),
+            &text.replace("already trained in Dueling", "already trained in Music"),
             None,
         );
         assert_eq!(changed.bindings().len(), 4);
-        assert_ne!(changed.bindings()[0].subject, any_lore());
+        assert_ne!(changed.bindings()[0].effect.subject, any_lore());
         assert_eq!(
             changed.diagnostics[0].reason,
             ProficiencyIssue::MissingWitness
@@ -391,7 +416,7 @@ fn linked_lore_checks_the_award_and_the_extra_choice_separately() {
             4
         );
         assert_eq!(
-            check(&text.replace("you become", "your ally becomes"), None)
+            check(&text.replace("you also become", "your ally becomes"), None)
                 .bindings()
                 .len(),
             4
@@ -418,8 +443,8 @@ fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
     let only_extra = |s: &GrantFixture| {
         let evidence = s.interpret(&owner);
         assert_eq!(evidence.bindings().len(), 1);
-        assert_eq!(evidence.bindings()[0].subject, any_lore());
-        assert!(evidence.bindings()[0].eligibility.is_some());
+        assert_eq!(evidence.bindings()[0].effect.subject, any_lore());
+        assert!(evidence.bindings()[0].effect.eligibility.is_some());
         assert!(
             evidence
                 .diagnostics
@@ -443,7 +468,9 @@ fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
     ] {
         support = with_additional(&original);
         assert_eq!(support.interpret(&owner).bindings().len(), 5);
-        support.support.observe(&changed);
+        support
+            .support
+            .observe(&crate::progression::RuleInputs::read(&changed));
         only_extra(&support);
     }
 }
@@ -451,9 +478,9 @@ fn missing_or_changed_training_witness_preserves_explicit_extra_lore() {
 #[test]
 fn a_separate_whole_skill_rule_does_not_hide_an_open_grants_dependency() {
     let owner = record(
-        "feats-srd",
+        "heritages",
         json!({
-            "_id":"MixedLoreAward01", "type":"feat","name":"Mixed Lore",
+            "_id":"NUUWs7jFwsIPmx3p", "type":"feat","name":"Mixed Lore",
             "system":{
                 "description":{"value":"You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for a lore skill of your choice."},
                 "rules":[
@@ -467,10 +494,10 @@ fn a_separate_whole_skill_rule_does_not_hide_an_open_grants_dependency() {
     assert_eq!(ProficiencySupport::dependencies(&owner), [target.key()]);
     let independent = proficiency_evidence(&owner).bindings();
     assert_eq!(independent.len(), 4);
-    assert!(independent.iter().all(|r| r.subject != any_lore()));
+    assert!(independent.iter().all(|r| r.effect.subject != any_lore()));
     let all = with_additional(&target).interpret(&owner).bindings();
     assert_eq!(all.len(), 8);
-    assert_eq!(all[4].subject, any_lore());
+    assert_eq!(all[4].effect.subject, any_lore());
 }
 
 #[test]
@@ -510,14 +537,7 @@ fn unreviewed_passive_lore_prose_cannot_publish_awards() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn ordinary_lore_in_pinned_feats_and_backgrounds() {
-    let root =
-        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
-    let read = |pack, path: &str| {
-        let item =
-            serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap())
-                .unwrap();
-        proficiency_evidence(&record(pack, item)).bindings()
-    };
+    let read = |pack, path: &str| proficiency_evidence(&record(pack, fixture(path))).bindings();
     for (path, names) in [
         ("ancestry/vanara/level-1/vanara-lore", &["Vanara Lore"][..]),
         (
@@ -545,11 +565,11 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
         let rows = read("feats-srd", &format!("feats/{path}"));
         let named = rows
             .iter()
-            .filter_map(|r| match &r.subject {
+            .filter_map(|r| match &r.effect.subject {
                 ProficiencySubject::Lore { name } => {
-                    assert_eq!(r.rank, Trained);
+                    assert_eq!(r.effect.rank, Trained);
                     assert_eq!(
-                        r.selection,
+                        r.effect.selection,
                         if names.len() > 1 {
                             OutcomeSelection::Named
                         } else {
@@ -579,9 +599,9 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
         for name in names {
             assert!(
                 rows.iter().any(
-                    |p| matches!(&p.subject,ProficiencySubject::Lore{name:actual} if actual==name)
-                        && p.rank == Trained
-                        && p.selection == OutcomeSelection::Fixed
+                    |p| matches!(&p.effect.subject,ProficiencySubject::Lore{name:actual} if actual==name)
+                        && p.effect.rank == Trained
+                        && p.effect.selection == OutcomeSelection::Fixed
                 ),
                 "{path}: {name}"
             );
@@ -594,7 +614,7 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
     assert_eq!(
         rows.iter()
             .filter(
-                |p| matches!(&p.subject,ProficiencySubject::Lore{name} if name=="Thassilon Lore")
+                |p| matches!(&p.effect.subject,ProficiencySubject::Lore{name} if name=="Thassilon Lore")
             )
             .count(),
         2
@@ -602,8 +622,8 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
     assert_eq!(
         rows.iter()
             .filter(
-                |p| matches!(&p.subject,ProficiencySubject::Skill{name} if name=="Arcana")
-                    && p.rank == Expert
+                |p| matches!(&p.effect.subject,ProficiencySubject::Skill{name} if name=="Arcana")
+                    && p.effect.rank == Expert
             )
             .count(),
         1
@@ -617,16 +637,16 @@ fn ordinary_lore_in_pinned_feats_and_backgrounds() {
         let rows = read("backgrounds", &format!("backgrounds/{path}"));
         assert_eq!(
             rows.iter()
-                .filter(|p| p.subject == any_lore()
-                    && p.selection == OutcomeSelection::Open
-                    && p.rank == Trained)
+                .filter(|p| p.effect.subject == any_lore()
+                    && p.effect.selection == OutcomeSelection::Open
+                    && p.effect.rank == Trained)
                 .count(),
             1,
             "{path}"
         );
         assert!(
             rows.iter()
-                .any(|p| matches!(p.subject, ProficiencySubject::Skill { .. })),
+                .any(|p| matches!(p.effect.subject, ProficiencySubject::Skill { .. })),
             "{path}"
         );
     }
@@ -640,6 +660,19 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
             "value":{"attribute":"int","label":"{item|name}","rank":"match(when(gte(@actor.level, 15), 4), when(gte(@actor.level, 7), 3),when(gte(@actor.level, 3), 2),1)"}
         })
     };
+    for text in [
+        "For Elf Lore, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat.",
+        "Changed.",
+    ] {
+        let mut mirror = schedule("system.skills.elf-lore");
+        mirror["value"]["label"] = json!("PF2E.SpecificLore.Elf");
+        let owner = record(
+            "feats-srd",
+            json!({"_id":"UnreviewedLore01","type":"feat","name":"New Lore",
+            "system":{"description":{"value":text},"rules":[mirror,{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Additional Lore"}]}}),
+        );
+        assert!(proficiency_evidence(&owner).bindings().is_empty());
+    }
     let make = |id: &str, name: &str, mut rules: Vec<Value>| {
         rules.push(
             json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Additional Lore"}),
@@ -665,7 +698,7 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
     let linked = additional(&format!("{ADDITIONAL} {REPEAT}"));
     assert_eq!(ProficiencySupport::dependencies(&owner), [linked.key()]);
     let ranks = |support: &GrantFixture, owner: &SourceBackedRecord, name: &str| {
-        support.interpret(owner).bindings().into_iter().filter(|r| matches!(&r.subject, ProficiencySubject::Lore{name: subject} if subject == name)).map(|r|(r.level,r.rank,r.change)).collect::<Vec<_>>()
+        support.interpret(owner).bindings().into_iter().filter(|r| matches!(&r.effect.subject, ProficiencySubject::Lore{name: subject} if subject == name)).map(|r|(r.effect.level,r.effect.rank,r.effect.change)).collect::<Vec<_>>()
     };
     let mut support = GrantFixture::default();
     use atlas_domain::ProficiencyChange::{GrantMinimum, IncreaseOne};
@@ -681,16 +714,22 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
         assert_eq!(ranks(&support, &owner, "Sailing Lore").len(), 4);
         support = with_additional(&linked);
         assert_eq!(ranks(&support, &owner, "Hag Lore"), stages);
-        support.support.observe(&additional("Other training."));
+        support
+            .support
+            .observe(&crate::progression::RuleInputs::read(&additional(
+                "Other training.",
+            )));
     }
-    support.support.observe(&linked);
-    // No catalog entry. A complete Atlas rule still outranks owner-labelled automation.
+    support
+        .support
+        .observe(&crate::progression::RuleInputs::read(&linked));
+    // A new owner requires explicit review. Do not publish competing automation.
     let other = make(
         "AnotherLoreAward",
         "Harbor",
         vec![schedule("system.skills.coast-lore")],
     );
-    assert_eq!(ranks(&support, &other, "Harbor Lore"), stages);
+    assert!(ranks(&support, &other, "Harbor Lore").is_empty());
     assert!(ranks(&support, &other, "Coast Lore").is_empty());
     let drift = |text: &str| {
         record(
@@ -710,16 +749,13 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
             schedule("system.skills.sailing-lore"),
         ],
     );
-    assert_eq!(ProficiencySupport::dependencies(&mixed), [linked.key()]);
+    assert!(ProficiencySupport::dependencies(&mixed).is_empty());
     assert!(ranks(&GrantFixture::default(), &mixed, "Harbor Lore").is_empty());
-    assert_eq!(ranks(&support, &mixed, "Harbor Lore"), stages);
+    assert!(ranks(&support, &mixed, "Harbor Lore").is_empty());
     assert_eq!(ranks(&support, &mixed, "Sailing Lore").len(), 4);
     let whitespace = drift("Harbor Lore.");
-    assert_eq!(
-        ranks(&support, &drift("<em>Harbor Lore</em>."), "Harbor Lore"),
-        stages
-    );
-    assert_eq!(ranks(&support, &whitespace, "Harbor Lore"), stages);
+    assert!(ranks(&support, &drift("<em>Harbor Lore</em>."), "Harbor Lore").is_empty());
+    assert!(ranks(&support, &whitespace, "Harbor Lore").is_empty());
     for limit in [
         " for a day.",
         ". You gain this proficiency only until your next daily preparations.",
@@ -741,6 +777,22 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
         assert!(ranks(current, &duplicate, "Harbor Lore").is_empty());
         assert_eq!(ranks(current, &duplicate, "Sailing Lore").len(), 4);
     }
+    let stale = make(
+        "4mLlHpD41101H0Iy",
+        "Hag",
+        vec![schedule("system.skills.coast-lore")],
+    );
+    assert!(ranks(&support, &stale, "Coast Lore").is_empty());
+    assert!(ranks(&support, &stale, "Hag Lore").is_empty());
+    let duplicate = make(
+        "4mLlHpD41101H0Iy",
+        "Hag",
+        vec![
+            schedule("system.skills.changeling-lore"),
+            schedule("system.skills.hag-lore"),
+        ],
+    );
+    assert!(ranks(&support, &duplicate, "Hag Lore").is_empty());
     let repaired = make(
         "4mLlHpD41101H0Iy",
         "Hag",
@@ -754,8 +806,6 @@ fn linked_schedule_uses_written_subject_and_keeps_independent_awards() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn linked_lore_uses_the_same_steps_across_source_encodings() {
     use atlas_domain::ProficiencyChange::{GrantMinimum, IncreaseOne};
-    let root =
-        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
     let load = |path: &str| {
         record(
             if path.starts_with("backgrounds/") {
@@ -763,8 +813,7 @@ fn linked_lore_uses_the_same_steps_across_source_encodings() {
             } else {
                 "feats-srd"
             },
-            serde_json::from_slice(&std::fs::read(root.join(format!("{path}.json"))).unwrap())
-                .unwrap(),
+            fixture(path),
         )
     };
     let target = load("feats/skill/level-1/additional-lore");
@@ -806,8 +855,8 @@ fn linked_lore_uses_the_same_steps_across_source_encodings() {
         let rows = e.bindings();
         let ranks = rows
             .iter()
-            .filter(|p| p.subject == subject)
-            .map(|p| (p.rank, p.change, p.level))
+            .filter(|p| p.effect.subject == subject)
+            .map(|p| (p.effect.rank, p.effect.change, p.effect.level))
             .collect::<Vec<_>>();
         assert_eq!(
             ranks,
@@ -820,14 +869,14 @@ fn linked_lore_uses_the_same_steps_across_source_encodings() {
             "{path}"
         );
         if expected.is_empty() {
-            let trained=rows.iter().filter(|p|matches!(&p.subject,ProficiencySubject::Lore{name} if name=="Pathfinder Society Lore")).map(|p|p.rank).collect::<Vec<_>>();
+            let trained=rows.iter().filter(|p|matches!(&p.effect.subject,ProficiencySubject::Lore{name} if name=="Pathfinder Society Lore")).map(|p|p.effect.rank).collect::<Vec<_>>();
             assert_eq!(trained, [Trained]);
         }
         if expected == "Hunting Lore" {
             let times = e
                 .grants
                 .iter()
-                .flat_map(|g| g.branches())
+                .flat_map(|g| g.rank_steps())
                 .filter(|(_, b)| b.effect.subject == subject)
                 .map(|(_, b)| b.timing.earliest_level)
                 .collect::<Vec<_>>();
@@ -839,9 +888,7 @@ fn linked_lore_uses_the_same_steps_across_source_encodings() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn scheduled_choices_require_their_original_timing_but_keep_unrelated_grants() {
-    let path = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
-        .join("packs/pf2e/heritages/shisk/lorekeeper-shisk.json");
-    let mut item: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let mut item = fixture("heritages/shisk/lorekeeper-shisk");
     item["system"]["rules"] = json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.athletics.rank","value":1}]);
     let text = item["system"]["description"]["value"]
         .as_str()
@@ -858,38 +905,23 @@ fn scheduled_choices_require_their_original_timing_but_keep_unrelated_grants() {
         item["system"]["description"]["value"] = json!(description);
         let facts = proficiency_evidence(&record("heritages", item.clone()));
         assert_eq!(facts.grants.len(), count);
-        assert!(
-            facts
-                .bindings()
-                .iter()
-                .any(|p| matches!(&p.subject,ProficiencySubject::Skill{name} if name=="Athletics"))
-        );
+        assert!(facts.bindings().iter().any(
+            |p| matches!(&p.effect.subject,ProficiencySubject::Skill{name} if name=="Athletics")
+        ));
     }
 }
 
 #[test]
 #[ignore = "requires pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_daily_ranks_follow_permanent_lore() {
-    let load = |name: &str| {
-        record(
-            "feats-srd",
-            serde_json::from_slice(
-                &std::fs::read(
-                    std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
-                        .join(format!("packs/pf2e/feats/{name}.json")),
-                )
-                .unwrap(),
-            )
-            .unwrap(),
-        )
-    };
+    let load = |name: &str| record("feats-srd", fixture(&format!("feats/{name}")));
     let provider = load("archetype/twilight-talon/level-4/twilight-talon-dedication");
     let support = with_additional(&load("skill/level-1/additional-lore"));
     let mut evidence = support.interpret(&provider);
     let daily = |e: &ProficiencyEvidence| {
         e.grants
             .iter()
-            .flat_map(|g| g.branches())
+            .flat_map(|g| g.rank_steps())
             .filter(|(_, b)| b.timing.trigger == atlas_domain::OutcomeTrigger::DailyPreparations)
             .map(|(_, b)| (b.effect.rank, b.timing.earliest_level))
             .collect::<Vec<_>>()
@@ -902,23 +934,48 @@ fn pinned_daily_ranks_follow_permanent_lore() {
         daily(&GrantFixture::default().interpret(&provider)),
         [(Trained, Some(4)), (Expert, None), (Master, None)]
     );
-    for grant in &mut evidence.grants {
-        for branch in grant.alternatives.iter_mut().flat_map(|a| &mut a.effects) {
-            if branch.timing.trigger == atlas_domain::OutcomeTrigger::DailyPreparations
-                && branch.effect.rank == Master
-            {
-                let Some(atlas_domain::OutcomeCondition::PriorRank {
-                    rank, comparison, ..
-                }) = &mut branch.effect.eligibility
-                else {
-                    panic!()
-                };
-                *comparison = GrantComparison::Above;
-                *rank = atlas_domain::ProficiencyState::Ranked(Master);
-                branch.timing.earliest_level = Some(4);
+    for step in evidence.grants.iter_mut().flat_map(|g| &mut g.steps) {
+        if step.timing.trigger != atlas_domain::OutcomeTrigger::DailyPreparations {
+            continue;
+        }
+        for effect in &mut step.effects {
+            let atlas_domain::Effect::Proficiency(row) = effect else {
+                continue;
+            };
+            if row.rank != Master {
+                continue;
             }
+            let Some(atlas_domain::ActivationCondition::Test(GuardTest::PriorRank {
+                rank,
+                comparison,
+                ..
+            })) = &mut row.eligibility
+            else {
+                panic!()
+            };
+            *comparison = GrantComparison::Above;
+            *rank = atlas_domain::ProficiencyState::Ranked(Master);
+            step.timing.earliest_level = Some(4);
         }
     }
+    assert_eq!(daily(&evidence)[2], (Master, Some(4)));
     timing::resolve_prior_ranks(&mut evidence.grants);
     assert_eq!(daily(&evidence)[2], (Master, Some(15)));
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn a_verified_background_mirror_does_not_reserve_an_independent_slot() {
+    let mut raw = fixture("backgrounds/returned");
+    raw["system"]["trainedSkills"]["lore"] = json!(["Boneyard Lore", "Esoteric Lore"]);
+    let owner = record("backgrounds", raw);
+    let rows = proficiency_evidence(&owner).bindings();
+    let slots = rows
+        .iter()
+        .filter_map(|p| match &p.effect.subject {
+            ProficiencySubject::Lore { name } => Some((name.as_str(), p.effect.rank)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(slots, [("Esoteric Lore", Trained)]);
 }

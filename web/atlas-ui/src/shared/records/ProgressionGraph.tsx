@@ -1,3 +1,4 @@
+import { conditionRows } from "./progressionRequirements";
 import { accessSelector } from "./progressionAccessPresentation";
 import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
 import { recordCaptions } from "./progressionRecordIdentity";
@@ -1678,7 +1679,13 @@ function GraphSection({
         )}
         {(!grouped || open) && group.notes?.map((note) => <p key={note}>{note}</p>)}
         {(!grouped || open) && group.grants && (
-          <ProgressionGrants grants={group.grants} />
+          <ProgressionGrants
+            grants={group.grants}
+            schedules={{
+              isOpen: (id) => graph.disclosures?.get(id) === true,
+              setOpen: graph.setDisclosure,
+            }}
+          />
         )}
         {(!grouped || open) &&
           group.rows.length > 0 &&
@@ -1687,7 +1694,11 @@ function GraphSection({
           ) : (
             <InspectionRows
               rows={grouped ? display : group.rows}
-              group={grouped || group.grants ? group : undefined}
+              group={
+                grouped || group.grants || group.kind === "selectable"
+                  ? group
+                  : undefined
+              }
               groupState={
                 direction === "up"
                   ? {
@@ -1786,8 +1797,16 @@ function InspectionRows({
   onReference: (event: MouseEvent<HTMLElement>, record: RecordNavigationView) => void;
   operationFor: (choice: GraphChoice) => Operation | undefined;
 }) {
-  const shown = rows.map((row) => ({
+  const shown = conditionRows(rows, (row) =>
+    "choice" in row && row.choice.kind === "dependent"
+      ? row.choice.conditionKey
+      : undefined,
+  ).map(({ row, first, key }) => ({
     row,
+    heading:
+      first && key && "choice" in row && row.choice.kind === "dependent"
+        ? row.choice.requirementLabel
+        : undefined,
     display: inspectorRowPresentation(row, subject, direction, group),
   }));
   const captionFor = recordCaptions(
@@ -1856,6 +1875,7 @@ function InspectionRows({
             data-inspector-row={id}
             data-choice-kind={choice?.kind}
           >
+            {item.heading && <strong>{item.heading}</strong>}
             {owner && <strong className="progression-dedication">{owner}</strong>}
             <div className="progression-graph__choice-heading">
               {(node || (choice && !connection)) && (
@@ -1908,7 +1928,13 @@ function InspectionRows({
                 }
                 level={level}
                 facts={caption ? [caption.text, ...summary] : summary}
-                metadata={description}
+                metadata={
+                  choice?.kind === "dependent" && choice.conditionKey
+                    ? choice.alternative
+                      ? "Alternative prerequisite"
+                      : undefined
+                    : description
+                }
               />
               {((connection && !node) || hasDetails) && (
                 <InlineIconButton

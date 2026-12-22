@@ -100,86 +100,6 @@ pub(crate) fn ancestry_basics(source: &AncestrySource) -> AncestryBasics {
     }
 }
 
-fn proficiency(value: SourceFieldView<'_, &serde_json::Number>) -> FactView<String> {
-    fact(value.and_then(|value| match value.as_u64() {
-        Some(rank @ 0..=4) => SourceFieldView::Value(
-            ["Untrained", "Trained", "Expert", "Master", "Legendary"][rank as usize].into(),
-        ),
-        _ => SourceFieldView::ProjectionInvalid {
-            source_path: "$",
-            reason: "Proficiency rank must be an integer from 0 through 4",
-        },
-    }))
-}
-fn levels(
-    value: SourceFieldView<'_, &ClassSystemSourceAncestryFeatLevelsSourceFromSchema>,
-) -> FactView<Vec<u8>> {
-    fact(value.and_then(|v| (&v.value).into()).and_then(|v| {
-        v.iter()
-            .map(|v| v.as_u64().and_then(|v| u8::try_from(v).ok()))
-            .collect::<Option<Vec<_>>>()
-            .map(SourceFieldView::Value)
-            .unwrap_or(SourceFieldView::ProjectionInvalid {
-                source_path: "$",
-                reason: "Advancement levels cannot be represented",
-            })
-    }))
-}
-fn class_advancement(
-    grants: FactView<Vec<ReferenceGrantView>>,
-    schedules: [(ClassScheduleKind, FactView<Vec<u8>>); 5],
-) -> ClassAdvancementView {
-    let mut rows = std::collections::BTreeMap::new();
-    let mut unplaced_features = Vec::new();
-    let mut unavailable_schedules = Vec::new();
-    let row = |level| ClassLevelView {
-        level,
-        features: vec![],
-        choices: vec![],
-    };
-    for grant in grants.value.into_iter().flatten() {
-        let level = grant
-            .level
-            .value
-            .as_ref()
-            .and_then(serde_json::Number::as_u64)
-            .and_then(|value| u8::try_from(value).ok());
-        let feature = ClassFeatureView {
-            grant,
-            kind: ClassFeatureKind::ListedFeature,
-            depends_on: None,
-        };
-        if let Some(level) = level {
-            rows.entry(level)
-                .or_insert_with(|| row(level))
-                .features
-                .push(feature);
-        } else {
-            unplaced_features.push(feature);
-        }
-    }
-    for (kind, schedule) in schedules {
-        if let Some(levels) = schedule.value {
-            for level in levels {
-                let choices = &mut rows.entry(level).or_insert_with(|| row(level)).choices;
-                if !choices.iter().any(|choice| choice.kind == kind) {
-                    choices.push(ClassScheduleChoiceView { kind, search: None });
-                }
-            }
-        } else {
-            unavailable_schedules.push(ClassUnavailableScheduleView {
-                kind,
-                state: schedule.state,
-            });
-        }
-    }
-    ClassAdvancementView {
-        levels: rows.into_values().collect(),
-        unplaced_features,
-        features_state: grants.state,
-        unavailable_schedules,
-    }
-}
 fn grants(
     value: SourceFieldView<'_, &AncestrySystemSourceItems>,
 ) -> FactView<Vec<ReferenceGrantView>> {
@@ -227,72 +147,6 @@ pub(crate) fn item(item: ItemSourceView<'_>) -> Option<RecordBodyView> {
                 additional_language_count: number(additional.and_then(|l| (&l.count).into())),
                 additional_language_details: text(additional.and_then(|l| (&l.custom).into())),
                 grants: grants(s.and_then(|s| (&s.items).into())),
-            }))
-        }
-        ItemSourceView::ClassSource(source) => {
-            let s = SourceFieldView::from(&source.system);
-            let attacks = s.and_then(|s| (&s.attacks).into());
-            let defenses = s.and_then(|s| (&s.defenses).into());
-            let saves = s.and_then(|s| (&s.saving_throws).into());
-            let skills = s.and_then(|s| (&s.trained_skills).into());
-            let other = attacks.and_then(|a| (&a.other).into());
-            RecordBodyView::Class(Box::new(ClassReferenceView {
-                hit_points: number(s.and_then(|s| (&s.hp).into())),
-                standard_hit_points: false,
-                key_attributes: attribute_names(
-                    s.and_then(|s| (&s.key_ability).into())
-                        .and_then(|a| (&a.value).into()),
-                ),
-                perception: proficiency(s.and_then(|s| (&s.perception).into())),
-                fortitude: proficiency(saves.and_then(|s| (&s.fortitude).into())),
-                reflex: proficiency(saves.and_then(|s| (&s.reflex).into())),
-                will: proficiency(saves.and_then(|s| (&s.will).into())),
-                simple_weapons: proficiency(attacks.and_then(|a| (&a.simple).into())),
-                martial_weapons: proficiency(attacks.and_then(|a| (&a.martial).into())),
-                advanced_weapons: proficiency(attacks.and_then(|a| (&a.advanced).into())),
-                unarmed: proficiency(attacks.and_then(|a| (&a.unarmed).into())),
-                other_weapons: text(other.and_then(|a| (&a.name).into())),
-                other_weapon_rank: proficiency(other.and_then(|a| (&a.rank).into())),
-                unarmored: proficiency(defenses.and_then(|d| (&d.unarmored).into())),
-                light_armor: proficiency(defenses.and_then(|d| (&d.light).into())),
-                medium_armor: proficiency(defenses.and_then(|d| (&d.medium).into())),
-                heavy_armor: proficiency(defenses.and_then(|d| (&d.heavy).into())),
-                spellcasting: proficiency(s.and_then(|s| (&s.spellcasting).into())),
-                trained_skills: reference_labels(skills.and_then(|s| (&s.value).into())),
-                additional_skills: number(skills.and_then(|s| (&s.additional).into())),
-                advancement: class_advancement(
-                    grants(s.and_then(|s| (&s.items).into())),
-                    [
-                        (
-                            ClassScheduleKind::AncestryFeat,
-                            levels(s.and_then(|s| (&s.ancestry_feat_levels).into())),
-                        ),
-                        (
-                            ClassScheduleKind::ClassFeat,
-                            levels(s.and_then(|s| (&s.class_feat_levels).into())),
-                        ),
-                        (
-                            ClassScheduleKind::GeneralFeat,
-                            levels(s.and_then(|s| (&s.general_feat_levels).into())),
-                        ),
-                        (
-                            ClassScheduleKind::SkillFeat,
-                            levels(s.and_then(|s| (&s.skill_feat_levels).into())),
-                        ),
-                        (
-                            ClassScheduleKind::SkillIncrease,
-                            levels(s.and_then(|s| (&s.skill_increase_levels).into())),
-                        ),
-                    ],
-                ),
-                key_attribute_choice: None,
-                starting_skill: None,
-                casting_choice: None,
-                weapon_exceptions: vec![],
-                class_dc: None,
-                journal: None,
-                feat_search: None,
-                spell_search: None,
             }))
         }
         ItemSourceView::DeitySource(source) => {
@@ -469,10 +323,6 @@ pub(crate) fn resolve_links(
     retrieval: &atlas_search::AtlasRetrievalService,
 ) -> crate::AppServiceResult<()> {
     let grants: &mut dyn Iterator<Item = &mut ReferenceGrantView> = match body {
-        RecordBodyView::Class(view) => &mut view
-            .advancement
-            .features_mut()
-            .map(|feature| &mut feature.grant),
         RecordBodyView::Ancestry(view) => &mut view.grants.value.iter_mut().flatten(),
         RecordBodyView::Deity(view) => &mut view.spells.value.iter_mut().flatten(),
         _ => return Ok(()),

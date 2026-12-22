@@ -4,8 +4,9 @@ use super::super::{
 };
 use super::build_conditions::leaf;
 use super::{ClauseParser, Expression, Fragment, Operator, normalize_title, split_group};
+use crate::progression::EntryTest;
+use atlas_domain::Size;
 use atlas_domain::{CompanionCapability, TraitKey};
-use atlas_foundry_model::generated::PhysicalSystemSourceSize as Size;
 
 pub(super) fn has(
     companion: Companion,
@@ -22,10 +23,10 @@ pub(super) fn has(
 }
 
 fn capability(capability: CompanionCapability, fragment: Fragment<'_>) -> Expression {
-    Expression::Companion {
+    Expression::Test(EntryTest::Companion {
         capability,
         label: fragment.text.to_owned(),
-    }
+    })
 }
 
 impl ClauseParser<'_> {
@@ -66,7 +67,7 @@ impl ClauseParser<'_> {
                 ));
             }
             "animal companion that's large or greater" => {
-                (Animal, Some(MinimumSize { size: Size::Lg }))
+                (Animal, Some(MinimumSize { size: Size::Large }))
             }
             "animal companion with wings" => (Animal, Some(Wings)),
             "horse animal companion" => (Animal, Some(Horse)),

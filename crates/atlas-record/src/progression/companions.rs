@@ -5,7 +5,7 @@ use crate::{
 };
 use atlas_domain::{CompanionCapability, RecordKey};
 use atlas_foundry_model::{
-    RuleSource, SourceContext, SourcePresence,
+    RuleSource, SourcePresence,
     generated::{
         ChoiceSetPackQueryItemType, PredicateStatement,
         SourceFromSchemaChoiceSetSchemaChoices as Choices,
@@ -58,21 +58,99 @@ pub struct CompanionCatalog {
     notes: BTreeMap<RecordKey, String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum RouteKind {
     Grant,
     Choice,
     SpecialChoice,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct RouteStep {
     pub source: RecordKey,
     pub target: RecordKey,
     pub kind: RouteKind,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct ProviderContext {
+    pub label: String,
+    pub owner: Option<RecordKey>,
+}
+
+#[derive(Default)]
+pub struct CompanionOwners(BTreeMap<(String, String), Option<RecordKey>>);
+
+impl CompanionOwners {
+    pub fn observe(&mut self, record: &SourceBackedRecord) {
+        let item = SourceNodeView::from(record.source());
+        let (Some(kind), Some(name)) = (item.source_type().value(), item.name().value()) else {
+            return;
+        };
+        if matches!(
+            (record.key().pack().as_str(), kind),
+            ("ancestries", "ancestry") | ("classes", "class")
+        ) {
+            self.0
+                .entry((kind.into(), atlas_domain::normalize_record_name(name)))
+                .and_modify(|key| *key = None)
+                .or_insert_with(|| Some(record.key().clone()));
+        }
+    }
+
+    pub fn contexts(
+        &self,
+        record: &SourceBackedRecord,
+        path: &str,
+        labels: &BTreeMap<String, String>,
+    ) -> Vec<ProviderContext> {
+        let Some((category, folder)) = path
+            .split_once("/feats/")
+            .and_then(|(_, path)| path.split_once('/'))
+            .and_then(|(category, tail)| {
+                tail.split_once('/').map(|(folder, _)| (category, folder))
+            })
+        else {
+            return vec![];
+        };
+        let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
+            return vec![];
+        };
+        if !matches!(category, "ancestry" | "class") {
+            return vec![];
+        }
+        let shared = category == "class" && folder == "shared-class-feats";
+        item.traits()
+            .value()
+            .into_iter()
+            .flatten()
+            .filter_map(|key| {
+                if !shared && key != folder {
+                    return None;
+                }
+                let label = labels.get(key)?;
+                let target = self.0.get(&(
+                    category.to_owned(),
+                    atlas_domain::normalize_record_name(label),
+                ));
+                if shared && target.is_none() {
+                    return None;
+                }
+                Some(ProviderContext {
+                    label: label.clone(),
+                    owner: target.cloned().flatten(),
+                })
+            })
+            .collect()
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct CompanionProvider {
+    pub contexts: Vec<ProviderContext>,
+    pub notes: BTreeMap<RecordKey, String>,
     pub key: RecordKey,
     pub special: bool,
     pub paths: Vec<Vec<RouteStep>>,
@@ -113,6 +191,19 @@ impl CompanionCatalog {
                 paths.sort_unstable();
                 paths.dedup();
                 CompanionProvider {
+                    contexts: vec![],
+                    notes: self
+                        .notes
+                        .iter()
+                        .filter(|(k, _)| {
+                            *k == key
+                                || paths
+                                    .iter()
+                                    .flatten()
+                                    .any(|edge| **k == edge.source || **k == edge.target)
+                        })
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect(),
                     key: key.clone(),
                     special,
                     paths,
@@ -217,15 +308,6 @@ impl CompanionCatalog {
     pub fn note(&self, key: &RecordKey) -> Option<&str> {
         self.notes.get(key).map(String::as_str)
     }
-
-    /// Only the ordinary acquisition records, excluding selectors and special boons.
-    pub fn direct_providers(&self) -> impl Iterator<Item = &RecordKey> {
-        self.grants.iter()
-    }
-
-    pub fn declared_sources(&self) -> impl Iterator<Item = &RecordKey> {
-        self.declared.keys()
-    }
 }
 
 fn collect_paths(
@@ -263,9 +345,10 @@ impl CompanionEvidence {
     /// Use the published literal relationship only once its retained rule or
     /// level-one class entry supports this specific path.
     pub fn from_record<'a>(
-        record: &SourceBackedRecord,
+        rules: &super::RuleInputs<'_>,
         declared: impl Iterator<Item = (&'a str, &'a ContentReferenceResolution)>,
     ) -> Option<Self> {
+        let record = rules.record;
         let key = record.key();
         let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
             return None;
@@ -299,60 +382,18 @@ impl CompanionEvidence {
                 {
                     facts.tags.extend(tags.iter().cloned());
                 }
-                let selector = selector_for(key);
-                let mut checked_selector = false;
-                let mut checked_injection = false;
                 let mut fields = BTreeSet::new();
-                for (index, rule) in item.rules().value().into_iter().flatten().enumerate() {
-                    let Some(rule_key) = rule.key.as_value() else {
-                        continue;
-                    };
-                    if !matches!(rule_key.as_str(), "ChoiceSet" | "GrantItem") {
-                        continue;
-                    }
-                    let Ok(rule) = rule.interpret(SourceContext::new(
-                        key.to_string(),
-                        "checked source",
-                        format!("$.system.rules[{index}]"),
-                    )) else {
-                        continue;
-                    };
-                    match rule {
-                        RuleSource::ChoiceSet(choice) => {
-                            checked_selector |= selector.is_some_and(|(flag, tag, exclude)| {
-                                choice.ignored.as_value() != Some(&true)
-                                    && unconditional(&choice.predicate)
-                                    && (flag != "order" || choice.roll_option.as_value().is_some_and(|value| value == "feat:order-explorer"))
-                                    && choice.flag.as_value().is_some_and(|value| value == flag)
-                                    && matches!(choice.choices.as_value(), Some(Choices::ChoiceSetPackQuery(query))
-                                        if query.slugs_as_values.as_value() != Some(&true)
-                                            && matches!(query.item_type, SourcePresence::Missing | SourcePresence::Value(ChoiceSetPackQueryItemType::Feat))
-                                            && query.filter.as_value().is_some_and(|f| selector_filter(f, tag, exclude)))
-                            });
-                        }
-                        RuleSource::GrantItem(grant)
-                            if grant.ignored.as_value() != Some(&true)
-                                && grant.in_memory_only.as_value() != Some(&true) =>
-                        {
-                            if grant_predicate(key, &grant.predicate) {
-                                fields.insert(format!("/system/rules/{index}/uuid"));
-                            }
-                            checked_injection |= unconditional(&grant.predicate)
-                                && selector.is_some_and(|(flag, _, _)| {
-                                    grant.uuid.as_value().is_some_and(|uuid| {
-                                        uuid == &format!(
-                                            "{{item|flags.system.rulesSelections.{flag}}}"
-                                        )
-                                    })
-                                });
-                        }
-                        _ => {}
+                for (index, rule) in rules.indexed() {
+                    if let RuleSource::GrantItem(grant) = rule
+                        && grant.ignored.as_value() != Some(&true)
+                        && grant.in_memory_only.as_value() != Some(&true)
+                        && grant_predicate(key, &grant.predicate)
+                    {
+                        fields.insert(format!("/system/rules/{index}/uuid"));
                     }
                 }
                 facts.declared = matching_grants(declared, &fields);
-                if checked_selector && checked_injection {
-                    facts.selector = selector.map(|(_, tag, exclude)| (tag, exclude));
-                }
+                facts.selector = checked_selector(rules);
                 facts.leshy_boon = key.pack().as_str() == "pathfinder-society-boons"
                     && key.id().as_str() == "Mu5GQ9ZEz3geAYxK";
                 facts.leshy_familiar =
@@ -379,6 +420,23 @@ fn matching_grants<'a>(
     }).collect()
 }
 
+fn checked_selector(rules: &super::RuleInputs<'_>) -> Option<(&'static str, bool)> {
+    let (flag, tag, exclude) = selector_for(rules.record.key())?;
+    let (_, choice) = rules.granted_choice(flag)?;
+    let Choices::ChoiceSetPackQuery(query) = choice.choices.as_value()? else {
+        return None;
+    };
+    (choice.flag.as_value()? == flag
+        && (flag != "order" || choice.roll_option.as_value()? == "feat:order-explorer")
+        && query.slugs_as_values.as_value() != Some(&true)
+        && matches!(
+            query.item_type,
+            SourcePresence::Missing | SourcePresence::Value(ChoiceSetPackQueryItemType::Feat)
+        )
+        && selector_filter(query.filter.as_value()?, tag, exclude))
+    .then_some((tag, exclude))
+}
+
 fn selector_for(key: &RecordKey) -> Option<(&'static str, &'static str, bool)> {
     Some(match (key.pack().as_str(), key.id().as_str()) {
         ("classfeatures", "jIAgXe2FetAKBwt7") => ("innovation", "inventor-innovation", false),
@@ -389,6 +447,25 @@ fn selector_for(key: &RecordKey) -> Option<(&'static str, &'static str, bool)> {
         ("classfeatures", "P3rO6yeGY7YbccRG") => ("animisticPractice", "animistic-practice", false),
         _ => return None,
     })
+}
+
+impl RouteStep {
+    /// Restrictions on checked, non-native selectors. These explain the
+    /// adjacent choice only and confer no eligibility or automatic award.
+    pub fn selection_limit(&self) -> Option<&'static str> {
+        if self.kind != RouteKind::Choice {
+            return None;
+        }
+        match selector_for(&self.source)? {
+            ("order", "druid-order", true) => Some(
+                "Choose a 1st-level feat from that order. Membership counts for feat prerequisites only. Other order benefits do not apply.",
+            ),
+            ("innovation", "inventor-innovation", true) => {
+                Some("Gain the innovation without modifications or other abilities that use it.")
+            }
+            _ => None,
+        }
+    }
 }
 
 fn selector_filter(
@@ -433,4 +510,36 @@ fn grant_predicate(key: &RecordKey, predicate: &SourcePresence<Vec<PredicateStat
         Some([PredicateStatement::String(a), PredicateStatement::String(b)])
             if (a == "class:druid" && b == order) || (a == order && b == "class:druid"))
         && disjunction.additional_fields.fields().is_empty()
+}
+
+#[test]
+fn class_and_companion_routes_require_the_same_uncontested_prompt() {
+    use super::{RuleInputs, tests::record};
+    use serde_json::json;
+    let choice = json!({"key":"ChoiceSet","flag":"innovation","choices":{"filter":["item:tag:inventor-innovation"]}});
+    let grant = json!({"key":"GrantItem","uuid":"{item|flags.system.rulesSelections.innovation}"});
+    for (rules, admitted) in [
+        (
+            json!([choice, {"key":"ChoiceSet","flag":"other","choices":123}, grant]),
+            true,
+        ),
+        (
+            json!([choice, {"key":"ChoiceSet","flag":"innovation","choices":123}, grant]),
+            false,
+        ),
+        (json!([choice, choice, grant]), false),
+        (
+            json!([choice, grant, {"key":"GrantItem","uuid":grant["uuid"],"predicate":42}]),
+            false,
+        ),
+        (json!([grant, choice]), false),
+    ] {
+        let owner = record(
+            "classfeatures",
+            json!({"_id":"jIAgXe2FetAKBwt7","type":"feat","name":"Innovation","system":{"rules":rules}}),
+        );
+        let inputs = RuleInputs::read(&owner);
+        assert_eq!(inputs.class_option().is_some(), admitted, "{rules}");
+        assert_eq!(checked_selector(&inputs).is_some(), admitted, "{rules}");
+    }
 }

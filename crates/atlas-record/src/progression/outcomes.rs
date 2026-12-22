@@ -1,20 +1,27 @@
 //! Possible proficiency floors for discovery. Qualification at grant time must still
-//! establish a fact under every admissible selection (see skill_grants_at_award).
+//! establish a fact under every admissible selection.
+use atlas_domain::GuardTest;
 #[cfg(test)]
 mod audit;
 pub(super) mod background;
 mod catalog;
-pub use catalog::symbolic_providers;
 mod choices;
+mod paired;
+pub use paired::PairedAward;
+pub(crate) use reviewed::evidence::{PromptRef, prompt_flag};
 mod conditions;
+pub(super) mod creation;
+pub use creation::{
+    CreationInput, CreationProjection, CreationSupplement, StartingGroup, StartingOption,
+};
 mod defense;
-pub use defense::{ArmorTrainingSchedule, armor_training_schedule};
 mod grants;
-pub(super) use grants::{Decisions, Picks, written_coaward};
+pub(super) use grants::{Decisions, Picks};
 mod increases;
 pub(super) mod lore;
 mod proficiencies;
 mod reviewed;
+pub(super) use reviewed::{CATALOG, evidence::admission};
 
 pub(super) mod clauses;
 mod scheduled_picks;
@@ -22,16 +29,16 @@ mod support;
 pub(super) mod temporary;
 #[cfg(test)]
 mod training_tests;
-pub use support::{ProficiencySupport, restricts_increases};
+pub use support::{ProficiencySupport, restricted_lore};
 
 use super::{
-    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, awards,
+    ProficiencyRank, ProficiencySubject, RuleInputs, STANDARD_SKILLS, awards,
     subjects::{initial_training, named_skill, numeric_rank, supported_upgrade},
 };
 use crate::source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView, class_choices};
-use atlas_domain::{ActorSave, GrantComparison, GrantExpression};
+use atlas_domain::{ActorSave, GrantComparison};
 use atlas_foundry_model::{
-    RuleSource, SourceContext, SourcePresence, SourceValue,
+    RuleSource, SourcePresence, SourceValue,
     generated::{
         ActiveEffectLikeRule, ChoiceSetConfig, ChoiceSetRule, JSONValue, PredicateInput,
         PredicateStatement as Statement, SourceFromSchemaChoiceSetSchemaChoices as Choices,
@@ -41,31 +48,50 @@ use atlas_foundry_model::{
     },
 };
 
-pub use atlas_domain::{OutcomeCondition, OutcomeDuration, OutcomeSelection, ProficiencyOutcome};
+pub use atlas_domain::{
+    ActivationCondition, OutcomeDuration, OutcomeSelection, ProficiencyOutcome,
+};
+
+/// Source evidence before a decision owns a slot and step. Only the effect
+/// itself becomes a rank payload when the grant is admitted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PendingRank {
+    pub(super) effect: ProficiencyOutcome,
+    pub(super) members: Vec<atlas_domain::SkillBinding>,
+    pub(super) availability: Option<ActivationCondition>,
+    pub(super) activation: Option<ActivationCondition>,
+    pub(super) optional_choice: bool,
+}
+
+impl PendingRank {
+    pub(super) fn fixed(field: String, subject: ProficiencySubject, rank: ProficiencyRank) -> Self {
+        Self {
+            effect: ProficiencyOutcome::fixed(field, subject, rank),
+            members: vec![],
+            availability: None,
+            activation: None,
+            optional_choice: false,
+        }
+    }
+}
 
 struct Context<'a> {
     record: &'a SourceBackedRecord,
     item: ItemSourceView<'a>,
-    rules: &'a [Option<RuleSource>],
+    rules: &'a RuleInputs<'a>,
 }
 
 impl Context<'_> {
     fn description(&self) -> Option<&str> {
-        self.record
-            .authored_content_at(&crate::source_content::SourceContentLocator {
-                record: self.record.key().clone(),
-                owners: vec![],
-                field: "/system/description/value".into(),
-            })
-            .value()
+        support::description(self.record)
     }
 
     fn upgrade(
         &self,
         index: usize,
         rule: &ActiveEffectLikeRule,
-        activation: Option<OutcomeCondition>,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+        activation: Option<ActivationCondition>,
+    ) -> Option<Vec<PendingRank>> {
         let path = rule.path.as_value()?;
         let value = rule.value.as_value()?;
         let field = format!("/system/rules/{index}");
@@ -92,8 +118,8 @@ impl Context<'_> {
                 {
                     continue;
                 }
-                let mut row = ProficiencyOutcome::fixed(field.clone(), subject.clone(), rank);
-                row.level = level;
+                let mut row = PendingRank::fixed(field.clone(), subject.clone(), rank);
+                row.effect.level = level;
                 row.activation = activation.clone();
                 self.bind_activation(index, &mut row)?;
                 outcomes.push(row);
@@ -124,7 +150,7 @@ fn stages(value: &JSONValue) -> Option<Vec<(Option<u8>, ProficiencyRank)>> {
     Some(stages)
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ProficiencyIssue {
     Conflict,
     MissingSelection,
@@ -134,7 +160,7 @@ pub enum ProficiencyIssue {
     MissingWitness,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ProficiencyDiagnostic {
     pub field: String,
     pub reason: ProficiencyIssue,
@@ -144,23 +170,32 @@ use atlas_domain::ProficiencyDecision;
 
 #[derive(Clone, Default, Debug)]
 pub struct ProficiencyEvidence {
-    pub grants: Vec<atlas_domain::ProficiencyGrant>,
+    pub paired_awards: Vec<PairedAward>,
+    /// A written training choice and the exact feat awarded simultaneously.
+    pub coawards: Vec<(atlas_domain::RecordKey, String)>,
+    pub grants: Vec<atlas_domain::Grant>,
     pub diagnostics: Vec<ProficiencyDiagnostic>,
 }
 
+#[cfg(test)]
 impl ProficiencyEvidence {
-    /// Per-subject facts, including symbolic Lore with no indexed target.
-    pub fn bindings(&self) -> Vec<ProficiencyOutcome> {
-        self.grants
-            .iter()
-            .flat_map(|g| {
-                g.branches().flat_map(move |(i, b)| {
-                    b.outcomes()
-                        .chain((b.width() == 0).then(|| b.effect.clone()))
-                        .map(move |outcome| g.occurrence(i, outcome))
-                })
-            })
-            .collect()
+    /// Exercise the same prepared binding as indexed reads, also retaining
+    /// symbolic Lore where the source test has no concrete lookup row.
+    pub(super) fn bindings(&self) -> Vec<atlas_domain::BoundRank> {
+        let mut rows = vec![];
+        for grant in &self.grants {
+            for (_, step, p) in grant.ranks() {
+                let members = grant.rank(step, p).unwrap().members;
+                for i in 0..members.len().max(1) {
+                    rows.push(
+                        grant
+                            .rank_occurrence(step, p, (!members.is_empty()).then_some(i))
+                            .unwrap(),
+                    );
+                }
+            }
+        }
+        rows
     }
 }
 
@@ -187,46 +222,20 @@ fn members() -> impl Iterator<Item = atlas_domain::SkillBinding> {
 pub(super) mod links;
 pub use links::ProficiencyLink;
 mod substitutions;
-pub use substitutions::{
-    CheckedSubstitution, SubstitutionClaim, SubstitutionDecision, feat_substitutions,
-};
+pub use substitutions::{CheckedSubstitution, SubstitutionDecision};
 
 pub fn proficiency_evidence(record: &SourceBackedRecord) -> ProficiencyEvidence {
     ProficiencySupport::default()
-        .interpret_with_links(record, &[])
+        .interpret_with_links(&RuleInputs::read(record), &[], &CreationInput::read(record))
         .0
 }
-fn evidence_rules(
-    record: &SourceBackedRecord,
-    item: ItemSourceView<'_>,
-) -> Vec<Option<RuleSource>> {
-    item.rules()
-        .value()
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(index, rule)| {
-            if !matches!(
-                rule.key.as_value().map(String::as_str),
-                Some("ActiveEffectLike" | "ChoiceSet" | "RollOption" | "GrantItem")
-            ) {
-                return None;
-            }
-            rule.interpret(SourceContext::new(
-                record.key().to_string(),
-                "proficiency evidence",
-                format!("$.system.rules[{index}]"),
-            ))
-            .ok()
-        })
-        .collect()
-}
-
 fn interpret(
-    record: &SourceBackedRecord,
+    rules: &RuleInputs<'_>,
     support: &ProficiencySupport,
     links: &[ProficiencyLink],
+    creation: &CreationInput<'_>,
 ) -> ProficiencyEvidence {
+    let record = rules.record;
     let mut evidence = SourceDecisions::default();
     let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
         return evidence.finish(super::timing::provider_level(record));
@@ -250,17 +259,24 @@ fn interpret(
         });
         return evidence.finish(super::timing::provider_level(record));
     }
-    let rules = evidence_rules(record, item);
     let context = Context {
         record,
         item,
-        rules: &rules,
+        rules,
     };
+    let training = context.training();
+    let qualified = context.qualified_choice(&mut evidence);
     let mut candidates = Vec::new();
     let mut schedule = scheduled_picks::Schedule::default();
     let mut daily = None;
-    for (index, rule) in rules.iter().enumerate() {
-        let Some(RuleSource::ActiveEffectLike(effect)) = rule else {
+    let increases = context.review().and_then(|review| match &review.rule {
+        reviewed::evidence::Rule::ExactIncreases { flags } => Some((flags, &review.clause)),
+        _ => None,
+    });
+    let mut pair = [Vec::new(), Vec::new()];
+    let mut mirrors = Vec::new();
+    for (index, rule) in rules.indexed() {
+        let RuleSource::ActiveEffectLike(effect) = rule else {
             continue;
         };
         let Some(path) = effect.path.as_value() else {
@@ -269,20 +285,83 @@ fn interpret(
         if !path.starts_with("system.skills.") && awards::binding_flag(path).is_none() {
             continue;
         }
+        if qualified.as_ref().is_some_and(|q| q.excludes(index, path)) {
+            continue;
+        }
+        if training.as_ref().is_some_and(|claim| claim.excludes(index))
+            && prompt_flag(path).is_some()
+        {
+            evidence.diagnostics.push(ProficiencyDiagnostic {
+                field: format!("/system/rules/{index}"),
+                reason: ProficiencyIssue::Conflict,
+            });
+            continue;
+        }
+        if context.lore_mirror(path, effect) {
+            mirrors.push(index);
+            continue;
+        }
         if context.daily_consumer(path) {
-            let (_, consumers) = daily.get_or_insert_with(|| (candidates.len(), Vec::new()));
+            let (_, _, consumers) =
+                daily.get_or_insert_with(|| (candidates.len(), index, Vec::new()));
             consumers.push((index, effect.as_ref(), path.as_str()));
             continue;
         }
+        if let Some((flags, _)) = increases
+            && let Some(flag) = reviewed::skill_flag(path)
+            && let Some(slot) = flags.iter().position(|name| name == flag)
+        {
+            pair[slot].push((index, effect.as_ref(), path.as_str()));
+            continue;
+        }
+        if increases.is_some() && prompt_flag(path).is_some() {
+            evidence.diagnostics.push(ProficiencyDiagnostic {
+                field: format!("/system/rules/{index}"),
+                reason: ProficiencyIssue::MissingWitness,
+            });
+            continue;
+        }
         match context.rows(index, effect, path, &mut evidence.diagnostics) {
-            Ok(rows) => {
+            Ok(mut rows) => {
+                if qualified
+                    .as_ref()
+                    .is_some_and(|q| !q.apply(index, &mut rows))
+                {
+                    evidence.diagnostics.push(ProficiencyDiagnostic {
+                        field: format!("/system/rules/{index}"),
+                        reason: ProficiencyIssue::Conflict,
+                    });
+                    continue;
+                }
+                if training
+                    .as_ref()
+                    .is_some_and(|claim| claim.rejects(index, &rows))
+                    || training.as_ref().is_some_and(|claim| claim.excludes(index))
+                        && !rows.iter().all(|r| {
+                            r.effect.written.is_some()
+                                && matches!(
+                                    r.activation,
+                                    Some(ActivationCondition::Test(GuardTest::Option {
+                                        family: atlas_domain::GrantOption::Enhancement
+                                            | atlas_domain::GrantOption::Runtime,
+                                        ..
+                                    }))
+                                )
+                        })
+                {
+                    evidence.diagnostics.push(ProficiencyDiagnostic {
+                        field: format!("/system/rules/{index}"),
+                        reason: ProficiencyIssue::Conflict,
+                    });
+                    continue;
+                }
                 if let Some(position) = context.schedule_position(path) {
                     schedule.collect(position, rows);
                     continue;
                 }
                 // Resolve prompt relationships before publishing any of these
                 // rules. A later fixed grant must not jump ahead of a choice.
-                candidates.extend(rows);
+                candidates.extend(rows.into_iter().map(|row| (index, row)));
             }
             Err(reason) if path.starts_with("system.skills.") => {
                 evidence.diagnostics.push(ProficiencyDiagnostic {
@@ -293,44 +372,52 @@ fn interpret(
             Err(_) => {}
         }
     }
-    if let Some((position, consumers)) = daily
+    if let Some((position, index, consumers)) = daily
         && let Some(row) = context.daily_effect(consumers, &mut evidence.diagnostics)
     {
-        candidates.insert(position, row);
+        candidates.insert(position, (index, row));
     }
     schedule.publish(&mut evidence);
     let pairs = context.linked_prompts(&candidates);
-    for row in candidates {
+    for (_, row) in candidates {
         context.bind_rule(row, &pairs, &mut evidence);
     }
     proficiencies::append_rules(&context, &mut evidence);
-    proficiencies::append(item, &mut evidence.grants);
-    let initial = initial_training(record, item);
+    proficiencies::append(item, creation, &mut evidence.grants);
+    let initial = initial_training(rules, item, creation);
     evidence.grants.append(initial.grants);
     evidence.diagnostics.extend(initial.diagnostics);
-    context.written(&mut evidence);
-    context.written_lore(support, links, &mut evidence);
+    if let Some((_, clause)) = increases {
+        context.exact_increases(clause, pair, &mut evidence);
+    }
+    context.written_lore(support, links, &mut evidence, &mirrors, creation);
     context.reviewed_grants(&mut evidence);
-    context.training(&mut evidence);
+    if let Some(claim) = training {
+        claim.apply(&context, &mut evidence)
+    }
     support.reconcile(&context, links, &mut evidence);
     evidence.grants.retain_mut(|row| {
-        if row.field.starts_with("/system/rules/")
-            && row.lifetime.supports_permanent_training()
-            && let Some(name) = match &row.subject {
+        if row.effect.field.starts_with("/system/rules/")
+            && row.effect.lifetime.supports_permanent_training()
+            && let Some(name) = match &row.effect.subject {
                 ProficiencySubject::Skill { name } => Some(name.as_str()),
                 s if *s == selected_skill() => Some(""),
                 _ => None,
             }
-            && let Some(lifetime) = temporary::declaration(record, name, row.producer.is_some())
+            && temporary::limited(record, name, row.effect.producer.is_some())
         {
-            row.lifetime = lifetime;
+            row.effect.lifetime = atlas_domain::GrantLifetime::Unknown;
         }
         if conditions::check_activation(row) {
             return true;
         }
-        if !evidence.diagnostics.iter().any(|d| d.field == row.field) {
+        if !evidence
+            .diagnostics
+            .iter()
+            .any(|d| d.field == row.effect.field)
+        {
             evidence.diagnostics.push(ProficiencyDiagnostic {
-                field: row.field.clone(),
+                field: row.effect.field.clone(),
                 reason: ProficiencyIssue::UnsupportedCondition,
             });
         }
@@ -338,22 +425,25 @@ fn interpret(
     });
     for row in evidence.grants.iter_mut() {
         if let Some(condition) = &row.activation {
-            row.level = row.level.max(required_level(condition));
+            row.effect.level = row.effect.level.max(required_level(condition));
         }
     }
-    evidence.finish(super::timing::provider_level(record))
+    let mut result = evidence.finish(super::timing::provider_level(record));
+    context.complete_choices(&mut result, links, support);
+    result.coawards = grants::coawards(rules, &result);
+    result
 }
 
 /// Project only thresholds required by every route through a conjunction.
 /// The complete condition remains attached to the outcome for explanation.
-fn required_level(condition: &OutcomeCondition) -> Option<u8> {
+fn required_level(condition: &ActivationCondition) -> Option<u8> {
     match condition {
-        OutcomeCondition::Grant(GrantExpression::Level { comparison, level }) => match comparison {
+        ActivationCondition::Test(GuardTest::Level { comparison, level }) => match comparison {
             GrantComparison::AtLeast | GrantComparison::Exact => Some(*level),
             GrantComparison::Above => level.checked_add(1),
             _ => None,
         },
-        OutcomeCondition::All(terms) => terms.iter().filter_map(required_level).max(),
+        ActivationCondition::All(terms) => terms.iter().filter_map(required_level).max(),
         _ => None,
     }
 }
@@ -367,15 +457,15 @@ fn member<'a>(object: &'a atlas_foundry_model::SourceObject, key: &str) -> Optio
 impl Context<'_> {
     fn bind_rule(
         &self,
-        mut row: ProficiencyOutcome,
+        mut row: PendingRank,
         paired: &[[usize; 2]],
         evidence: &mut SourceDecisions,
     ) {
         use OutcomeSelection::{Named, Open};
-        if row.decision.is_none() {
-            row.decision = self.choice(&row);
+        if row.effect.decision.is_none() {
+            row.effect.decision = self.choice(&row.effect);
         }
-        let (key, kind) = if let Some(producer) = row.producer {
+        let (key, kind) = if let Some(producer) = row.effect.producer {
             let pair = paired.iter().find(|pair| pair.contains(&producer));
             if let Some([first, second]) = pair {
                 if paired
@@ -383,38 +473,39 @@ impl Context<'_> {
                     .any(|other| other[0] == *first && other[1] != *second)
                 {
                     evidence.diagnostics.push(ProficiencyDiagnostic {
-                        field: row.field,
+                        field: row.effect.field,
                         reason: ProficiencyIssue::Conflict,
                     });
                     return;
                 }
-                row.decision = Picks::DistinctPair.locator(if producer == *first { 1 } else { 2 });
+                row.effect.decision =
+                    Picks::DistinctPair.locator(if producer == *first { 1 } else { 2 });
             }
             let first = pair.map_or(producer, |p| p[0]);
             let kind = if pair.is_some() {
                 Picks::DistinctPair
-            } else if matches!(row.selection, Named | Open) {
+            } else if matches!(row.effect.selection, Named | Open) {
                 Picks::One
             } else {
                 Picks::Fixed
             };
             (format!("/system/rules/{first}:choice"), kind)
-        } else if row.selection == Named
-            && let Some(OutcomeCondition::Grant(GrantExpression::Option {
+        } else if row.effect.selection == Named
+            && let Some(ActivationCondition::Test(GuardTest::Option {
                 family: atlas_domain::GrantOption::Enhancement,
                 value,
                 ..
             })) = &row.activation
         {
             (format!("enhancement/{value}"), Picks::One)
-        } else if matches!(row.selection, Named | Open) {
+        } else if matches!(row.effect.selection, Named | Open) {
             evidence.diagnostics.push(ProficiencyDiagnostic {
-                field: row.field,
+                field: row.effect.field,
                 reason: ProficiencyIssue::MissingWitness,
             });
             return;
         } else {
-            (grants::fixed_key(&row), Picks::Fixed)
+            (grants::fixed_key(&row.effect), Picks::Fixed)
         };
         evidence.grants.contribute(key, kind, row);
     }
@@ -425,13 +516,10 @@ impl Context<'_> {
         rule: &ActiveEffectLikeRule,
         path: &str,
         diagnostics: &mut Vec<ProficiencyDiagnostic>,
-    ) -> Result<Vec<ProficiencyOutcome>, ProficiencyIssue> {
+    ) -> Result<Vec<PendingRank>, ProficiencyIssue> {
         use ProficiencyIssue::*;
         if !super::subjects::supported_fields(rule) {
             return Err(UnsupportedCondition);
-        }
-        if self.disputed_training(index, rule) {
-            return Err(Conflict);
         }
         if path.starts_with("system.skills.") && !path.ends_with(".rank") {
             return self.lore(index, rule).ok_or(UnboundTarget);

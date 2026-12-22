@@ -62,6 +62,8 @@ export type GraphChoice = {
       group?: ProgressionRequirementView;
       requirementLabel: string;
       qualified?: boolean;
+      conditionKey?: string;
+      alternative?: boolean;
     }
   | {
       kind: "access";
@@ -305,7 +307,7 @@ function* dependentChoices(source: string, entry: ProgressionEntryView) {
   const item = entryItem(entry);
   const owner = graphItemId(item)!;
   if (owner === source) return;
-  const paths = new Set(entry.witnesses.map(({ path }) => path));
+  const paths = new Map(entry.witnesses.map((witness) => [witness.path, witness]));
   const { group, clauses } = independentClauses(entry.requirements);
   function* visit(
     node: ProgressionRequirementView,
@@ -318,14 +320,20 @@ function* dependentChoices(source: string, entry: ProgressionEntryView) {
           node.navigation &&
           recordId(node.navigation) === source))
     ) {
-      yield prerequisiteChoice(
+      const qualified = requirementSubject(node) !== source || qualifiedRecord(node);
+      const choice = prerequisiteChoice(
         item,
         clause,
         node,
         "dependent",
         group,
-        requirementSubject(node) !== source || qualifiedRecord(node),
+        qualified,
       );
+      if (choice.kind === "dependent" && qualified) {
+        choice.conditionKey = node.subject_key;
+        choice.alternative = paths.get(node.path)?.alternative;
+      }
+      yield choice;
     }
     for (const child of requirementChildren(node)) yield* visit(child, clause);
   }
@@ -408,7 +416,8 @@ export function retainFocusedGrants(
     const item = graph.items.get(edge.target);
     if (!item) continue;
     for (const route of edge.access) {
-      if (route.kind !== "effect" || !route.outcome.grant_id) continue;
+      if (route.kind !== "effect" || route.outcome.effect.kind !== "proficiency")
+        continue;
       const id = JSON.stringify([source, edge.target, route.id]);
       if (!choices.has(id))
         choices.set(id, {

@@ -1,0 +1,10 @@
+# Obari Wanderer
+owner = "backgrounds:KrlSyOoVcND109iT"
+
+[paired]
+flag = "choice"
+clause = "You're trained in either the Acrobatics or Survival skill, as well as the Sailing Lore skill. If you choose Acrobatics, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Cat Fall] skill feat. If you choose Survival, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Terrain Expertise] skill feat (aquatic or forest terrain is recommended)."
+options = [
+    { skill = "Acrobatics", target = "feats-srd:LQw0yIMDUJJkq1nD", uuid = "Compendium.pf2e.feats-srd.Item.Cat Fall" },
+    { skill = "Survival", target = "feats-srd:4tTkRyOQ0VuRBac3", uuid = "Compendium.pf2e.feats-srd.Item.Terrain Expertise" },
+]

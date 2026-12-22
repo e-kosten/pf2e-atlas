@@ -7,9 +7,9 @@ digest = "cd763f7f7ef72d7ec91bff828a82bff5a90c37d371c0f4fda2622e7c5f692f43"
 [[training.award]]
 key = "1:182:0"
 clause = "You become trained in Milling Lore and Forest Lore, or an expert if you were already trained."
-grant = [{ subjects = ["Milling Lore"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Milling Lore"], selection = "automatic", rank = "trained_or_expert" }]
 
 [[training.award]]
 key = "1:182:1"
 clause = "You become trained in Milling Lore and Forest Lore, or an expert if you were already trained."
-grant = [{ subjects = ["Forest Lore"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Forest Lore"], selection = "automatic", rank = "trained_or_expert" }]

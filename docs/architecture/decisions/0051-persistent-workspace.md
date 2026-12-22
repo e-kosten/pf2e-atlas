@@ -41,7 +41,7 @@ transaction.
 ### Release schema and migration admission
 
 Fresh workspaces apply the frozen schema 42 baseline and subsequent migrations
-through schema 58. Schema 42 is the minimum direct upgrade. The schema 42 checksum
+through schema 59. Schema 42 is the minimum direct upgrade. The schema 42 checksum
 still binds the original domain SQL and the retired cutover inputs, including
 the schema 41 ledger fingerprint and bridge identity. Earlier builds can
 upgrade an older workspace to schema 42.
@@ -201,15 +201,35 @@ on the occurrences and the 7,585 retained relationship witnesses.
 The index keeps those finite lookup rows. Direct index probes serve exact
 filters, facet counts and reverse reads without decoding sets or combining
 overlapping membership predicates. The source grant owns the decision.
-Forward paging replays one provider, checks its ordered witnesses and
-returns each complete proficiency grant once. A larger or unbounded choice
-domain needs its own membership and read-cost analysis.
+Schema 59 keeps the finite index and stores each complete provider decision
+once, in a keyed part of `record_progression`. Reads select the requested
+parts and use exact effect addresses. Replaying source interpretation on
+each visit made linked evidence and declarations a second read-time policy.
+A single document per provider would require decoding every grant to display
+one page. Keyed parts avoid both costs. An inbound-only target can use the
+reverse index without a provider header.
+
+Keeping a prompt on its sole grant makes that grant independently readable.
+A prompt shared by several grants needs a single definition on the provider.
+For example, Stargazer passes the chosen skill to Assurance. A page containing
+only Assurance must still describe the eligible choices without loading the
+training grant. A producer ordinal identifies the definition even if an
+unrelated prompt was omitted.
+
+Directed awards use the existing edge table. A condition can govern several
+effects together and stays on the prepared decision. Readers retain the
+effect address through presentation because identical ranks can belong to
+different stages or alternatives. Only preparation consults source declarations,
+including for schedules displayed as tables. Indexing each finite
+result separately keeps exact filters and neighbor discovery inexpensive.
+Publication checks the complete projection. A normal page resolves only
+its requested witnesses. Deep validation detects damage outside those pages.
 
 Schema 58 accepts destination ranks 1 through 4 for both floors and
 increases. The operation determines whether a prior state is implied.
 This lets a temporary increase start at Untrained without adding a
 zero-rank grant or a separate policy table. Detailed permitted uses are
-checked on replay. The migration checksum includes this constraint.
+retained in the prepared grant. The migration checksum includes this constraint.
 
 Source preparation owns these facts. A choice in an individual build would
 need its own occurrence identity and the facts applicable at that point.

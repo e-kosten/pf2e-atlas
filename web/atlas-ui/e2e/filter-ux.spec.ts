@@ -442,10 +442,16 @@ test("Advanced starts with the existing Kind and adding Kind creates exactly one
     .click();
   await expect(fields).toHaveCount(1);
   await drawer.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(drawer).toBeHidden();
   await expect(
-    page.getByRole("button", { name: "Edit Kind filter", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Edit Kind filter", exact: true }).click();
+    page.getByRole("button", { name: "Advanced filters", exact: true }),
+  ).toBeFocused();
+  const kindTrigger = page.getByRole("button", {
+    name: "Edit Kind filter",
+    exact: true,
+  });
+  await expect(kindTrigger).toBeVisible();
+  await kindTrigger.click();
   await page
     .getByRole("button", {
       name: "Kind: Creature, included; activate to exclude",

@@ -44,6 +44,10 @@ import {
 } from "./progressionGraphPresentation";
 import {
   progressionLevelFacts,
+  inheritedTiming,
+  selectionDetails,
+  selectionInstructions,
+  accessSelector,
   routeLevel,
   distinctPrintedLevel,
 } from "./progressionAccessPresentation";
@@ -165,7 +169,7 @@ export function inspectorRowPresentation(
         grant?.browse_skills &&
         grant.table &&
         outcome.effect.kind === "proficiency" &&
-        outcome.effect.value.selection === "open";
+        outcome.selection === "open";
       const renderedInOverview =
         grant &&
         grantHasOverview(grant) &&
@@ -176,12 +180,29 @@ export function inspectorRowPresentation(
           ));
       // The schedule already describes the effective level. The edge inspector
       // still owns the underlying threshold and individual timing facts.
+      // A reverse route arrives without a provider block ID. The schedule
+      // names its folded routes explicitly on the outgoing page.
       if (
-        grant?.inheritance &&
-        (renderedInOverview || grant.inheritance.folded_routes.includes(route.id))
+        (grant?.inheritance && renderedInOverview) ||
+        group?.grants?.some((g) => g.inheritance?.folded_routes.includes(route.id))
       )
         return [];
-      const notes = renderedInOverview ? [] : route.notes;
+      // A reverse witness has no block reference. When following it back to
+      // its provider, omit only notes already visible for this exact choice.
+      const focusedKey =
+        direction === "down" &&
+        !outcome.grant_id &&
+        outcome.effect.kind === "proficiency"
+          ? outcome.rank_context?.grant_key
+          : undefined;
+      const shared = focusedKey
+        ? group?.grants?.find((g) => g.grant.key === focusedKey && grantHasOverview(g))
+        : undefined;
+      const notes = renderedInOverview
+        ? []
+        : route.notes?.filter((note) => !shared?.notes.includes(note));
+      const inherited = inheritedTiming(route);
+      if (inherited) return [inherited, ...(notes ?? [])];
       return [
         ...(outcome.timing.trigger === "acquisition" && notes?.length
           ? ["When acquired"]
@@ -190,6 +211,25 @@ export function inspectorRowPresentation(
           ? ["Level " + route.level]
           : []),
         ...(notes ?? []),
+      ];
+    }
+    const selector = accessSelector(route);
+    if (selector && direction === "up") {
+      return [
+        "Level " + selector.selector_level,
+        ...selector.facts,
+        ...selector.authored_notes,
+        ...(route.notes ?? []),
+      ];
+    }
+    const decision = selectionDetails(
+      route,
+      groupKind === "selectable" ? group?.notes : undefined,
+    );
+    if (decision) {
+      return [
+        ...(item.level == null ? [] : ["Level " + item.level]),
+        ...decision.notes,
       ];
     }
     const labelInHeading =
@@ -213,6 +253,12 @@ export function inspectorRowPresentation(
   const facts = (summaries[0] ?? []).filter((fact) =>
     summaries.every((summary) => summary.includes(fact)),
   );
+  if (groupKind === "selectable") {
+    for (const route of routes) {
+      const pick = selectionDetails(route, group?.notes)?.pick;
+      if (pick && !facts.includes(pick)) facts.push(pick);
+    }
+  }
   if (occurrences?.length && accessRoute && presentation(accessRoute)) {
     facts.push(occurrences.length + " paths");
   }
@@ -614,6 +660,14 @@ export function inspectorGroups(
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
   ];
+  const selectable = groups.find((group) => group.kind === "selectable");
+  if (selectable) {
+    selectable.notes = selectionInstructions(
+      selectable.rows.flatMap((row) =>
+        "choice" in row && row.choice.kind === "access" ? [row.choice.route] : [],
+      ),
+    );
+  }
   return withOutcomes(
     groups.filter(({ rows }) => rows.length),
     outcomePages,
@@ -686,11 +740,7 @@ function optionKey(choice: Offer, direction: GraphDirection) {
     accessSection(route, direction === "up", undefined, choice.fromLink).key,
     mechanism?.kind,
     mechanism?.kind === "ancestry_feat" ? mechanism.trait_key : undefined,
-    route.kind === "effect" && route.outcome.grant_id
-      ? undefined
-      : featLevel(route) === undefined
-        ? routeLevel(route)
-        : featLevel(route),
+    featLevel(route) ?? routeLevel(route),
   ]);
 }
 

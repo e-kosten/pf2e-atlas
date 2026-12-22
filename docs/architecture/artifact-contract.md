@@ -181,7 +181,7 @@ The [runtime migration ledger](../../crates/atlas-runtime/src/release_history.rs
 orders subsequent scope-specific SQL.
 The [local-state release schema](../../crates/atlas-local-state/src/release/schema.sql)
 and its three saved-owner table definitions own saved-domain DDL. The production
-paths are direct creation at schema 58 and authenticated upgrades from schema 42 through 57
+paths are direct creation at schema 59 and authenticated upgrades from schema 42 through 58
 described in [ADR0051](./decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Migrations 1–41 are retained in Git history. Their descriptions here record
 the provenance of retained formats. FTS5, sqlite-vec, dynamic eligibility relations and validation
@@ -212,7 +212,7 @@ and non-null ownership, with owner-scoped slug uniqueness.
 | Trait membership and owned abilities | `trait_members` retains exact membership, lookup eligibility and source labels. Prepared trait definitions retain inline links. `owned_ability_evidence` records the reading target, declaration presence and matching general ability keys for an exact owner. |
 | Developer reports | `developer_diagnostics`: attributed admission/preparation/resolution/projection evidence. Product record responses do not expose these reports. |
 | Relationships | `relationship_occurrences`: attributed structured and visible content occurrences, preserving repeated links and resolved/unverified/unresolved/blocked status. |
-| Progression | `record_progression` stores typed root prerequisite expressions and literal ancestry feat-pool access. `progression_edges` indexes record and non-record subjects, exact prerequisite paths and explicit access routes. `progression_outcomes` indexes conditional and fixed proficiency floors, restricted increases, deferred awards and capability changes. Native class and multiclass pool membership is derived from indexed records. Declared grant evidence remains in `relationship_occurrences`. |
+| Progression | `record_progression` stores the header and complete grants for a record. `progression_edges` links prerequisites, feat access and addressed record awards. `progression_outcomes` indexes individual effect bindings. Literal source evidence remains in `relationship_occurrences`. |
 | Remaster context | `verified_aliases`, `remaster_pairs`, `record_remaster_context`: lookup aliases, explicit counterparts and compact per-record relationship/journal context. |
 | Selected sections | `selected_sections`: one canonical record/owner/field/ordinal, whole typed address and extent, body hash, role, labels, recipe and public selector. Address components are stored once in named columns. |
 | Precision lexical search | `lexical_units`, `lexical_fts`: root names, verified aliases, typed vocabulary, owned names, headings and structural definition labels. |
@@ -388,82 +388,74 @@ and preserves prerequisite and feat-access IDs and witnesses. The released
 migration 56 stays unchanged. Fixed skill rows lack the conditions needed
 for the new `progression_outcomes` table.
 
-Run `atlas setup` with compatible PF2e sources to upgrade from schema 57
-and refresh the reference from `record-progression/v12` to
-`record-progression/v13`. The refresh derives fixed and conditional grants,
-including skill and Lore choices, substitutions and temporary benefits.
-It checks inherited links, reconciles repeated scheduled skill effects and
-distinguishes initial armor training from later increases. Reviewed clauses
-take precedence over whole-title lookup.
+Schema 59 replaces all three generated layouts together. Run
+`atlas setup --check` followed by `atlas setup` with compatible PF2e sources.
+The source refresh advances `record-progression/v13` to
+`record-progression/v14`, `authored-query/v8` to `authored-query/v9` and
+the query catalog from 25 to 26. Setup preserves saved records, their stable
+IDs and compatible embeddings. A stale reference cannot serve reads.
 
-The upgraded schema needs a prepared reference before it can serve reads.
-Setup preserves saved work, valid canonical subject links, the archive format
-and compatible embeddings. The corrected Gladiatorial Lore subject can
-change the results of literal searches and links using the misspelling.
-Setup does not rewrite those inputs or create aliases.
+Migration retains populated legacy header sections and compatible record
+edges until preparation. An empty array becomes an absent section. Old
+outcome ordinals cannot identify a new effect, so migration discards all
+of them. Preparation replaces the previous generation before interpreting
+any of its payloads. Failed publication rolls back to the prior state.
+Use a consistent pre-upgrade workspace copy for a downgrade. Restoring a
+copy also restores its saved state as of that backup.
 
-Publication, validation and replay check the same root grant rule and
-both written links against their recorded resolutions. The original
-rule stays reserved if its target changes or a link becomes ambiguous.
-Only a complete pair admits the dependent training. The reader applies
-this decision before paging or testing availability. Raw source relationships
-remain unchanged. Individual equipment references remain details on the
-provider and do not create category-wide proficiency rows.
+A provider has one header at part zero and ordered complete grants at positive
+parts. Each nullable header section can be selected independently, including
+the entry clauses, access, shared prompts, creation supplements, class
+schedule, companion routes and restrictions. An inbound-only record needs
+no empty header. A grant records the decision, ordered steps and effects.
+A step carries its trigger and activation for proficiency, capability and
+record effects alike. Several effects can consume one selection, and a later
+step can refer back to that selection. A slot identifies a proficiency domain,
+an ordered set of records, literal options or a symbolic source of arguments.
+A local choice stays with its grant. When several grants use the same prompt,
+each references the original producer ordinal. The header's `choices_json`
+contains only these shared prompts, or SQL NULL when there are none.
+A grant part stores the public decision alongside private receipt evidence
+addressed by step and effect. Each receipt requiring proof has exactly one
+entry at that address. A missing or mismatched entry invalidates the part.
+Parent conditions determine prompt availability. Each restricted literal
+retains its eligibility, and unsupported entries preserve their positions.
+A background offering both a skill and
+a feat through separate prompts has two distinct choices. A pair awarded by
+one pick shares a step. A receipt records when its condition is evaluated.
+An unresolved evaluation cannot establish an automatic award.
 
-Setup includes the compiled prerequisites, aliases, training, linked evidence
-and reviewed grants in the reference input identity. A change to any of these
-inputs can require fresh preparation even when the PF2e checkout is unchanged.
-A refresh preserves saved work and can reuse compatible numerical inputs.
-Direct reads use the progression recipe to guard replay. Advance
-`PROGRESSION_RECIPE` whenever a change can alter replay semantics,
-including a TOML-only change. Readers from either side of a recipe
-change reject generations prepared by the other.
+The lookup tables are projections of those facts.
 
-The `progression_outcomes` primary key is the owner and the ordinal within
-one checked generation. It locates an occurrence during replay. A provider’s
-grant key, alternative index and pick position identify the original choice across its branches
-and stages. Each eligible standard skill has a searchable occurrence. The grant and
-its alternatives are reconstructed from checked sources. The index stores
-each occurrence's operation and timing for direct and reverse queries.
-An open choice can have a restricted set of eligible members and a GM
-decision. Each member retains its source option index. Independent awards
-on one provider can each offer the same substitute. Count the provider
-once in Search and retain both routes in Progression. A selector level
-can change the earliest opportunity without changing the explicit stage.
-Refresh the dependent providers when the selector changes. Open
-Lore remains symbolic. A restricted group without an exact indexed subject
-can describe a benefit on the provider without matching any skill filter. The target index serves reverse traversal. Proficiency floors and restricted
-proficiency increases carry a positive destination rank (1–4). An increase
-has the immediately preceding input state, including Untrained for a
-Trained destination. The interpreter replays conditions, expiration and
-permitted uses from the admitted sources. A spell’s rank belongs to the spell effect.
-Verification compares the complete ordered projection, including providers
-with outcomes alone. Removal of the last outcome also withdraws the owner’s
-previous projection. Changes to supporting records also require replay of
-dependent outcomes, even if the provider itself is unchanged. For example,
-Loremaster Lore keeps its training if the linked Decipher Writing evidence
-is missing, but loses the disputed upgrade. An Additional Lore grant
-depends on the linked feat even when only the written award supplies
-the link. Removing that support withdraws its schedule. An independent
-training award on the same provider survives. The grant retains the
-verified source key during replay. Effective rank ranges are derived for
-display, so a threshold before acquisition still has its own indexed
-occurrence and reverse route. See the [storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
+* A prerequisite edge retains its exact occurrence path, subject and eligible
+  Search members. Several independent occurrences may point at the same record.
+* An award edge runs from provider to recipient. Its role controls Search and
+  its section controls paging. A declaration supported by an earlier choice
+  occupies a single connection. It remains eligible for effect filtering.
+* Each finite binding has a lookup row. Owner, grant part, step, effect and
+  member address the exact result. An unbound effect uses member −1.
+  Ordinals order one generation only. A symbolic Lore choice can have a
+  provider block without an indexed rank. Positive ranks run from 1 to 4.
+  An increase to Trained starts at Untrained.
+* Stage level, earliest opportunity, trigger, duration and restrictions
+  describe different facts. A level 10 feat received at level 12 can grant
+  its initial benefit then. A later level 15 upgrade retains its own threshold.
 
-Migration 58 authenticates timing and the 1–4 increase constraint. A
-database prepared with an earlier draft checksum needs a separate preparation
-from compatible inputs. Export saved work before retiring that preview and
-compare the new export before switching. Never rewrite the migration ledger.
+Publication and deep validation compare the complete prepared projections.
+They account for changed or removed dependencies even when a provider's own
+file is unchanged. Losing support for an inherited Additional Lore schedule
+withdraws its stages. Independent training survives. The reader selects
+bounded parts and resolves their addresses within one generation. It never
+runs the interpreter to reconstruct a grant. See the
+[storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
 
-Catalog v25 adds `proficiency_grants` and `progression_effects`. Each occurrence
-has a trigger (acquisition, level, daily preparations, event or unknown) and
-a nullable earliest supported level. Both are independent of duration and
-the existing explicit stage. A negative clause means no indexed occurrence matched. Unknown or disputed evidence
-cannot establish a positive match. Stored queries with `has_progression`
-can find additional participants. `progression_from` retains its route types.
+An explicit `progression_from` list keeps its selected roles. New conditions
+start with automatic grants. Conditional grants have their own role.
+Background skill training includes eligible choices at creation, including
+open choices with restrictions. Those changes and newly verified providers
+can change saved results. Atlas leaves the authored filters intact.
 
-Background skill training covers authored named skills and finite choices with
-a verified skill-rank binding. Hazard Disable skills use the artifact audience
+Hazard Disable skills use the artifact audience
 and explicit tagged check alternatives. Spell range recognizes whole-value
 distances and Touch, including an explicit Touch or distance alternative.
 Ancestry and class fields describe their base source entries. Deity

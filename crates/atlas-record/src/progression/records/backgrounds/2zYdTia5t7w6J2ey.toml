@@ -1,0 +1,10 @@
+# Historical Reenactor
+owner = "backgrounds:2zYdTia5t7w6J2ey"
+
+[paired]
+flag = "historicalReenactor"
+clause = "You're trained in either the Performance skill or the Society skill, and you're trained in the Dwarf Lore skill. If you selected Performance, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Impressive Performance] skill feat. If you chose Society, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Dubious Knowledge] skill feat."
+options = [
+    { skill = "Performance", target = "feats-srd:xqAdXRd2gSQcqp5E", uuid = "Compendium.pf2e.feats-srd.Item.Impressive Performance" },
+    { skill = "Society", target = "feats-srd:1Bt7uCW2WI4sM84P", uuid = "Compendium.pf2e.feats-srd.Item.Dubious Knowledge" },
+]

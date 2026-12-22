@@ -7,6 +7,10 @@ digest = "8990cfb735c1bec5a5377125585273b78c71d4234a2dcf681b848e69a7a3eb17"
 [[training.award]]
 key = "0:180"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.society.rank", "system.skills.religion.rank"]
+claim = ["system.skills.society.rank", "system.skills.religion.rank"]
 fallback = { condition = "you would automatically become trained in Religion or Society", affected = true, subjects = ["Religion", "Society"] }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Vampire Lore."
+via = "schedule"
+topics = ["Vampire Lore"]

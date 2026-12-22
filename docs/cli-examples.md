@@ -224,12 +224,17 @@ outcome. Use `g.rank >= "expert"` for Expert or better. The usual Search
 result shape is unchanged. Open the provider’s Progression connections for
 conditions and timing.
 
-For JSON routes with `kind: "effect"`, read `route.outcome.effect`. A
-proficiency effect puts `selection`, `change`, prior-rank conditions and
-`lifetime` in its `value`. Other effects put `selection` beside `value`.
-An increase to Trained starts at Untrained. A rank floor can apply to
-several starting ranks.
+For an effect route, read `route.outcome.selection` and
+`route.outcome.effect`. The effect's `kind` distinguishes `proficiency`,
+`advancement` and `receive`. A focused proficiency keeps its rank, change,
+prior-rank conditions and lifetime in `effect.value`. An increase to Trained
+starts at Untrained. A rank floor can apply to several starting ranks.
 
+Check `route.outcome.condition` for a conditional advancement. For example,
+Nocturnal Senses requires low-light vision while raging. The route's notes
+give the readable restriction.
+
+An unknown duration cannot establish permanent training.
 For a temporary proficiency, check `lifetime.expires`, `prohibited` and
 `permission` together. Haunting Memories bars use for permanent options
 while allowing the paired temporary skill feat. An empty prohibition list
@@ -285,9 +290,14 @@ normal requirement tree.
 For Captivator, compare the results for Deception and Diplomacy at your
 current rank. Memory of Skill instead lets you increase one skill temporarily.
 In nightly connection JSON, each item in `page.grants` describes one grant.
-Read `grant.alternatives` before combining results. Each alternative has
-its own `picks`, `distinct` and `effects`. A fixed award requires no pick.
-Each entry in `effects` pairs an `effect` with its `timing`.
+Follow `grant.steps` in order. Each step has timing and one or more effects.
+If present, `step.option` selects an alternative in `grant.choice.options`.
+Read its `picks`, `distinct` and `slots` together. The step's `slot` points
+into that alternative. A fixed award requires no pick. A prompt referenced
+by several awards has the same producer number within that provider.
+Look up its definition in `page.prompts` by provider key and producer number.
+A focused proficiency includes `outcome.rank_context` for its grant key,
+alternative, availability and any earlier pick.
 
 Golden League Xun Dedication offers two of four listed skills. If you’re
 already an expert in the listed skills, you can choose two other trained
@@ -304,7 +314,7 @@ at level 15. In JSON, `grant.inherited_from` identifies the source record.
 The `inheritance` object supplies the source link and the earlier routes
 covered by the displayed rank. A scheduled route shows the earliest level
 this provider can supply the rank. Its effect retains the original threshold.
-Use `grant.alternatives` for the full schedule.
+Use `grant.steps` for the full schedule.
 
 Wizard Dedication trains you in Arcana. If you already have that training,
 you can choose a different skill. The substitute still depends on Arcana,
@@ -312,12 +322,12 @@ even if you found the dedication through Deception.
 
 Bard Dedication grants Performance and Occultism. Each skill you already
 know can give you a replacement. In JSON, follow the original subject in
-each alternative’s `availability` test. Two routes to the same substitute
+each replacement slot’s `availability` test. Two routes to the same substitute
 can have different conditions.
 
 Armor Proficiency checks your armor training when you take the feat.
 The level 13 benefit advances that same armor category. Read `eligibility`
-on the selected option separately from `activation` on the effect.
+on the rank separately from `condition` on its step or focused outcome.
 
 For Skill Mastery, one trained skill becomes expert and a different expert
 skill becomes master. Both picks belong to the same alternative.
@@ -328,8 +338,9 @@ Use the returned `next_args` instead of computing offsets from the number of lin
 
 To find ways to get a familiar, run the Enhanced Familiar example above.
 The record’s `companion_acquisition` directory groups options by provider.
-On a companion connection, read `companion_provider` for the same structured
-paths. Start at the first item in `routes[].steps`. Each later step’s
+Each connection shows the immediate provider in `companion_provider`.
+Follow that record to see its upstream choices. For the full path in the
+directory, start at the first item in `routes[].steps`. Each later step’s
 `incoming.kind` tells you how to reach it. The `terminal` edge leads to the
 provider’s `record`. A `special_choice` carries its own selection level. For
 example, Leshy Familiar has ordinary paths and a Pathfinder Society option.
@@ -353,7 +364,8 @@ The feat itself is level 6. Each offer has its own notes and evidence and
 can link to a specific passage.
 
 For example, Dendrologist grants Terrain Expertise once. Both declarations
-appear in `evidence`. Its `grant_choices` contains a literal `forest` for
+appear in `evidence`. The choices in `award.receipt.declaration.choices` include
+a literal `forest` for
 the `terrain` flag. A `from_choice` selection identifies the producing rule
 and its candidate values. For Clown, the literal value `comedy` tells you
 which performance the background grants. It makes no promise about whether
@@ -365,8 +377,8 @@ character's kinetic elements. For `unresolved`, follow the rule evidence.
 The `allow_duplicate` flag describes automation and cannot by itself tell
 you how many awards the source grants.
 
-Check the grant's `mechanism.declaration.expression` separately for its
-trigger. For example, Lantern Surki grants Lantern Beam while the
+Read `award.condition` for the trigger and `award.timing` for when the
+award applies. A receipt that depends on a prior choice includes `earlier`. For example, Lantern Surki grants Lantern Beam while the
 `evolution` option with value `lantern-beam` is selected. Lantern Strobe
 has its own evolution. The two references have different occurrence paths
 within one source section.
@@ -395,10 +407,9 @@ such as “a bloodline that corresponds with a creature trait”. A leaf with
 `body.kind` set to `unavailable` lacks intact wording. Mechanical leaves carry
 typed facts. Each leaf retains its clause path and source location.
 
-For declared grants, `mechanism.declaration` contains Foundry automation
-flags, timing and an optional expression. A null declaration means the source
-could not be checked. An absent expression on a checked declaration means
-there is no predicate. Automation flags alone establish neither a character
+For declared grants, `award.receipt.declaration` contains Foundry automation
+flags and evaluation timing when a declaration could be checked. Read
+`award.condition` for its predicate. Automation flags alone establish neither a character
 prerequisite nor a tabletop duration. For Willowshore Urchin, the expression
 for Charming Liar preserves the choice between No Adjustment and Family →
 Typical. The option identities and parent selection are separate from the
@@ -418,12 +429,17 @@ atlas search --where 'feat.skill_prerequisites.exists(p, p.skill == "medicine" &
 atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)'
 # Find records at least two prerequisite steps downstream of Battle Medicine.
 atlas search --where 'progression_from("feats-srd:wYerMk6F1RZb0Fwt", ["prerequisites"], "indirect")'
+# Find the actions Advanced Deed grants depending on your gunslinger way.
+atlas search --where 'progression_from("classfeatures:3JLW5vPshsJf3nCY", ["conditional_grants"], "direct")'
 ```
 
 `progression_from` takes an exact starting record key, a nonempty list of
-connection types (`prerequisites`, `offers`, `grants`, `required_dedications`),
-and a depth (`direct`, `any_depth`, or `indirect`). Each step can use any
-of the selected types. The indirect mode matches records whose shortest path
+connection types (`prerequisites`, `offers`, `grants`, `conditional_grants`,
+`required_dedications`), and a depth (`direct`, `any_depth`, or `indirect`).
+Use `grants` for automatic awards, including scheduled features. Use
+`conditional_grants` for awards that depend on a condition or an earlier
+choice. Use `offers` for options you can choose, including choices unlocked
+by an earlier decision. Each step can use any of the selected types. The indirect mode matches records whose shortest path
 under those types takes at least two steps. Prerequisites includes a verified
 class selection as one step from the selected option.
 

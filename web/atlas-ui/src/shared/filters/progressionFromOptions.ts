@@ -3,13 +3,12 @@ import type { ProgressionDepth, ProgressionLinkType } from "../../generated/atla
 export const progressionLinkTypeOptions = [
   { value: "prerequisites", label: "Prerequisites" },
   { value: "offers", label: "Offers" },
-  { value: "grants", label: "Grants" },
+  { value: "grants", label: "Automatic grants" },
+  { value: "conditional_grants", label: "Conditional grants" },
   { value: "required_dedications", label: "Required dedications" },
 ] satisfies { value: ProgressionLinkType; label: string }[];
 
-export const DEFAULT_PROGRESSION_LINK_TYPES = progressionLinkTypeOptions.map(
-  ({ value }) => value,
-);
+export const DEFAULT_PROGRESSION_LINK_TYPES: ProgressionLinkType[] = ["grants"];
 
 export const progressionDepthOptions = [
   { value: "direct", label: "Direct only" },
@@ -26,6 +25,8 @@ export function normalizeProgressionLinkTypes(
 ): ProgressionLinkType[] | null {
   if (!Array.isArray(value) || !value.length) return null;
   const selected = new Set(value);
-  const ordered = DEFAULT_PROGRESSION_LINK_TYPES.filter((type) => selected.has(type));
+  const ordered = progressionLinkTypeOptions
+    .map(({ value }) => value)
+    .filter((type) => selected.has(type));
   return ordered.length === selected.size ? ordered : null;
 }

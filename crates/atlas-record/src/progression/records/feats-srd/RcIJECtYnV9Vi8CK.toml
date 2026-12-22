@@ -7,6 +7,10 @@ digest = "edd8697189f6b5f1086344670b12702c74f1b604ba08914a5d94d1f8a3e39200"
 [[training.award]]
 key = "0:162"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.intimidation.rank", "system.skills.stealth.rank"]
+claim = ["system.skills.intimidation.rank", "system.skills.stealth.rank"]
 fallback = { condition = "you would automatically become trained in Intimidation or Stealth", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Bugbear Lore."
+via = "grant"
+topics = ["Bugbear Lore"]

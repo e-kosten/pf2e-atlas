@@ -353,7 +353,7 @@ fn spell_effect_state(value: &str) -> String {
     format!("CASE WHEN ({value}) IS NULL THEN 'missing' ELSE 'value' END")
 }
 
-pub(super) fn family_applicability(d: &Descriptor, scope: Option<&str>) -> Option<String> {
+pub(crate) fn family_applicability(d: &Descriptor, scope: Option<&str>) -> Option<String> {
     (!d.definition.family_types.is_empty()).then(|| {
         let families = d
             .definition
@@ -378,6 +378,31 @@ fn outcome_operation(binding: &Binding, alias: &str) -> Option<String> {
     }
 }
 
+/// Both eligibility and nullable truth bind the same single occurrence.
+/// The outer record alias is attached only by the correlated form.
+pub(super) struct ProjectedMembers {
+    pub owner: String,
+    pub relation: String,
+}
+
+pub(super) fn projected_members(d: &Descriptor, alias: &str) -> Option<ProjectedMembers> {
+    if let Binding::Prerequisites(kind) = d.binding {
+        return Some(ProjectedMembers {
+            owner: "leaf.target_record_id".into(),
+            relation: format!(
+                "progression_edges leaf CROSS JOIN json_each(leaf.search_members_json) {alias}
+                 WHERE leaf.kind='prerequisite' AND leaf.search_family='{}'",
+                kind.family()
+            ),
+        });
+    }
+    let operation = outcome_operation(&d.binding, alias)?;
+    Some(ProjectedMembers {
+        owner: format!("{alias}.owner_record_id"),
+        relation: format!("progression_outcomes {alias} WHERE {operation}"),
+    })
+}
+
 pub(crate) fn member_relation(
     d: &Descriptor,
     scope: Option<&str>,
@@ -396,13 +421,11 @@ pub(crate) fn member_relation(
     if matches!(d.binding, Binding::Traits) {
         return Ok(trait_relation(alias, scope));
     }
-    if let Some(operation) = outcome_operation(&d.binding, alias) {
+    if let Some(members) = projected_members(d, alias) {
         return Ok(format!(
-            "progression_outcomes {alias} WHERE {alias}.owner_record_id=r.record_id AND {operation}"
+            "{} AND {}=r.record_id",
+            members.relation, members.owner
         ));
-    }
-    if let Binding::Prerequisites(kind) = d.binding {
-        return Ok(super::prerequisites::member_relation(kind, alias));
     }
     if matches!(d.binding, Binding::SpellCastActions) {
         return Ok(format!(
@@ -563,8 +586,7 @@ pub(crate) fn query_field(
 ) -> Result<BoundField, crate::IndexError> {
     let mut field = bound_field(descriptor, scope);
     if matches!(descriptor.binding, Binding::HasProgression) {
-        field.value =
-            crate::progression_availability::compile_has_progression(reader, parameters, None)?;
+        field.value = crate::progression_availability::compile_has_progression(reader, parameters)?;
     }
     Ok(field)
 }
@@ -605,6 +627,12 @@ fn compile_tree(
 ) -> Result<CompiledTruth, crate::IndexError> {
     let mut children_trees = Vec::new();
     let guarded = |state: String, value: String| {
+        // Always-present fields (in particular a projected outcome subject)
+        // can use their index directly. SQL NULL still propagates unchanged.
+        if state == "'value'" && matches!(scope, Some("proficiency_grants" | "progression_effects"))
+        {
+            return value;
+        }
         format!("CASE WHEN ({state})='value' THEN ({value}) ELSE NULL END")
     };
     let truth = match &p.expression {

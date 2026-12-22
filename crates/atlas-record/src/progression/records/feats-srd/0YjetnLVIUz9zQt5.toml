@@ -7,6 +7,5 @@ digest = "8b2f2c202aa1c10d47417e455d8b30bc7d9ce2b0dfb34665b7a7b7594827ec8b"
 [[training.award]]
 key = "1:0:award:0"
 clause = "You become trained in Religion and your deity's associated skill; for each of these skills in which you were already trained, you instead become trained in a skill of your choice."
-claim = [2]
-paths = ["system.skills.religion.rank"]
+claim = ["system.skills.religion.rank"]
 fallback = { condition = "you’re already trained in Religion", when = "trained" }

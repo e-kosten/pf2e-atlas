@@ -1,213 +1,82 @@
-//! Verified schedule and fixed dedication facts shared within an admitted read.
+//! One directed award lookup. Page neighbors first and load only the
+//! addressed effects of the visible occurrences in a second batch.
 use crate::{
     IndexError, ProgressionAccessKind, SourceRelationshipDirection, SqliteIndexReader,
-    progression::indexed_key, reference_pack_applies,
+    prepared_progression::bodies, progression::indexed_key, reference_pack_applies,
 };
-use atlas_domain::RecordKey;
-use atlas_record::{
-    progression::{
-        access::{checked_class_grant_level, feat_facts, grants_fixed_feat},
-        class_sources::{CLASSES, verified_class},
-    },
-    source_content::SourceContentLocator,
-    source_record::{ItemSourceView, SourceBackedRecord, SourceNodeView},
-};
-use rusqlite::params_from_iter;
-use std::{
-    cell::RefCell,
-    collections::{BTreeMap, btree_map::Entry},
-    sync::Arc,
-};
+use atlas_domain::{EffectAddress, ReceiptLane, RecordKey};
+use atlas_record::progression::qualification::normal::{Established, Needs, Support};
+use atlas_record::{progression::awards::Award, source_content::SourceContentLocator};
+use rusqlite::{Row, params};
+use std::collections::BTreeMap;
 
-const FIXED_FEAT_GRANT_CANDIDATE: &str = "r.pack_id='feats-srd'
-    AND r.document_kind='Item' AND r.source_type='feat'
-    AND o.field_path GLOB '/system/rules/*/uuid'
-    AND (SELECT count(DISTINCT tm.value) FROM trait_members tm
-         WHERE tm.record_key=r.key AND tm.owners_json='[]'
-           AND tm.value IN ('archetype', 'dedication'))=2";
-
-/// An admitted, checked grant, with one fact per authored occurrence.
 #[derive(Debug, PartialEq, Eq)]
-pub struct CheckedProgressionGrant {
-    pub target: RecordKey,
-    pub kind: ProgressionAccessKind,
-    pub level: Option<u8>,
-    pub evidence: SourceContentLocator,
-    source_id: i64,
-    target_id: i64,
-    occurrence_id: i64,
+pub struct ProgressionAward {
+    pub owner: RecordKey,
+    pub award: Award,
+    pub(crate) edge: i64,
 }
 
-impl CheckedProgressionGrant {
-    pub fn occurrence_id(&self) -> i64 {
-        self.occurrence_id
+impl ProgressionAward {
+    pub fn public_id(&self) -> String {
+        format!("grant:{}", self.award.receipt.field)
     }
-}
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum GrantScope {
-    All,
-    Incoming(RecordKey),
-    Outgoing(RecordKey),
-    Classes(Vec<RecordKey>),
-}
-
-impl GrantScope {
-    fn at(key: &RecordKey, direction: SourceRelationshipDirection) -> Self {
+    pub fn neighbor(&self, direction: SourceRelationshipDirection) -> &RecordKey {
         match direction {
-            SourceRelationshipDirection::Incoming => Self::Incoming(key.clone()),
-            SourceRelationshipDirection::Outgoing => Self::Outgoing(key.clone()),
+            SourceRelationshipDirection::Incoming => &self.owner,
+            SourceRelationshipDirection::Outgoing => &self.award.receipt.target,
+        }
+    }
+
+    pub fn evidence(&self) -> SourceContentLocator {
+        SourceContentLocator {
+            record: self.owner.clone(),
+            owners: vec![],
+            field: self.award.receipt.field.clone(),
+        }
+    }
+
+    pub fn access_kind(&self) -> Option<ProgressionAccessKind> {
+        match self.award.receipt.lane {
+            ReceiptLane::Fixed => Some(ProgressionAccessKind::FixedGrant),
+            ReceiptLane::Scheduled => Some(ProgressionAccessKind::ScheduledGrant),
+            _ => None,
         }
     }
 }
 
-struct CheckedGrantBatch {
-    facts: Arc<[CheckedProgressionGrant]>,
-    sql_input: Option<String>,
-}
-
-pub(crate) type SelectionPools = Vec<(
-    RecordKey,
-    atlas_record::progression::access::selectable::Pool,
-    u8,
-)>;
-#[derive(Default)]
-pub(crate) struct ProgressionGrantCache {
-    pub(super) substitutions:
-        RefCell<BTreeMap<RecordKey, crate::progression_substitutions::SubstitutionReview>>,
-    pub(crate) ambition_members: std::cell::OnceCell<String>,
-    pub(crate) paragon_members: std::cell::OnceCell<String>,
-    pub(crate) selections: std::cell::OnceCell<SelectionPools>,
-    batches: RefCell<BTreeMap<GrantScope, CheckedGrantBatch>>,
-    pub(super) provider_sources: RefCell<BTreeMap<RecordKey, Arc<SourceBackedRecord>>>,
-}
-
-struct GrantCandidate {
-    source_id: i64,
-    target_id: i64,
-    occurrence_id: i64,
+struct AwardWitness {
     target: RecordKey,
+    lane: String,
+    role: Option<String>,
     field: String,
-    authored_target: String,
+    occurrence: Option<String>,
+    address: (RecordKey, EffectAddress),
+    edge: i64,
 }
 
-impl GrantCandidate {
-    fn check(self, source: &SourceBackedRecord) -> Option<CheckedProgressionGrant> {
-        if atlas_record::progression::feat_substitutions()
-            .any(|claim| claim.reserves_rule(source, &self.field, &self.target))
-        {
-            return None;
-        }
-        let (kind, level) = if source.key().pack().as_str() == "classes" {
-            (
-                ProgressionAccessKind::ScheduledGrant,
-                checked_class_grant_level(source, &self.field, &self.authored_target)?,
-            )
-        } else if grants_fixed_feat(source, &self.field, &self.authored_target) {
-            (
-                ProgressionAccessKind::FixedGrant,
-                feat_facts(source).map(|(level, _, _, _)| level),
-            )
-        } else {
-            return None;
-        };
-        Some(CheckedProgressionGrant {
-            target: self.target,
-            kind,
-            level,
-            evidence: SourceContentLocator {
-                record: source.key().clone(),
-                owners: Vec::new(),
-                field: self.field,
-            },
-            source_id: self.source_id,
-            target_id: self.target_id,
-            occurrence_id: self.occurrence_id,
-        })
+fn witness(row: &Row<'_>) -> Result<AwardWitness, IndexError> {
+    if row.get::<_, i64>(10)? != -1 {
+        return Err(IndexError::Invalid(
+            "unexpected member on record award".into(),
+        ));
     }
+    Ok(AwardWitness {
+        address: (
+            indexed_key(row.get(0)?)?,
+            EffectAddress(row.get(1)?, row.get(2)?, row.get(3)?),
+        ),
+        edge: row.get(4)?,
+        target: indexed_key(row.get(5)?)?,
+        lane: row.get(6)?,
+        role: row.get(7)?,
+        field: row.get(8)?,
+        occurrence: row.get(9)?,
+    })
 }
 
 impl SqliteIndexReader {
-    /// Read checked grants incident on one exact record in the given direction.
-    pub fn checked_progression_grants(
-        &self,
-        key: &RecordKey,
-        direction: SourceRelationshipDirection,
-    ) -> Result<Arc<[CheckedProgressionGrant]>, IndexError> {
-        self.with_checked_grants(GrantScope::at(key, direction), |batch| {
-            Ok(Arc::clone(&batch.facts))
-        })
-    }
-
-    /// Bound the checked schedule read to the native providers of one selected page.
-    pub fn checked_class_schedules(
-        &self,
-        keys: &[RecordKey],
-    ) -> Result<Arc<[CheckedProgressionGrant]>, IndexError> {
-        if keys.len() > CLASSES.len() || keys.iter().any(|key| key.pack().as_str() != "classes") {
-            return Err(IndexError::Invalid(
-                "invalid progression class selection".into(),
-            ));
-        }
-        match keys {
-            [] => Ok(Arc::from([])),
-            [key] => self.checked_progression_grants(key, SourceRelationshipDirection::Outgoing),
-            _ => self.with_checked_grants(GrantScope::Classes(keys.to_vec()), |batch| {
-                Ok(Arc::clone(&batch.facts))
-            }),
-        }
-    }
-
-    pub(crate) fn progression_grant_input(
-        &self,
-        endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
-    ) -> Result<String, IndexError> {
-        let scope = endpoint.map_or(GrantScope::All, |(key, direction)| {
-            GrantScope::at(key, direction)
-        });
-        self.with_checked_grants(scope, |batch| {
-            if let Some(input) = &batch.sql_input {
-                return Ok(input.clone());
-            }
-            let rows = batch
-                .facts
-                .iter()
-                .map(|grant| {
-                    (
-                        grant.source_id,
-                        grant.target_id,
-                        grant.kind,
-                        grant.occurrence_id,
-                        grant.level,
-                        &grant.evidence,
-                    )
-                })
-                .collect::<Vec<_>>();
-            let input = serde_json::to_string(&rows)?;
-            batch.sql_input = Some(input.clone());
-            Ok(input)
-        })
-    }
-
-    fn with_checked_grants<T>(
-        &self,
-        scope: GrantScope,
-        read: impl FnOnce(&mut CheckedGrantBatch) -> Result<T, IndexError>,
-    ) -> Result<T, IndexError> {
-        let mut batches = self.progression_grants.batches.borrow_mut();
-        let batch = match batches.entry(scope) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => {
-                let facts = self.load_checked_grants(entry.key())?.into();
-                entry.insert(CheckedGrantBatch {
-                    facts,
-                    sql_input: None,
-                })
-            }
-        };
-        read(batch)
-    }
-
     pub(crate) fn progression_pack_applies(&self, key: &RecordKey) -> bool {
         reference_pack_applies(
             self.context().reference_preparation.as_ref(),
@@ -216,291 +85,449 @@ impl SqliteIndexReader {
         )
     }
 
-    fn load_checked_grants(
+    pub(super) fn incident_awards(
         &self,
-        scope: &GrantScope,
-    ) -> Result<Vec<CheckedProgressionGrant>, IndexError> {
-        let (position, key) = match scope {
-            GrantScope::All => ("", None),
-            GrantScope::Incoming(key) => ("t.key=?1 AND", Some(key)),
-            GrantScope::Outgoing(key) => ("r.key=?1 AND", Some(key)),
-            GrantScope::Classes(_) => ("r.key IN (SELECT value FROM json_each(?1)) AND", None),
+        key: &RecordKey,
+        direction: SourceRelationshipDirection,
+        lane: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<ProgressionAward>, bool), IndexError> {
+        let (near, far, source, target) = match direction {
+            SourceRelationshipDirection::Incoming => {
+                ("target_record_id", "source_record_id", "v.neighbor", "?1")
+            }
+            SourceRelationshipDirection::Outgoing => {
+                ("source_record_id", "target_record_id", "?1", "v.neighbor")
+            }
         };
-        if key.is_some_and(|key| !self.progression_pack_applies(key)) {
-            return Ok(Vec::new());
-        }
-        let key = match scope {
-            GrantScope::Classes(keys) => Some(serde_json::to_string(
-                &keys.iter().map(ToString::to_string).collect::<Vec<_>>(),
-            )?),
-            _ => key.map(ToString::to_string),
-        };
-        let sql = format!(
-            "SELECT o.record_id,o.target_record_id,o.occurrence_id,r.key,r.content_hash,t.key,
-                    o.field_path,o.authored_target
-             FROM relationship_occurrences o JOIN records r ON r.record_id=o.record_id
-             JOIN records t ON t.record_id=o.target_record_id
-             WHERE {position} o.kind='DeclaredGrant' AND o.origin='structured'
-               AND o.resolution='resolved_record' AND o.authored_target IS NOT NULL
-               AND o.owners_json='[]' AND r.record_id<>t.record_id AND t.document_kind<>'Macro'
-               AND ((r.pack_id='classes' AND r.document_kind='Item' AND r.source_type='class'
-                    AND o.field_path GLOB '/system/items/*/uuid')
-                 OR ({FIXED_FEAT_GRANT_CANDIDATE}))"
-        );
+        let requested = limit.saturating_add(1).min(i64::MAX as usize);
+        let sql=format!(
+            "WITH edges AS MATERIALIZED (
+                SELECT other.key neighbor,e.grant_part,e.step_index,e.effect_index,e.edge_id,
+                       other.level,other.name_lookup_key,e.ordinal,
+                       e.lane,e.role,e.field_path,e.occurrence_path,e.member_index
+                FROM progression_edges e JOIN records other ON other.record_id=e.{far}
+                WHERE e.kind='award' AND e.{near}=(SELECT record_id FROM records WHERE key=?1) AND {lane}
+            ), visible AS (
+                SELECT DISTINCT neighbor,level,name_lookup_key FROM edges
+                ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
+            )
+            SELECT {source},e.grant_part,e.step_index,e.effect_index,e.edge_id,
+                   {target},e.lane,e.role,e.field_path,e.occurrence_path,e.member_index
+            FROM visible v JOIN edges e ON e.neighbor=v.neighbor
+            ORDER BY v.level IS NULL,v.level,v.name_lookup_key,v.neighbor,e.ordinal");
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&sql)?;
-        let mut rows = statement.query(params_from_iter(key.iter()))?;
-        let mut candidates = BTreeMap::<_, Vec<_>>::new();
+        let mut rows = statement.query(params![key.to_string(), requested, offset])?;
+        let mut selected = Vec::new();
+        let mut groups = 0;
         while let Some(row) = rows.next()? {
-            let source = indexed_key(row.get(3)?)?;
-            let target = indexed_key(row.get(5)?)?;
-            if !self.progression_pack_applies(&source) || !self.progression_pack_applies(&target) {
-                continue;
-            }
-            if source.pack().as_str() == "classes" {
-                let hash: String = row.get(4)?;
-                if !CLASSES
-                    .iter()
-                    .any(|class| class.id == source.id().as_str() && class.sha256 == hash)
-                {
-                    continue;
+            let current = witness(row)?;
+            if selected.last().is_none_or(|previous: &AwardWitness| {
+                previous.address.0 != current.address.0 || previous.target != current.target
+            }) {
+                groups += 1;
+                if groups > limit {
+                    break;
                 }
             }
-            candidates.entry(source).or_default().push(GrantCandidate {
-                source_id: row.get(0)?,
-                target_id: row.get(1)?,
-                occurrence_id: row.get(2)?,
-                target,
-                field: row.get(6)?,
-                authored_target: row.get(7)?,
-            });
+            selected.push(current);
         }
-
-        let mut providers = self.progression_grants.provider_sources.borrow_mut();
-        let mut grants = Vec::new();
-        candidates.retain(|key, entries| {
-            if let Some(source) = providers.get(key) {
-                grants.extend(entries.drain(..).filter_map(|entry| entry.check(source)));
-                false
-            } else {
-                true
-            }
-        });
-        let keys = candidates.keys().cloned().collect::<Vec<_>>();
-        for batch in keys.chunks(256) {
-            let sources = self.read_source_records(batch)?;
-            if sources.len() != batch.len() {
-                return Err(IndexError::Invalid(
-                    "progression grant provider has no source snapshot".into(),
-                ));
-            }
-            for source in sources {
-                let entries = candidates.remove(source.key()).ok_or_else(|| {
-                    IndexError::Invalid(
-                        "progression grant provider differs from its candidate".into(),
-                    )
-                })?;
-                let before = grants.len();
-                grants.extend(entries.into_iter().filter_map(|entry| entry.check(&source)));
-                // Reuse only admitted incident providers. A broad search over
-                // all grant candidates must not retain the corpus of feat bodies.
-                if source.key().pack().as_str() == "classes"
-                    || (key.is_some() && before < grants.len() && providers.len() < 256)
-                {
-                    providers.insert(source.key().clone(), Arc::new(source));
-                }
-            }
-        }
-        grants.sort_by_key(|grant| grant.occurrence_id);
-        Ok(grants)
+        Ok((self.awards(selected)?, groups > limit))
     }
 
-    /// Share bodies already decoded by the checked-grant reader in this
-    /// snapshot. Fetch only remaining providers selected for qualification.
-    pub fn progression_grant_sources(
-        &self,
-        keys: &[RecordKey],
-    ) -> Result<BTreeMap<RecordKey, Arc<SourceBackedRecord>>, IndexError> {
-        if keys.len() > 256 {
-            return Err(IndexError::Limit(
-                "grant provider batch exceeds 256 records".into(),
-            ));
-        }
-        let providers = self.progression_grants.provider_sources.borrow();
-        let mut selected = BTreeMap::new();
-        let mut missing = Vec::new();
-        for key in keys {
-            if let Some(source) = providers.get(key) {
-                selected.insert(key.clone(), Arc::clone(source));
-            } else {
-                missing.push(key.clone());
-            }
-        }
-        for source in self.read_source_records(&missing)? {
-            selected.insert(source.key().clone(), Arc::new(source));
-        }
-        Ok(selected)
-    }
-
-    /// Read feat slot levels from the same verified class body used to check its grants.
-    pub fn progression_class_feat_levels(&self, key: &RecordKey) -> Result<Vec<u64>, IndexError> {
-        let mut classes = self.progression_grants.provider_sources.borrow_mut();
-        let source = match classes.entry(key.clone()) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => {
-                if key.pack().as_str() != "classes" || !self.progression_pack_applies(key) {
-                    return Ok(Vec::new());
-                }
-                let Some(summary) = self.read_summary(key)? else {
-                    return Ok(Vec::new());
-                };
-                if verified_class(&summary).is_none() {
-                    return Ok(Vec::new());
-                }
-                let source = self.read_source_record(key)?.ok_or_else(|| {
-                    IndexError::Invalid("verified progression class has no source snapshot".into())
-                })?;
-                entry.insert(Arc::new(source))
-            }
-        };
-        let SourceNodeView::Item(ItemSourceView::ClassSource(class)) =
-            SourceNodeView::from(source.source())
-        else {
+    fn awards(&self, witnesses: Vec<AwardWitness>) -> Result<Vec<ProgressionAward>, IndexError> {
+        if witnesses.is_empty() {
             return Ok(Vec::new());
-        };
-        Ok(class
-            .system
-            .as_value()
-            .and_then(|system| system.class_feat_levels.as_value())
-            .and_then(|levels| levels.value.as_value())
+        }
+        let keys = witnesses
+            .iter()
+            .map(|w| (w.address.0.clone(), w.address.1.0))
+            .collect();
+        self.count_statement();
+        let grants = bodies(self.native()?, &keys)?;
+        let mut seen = std::collections::BTreeSet::new();
+        witnesses
             .into_iter()
-            .flatten()
-            .filter_map(|level| level.as_u64())
-            .collect())
+            .map(|w| {
+                let (owner, EffectAddress(part, step, effect)) = w.address;
+                let invalid = || IndexError::Invalid("unresolved or repeated award witness".into());
+                let (key, grant) = grants.get_key_value(&(owner, part)).ok_or_else(invalid)?;
+                if !seen.insert((key, step, effect)) {
+                    return Err(invalid());
+                }
+                let award = grant.award(step, effect).ok_or_else(invalid)?;
+                let receipt = &award.receipt;
+                if receipt.target != w.target
+                    || receipt.lane.as_str() != w.lane
+                    || receipt.role.as_str() != w.role.as_deref()
+                    || receipt.field != w.field
+                    || receipt.occurrence != w.occurrence
+                {
+                    return Err(IndexError::Invalid(
+                        "addressed receipt disagrees with its award witness".into(),
+                    ));
+                }
+                Ok(ProgressionAward {
+                    owner: key.0.clone(),
+                    award,
+                    edge: w.edge,
+                })
+            })
+            .collect()
+    }
+
+    /// The pool picker needs membership alone. Do not decode the bodies of
+    /// all class features just to advertise the pool.
+    pub fn progression_grant_kinds(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Vec<ProgressionAccessKind>, IndexError> {
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(
+            "SELECT DISTINCT lane FROM progression_edges WHERE kind='award' AND lane IN ('fixed','scheduled')
+             AND source_record_id=(SELECT record_id FROM records WHERE key=?1)")?;
+        let values =
+            stmt.query_map([key.to_string()], |row| match row.get_ref(0)?.as_str()? {
+                "fixed" => Ok(ProgressionAccessKind::FixedGrant),
+                "scheduled" => Ok(ProgressionAccessKind::ScheduledGrant),
+                _ => Err(rusqlite::Error::InvalidQuery),
+            })?;
+        Ok(values.collect::<Result<_, _>>()?)
+    }
+
+    /// Collect only class slots and grant parts addressed by this selected
+    /// page. The class roster, receipt and effect must agree on the same slot.
+    /// A feat selector supplied by a fixed feature (Improved Flexibility) is
+    /// distinct from a choice of features. Only the latter excludes the slot.
+    pub fn normal_entry(
+        &self,
+        needs: &BTreeMap<RecordKey, Needs>,
+    ) -> Result<BTreeMap<RecordKey, Vec<Support>>, IndexError> {
+        use atlas_record::progression::class_sources::ClassFeature;
+        let requests = needs
+            .iter()
+            .filter(|(_, n)| n.training || !n.features.is_empty() || !n.companions.is_empty())
+            .map(|(k, n)| (k, &n.features, n.training, &n.companions))
+            .collect::<Vec<_>>();
+        if requests.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(
+            "WITH selected AS MATERIALIZED (
+               SELECT r.key,r.name,r.level,r.record_id,h.companions_json,
+                      json_extract(h.advancement_json,'$.features.value') features,
+                      json_extract(k.value,'$[1]') wanted,
+                      json_extract(k.value,'$[2]') training,
+                      json_extract(k.value,'$[3]') companions
+               FROM json_each(?1) k
+               JOIN records r ON r.key=json_extract(k.value,'$[0]')
+               JOIN record_progression h ON h.record_id=r.record_id AND h.part=0
+               WHERE (r.source_type='class' AND json_extract(h.advancement_json,'$.slug') IS NOT NULL)
+                 OR (r.source_type='feat' AND h.companions_json IS NOT NULL)
+             ), slots AS (
+               SELECT p.key, f.value feature, t.name, t.level, h.companions_json, p.wanted, p.companions,
+                      count(*) OVER (PARTITION BY p.key,t.key) copies
+               FROM selected p CROSS JOIN json_each(p.features) f
+               CROSS JOIN records t ON t.key=json_extract(f.value,'$.target')
+               CROSS JOIN ability_projection a ON a.root_record_id=t.record_id AND a.category='classfeature'
+               LEFT JOIN record_progression h ON h.record_id=t.record_id AND h.part=0
+               WHERE t.pack_id='classfeatures' AND t.source_type='feat' AND t.name IS NOT NULL
+                 AND typeof(t.level)='integer' AND t.level BETWEEN 1 AND 255
+                 AND h.requirements_json IS NULL AND h.choices_json IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM progression_edges e WHERE e.source_record_id=t.record_id AND e.kind='feat_access')
+             )
+             SELECT key, feature, name, level, companions_json, NULL, NULL, NULL
+             FROM slots s WHERE copies=1 AND (json_extract(feature,'$.target') IN (SELECT value FROM json_each(s.wanted))
+               OR (companions_json IS NOT NULL AND json_array_length(companions)>0))
+             UNION ALL
+             SELECT p.key, NULL, NULL, NULL, NULL, o.grant_part,o.step_index,o.effect_index
+             FROM selected p CROSS JOIN progression_outcomes o ON o.owner_record_id=p.record_id
+             WHERE p.training AND p.features IS NOT NULL AND o.field_path GLOB '/system/trainedSkills/value/*'
+             UNION ALL
+             SELECT key,NULL,name,level,companions_json,NULL,NULL,NULL
+             FROM selected WHERE companions_json IS NOT NULL AND json_array_length(companions)>0
+               AND name IS NOT NULL AND typeof(level)='integer' AND level BETWEEN 1 AND 255"
+        )?;
+        let mut rows = statement.query([serde_json::to_string(&requests)?])?;
+        let mut selected = Vec::new();
+        let mut parts = std::collections::BTreeSet::new();
+        let mut facts = BTreeMap::<RecordKey, Vec<Support>>::new();
+        while let Some(row) = rows.next()? {
+            let owner = indexed_key(row.get(0)?)?;
+            let feature = row
+                .get::<_, Option<String>>(1)?
+                .map(|f| serde_json::from_str::<ClassFeature>(&f))
+                .transpose()?;
+            let address = match &feature {
+                Some(f) => f.receipt,
+                None => row
+                    .get::<_, Option<usize>>(5)?
+                    .map(|part| -> rusqlite::Result<_> {
+                        Ok(EffectAddress(part, row.get(6)?, row.get(7)?))
+                    })
+                    .transpose()?,
+            };
+            let companions: Vec<(
+                atlas_domain::CompanionCapability,
+                atlas_record::progression::companions::CompanionProvider,
+            )> = row
+                .get::<_, Option<String>>(4)?
+                .map(|s| serde_json::from_str(&s))
+                .transpose()?
+                .unwrap_or_default();
+            let capability = companions.into_iter().find_map(|(cap, p)| {
+                (!p.special
+                    && &p.key
+                        == feature
+                            .as_ref()
+                            .and_then(|f| f.target.as_ref())
+                            .unwrap_or(&owner)
+                    && needs[&owner].companions.contains(&cap))
+                .then_some(cap)
+            });
+            if let Some(address) = address {
+                parts.insert((owner.clone(), address.0));
+                selected.push((
+                    owner,
+                    address,
+                    feature,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<u8>>(3)?,
+                    capability,
+                ));
+            } else if feature.is_none()
+                && owner.pack().as_str() == "feats-srd"
+                && let Some(capability) = capability
+            {
+                let fact = Support::companion(
+                    &owner,
+                    atlas_record::progression::access::description().into(),
+                    row.get(3)?,
+                    owner.clone(),
+                    row.get(2)?,
+                    capability,
+                );
+                facts.entry(owner).or_default().push(fact);
+            }
+        }
+        if !parts.is_empty() {
+            self.count_statement();
+        }
+        let grants = bodies(self.native()?, &parts)?;
+        for (owner, EffectAddress(part, step, effect), feature, name, level, capability) in selected
+        {
+            let grant = &grants[&(owner.clone(), part)].grant;
+            let item = match (feature, name, level) {
+                (Some(f), Some(name), Some(level)) => {
+                    Support::scheduled(&owner, &f, grant, name, level)
+                }
+                (None, None, None) => Support::training(&owner, grant, step, effect),
+                _ => {
+                    return Err(IndexError::Invalid(
+                        "inconsistent class entry evidence".into(),
+                    ));
+                }
+            };
+            if let Some(support) = item {
+                let entries = facts.entry(owner.clone()).or_default();
+                if let Some(capability) = capability
+                    && let Established::Feature { key, name } = &support.fact
+                {
+                    entries.push(Support::companion(
+                        &owner,
+                        support.source.field.clone(),
+                        support.level,
+                        key.clone(),
+                        name.clone(),
+                        capability,
+                    ));
+                }
+                entries.push(support);
+            }
+        }
+        Ok(facts)
+    }
+
+    pub fn checked_progression_grants(
+        &self,
+        key: &RecordKey,
+        direction: SourceRelationshipDirection,
+    ) -> Result<Vec<ProgressionAward>, IndexError> {
+        let (mut awards, _) = self.incident_awards(
+            key,
+            direction,
+            "e.lane IN ('fixed','scheduled')",
+            0,
+            usize::MAX,
+        )?;
+        awards.sort_by_key(|a| a.edge);
+        Ok(awards)
+    }
+
+    pub(crate) fn progression_grants_by_id(
+        &self,
+        ids: &[i64],
+    ) -> Result<Vec<ProgressionAward>, IndexError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(
+            "SELECT s.key,e.grant_part,e.step_index,e.effect_index,e.edge_id,
+                    t.key,e.lane,e.role,e.field_path,e.occurrence_path,e.member_index
+             FROM json_each(?1) ids CROSS JOIN progression_edges e ON e.edge_id=ids.value
+             JOIN records s ON s.record_id=e.source_record_id
+             JOIN records t ON t.record_id=e.target_record_id
+             WHERE e.kind='award' AND e.lane IN ('fixed','scheduled') ORDER BY ids.key",
+        )?;
+        let mut rows = statement.query([serde_json::to_string(ids)?])?;
+        let mut selected = Vec::new();
+        while let Some(row) = rows.next()? {
+            selected.push(witness(row)?);
+        }
+        if selected.len() != ids.len() {
+            return Err(IndexError::Invalid("missing progression award".into()));
+        }
+        self.awards(selected)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{foundation_tests::record, test_support::open_reader};
-    use serde_json::json;
+    use crate::{
+        SourceRelationshipDirection::{Incoming, Outgoing},
+        test_support::open_reader,
+    };
 
     #[test]
-    fn scheduled_grant_verifies_the_exact_declaration_without_requiring_a_level() {
-        let authored_target = "Compendium.pf2e.classfeatures.Item.grantedfeat00001";
-        let class = record(
-            "classes",
-            "Item",
-            json!({
-                "_id": "classfixture0001", "name": "Class Fixture", "type": "class",
-                "system": {"items": {"fixture": {"uuid": authored_target}}}
-            }),
-        );
-        let candidate = |field: &str, authored_target: &str| GrantCandidate {
-            source_id: 1,
-            target_id: 2,
-            occurrence_id: 3,
-            target: "classfeatures:grantedfeat00001".parse().unwrap(),
-            field: field.into(),
-            authored_target: authored_target.into(),
-        };
-        let field = "/system/items/fixture/uuid";
-        let checked = candidate(field, authored_target)
-            .check(&class.record)
-            .unwrap();
-        assert_eq!(checked.kind, ProgressionAccessKind::ScheduledGrant);
-        assert_eq!(checked.level, None);
-        assert_eq!(checked.evidence.field, field);
-        assert_eq!(checked.evidence.record, *class.record.key());
-        assert!(
-            candidate(field, "Compendium.pf2e.classfeatures.Item.otherfeat0000001")
-                .check(&class.record)
-                .is_none()
-        );
-        assert!(
-            candidate("/system/items/missing/uuid", authored_target)
-                .check(&class.record)
-                .is_none()
-        );
-    }
-
-    #[test]
-    #[ignore = "requires the pinned full corpus path in ATLAS_PROGRESSION_CORPUS"]
-    fn checked_schedule_batch_matches_single_provider_reads_and_reuses_bodies() {
+    #[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+    fn normal_entry_uses_prepared_training_distinct_scheduled_receipts_and_prior_companions() {
+        use atlas_domain::{CompanionCapability, ProficiencySubject};
         let path = std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap();
         let reader = open_reader(&path).unwrap();
-        let classes = [
-            "classes:8zn3cD6GSmoo1LW4",
-            "classes:bYDXk9HUMKOuym9h",
-            "classes:RwjIZzIxzPpUglnK",
-        ]
-        .map(|key| RecordKey::parse(key).unwrap());
-        let batch = reader.checked_class_schedules(&classes).unwrap();
-        let metrics = reader.read_metrics();
-        assert_eq!(metrics.source_body_decodes, 3);
-        assert!(Arc::ptr_eq(
-            &batch,
-            &reader.checked_class_schedules(&classes).unwrap()
-        ));
-        assert_eq!(reader.read_metrics(), metrics);
-        assert_eq!(
-            reader.progression_grant_sources(&classes).unwrap().len(),
-            classes.len()
-        );
-        for key in classes {
-            let one = reader
-                .checked_class_schedules(std::slice::from_ref(&key))
-                .unwrap();
-            assert!(!one.is_empty());
-            assert!(
-                batch
-                    .iter()
-                    .filter(|grant| grant.evidence.record == key)
-                    .eq(one.iter())
-            );
-        }
-        assert_eq!(
-            reader.read_metrics().source_body_decodes,
-            metrics.source_body_decodes
-        );
+        let fighter: RecordKey = "classes:8zn3cD6GSmoo1LW4".parse().unwrap();
+        let wizard: RecordKey = "classes:RwjIZzIxzPpUglnK".parse().unwrap();
+        let witch: RecordKey = "classes:bYDXk9HUMKOuym9h".parse().unwrap();
+        let beastmaster: RecordKey = "feats-srd:wdmUH6hdat7jpEWt".parse().unwrap();
+        let bravery: RecordKey = "classfeatures:GJKJafDGuX4BeAeN".parse().unwrap();
+        let thesis: RecordKey = "classfeatures:M89l9FOnjHe63wD7".parse().unwrap();
+        let needs = BTreeMap::from([
+            (
+                fighter.clone(),
+                Needs {
+                    features: [bravery.clone()].into(),
+                    ..Needs::default()
+                },
+            ),
+            (
+                wizard.clone(),
+                Needs {
+                    training: true,
+                    features: [thesis].into(),
+                    companions: [CompanionCapability::Familiar].into(),
+                },
+            ),
+            (
+                witch.clone(),
+                Needs {
+                    companions: [CompanionCapability::Familiar].into(),
+                    ..Needs::default()
+                },
+            ),
+            (
+                beastmaster.clone(),
+                Needs {
+                    companions: [CompanionCapability::AnimalCompanion].into(),
+                    ..Needs::default()
+                },
+            ),
+        ]);
+        reader.reset_read_metrics();
+        let result = reader.normal_entry(&needs).unwrap();
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
         assert!(
-            reader
-                .checked_class_schedules(&[RecordKey::parse("feats-srd:N7dTFxpjXGn4ddq8").unwrap()])
-                .is_err()
+            result[&fighter].iter().any(|s| s.level == 3
+                && matches!(&s.fact, Established::Feature{key,..} if key==&bravery))
         );
+        assert!(result[&wizard].iter().any(|s|matches!(&s.fact,Established::Training(ProficiencySubject::Skill{name}) if name=="Arcana")));
+        assert!(
+            result[&wizard]
+                .iter()
+                .all(|s| matches!(s.fact, Established::Training(_)))
+        );
+        assert!(result[&witch].iter().any(|s| s.level == 1
+            && matches!(
+                &s.fact,
+                Established::Companion {
+                    capability: CompanionCapability::Familiar,
+                    ..
+                }
+            )));
+        assert!(result[&beastmaster].iter().any(|s| s.level == 2
+            && matches!(
+                &s.fact,
+                Established::Companion {
+                    capability: CompanionCapability::AnimalCompanion,
+                    ..
+                }
+            )));
     }
 
     #[test]
-    #[ignore = "requires the pinned full corpus path in ATLAS_PROGRESSION_CORPUS"]
-    fn pinned_fighter_grants_and_slots_share_one_verified_class_decode() {
+    #[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+    fn fighter_schedule_and_substituted_heritage_use_only_prepared_awards() {
         let path = std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap();
+        let reader = open_reader(&path).unwrap();
         let fighter = "classes:8zn3cD6GSmoo1LW4".parse().unwrap();
-        let reactive_strike = "classfeatures:hmShTfPOcTaKgbf4".parse().unwrap();
-        for slots_first in [false, true] {
-            let reader = open_reader(&path).unwrap();
-            let slots = || reader.progression_class_feat_levels(&fighter).unwrap();
-            let grants = || {
-                reader
-                    .checked_progression_grants(&fighter, SourceRelationshipDirection::Outgoing)
-                    .unwrap()
-            };
-            if slots_first {
-                assert!(slots().contains(&1));
-            }
-            let checked = grants();
-            assert!(checked.iter().any(|grant| {
-                grant.kind == ProgressionAccessKind::ScheduledGrant
-                    && grant.target == reactive_strike
-                    && grant.level == Some(1)
-                    && grant.evidence.field == "/system/items/EYY9w/uuid"
-            }));
-            assert!(slots().contains(&1));
-            let metrics = reader.read_metrics();
-            assert_eq!(metrics.source_body_decodes, 1);
-            assert!(Arc::ptr_eq(&checked, &grants()));
-            assert!(slots().contains(&1));
-            assert_eq!(reader.read_metrics(), metrics);
+        let strike: RecordKey = "classfeatures:hmShTfPOcTaKgbf4".parse().unwrap();
+        reader.reset_read_metrics();
+        assert!(
+            reader
+                .progression_class_feat_levels(&fighter)
+                .unwrap()
+                .contains(&1)
+        );
+        let checked = reader
+            .checked_progression_grants(&fighter, Outgoing)
+            .unwrap();
+        assert!(checked.iter().any(|grant| grant.access_kind()
+            == Some(ProgressionAccessKind::ScheduledGrant)
+            && grant.award.receipt.target == strike
+            && grant.award.timing.earliest_level == Some(1)
+            && grant.award.receipt.field == "/system/items/EYY9w/uuid"));
+        let owner = RecordKey::parse("heritages:PQuJEYI0UFl8W7fH").unwrap();
+        let first = reader
+            .read_declared_grant_paths(&owner, Outgoing, 0, 1)
+            .unwrap();
+        let second = reader
+            .read_declared_grant_paths(&owner, Outgoing, 1, 1)
+            .unwrap();
+        assert!(first.has_more && !second.has_more);
+        assert_ne!(
+            first.entries[0].award.receipt.target,
+            second.entries[0].award.receipt.target
+        );
+        for entry in first.entries.iter().chain(&second.entries) {
+            let pair = entry.award.receipt.substitution.as_ref().unwrap();
+            assert_eq!(
+                entry.award.receipt.occurrence.is_some(),
+                entry.award.receipt.target == pair.replacement
+            );
+            let reverse = reader
+                .read_declared_grant_paths(&entry.award.receipt.target, Incoming, 0, 50)
+                .unwrap();
+            let matches = reverse
+                .entries
+                .iter()
+                .filter(|p| p.owner == owner)
+                .collect::<Vec<_>>();
+            assert_eq!(matches.len(), 1);
+            assert_eq!(matches[0].award.receipt, entry.award.receipt);
         }
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
     }
 }

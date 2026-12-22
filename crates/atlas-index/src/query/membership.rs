@@ -4,24 +4,34 @@ use super::{
     catalog::{Binding, Descriptor},
     compiler::{
         bound_field, checked_descriptor, comparison_operator, compile_node, family_applicability,
-        parameter, scalar,
+        parameter, projected_members, scalar,
     },
 };
 use atlas_domain::{QueryExpression, QueryPredicate, QuerySetMatch};
 use rusqlite::types::Value;
 
+/// Scoped reads already have a small candidate set (including the empty set).
+/// A broad query can instead drive eligibility from the member index.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RootScope {
+    Broad,
+    Candidate,
+}
+
 pub(crate) fn compile_root_membership(
     query: &ValidatedQuery,
     reader: Option<&crate::SqliteIndexReader>,
+    scope: RootScope,
 ) -> Result<(String, Vec<Value>), crate::IndexError> {
     let mut parameters = Vec::new();
-    let expression = accepted(query.predicate(), reader, &mut parameters)?;
+    let expression = accepted(query.predicate(), reader, scope, &mut parameters)?;
     Ok((expression, parameters))
 }
 
 fn accepted(
     predicate: &QueryPredicate,
     reader: Option<&crate::SqliteIndexReader>,
+    scope: RootScope,
     parameters: &mut Vec<Value>,
 ) -> Result<String, crate::IndexError> {
     let optimized = match &predicate.expression {
@@ -49,11 +59,36 @@ fn accepted(
             let descriptor = checked_descriptor(None, field)?;
             set_membership(descriptor, *op, values, parameters)?
         }
+        QueryExpression::Exists {
+            collection,
+            predicate,
+            ..
+        } if scope == RootScope::Broad => {
+            let descriptor = checked_descriptor(None, collection)?;
+            if let Some(members) = projected_members(descriptor, "c") {
+                // A WHERE restriction accepts only true witnesses, exactly as
+                // EXISTS ... IS TRUE does at the positive root. Keep the full
+                // nullable child, including its own OR / NOT and absence tests.
+                let child = compile_node(predicate, Some(collection), reader, parameters)?;
+                Some(applicable(
+                    descriptor,
+                    format!(
+                        "r.record_id IN (SELECT {} FROM {} AND ({child}))",
+                        members.owner, members.relation
+                    ),
+                ))
+            } else {
+                None
+            }
+        }
+        QueryExpression::ProgressionFrom { .. } | QueryExpression::ProgressionFromAnchor { .. } => {
+            Some(compile_node(predicate, None, reader, parameters)?)
+        }
         QueryExpression::AllOf { children } => Some(format!(
             "({})",
             children
                 .iter()
-                .map(|child| accepted(child, reader, parameters))
+                .map(|child| accepted(child, reader, scope, parameters))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(" AND ")
         )),

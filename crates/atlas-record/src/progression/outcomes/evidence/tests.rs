@@ -1,13 +1,8 @@
 use super::*;
-use crate::progression::tests::{GrantFixture, record};
+use crate::progression::tests::{GrantFixture, fixture, record};
+use atlas_domain::GuardTest;
 use atlas_domain::SkillGroup;
 use serde_json::{Value, json};
-
-fn source(path: &str) -> Value {
-    let root = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap());
-    let file = root.join(format!("packs/pf2e/{path}.json"));
-    serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
-}
 
 fn is_lore(row: &ProficiencyOutcome) -> bool {
     matches!(
@@ -22,7 +17,7 @@ fn is_lore(row: &ProficiencyOutcome) -> bool {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_named_lore_and_conditional_choices() {
     let mut support = GrantFixture::default();
-    let additional = record("feats-srd", source("feats/skill/level-1/additional-lore"));
+    let additional = record("feats-srd", fixture("feats/skill/level-1/additional-lore"));
     support.observe(&additional);
     for (name, dir, lore) in [
         ("lion-blade", "", "Espionage Lore"),
@@ -35,7 +30,7 @@ fn pinned_named_lore_and_conditional_choices() {
         ("wylderheart", "", "Demon Lore"),
         ("gladiator", "", "Gladiatorial Lore"),
     ] {
-        let doc = source(&format!("feats/archetype/{name}/{dir}{name}-dedication"));
+        let doc = fixture(&format!("feats/archetype/{name}/{dir}{name}-dedication"));
         let owner = record("feats-srd", doc);
         assert_eq!(ProficiencySupport::dependencies(&owner), [additional.key()]);
         let evidence = support.interpret(&owner);
@@ -44,20 +39,20 @@ fn pinned_named_lore_and_conditional_choices() {
             !partial
                 .bindings()
                 .iter()
-                .any(|r| matches!(&r.subject,ProficiencySubject::Lore{name} if name==lore))
+                .any(|r| matches!(&r.effect.subject,ProficiencySubject::Lore{name} if name==lore))
         );
         assert!(
             partial
                 .bindings()
                 .iter()
-                .any(|r| is_lore(r) && r.lifetime.supports_permanent_training())
+                .any(|r| is_lore(&r.effect) && r.effect.lifetime.supports_permanent_training())
         );
         let subject = ProficiencySubject::Lore { name: lore.into() };
         assert_eq!(
             evidence
                 .bindings()
                 .iter()
-                .filter(|r| r.subject == subject && r.rank == Trained)
+                .filter(|r| r.effect.subject == subject && r.effect.rank == Trained)
                 .count(),
             1,
             "{name}"
@@ -65,34 +60,37 @@ fn pinned_named_lore_and_conditional_choices() {
         let bound = evidence.bindings();
         let choices = bound
             .iter()
-            .filter(|r| is_lore(r) && r.lifetime.supports_permanent_training())
+            .filter(|r| is_lore(&r.effect) && r.effect.lifetime.supports_permanent_training())
             .collect::<Vec<_>>();
         assert_eq!(choices.len(), 1, "{name}");
         assert_eq!(
-            choices[0].eligibility,
-            Some(OutcomeCondition::PriorRank {
+            choices[0].effect.eligibility,
+            Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject,
                 comparison: GrantComparison::AtLeast,
                 rank: ProficiencyState::Ranked(Trained)
-            })
+            }))
         );
 
         let grants = evidence.grants;
         let _ = evidence.diagnostics;
-        assert!(grants.iter().flat_map(|g| &g.alternatives).any(|g| {
+        assert!(grants.iter().flat_map(|g| g.rank_options()).any(|g| {
             g.picks == 1
                 && g.effects
                     .iter()
-                    .any(|e| is_lore(&e.effect) && e.effect.lifetime.supports_permanent_training())
+                    .any(|e| is_lore(e.effect) && e.effect.lifetime.supports_permanent_training())
         }));
     }
-    let mut doc = source("feats/archetype/hellbreaker/level-2/hellbreaker-dedication");
+    let mut doc = fixture("feats/archetype/hellbreaker/level-2/hellbreaker-dedication");
     let rows = support
         .interpret(&record("feats-srd", doc.clone()))
         .bindings();
-    let other = rows.iter().filter(|r| is_lore(r)).collect::<Vec<_>>();
+    let other = rows
+        .iter()
+        .filter(|r| is_lore(&r.effect))
+        .collect::<Vec<_>>();
     assert_eq!(other.len(), 1);
-    let Some(OutcomeCondition::Any(guards)) = &other[0].eligibility else {
+    let Some(ActivationCondition::Any(guards)) = &other[0].effect.eligibility else {
         panic!()
     };
     assert_eq!(guards.len(), 2);
@@ -100,16 +98,18 @@ fn pinned_named_lore_and_conditional_choices() {
         let subject = ProficiencySubject::Lore { name: name.into() };
         assert_eq!(
             rows.iter()
-                .filter(|r| r.subject == subject)
-                .map(|r| r.rank)
+                .filter(|r| r.effect.subject == subject)
+                .map(|r| r.effect.rank)
                 .collect::<Vec<_>>(),
             [Trained, Expert, Master, Legendary]
         );
-        assert!(guards.contains(&OutcomeCondition::PriorRank {
-            subject,
-            comparison: GrantComparison::AtLeast,
-            rank: ProficiencyState::Ranked(Trained)
-        }));
+        assert!(
+            guards.contains(&ActivationCondition::Test(GuardTest::PriorRank {
+                subject,
+                comparison: GrantComparison::AtLeast,
+                rank: ProficiencyState::Ranked(Trained)
+            }))
+        );
     }
     for field in [3, 4] {
         let mut partial = doc.clone();
@@ -118,24 +118,24 @@ fn pinned_named_lore_and_conditional_choices() {
             .unwrap()
             .remove(field);
         let rows = support.interpret(&record("feats-srd", partial)).bindings();
-        assert_eq!(rows.iter().filter(|r| is_lore(r)).count(), 1);
+        assert_eq!(rows.iter().filter(|r| is_lore(&r.effect)).count(), 1);
         assert_eq!(
             rows.iter()
-                .filter(|r| r.change == atlas_domain::ProficiencyChange::IncreaseOne)
+                .filter(|r| r.effect.change == atlas_domain::ProficiencyChange::IncreaseOne)
                 .count(),
             6
         );
     }
     doc["system"]["rules"][0]["predicate"] = json!(["class:rogue"]);
     let rows = proficiency_evidence(&record("feats-srd", doc)).bindings();
-    assert!(!rows.iter().any(is_lore));
+    assert!(!rows.iter().any(|r| is_lore(&r.effect)));
     assert!(
         !rows
             .iter()
-            .any(|r| matches!(r.subject, ProficiencySubject::Lore { .. }))
+            .any(|r| matches!(r.effect.subject, ProficiencySubject::Lore { .. }))
     );
 
-    let mut cat = source("feats/ancestry/catfolk/level-1/catfolk-lore");
+    let mut cat = fixture("feats/ancestry/catfolk/level-1/catfolk-lore");
     for (field, value) in [
         ("predicate", json!(["class:rogue"])),
         ("reevaluateOnUpdate", json!(true)),
@@ -152,7 +152,7 @@ fn pinned_named_lore_and_conditional_choices() {
             let rows = current.interpret(&owner).bindings();
             let lore = rows
                 .iter()
-                .filter_map(|r| match &r.subject {
+                .filter_map(|r| match &r.effect.subject {
                     ProficiencySubject::Lore { name } => Some(name.as_str()),
                     _ => None,
                 })
@@ -166,12 +166,12 @@ fn pinned_named_lore_and_conditional_choices() {
     assert!(
         !dup.bindings()
             .iter()
-            .any(|r| matches!(r.subject, ProficiencySubject::Lore { .. }))
+            .any(|r| matches!(r.effect.subject, ProficiencySubject::Lore { .. }))
     );
     assert!(
         dup.bindings()
             .iter()
-            .any(|r| matches!(r.subject, ProficiencySubject::Skill { .. }))
+            .any(|r| matches!(r.effect.subject, ProficiencySubject::Skill { .. }))
     );
 }
 
@@ -194,7 +194,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
         "feats/archetype/wild-hunter/level-8/wild-hunter-dedication",
         "feats/archetype/golden-league-xun/golden-league-xun-dedication",
         "feats/ancestry/versatile-heritages/talos/gildedsoul",
-        "feats/ancestry/lizardfolk/level-1/lizardfolk-lore",
         "feats/archetype/rogue/rogue-dedication",
         "feats/ancestry/shared-ancestry-feats/level-1/elemental-lore",
         "feats/ancestry/dwarf/level-1/dongun-education",
@@ -244,7 +243,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
             "heritages" => "heritages",
             _ => "feats-srd",
         };
-        let record = record(pack, source(path));
+        let record = record(pack, fixture(path));
         support.observe(&record);
         assert!(sources.insert(record.key().clone(), record).is_none());
     }
@@ -278,8 +277,8 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 for target in targets {
                     assert!(
                         rows.iter()
-                            .any(|r| r.written.as_ref() == Some(&review.clause)
-                                && r.subject
+                            .any(|r| r.effect.written.as_ref() == Some(&review.clause)
+                                && r.effect.subject
                                     == (ProficiencySubject::ClassCategory {
                                         category: target.category
                                     })),
@@ -300,7 +299,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 };
                 assert_eq!(dependencies.len(), grant.equipment.len());
                 assert_eq!(
-                    grant.branches().count(),
+                    grant.rank_steps().count(),
                     4 * (base.len() + additional.len() - grant.equipment.len())
                 );
             }
@@ -310,7 +309,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     let bound = evidence.bindings();
                     let rows = bound
                         .iter()
-                        .filter(|r| r.field == field)
+                        .filter(|r| r.effect.field == field)
                         .collect::<Vec<_>>();
                     assert_eq!(
                         rows.len(),
@@ -338,20 +337,21 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 let grants = evidence.grants;
                 let diagnostics = evidence.diagnostics;
                 assert_eq!(grants.len(), 1, "{diagnostics:?}");
-                assert_eq!(grants[0].alternatives[0].picks, 2);
-                assert_eq!(grants[0].alternatives[0].effects.len(), 8);
-                for branch in &grants[0].alternatives[0].effects {
+                let training = grants[0].rank_options().next().unwrap();
+                assert_eq!(training.picks, 2);
+                assert_eq!(training.effects.len(), 8);
+                for branch in &training.effects {
                     let stage = branch.effect.stage.as_ref().unwrap();
                     assert_eq!(stage.feature.is_some(), branch.effect.rank >= Master);
                     assert_eq!(stage.selector.is_some(), branch.effect.rank >= Master);
-                    assert_eq!(branch.effect.members.len(), STANDARD_SKILLS.len());
+                    assert_eq!(branch.members.len(), STANDARD_SKILLS.len());
                 }
             }
             Rule::DailyChoice { parent, .. } => {
                 assert_eq!(evidence.bindings().len(), 16);
                 assert_eq!(dependencies.len(), usize::from(parent.is_some()));
                 assert!(evidence.bindings().iter().all(|r| matches!(
-                    r.lifetime,
+                    r.effect.lifetime,
                     atlas_domain::GrantLifetime::Temporary {
                         trigger: atlas_domain::OutcomeTrigger::DailyPreparations,
                         ..
@@ -363,14 +363,14 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 let grants = &evidence.grants;
                 let choice = grants
                     .iter()
-                    .find(|g| g.alternatives.len() == 2)
+                    .find(|g| g.rank_options().count() == 2)
                     .expect("missing corrected choice");
-                let index = choice.alternatives[0].effects[0].effect.producer.unwrap();
-                let SourceNodeView::Item(item) = SourceNodeView::from(record.source()) else {
-                    panic!("expected item")
-                };
-                let rules = class_choices::rules(item).unwrap();
-                let Some(RuleSource::ChoiceSet(prompt)) = rules.get(index) else {
+                let index = choice.rank_options().next().unwrap().effects[0]
+                    .effect
+                    .producer
+                    .unwrap();
+                let rules = RuleInputs::read(record);
+                let Some(Some(RuleSource::ChoiceSet(prompt))) = rules.slots.get(index) else {
                     panic!("missing prompt")
                 };
                 assert_eq!(prompt.flag.as_value(), Some(flag));
@@ -385,22 +385,6 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                     "stale correction for {key}"
                 );
             }
-            Rule::CorrectedChoice { skills, conflict } => {
-                let field = format!("/system/rules/{conflict}");
-                assert!(
-                    evidence
-                        .diagnostics
-                        .iter()
-                        .any(|d| d.field == field && d.reason == ProficiencyIssue::Conflict),
-                    "stale correction for {key} at {field}"
-                );
-                let g = evidence
-                    .grants
-                    .iter()
-                    .find(|g| g.alternatives.len() == 2)
-                    .unwrap();
-                assert_eq!(g.alternatives[0].effects.len(), skills.len() + 1);
-            }
             Rule::PriorSelection {
                 providers,
                 exclude,
@@ -409,7 +393,7 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
             } => {
                 let expected = format!("{token}:{{item|flags.system.rulesSelections.{flag}}}");
                 let witnesses = ["path-to-perfection", "second-path-to-perfection"]
-                    .map(|name| source(&format!("class-features/{name}")));
+                    .map(|name| fixture(&format!("class-features/{name}")));
                 assert_eq!(providers.len(), if *exclude { 1 } else { 2 });
                 for (provider, doc) in providers.iter().zip(witnesses) {
                     assert_eq!(
@@ -431,13 +415,13 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 let bindings = evidence.bindings();
                 assert_eq!(bindings.len(), 3);
                 for b in bindings {
-                    let mut guard = b.eligibility.as_ref().unwrap();
-                    assert_eq!(matches!(guard, OutcomeCondition::Not(_)), *exclude);
-                    if let OutcomeCondition::Not(child) = guard {
+                    let mut guard = b.effect.eligibility.as_ref().unwrap();
+                    assert_eq!(matches!(guard, ActivationCondition::Not(_)), *exclude);
+                    if let ActivationCondition::Not(child) = guard {
                         guard = child;
                     }
                     assert!(
-                        matches!(guard,OutcomeCondition::PriorSelection {providers:keys,..} if *keys==providers.iter().map(ToString::to_string).collect::<Vec<_>>())
+                        matches!(guard,ActivationCondition::Test(GuardTest::PriorSelection{providers:keys,..}) if *keys==providers.iter().map(ToString::to_string).collect::<Vec<_>>())
                     );
                 }
             }
@@ -451,16 +435,13 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                         .any(|d| d.field == "/system/rules/1/choices/7/predicate"
                             && d.reason == ProficiencyIssue::Conflict)
                 );
-                let choices = &evidence.grants[0].alternatives[0].effects[0].effect.members;
+                let choices = evidence.grants[0].rank_options().next().unwrap().effects[0].members;
                 assert_eq!(choices[7].option, Some(8));
                 assert_eq!(choices[7].name, "Nature");
             }
-            Rule::NamedLore {
-                name,
-                replaces: Some(replaces),
-            } => {
+            Rule::NamedLore { name, replaces } => {
                 let rows = evidence.bindings();
-                let corrected = rows.iter().filter(|r| matches!(&r.subject, ProficiencySubject::Lore { name: actual } if actual == name)).collect::<Vec<_>>();
+                let corrected = rows.iter().filter(|r| matches!(&r.effect.subject, ProficiencySubject::Lore { name: actual } if actual == name)).collect::<Vec<_>>();
                 assert_eq!(
                     corrected.len(),
                     if key.pack().as_str() == "backgrounds" {
@@ -473,19 +454,11 @@ fn pinned_catalog_verifies_every_owner_and_dependency() {
                 assert!(
                     corrected
                         .iter()
-                        .all(|r| r.written.as_ref() == Some(&review.clause)),
+                        .all(|r| r.effect.written.as_ref() == Some(&review.clause)),
                     "{key}"
                 );
-                assert!(!rows.iter().any(|r| matches!(&r.subject, ProficiencySubject::Lore { name } if name == replaces)), "{key}");
+                assert!(!rows.iter().any(|r| matches!(&r.effect.subject, ProficiencySubject::Lore { name } if name == replaces)), "{key}");
             }
-            Rule::NamedLore { name, .. } => assert_eq!(
-                evidence
-                    .bindings()
-                    .iter()
-                    .filter(|p| matches!(&p.subject, ProficiencySubject::Lore{name:n} if n==name))
-                    .count(),
-                4
-            ),
             Rule::LoreIncreases { .. } => assert_eq!(evidence.bindings().len(), 4),
         }
     }
@@ -528,7 +501,7 @@ fn malformed_reviews_do_not_create_or_retarget_grants() {
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn an_omitted_prior_selection_test_cannot_make_an_option_unrestricted() {
     for path in ["second-path-to-perfection", "third-path-to-perfection"] {
-        let mut doc = source(&format!("class-features/{path}"));
+        let mut doc = fixture(&format!("class-features/{path}"));
         doc["system"]["rules"][0]["choices"][0]
             .as_object_mut()
             .unwrap()
@@ -542,7 +515,7 @@ fn an_omitted_prior_selection_test_cannot_make_an_option_unrestricted() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn independent_training_preserves_the_written_prior_rank_choice() {
-    let mut doc = source("feats/archetype/rose-warden/level-2/rose-warden-dedication");
+    let mut doc = fixture("feats/archetype/rose-warden/level-2/rose-warden-dedication");
     doc["system"]["rules"] = json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":1}]);
     let evidence = proficiency_evidence(&record("feats-srd", doc));
     assert_eq!(evidence.bindings().len(), 4);
@@ -550,7 +523,7 @@ fn independent_training_preserves_the_written_prior_rank_choice() {
         evidence
             .bindings()
             .iter()
-            .filter(|r| r.rank == Expert && r.eligibility.is_some())
+            .filter(|r| r.effect.rank == Expert && r.effect.eligibility.is_some())
             .count(),
         2
     );
@@ -559,7 +532,7 @@ fn independent_training_preserves_the_written_prior_rank_choice() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_armor_schedules() {
-    use OutcomeCondition as Condition;
+    use ActivationCondition as Condition;
     use atlas_domain::ClassProficiency::{Heavy, Light, Medium, Unarmored};
     use atlas_domain::ProficiencyState;
     let subject = |category| ProficiencySubject::ClassCategory { category };
@@ -615,13 +588,13 @@ fn pinned_armor_schedules() {
         } else {
             "feats-srd"
         };
-        let doc = source(source_path);
+        let doc = fixture(source_path);
         let check = |doc: &Value| {
             let evidence = proficiency_evidence(&record(pack, doc.clone()));
             let rows = evidence
                 .bindings()
                 .into_iter()
-                .filter(|r| r.subject == subject(target))
+                .filter(|r| r.effect.subject == subject(target))
                 .collect::<Vec<_>>();
             (
                 rows,
@@ -639,8 +612,8 @@ fn pinned_armor_schedules() {
             "{source_path}"
         );
         for (row, &rank) in rows.iter().zip(ranks) {
-            assert_eq!(row.rank, rank);
-            assert_eq!(row.field, format!("/system/rules/{index}"));
+            assert_eq!(row.effect.rank, rank);
+            assert_eq!(row.effect.field, format!("/system/rules/{index}"));
             if source_path == "class-features/avenger" {
                 let expected = if rank == Trained {
                     "You're trained in your deity's divine skill and medium armor"
@@ -648,31 +621,31 @@ fn pinned_armor_schedules() {
                     "When you gain light armor expertise"
                 };
                 assert!(
-                    row.written.as_deref().unwrap().starts_with(expected),
+                    row.effect.written.as_deref().unwrap().starts_with(expected),
                     "{rank:?}"
                 );
             }
 
-            assert!(row.level.is_none());
+            assert!(row.effect.level.is_none());
             if rank == Trained {
-                assert_eq!(row.activation, None);
+                assert_eq!(row.condition, None);
                 continue;
             }
             let triggers = bases
                 .iter()
                 .map(|&category| {
                     if ranks == [Expert] {
-                        Condition::PriorRank {
+                        Condition::Test(GuardTest::PriorRank {
                             subject: subject(category),
                             comparison: GrantComparison::AtLeast,
                             rank: ProficiencyState::Ranked(rank),
-                        }
+                        })
                     } else {
-                        Condition::ClassFeatureRank {
+                        Condition::Test(GuardTest::ClassFeatureRank {
                             class: class.map(str::to_owned),
                             subject: subject(category),
                             rank,
-                        }
+                        })
                     }
                 })
                 .collect::<Vec<_>>();
@@ -681,18 +654,21 @@ fn pinned_armor_schedules() {
             } else {
                 Condition::Any(triggers)
             };
-            assert_eq!(row.activation.as_ref(), Some(&expected));
-            assert_eq!(row.selection, OutcomeSelection::Automatic);
+            assert_eq!(row.condition.as_ref(), Some(&expected));
+            assert_eq!(row.effect.selection, OutcomeSelection::Automatic);
         }
         if independent {
-            assert_eq!(rows.last().unwrap().rank, Trained);
+            assert_eq!(rows.last().unwrap().effect.rank, Trained);
             let mut stale = doc.clone();
             stale["system"]["subfeatures"]["proficiencies"]["heavy"]["rank"] = json!(2);
             let (remaining, missing) = check(&stale);
             assert!(
                 missing
                     && remaining.len() == 1
-                    && remaining[0].field.starts_with("/system/subfeatures/")
+                    && remaining[0]
+                        .effect
+                        .field
+                        .starts_with("/system/subfeatures/")
             );
         }
         let mut moved = doc.clone();
@@ -704,9 +680,9 @@ fn pinned_armor_schedules() {
         assert!(!missing);
         assert_eq!(shifted.len(), rows.len());
         for (old, new) in rows.iter().zip(&shifted).take(ranks.len()) {
-            assert_eq!(new.field, format!("/system/rules/{}", index + 1));
-            assert_eq!(new.rank, old.rank);
-            assert_eq!(new.activation, old.activation);
+            assert_eq!(new.effect.field, format!("/system/rules/{}", index + 1));
+            assert_eq!(new.effect.rank, old.effect.rank);
+            assert_eq!(new.condition, old.condition);
         }
         let mut duplicate = doc.clone();
         duplicate["system"]["rules"]
@@ -730,13 +706,13 @@ fn pinned_armor_schedules() {
             assert_eq!(remaining.len(), usize::from(independent), "{source_path}");
         }
     }
-    let ruffian = record("classfeatures", source("class-features/ruffian"));
+    let ruffian = record("classfeatures", fixture("class-features/ruffian"));
     let rows = proficiency_evidence(&ruffian).bindings();
     let medium = rows
         .iter()
-        .filter(|r| r.subject == subject(Medium))
+        .filter(|r| r.effect.subject == subject(Medium))
         .collect::<Vec<_>>();
     assert_eq!(medium.len(), 3);
-    assert_eq!(medium.iter().filter(|r| r.activation.is_some()).count(), 2);
-    assert!(medium.iter().all(|r| r.written.is_none()));
+    assert_eq!(medium.iter().filter(|r| r.condition.is_some()).count(), 2);
+    assert!(medium.iter().all(|r| r.effect.written.is_none()));
 }

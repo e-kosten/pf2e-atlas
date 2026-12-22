@@ -393,11 +393,12 @@ it.each(
 
 const progressionRecord = "feats-srd:wYerMk6F1RZb0Fwt";
 
-it("gives reordered or repeated connection types the same share URL", () => {
+it("starts with automatic grants and keeps previously saved link sets explicit", () => {
+  expect(DEFAULT_PROGRESSION_LINK_TYPES).toEqual(["grants"]);
   const filter: QueryPredicate = {
     kind: "progression_from",
     record_key: progressionRecord,
-    link_types: DEFAULT_PROGRESSION_LINK_TYPES,
+    link_types: ["prerequisites", "offers", "grants", "required_dedications"],
     mode: "any_depth",
   };
   const encoded = encodeFilterUrl({

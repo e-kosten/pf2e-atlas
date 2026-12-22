@@ -756,7 +756,10 @@ mod tests {
         let source = atlas_search::test_support::record("heritages", "Item", item).record;
         let evidence = proficiency_evidence(&source);
         assert_eq!(evidence.grants.len(), 2);
-        let rows = evidence.bindings();
+        let mut rows = Vec::new();
+        for (_, rank) in evidence.grants.iter().flat_map(|g| g.rank_steps()) {
+            rows.extend(rank.outcomes());
+        }
         assert_eq!(rows.len(), 18);
         for &skill in STANDARD_SKILLS {
             let eligible = matches!(
@@ -766,9 +769,9 @@ mod tests {
             for (rank, level) in [(Trained, None), (Expert, Some(5))] {
                 assert_eq!(
                     rows.iter().any(
-                        |r| matches!(&r.subject, ProficiencySubject::Skill { name } if name==skill)
-                            && r.rank == rank
-                            && r.level == level
+                        |r| matches!(&r.effect.subject, ProficiencySubject::Skill { name } if name==skill)
+                            && r.effect.rank == rank
+                            && r.effect.level == level
                     ),
                     eligible,
                     "{skill}"
@@ -777,7 +780,7 @@ mod tests {
         }
         assert!(
             rows.iter()
-                .all(|r| r.lifetime.supports_permanent_training() && r.activation.is_none())
+                .all(|r| r.effect.lifetime.supports_permanent_training() && r.condition.is_none())
         );
     }
 
@@ -791,13 +794,20 @@ mod tests {
             .join("packs/pf2e/feats/ancestry/lizardfolk/level-1/consult-the-stars.json");
         let item = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         let source = atlas_search::test_support::record("feats-srd", "Item", item).record;
-        let rows = proficiency_evidence(&source).bindings();
+        let mut rows = Vec::new();
+        for (_, rank) in proficiency_evidence(&source)
+            .grants
+            .iter()
+            .flat_map(|g| g.rank_steps())
+        {
+            rows.extend(rank.outcomes());
+        }
         assert_eq!(rows.len(), 12);
         for &skill in STANDARD_SKILLS {
             let ability = skill_ability(&skill.to_ascii_lowercase()).unwrap();
             let offered = rows
                 .iter()
-                .any(|r| matches!(&r.subject, ProficiencySubject::Skill { name } if name == skill));
+                .any(|r| matches!(&r.effect.subject, ProficiencySubject::Skill { name } if name == skill));
             assert_eq!(
                 offered,
                 matches!(ability, Charisma | Intelligence | Wisdom),

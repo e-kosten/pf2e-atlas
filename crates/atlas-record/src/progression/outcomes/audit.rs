@@ -2,6 +2,7 @@
 //! This screen deliberately does not call the production sentence/list readers.
 use super::*;
 use crate::progression::tests::{record, visit};
+use atlas_domain::GuardTest;
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs};
@@ -112,23 +113,24 @@ fn inline_gaps(clause: &str, evidence: &ProficiencyEvidence) -> Vec<String> {
             continue;
         }
         let valid = evidence.grants.iter().any(|g| {
-            let [original, other] = g.alternatives.as_slice() else {
+            let options: Vec<_> = g.rank_options().collect();
+            let [original, other] = options.as_slice() else {
                 return false;
             };
             let [branch] = other.effects.as_slice() else {
                 return false;
             };
-            let effect = &branch.effect;
-            let eligible = effect
+            let effect = branch.effect;
+            let eligible = branch
                 .members
                 .iter()
                 .map(|m| m.name.as_str())
                 .collect::<std::collections::BTreeSet<_>>();
-            let Some(OutcomeCondition::PriorRank {
+            let Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject,
                 comparison: GrantComparison::AtLeast,
                 rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
-            }) = &effect.availability
+            })) = branch.availability
             else {
                 return false;
             };
@@ -144,12 +146,12 @@ fn inline_gaps(clause: &str, evidence: &ProficiencyEvidence) -> Vec<String> {
             anchored
                 && original.picks == 0
                 && subject == &skill
-                && effect.members.len() == eligible.len()
+                && branch.members.len() == eligible.len()
                 && eligible == expected
                 && effect.change == atlas_domain::ProficiencyChange::GrantMinimum
                 && effect.level.is_none()
                 && effect.eligibility.is_none()
-                && effect.activation.is_none()
+                && branch.activation.is_none()
                 && branch.timing.trigger == atlas_domain::OutcomeTrigger::Acquisition
                 && other.picks == 1
                 && effect.selection == OutcomeSelection::Open
@@ -193,7 +195,7 @@ fn sibling_gaps(clause: &str, evidence: &ProficiencyEvidence) -> Vec<String> {
         evidence
             .grants
             .iter()
-            .flat_map(|g| g.branches().map(|(_, b)| &b.effect))
+            .flat_map(|g| g.ranks().map(|(_, _, p)| p))
     };
     let mut expect = |name: &str, rank: ProficiencyRank| {
         if !rows().any(|p|matches!(&p.subject, ProficiencySubject::Lore{name:n} | ProficiencySubject::Skill{name:n} if n==name) && p.rank==rank && p.level.is_none() && p.lifetime.supports_permanent_training()) {
@@ -277,7 +279,7 @@ fn matching_primary_does_not_clear_a_missing_sibling() {
         name: "Harbor Lore".into(),
     };
     let expert = ProficiencyRank::Expert;
-    let grant = |s, rank| ProficiencyOutcome::fixed("/system/description/value".into(), s, rank);
+    let grant = |s, rank| PendingRank::fixed("/system/description/value".into(), s, rank);
     input
         .grants
         .fixed(grant(named_skill("arcana").unwrap(), expert));
@@ -293,7 +295,7 @@ fn matching_primary_does_not_clear_a_missing_sibling() {
     assert_eq!(facts.grants.len(), 2);
     assert!(sibling_gaps(clause, &facts).is_empty());
     facts.grants.retain(|g| {
-        g.branches()
+        g.rank_steps()
             .any(|(_, b)| matches!(b.effect.subject, ProficiencySubject::Skill { .. }))
     });
     assert_eq!(sibling_gaps(clause, &facts).len(), 2);
@@ -340,12 +342,12 @@ fn audit_proficiency_sources() {
     // Decipher Writing). They are witnesses, not passive training owners.
     visit(&root.join("actions"), &mut |_, doc| {
         let action = record("actionspf2e", doc);
-        support.observe(&action);
+        support.observe(&crate::progression::RuleInputs::read(&action));
         index.insert_source(action.key(), action.source());
     });
     visit(&root.join("equipment"), &mut |_, doc| {
         let item = record("equipment-srd", doc);
-        support.observe(&item);
+        support.observe(&crate::progression::RuleInputs::read(&item));
         index.insert_source(item.key(), item.source());
     });
     let mut candidates = vec![];
@@ -353,7 +355,11 @@ fn audit_proficiency_sources() {
         .as_ref()
         .unwrap()
         .iter()
-        .filter(|(_, entry)| entry.training.is_some())
+        .filter(|(_, entry)| {
+            entry.training.is_some()
+                || entry.paired.is_some()
+                || entry.lore.as_ref().is_some_and(|b| b.restricted.is_some())
+        })
         .map(|(k, _)| k.clone())
         .collect();
     for (pack, dir) in [
@@ -370,7 +376,7 @@ fn audit_proficiency_sources() {
         visit(&root.join(dir), &mut |_, doc| {
             let leads = inventory(&doc["system"]);
             let owner = record(pack, doc);
-            support.observe(&owner);
+            support.observe(&crate::progression::RuleInputs::read(&owner));
             if pack == "feats-srd" {
                 index.insert_source(owner.key(), owner.source());
             }
@@ -385,13 +391,92 @@ fn audit_proficiency_sources() {
     );
     let mut report = Report::new();
     let mut errors = vec![];
+    let mut pairs = 0;
+    let mut restrictions = 0;
+    let mut dynamic_owners = 0;
+    let mut unlisted = 0;
+    let mut reviewed_inputs = 0;
     for (pack, owner, leads) in candidates {
-        let facts = if ProficiencySupport::needs_links(&owner) {
-            super::links::resolve(&support, &owner, &index).0
-        } else {
-            support.interpret_with_links(&owner, &[]).0
+        let review = reviewed::CATALOG.as_ref().unwrap().get(owner.key());
+        let training = review.and_then(|r| r.training.as_ref());
+        let flags = match review.and_then(|r| r.review.as_ref()).map(|r| &r.rule) {
+            Some(reviewed::evidence::Rule::ExactIncreases { flags }) => Some(flags),
+            _ => None,
         };
+        let qualified = catalog::qualified_flag(owner.key());
+        if training.is_some() || qualified.is_some() || flags.is_some() {
+            reviewed_inputs += 1;
+            let rules = RuleInputs::read(&owner);
+            let mut paths = rules
+                .slots
+                .iter()
+                .filter_map(|rule| {
+                    let RuleSource::ActiveEffectLike(effect) = rule.as_ref()? else {
+                        return None;
+                    };
+                    prompt_flag(effect.path.as_value()?)
+                })
+                .peekable();
+            dynamic_owners += usize::from(paths.peek().is_some());
+            for flag in paths {
+                if qualified == Some(flag)
+                    || flags.is_some_and(|flags| flags.iter().any(|f| f == flag))
+                {
+                    continue;
+                }
+                let Some(training) = training else {
+                    panic!("unexpected prompt on {}", owner.key());
+                };
+                if !training
+                    .award
+                    .iter()
+                    .flat_map(|a| &a.prompts)
+                    .any(|f| f == flag)
+                {
+                    unlisted += 1;
+                    assert!(
+                        training.award.iter().all(|a| a.prompts.is_empty())
+                            || training.independent.iter().any(|i| i.flag == flag),
+                        "unclaimed prompt {flag} on {}",
+                        owner.key()
+                    );
+                }
+            }
+        }
+        let paired = review.and_then(|entry| entry.paired.as_ref());
+        let facts = super::links::resolve(&support, &owner, &index).0;
         let key = owner.key().to_string();
+        if let Some(binding) = paired {
+            let checked = &facts.paired_awards;
+            assert_eq!(
+                checked.len(),
+                binding.options.len(),
+                "{key}: review paired awards {checked:?}"
+            );
+            for award in checked {
+                let fact = &binding.options[award.option];
+                assert_eq!(fact.target, award.target);
+                assert!(award.value.eq_ignore_ascii_case(&fact.skill));
+                assert!(award.occurrence.is_some());
+                pairs += 1;
+            }
+        }
+        if let Some(rule) = review.and_then(|entry| entry.lore.as_ref()?.restricted.as_ref()) {
+            assert_eq!(
+                support::description(&owner)
+                    .unwrap()
+                    .matches(&rule.clause)
+                    .count(),
+                1,
+                "{key} review Lore restriction"
+            );
+            assert_eq!(
+                restricted_lore(&owner, &facts),
+                std::slice::from_ref(&rule.name),
+                "{key}"
+            );
+            restrictions += 1;
+        }
         if let Some(input) = reviewed::CATALOG
             .as_ref()
             .unwrap()
@@ -432,6 +517,8 @@ fn audit_proficiency_sources() {
             .insert(key.clone(), json!({"sources":leads,"grants":facts.grants}));
         assert!(previous.is_none(), "duplicate source {key}");
     }
+    assert_eq!((pairs, restrictions), (18, 5));
+    assert_eq!((reviewed_inputs, dynamic_owners, unlisted), (248, 26, 4));
     if let Some(path) = std::env::var_os("ATLAS_TRAINING_REPORT") {
         fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
     }
@@ -449,31 +536,31 @@ fn audit_proficiency_sources() {
         ),
         (
             "backgrounds",
-            "e6102645b1d821c9f9430b7ec54eb12b053ae4c51d3aaf671d49185e9bf0cf18",
+            "d00f4d925411004fff53211708cc37f3e259e52067d519f4350225d60aad7870",
         ),
         (
             "boons-and-curses",
-            "6cc4a0030c714adb14d1480b3d08dac2b59cb3f630443a8523d84cbeb922d23c",
+            "c595384be06ffa300d2fe4b9b23404353e8e635220fc253b620154707ebab929",
         ),
         (
             "classes",
-            "dec495c79f5c22770dfaf82af249ce6d8bb1a5a54daf8f2d51220abc8b07791d",
+            "fa201dee41116e4a1c0c861ea33ffb5d98864b32a601fdad306e4572c1145e59",
         ),
         (
             "classfeatures",
-            "ddb5ba972cfd6ae2beb521ef7eb29a9d96ecce0dce22df799146760b157c206a",
+            "3e2da6abea396c31a82bc675e14eedb5feee7a478e09322f9fc372fceb69efc1",
         ),
         (
             "feats-srd",
-            "5f7f7c4330c31732ec02de80ff2a06cba417e59562f8b34e1300b25007fa56d8",
+            "fc6f8c66df1660f0819393c278a7534e1337679bc84acfa5aa11c367f3a6b957",
         ),
         (
             "heritages",
-            "adbf0bcea93e3dd964f4f29097db3d4a808b6aaf92450757fdd42844219943b3",
+            "2d3b786189b557ac482b42b680d5e609bc4acd58b6ad24ecfc6537e2227c205c",
         ),
         (
             "pathfinder-society-boons",
-            "11cfb475d9767295fef7a57257cfa9b0cd41ddb0b82ddc13e0fc7e00987d102c",
+            "f2051a73169be33451262585624d04f3c6a0804f48a36c2fb7d2e07337e00d37",
         ),
     ]);
     for (pack, entries) in &report {

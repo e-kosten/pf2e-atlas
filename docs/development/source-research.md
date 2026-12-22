@@ -202,8 +202,13 @@ For example, Pactbinder Dedication requires trained Diplomacy and a choice
 of another trained skill. Its separate award increases both skills. A valid
 rank such as legendary could compile in the prerequisite and still be wrong.
 
-1. Combine the declaration diff (including new files), changes in the source
-   and referenced evidence at both pins, and the [prepared comparison](developer-commands.md#review-prerequisite-links).
+1. Start with the source diff across both pins. In the PF2e checkout, run
+   `git diff --name-status --no-renames "$old" "$new" -- packs/pf2e`.
+   Resolve each side by pack and record ID. Include additions and removals,
+   records with zero outcomes, symbolic grants and non-skill changes outside
+   the training audit. For example, review a new speed grant even if it
+   produces no Search rows. Combine this inventory with the declaration
+   diff, the source audit below and the [prepared comparison](developer-commands.md#review-prerequisite-links).
    Check affected owners when shared mappings, providers, choices or examples
    change. Include unchanged output when wording changes and unchanged files
    when results change. For resolver changes sample each affected form.
@@ -214,6 +219,8 @@ rank such as legendary could compile in the prerequisite and still be wrong.
    Compare the TOML with the prepared expression and links. For awards also
    check grant evidence and the provider's `atlas record progression` JSON.
 3. Investigate every lost alternative, changed target or new fallback.
+   Record which cases the shared reader supports, which need a declaration,
+   which changed their evidence and which are deliberately deferred.
    Check intentional residual wording and implicit options. Record unresolved
    questions and untraced dependencies. Broaden the review when impact is
    uncertain. People resolve disputed interpretations against the source.
@@ -360,12 +367,23 @@ remain independent.
    temporary grant or restriction uses `[grant]` and cannot also claim training
    or evidence. Prerequisites can coexist with either form.
 2. Give each `[[training.award]]` a distinct, stable source key and a unique
-   verbatim `clause`. Pair each consumed rule index in `claim` with its
-   exact `paths` entry. Identify each prompt by index and flag. Claim
-   complete decisions once. A shared prompt can support several awards.
+   verbatim `clause`. List consumed paths in `claim`. If a path occurs
+   several times, identify which occurrence to use within that path, starting
+   at zero, as in [Automaton Lore](../../crates/atlas-record/src/progression/records/feats-srd/CF43oiymCFVVEkVS.toml).
+   Every occurrence participates in the source digest. Claim complete
+   decisions once. Identify each prompt in `prompts` by its flag. A shared
+   prompt can support several awards. Use `key = { prompt = "flag" }` for
+   an award keyed to the prompt itself. If a fixed training rule conflicts
+   with a named choice, identify the disputed skill and exact sentence in
+   `conflict` as in [Lizardfolk Lore](../../crates/atlas-record/src/progression/records/feats-srd/FhCsnHjdIUyKteCM.toml).
 3. Omit `grant` to retain the claimed base. Otherwise describe the
    subjects and any selection, prior rank or later stages using the
    [award fields](../../crates/atlas-record/src/progression/outcomes/evidence/types.rs).
+   A lesson's `source` is its zero-based position in the award's `claim`
+   list. Use flags for `prompt` and `different`. The initial rank defaults
+   to Trained. Use `rank = "trained_or_expert"` for training that becomes
+   Expert when the character is already trained. This form replaces explicit
+   ranks and stages for that lesson.
    Use `fallback` for a substitute and specify whether it replaces
    the entire award or only affected subjects. Keep independent checks
    in separate awards. For example, [Hellknight Signifer Preferment](../../crates/atlas-record/src/progression/records/feats-srd/62hpJOuvYYSa4X7u.toml)
@@ -406,8 +424,24 @@ Check the option identifier, prior rank, written expiry and any explicit
 restrictions. If expiry depends on another source, check that parent too.
 Check an explicit link against the recorded resolution as well as the
 target record. Test an ambiguous name with the original target still present.
-For inherited Lore, check the award passage, GrantItem and background items.
-Preserve prose-only awards and independent benefits when testing missing links.
+A limited award without reviewed terms has unknown duration and cannot
+prove permanent training. Test a separate permanent skill in the same record.
+
+For inherited Lore, declare the passage and its evidence in `[lore.inherit]`.
+Use `via` to identify a written grant, GrantItem, mirrored schedule or
+background slot. List named topics once. Omit topics for an open pick.
+Set `either` only for alternatives. Keep the rank schedule on
+[Additional Lore](../../crates/atlas-record/src/progression/records/feats-srd/BocFD2KV0qgUC76x.toml).
+Check independent awards when the target disappears. For a named background
+alternative to a restricted topic, bind both to the clause in `[lore.alternative]`.
+
+Use `[selection]` for a reviewed feat pool. Check the level, category, SHA-256
+of the original description and selection rules. Improved Flexibility’s second
+pick is derived from both providers. For `[capability]`, check the clause and
+the structured operation separately. Change each witness in a fixture and
+verify the affected benefit disappears or retains only its independent support.
+See the [declaration types](../../crates/atlas-record/src/progression/outcomes/evidence/admission.rs).
+
 Compare all rules that consume the same daily choice. Identical effects
 share the first witness. Conflicting effects withhold the choice for review.
 For scheduled picks such as [Tome](../../crates/atlas-record/src/progression/records/classfeatures/oADE2kM43wpF7MT5.toml),

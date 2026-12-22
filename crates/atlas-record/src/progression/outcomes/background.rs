@@ -22,23 +22,24 @@ impl Training<'_> {
     pub(in crate::progression) fn emit(&self, field: String, key: String, grants: &mut Decisions) {
         let rows = self.subjects.iter().enumerate().map(|(i, subject)| {
             let mut row =
-                ProficiencyOutcome::fixed(field.clone(), subject.clone(), ProficiencyRank::Trained);
-            row.written = Some(self.clause.into());
+                PendingRank::fixed(field.clone(), subject.clone(), ProficiencyRank::Trained);
+            row.effect.written = Some(self.clause.into());
             if self.restricted_by_history {
-                row.restrictions
+                row.effect
+                    .restrictions
                     .push("Choose a Lore skill that fits your history.".into());
             }
             if matches!(subject, Subject::SkillGroup { .. }) {
-                row.selection = Open;
-                row.decision = self.picks.locator(i as u8 + 1);
+                row.effect.selection = Open;
+                row.effect.decision = self.picks.locator(i as u8 + 1);
             } else if self.is_choice() {
-                row.selection = OutcomeSelection::Named;
+                row.effect.selection = OutcomeSelection::Named;
                 if let Some(restriction) = self.alternative {
-                    row.decision = Some(ProficiencyDecision::LoreAlternative {
+                    row.effect.decision = Some(ProficiencyDecision::LoreAlternative {
                         restriction: restriction.into(),
                     });
                 } else {
-                    row.option = Some(i);
+                    row.effect.option = Some(i);
                 }
             }
             row
@@ -58,48 +59,20 @@ pub(in crate::progression) fn subject(name: &str) -> Option<ProficiencySubject> 
     clauses::subject(unqualified(name))
 }
 
-/// Keep the unnamed alternative as a restriction. An example inside a
-/// restricted pool never becomes another concrete destination.
-fn alternative(s: &str) -> Option<&str> {
-    let restriction = [
-        "a Lore skill associated with ",
-        "another similar Lore skill associated with ",
-        "the Lore skill for ",
-        "a Lore skill related to ",
-        "a Lore skill related either to ",
-    ]
-    .into_iter()
-    .find_map(|p| s.strip_prefix(p))?;
-    let restriction = if let Some((scope, example)) = restriction.split_once(" (such as ") {
-        let Lore { .. } = subject(example.strip_suffix(')')?)? else {
-            return None;
-        };
-        scope
-    } else {
-        restriction
-    };
-    if restriction.is_empty()
-        || !restriction
-            .chars()
-            .all(|c| c.is_alphabetic() || matches!(c, ' ' | '-' | '\'' | '’'))
-        || restriction.split_whitespace().any(|w| {
-            matches!(
-                w,
-                "or" | "if"
-                    | "until"
-                    | "while"
-                    | "when"
-                    | "for"
-                    | "only"
-                    | "unless"
-                    | "during"
-                    | "and"
-            )
-        })
-    {
-        return None;
-    }
-    Some(s)
+/// Attach the reviewed restriction to the named option. Examples within the
+/// restriction are never additional subjects.
+pub(in crate::progression) fn mixed<'a>(
+    clause: &'a str,
+    name: &str,
+    restriction: &'a str,
+) -> Option<Training<'a>> {
+    Some(Training {
+        clause,
+        subjects: vec![subject(name)?],
+        picks: Picks::One,
+        alternative: Some(restriction),
+        restricted_by_history: false,
+    })
 }
 
 #[cfg(test)]
@@ -184,18 +157,6 @@ pub(in crate::progression) fn parse<'a>(clause: &'a str, body: &'a str) -> Optio
     } else {
         last
     };
-    if let Some(restriction) = alternative(last) {
-        let named @ Lore { .. } = subject(first)? else {
-            return None;
-        };
-        return Some(Training {
-            picks: Picks::One,
-            clause,
-            subjects: vec![named],
-            restricted_by_history,
-            alternative: Some(restriction),
-        });
-    }
     let end = subject(last)?;
     if list.is_some() && !matches!(end, Lore { .. }) {
         return None;

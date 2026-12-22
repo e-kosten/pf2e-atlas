@@ -1,4 +1,5 @@
 use super::*;
+use atlas_domain::GuardTest;
 use serde_json::{Value, json};
 
 fn declaration(awards: Value) -> Training {
@@ -27,11 +28,12 @@ fn resolve(awards: Value) -> ProficiencyEvidence {
     let context = Context {
         record: &record,
         item,
-        rules: &[],
+        rules: &RuleInputs::read(&record),
     };
-    defs.digest = defs.digest(&context).unwrap();
+    let mut inputs = Inputs::new(context.rules);
+    defs.digest = defs.digest(&context, &mut inputs).unwrap();
     let mut decisions = SourceDecisions::default();
-    defs.apply(&context, &mut decisions);
+    defs.resolve(&context).apply(&context, &mut decisions);
     decisions.finish(None)
 }
 
@@ -43,7 +45,7 @@ fn new_subjects_compose_without_a_parser() {
         {"key":"choice","clause":"Choose Sailing Lore or Fishing Lore.","picks":1,
          "grant":[{"selection":"named","subjects":["Sailing Lore","Fishing Lore"],"option":0}]},
         {"key":"upgrade","clause":"You also gain Town Lore.",
-        "grant":[{"subjects":["Town Lore"],"selection":"automatic","upgrade_if_trained":true}]},
+        "grant":[{"subjects":["Town Lore"],"selection":"automatic","rank":"trained_or_expert"}]},
         {"key":"schedule","clause":"Choose two Lore skills.","picks":2,
          "grant":[{"subjects":["any_lore"],"selection":"open","position":1,"then":[{"level":5,"rank":"expert"}]},
                   {"subjects":["any_lore"],"selection":"open","position":2,"then":[{"level":7,"rank":"expert"}]}]}
@@ -52,28 +54,26 @@ fn new_subjects_compose_without_a_parser() {
     let [fixed, choice, upgraded, schedule] = result.grants.as_slice() else {
         panic!("expected four awards")
     };
-    assert_eq!(fixed.alternatives[0].effects[0].effect.rank, Rank::Expert);
-    assert_eq!(choice.alternatives[0].picks, 1);
-    for (i, b) in choice.alternatives[0].effects.iter().enumerate() {
+    assert_eq!(fixed.ranks().next().unwrap().2.rank, Rank::Expert);
+    let choice = choice.rank_options().next().unwrap();
+    assert_eq!(choice.picks, 1);
+    assert_eq!(choice.effects.len(), 2);
+    for (i, b) in choice.effects.iter().enumerate() {
         assert_eq!(b.effect.option, Some(i));
         assert_eq!(b.effect.selection, OutcomeSelection::Named);
     }
-    for (b, rank) in upgraded.alternatives[0]
-        .effects
-        .iter()
-        .zip([Rank::Trained, Rank::Expert])
-    {
-        let r = &b.effect;
+    assert_eq!(upgraded.rank_steps().count(), 2);
+    for ((_, b), rank) in upgraded.rank_steps().zip([Rank::Trained, Rank::Expert]) {
+        let r = b.effect;
         assert_eq!(r.rank, rank);
         assert!(
-            matches!(&r.activation,Some(OutcomeCondition::PriorRank{subject,comparison:GrantComparison::Exact,rank:previous}) if subject==&r.subject && *previous==rank.preceding())
+            matches!(b.activation,Some(ActivationCondition::Test(GuardTest::PriorRank{subject,comparison:GrantComparison::Exact,rank:previous})) if subject==&r.subject && *previous==rank.preceding())
         );
     }
     assert_eq!(
-        schedule.alternatives[0]
-            .effects
-            .iter()
-            .map(|b| (b.effect.pick(), b.effect.level))
+        schedule
+            .ranks()
+            .map(|(_, _, p)| (p.pick(), p.level))
             .collect::<Vec<_>>(),
         [
             (Some(1), None),
@@ -87,7 +87,7 @@ fn new_subjects_compose_without_a_parser() {
 #[test]
 fn mixed_decisions_cannot_be_partly_replaced() {
     let mut defs = declaration(
-        json!([{"key":"fixed","clause":"Learn Arcana.","claim":[0],"paths":["system.skills.arcana.rank"]}]),
+        json!([{"key":"fixed","clause":"Learn Arcana.","claim":["system.skills.arcana.rank"]}]),
     );
     let owner = crate::progression::tests::record(
         "feats-srd",
@@ -102,13 +102,14 @@ fn mixed_decisions_cannot_be_partly_replaced() {
     let SourceNodeView::Item(item) = SourceNodeView::from(owner.source()) else {
         unreachable!()
     };
-    let rules = evidence_rules(&owner, item);
+    let rules = RuleInputs::read(&owner);
     let context = Context {
         record: &owner,
         item,
         rules: &rules,
     };
-    defs.digest = defs.digest(&context).unwrap();
+    let mut inputs = Inputs::new(context.rules);
+    defs.digest = defs.digest(&context, &mut inputs).unwrap();
     let mut decisions = SourceDecisions::default();
     decisions.grants.declare(
         "pair".into(),
@@ -117,15 +118,15 @@ fn mixed_decisions_cannot_be_partly_replaced() {
             .into_iter()
             .enumerate()
             .map(|(i, name)| {
-                ProficiencyOutcome::fixed(
+                PendingRank::fixed(
                     format!("/system/rules/{i}"),
                     subject(name).unwrap(),
                     Rank::Trained,
                 )
             }),
     );
-    assert!(defs.compose(&context, &decisions.grants).is_none());
-    defs.apply(&context, &mut decisions);
+    assert!(defs.compose(&context, &inputs, &decisions.grants).is_none());
+    defs.resolve(&context).apply(&context, &mut decisions);
     assert!(decisions.grants.0.is_empty());
     assert!(
         decisions
@@ -137,18 +138,23 @@ fn mixed_decisions_cannot_be_partly_replaced() {
 
 #[test]
 fn repeated_and_unbound_claims_are_invalid() {
-    assert!(!declaration(json!([{"key":"choice","clause":"Choose a skill.","picks":1,
-            "claim":[1],"paths":["system.skills.{item|flags.system.rulesSelections.unknown}.rank"]}])).valid());
-    let first = json!({"clause":"Training.","key":"first","claim":[0],"paths":["system.skills.arcana.rank"]});
+    assert!(
+        !declaration(json!([{"key":"choice","clause":"Choose a skill.","picks":1,
+            "claim":["system.skills.{item|flags.system.rulesSelections.unknown}.rank"]}]))
+        .valid()
+    );
+    let first = json!({"clause":"Training.","key":"first","claim":["system.skills.arcana.rank"]});
     let mut other = first.clone();
     other["key"] = json!("other");
     assert!(!declaration(json!([first, other])).valid());
-    assert!(!declaration(json!([{"clause":"Training.","key":"first","claim":[0],"paths":["system.skills.arcana.rank"],"restriction":"unsupported"}])).valid());
+    assert!(!declaration(json!([{"clause":"Training.","key":"first","claim":["system.skills.arcana.rank"],"restriction":"unsupported"}])).valid());
     for bad in [
-        json!({"subjects":["Arcana"],"different":0}),
+        json!({"subjects":["Arcana"],"different":"previous"}),
         json!({"subjects":["unknown"]}),
-        json!({"subjects":["Arcana"],"prompt":2}),
-        json!({"subjects":["Society"],"rule":0}),
+        json!({"subjects":["Arcana"],"rank":"trained_or_expert","requires":"trained"}),
+        json!({"subjects":["Arcana"],"rank":"trained_or_expert","then":[{"rank":"master","level":7}]}),
+        json!({"subjects":["Arcana"],"prompt":"missing"}),
+        json!({"subjects":["Society"],"source":0}),
         json!({"subjects":["Arcana"],"then":[{"rank":"trained","level":1}]}),
     ] {
         assert!(!declaration(json!([{"key":"test","clause":"Learn.","grant":[bad]}])).valid());
@@ -165,7 +171,7 @@ fn a_written_option_is_one_unique_pair_without_a_producer() {
         ]
     });
     let e = resolve(json!([choice]));
-    let branch = &e.grants[0].alternatives[0];
+    let branch = e.grants[0].rank_options().next().unwrap();
     assert_eq!(branch.picks, 1);
     assert_eq!(branch.effects.len(), 2);
     assert!(branch.effects.iter().all(|b| b.effect.producer.is_none()));
@@ -190,14 +196,31 @@ fn a_named_choice_can_require_prior_training_in_a_different_skill() {
     let rows = e.bindings();
     assert_eq!(rows.len(), 2);
     for row in rows {
-        assert!(row.availability.is_none());
+        assert!(row.context.availability.is_none());
         assert_eq!(
-            row.eligibility,
+            row.effect.eligibility,
             Some(prior(
                 &subject("Nature").unwrap(),
                 GrantComparison::AtLeast,
                 Threshold::Trained
             ))
         );
+    }
+}
+
+#[test]
+fn old_ordinals_and_conflicting_rank_forms_are_rejected_at_load() {
+    for award in [
+        json!({"claim":[0], "paths":["system.skills.arcana.rank"]}),
+        json!({"grant":[{"subjects":["Arcana"],"upgrade_if_trained":true,"rank":"master"}]}),
+        json!({"grant":[{"subjects":["Arcana"],"prompt":1}]}),
+        json!({"grant":[{"subjects":["Arcana"],"rule":1}]}),
+    ] {
+        let mut input = json!({"key":"example","clause":"Training."});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(award.as_object().unwrap().clone());
+        assert!(serde_json::from_value::<Award>(input).is_err());
     }
 }

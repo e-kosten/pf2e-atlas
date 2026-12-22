@@ -4,7 +4,7 @@ import type {
   ProgressionRecordIdentityView as Identity,
 } from "../../generated/atlas";
 import { accessSection } from "./progressionSections";
-import { routeLevel, selectorRestrictions } from "./progressionAccessPresentation";
+import { routeLevel } from "./progressionAccessPresentation";
 
 export type AccessItem = {
   route?: Route;
@@ -107,7 +107,7 @@ export function accessGroups<T>(
     const route = item.route;
     if (route && "mechanism" in route && route.mechanism.kind === "multiclass_feat") {
       const selector = route.mechanism.selector;
-      for (const note of selectorRestrictions(selector)) {
+      for (const note of selector.restrictions ?? []) {
         const restrictions = (group.restrictions ??= new Set());
         restrictions.add(item.label ? item.label + " · " + note : note);
       }

@@ -39,7 +39,10 @@ import {
 } from "../queries/referenceQueries";
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { ReadRecord, ProgressionRelationshipIdentity } from "./ProgressionRelationship";
-import { progressionLevelFacts } from "./progressionAccessPresentation";
+import {
+  inheritedTiming,
+  progressionLevelFacts,
+} from "./progressionAccessPresentation";
 import {
   ProgressionModeControl,
   type WorkspaceProgressionLayout,
@@ -67,7 +70,7 @@ import {
   type RequirementOverview,
 } from "./recordExploreQueries";
 
-import { CompanionPaths } from "./CompanionPaths";
+import { CompanionContext } from "./CompanionContext";
 const RequirementGraph = lazy(() =>
   import("./ProgressionGraph").then((module) => ({
     default: module.RequirementProgressionGraph,
@@ -478,7 +481,7 @@ function providerRows(links: readonly ProgressionGraphLinkView[]) {
   for (const { neighbor, route } of links) {
     const key =
       route.kind === "effect" &&
-      route.outcome.grant_id &&
+      route.outcome.effect.kind === "proficiency" &&
       neighbor.subject.kind === "record"
         ? neighbor.subject.record_key
         : undefined;
@@ -516,7 +519,9 @@ function ConnectionRecord({
     if (!presentation(route))
       return [accessLabel(route), ...progressionLevelFacts(route)];
     const step = route.notes?.filter((note) => !shared.has(note)) ?? [];
-    if ("level" in route && route.level != null && route.level !== node.level)
+    const inherited = inheritedTiming(route);
+    if (inherited) step.unshift(inherited);
+    else if ("level" in route && route.level != null && route.level !== node.level)
       step.unshift("Level " + route.level);
     return step.length ? [step.join(" · ")] : [];
   });
@@ -553,7 +558,7 @@ function ConnectionRecord({
         {routes.map(
           (route) =>
             route.kind === "companion_access" && (
-              <CompanionPaths key={route.id} provider={route.companion_provider} />
+              <CompanionContext key={route.id} provider={route.companion_provider} />
             ),
         )}
       </ProgressionRelationshipIdentity>

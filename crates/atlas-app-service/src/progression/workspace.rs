@@ -12,12 +12,13 @@ use atlas_app_model::{
     ProgressionSubjectView,
 };
 use atlas_domain::{
-    QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, RecordKey, SourceRecordSummary,
-    normalize_record_name,
+    CompanionCapability, QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, RecordKey,
+    SourceRecordSummary, normalize_record_name,
 };
+use atlas_record::progression::EntryTest;
 use atlas_record::progression::{
-    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability,
-    companions::catalogs, proficiency_rank, skill_rank, skill_rank_subject_key,
+    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability, proficiency_rank,
+    skill_rank, skill_rank_subject_key,
 };
 use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
 use std::collections::{BTreeMap, BTreeSet};
@@ -421,12 +422,12 @@ impl RequirementCandidate {
 fn general_companion(
     fact: Option<&atlas_app_model::ProgressionRequirementBody>,
 ) -> AppServiceResult<Option<Box<ProgressionSubjectView>>> {
-    use atlas_app_model::{ProgressionConditionView, ProgressionRequirementBody};
+    use atlas_app_model::ProgressionRequirementBody;
     use atlas_domain::{CompanionCapability, CompanionKind};
     let Some(ProgressionRequirementBody::Condition {
         condition:
-            ProgressionConditionView::Projected(
-                atlas_app_model::ProgressionProjectedCondition::HasCompanion {
+            atlas_domain::BuildCondition::QualifiedCompanion(
+                atlas_domain::QualifiedCompanionRequirement::Has {
                     companion,
                     qualification: Some(_),
                 },
@@ -454,17 +455,20 @@ fn companion_label(capability: atlas_domain::CompanionCapability) -> &'static st
 }
 
 fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>> {
-    catalogs()
-        .map_err(graph::invalid_artifact)?
-        .keys()
-        .map(|capability| {
-            let mut node = graph::companion_node(*capability)?;
-            if browse {
-                node.label = companion_label(*capability).to_owned();
-            }
-            Ok(node)
-        })
-        .collect()
+    [
+        CompanionCapability::Familiar,
+        CompanionCapability::AnimalCompanion,
+        CompanionCapability::ConstructCompanion,
+    ]
+    .iter()
+    .map(|capability| {
+        let mut node = graph::companion_node(*capability)?;
+        if browse {
+            node.label = companion_label(*capability).to_owned();
+        }
+        Ok(node)
+    })
+    .collect()
 }
 
 fn attribute_context(
@@ -492,10 +496,11 @@ fn resolve_requirement(
 ) -> AppServiceResult<RequirementCandidate> {
     let key = visit.key;
     if let Some((attribute, minimum)) = atlas_record::progression::attribute_minimum(key) {
-        let expression = atlas_record::progression::PrerequisiteExpression::AttributeMinimum {
-            attribute,
-            minimum,
-        };
+        let expression =
+            atlas_record::progression::EntryCondition::Test(EntryTest::AttributeMinimum {
+                attribute,
+                minimum,
+            });
         return Ok(RequirementCandidate::new(ProgressionSubjectView {
             subject: ProgressionSubject::Requirement { key: key.into() },
             identity: None,
@@ -623,14 +628,12 @@ mod tests {
 
     #[test]
     fn only_direct_qualified_companions_link_to_a_general_subject() {
-        use atlas_app_model::{
-            ProgressionCompanionQualificationView as Qualification, ProgressionConditionView,
-            ProgressionRequirementBody as Fact,
-        };
+        use atlas_app_model::ProgressionRequirementBody as Fact;
+        use atlas_domain::CompanionQualification as Qualification;
         use atlas_domain::{CompanionCapability, CompanionKind::*};
         let condition = |companion, qualification| Fact::Condition {
-            condition: ProgressionConditionView::Projected(
-                atlas_app_model::ProgressionProjectedCondition::HasCompanion {
+            condition: atlas_domain::BuildCondition::QualifiedCompanion(
+                atlas_domain::QualifiedCompanionRequirement::Has {
                     companion,
                     qualification,
                 },

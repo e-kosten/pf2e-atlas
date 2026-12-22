@@ -7,4 +7,10 @@ digest = "ffcb48eb737cfed8d18279600ac80132622c4e58294d7ead930770be70a8046d"
 [[training.award]]
 key = "1:139:0"
 clause = "You become trained in Intimidation; if you were already trained, you become an expert instead."
-grant = [{ subjects = ["Intimidation"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Intimidation"], selection = "automatic", rank = "trained_or_expert" }]
+
+[lore.inherit]
+clause = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] skill feat for Warfare Lore;"
+via = "grant"
+topics = ["Warfare Lore"]
+extra = { when = "if you were already trained in Warfare Lore", recipient = "you also become", object = "trained in a Lore skill of your choice" }

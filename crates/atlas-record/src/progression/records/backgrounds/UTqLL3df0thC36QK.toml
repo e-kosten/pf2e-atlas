@@ -1,0 +1,6 @@
+# Kartaji Epicurean
+owner = "backgrounds:UTqLL3df0thC36QK"
+
+[lore.inherit]
+clause = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] skill feat."
+via = "written"

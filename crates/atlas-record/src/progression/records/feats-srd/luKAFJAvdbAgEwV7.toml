@@ -7,4 +7,4 @@ digest = "66b6bee9654a342157d4aa975ab3f4e904c0e7de852e872377ea846c331dc0c6"
 [[training.award]]
 key = "1:366:upgrade"
 clause = "You become an expert in Arcana and you also become trained in Thassilon Lore, or an expert in Thassilon Lore if you were already trained in it."
-grant = [{ subjects = ["Thassilon Lore"], selection = "automatic", upgrade_if_trained = true }]
+grant = [{ subjects = ["Thassilon Lore"], selection = "automatic", rank = "trained_or_expert" }]

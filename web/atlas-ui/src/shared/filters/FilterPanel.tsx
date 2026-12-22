@@ -1844,7 +1844,7 @@ function filterFieldGroups(
                       value: PROGRESSION_FROM_CONDITION,
                       label: "Progression from",
                       searchText:
-                        "Progression from prerequisite offers grants direct indirect dependents descendants",
+                        "Progression from prerequisite offers automatic grants conditional grants required dedications direct indirect dependents descendants",
                     },
                   ]
                 : []),

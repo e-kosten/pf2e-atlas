@@ -7,6 +7,5 @@ digest = "3b319840042e12da1cff5bf34bf74250165f10471775952f395d59aa2f14407b"
 [[training.award]]
 key = "1:118"
 clause = "You gain the trained proficiency rank in Thievery (or another skill of your choice, if you're already trained in Thievery)."
-claim = [0]
-paths = ["system.skills.thievery.rank"]
+claim = ["system.skills.thievery.rank"]
 fallback = { condition = "you’re already trained in Thievery", when = "trained" }

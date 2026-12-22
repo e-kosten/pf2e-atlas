@@ -208,6 +208,9 @@ pub(crate) fn record_presentation(
         _ if !needs_body => Some(RecordBodyView::Content),
         _ if sections.is_some() => None,
         SourceNodeView::Actor(_) => reference_profiles::actor(record, node),
+        SourceNodeView::Item(ItemSourceView::ClassSource(_)) if owners.is_empty() => {
+            class_reader::profile(retrieval, record.key())?
+        }
         SourceNodeView::Item(item) => reference_profiles::item(item),
         _ => None,
     };

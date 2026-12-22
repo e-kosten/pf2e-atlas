@@ -15,6 +15,7 @@ export const connectionStyles = {
   declared_grant: { label: "Declared grant", dash: "2 3 5 3" },
   rank_increase: { label: "Standard skill increase", dash: "8 3 2 3" },
   heritage_choice: { label: "Heritage choice", dash: "5 3 2 3" },
+  companion_choice: { label: "Companion choice", dash: "10 4" },
   companion_access: { label: "Companion access", dash: "4 3 1 3" },
   required_dedication: { label: "Required dedication", dash: "1 2 5 2" },
   alternative: { label: "Alternative", dash: "6 3" },
@@ -45,6 +46,12 @@ export function connectionTreatment(edge: GraphRelation): ConnectionTreatment {
 
 export function accessLabel(route: ProgressionPathAccessView) {
   const { label } = route;
+  if (
+    "mechanism" in route &&
+    route.mechanism.kind === "selectable" &&
+    route.mechanism.selection.kind === "adopted_ancestry_feat"
+  )
+    return label;
   const kind = connectionRole(route);
   const level = routeLevel(route);
   const phrase = {
@@ -52,6 +59,7 @@ export function accessLabel(route: ProgressionPathAccessView) {
     grant: "Grants",
     declared_grant: "Declares a grant",
     rank_increase: "Standard skill increase",
+    companion_choice: label,
     companion_access: label,
     heritage_choice: label,
     reference: "References",

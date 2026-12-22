@@ -1,13 +1,9 @@
 mod requirements;
-pub use requirements::{
-    ProgressionCastingRequirementView, ProgressionCompanionQualificationView,
-    ProgressionConditionView, ProgressionCountSubjectsView, ProgressionFeatCategory,
-    ProgressionMovement, ProgressionProjectedCondition, ProgressionQualifiedSubject,
-    ProgressionRequirementBody, ProgressionSanctification, ProgressionSize,
-};
+pub use requirements::ProgressionRequirementBody;
 
 use crate::{ClassAdvancementView, ContentLocationView, RecordNavigationView};
 use atlas_domain::CompanionCapability;
+pub use atlas_domain::ProgressionRoutePrerequisitePolicy;
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -206,6 +202,9 @@ pub struct ProgressionRequest {
     /// Skip the separate provider directory when the caller follows typed subjects.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub omit_companion_acquisition: bool,
+    /// Browse the provider's actual selection before expanding its possible results.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browse_selections: bool,
     pub read: ProgressionRead,
 }
 
@@ -313,6 +312,9 @@ pub struct ProgressionAccessContextView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAccessPageView {
+    /// Referenced definitions, keyed by provider and ordered by producer.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub prompts: std::collections::BTreeMap<String, Vec<atlas_domain::Prompt>>,
     pub entries: Vec<ProgressionAccessEntryView>,
     pub next_offset: Option<usize>,
 }
@@ -413,6 +415,9 @@ pub struct ProgressionEntryView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionPageView {
+    /// Referenced definitions, keyed by provider and ordered by producer.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub prompts: std::collections::BTreeMap<String, Vec<atlas_domain::Prompt>>,
     pub entries: Vec<ProgressionEntryView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -439,7 +444,11 @@ pub enum ProgressionPathAccessKind {
     RankIncrease {},
     Reference {},
     CompanionAccess {
-        companion_provider: Box<CompanionProviderView>,
+        companion_provider: Box<CompanionOptionView>,
+    },
+    /// A checked, limited choice along a companion path, never proof of an award.
+    CompanionChoice {
+        choice: CompanionEdgeView,
     },
     HeritageChoice {},
 }
@@ -461,12 +470,9 @@ pub struct ProgressionAccessOccurrenceView {
     pub label: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
-    /// The effective duplicate policy of a checked GrantItem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub allow_duplicate: Option<bool>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub grant_choices: Vec<atlas_domain::GrantChoice>,
+    pub award: Option<Box<ProgressionAwardView>>,
     pub mechanism: ProgressionAccessMechanismView,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<ProgressionRouteEvidenceView>,
@@ -516,46 +522,19 @@ pub struct ProgressionEntryEvidenceView {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionRoutePrerequisitePolicy {
-    Applies,
-    Waived,
-    Adjusted,
-    Unresolved,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ProgressionGrantDeclarationView {
+pub struct ProgressionAwardView {
+    pub receipt: atlas_domain::Receipt,
+    pub timing: atlas_domain::OutcomeTiming,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub substitution: Option<Box<atlas_domain::FeatSubstitution>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub expression: Option<Box<atlas_domain::GrantExpression>>,
-    /// Display text only for a fully interpreted trigger.
+    pub condition: Option<atlas_domain::ActivationCondition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub description: Option<String>,
-    /// Authored automation flags. Omission differs from an explicit false.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub in_memory_only: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub reevaluate_on_update: Option<bool>,
-    pub timing: ProgressionGrantTriggerTiming,
 }
 
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressionGrantTriggerTiming {
-    OnGrant,
-    Rechecked,
-    Unresolved,
-}
+pub use atlas_domain::ProgressionGrantTriggerTiming;
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -586,7 +565,7 @@ pub enum ProgressionAccessMechanismView {
     ClassArchetypeChoice {},
     RequiredDedication {},
     Selectable {
-        selection: ProgressionSelectionView,
+        selection: atlas_domain::AccessSelection,
     },
     MulticlassFeat {
         selector: Box<ProgressionSelectorView>,
@@ -600,47 +579,7 @@ pub enum ProgressionAccessMechanismView {
     },
     ScheduledGrant {},
     FixedGrant {},
-    DeclaredGrant {
-        /// None means the declaration could not be checked.
-        #[cfg_attr(feature = "openapi", schema(required))]
-        declaration: Option<Box<ProgressionGrantDeclarationView>>,
-    },
-}
-
-/// A possible choice. Actor-dependent restrictions remain on the route.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ProgressionSelectionView {
-    GeneralFeat {
-        level: u8,
-        distinct_on_repeat: bool,
-    },
-    OwnClassFeat {
-        level: u8,
-    },
-    ApplicableAncestryFeat {
-        level: u8,
-    },
-    AdoptedAncestryFeat {
-        requires_gm_ruling: bool,
-    },
-    ElfHeritage {
-        requires_existing_features: bool,
-    },
-    MulticlassDedication {
-        level: u8,
-        /// Only the lock on taking another dedication is waived.
-        waive_prior_archetype_lock: bool,
-        /// Applies only to attribute prerequisites of this selected dedication.
-        waive_attributes_if_aiuvarin: bool,
-    },
-    DailyFighterFeat {
-        pick: u8,
-        maximum_level: u8,
-        may_use_first_pick: bool,
-        expires_at_next_daily_preparations: bool,
-    },
+    DeclaredGrant {},
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -655,20 +594,16 @@ pub struct ProgressionSelectorView {
     pub selector_level: u8,
     pub maximum_feat_level: Option<u8>,
     pub excluded_traits: Vec<String>,
-    pub prerequisite_level: Option<ProgressionPrerequisiteLevelView>,
+    pub prerequisite_level: Option<atlas_domain::PrerequisiteLevel>,
     pub repeatable: bool,
-    pub requires_bard_muse: bool,
+    pub option_tag: Option<atlas_domain::SelectedClassOption>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restrictions: Vec<String>,
+    pub facts: Vec<String>,
     pub authored_notes: Vec<String>,
     /// The checked selector declaration, distinct from any listing of the selector.
     pub occurrence_id: String,
     pub evidence: ProgressionRouteEvidenceView,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ProgressionPrerequisiteLevelView {
-    HalfCharacterLevel { authored_text: String },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -733,45 +668,24 @@ pub enum ProgressionOutcomeLayout {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ProgressionEffectView {
-    Proficiency {
-        value: Box<atlas_domain::ProficiencyOutcome>,
-    },
-    Advancement {
-        value: atlas_domain::Advancement,
-        selection: atlas_domain::OutcomeSelection,
-    },
-    Deferred {
-        value: atlas_domain::DeferredGrant,
-        selection: atlas_domain::OutcomeSelection,
-    },
-}
-
-impl From<atlas_domain::ProgressionOutcome> for ProgressionEffectView {
-    fn from(effect: atlas_domain::ProgressionOutcome) -> Self {
-        use atlas_domain::ProgressionOutcome::*;
-        match effect {
-            Proficiency(value) => Self::Proficiency { value },
-            Advancement(value) => Self::Advancement {
-                selection: value.selection(),
-                value,
-            },
-            Deferred(value) => Self::Deferred {
-                selection: value.selection(),
-                value,
-            },
-        }
-    }
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOutcomeView {
+    /// A focused rank can inherit its schedule without the full provider block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub inherited_from: Option<ProgressionSubjectView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub rank_context: Option<atlas_domain::RankContext>,
+    /// References a proficiency block included in this response that presents
+    /// this exact rank. Shared decision identity alone never hides an effect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub grant_id: Option<String>,
-    pub effect: ProgressionEffectView,
+    pub effect: atlas_domain::Effect,
+    pub selection: atlas_domain::OutcomeSelection,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub condition: Option<atlas_domain::ActivationCondition>,
     pub timing: atlas_domain::OutcomeTiming,
     pub presentation: ProgressionOutcomePresentation,
 }
@@ -930,7 +844,7 @@ pub struct ProgressionGraphLinkView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionGrantView {
     pub id: String,
-    pub grant: atlas_domain::ProficiencyGrant,
+    pub grant: atlas_domain::Grant,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub inheritance: Option<ProgressionInheritanceView>,
@@ -990,6 +904,9 @@ pub struct ProgressionGrantCellView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionGraphPageView {
+    /// Referenced definitions, keyed by provider and ordered by producer.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub prompts: std::collections::BTreeMap<String, Vec<atlas_domain::Prompt>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<ProgressionGrantView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

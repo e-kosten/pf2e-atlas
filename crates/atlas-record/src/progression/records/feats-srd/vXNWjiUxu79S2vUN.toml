@@ -7,6 +7,10 @@ digest = "2b6a436f154ee167377cec5d87f6a5dfcd4d937275241e81fcee6be0c02c56ed"
 [[training.award]]
 key = "0:305"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.diplomacy.rank", "system.skills.intimidation.rank"]
+claim = ["system.skills.diplomacy.rank", "system.skills.intimidation.rank"]
 fallback = { condition = "you would automatically become trained in Diplomacy or Intimidation", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Dragon Lore."
+via = "schedule"
+topics = ["Dragon Lore"]

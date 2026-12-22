@@ -127,6 +127,9 @@ test("shows effective inherited ranks and opens the full source schedule", async
   await page.goto("/characters/progression?record=feats-srd%3A3urmaBBJ1obyU90b");
   const section = page.getByRole("region", { name: "Proficiencies", exact: true });
   const table = section.getByRole("table", { name: "Hunting Lore ranks" });
+  await expect(section).toContainText("Master from level 8 · Legendary from level 15");
+  await expect(table).toBeHidden();
+  await section.getByText("Hunting Lore ranks", { exact: true }).press("Enter");
   await expect(table.getByRole("columnheader")).toHaveText(["Character level", "Rank"]);
   await expect(table.getByRole("rowheader")).toHaveText(["8–14", "15+"]);
   await expect(table.getByRole("cell")).toHaveText(["Master", "Legendary"]);
@@ -138,6 +141,19 @@ test("shows effective inherited ranks and opens the full source schedule", async
   await expect(section).not.toContainText(
     /When acquired|level [37] benefit|(?:Trained|Expert) in Hunting Lore/i,
   );
+  for (const [rank, timing] of [
+    ["Master", "Master when acquired"],
+    ["Legendary", "Legendary at level 15"],
+  ]) {
+    await table.getByRole("link", { name: rank + " in Hunting Lore" }).press("Enter");
+    const provider = page.locator("li.record-progression__relation").filter({
+      has: page.getByRole("link", { name: /^Wild Hunter Dedication/ }),
+    });
+    await expect(provider).toContainText("Level 8");
+    await expect(provider).toContainText(timing + " · Through Additional Lore");
+    await page.goBack();
+    await expect(table).toBeVisible();
+  }
   const source = section.getByRole("link", { name: "Additional Lore", exact: true });
   await expect(source).toHaveAttribute(
     "href",
@@ -157,6 +173,10 @@ test("shows effective inherited ranks and opens the full source schedule", async
   await expect(table).toBeVisible();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(inspector).toContainText(
+    "Master from level 8 · Legendary from level 15",
+  );
+  await inspector.getByText("Hunting Lore ranks", { exact: true }).click();
   await expect(
     inspector.getByRole("table", { name: "Hunting Lore ranks" }),
   ).toBeVisible();
@@ -688,11 +708,26 @@ test("keeps the original armor condition on the focused level 13 rank", async ({
 }) => {
   await page.goto("/characters/progression?record=feats-srd%3ABStw1cANwx5baL6d");
   const grants = page.getByRole("region", { name: "Proficiencies" });
-  const condition = "untrained in it when you took the feat";
-  await expect(grants.getByText(condition)).toHaveCount(1);
-  const expert = grants
-    .getByRole("row", { name: /Level 13/ })
-    .getByRole("link", { name: /Expert in light armor/i });
+  const table = grants.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "Starting proficiency",
+    "Armor",
+    "When acquired",
+    "Level 13",
+  ]);
+  await expect(table.getByRole("rowheader")).toHaveText([
+    "Untrained in light armor",
+    "Trained in light armor and untrained in medium armor",
+    "Trained in light armor and medium armor",
+  ]);
+  await expect(table.getByRole("link")).toHaveCount(6);
+  const light = table.getByRole("row").nth(1);
+  await expect(light.getByRole("cell")).toHaveText([
+    "light armor",
+    "Trained",
+    "Expert",
+  ]);
+  const expert = light.getByRole("link", { name: /Expert in light armor/i });
   await expert.press("Enter");
   const providers = page.getByRole("region", {
     name: "Available through",

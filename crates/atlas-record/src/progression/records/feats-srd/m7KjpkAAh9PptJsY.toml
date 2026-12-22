@@ -1,0 +1,7 @@
+# Ancestral Paragon
+owner = "feats-srd:m7KjpkAAh9PptJsY"
+
+[selection]
+pool = "ancestral_paragon"
+level = 3
+description = "798c7e5adbc1c40c32ee5d4d53aa953f4ca66b5fa980d97fdc42791efbfa4d91"

@@ -228,3 +228,59 @@ fn reference_inputs_include_each_compiled_product_in_fingerprint_order() {
         ]
     );
 }
+
+#[test]
+fn only_original_pool_providers_can_be_declared() {
+    let pool = include_str!("../src/progression/records/feats-srd/D3SuA5MaKucO1flE.toml");
+    let entry = &pool[pool.find("[selection]").unwrap()..];
+    compile("feats-srd", entry).unwrap();
+    assert!(compile("classfeatures", entry).is_err());
+    assert!(
+        compile(
+            "classfeatures",
+            &entry.replace("general_training", "improved_flexibility_second")
+        )
+        .is_err()
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("feats-srd");
+    fs::create_dir(&folder).unwrap();
+    for id in ["D3SuA5MaKucO1flE", "7UDWeLq8OAL04gHR"] {
+        fs::write(
+            folder.join(format!("{id}.toml")),
+            pool.replace("D3SuA5MaKucO1flE", id),
+        )
+        .unwrap();
+    }
+    assert!(
+        declarations::load(dir.path())
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("duplicate selection pool")
+    );
+}
+
+#[test]
+fn empty_restrictions_and_conflicting_schedule_authorities_are_invalid() {
+    let entry = r#"
+[capability]
+kind = "sense"
+sense = "darkvision"
+clause = "When active, you gain darkvision."
+condition = { restriction = { text = "When active." } }
+"#;
+    compile("feats-srd", entry).unwrap();
+    assert!(compile("feats-srd", &entry.replace("When active.", " ")).is_err());
+    let schedule = include_str!("../src/progression/records/feats-srd/BocFD2KV0qgUC76x.toml");
+    let binding = r#"
+[lore.inherit]
+clause = "You gain Additional Lore for Hunting Lore."
+via = "grant"
+topics = ["Hunting Lore"]
+"#;
+    let entry = &schedule[schedule.find("[evidence]").unwrap()..];
+    compile("feats-srd", entry).unwrap();
+    compile("feats-srd", binding).unwrap();
+    assert!(compile("feats-srd", &format!("{entry}{binding}")).is_err());
+}

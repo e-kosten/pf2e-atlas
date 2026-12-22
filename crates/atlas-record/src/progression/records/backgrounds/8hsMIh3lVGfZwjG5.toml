@@ -1,0 +1,6 @@
+# Pillar
+owner = "backgrounds:8hsMIh3lVGfZwjG5"
+
+[lore.inherit]
+clause = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] skill feat."
+via = "written"

@@ -9,3 +9,8 @@ key = "0:314"
 clause = "You gain the trained proficiency rank in Acrobatics and Performance"
 grant = [{ subjects = ["Acrobatics", "Performance"] }]
 fallback = { condition = "you would automatically become trained in Acrobatics or Performance", affected = true, grant = [{ subjects = ["any_skill"], selection = "open", clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice." }] }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Faun Lore."
+via = "schedule"
+topics = ["Faun Lore"]

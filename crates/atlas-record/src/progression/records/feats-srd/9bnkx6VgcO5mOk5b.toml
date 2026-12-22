@@ -7,6 +7,10 @@ digest = "bd7f0d1a8f533c6ad7f27c1d9d991f7102d0fe8d84a844daf4ee340bd97d94f8"
 [[training.award]]
 key = "0:240"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.crafting.rank", "system.skills.religion.rank"]
+claim = ["system.skills.crafting.rank", "system.skills.religion.rank"]
 fallback = { condition = "you would automatically become trained in Crafting or Religion", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Dwarf Lore."
+via = "schedule"
+topics = ["Dwarf Lore"]

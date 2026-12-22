@@ -7,11 +7,16 @@ digest = "d77b84aa986212d42c2075934119ecb8f66721caf92eedb84edae34b9b0eb3ff"
 [[training.award]]
 key = "1:75:0"
 clause = "You become trained in your choice of Deception or Stealth; if you were already trained in that skill, you become an expert instead."
-claim = [2]
-paths = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
-prompts = [{ rule = 1, flag = "skill" }]
+claim = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
+prompts = ["skill"]
 picks = 1
 grant = [
-    { subjects = ["Deception"], selection = "named", rule = 2, prompt = 1, option = 0, upgrade_if_trained = true },
-    { subjects = ["Stealth"], selection = "named", rule = 2, prompt = 1, option = 1, upgrade_if_trained = true },
+    { subjects = ["Deception"], selection = "named", source = 0, prompt = "skill", option = 0, rank = "trained_or_expert" },
+    { subjects = ["Stealth"], selection = "named", source = 0, prompt = "skill", option = 1, rank = "trained_or_expert" },
 ]
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] skill feat for Espionage Lore."
+via = "grant"
+topics = ["Espionage Lore"]
+extra = { when = "If you were already trained in Espionage Lore", recipient = "you also become", object = "trained in a Lore skill of your choice" }

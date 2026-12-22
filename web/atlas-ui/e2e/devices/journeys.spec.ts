@@ -3898,6 +3898,7 @@ test("reference feedback: traits reuse one drawer and retain mixed record histor
   ).toBeVisible();
   const light = drawer.getByRole("link", { name: "Light", exact: true });
   await expect(light).toHaveAttribute("href", "/traits/trait:light");
+  await waitForReferenceDrawer(drawer);
   await activate(light, info);
   await expect(
     drawer.getByRole("heading", { name: "Light", exact: true }),

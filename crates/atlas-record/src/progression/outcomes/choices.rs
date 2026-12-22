@@ -1,24 +1,27 @@
 use super::*;
+use atlas_domain::GuardTest;
 
 impl Context<'_> {
-    pub(super) fn linked_prompts(&self, rows: &[ProficiencyOutcome]) -> Vec<[usize; 2]> {
+    pub(super) fn linked_prompts(&self, rows: &[(usize, PendingRank)]) -> Vec<[usize; 2]> {
         // A second training prompt may exclude the first pick explicitly.
         // Sequential prompts alone do not establish a joint decision.
         let mut producers = std::collections::BTreeSet::new();
         let mut pairs = std::collections::BTreeSet::new();
-        for row in rows {
-            let Some(index) = row.producer else { continue };
-            if row.selection != OutcomeSelection::Open
-                || row.rank != ProficiencyRank::Trained
-                || row.lifetime.duration() != OutcomeDuration::Permanent
-                || row.level.is_some()
+        for (_, row) in rows {
+            let Some(index) = row.effect.producer else {
+                continue;
+            };
+            if row.effect.selection != OutcomeSelection::Open
+                || row.effect.rank != ProficiencyRank::Trained
+                || row.effect.lifetime.duration() != OutcomeDuration::Permanent
+                || row.effect.level.is_some()
                 || row.availability.is_some()
                 || row.activation.is_some()
-                || row.decision.is_some()
+                || row.effect.decision.is_some()
             {
                 continue;
             }
-            let Some(Some(RuleSource::ChoiceSet(prompt))) = self.rules.get(index) else {
+            let Some(Some(RuleSource::ChoiceSet(prompt))) = self.rules.slots.get(index) else {
                 continue;
             };
             let Some(Choices::ChoiceSetConfig(config)) = prompt.choices.as_value() else {
@@ -27,20 +30,26 @@ impl Context<'_> {
             if config.config.as_value().is_none_or(|s| s != "skills") {
                 continue;
             }
-            let untrained = |guard: &OutcomeCondition| {
-                matches!(guard, OutcomeCondition::PriorRank {
+            let untrained = |guard: &ActivationCondition| {
+                matches!(guard, ActivationCondition::Test(GuardTest::PriorRank{
                     subject,
                     rank:atlas_domain::ProficiencyState::Untrained,
                     comparison:GrantComparison::Exact,
-                } if *subject==row.subject)
+                }) if *subject==row.effect.subject)
             };
-            match &row.eligibility {
+            match &row.effect.eligibility {
                 Some(c) if untrained(c) => {
                     producers.insert(index);
                 }
-                Some(OutcomeCondition::All(terms))
-                    if let [rank, OutcomeCondition::DifferentPick { producer }] =
-                        terms.as_slice()
+                Some(ActivationCondition::All(terms))
+                    if let [
+                        rank,
+                        ActivationCondition::Test(GuardTest::DifferentPick { producer }),
+                    ]
+                    | [
+                        ActivationCondition::Test(GuardTest::DifferentPick { producer }),
+                        rank,
+                    ] = terms.as_slice()
                         && untrained(rank)
                         && *producer < index =>
                 {
@@ -64,13 +73,9 @@ impl Context<'_> {
                 )
                 .is_some()
             })
-            && rows.iter().any(|r| {
-                r.producer == Some(*a)
-                    && r.field
-                        .strip_prefix("/system/rules/")
-                        .and_then(|s| s.parse::<usize>().ok())
-                        .is_some_and(|i| i < *b)
-            })
+            && rows
+                .iter()
+                .any(|(consumer, r)| r.effect.producer == Some(*a) && consumer < b)
         {
             vec![[*a, *b]]
         } else {
@@ -79,7 +84,7 @@ impl Context<'_> {
     }
 
     pub(super) fn choice(&self, row: &ProficiencyOutcome) -> Option<ProficiencyDecision> {
-        let RuleSource::ChoiceSet(prompt) = self.rules.get(row.producer?)?.as_ref()? else {
+        let RuleSource::ChoiceSet(prompt) = self.rules.slots.get(row.producer?)?.as_ref()? else {
             return None;
         };
         match prompt.choices.as_value()? {
@@ -119,23 +124,30 @@ impl Context<'_> {
     }
 
     pub(super) fn prompt(&self, index: usize, flag: &str) -> Option<(usize, &ChoiceSetRule)> {
-        let (producer, prompt) = awards::unique_producer(
-            self.rules
-                .iter()
-                .enumerate()
-                .filter_map(|(i, r)| Some((i, r.as_ref()?))),
-            self.item,
-            flag,
-        )?;
-        (producer < index).then_some((producer, prompt))
+        let (producer, prompt) = self.rules.prompt(flag)?;
+        (producer < index && class_choices::pending_item_selection(prompt))
+            .then_some((producer, prompt))
     }
 
-    pub(super) fn bind_activation(&self, index: usize, row: &mut ProficiencyOutcome) -> Option<()> {
-        if let Some(OutcomeCondition::Grant(GrantExpression::Choice {
+    /// An optional prompt can offer background training. Other awards
+    /// continue to require an actual selection before establishing a rank.
+    pub(super) fn skill_prompt(&self, index: usize, flag: &str) -> Option<(usize, &ChoiceSetRule)> {
+        if !matches!(self.item, ItemSourceView::BackgroundSource(_)) {
+            return self.prompt(index, flag);
+        }
+        let (producer, prompt) = self.rules.prompt(flag)?;
+        if producer >= index || matches!(prompt.actor_flag, SourcePresence::Value(true)) {
+            return None;
+        }
+        Some((producer, prompt))
+    }
+
+    pub(super) fn bind_activation(&self, index: usize, row: &mut PendingRank) -> Option<()> {
+        if let Some(ActivationCondition::Test(GuardTest::Choice {
             producer, option, ..
         })) = &row.activation
         {
-            let RuleSource::ChoiceSet(prompt) = self.rules.get(*producer)?.as_ref()? else {
+            let RuleSource::ChoiceSet(prompt) = self.rules.slots.get(*producer)?.as_ref()? else {
                 return None;
             };
             if *producer >= index || !class_choices::pending_on_branch(prompt) {
@@ -146,24 +158,25 @@ impl Context<'_> {
             };
             self.bind(row, *producer, *option, prompt, entries.get(*option)?)?;
         } else if row.activation.is_some() {
-            row.selection = OutcomeSelection::Automatic;
+            row.effect.selection = OutcomeSelection::Automatic;
         }
         Some(())
     }
 
     pub(super) fn bind(
         &self,
-        row: &mut ProficiencyOutcome,
+        row: &mut PendingRank,
         producer: usize,
         option: usize,
         prompt: &ChoiceSetRule,
         entry: &Entry,
     ) -> Option<()> {
-        row.producer = Some(producer);
-        row.option = Some(option);
-        row.selection = OutcomeSelection::Named;
+        row.effect.producer = Some(producer);
+        row.optional_choice = matches!(prompt.allow_no_selection, SourcePresence::Value(true));
+        row.effect.option = Some(option);
+        row.effect.selection = OutcomeSelection::Named;
         row.availability = self.condition(&prompt.predicate, None)?;
-        row.eligibility = self.eligibility(entry)?;
+        row.effect.eligibility = self.eligibility(entry)?;
         Some(())
     }
 
@@ -174,8 +187,8 @@ impl Context<'_> {
         flag: &str,
         field: &str,
         subject: ProficiencySubject,
-        activation: Option<OutcomeCondition>,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+        activation: Option<ActivationCondition>,
+    ) -> Option<Vec<PendingRank>> {
         let (producer, prompt) = self.prompt(index, flag)?;
         let Choices::Array(entries) = prompt.choices.as_value()? else {
             return None;
@@ -185,21 +198,18 @@ impl Context<'_> {
             let Value::Number(value) = entry.value.as_value()? else {
                 return None;
             };
-            let mut row = ProficiencyOutcome::fixed(
-                field.into(),
-                subject.clone(),
-                numeric_rank(value.as_u64())?,
-            );
+            let mut row =
+                PendingRank::fixed(field.into(), subject.clone(), numeric_rank(value.as_u64())?);
             self.bind(&mut row, producer, i, prompt, entry)?;
             row.activation = activation.clone();
             rows.push(row);
         }
         // A numerical value alone does not prove there was no decision.
         if let [a, b] = rows.as_mut_slice()
-            && (complements(a, b) || complements(b, a))
+            && (complements(&a.effect, &b.effect) || complements(&b.effect, &a.effect))
         {
-            a.selection = OutcomeSelection::Automatic;
-            b.selection = OutcomeSelection::Automatic;
+            a.effect.selection = OutcomeSelection::Automatic;
+            b.effect.selection = OutcomeSelection::Automatic;
         }
         Some(rows)
     }
@@ -210,8 +220,8 @@ impl Context<'_> {
         path: &str,
         value: &JSONValue,
         field: &str,
-        activation: Option<OutcomeCondition>,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+        activation: Option<ActivationCondition>,
+    ) -> Option<Vec<PendingRank>> {
         let (producer, prompt) = self.prompt(index, awards::binding_flag(path)?)?;
         let Choices::Array(entries) = prompt.choices.as_value()? else {
             return None;
@@ -242,9 +252,9 @@ impl Context<'_> {
                 _ => return None,
             };
             for (level, rank) in stages(value)? {
-                let mut row = ProficiencyOutcome::fixed(field.into(), subject.clone(), rank);
+                let mut row = PendingRank::fixed(field.into(), subject.clone(), rank);
                 self.bind(&mut row, producer, i, prompt, entry)?;
-                row.level = level;
+                row.effect.level = level;
                 row.activation = activation.clone();
                 results.push(row);
             }
@@ -258,15 +268,9 @@ impl Context<'_> {
         binding: &str,
         value: &JSONValue,
         field: &str,
-        activation: Option<OutcomeCondition>,
-    ) -> Option<Vec<ProficiencyOutcome>> {
-        let b = binding.strip_prefix("{item|flags.")?.strip_suffix('}')?;
-        let binding = b
-            .strip_prefix("system.rulesSelections.")
-            .or_else(|| b.strip_prefix("pf2e.rulesSelections."))?;
-        let (flag, key) = binding
-            .split_once('.')
-            .map_or((binding, None), |(flag, key)| (flag, Some(key)));
+        activation: Option<ActivationCondition>,
+    ) -> Option<Vec<PendingRank>> {
+        let PromptRef { flag, member: key } = PromptRef::parse(binding)?;
         let mut rows = Vec::new();
         if self.has_schedule(flag) {
             if key.is_some() {
@@ -274,24 +278,14 @@ impl Context<'_> {
             }
             return self.scheduled_skill(index, flag, value, field, activation);
         }
-        if let Some((producer, prompt)) = self.prompt(index, flag) {
+        if let Some((producer, prompt)) = self.skill_prompt(index, flag) {
+            let optional = matches!(prompt.allow_no_selection, SourcePresence::Value(true));
             match prompt.choices.as_value()? {
                 Choices::ChoiceSetConfig(config) if key.is_none() => {
                     rows = self.configured_choice(config, producer, field, value)?;
                     for row in &mut rows {
                         row.availability = self.condition(&prompt.predicate, None)?;
                     }
-                }
-                Choices::Array(_)
-                    if key.is_none() && self.reviewed_domain(field, producer, prompt) =>
-                {
-                    let (mut row, issues) =
-                        self.literal_training(prompt, producer, field, value, false)?;
-                    if !issues.is_empty() {
-                        return None;
-                    }
-                    row.activation = activation;
-                    return Some(vec![row]);
                 }
                 Choices::Array(_)
                     if key.is_none()
@@ -303,23 +297,31 @@ impl Context<'_> {
                         && row.availability.is_none() =>
                 {
                     row.activation = activation;
+                    row.optional_choice = optional;
                     return Some(vec![row]);
                 }
                 Choices::Array(entries) => {
                     // A bare flag sometimes selects an object. Only the
                     // complete printed list can confirm a missing slug path.
                     let mut missing_slug_path = false;
-                    for (i, entry) in entries.iter().enumerate() {
-                        if key.is_none() && matches!(entry.value, SourcePresence::Missing) {
-                            if activation.is_some()
-                                || stages(value)? != [(None, ProficiencyRank::Trained)]
-                            {
-                                return None;
-                            }
-                            return self.corrected_options(field, producer, prompt, entries);
+                    let correction = if key.is_none()
+                        && entries
+                            .iter()
+                            .any(|e| matches!(e.value, SourcePresence::Missing))
+                    {
+                        if activation.is_some()
+                            || stages(value)? != [(None, ProficiencyRank::Trained)]
+                        {
+                            return None;
                         }
-                        let (subject, schedule) = match (entry.value.as_value()?, key) {
-                            (Value::Object(SourceValue::Object(object)), None)
+                        Some(self.corrected_option(prompt, entries)?)
+                    } else {
+                        None
+                    };
+                    for (i, entry) in entries.iter().enumerate() {
+                        let (subject, schedule) = match (entry.value.as_value(), key) {
+                            (None, None) => (named_skill(correction?.0)?, stages(value)?),
+                            (Some(Value::Object(SourceValue::Object(object))), None)
                                 if matches!(self.item, ItemSourceView::BackgroundSource(_)) =>
                             {
                                 let SourceValue::String(slug) = member(object, "slug")? else {
@@ -335,13 +337,13 @@ impl Context<'_> {
                                 missing_slug_path = true;
                                 (subject, stages(value)?)
                             }
-                            (option, None | Some("skill")) => {
+                            (Some(option), None | Some("skill")) => {
                                 let skill =
                                     class_choices::literal_skill_option(option, key.is_some())?;
                                 (named_skill(&skill)?, stages(value)?)
                             }
                             (
-                                Value::Object(SourceValue::Object(object)),
+                                Some(Value::Object(SourceValue::Object(object))),
                                 Some(name @ ("slug" | "skillOne" | "skillTwo" | "value")),
                             ) => {
                                 let SourceValue::String(skill) = member(object, name)? else {
@@ -361,29 +363,48 @@ impl Context<'_> {
                             _ => return None,
                         };
                         for (level, rank) in schedule {
-                            let mut row =
-                                ProficiencyOutcome::fixed(field.into(), subject.clone(), rank);
+                            let mut row = PendingRank::fixed(field.into(), subject.clone(), rank);
                             self.bind(&mut row, producer, i, prompt, entry)?;
-                            row.level = level;
+                            row.effect.level = level;
+                            row.effect.written = correction.map(|(_, clause)| clause.to_owned());
                             rows.push(row);
                         }
                     }
-                    if missing_slug_path {
-                        let subjects = rows.iter().map(|p| p.subject.clone()).collect::<Vec<_>>();
-                        if !entries
-                            .iter()
-                            .all(|e| matches!(e.value.as_value(), Some(Value::Object(_))))
-                            || stages(value)? != [(None, ProficiencyRank::Trained)]
-                            || !super::super::subjects::background::confirms_skill_choice(
-                                self.description()?,
-                                &subjects,
-                            )
-                        {
-                            return None;
+                    let paired = self.paired_options(flag, entries, missing_slug_path);
+                    if missing_slug_path
+                        && (paired.is_none()
+                            || stages(value)? != [(None, ProficiencyRank::Trained)])
+                    {
+                        return None;
+                    }
+                    if let Some(checked) = paired
+                        && rows.len() == checked.len()
+                        && activation.is_none()
+                        && class_choices::pending_choice(prompt)
+                        && stages(value)? == [(None, ProficiencyRank::Trained)]
+                    {
+                        let clause = self.paired()?.clause.as_str();
+                        let mut grouped = Vec::new();
+                        for (row, award) in rows.into_iter().zip(checked) {
+                            let lore = award.lore.as_ref().map(|name| {
+                                let mut lore = row.clone();
+                                lore.effect.field =
+                                    crate::progression::access::description().into();
+                                lore.effect.written = Some(clause.to_owned());
+                                lore.effect.subject =
+                                    ProficiencySubject::Lore { name: name.clone() };
+                                lore
+                            });
+                            grouped.push(row);
+                            grouped.extend(lore);
                         }
+                        rows = grouped;
                     }
                 }
                 _ => return None,
+            }
+            for row in &mut rows {
+                row.optional_choice = optional;
             }
         } else if key.is_none() {
             let option = crate::source_record::foundry_slug(flag);
@@ -425,24 +446,25 @@ impl Context<'_> {
         field: &str,
         value: &JSONValue,
         requires_untrained: bool,
-    ) -> Option<(ProficiencyOutcome, Vec<ProficiencyDiagnostic>)> {
+    ) -> Option<(PendingRank, Vec<ProficiencyDiagnostic>)> {
         let Choices::Array(entries) = prompt.choices.as_value()? else {
             return None;
         };
         if stages(value)? != [(None, ProficiencyRank::Trained)] {
             return None;
         }
-        let untrained = |subject| OutcomeCondition::PriorRank {
-            subject,
-            comparison: GrantComparison::Exact,
-            rank: atlas_domain::ProficiencyState::Untrained,
+        let untrained = |subject| {
+            ActivationCondition::Test(GuardTest::PriorRank {
+                subject,
+                comparison: GrantComparison::Exact,
+                rank: atlas_domain::ProficiencyState::Untrained,
+            })
         };
-        let mut row =
-            ProficiencyOutcome::fixed(field.into(), selected_skill(), ProficiencyRank::Trained);
-        row.selection = OutcomeSelection::Open;
-        row.producer = Some(producer);
+        let mut row = PendingRank::fixed(field.into(), selected_skill(), ProficiencyRank::Trained);
+        row.effect.selection = OutcomeSelection::Open;
+        row.effect.producer = Some(producer);
         row.availability = self.condition(&prompt.predicate, None)?;
-        row.eligibility = requires_untrained.then(|| untrained(selected_skill()));
+        row.effect.eligibility = requires_untrained.then(|| untrained(selected_skill()));
         let mut issues = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for (i, entry) in entries.iter().enumerate() {
@@ -475,18 +497,12 @@ impl Context<'_> {
         option: &str,
     ) -> Option<(usize, &ChoiceSetConfig)> {
         use atlas_foundry_model::generated::SourceFromSchemaAELikeSchemaPhase::BeforeDerived;
-        let mut prompts = self
-            .rules
-            .iter()
-            .enumerate()
-            .filter_map(|(i, rule)| match rule {
-                Some(RuleSource::RollOption(r))
-                    if r.option.as_value().is_some_and(|v| v == option) =>
-                {
-                    Some((i, r))
-                }
-                _ => None,
-            });
+        let mut prompts = self.rules.indexed().filter_map(|(i, rule)| match rule {
+            RuleSource::RollOption(r) if r.option.as_value().is_some_and(|v| v == option) => {
+                Some((i, r))
+            }
+            _ => None,
+        });
         let (producer, roll) = prompts.next()?;
         if producer >= index
             || prompts.next().is_some()
@@ -527,18 +543,18 @@ impl Context<'_> {
         producer: usize,
         field: &str,
         value: &JSONValue,
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<Vec<PendingRank>> {
         if config.config.as_value().map(String::as_str) != Some("skills") {
             return None;
         }
         let mut rows = Vec::new();
         for (level, rank) in stages(value)? {
-            let mut row = ProficiencyOutcome::fixed(field.into(), selected_skill(), rank);
+            let mut row = PendingRank::fixed(field.into(), selected_skill(), rank);
             row.members = members().collect();
-            row.producer = Some(producer);
-            row.level = level;
-            row.selection = OutcomeSelection::Open;
-            row.eligibility = self.condition(&config.predicate, Some(&selected_skill()))?;
+            row.effect.producer = Some(producer);
+            row.effect.level = level;
+            row.effect.selection = OutcomeSelection::Open;
+            row.effect.eligibility = self.condition(&config.predicate, Some(&selected_skill()))?;
             rows.push(row);
         }
         Some(rows)
@@ -547,25 +563,27 @@ impl Context<'_> {
 
 fn complements(high: &ProficiencyOutcome, low: &ProficiencyOutcome) -> bool {
     use GrantComparison::*;
-    use OutcomeCondition::{Not, PriorRank};
-    let Some(PriorRank {
+
+    let Some(ActivationCondition::Test(GuardTest::PriorRank {
         subject: skill,
         comparison,
         rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
-    }) = &high.eligibility
+    })) = &high.eligibility
     else {
         return false;
     };
     match (comparison, &low.eligibility) {
         (
             AtLeast,
-            Some(PriorRank {
+            Some(ActivationCondition::Test(GuardTest::PriorRank {
                 subject: other,
                 comparison: Exact | AtMost,
                 rank: atlas_domain::ProficiencyState::Untrained,
-            }),
+            })),
         ) => skill == other,
-        (Exact, Some(Not(test))) => Some(test.as_ref()) == high.eligibility.as_ref(),
+        (Exact, Some(ActivationCondition::Not(test))) => {
+            Some(test.as_ref()) == high.eligibility.as_ref()
+        }
         _ => false,
     }
 }
@@ -573,13 +591,11 @@ fn complements(high: &ProficiencyOutcome, low: &ProficiencyOutcome) -> bool {
 // The correction is restricted to an otherwise ordinary, verified prompt.
 // A repaired option takes the normal path and fails the stale-evidence audit.
 impl Context<'_> {
-    pub(in crate::progression::outcomes) fn corrected_options(
+    fn corrected_option(
         &self,
-        field: &str,
-        producer: usize,
         prompt: &ChoiceSetRule,
         entries: &[Entry],
-    ) -> Option<Vec<ProficiencyOutcome>> {
+    ) -> Option<(&'static str, &'static str)> {
         let review = self.review()?;
         let reviewed::evidence::Rule::MiskeyedOption {
             flag,
@@ -593,49 +609,29 @@ impl Context<'_> {
         let text = self.description()?;
         if prompt.flag.as_value() != Some(flag)
             || !class_choices::pending_choice(prompt)
+            || entries.len() != options.len()
             || text.matches(&review.clause).count() != 1
             || reviewed::sentence(text, &review.clause).is_none()
         {
             return None;
         }
-        let expected = options;
-
-        if entries.len() != expected.len() {
-            return None;
-        }
-        entries
-            .iter()
-            .zip(
-                expected
-                    .iter()
-                    .map(|s| ProficiencySubject::Skill { name: s.clone() }),
-            )
-            .enumerate()
-            .map(|(i, (entry, subject))| {
-                let ProficiencySubject::Skill { name } = &subject else {
-                    return None;
-                };
-                let slug = match (&entry.value, entry.additional_fields.fields()) {
-                    (SourcePresence::Missing, [(key, SourceValue::String(slug))])
-                        if skill == name && key == misplaced =>
-                    {
-                        slug
-                    }
-                    (SourcePresence::Value(Value::String(slug)), []) => slug,
-                    _ => return None,
-                };
-                if *slug != name.to_ascii_lowercase()
-                    || entry.label.as_value()? != &format!("PF2E.Skill.{name}")
-                    || !matches!(entry.predicate, SourcePresence::Missing)
+        for (entry, name) in entries.iter().zip(options) {
+            let slug = match (&entry.value, entry.additional_fields.fields()) {
+                (SourcePresence::Missing, [(key, SourceValue::String(slug))])
+                    if skill == name && key == misplaced =>
                 {
-                    return None;
+                    slug
                 }
-                let mut row =
-                    ProficiencyOutcome::fixed(field.into(), subject, ProficiencyRank::Trained);
-                self.bind(&mut row, producer, i, prompt, entry)?;
-                row.written = Some(review.clause.clone());
-                Some(row)
-            })
-            .collect()
+                (SourcePresence::Value(Value::String(slug)), []) => slug,
+                _ => return None,
+            };
+            if *slug != name.to_ascii_lowercase()
+                || entry.label.as_value()? != &format!("PF2E.Skill.{name}")
+                || !matches!(entry.predicate, SourcePresence::Missing)
+            {
+                return None;
+            }
+        }
+        Some((skill, &review.clause))
     }
 }

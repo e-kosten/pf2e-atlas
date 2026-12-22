@@ -201,7 +201,7 @@ pub(crate) fn filter_editor_view(
             "has_description" => Some("Includes a record’s own description, creature background, or journal text. Carried spells, equipment, and other embedded mechanics don’t count.".into()),
             "background.restricted_attribute_boosts" => Some("An attribute offered by a fixed or limited-choice boost.".into()),
             "background.has_free_attribute_boost" => Some("A standard boost slot that offers all six attributes.".into()),
-            "background.skill_training" => Some("Includes named skills granted directly or offered as a choice. Some choices have prerequisites.".into()),
+            "background.skill_training" => Some("Includes starting skills granted directly or available as a choice. Some choices have restrictions.".into()),
             "class.key_attributes" => Some("Uses attributes on the base class. Class feature choices are separate.".into()),
             "hazard.disable_skills" => Some("Uses skill checks tagged in the visible Disable section.".into()),
             "spell.cast_range" => Some("Uses explicit distances. Touch alternatives can also match Has touch range.".into()),

@@ -1,6 +1,7 @@
 use super::*;
-use OutcomeCondition as Condition;
+use ActivationCondition as Condition;
 use atlas_domain::GrantOption;
+use atlas_domain::GuardTest;
 use atlas_foundry_model::generated::StringOrNumber;
 
 impl Context<'_> {
@@ -64,11 +65,11 @@ impl Context<'_> {
             } else {
                 named_skill(value)?
             };
-            Some(Condition::PriorRank {
+            Some(Condition::Test(GuardTest::PriorRank {
                 subject,
                 comparison,
                 rank: atlas_domain::ProficiencyState::from_value(n)?,
-            })
+            }))
         };
         let numeric = |input: Option<&(String, StringOrNumber)>, comparison| {
             let (key, StringOrNumber::Number(n)) = input? else {
@@ -119,49 +120,40 @@ impl Context<'_> {
             _ => {}
         }
         let expression = super::super::grant_predicate::interpret(
-            self.record,
+            self.rules,
             self.item,
             std::slice::from_ref(atom),
             None,
         );
         match &expression {
-            GrantExpression::Unsupported { .. } => None,
-            GrantExpression::Option {
+            ActivationCondition::Test(GuardTest::Unsupported { .. }) => None,
+            ActivationCondition::Test(GuardTest::Option {
                 family: GrantOption::Runtime,
                 ..
-            } => None,
-            _ => Some(Condition::Grant(expression)),
+            }) => None,
+            _ => Some(expression),
         }
     }
 }
 
 // The selected option already carries its prompt and eligibility. A redundant
 // activation can contain a less expressive copy of the same prompt predicate.
-pub(super) fn check_activation(row: &mut ProficiencyOutcome) -> bool {
-    fn valid_grant(g: &GrantExpression, before: usize) -> bool {
+pub(super) fn check_activation(row: &mut PendingRank) -> bool {
+    fn valid(g: &ActivationCondition, before: usize) -> bool {
         match g {
-            GrantExpression::Unsupported { .. } => false,
-            GrantExpression::Choice {
+            ActivationCondition::Test(GuardTest::Unsupported { .. }) => false,
+            ActivationCondition::Test(GuardTest::Choice {
                 producer, parent, ..
-            } => *producer < before && parent.as_deref().is_none_or(|p| valid_grant(p, *producer)),
-            GrantExpression::All { children } | GrantExpression::Any { children } => {
-                !children.is_empty() && children.iter().all(|c| valid_grant(c, before))
+            }) => *producer < before && parent.as_deref().is_none_or(|p| valid(p, *producer)),
+            ActivationCondition::All(children) | ActivationCondition::Any(children) => {
+                !children.is_empty() && children.iter().all(|c| valid(c, before))
             }
-            GrantExpression::Not { child } => valid_grant(child, before),
-            _ => true,
-        }
-    }
-    fn valid(c: &Condition, before: usize) -> bool {
-        match c {
-            Condition::Grant(g) => valid_grant(g, before),
-            Condition::All(parts) | Condition::Any(parts) => {
-                !parts.is_empty() && parts.iter().all(|part| valid(part, before))
-            }
-            Condition::Not(child) => valid(child, before),
+            ActivationCondition::Not(child) => valid(child, before),
             _ => true,
         }
     }
     let Some(index) = row
+        .effect
         .field
         .strip_prefix("/system/rules/")
         .and_then(|v| v.parse().ok())
@@ -171,19 +163,63 @@ pub(super) fn check_activation(row: &mut ProficiencyOutcome) -> bool {
     if let Some(guard) = row.activation.take() {
         row.activation = match guard {
             Condition::All(mut parts) if !parts.is_empty() => {
-                parts.retain(|part| !part.implied_by(row));
+                parts.retain(|part| !part.implied_by(&row.effect));
                 match parts.len() {
                     0 => None,
                     1 => parts.pop(),
                     _ => Some(Condition::All(parts)),
                 }
             }
-            other => (!other.implied_by(row)).then_some(other),
+            other => (!other.implied_by(&row.effect)).then_some(other),
         };
     }
     row.activation.as_ref().is_none_or(|c| valid(c, index))
-        && [&row.eligibility, &row.availability]
+        && [&row.effect.eligibility, &row.availability]
             .into_iter()
             .flatten()
-            .all(|c| valid(c, row.producer.unwrap_or(index)))
+            .all(|c| valid(c, row.effect.producer.unwrap_or(index)))
+}
+
+impl RuleInputs<'_> {
+    /// Literal selections and skill awards share exactly the same check
+    /// for eligibility on a ChoiceSet entry.
+    pub(in crate::progression) fn checked_literal(
+        &self,
+        entry: &Entry,
+    ) -> Option<atlas_domain::Literal> {
+        let Value::String(value) = entry.value.as_value()? else {
+            return None;
+        };
+        if !entry.additional_fields.fields().is_empty() {
+            return None;
+        }
+        let SourceNodeView::Item(item) = SourceNodeView::from(self.record.source()) else {
+            return None;
+        };
+        let context = Context {
+            record: self.record,
+            item,
+            rules: self,
+        };
+        let eligibility = context.eligibility(entry)?;
+        if let Some(guard) = &eligibility {
+            // A second prompt or a runtime option requires independent
+            // binding evidence. Here only rank restrictions stand alone.
+            let mut ranks_only = true;
+            guard.visit(&mut String::new(), 0, false, &mut |node, _, _, _| {
+                if let Condition::Test(test) = node {
+                    ranks_only &= matches!(test, GuardTest::PriorRank { .. });
+                }
+            });
+            if !ranks_only
+                || !crate::progression::qualification::Activation::prepare(Some(guard)).supported()
+            {
+                return None;
+            }
+        }
+        Some(atlas_domain::Literal {
+            value: value.clone(),
+            eligibility,
+        })
+    }
 }

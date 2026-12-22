@@ -22,7 +22,6 @@ export function ProgressionAccessRows<T>({
   describe,
   state,
   renderRow,
-  renderComparison,
   rowKey,
   className,
   pages,
@@ -30,7 +29,6 @@ export function ProgressionAccessRows<T>({
   items: readonly T[];
   describe: (item: T) => AccessItem;
   state?: GroupState;
-  renderComparison?: (group: AccessGroup<T>, id: string) => ReactNode;
   renderRow: (item: T, onFocus: () => void, group?: AccessGroup<T>) => ReactNode;
   rowKey: (item: T) => string;
   className: string;
@@ -120,10 +118,6 @@ export function ProgressionAccessRows<T>({
             );
             if (!open) return [heading];
             // Keep partially loaded and focused rows as keyed siblings through pagination.
-            if (group.dedications && !state.partial && id !== focusedKey) {
-              const comparison = renderComparison?.(group, id);
-              if (comparison) return [heading, comparison];
-            }
             return [
               heading,
               ...(group.dedications

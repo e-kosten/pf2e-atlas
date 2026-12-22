@@ -46,8 +46,18 @@ Accepted-root eligibility has a relational lowering for positive scalar and set
 leaves, composed through conjunctions. It uses the same executable descriptors,
 literal conversion and family applicability as nullable truth compilation;
 direct columns and uncorrelated owner relations expose existing partial/range
-indexes. Other Boolean shapes, negative membership, collection witnesses and
-relationship leaves use the general three-valued compiler. A root is accepted
+indexes. Broad positive grant, advancement and prerequisite collections select
+owner IDs from prepared members, with every sibling test bound to one member.
+Each prerequisite occurrence carries its own ordered array of searchable
+operands. The cited requirement retains alternatives and qualification context.
+Explicit key scopes, saved-list membership and lexical candidate checks keep
+the correlated collection test. Discovery binds eligibility to its current root
+and applies the remaining same-member predicates after removing the edited clause.
+
+Positive progression traversal uses its directed record membership directly.
+Each hop selects one of the requested roles, independently of which Graph
+section presents the receipt. Other Boolean shapes, negative membership and
+relationship proof use the general three-valued compiler. A root is accepted
 only when the complete predicate is true. Relationship proof generation retains
 that general truth tree, so query planning does not change attributed evidence.
 Unit-price comparisons retain exact SQLite copper-to-gold division rather than

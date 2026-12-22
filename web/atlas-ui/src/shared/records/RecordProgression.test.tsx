@@ -1275,3 +1275,59 @@ it("reads only prerequisite branches under Prerequisites and separates subject a
     [training.record_key, "prerequisites"],
   ]);
 });
+
+it("groups reverse references by the qualified subject and preserves alternatives", async () => {
+  const named = {
+    ...buddingSpeaker,
+    label: "Selected speaker",
+    subject_key: "speaker-choice",
+    body: {
+      kind: "casting",
+      requirement: {
+        kind: "named_spell",
+        record_key: heritage.record_key,
+        qualification: null,
+      },
+    },
+  } satisfies ProgressionRequirementView;
+  const witness = { path: named.path, alternative: false, retain_requirement: true };
+  const entry = {
+    title: "First dependent",
+    requirements: [named],
+    witnesses: [witness],
+    navigation: speaker,
+  };
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    overview(request, {
+      required_by: {
+        entries: [
+          entry,
+          {
+            ...entry,
+            title: "Other choice",
+            navigation: rootNavigation("test:other"),
+            requirements: [{ ...named, subject_key: "another-choice" }],
+          },
+          {
+            ...entry,
+            title: "Third dependent",
+            navigation: training,
+            requirements: [
+              {
+                ...alternatives,
+                body: { kind: "any_of", children: [named, speakerTraining] },
+              },
+            ],
+            witnesses: [{ ...witness, alternative: true }],
+          },
+        ],
+      },
+    }),
+  );
+  setup(heritage.record_key, vi.fn());
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  expect(await screen.findByText("Third dependent")).toBeVisible();
+  expect(screen.getAllByRole("heading", { name: "Selected speaker" })).toHaveLength(2);
+  expect(screen.getByText("Alternative prerequisite")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
+});

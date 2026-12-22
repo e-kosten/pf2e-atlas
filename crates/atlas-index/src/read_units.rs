@@ -1,7 +1,7 @@
 //! Native FTS/vector queries use one executable-owned eligibility relation.
 use crate::{
     IndexError, SourceLexicalUnitKind, SourceUnitLocation, SqliteIndexReader,
-    query::{ValidatedQuery, compile_root_membership},
+    query::{RootScope, ValidatedQuery, compile_root_membership},
 };
 use atlas_domain::{LexicalFields, LexicalMatch, LexicalOptions, OwnedContentLocator};
 use atlas_domain::{RecordKey, SearchContentScope, SourcePassageAddress};
@@ -115,19 +115,25 @@ fn eligible_record_field_sql(
     reader: Option<&SqliteIndexReader>,
     field: &'static str,
 ) -> Result<(String, Vec<Value>), IndexError> {
-    let (predicate, params) = eligible_record_predicate_sql(query, keys, reader)?;
+    let (predicate, params) = eligible_record_predicate_sql(query, keys, reader, RootScope::Broad)?;
     Ok((
         format!("SELECT r.{field} FROM records r WHERE {predicate}"),
         params,
     ))
 }
 
-fn eligible_record_predicate_sql(
+pub(crate) fn eligible_record_predicate_sql(
     query: &ValidatedQuery,
     keys: Option<&[RecordKey]>,
     reader: Option<&SqliteIndexReader>,
+    scope: RootScope,
 ) -> Result<(String, Vec<Value>), IndexError> {
-    let (expression, mut params) = compile_root_membership(query, reader)?;
+    let scope = if keys.is_some() {
+        RootScope::Candidate
+    } else {
+        scope
+    };
+    let (expression, mut params) = compile_root_membership(query, reader, scope)?;
     let mut sql = format!("r.document_kind<>'Macro' AND ({expression})");
     if let Some(keys) = keys {
         if keys.is_empty() {
@@ -832,10 +838,12 @@ impl SqliteIndexReader {
         membership: &atlas_storage::RecordMembership<'_>,
         text: Option<&str>,
     ) -> Result<Vec<RecordKey>, IndexError> {
-        let (mut eligible, mut params) = eligible_sql(query, None, Some(self))?;
+        let (predicate, mut params) =
+            eligible_record_predicate_sql(query, None, Some(self), RootScope::Candidate)?;
         let connection = self.native()?;
-        eligible.push_str(" AND ");
-        eligible.push_str(membership.contains_sql(connection)?);
+        let membership = membership.contains_sql(connection)?;
+        let eligible =
+            format!("SELECT r.record_id FROM records r WHERE {membership} AND {predicate}");
         let sql = if let Some(text) = text {
             let expression = literal_fts_query(text)?;
             if expression.is_empty() {
@@ -926,7 +934,8 @@ impl SqliteIndexReader {
                 return Ok(Vec::new());
             }
         }
-        let (eligible, mut params) = eligible_record_predicate_sql(query, keys, Some(self))?;
+        let (eligible, mut params) =
+            eligible_record_predicate_sql(query, keys, Some(self), RootScope::Candidate)?;
         let text_param = params.len() + 1;
         params.push(Value::Text(expression));
         let name_prefix = if name_only {

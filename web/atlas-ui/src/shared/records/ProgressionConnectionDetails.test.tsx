@@ -34,12 +34,8 @@ function details(route: ProgressionPathAccessView, from: string, to: string) {
   return onReference;
 }
 
-it("keeps ordinary and special paths under one provider with separate navigation and reading", () => {
-  const step = {
-    title: "Leaf Order",
-    navigation: rootNavigation("classfeatures:u4nlOzPj2WHkIj9l"),
-    level: 1,
-  };
+it("keeps direct companion context and separate reading actions", () => {
+  const navigation = rootNavigation("classes:7s57JDCaiYYCAdFx");
   const read = details(
     {
       id: "companion",
@@ -48,36 +44,9 @@ it("keeps ordinary and special paths under one provider with separate navigation
       evidence: null,
       label: "Companion access",
       companion_provider: {
-        special: false,
-        record: {
-          title: "Leshy Familiar",
-          navigation: rootNavigation("feats-srd:7y1BCJLrdk9mKXlc"),
-          contexts: [{ label: "Druid" }],
-        },
-        routes: [
-          {
-            special: false,
-            steps: [
-              {
-                title: "Druidic Order",
-                navigation: rootNavigation("classfeatures:8STJEFVJISujgpMR"),
-              },
-              { ...step, incoming: { kind: "choice" } },
-            ],
-            terminal: { kind: "grant" },
-          },
-          {
-            special: true,
-            steps: [
-              {
-                title: "Leshy Companion",
-                navigation: rootNavigation("pathfinder-society-boons:Mu5GQ9ZEz3geAYxK"),
-                label: "Pathfinder Society · 4 AcP",
-              },
-            ],
-            terminal: { kind: "special_choice", level: 2 },
-          },
-        ],
+        title: "Leshy Familiar",
+        navigation: rootNavigation("feats-srd:7y1BCJLrdk9mKXlc"),
+        contexts: [{ label: "Druid", navigation }],
       },
     },
     "Leshy Familiar",
@@ -85,63 +54,30 @@ it("keeps ordinary and special paths under one provider with separate navigation
   );
   const panel = screen.getByRole("complementary");
   expect(panel.textContent?.match(/Leshy Familiar/g)).toHaveLength(1);
-  expect(panel).toHaveTextContent(
-    /Druidic Order.*choose.*Leaf Order.*grants this option/,
-  );
-  expect(panel).toHaveTextContent(
-    /Special access.*Leshy Companion.*4 AcP.*level 2 class feat/,
-  );
-  const follow = screen.getByRole("link", { name: step.title });
-  const book = screen.getByRole("link", { name: "Read Leaf Order" });
+  const follow = screen.getByRole("link", { name: "Druid" });
+  const book = screen.getByRole("link", { name: "Read Druid" });
   expect(follow.getAttribute("href")).not.toEqual(book.getAttribute("href"));
   fireEvent.click(book);
-  expect(read).toHaveBeenCalledWith(expect.anything(), step.navigation);
+  expect(read).toHaveBeenCalledWith(expect.anything(), navigation);
 });
 
-it("presents shared steps once and keeps a restriction on its own choice", () => {
-  const order = {
-    title: "Druidic Order",
-    navigation: rootNavigation("classfeatures:8STJEFVJISujgpMR"),
-  };
-  const routes = ["Leaf Order", "Spore Order"].map((title, i) => ({
-    special: false,
-    terminal: { kind: "grant" as const },
-    steps: [
-      order,
-      {
-        title,
-        navigation: rootNavigation("classfeatures:order" + i),
-        incoming: { kind: "choice" as const },
-        label: i === 1 ? "Fungus leshy" : undefined,
-      },
-    ],
-  }));
+it("shows the Society restriction on its own direct choice", () => {
   details(
     {
-      id: "companion",
-      kind: "companion_access",
+      id: "special",
+      kind: "companion_choice",
+      choice: { kind: "special_choice", level: 2 },
       level: null,
       evidence: null,
-      label: "Companion access",
-      companion_provider: {
-        special: false,
-        record: {
-          title: "Leshy Familiar",
-          navigation: rootNavigation("feats-srd:7y1BCJLrdk9mKXlc"),
-        },
-        routes,
-      },
+      label: "Companion choice",
+      notes: ["Pathfinder Society · 4 AcP", "Select as a level 2 class feat."],
     },
+    "Leshy Companion",
     "Leshy Familiar",
-    "A familiar",
   );
-  expect(screen.getByRole("link", { name: "Druidic Order" })).toBeVisible();
-  expect(
-    screen.getByRole("link", { name: "Leaf Order" }).closest("li"),
-  ).not.toHaveTextContent("Fungus leshy");
-  expect(
-    screen.getByRole("link", { name: "Spore Order" }).closest("li"),
-  ).toHaveTextContent("Fungus leshy");
+  expect(screen.getByRole("complementary")).toHaveTextContent(
+    /4 AcP.*level 2 class feat/,
+  );
 });
 
 const clause = (name: string, id: string): ProgressionRequirementView => ({

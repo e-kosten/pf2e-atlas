@@ -7,6 +7,10 @@ digest = "09c99076a09bd2e8e495ba6dec371e6a66ec6ac4742f32601f043ff422a3ecd3"
 [[training.award]]
 key = "0:138"
 clause = "If you would automatically become trained in one of those skills (from your background or class, for example), you instead become trained in a skill of your choice."
-claim = [0, 1]
-paths = ["system.skills.medicine.rank", "system.skills.nature.rank"]
+claim = ["system.skills.medicine.rank", "system.skills.nature.rank"]
 fallback = { condition = "you would automatically become trained in Medicine or Nature", affected = true }
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Centaur Lore."
+via = "schedule"
+topics = ["Centaur Lore"]

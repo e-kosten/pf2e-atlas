@@ -715,7 +715,11 @@ export async function getProgression(
   signal?: AbortSignal,
 ): Promise<import("../generated/atlas").ProgressionView> {
   return http.recordProgression(
-    checkRequest({ ...request, omit_companion_acquisition: true }),
+    checkRequest({
+      ...request,
+      omit_companion_acquisition: true,
+      browse_selections: true,
+    }),
     { intent: "read", signal },
   );
 }

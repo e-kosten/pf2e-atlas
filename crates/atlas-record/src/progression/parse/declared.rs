@@ -1,7 +1,8 @@
 //! Bind one reviewed prerequisite to the same facts and references as the shared grammar.
 use super::{
-    ClauseParser, Expression, Fragment, Operator, build_conditions::leaf, normalize_title,
-    proficiency_subject, rank_requirement,
+    ClauseParser, Expression, Fragment, Operator,
+    build_conditions::{leaf, referenced_leaf},
+    normalize_title, proficiency_subject, rank_requirement,
 };
 use crate::progression::{
     BuildCondition as Condition, BuildFact, CompanionQualification, DivineRequirement,
@@ -9,6 +10,7 @@ use crate::progression::{
     class_choice::Selector,
     mappings::{Access, Alias, Family, Operand, Stage},
 };
+use crate::progression::{EntryConditionExt, EntryTest};
 
 impl ClauseParser<'_> {
     pub(super) fn alias(&self, name: &str) -> Option<&Alias> {
@@ -42,7 +44,7 @@ impl ClauseParser<'_> {
                     if open_list
                         && children
                             .iter()
-                            .all(|x| matches!(x, Expression::Unresolved { .. }))
+                            .all(|x| matches!(x, Expression::Test(EntryTest::Unresolved { .. })))
                     {
                         return None;
                     }
@@ -50,13 +52,13 @@ impl ClauseParser<'_> {
                 }
             }
             Skill { skill, minimum } => rank_requirement(*minimum, proficiency_subject(skill)?),
-            Text { parts } => Expression::Unresolved {
+            Text { parts } => Expression::Test(EntryTest::Unresolved {
                 text: parts
                     .iter()
                     .map(|p| Some(part(p)?.text))
                     .collect::<Option<Vec<_>>>()?
                     .join(" "),
-            },
+            }),
             Record {
                 target,
                 title,
@@ -76,27 +78,29 @@ impl ClauseParser<'_> {
                     Family::Feat => t.family == "feat",
                 });
                 let Some(candidate) = found else {
-                    return Some(Expression::Unresolved {
+                    return Some(Expression::Test(EntryTest::Unresolved {
                         text: written.map_or(title.as_str(), |p| p.text).to_owned(),
-                    });
+                    }));
                 };
-                Expression::Record {
+                Expression::Test(EntryTest::Record {
                     record_key: target.clone(),
                     label: candidate.name.clone(),
                     evidence: PrerequisiteEvidence::qualified(target),
                     text_range: written.map(Fragment::range),
-                }
+                })
             }
             Examples { candidates } => {
                 let mut children: Vec<_> = candidates
                     .iter()
                     .filter_map(|item| {
                         let t = self.index.exact_title_key(&item.title, &item.target)?;
-                        t.verified_example.then(|| Expression::Record {
-                            record_key: t.key.clone(),
-                            label: t.name.clone(),
-                            evidence: PrerequisiteEvidence::qualified(&t.key),
-                            text_range: None,
+                        t.verified_example.then(|| {
+                            Expression::Test(EntryTest::Record {
+                                record_key: t.key.clone(),
+                                label: t.name.clone(),
+                                evidence: PrerequisiteEvidence::qualified(&t.key),
+                                text_range: None,
+                            })
                         })
                     })
                     .collect();
@@ -122,10 +126,10 @@ impl ClauseParser<'_> {
                 self.aliased_record(name, self.alias(name.text)?)
                     .unwrap_or_else(|| name.unresolved())
             }
-            Companion { companion, phrase } => Expression::Companion {
+            Companion { companion, phrase } => Expression::Test(EntryTest::Companion {
                 capability: *companion,
                 label: part(phrase)?.text.to_owned(),
-            },
+            }),
             CompanionStage { companion, stage } => super::qualified_companions::has(
                 *companion,
                 Some(match stage {
@@ -175,13 +179,13 @@ impl ClauseParser<'_> {
                 if &item.key != target {
                     return None;
                 }
-                leaf(
+                referenced_leaf(
                     Condition::Selection(Selection::ItemChoice {
                         source: item.key.clone(),
                         choice: *choice,
-                        name_range: Some(c.range()),
                     }),
                     &format!("{} choice from {}", c.text, title),
+                    Some(c.range()),
                 )
             }
             SameSkill {
@@ -203,13 +207,13 @@ impl ClauseParser<'_> {
                 if &item.key != target {
                     return None;
                 }
-                leaf(
+                referenced_leaf(
                     Condition::Fact(BuildFact::AssuranceInRecallKnowledgeSkill {
                         assurance: item.key.clone(),
                         minimum: *minimum,
-                        name_range: part(title)?.range(),
                     }),
                     c.text,
+                    Some(part(title)?.range()),
                 )
             }
             Spell { phrase, access } => {

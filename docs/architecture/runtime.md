@@ -117,9 +117,25 @@ occurrences are separate derived outputs. Original bytes/provenance, admission
 failures and detailed reports remain ingest/developer concerns.
 
 The record crate compiles reviewed progression declarations once per owner.
+Each preparation pass shares the decoded rule positions and checked literal
+options for an item. Prerequisite leaves and casting requirements keep
+the clause wording and source ranges separate from their domain operands.
+Qualification, subject keys and the API use those same operands. A selectable
+pool supplies its limits and restrictions in one typed selection. A rule
+that cannot be decoded retains its position, so an unrelated failure cannot
+renumber a prompt, erase valid awards or enable a duplicate prose fallback.
+Conflicting evidence for the same prompt or sense can withhold that award.
+For instance, the compiler checks a reviewed vision restriction against the
+target across both sense rules and subfeatures before admitting a benefit.
+
 Grant evidence and prerequisite clauses have independent source checks.
 A changed prerequisite cannot invalidate training on the same provider.
-The shared grammar handles unclaimed fields. Aliases bind only inside a
+Structured facts and common prerequisite grammar handle ordinary cases.
+Reviewed choices bind to verified paths and prompt flags. The source
+position identifies the current witness. A provider declares its dependency
+on Additional Lore and inherits the checked schedule from that one target.
+Unreviewed wording can withhold permanent qualification without supplying
+an inferred expiry or prohibition. Aliases bind only inside a
 unique matching clause. A reviewed alias keeps precedence over a record
 whose title matches the entire condition, even if the alias target disappears.
 The compiler checks that declared subjects are representable. Contributors
@@ -146,8 +162,12 @@ supplies the reviewed routes, using admitted records, literal grants and
 checked source choices. Its identity is part of the combined reference inputs.
 On a record read the app service can omit the companion directory when
 `omit_companion_acquisition` is true. This skips directory assembly while
-preserving the requirements and direct relations. Each companion relation
-carries its provider, ordered steps and terminal edge. A link from a qualified
+preserving the requirements and direct relations. A capability links to its
+immediate providers. The optional directory retains the ordered steps and
+terminal edges. The index reads adjacent choices from the published paths
+in either direction and skips native class choices with their own occurrences.
+A restricted choice supplies navigation only. It cannot establish possession
+or add a general offer to Search. A link from a qualified
 requirement to a general companion subject is separate from the traversal
 edges and supplies no proof about that qualification. Build conditions retain the distinction between selected options,
 character facts and deity permissions. Exact positive selections can have
@@ -166,11 +186,14 @@ the class reader's indexed class feat predicate for native and multiclass
 pool membership from typed class keys. Multiclass pool discovery and pagination
 use the same selector resolver. Discovery requires one supported selector and a
 matching first feat. A valid later page can be empty after the pool is exhausted.
-Scheduled and fixed grants share the same checked facts across Progression pages, record hints, and Search. The
-admitted reader reuses verified class snapshots for feat slots and grant
-checks, and binds checked facts to SQL only when the query needs them.
+Scheduled and fixed grants share the same checked facts across Progression pages, record hints, and Search. During preparation, verified class slots establish scheduled levels. Readers
+use the published class schedule and directed award rows.
 Progression pages keep the offered level, printed feat level and selector
-level distinct.
+level distinct. With `browse_selections`, Adopted Ancestry presents the
+verified ancestry choices before their native feat pools. The default read
+retains the expanded potential feats. Reverse access identifies the matching
+ancestry pools and preserves the GM condition. Neither view establishes a
+character's eligibility.
 
 Versatile heritage feat access is stored with root progression. Checked
 `countsAs` rules and explicitly named feat pools in admitted heritage descriptions
@@ -190,15 +213,20 @@ Automaton feat pool. Native feat occurrence IDs now use the ancestry as
 provider. Record links and saved records are unchanged. This correction
 uses existing indexed facts and requires no additional refresh.
 
-Explicit feat access and prerequisites share the edge table. The separate
-outcomes table indexes possible benefits and changes. Ordinary relationships
-retain literal grant evidence. The app service generates standard skill
-increases only for a skill or applicable Lore rank. The index checks the
-training source for restrictions when loading Lore subjects. A single subject
-read looks up the Trained key for that Lore through the outcome target index,
-even at higher ranks. Only the whole finder needs the batched inventory. The finder and
-both graph directions honor the same restriction while retaining authored
-prerequisites and independently supported upgrades.
+During source preparation, `atlas-record` interprets admitted records
+against the complete inventory. A shared condition tree preserves ordered
+groups and tests. Entry clauses and award predicates allow different tests.
+A provider can grant proficiency, change a capability or award a record.
+A checked schedule points to its receipt or rank effect. A choice granting
+a skill and a feat together has one step with two effects.
+
+`atlas-index` publishes the [prepared grants and lookup rows](artifact-contract.md)
+in the same transaction. Index readers retrieve typed sections and exact
+witnesses. Normal reads do no source interpretation. The app service
+qualifies a specific route using its prepared terms, the two entry trees and
+the relevant choice evidence. It generates standard skill increases only
+where the stored subject and matching provider restrictions permit them.
+The finder, focused rank pages and both graph directions share these facts.
 
 The record interpreter distinguishes choice availability, option eligibility,
 effect activation and the provider’s own prerequisites. For example, Captivator
@@ -275,8 +303,10 @@ the linked parent’s verified choice and expiry. A missing witness withholds th
 stage. Display titles supply no mechanical evidence. Deep verification rebuilds
 them in its identity pass. Both passes interpret benefits in the context of
 that complete inventory. Retrieval pages distinct neighbors before resolving
-all their witnesses, batching source reads for owners and their dependencies. A deferred grant
-retains both the producer and consumer addresses. A spell slot retains its
+their witnesses. It loads the addressed grants and any shared prompts together.
+An award that depends on an earlier selection records that input on the
+receipt. If a declaration also supports the same occurrence, the receipt
+retains both sources and the step supplies its timing. A spell slot retains its
 tradition, source and rank. Replacement and suppression describe a change to
 an ordinary class schedule without rewriting that schedule.
 The Graph can traverse typed prerequisites, providers and rank steps within a
@@ -284,14 +314,23 @@ record visit. The Progression from filter includes verified native ancestry
 feats in Offers. Heritage choices keep their
 own relationship in Family, Graph and Has progression.
 
-The CLI and browser use the app service's focused progression reads. An
-overview composes the first prerequisite, dependent and access results within
+The CLI and browser use the app service's focused progression reads.
+The service projects a declaration from the prepared receipt, earlier
+selection and referenced names together. It uses the stored evaluation
+policy for both the prerequisite proof and the explanation. The service
+also supplies selector wording to both clients. Rank tables follow the
+effect addresses in the selected page, including when the display order
+differs from the source order.
+
+An overview composes the first prerequisite, dependent and access results within
 one reference snapshot. Graph opens a focused record header and prerequisite tree.
 Its first incoming Records page uses the ordinary scoped connection read. Each
 paged read carries the same reference generation and an explicit pool or direction. Connection pages accept an optional scope.
 Records, native ancestry and declared grants apply to record subjects.
 The outcomes scope connects providers to proficiency or capability subjects
-and to records awarded through earlier choices. Companion acquisition keeps
+and to earlier-dependent awards without declarations. When an earlier choice
+also supports a declaration, the declared-grants scope returns the connection
+with both pieces of evidence. Companion acquisition keeps
 its own scope. References apply to incoming typed subjects, and rank changes apply
 to typed skill ranks in either direction. The requirements scope pages outgoing
 dependents for either subject type. A record's incoming authored prerequisites
@@ -307,7 +346,7 @@ computes timing before the index expands them into searchable occurrences.
 Backgrounds interpret their own training slots. For passive training
 that depends on the wording of a grant, `atlas-record` compiles
 [per-owner declarations](../development/source-research.md#proficiency-grants)
-into the reviewed evidence catalog. Preparation and replay verify the
+into the reviewed evidence catalog. Preparation and deep validation verify the
 cited passage, prompt and rule inputs against the admitted source.
 An award replaces complete decisions at their first claimed position.
 Unclaimed decisions keep their order. Awards supported by prose alone
@@ -356,8 +395,7 @@ specific skill.
 
 An outgoing outcomes page counts whole proficiency grants first, followed by
 distinct remaining destinations. A grant can have several links or none.
-The reader verifies the owner's ordered occurrences against the same replay
-that supplies the grants. Incoming pages count providers, with named and
+Each rank link identifies the block that actually presents it on this page. Incoming pages count providers, with named and
 direct matches first. A provider matching both ways keeps every route in
 one group. The app service supplies the common table and labels. A skill
 directory link allows exploration of an open choice. The selected incoming
@@ -435,8 +473,8 @@ score still holds. A prerequisite must be established in every alternative
 before the route can discharge it. Typed record identity, authored spans and
 scoped exceptions determine proof independently of title and link formatting.
 
-For selected native class offers, the app service batches checked class
-schedules and needed sources in the same snapshot. Normal entry can establish
+For selected native class offers, the service batches prepared schedule and
+training evidence in the same snapshot. The shared proof engine can establish
 fixed starting training or an exact, unconditional class feature scheduled
 before the printed feat level. Choices, dependent features and unresolved
 timing leave the requirement in place. Each new fact identifies the original
@@ -487,8 +525,12 @@ discharge a target clause.
 The checked declaration owns its automation flags and timing independently of
 its predicate. Atlas preserves explicitly requested reevaluation even when
 the declaration fails Foundry’s joint validation. A checked choice carries
-its producer, option and parent predicate. Parent choices constrain valid
-paths without introducing extra prerequisite premises. The app service resolves
+its producer, option and parent predicate. The provider stores the ordered
+domain once for each prompt, including prompts used only by a condition or
+a recipient’s argument. An earlier choice can supply a pool for a local
+selection. Parent choices constrain valid paths without introducing extra
+prerequisite premises. A late producer cannot establish a one-time award.
+An unsupported option retains its position for display and supplies no proof. The app service resolves
 the English captions by exact source key. When an expression cannot be described
 faithfully, use a unique attributed passage or open the provider. See the
 [route audit](../development/validation.md#progression-route-audit) for checks
@@ -772,8 +814,8 @@ active reference output. Explicit setup overrides update that intent; omitted
 options preserve it. Adding a profile retains already requested profiles.
 
 Runtime composes reference and saved-domain SQL into the release checkpoint and
-one ordered migration ledger. Storage creates new workspaces at schema 58 and
-upgrades authenticated schema 42 through 57 workspaces after runtime captures saved
+one ordered migration ledger. Storage creates new workspaces at schema 59 and
+upgrades authenticated schema 42 through 58 workspaces after runtime captures saved
 state in a recovery archive. See
 [release schema and migration admission](decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Supported query-catalog changes rebuild typed projections from retained DTOs and
@@ -1259,9 +1301,9 @@ archetype to its required dedication. Class and ancestry pools use indexed membe
 levels and List and CLI page the same member definitions used by Graph and Search.
 A multiclass selector expands only to feats inside its checked class pool and
 level cap. Native ancestry offers use the same verified membership in the
-Search starting-record picker and Graph's native ancestry lane. The index checks declared grant candidates against retained
-source in the admitted read snapshot. Graph reads scope this work by endpoint.
-Search checks grant bodies only when Grants is among the selected types.
+Search starting-record picker and Graph's native ancestry lane. Preparation resolves declared grants and projects their Search roles.
+Graph reads the selected connections and their addressed effects. Search
+uses the roles on the edges without decoding the grant bodies.
 Qualified casting and build conditions retain their authored context in Graph.
 
 Search walks selected connections with a deduplicating recursive read.
@@ -1270,9 +1312,9 @@ Final Search criteria and saved-list membership apply to the reachable roots.
 The picker finds exact starting records with outgoing connections of the
 selected types.
 
-For proficiency benefits that rely on an explicit reference, the reader
-loads the recorded resolutions for the relevant providers in a batch. The
-same record checks run during publication, validation and replay. A checked
+For benefits that rely on an explicit reference, preparation checks the
+recorded resolutions against the admitted records. Deep validation repeats
+that check. A checked
 written reference takes precedence over redundant automation. If the required
 reference is ambiguous, independent benefits still apply. A plain written
 award can inherit a verified schedule without an explicit reference.
@@ -1286,20 +1328,19 @@ ancestry access, with bounded pages of neighbors and their witnesses.
 The standalone finder also supports typed roots and three grouped record
 directories. The selected standalone List can load separately projected family
 facts from the same admitted reference generation. Journals supply published
-evidence and exact reading links. Catalog 25 includes verified outcome
+evidence and exact reading links. Catalog 26 includes verified outcome
 participants in `has_progression`. The two outcome collections match a single
 row per existential clause before ranking. Search reads no detailed outcome
 witnesses. Progression supplies those when the user opens a connection.
 
-Casting prerequisites reuse the stored progression expression at query time.
+Casting prerequisites use the Search members stored on each eligible edge.
 A casting collection member corresponds to one casting expression leaf,
 including alternatives. Named spell identity and authored access stay on
 that member. Slot matching also recognizes the typed named spell and rank
 forms that explicitly specify slots. Search and discovery share the same
 collection binding.
 
-Companion prerequisites use the same collection binding and stored root
-expressions. Plain companion capabilities and qualified companion clauses each
+Companion prerequisites use the same collection binding. Plain companion capabilities and qualified companion clauses each
 contribute a member. The searchable categories group dragon companions with
 animal companions and phantom eidolons with eidolons. A united companion
 contributes to collection presence and has no category value.

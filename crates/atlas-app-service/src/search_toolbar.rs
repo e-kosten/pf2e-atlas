@@ -86,7 +86,7 @@ fn quick_view(field: &FilterEditorFieldView) -> SearchQuickFieldView {
         CAST_ACTIONS => "Cast actions",
         CAST_TIME => "Casting time",
         "background.restricted_attribute_boosts" => "Restricted boost",
-        "background.skill_training" => "Skill training",
+        "background.skill_training" => "Starting skill",
         "ancestry.default_boosts" => "Default boosts",
         "ancestry.vision" => "Vision",
         "action.category" | "armor.category" | "consumable.category" | "weapon.category" => {
