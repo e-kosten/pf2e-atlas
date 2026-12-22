@@ -1152,6 +1152,8 @@ fn a_secondary_award_retains_its_independent_requirements() {
 fn pinned_alternatives_and_focused_picks_keep_their_own_evidence() {
     let data = std::fs::read(std::env::var_os("ATLAS_TRAINING_REPORT").unwrap()).unwrap();
     let report: serde_json::Value = serde_json::from_slice(&data).unwrap();
+    let mut pactbinder = 0;
+    let mut captivator = 0;
     let mut alternatives = 0;
     let mut picks = std::collections::BTreeMap::new();
     let mut medicine = Vec::new();
@@ -1175,12 +1177,14 @@ fn pinned_alternatives_and_focused_picks_keep_their_own_evidence() {
                     }
                 }
                 if owner == "feats-srd:uD8J9wAE3KB2w0Cf" {
+                    pactbinder += 1;
                     let base = &options[0];
                     let (summary, conditions) = rendered_wording(base, false);
                     assert!(summary.unwrap().contains("Diplomacy"));
                     assert!(conditions.is_empty(), "{conditions:?}");
                 }
                 if owner == "feats-srd:IrxtH1BFlUOS0DnQ" && options[0].picks == 1 {
+                    captivator += 1;
                     let table = comparison(&options[0], &Routes(vec![])).unwrap();
                     assert_eq!(table.value.rows.len(), 2);
                     assert_eq!(table.value.columns, ["Skill", "If untrained", "If trained"]);
@@ -1238,6 +1242,8 @@ fn pinned_alternatives_and_focused_picks_keep_their_own_evidence() {
     ] {
         assert!(picks[&format!("feats-srd:{id}")] >= 2);
     }
+    assert_eq!(pactbinder, 1, "expected one Pactbinder summary");
+    assert_eq!(captivator, 1, "expected one Captivator skill table");
     assert_eq!(medicine, [1, 2]);
 }
 

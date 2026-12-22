@@ -325,9 +325,8 @@ fn prepared_skills(
             }
             let index = rule_index(&row.field);
             let earlier = before.is_none_or(|end| index.is_some_and(|i| i < end));
-            // A selected literal confirms an option and its exact parent. It does
-            // not establish a neighboring prompt or a later upgrade of that option.
-            if let Some(Selection::Choice(chain)) = &guard
+            // A receipt can establish an exact selection, including its parent.
+            let selected = if let Some(Selection::Choice(chain)) = &guard
                 && let Some((producer, option, _)) = chain.first()
                 && row.producer == Some(*producer)
                 && row.option == Some(*option)
@@ -338,56 +337,70 @@ fn prepared_skills(
                     Some(parent) => {
                         matches!(selection(parent,*producer),Some(Selection::Choice(ancestors)) if ancestors==chain[1..])
                     }
-                }
-                && (row.eligibility.is_none()
-                    || matches!(&row.eligibility, Some(ActivationCondition::Test(GuardTest::PriorRank{subject,..})) if subject==&row.subject))
-            {
-                result.fixed.push(FixedSkillGrant {
-                    producer: row.producer,
-                    field: row.field.clone(),
-                    subject: row.subject.clone(),
-                    rank: row.rank,
-                });
+                } {
                 complete = false;
-                continue;
-            }
-            // A skip is a viable outcome unless this exact receipt is guarded by a selection.
-            if branch.optional_choice {
+                true
+            } else {
+                false
+            };
+            if branch.optional_choice && !selected {
                 complete = false;
                 continue;
             }
             if let Some(eligibility) = &row.eligibility {
-                // An Untrained -> Trained step and the corresponding upgrade
-                // retain a Trained floor. The later rank is never a guarantee.
+                use atlas_domain::{GrantComparison::Exact, ProficiencyState::Untrained};
                 let ActivationCondition::Test(GuardTest::PriorRank {
                     subject,
-                    comparison: atlas_domain::GrantComparison::Exact,
                     rank,
+                    comparison,
                 }) = eligibility
                 else {
                     complete = false;
                     continue;
                 };
-                let base = GuardTest::PriorRank {
-                    subject: subject.clone(),
-                    comparison: atlas_domain::GrantComparison::Exact,
-                    rank: atlas_domain::ProficiencyState::Untrained,
-                };
-                if subject != &row.subject || alternative.picks != 1
-                    || !alternative.effects.iter().any(|other| {
-                        other.effect.subject == row.subject
-                            && other.effect.option == row.option
-                            && other.effect.rank == ProficiencyRank::Trained
-                            && matches!(&other.effect.eligibility, Some(ActivationCondition::Test(test)) if test == &base)
-                    }) {
+                if subject != &row.subject {
                     complete = false;
                     continue;
                 }
-                if *rank != atlas_domain::ProficiencyState::Untrained {
-                    continue;
+                // A pick can prove its sole eligibility requirement. When prior
+                // rank determines the result of the same pick, only the floor
+                // is guaranteed, even if the award is rechecked later.
+                let mut siblings = alternative
+                    .effects
+                    .iter()
+                    .map(|b| b.effect)
+                    .filter(|other| {
+                        other.subject == row.subject
+                            && other.producer == row.producer
+                            && other.option == row.option
+                    });
+                if !selected
+                    || siblings
+                        .clone()
+                        .any(|other| other.eligibility != row.eligibility)
+                {
+                    let base = ActivationCondition::Test(GuardTest::PriorRank {
+                        subject: subject.clone(),
+                        comparison: Exact,
+                        rank: Untrained,
+                    });
+                    if *comparison != Exact
+                        || alternative.picks != 1
+                        || !siblings.any(|other| {
+                            other.rank == ProficiencyRank::Trained
+                                && other.eligibility.as_ref() == Some(&base)
+                        })
+                    {
+                        complete = false;
+                        continue;
+                    }
+                    if *rank != Untrained {
+                        continue;
+                    }
                 }
             }
             let conditional = match branch.activation {
+                None if selected => true,
                 None if !rechecked && branch.availability.is_none() => false,
                 Some(expr)
                     if guard.is_some()
@@ -711,6 +724,40 @@ mod tests {
     }
     use crate::progression::{proficiency_evidence, tests::record};
     use serde_json::json;
+    #[test]
+    fn a_selected_option_with_one_eligible_rank_preserves_that_rank() {
+        use crate::progression::outcomes::{Picks, SourceDecisions};
+        let skill = named_skill("arcana").unwrap();
+        let mut row = PendingRank::fixed(
+            "/system/rules/1".into(),
+            skill.clone(),
+            ProficiencyRank::Expert,
+        );
+        row.effect.producer = Some(0);
+        row.effect.option = Some(0);
+        row.optional_choice = true;
+        row.effect.selection = atlas_domain::OutcomeSelection::Named;
+        row.effect.eligibility = Some(ActivationCondition::Test(GuardTest::PriorRank {
+            subject: skill,
+            comparison: atlas_domain::GrantComparison::Exact,
+            rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Trained),
+        }));
+        let mut pending = SourceDecisions::default();
+        pending
+            .grants
+            .declare("training".into(), Picks::One, vec![row]);
+        let evidence = pending.finish(None);
+        let read = |guard| prepared_skills(&evidence, Some(2), guard, false, None, None, false);
+        assert!(read(None).fixed.is_empty());
+        assert!(
+            read(Some(Selection::Choice(vec![(1, 0, "arcana")])))
+                .fixed
+                .is_empty()
+        );
+        let selected = read(Some(Selection::Choice(vec![(0, 0, "arcana")])));
+        assert_eq!(selected.fixed[0].rank, ProficiencyRank::Expert);
+    }
+
     #[test]
     fn a_linked_background_slot_does_not_prove_independent_training() {
         for (name, statement, count) in [

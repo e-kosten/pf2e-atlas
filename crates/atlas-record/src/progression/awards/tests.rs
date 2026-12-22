@@ -475,14 +475,24 @@ fn direct_record_choice_coverage() {
                 ));
         }
     }
-    let mut count = 0;
+    use sha2::{Digest, Sha256};
+    let mut rows = Vec::new();
     for ((provider, name), options) in &offers {
         for (field, producer, option, target) in options {
-            println!("{provider}\t{name}\t{field}\t{producer}\t{option}\t{target}");
-            count += 1;
+            rows.push(format!(
+                "{provider}\t{name}\t{field}\t{producer}\t{option}\t{target}\n"
+            ));
         }
     }
-    assert_eq!((offers.len(), count), (17, 42));
+    rows.sort();
+    let report = rows.concat();
+    print!("{report}");
+    assert_eq!((offers.len(), rows.len()), (17, 42));
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&report)),
+        "4e62d6023f309ec1ab11d32773a6358531aeebfdd6396ec3efb04cfb928e6c87",
+        "review the pinned offer identities, including the producer and option"
+    );
     assert!(
         offers
             .keys()

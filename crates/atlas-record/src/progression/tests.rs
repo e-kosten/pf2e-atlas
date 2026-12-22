@@ -852,6 +852,7 @@ fn shared_attribute_minimum_applies_to_every_named_alternative() {
         &SourceReferenceIndex::default(),
     )
     .unwrap();
+    assert_eq!(result.requirements.len(), 2);
     for (clause, (first, second)) in result.requirements.iter().zip([
         (Attribute::Strength, Attribute::Dexterity),
         (Attribute::Intelligence, Attribute::Wisdom),
@@ -1242,6 +1243,7 @@ fn exact_proficiency_thresholds_keep_categories_distinct() {
         &SourceReferenceIndex::default(),
     )
     .unwrap();
+    assert_eq!(result.requirements.len(), cases.len());
     for (clause, (text, minimum, subject)) in result.requirements.into_iter().zip(cases) {
         assert_eq!(
             clause.expression,
@@ -1651,6 +1653,7 @@ fn explicit_proficiency_lists_keep_their_rank_and_authored_operator() {
         &SourceReferenceIndex::default(),
     )
     .unwrap();
+    assert_eq!(result.requirements.len(), cases.len());
     for (clause, (text, expected)) in result.requirements.into_iter().zip(cases) {
         assert_eq!(clause.expression, expected, "{text}");
     }
@@ -1727,6 +1730,7 @@ fn new_rank_parsing_respects_reviewed_phrases_and_requires_complete_lists() {
     let mut index = ProgressionIndex::new().unwrap();
     index.mappings = &REVIEWED;
     let result = progression(&source, &index, &resolver).unwrap();
+    assert_eq!(result.requirements.len(), statements.len());
     for (clause, text) in result.requirements.into_iter().zip(statements) {
         assert_eq!(
             clause.expression,

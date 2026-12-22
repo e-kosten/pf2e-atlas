@@ -612,8 +612,80 @@ fn joint_training_checks_each_complete_branch_and_cites_its_actual_members() {
             "/system/rules/1".into(),
         ])
     );
+    // A partially satisfied All keeps the original children's paths.
+    let partial = single(pair("Arcana", "Stealth"));
+    let result = assess(&receipt, &[], &partial);
+    assert_eq!(result.residual, requirements(&partial)[0].children[..1]);
+    assert_eq!(
+        result.proved,
+        [Proof {
+            path: "/requirements/0/expression/children/1".into(),
+            premise: Premise::Training {
+                field: "/Stealth".into(),
+                producer: None
+            },
+        }]
+    );
+    // The first arm fails after matching Stealth. Only Medicine proves the group.
+    let arms = single(any(vec![
+        pair("Stealth", "Crafting"),
+        need(named("Medicine"), Trained),
+    ]));
+    let result = assess(&receipt, &[], &arms);
+    assert!(result.residual.is_empty());
+    assert_eq!(
+        result.training_fields(),
+        BTreeSet::from(["/Medicine".into()])
+    );
+    assert_eq!(result.proved[0].path, "/requirements/0/expression");
     receipt.proof.training.fixed.pop();
     assert!(!assess(&receipt, &[], &target).residual.is_empty());
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source"]
+fn selecting_a_skill_does_not_prove_its_conditional_upgrade() {
+    use crate::progression::{awards, tests};
+    use serde_json::json;
+    let path = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+        .join("packs/pf2e/feats/archetype/magic-warrior/magic-warrior-dedication.json");
+    let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let rules = doc["system"]["rules"].as_array_mut().unwrap();
+    rules.push(json!({"key":"RollOption","option":"{item|flags.system.rulesSelections.skill}"}));
+    for recheck in [false, true] {
+        rules.push(
+            json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Example",
+            "predicate":["arcana"], "reevaluateOnUpdate":recheck}),
+        );
+    }
+    let provider = tests::record("feats-srd", doc);
+    let possible = crate::progression::proficiency_evidence(&provider).bindings();
+    assert!(
+        possible
+            .iter()
+            .any(|b| b.effect.subject == named("Arcana") && b.effect.rank == Expert)
+    );
+    let recipient = tests::record(
+        "feats-srd",
+        json!({"_id":"exampletarget001","type":"feat","name":"Example","system":{}}),
+    );
+    let awards = awards::tests::prepare(&provider, &[recipient]);
+    assert_eq!(awards.len(), 2);
+    let wanted = clauses(vec![
+        need(named("Arcana"), Trained),
+        need(named("Arcana"), Expert),
+        need(named("Nature"), Trained),
+    ]);
+    for receipt in &awards {
+        let result = qualify(
+            provider.key(),
+            &target(),
+            Route::Award(receipt),
+            &[],
+            &requirements(&wanted),
+        );
+        assert_eq!(result.residual, requirements(&wanted)[1..], "{receipt:?}");
+    }
 }
 
 #[test]
