@@ -7,6 +7,20 @@ import type {
 } from "../../generated/atlas";
 import { recordNavigationIdentity } from "./recordNavigationIdentity";
 
+// Use the provider's attainable timing, not the inherited feat's threshold.
+export function inheritedTiming(route: ProgressionPathAccessView) {
+  if (route.kind !== "effect" || !route.outcome.inherited_from) return;
+  const { timing, inherited_from, effect } = route.outcome;
+  const source = "Through " + inherited_from.label;
+  if (effect.kind !== "proficiency") return source;
+  const { rank } = effect.value;
+  const label = rank.charAt(0).toUpperCase() + rank.slice(1);
+  if (timing.trigger === "acquisition") return label + " when acquired · " + source;
+  if (timing.trigger === "level" && timing.earliest_level != null)
+    return label + " at level " + timing.earliest_level + " · " + source;
+  return source;
+}
+
 export function accessSelector(route: ProgressionPathAccessView | undefined) {
   return route && "mechanism" in route && route.mechanism.kind === "multiclass_feat"
     ? route.mechanism.selector
@@ -66,6 +80,14 @@ export function selectorSummary(selector: ProgressionSelectorView): string[] {
   ];
 }
 
+// Companion details already render the label with its class context.
+// Summaries need the same restriction beside the link in either direction.
+export function relationshipNotes(route: ProgressionPathAccessView): readonly string[] {
+  const label = route.kind === "companion_access" && route.companion_provider.label;
+  const notes = accessRouteNotes(route);
+  return label ? [label, ...notes] : notes;
+}
+
 export function accessRouteNotes(route: ProgressionPathAccessView): readonly string[] {
   const selector = accessSelector(route);
   if (selector)
@@ -73,29 +95,63 @@ export function accessRouteNotes(route: ProgressionPathAccessView): readonly str
   return route.notes ?? [];
 }
 
-export function grantOf(occurrence: ProgressionAccessOccurrenceView) {
-  if (occurrence.mechanism.kind !== "declared_grant") return;
-  const receipt = occurrence.award?.receipt;
-  // An unresolved declaration still needs the provider’s source link.
-  return receipt?.declaration || receipt?.substitution || receipt?.earlier
-    ? occurrence.award
-    : null;
+// Only a selectable offer in the current pool can refer to the pool's
+// instructions. Reverse lookups and other mechanisms own their notes.
+export function selectionDetails(
+  route: ProgressionPathAccessView,
+  shared?: readonly string[],
+) {
+  if (!shared || !("mechanism" in route) || route.mechanism.kind !== "selectable")
+    return;
+  const { selection } = route.mechanism;
+  return {
+    pick:
+      selection.kind === "daily_fighter_feat" ? "Choice " + selection.pick : undefined,
+    notes: route.notes?.filter((note) => !shared.includes(note)) ?? [],
+  };
 }
 
-export function qualificationNotes(
+// Graph pages arrive as individual occurrences. Share only facts common
+// to the same prepared decision. Keep pick-specific exceptions on the row.
+export function selectionInstructions(routes: readonly ProgressionPathAccessView[]) {
+  const decisions = new Map<string, readonly string[]>();
+  for (const route of routes) {
+    if (!("mechanism" in route) || route.mechanism.kind !== "selectable") continue;
+    const key = JSON.stringify([route.provider, route.mechanism.selection]);
+    const notes = route.notes ?? [];
+    decisions.set(key, decisions.get(key)?.filter((n) => notes.includes(n)) ?? notes);
+  }
+  return [...decisions.values()].flat();
+}
+
+export function qualificationDetails(
   occurrence: ProgressionAccessOccurrenceView,
   context: "outgoing" | "incoming" | "edge",
-): string[] {
-  const notes = [];
+  ordinaryRead?: RecordNavigationView | null,
+) {
   const { qualification } = occurrence;
-  if (!qualification) return [];
+  if (!qualification) return;
+  const declared = occurrence.mechanism.kind === "declared_grant";
+  const receipt = occurrence.award?.receipt;
+  const grant =
+    declared && (receipt?.declaration || receipt?.substitution || receipt?.earlier)
+      ? occurrence.award
+      : undefined;
+  const unresolved = declared && !grant;
+  const residual = qualification.normal_entry ?? qualification.route_requirements;
+  const covered =
+    (residual.kind === "covered" || residual.kind === "waived") &&
+    !unresolved &&
+    !grant?.condition &&
+    grant?.receipt.declaration?.evaluation !== "unresolved";
+  const notes: string[] = [];
   const policy = qualification.prerequisite_policy;
-  const grant = grantOf(occurrence);
   if (grant?.description) notes.push(grant.description);
   if (
     context === "edge" &&
     qualification.normal_entry?.kind === "covered" &&
-    qualification.prerequisite_policy === "applies"
+    !qualification.entry_evidence?.length &&
+    policy === "applies"
   )
     notes.push("Taking the provider normally satisfies the prerequisites");
   const showWaiver = context !== "outgoing";
@@ -104,22 +160,37 @@ export function qualificationNotes(
     for (const requirement of qualification.waived_requirements ?? [])
       notes.push(`Waives ${requirement.label}${requirement.link_suffix ?? ""}`);
   }
-  return notes;
+  const incoming = context === "incoming";
+  const needsRule = unresolved || !!(grant?.condition && !grant.description);
+  const source =
+    context !== "outgoing" ||
+    needsRule ||
+    qualification.evidence?.some((item) => item.navigation?.passage)
+      ? qualificationSource(occurrence, needsRule, ordinaryRead)
+      : undefined;
+  return {
+    qualification,
+    notes,
+    source,
+    covered,
+    additional: incoming ? [] : routeRequirements(residual),
+    independent:
+      !incoming && qualification.normal_entry
+        ? routeRequirements(qualification.route_requirements)
+        : [],
+  };
 }
 
-export function qualificationSource(
+function qualificationSource(
   occurrence: ProgressionAccessOccurrenceView,
+  needsRule: boolean,
   ordinaryRead?: RecordNavigationView | null,
 ): RecordNavigationView | undefined {
-  const qualification = occurrence.qualification;
-  if (!qualification) return;
-  const evidence = qualification.evidence?.find(
+  const evidence = occurrence.qualification?.evidence?.find(
     (item) => item.kind === "route_prerequisite_rule",
   );
   const explanation = evidence?.location;
-  const grant = grantOf(occurrence);
-  if (!explanation && !(grant === null || (grant?.condition && !grant.description)))
-    return;
+  if (!explanation && !needsRule) return;
   const source: RecordNavigationView = evidence?.navigation ?? {
     record_key: explanation?.record ?? occurrence.provider,
     embedded_path: explanation?.embedded_path ?? [],
@@ -146,7 +217,7 @@ function qualificationReadingKey(navigation: RecordNavigationView) {
   return recordNavigationIdentity(selection.record_key, selection);
 }
 
-export function routeRequirements(residual: ProgressionResidualView) {
+function routeRequirements(residual: ProgressionResidualView) {
   return residual.kind === "required" ||
     (residual.kind === "incomplete" && residual.disposition === "applicable")
     ? residual.requirements

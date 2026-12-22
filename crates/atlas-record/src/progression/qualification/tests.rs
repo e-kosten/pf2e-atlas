@@ -133,6 +133,7 @@ fn assess<'a>(
         &provider(),
         &target(),
         Route::Award(receipt),
+        &[],
         &requirements(entry),
         &requirements(target_tree),
     )
@@ -181,12 +182,12 @@ fn provider_identity_requires_a_checked_occurrence_and_an_exact_reference() {
     let needed = single(record(&provider(), PrerequisiteEvidence::QualifiedIdentity));
     let tree = requirements(&needed);
     assert!(
-        qualify(&provider(), &target(), Route::Offer, &[], &tree)
+        qualify(&provider(), &target(), Route::Offer, &[], &[], &tree)
             .residual
             .is_empty()
     );
     assert_eq!(
-        qualify(&provider(), &provider(), Route::Offer, &[], &tree).residual,
+        qualify(&provider(), &provider(), Route::Offer, &[], &[], &tree).residual,
         tree
     );
     let mut unknown = award(None);
@@ -251,7 +252,7 @@ fn muse_waiver_is_specific_to_selector_and_option() {
     assert_eq!(result.residual, tree[1..]);
     assert_eq!(assess(&receipt, &[], &needed[1..]).policy, Policy::Applies);
     assert_eq!(
-        qualify(&provider(), &target(), Route::Offer, &[], &tree).residual,
+        qualify(&provider(), &target(), Route::Offer, &[], &[], &tree).residual,
         tree
     );
 }
@@ -489,14 +490,58 @@ fn two_different_skills_are_required_for_a_distinct_pair() {
     }
 }
 
-#[test]
-fn familiar_trigger_proves_only_the_matching_capability() {
-    let trigger = Expression::Test(GuardTest::Option {
+fn familiar_trigger() -> Expression {
+    Expression::Test(GuardTest::Option {
         family: GrantOption::Familiar,
         value: "has-familiar".into(),
         producer: None,
         label_token: None,
-    });
+    })
+}
+
+#[test]
+fn prior_familiar_requires_the_exact_verified_guard_and_the_same_provider() {
+    let owner = provider();
+    let facts = [normal::Support::companion(
+        &owner,
+        "/system/description/value".into(),
+        1,
+        owner.clone(),
+        "Provider".into(),
+        CompanionCapability::Familiar,
+    )];
+    let check = |award: &Award, expected| {
+        let mut page = std::collections::BTreeMap::new();
+        Route::Award(award).collect_needs(&owner, &[], &mut page);
+        assert_eq!(
+            page.get(&owner)
+                .is_some_and(|needs| needs.companions.contains(&CompanionCapability::Familiar)),
+            expected
+        );
+        assert_eq!(normal::prior_familiar(award, &owner, &facts), expected);
+    };
+    let mut grant = award(Some(familiar_trigger()));
+    check(&grant, true);
+    assert!(!normal::prior_familiar(&grant, &target(), &facts));
+    assert!(!normal::prior_familiar(&grant, &owner, &[]));
+    grant.receipt.declaration.as_mut().unwrap().evaluation =
+        atlas_domain::ProgressionGrantTriggerTiming::Rechecked;
+    check(&grant, false);
+    let mut unchecked = award(Some(familiar_trigger()));
+    unchecked.proof.declaration.as_mut().unwrap().verified = false;
+    check(&unchecked, false);
+    check(
+        &award(Some(Expression::All(vec![
+            familiar_trigger(),
+            rank("Arcana", Op::AtLeast, Trained),
+        ]))),
+        false,
+    );
+}
+
+#[test]
+fn familiar_trigger_proves_only_the_matching_capability() {
+    let trigger = familiar_trigger();
     let needed = clauses(
         [
             CompanionCapability::Familiar,
@@ -687,6 +732,7 @@ fn selecting_a_skill_does_not_prove_its_conditional_upgrade() {
             &target(),
             Route::Award(receipt),
             &[],
+            &[],
             &requirements(&wanted),
         );
         assert_eq!(result.residual, requirements(&wanted)[1..], "{receipt:?}");
@@ -818,4 +864,125 @@ fn distinct_slots_preserve_optional_skips_and_only_prove_jointly_necessary_skill
     // Neither slot alone guarantees either subject, but either legal order covers both.
     assert!(prove(&either, &either, None, &both).1);
     assert!(!prove(&either, &["Arcana", "Nature"], None, &both).1);
+}
+
+#[test]
+fn scheduled_features_require_a_plain_reference_and_strictly_earlier_same_class_support() {
+    use normal::{Established, Support};
+    let fighter: RecordKey = "classes:8zn3cD6GSmoo1LW4".parse().unwrap();
+    let key: RecordKey = "classfeatures:GJKJafDGuX4BeAeN".parse().unwrap();
+    let facts = [Support {
+        source: location(fighter.clone()),
+        level: 3,
+        fact: Established::Feature {
+            key: key.clone(),
+            name: "Bravery".into(),
+        },
+    }];
+    for (owner, level, evidence, covered) in [
+        (&fighter, 8, PrerequisiteEvidence::ExactTitle, true),
+        (&fighter, 3, PrerequisiteEvidence::ExactTitle, false),
+        (&fighter, 2, PrerequisiteEvidence::ExactTitle, false),
+        (&fighter, 8, PrerequisiteEvidence::QualifiedTitle, false),
+        (&fighter, 8, PrerequisiteEvidence::QualifiedIdentity, false),
+        (&provider(), 8, PrerequisiteEvidence::ExactTitle, false),
+    ] {
+        let clauses = single(record(&key, evidence));
+        let tree = requirements(&clauses);
+        let result = qualify(
+            owner,
+            &target(),
+            Route::Native { level },
+            &facts,
+            &[],
+            &tree,
+        );
+        assert_eq!(result.residual, tree);
+        assert_eq!(result.normal_entry, covered.then(Vec::new));
+        assert_eq!(result.entry_evidence.len(), usize::from(covered));
+    }
+}
+
+#[test]
+fn intrinsic_training_is_present_at_one_and_companion_context_only_follows_surviving_branches() {
+    use normal::{Established, Support};
+    let owner: RecordKey = "classes:bYDXk9HUMKOuym9h".parse().unwrap();
+    let skill = named("Arcana");
+    let facts = [
+        Support {
+            source: location(owner.clone()),
+            level: 1,
+            fact: Established::Training(skill.clone()),
+        },
+        Support::companion(
+            &owner,
+            "/system/items/familiar/uuid".into(),
+            1,
+            "classfeatures:yksPhweBZYVCsE1A".parse().unwrap(),
+            "Familiar (Witch)".into(),
+            CompanionCapability::Familiar,
+        ),
+    ];
+    let familiar = Fact::Test(EntryTest::Companion {
+        capability: CompanionCapability::Familiar,
+        label: "a familiar".into(),
+    });
+    let training = need(skill.clone(), Trained);
+    let clauses = single(all(vec![training.clone(), familiar.clone()]));
+    let tree = requirements(&clauses);
+    for level in [1, 2] {
+        let result = qualify(
+            &owner,
+            &target(),
+            Route::Native { level },
+            &facts,
+            &[],
+            &tree,
+        );
+        assert_eq!(result.residual, tree);
+        assert_eq!(result.normal_entry.as_deref(), Some(&tree[0].children[1..]));
+        assert_eq!(result.entry_evidence.len(), usize::from(level));
+        assert_eq!(result.entry_evidence[0].path, tree[0].children[0].path);
+        if level == 2 {
+            assert_eq!(result.entry_evidence[1].path, tree[0].children[1].path);
+        }
+    }
+    let choices = single(any(vec![familiar.clone(), training]));
+    let choice = requirements(&choices);
+    let result = qualify(
+        &owner,
+        &target(),
+        Route::Native { level: 2 },
+        &facts,
+        &[],
+        &choice,
+    );
+    assert_eq!(result.normal_entry, Some(vec![]));
+    assert_eq!(result.entry_evidence.len(), 1);
+    assert_eq!(result.entry_evidence[0].path, choice[0].children[1].path);
+    let ordinary = single(familiar);
+    let context = qualify(
+        &owner,
+        &target(),
+        Route::Native { level: 2 },
+        &facts,
+        &[],
+        &requirements(&ordinary),
+    );
+    assert_eq!(context.normal_entry, None);
+    assert_eq!(context.entry_evidence.len(), 1);
+    let higher = single(need(skill, Expert));
+    let result = qualify(
+        &owner,
+        &target(),
+        Route::Native { level: 2 },
+        &facts,
+        &[],
+        &requirements(&higher),
+    );
+    assert_eq!(result.normal_entry, None);
+    assert!(result.entry_evidence.is_empty());
+    let result = qualify(&owner, &target(), Route::Offer, &facts, &[], &tree);
+    assert_eq!(result.normal_entry, None);
+    assert!(result.entry_evidence.is_empty());
 }

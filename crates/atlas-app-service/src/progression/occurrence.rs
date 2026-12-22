@@ -8,6 +8,40 @@ use atlas_domain::RecordKey;
 use atlas_record::{progression::access::AccessMechanism, source_content::SourceContentLocator};
 use atlas_search::{AtlasRetrievalService, IndexedFeatAccess};
 
+/// Add all matching native pools to the selected routes, in one lookup per page.
+/// A direct ancestry destination has no matching feat memberships.
+pub(super) fn describe_ancestry_access<'a>(
+    retrieval: &AtlasRetrievalService,
+    endpoints: impl Iterator<Item = (&'a mut Occurrence, &'a RecordKey)>,
+) -> crate::AppServiceResult<()> {
+    let targets = endpoints
+        .filter(|(route, _)| {
+            matches!(
+                route.mechanism,
+                Mechanism::Selectable {
+                    selection: atlas_domain::AccessSelection::AdoptedAncestryFeat { .. },
+                }
+            )
+        })
+        .collect::<Vec<_>>();
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let memberships = retrieval
+        .ancestry_feat_memberships(&targets.iter().map(|(_, key)| *key).collect::<Vec<_>>())?;
+    for (route, target) in targets {
+        if let Some(traits) = memberships.get(target) {
+            for key in traits {
+                let label = retrieval.trait_label(key).unwrap_or(key);
+                route.label.push_str(&format!(" · {label} feat pool"));
+            }
+        } else {
+            route.label = "Ancestry choice".into();
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn indexed_selector(route: &IndexedFeatAccess) -> Option<Box<ProgressionSelectorView>> {
     selector(
         &route.fact.mechanism,
@@ -37,11 +71,14 @@ fn selector(
         return None;
     };
     let mut facts = vec![];
+    let mut restrictions = vec![];
     if let Some(maximum) = maximum_feat_level {
         facts.push(format!("Choose a feat of level {maximum} or lower"));
     }
     for slug in excluded_traits {
-        facts.push(format!("Excludes feats with the {slug} trait"));
+        let fact = format!("Excludes feats with the {slug} trait");
+        restrictions.push(fact.clone());
+        facts.push(fact);
     }
     if let Some(atlas_domain::PrerequisiteLevel::HalfCharacterLevel { authored_text }) =
         effective_level
@@ -55,11 +92,14 @@ fn selector(
         option_tag,
         Some(atlas_domain::SelectedClassOption::BardMuse)
     ) {
-        facts.push("Choose a muse through Bard Dedication to access its feats.".into());
+        let fact = "Choose a muse through Bard Dedication to access its feats.";
+        restrictions.push(fact.into());
+        facts.push(fact.into());
     }
     Some(Box::new(ProgressionSelectorView {
         class: class.to_string(),
         dedication: dedication.to_string(),
+        dedication_title: None,
         selector_level: *selector_level,
         maximum_feat_level: *maximum_feat_level,
         excluded_traits: excluded_traits.clone(),
@@ -67,6 +107,7 @@ fn selector(
         repeatable: *repeatable,
         option_tag: *option_tag,
         facts,
+        restrictions,
         authored_notes: notes.clone(),
         occurrence_id: occurrence_id.to_owned(),
         evidence: evidence_view(EvidenceKind::MulticlassSelector, locator, None),
@@ -124,11 +165,7 @@ fn explicit_facts(
                 Mechanism::Selectable {
                     selection: *selection,
                 },
-                Some(if *offered {
-                    Level::Offered { level: *level }
-                } else {
-                    Level::Printed {}
-                }),
+                offered.then_some(Level::Offered { level: *level }),
                 evidence,
             ));
         }
@@ -273,6 +310,9 @@ pub(super) fn occurrence(
         Mechanism::ClassArchetypeChoice { .. } => (Role::Offer, "Class archetype"),
         Mechanism::RequiredDedication { .. } => (Role::RequiredDedication, "Required dedication"),
         Mechanism::MulticlassFeat { .. } => (Role::Offer, "Multiclass feat"),
+        Mechanism::Selectable {
+            selection: atlas_domain::AccessSelection::AdoptedAncestryFeat { .. },
+        } => (Role::Offer, "Conditional access"),
         Mechanism::Selectable { .. } => (Role::Offer, "Potential choice"),
         Mechanism::AncestryFeat { .. } => (Role::Offer, "Ancestry feat"),
         Mechanism::ScheduledGrant { .. } => (Role::Grant, "Scheduled grant"),

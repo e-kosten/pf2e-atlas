@@ -103,6 +103,7 @@ impl SqliteIndexReader {
         packs: &str,
         endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
         parameters: &mut Vec<Value>,
+        browse_selections: bool,
     ) -> Result<Option<String>, IndexError> {
         let outgoing = endpoint.and_then(|(key, direction)| {
             (direction == SourceRelationshipDirection::Outgoing).then_some(key)
@@ -122,6 +123,24 @@ impl SqliteIndexReader {
                     ));
                 };
                 let mechanism = parameter(parameters, serde_json::to_string(&fact)?.into());
+                if browse_selections && outgoing.is_some() && pool == Pool::AdoptedAncestry {
+                    // The choice is an ancestry, not an award of each matching feat.
+                    // Its normal level browser uses the same checked memberships.
+                    // Search and reverse feat discovery keep the expanded relation.
+                    let bindings = native_ancestry_definitions(packs);
+                    branches.push(format!(
+                        "SELECT p.record_id AS source,a.source AS target,'selectable' AS kind,
+                         'choice:'||json_extract({mechanism},'$.pool') AS witness,
+                         {locator} AS evidence,NULL AS occurrence_path,
+                         {mechanism} AS mechanism,NULL AS ancestry_trait,a.source AS authored_target
+                         FROM records p CROSS JOIN (WITH {bindings}
+                            SELECT DISTINCT source FROM native_ancestry_feats
+                            JOIN records f ON f.record_id=target
+                            WHERE f.document_kind='Item') a
+                         WHERE p.key={source}"
+                    ));
+                    continue;
+                }
                 if ancestry.is_empty()
                     && matches!(
                         pool,
@@ -164,6 +183,7 @@ impl SqliteIndexReader {
         key: &RecordKey,
         offset: usize,
         limit: usize,
+        browse_selections: bool,
     ) -> Result<ProgressionPage<Vec<IndexedFeatAccess>>, IndexError> {
         let requested = query_limit(limit)?;
         let empty = || page(Vec::new(), limit);
@@ -179,6 +199,7 @@ impl SqliteIndexReader {
             &packs,
             Some((key, SourceRelationshipDirection::Outgoing)),
             &mut parameters,
+            browse_selections,
         )?
         else {
             return Ok(empty());
@@ -270,5 +291,100 @@ fn predicate(pool: Pool, packs: &str, ancestry: &str) -> String {
         CombatFlexibility | ImprovedFlexibilityFirst | ImprovedFlexibilitySecond => {
             format!("{} AND {}", class_feat_sql("f"), has("fighter"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+    fn adopted_ancestry_browse_preserves_all_native_memberships_and_reverse_discovery() {
+        let path = std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap();
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        let adoption = RecordKey::parse("feats-srd:ihN8gkHSdPG9Trte").unwrap();
+        let lore = RecordKey::parse("feats-srd:zki5qdM5IQcAiscM").unwrap();
+        use SourceRelationshipDirection::{Incoming, Outgoing};
+        let mut targets = BTreeSet::new();
+        let mut memberships = BTreeMap::<RecordKey, BTreeSet<String>>::new();
+        let mut ancestries = BTreeSet::new();
+        reader.reset_read_metrics();
+        for offset in (0..).step_by(72) {
+            let exact = reader
+                .selection_pool_page(&adoption, offset, 72, false)
+                .unwrap();
+            for route in exact.entries.into_iter().flatten() {
+                assert!(targets.insert(route.fact.target));
+            }
+            if !exact.has_more {
+                break;
+            }
+        }
+        for offset in (0..).step_by(12) {
+            let direct = reader
+                .selection_pool_page(&adoption, offset, 12, true)
+                .unwrap();
+            let graph = reader
+                .read_progression_paths(&adoption, Outgoing, offset, 12, true)
+                .unwrap();
+            assert_eq!(direct.has_more, graph.has_more);
+            assert!(
+                graph
+                    .entries
+                    .iter()
+                    .map(|e| &e.record_key)
+                    .eq(direct.entries.iter().map(|group| &group[0].fact.target))
+            );
+            for route in direct.entries.into_iter().flatten() {
+                let ancestry = route.fact.target;
+                assert!(ancestries.insert(ancestry.clone()));
+                for start in (0..).step_by(72) {
+                    let page = reader
+                        .native_ancestry_feat_page(&ancestry, FeatLevelSelection::Any, start, 72)
+                        .unwrap();
+                    assert!(!page.entries.is_empty());
+                    for item in page.entries {
+                        let feat = item.feat.unwrap();
+                        assert_eq!(feat.ancestry, ancestry);
+                        assert!(
+                            memberships
+                                .entry(feat.target)
+                                .or_default()
+                                .insert(feat.trait_key)
+                        );
+                    }
+                    if !page.has_more {
+                        break;
+                    }
+                }
+            }
+            if !direct.has_more {
+                break;
+            }
+        }
+        assert!(ancestries.len() > 12);
+        assert_eq!(
+            memberships.keys().collect::<BTreeSet<_>>(),
+            targets.iter().collect()
+        );
+        assert!(memberships.values().any(|m| m.len() > 1));
+        assert!(memberships[&lore].contains("elf"));
+        for chunk in targets.iter().collect::<Vec<_>>().chunks(72) {
+            let reverse = reader.ancestry_feat_memberships(chunk).unwrap();
+            for key in chunk {
+                assert!(memberships[key].iter().eq(reverse[key].iter()));
+            }
+        }
+        let reverse = reader
+            .read_progression_paths(&lore, Incoming, 0, 72, true)
+            .unwrap();
+        assert!(reverse.entries.iter().any(|e| e.record_key == adoption));
+        eprintln!(
+            "{} distinct feats via {} ancestries",
+            targets.len(),
+            ancestries.len()
+        );
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
     }
 }

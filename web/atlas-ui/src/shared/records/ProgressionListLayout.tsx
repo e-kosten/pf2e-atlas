@@ -64,6 +64,21 @@ type SectionTarget = { node: HTMLHeadingElement; title: string };
 type RegisterSection = (target: SectionTarget) => () => void;
 const SectionNavigation = createContext<RegisterSection | undefined>(undefined);
 
+type Count = { section: string; count: number; partial: boolean };
+const RegisterCount = createContext<((value: Count) => () => void) | undefined>(
+  undefined,
+);
+// Each pager reports only its visible section. In particular, rank steps and
+// excluded archetype offers never contribute to the dependent count.
+export function ProgressionListCount({ section, count, partial }: Count) {
+  const register = useContext(RegisterCount);
+  useLayoutEffect(
+    () => register?.({ section, count, partial }),
+    [register, section, count, partial],
+  );
+  return null;
+}
+
 export function ProgressionListHeading({
   title,
   sectionKey,
@@ -218,6 +233,11 @@ export function ProgressionListLayout({
   const navigation = useRef<HTMLElement>(null);
   const focusKey = useRef<string | undefined>(undefined);
   const popoverId = useId();
+  const [counts, setCounts] = useState<Count[]>([]);
+  const registerCount = useCallback((value: Count) => {
+    setCounts((current) => [...current, value]);
+    return () => setCounts((current) => current.filter((item) => item !== value));
+  }, []);
   const [targets, setTargets] = useState<SectionTarget[]>([]);
   const [wide, setWide] = useState(false);
   const [admitted, setAdmitted] = useState<boolean>();
@@ -253,7 +273,12 @@ export function ProgressionListLayout({
         `${Math.max(0, pane.clientHeight - bottomInset)}px`,
       );
       if (!retaining || admitted === undefined) {
-        const nextAdmitted = targets.length > 1 && body.offsetHeight > space + 24;
+        // A long collapsed section still needs navigation. Reserve the same
+        // outline before opening it so neither the header nor the text shifts.
+        const nextAdmitted =
+          targets.length > 1 &&
+          (body.offsetHeight > space + 24 ||
+            !!body.querySelector("[data-access-fold]"));
         // Remember settled admission. Initial pending sections can still contribute targets.
         if (nextAdmitted || !retaining) setAdmitted(nextAdmitted);
         if (!nextAdmitted) setOpen(false);
@@ -303,6 +328,15 @@ export function ProgressionListLayout({
     target.node.focus({ preventScroll: true });
   }
 
+  const summary = ordered.flatMap((target) => {
+    const parts = counts.filter(
+      ({ section }) => section === target.node.dataset.listSection,
+    );
+    const total = parts.reduce((sum, item) => sum + item.count, 0);
+    return total
+      ? [{ target, total, partial: parts.some((item) => item.partial) }]
+      : [];
+  });
   const show = admitted && ordered.length > 0;
   const links = show && (
     <ul>
@@ -403,7 +437,17 @@ export function ProgressionListLayout({
             )
           ))}
         <div className="progression-list-reading" ref={reading}>
-          {children}
+          {summary.some(({ total, partial }) => total > 8 || partial) && (
+            <nav className="progression-counts" aria-label="Progression summary">
+              {summary.map(({ target, total, partial }) => (
+                <Button key={target.node.id} type="link" onClick={() => jump(target)}>
+                  {target.title} {total}
+                  {partial ? " loaded" : ""}
+                </Button>
+              ))}
+            </nav>
+          )}
+          <RegisterCount value={registerCount}>{children}</RegisterCount>
         </div>
       </div>
     </SectionNavigation>

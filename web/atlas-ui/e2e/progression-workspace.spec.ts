@@ -71,6 +71,7 @@ test("stacks skill directions with outline jumps and one link per read destinati
   await expect(
     available.getByRole("heading", { name: "Available through" }),
   ).toBeFocused();
+  await available.getByRole("button", { name: /^Feats ·/ }).click();
   const read = available.getByRole("link", {
     name: "Read Alter Ego Dedication",
     exact: true,
@@ -92,7 +93,12 @@ test("stacks skill directions with outline jumps and one link per read destinati
     name: "Available through a skill choice",
     exact: true,
   });
-  const natureRows = available.or(broad).getByRole("listitem");
+  const natureRows = available
+    .or(broad)
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link") });
+  for (const name of [/^Feats ·/, /^Class features ·/, /^Backgrounds ·/])
+    await available.getByRole("button", { name, expanded: false }).click();
   await expect(natureRows).toHaveCount(100);
   const draconic = available
     .getByRole("listitem")
@@ -105,10 +111,12 @@ test("stacks skill directions with outline jumps and one link per read destinati
     exact: true,
   });
   await more.click();
+  await broad.getByRole("button", { name: /^Feats ·/, expanded: false }).click();
   await expect(natureRows).toHaveCount(200);
   await expect(more).toHaveAttribute("aria-busy", "false");
   await more.click();
-  await expect(natureRows.nth(200)).toBeVisible();
+  await broad.getByRole("button", { name: /^Heritages ·/, expanded: false }).click();
+  await expect(natureRows).toHaveCount(269);
   await expect(draconic).toHaveCount(1);
   const providerLinks = await natureRows.evaluateAll((rows) =>
     rows.map((row) => row.querySelector("a")?.href),
@@ -828,6 +836,57 @@ test("links class advancement choices to the matching feat search", async ({
       expect.objectContaining({ kind: "compare", field: "level", op: "lte", value: 2 }),
     ]),
   });
+});
+
+test("browses Adopted Ancestry by ancestry and preserves conditional feat access", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=feats-srd%3AihN8gkHSdPG9Trte&view=list",
+  );
+  const choices = page.getByRole("region", {
+    name: "Ancestry feat access",
+    exact: true,
+  });
+  const elf = choices.getByRole("link", { name: "Elf", exact: true });
+  await expect(elf).toBeVisible();
+  await expect(choices.getByText(/The GM decides/)).toHaveCount(1);
+  await expect(choices).toContainText("common ancestry or one you have access to");
+  await expect(choices.getByRole("link", { name: "Anadi", exact: true })).toBeVisible();
+  await expect(
+    choices.getByRole("link", { name: "Adapted Cantrip", exact: true }),
+  ).toHaveCount(0);
+  await elf.click();
+  const feats = page.getByRole("region", { name: "Ancestry feats", exact: true });
+  await feats.getByRole("combobox").click();
+  await page.getByRole("option", { name: "Level 1", exact: true }).click();
+  const level = feats.getByRole("list", { name: "Level 1", exact: true });
+  await expect(level).toHaveAttribute("data-progression-feat-level", "1");
+  await level.getByRole("link", { name: "Elven Lore", exact: true }).click();
+  const providers = page.getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  await expect(
+    providers.getByRole("link", { name: "Adopted Ancestry", exact: true }),
+  ).toBeVisible();
+  await expect(providers).toContainText("Conditional access · Elf feat pool");
+  await expect(
+    providers.getByRole("link", { name: "Ancestral Paragon", exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(level).toHaveAttribute("data-progression-feat-level", "1");
+  await page.goBack();
+  await expect(elf).toBeFocused();
+  await page.getByText("Graph", { exact: true }).click();
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  const options = inspector.getByRole("region", {
+    name: "Ancestry feat access",
+    exact: true,
+  });
+  await expect(options).toBeVisible();
+  await expect(options.getByText(/The GM decides/)).toHaveCount(1);
+  await expect(options).not.toContainText("Adapted Cantrip");
 });
 
 test("keeps Aiuvarin and Elf feat selections independent across Graph and List", async ({

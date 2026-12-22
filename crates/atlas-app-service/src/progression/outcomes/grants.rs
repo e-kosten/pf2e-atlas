@@ -771,6 +771,7 @@ pub(in crate::progression) fn grant_view(
         } else {
             comparison(choice, &routes)
         };
+        let mut effective_summary = None;
         let table = if let Some(t) = rank_table {
             covered.merge(t.covered);
             Some(t.value)
@@ -780,6 +781,7 @@ pub(in crate::progression) fn grant_view(
             && others.is_empty()
             && let Some(ranges) = effective_ranks(choice, &routes)
         {
+            effective_summary = ranges.summary;
             source.subject = ranges.subject;
             source.folded_routes = ranges.folded_routes;
             Some(ranges.table)
@@ -790,7 +792,7 @@ pub(in crate::progression) fn grant_view(
             covered.merge(text.covered);
             text.value
         });
-        (table, text)
+        (table, text.or(effective_summary))
     };
     let mut notes = if let Some(level) = armor {
         vec![

@@ -449,6 +449,25 @@ fn selector_for(key: &RecordKey) -> Option<(&'static str, &'static str, bool)> {
     })
 }
 
+impl RouteStep {
+    /// Restrictions on checked, non-native selectors. These explain the
+    /// adjacent choice only and confer no eligibility or automatic award.
+    pub fn selection_limit(&self) -> Option<&'static str> {
+        if self.kind != RouteKind::Choice {
+            return None;
+        }
+        match selector_for(&self.source)? {
+            ("order", "druid-order", true) => Some(
+                "Choose a 1st-level feat from that order. Membership counts for feat prerequisites only. Other order benefits do not apply.",
+            ),
+            ("innovation", "inventor-innovation", true) => {
+                Some("Gain the innovation without modifications or other abilities that use it.")
+            }
+            _ => None,
+        }
+    }
+}
+
 fn selector_filter(
     filter: &[PredicateStatement],
     tag: &str,

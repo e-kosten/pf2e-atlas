@@ -1,3 +1,7 @@
+import { conditionRows } from "./progressionRequirements";
+import { accessSelector } from "./progressionAccessPresentation";
+import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
+import { recordCaptions } from "./progressionRecordIdentity";
 import { requirementChildren } from "./progressionRequirements";
 import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1195,8 +1199,16 @@ function GraphWorkspace({
         <h4 ref={inspectorHeading} tabIndex={-1}>
           {item.label}
         </h4>
-        {item.level != null && (
-          <div className="progression-graph__meta">Level {item.level}</div>
+        {(item.identity || item.level != null) && (
+          <div className="progression-graph__meta">
+            {[
+              item.identity?.kind,
+              item.level != null ? "Level " + item.level : undefined,
+              item.identity?.source,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
         )}
         <div className="progression-graph__identity-actions">
           {pivot && (
@@ -1667,7 +1679,13 @@ function GraphSection({
         )}
         {(!grouped || open) && group.notes?.map((note) => <p key={note}>{note}</p>)}
         {(!grouped || open) && group.grants && (
-          <ProgressionGrants grants={group.grants} />
+          <ProgressionGrants
+            grants={group.grants}
+            schedules={{
+              isOpen: (id) => graph.disclosures?.get(id) === true,
+              setOpen: graph.setDisclosure,
+            }}
+          />
         )}
         {(!grouped || open) &&
           group.rows.length > 0 &&
@@ -1676,7 +1694,23 @@ function GraphSection({
           ) : (
             <InspectionRows
               rows={grouped ? display : group.rows}
-              group={grouped || group.grants ? group : undefined}
+              group={
+                grouped || group.grants || group.kind === "selectable"
+                  ? group
+                  : undefined
+              }
+              groupState={
+                direction === "up"
+                  ? {
+                      scope: key,
+                      expanded: [...(graph.disclosures ?? [])]
+                        .filter(([, open]) => open)
+                        .map(([id]) => id),
+                      setExpanded: graph.setDisclosure,
+                      partial: !complete,
+                    }
+                  : undefined
+              }
               direction={direction}
               {...rowHandlers}
             />
@@ -1731,6 +1765,7 @@ function focusInspectorSection(
 
 function InspectionRows({
   rows,
+  groupState,
   group,
   direction,
   subject,
@@ -1743,6 +1778,7 @@ function InspectionRows({
 }: {
   rows: InspectorRow[];
   group?: InspectorSection;
+  groupState?: GroupState;
   direction: GraphDirection;
   subject: GraphItem;
   onShow: (
@@ -1761,13 +1797,69 @@ function InspectionRows({
   onReference: (event: MouseEvent<HTMLElement>, record: RecordNavigationView) => void;
   operationFor: (choice: GraphChoice) => Operation | undefined;
 }) {
+  const shown = conditionRows(rows, (row) =>
+    "choice" in row && row.choice.kind === "dependent"
+      ? row.choice.conditionKey
+      : undefined,
+  ).map(({ row, first, key }) => ({
+    row,
+    heading:
+      first && key && "choice" in row && row.choice.kind === "dependent"
+        ? row.choice.requirementLabel
+        : undefined,
+    display: inspectorRowPresentation(row, subject, direction, group),
+  }));
+  const captionFor = recordCaptions(
+    shown.map(({ display }) => display),
+    subject,
+  );
   return (
-    <ul className="progression-graph__rows">
-      {rows.map((row) => {
+    <ProgressionAccessRows
+      className="progression-graph__rows"
+      items={shown}
+      state={groupState}
+      rowKey={({ display }) => display.id}
+      describe={({ row, display }) => ({
+        label: display.label,
+        routes:
+          "choice" in row ? row.occurrences?.map((choice) => choice.route) : undefined,
+        identity: display.identity,
+        route:
+          "choice" in row && row.choice.kind === "access"
+            ? row.choice.route
+            : undefined,
+      })}
+      renderRow={(item, onFocus, subgroup) => {
+        const { row, display } = item;
         const known = "choice" in row ? undefined : row;
         const choice = "choice" in row ? row.choice : undefined;
         const { id, label, level, facts, description, navigation, hasDetails } =
-          inspectorRowPresentation(row, subject, direction, group);
+          display;
+        const selector =
+          choice?.kind === "access" ? accessSelector(choice.route) : undefined;
+        const owner =
+          selector && subgroup?.dedications?.get(selector.dedication)?.[0] === item
+            ? selector.dedication_title
+            : undefined;
+        const caption = captionFor(display, subgroup?.mixedKinds);
+        const summary =
+          subgroup?.level != null &&
+          choice?.kind === "access" &&
+          choice.route.kind === "offer"
+            ? [
+                ...(choice.route.printed_level != null &&
+                choice.route.printed_level !== subject.level
+                  ? ["Printed level " + choice.route.printed_level]
+                  : []),
+                ...(choice.route.mechanism.kind === "archetype_feat" &&
+                choice.route.mechanism.skill_feat
+                  ? [choice.route.label]
+                  : []),
+              ]
+            : facts;
+        const actionLabel = caption?.disambiguates
+          ? label + " (" + caption.text + ")"
+          : label;
         const connection = row.connector;
         const node = connection ? inspectableNode(row, direction) : undefined;
         const operation = choice && operationFor(choice);
@@ -1777,12 +1869,19 @@ function InspectionRows({
             ? "Retry showing"
             : "Show";
         return (
-          <li key={id} data-inspector-row={id} data-choice-kind={choice?.kind}>
+          <li
+            key={id}
+            onFocusCapture={onFocus}
+            data-inspector-row={id}
+            data-choice-kind={choice?.kind}
+          >
+            {item.heading && <strong>{item.heading}</strong>}
+            {owner && <strong className="progression-dedication">{owner}</strong>}
             <div className="progression-graph__choice-heading">
               {(node || (choice && !connection)) && (
                 <InlineIconButton
                   className="progression-graph__choice-navigation"
-                  label={`${action} ${label} in graph`}
+                  label={`${action} ${actionLabel} in graph`}
                   title={`${action} in graph`}
                   icon={
                     node ? (
@@ -1828,13 +1927,19 @@ function InspectionRows({
                   )
                 }
                 level={level}
-                facts={facts}
-                metadata={description}
+                facts={caption ? [caption.text, ...summary] : summary}
+                metadata={
+                  choice?.kind === "dependent" && choice.conditionKey
+                    ? choice.alternative
+                      ? "Alternative prerequisite"
+                      : undefined
+                    : description
+                }
               />
               {((connection && !node) || hasDetails) && (
                 <InlineIconButton
                   className="progression-graph__choice-info"
-                  label={`Details for ${label}`}
+                  label={`Details for ${actionLabel}`}
                   title="Connection details"
                   icon={<Info aria-hidden="true" />}
                   onClick={(event) => onDetails(row, direction, event.currentTarget)}
@@ -1866,8 +1971,8 @@ function InspectionRows({
             )}
           </li>
         );
-      })}
-    </ul>
+      }}
+    />
   );
 }
 

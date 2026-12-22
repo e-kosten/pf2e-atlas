@@ -3,6 +3,7 @@
 use crate::progression::EntryTest;
 use atlas_domain::{GuardTest, ReceiptLane};
 mod activation;
+pub mod normal;
 use super::{
     AwardSkills, BuildCondition, EntryCondition as Fact, PrerequisiteClause, PrerequisiteEvidence,
     ProficiencyRank, ProficiencySubject, SelectionRequirement,
@@ -67,10 +68,13 @@ pub fn requirements<'a>(clauses: &'a [PrerequisiteClause]) -> Vec<Requirement<'a
     roots
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub enum Route<'a> {
     #[default]
     Offer,
+    Native {
+        level: u8,
+    },
     Explicit(&'a AccessMechanism),
     Award(&'a Award),
 }
@@ -82,6 +86,7 @@ pub struct Qualification<'a> {
     pub normal_entry: Option<Vec<Requirement<'a>>>,
     pub waived: Vec<Requirement<'a>>,
     pub proved: Vec<Proof>,
+    pub entry_evidence: Vec<normal::Evidence<'a>>,
 }
 
 impl Qualification<'_> {
@@ -164,6 +169,7 @@ pub fn qualify<'a>(
     provider: &RecordKey,
     target: &RecordKey,
     route: Route<'_>,
+    facts: &[normal::Support],
     provider_tree: &[Requirement<'_>],
     target_tree: &[Requirement<'a>],
 ) -> Qualification<'a> {
@@ -178,6 +184,7 @@ pub fn qualify<'a>(
             normal_entry: None,
             waived: Vec::new(),
             proved: Vec::new(),
+            entry_evidence: Vec::new(),
         };
     }
     let (mut policy, authored) = route.policy(!target_tree.is_empty());
@@ -305,6 +312,7 @@ pub fn qualify<'a>(
                         })
                 }))
     });
+    let mut entry_evidence = Vec::new();
     let normal_entry = if viable
         && entry
         && !residual.is_empty()
@@ -331,6 +339,12 @@ pub fn qualify<'a>(
             })
             .collect::<Vec<_>>();
         (normal != residual).then_some(normal)
+    } else if viable
+        && !facts.is_empty()
+        && !residual.is_empty()
+        && matches!(policy, Policy::Applies | Policy::Adjusted)
+    {
+        normal::resolve(route, provider, &residual, facts, &mut entry_evidence)
     } else {
         None
     };
@@ -340,6 +354,7 @@ pub fn qualify<'a>(
         normal_entry,
         waived,
         proved,
+        entry_evidence,
     }
 }
 

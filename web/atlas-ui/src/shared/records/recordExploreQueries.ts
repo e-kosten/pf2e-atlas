@@ -202,7 +202,8 @@ export type ProgressionRecordRoot = Pick<
   RecordDetailView,
   "artifact_generation" | "selected"
 > & {
-  record: Pick<RecordDetailView["record"], "record_key" | "title" | "level">;
+  record: Pick<RecordDetailView["record"], "record_key" | "title" | "level"> &
+    Pick<import("../../generated/atlas").ProgressionRecordView, "identity">;
   progression: boolean;
 };
 
@@ -296,7 +297,7 @@ export function progressionConnectionsQuery(
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ pageParam }) => {
-      const { result, companion_acquisition } = await client.fetchQuery(
+      const { result } = await client.fetchQuery(
         progressionQuery(
           recordKey,
           generation,
@@ -309,7 +310,7 @@ export function progressionConnectionsQuery(
           true,
         ),
       );
-      return { ...result.page, companionAcquisition: companion_acquisition ?? [] };
+      return result.page;
     },
   });
 }
@@ -317,8 +318,18 @@ export function progressionConnectionsQuery(
 const recordConnectionSections = [
   {
     direction: "incoming",
+    scope: "companion_access",
+    sectionKey: "companion_sources",
+  },
+  {
+    direction: "incoming",
     scope: "declared_grants",
     sectionKey: "granted_by",
+  },
+  {
+    direction: "outgoing",
+    scope: "companion_access",
+    sectionKey: "companion_access",
   },
   {
     direction: "outgoing",
@@ -327,11 +338,6 @@ const recordConnectionSections = [
   },
   { direction: "incoming", scope: "outcomes", sectionKey: "conditional_grants" },
   { direction: "outgoing", scope: "outcomes", sectionKey: "outcomes" },
-  {
-    direction: "outgoing",
-    scope: "companion_access",
-    sectionKey: "companion_access",
-  },
 ] as const;
 
 function progressionConnectionSections(family: ProgressionFamilyDetails) {
@@ -396,7 +402,7 @@ export function progressionAccessQuery(
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal, pageParam }) => {
-      const { result, companion_acquisition } = await loadProgression(
+      const { result } = await loadProgression(
         recordKey,
         generation,
         { ...read, offset: pageParam },
@@ -405,7 +411,6 @@ export function progressionAccessQuery(
       );
       return {
         page: result.page,
-        companionAcquisition: companion_acquisition ?? [],
         queryKey,
       };
     },
@@ -562,7 +567,7 @@ export function progressionFeatGroupsQuery(
     retry: false,
     initialPageParam: 0,
     queryFn: async ({ signal, pageParam }) => {
-      const { result, companion_acquisition } = await loadProgression(
+      const { result } = await loadProgression(
         recordKey,
         generation,
         { kind: "feat_groups", pool, selection, offset: pageParam, ...detail },
@@ -571,7 +576,6 @@ export function progressionFeatGroupsQuery(
       );
       return {
         page: result.page,
-        companionAcquisition: companion_acquisition ?? [],
         level: selectionLevel(selection),
         queryKey,
       };
@@ -597,7 +601,7 @@ export function progressionResultsQuery(
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal, pageParam }) => {
-      const { result, companion_acquisition } = await loadProgression(
+      const { result } = await loadProgression(
         recordKey,
         generation,
         {
@@ -607,7 +611,7 @@ export function progressionResultsQuery(
         signal,
         true,
       );
-      return { page: result.page, companionAcquisition: companion_acquisition ?? [] };
+      return { page: result.page };
     },
     getNextPageParam: ({ page }) => page.next_offset ?? undefined,
   });

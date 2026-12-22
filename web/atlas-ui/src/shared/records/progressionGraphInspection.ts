@@ -44,6 +44,11 @@ import {
 } from "./progressionGraphPresentation";
 import {
   progressionLevelFacts,
+  relationshipNotes,
+  inheritedTiming,
+  selectionDetails,
+  selectionInstructions,
+  accessSelector,
   routeLevel,
   distinctPrintedLevel,
 } from "./progressionAccessPresentation";
@@ -155,6 +160,8 @@ export function inspectorRowPresentation(
     : (relatedOffers ?? []).map((offer) => offer.route);
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
+    if (route.kind === "companion_access" || route.kind === "companion_choice")
+      return [accessLabel(route), ...relationshipNotes(route)];
     const outcome = "outcome" in route ? route.outcome : undefined;
     if (outcome) {
       const grant = group?.grants?.find(({ id }) => id === outcome.grant_id);
@@ -197,6 +204,8 @@ export function inspectorRowPresentation(
       const notes = renderedInOverview
         ? []
         : route.notes?.filter((note) => !shared?.notes.includes(note));
+      const inherited = inheritedTiming(route);
+      if (inherited) return [inherited, ...(notes ?? [])];
       return [
         ...(outcome.timing.trigger === "acquisition" && notes?.length
           ? ["When acquired"]
@@ -205,6 +214,25 @@ export function inspectorRowPresentation(
           ? ["Level " + route.level]
           : []),
         ...(notes ?? []),
+      ];
+    }
+    const selector = accessSelector(route);
+    if (selector && direction === "up") {
+      return [
+        "Level " + selector.selector_level,
+        ...selector.facts,
+        ...selector.authored_notes,
+        ...(route.notes ?? []),
+      ];
+    }
+    const decision = selectionDetails(
+      route,
+      groupKind === "selectable" ? group?.notes : undefined,
+    );
+    if (decision) {
+      return [
+        ...(item.level == null ? [] : ["Level " + item.level]),
+        ...decision.notes,
       ];
     }
     const labelInHeading =
@@ -223,16 +251,24 @@ export function inspectorRowPresentation(
       ...progressionLevelFacts(route, {
         printed: repeatedPrintedLevel ? null : printed,
       }),
+      ...(route.kind === "declared_grant" ? relationshipNotes(route) : []),
     ];
   });
   const facts = (summaries[0] ?? []).filter((fact) =>
     summaries.every((summary) => summary.includes(fact)),
   );
+  if (groupKind === "selectable") {
+    for (const route of routes) {
+      const pick = selectionDetails(route, group?.notes)?.pick;
+      if (pick && !facts.includes(pick)) facts.push(pick);
+    }
+  }
   if (occurrences?.length && accessRoute && presentation(accessRoute)) {
     facts.push(occurrences.length + " paths");
   }
   return {
     id: inspectorRowKey(row),
+    identity: choice?.kind === "prerequisite" ? choice.clause.identity : item.identity,
     label: choice?.label ?? item.label,
     navigation:
       choice?.kind === "prerequisite" ? choice.clause.navigation : item.navigation,
@@ -628,6 +664,14 @@ export function inspectorGroups(
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
   ];
+  const selectable = groups.find((group) => group.kind === "selectable");
+  if (selectable) {
+    selectable.notes = selectionInstructions(
+      selectable.rows.flatMap((row) =>
+        "choice" in row && row.choice.kind === "access" ? [row.choice.route] : [],
+      ),
+    );
+  }
   return withOutcomes(
     groups.filter(({ rows }) => rows.length),
     outcomePages,

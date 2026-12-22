@@ -1,3 +1,4 @@
+import { providerGroupsForOrigin } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
 import { progressionScroller } from "./progressionScroller";
@@ -81,6 +82,7 @@ import {
 } from "./recordExploreQueries";
 import { PaneIconButton, PaneIconLink } from "../ui/actions/PaneAction";
 import {
+  ProgressionSubjectLink,
   ProgressionActivation,
   ProgressionPreparationStatus,
   type SubjectActivation,
@@ -135,7 +137,12 @@ function recordWorkspaceRoot(
   const detail: ProgressionRecordRoot = {
     artifact_generation: generation,
     selected: navigation,
-    record: { record_key: navigation.record_key, level: level ?? null, title },
+    record: {
+      record_key: navigation.record_key,
+      level: level ?? null,
+      title,
+      identity: view.record.identity,
+    },
     progression: header.has_progression,
   };
   const rules = header.rules && {
@@ -766,7 +773,23 @@ export function ProgressionWorkspace({
         : resultsOrigin;
       if (intent.fromResults && !origin) return;
       const nextVisit = crypto.randomUUID();
-      seedGraph?.(client, scopeProgressionVisit(router, nextVisit));
+      const scopedVisit = scopeProgressionVisit(router, nextVisit);
+      seedGraph?.(client, scopedVisit);
+      if (
+        next.kind === "requirement" &&
+        active?.kind === "record" &&
+        !intent.fromResults
+      ) {
+        const groups = providerGroupsForOrigin(
+          next.overview.incoming.links,
+          active.detail.selected.record_key,
+        );
+        if (groups.length)
+          client.setQueryData(
+            progressionVisitKey(scopedVisit, generation, next.subject, "expanded"),
+            groups,
+          );
+      }
       requestedFocus.current = identity(next.subject);
       setPending(undefined);
       if (embedded) {
@@ -838,6 +861,17 @@ export function ProgressionWorkspace({
       breadcrumbOpener.current = visit;
     },
     resultsOrigin,
+    general:
+      active?.kind === "requirement" && active.overview.general_companion
+        ? {
+            node: active.overview.general_companion,
+            missing:
+              active.overview.incoming.next_offset == null &&
+              active.overview.incoming.links.every(
+                (link) => link.route.kind === "reference",
+              ),
+          }
+        : undefined,
     name:
       active?.kind === "record"
         ? active.detail.record.title
@@ -848,7 +882,17 @@ export function ProgressionWorkspace({
     context:
       active?.kind === "requirement"
         ? (active.overview.context ?? undefined)
-        : undefined,
+        : active?.detail.record.identity && !embedded?.outer
+          ? [
+              active.detail.record.identity.kind,
+              active.detail.record.level != null
+                ? "Level " + active.detail.record.level
+                : undefined,
+              active.detail.record.identity.source,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : undefined,
     navigation:
       active?.kind === "record"
         ? active.detail.selected
@@ -1103,6 +1147,7 @@ function ProgressionSubjectHeader({
   name,
   attribute,
   context,
+  general,
   navigation,
   subject,
   mode,
@@ -1118,6 +1163,10 @@ function ProgressionSubjectHeader({
   name: string;
   attribute?: RequirementOverview["attribute"];
   context?: string;
+  general?: {
+    node: NonNullable<RequirementOverview["general_companion"]>;
+    missing: boolean;
+  };
   navigation?: RecordNavigationView;
   subject: ProgressionSubject;
   mode?: ProgressionMode;
@@ -1201,6 +1250,22 @@ function ProgressionSubjectHeader({
         </Heading>
         {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}
+        {general && (
+          <p>
+            {general.missing && (
+              <>No verified way to meet this specific requirement. </>
+            )}
+            <ProgressionSubjectLink
+              subject={general.node.subject}
+              label={general.node.label}
+            >
+              {general.node.fact?.kind === "companion" &&
+              general.node.fact.capability === "animal_companion"
+                ? "General animal companion options"
+                : "General construct companion options"}
+            </ProgressionSubjectLink>
+          </p>
+        )}
       </div>
       <div className="action-group progression-page__subject-actions">
         {viewControl}

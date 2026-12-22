@@ -198,7 +198,7 @@ fn search_connections(
 /// those same receipts as automatic, conditional or selected destinations.
 enum Traversal<'a> {
     Search(&'a BTreeSet<ProgressionLinkType>),
-    Display,
+    Display { browse_selections: bool },
     ClassProviders,
 }
 
@@ -225,7 +225,7 @@ fn connection_sql(
         ConditionalGrants, Grants, Offers, Prerequisites, RequiredDedications,
     };
     let (prerequisites, offers, dedications, awards) = match traversal {
-        Traversal::Display => (
+        Traversal::Display { .. } => (
             true,
             true,
             true,
@@ -312,7 +312,13 @@ fn connection_sql(
         None
     };
     if let Some(packs) = packs.filter(|_| offers) {
-        if let Some(selectable) = reader.selection_sql(&packs, endpoint, parameters)? {
+        let browse = matches!(
+            traversal,
+            Traversal::Display {
+                browse_selections: true
+            }
+        );
+        if let Some(selectable) = reader.selection_sql(&packs, endpoint, parameters, browse)? {
             branches.push(format!("SELECT * FROM ({selectable})"));
         }
         let class_feats = class_feat_membership_sql(&packs);
@@ -562,13 +568,14 @@ impl SqliteIndexReader {
         direction: SourceRelationshipDirection,
         offset: usize,
         limit: usize,
+        browse_selections: bool,
     ) -> Result<ProgressionPage<ProgressionPathNeighbor>, IndexError> {
         let requested = query_limit(limit)?;
         let mut parameters = Vec::new();
         let anchor = parameter(&mut parameters, key.to_string().into());
         let edges = connection_sql(
             Some(self),
-            Traversal::Display,
+            Traversal::Display { browse_selections },
             Some((key, direction)),
             &mut parameters,
         )?;

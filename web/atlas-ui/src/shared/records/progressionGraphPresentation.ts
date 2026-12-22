@@ -3,18 +3,23 @@ import { routeLevel } from "./progressionAccessPresentation";
 import type { GraphRelation } from "./progressionGraphModel";
 
 type ConnectionRole =
-  ProgressionPathAccessView["kind"] | "prerequisite" | "alternative";
+  | ProgressionPathAccessView["kind"]
+  | "conditional_access"
+  | "prerequisite"
+  | "alternative";
 
 export type ConnectionTreatment = ConnectionRole | "multiple";
 
 export const connectionStyles = {
   prerequisite: { label: "Prerequisite", dash: undefined },
+  conditional_access: { label: "Conditional access", dash: "7 3 2 3" },
   offer: { label: "Offer", dash: "10 4" },
   effect: { label: "Effect", dash: "5 2 3 2" },
   grant: { label: "Grant", dash: "3 3" },
   declared_grant: { label: "Declared grant", dash: "2 3 5 3" },
   rank_increase: { label: "Standard skill increase", dash: "8 3 2 3" },
   heritage_choice: { label: "Heritage choice", dash: "5 3 2 3" },
+  companion_choice: { label: "Companion choice", dash: "10 4" },
   companion_access: { label: "Companion access", dash: "4 3 1 3" },
   required_dedication: { label: "Required dedication", dash: "1 2 5 2" },
   alternative: { label: "Alternative", dash: "6 3" },
@@ -23,6 +28,12 @@ export const connectionStyles = {
 } satisfies Record<ConnectionTreatment, { label: string; dash: string | undefined }>;
 
 export function connectionRole(route: ProgressionPathAccessView) {
+  if (
+    "mechanism" in route &&
+    route.mechanism.kind === "selectable" &&
+    route.mechanism.selection.kind === "adopted_ancestry_feat"
+  )
+    return "conditional_access";
   return route.kind === "effect" && route.outcome.effect.kind === "proficiency"
     ? "grant"
     : route.kind;
@@ -48,10 +59,12 @@ export function accessLabel(route: ProgressionPathAccessView) {
   const kind = connectionRole(route);
   const level = routeLevel(route);
   const phrase = {
+    conditional_access: label,
     effect: label,
     grant: "Grants",
     declared_grant: "Declares a grant",
     rank_increase: "Standard skill increase",
+    companion_choice: label,
     companion_access: label,
     heritage_choice: label,
     reference: "References",

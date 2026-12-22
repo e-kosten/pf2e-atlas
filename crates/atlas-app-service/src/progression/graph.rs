@@ -1,6 +1,7 @@
 use super::{
-    companion_acquisition, dependents, display_level, navigation, occurrence, path_page,
-    proficiency_rank_label, project_matched_page, qualification, record_title, requirement_facts,
+    companion_record, dependents, display_level, navigation, occurrence, path_page,
+    proficiency_rank_label, project_matched_page, qualification, record_summaries, record_title,
+    requirement_facts,
 };
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
@@ -18,7 +19,7 @@ use atlas_record::{
     },
     source_content::SourceContentLocator,
 };
-use atlas_search::{AtlasRetrievalService, GetRecordsRequest, SourceRelationshipDirection};
+use atlas_search::{AtlasRetrievalService, CompanionAnchor, SourceRelationshipDirection};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ProgressionSubject::{Record, Requirement};
@@ -129,6 +130,7 @@ pub(super) fn record_paths(
     offset: usize,
     scope: Option<Scope>,
     limit: usize,
+    browse_selections: bool,
 ) -> AppServiceResult<ProgressionGraphPageView> {
     if !retrieval.is_pf2e_record(key) {
         return Ok(ProgressionGraphPageView::default());
@@ -142,7 +144,7 @@ pub(super) fn record_paths(
         return Ok(response);
     }
     if scope.is_none_or(|scope| scope == Scope::Records) {
-        let paths = path_page(retrieval, key, direction, offset, limit)?;
+        let paths = path_page(retrieval, key, direction, offset, limit, browse_selections)?;
         response.next_offset = paths.next_offset;
         response.prompts = paths.prompts;
         response.record_routes = paths.entries;
@@ -153,7 +155,7 @@ pub(super) fn record_paths(
         if native.has_more {
             response.next_offset = Some(offset + limit);
         }
-        let records = summaries(
+        let records = record_summaries(
             retrieval,
             native.entries.iter().map(|entry| &entry.neighbor),
         )?;
@@ -197,7 +199,7 @@ pub(super) fn record_paths(
             response.next_offset = Some(offset + limit);
         }
         if !declared.entries.is_empty() {
-            let records = summaries(
+            let records = record_summaries(
                 retrieval,
                 declared
                     .entries
@@ -213,6 +215,21 @@ pub(super) fn record_paths(
                     })
                     .chain((direction == ProgressionPathDirection::Incoming).then_some(key)),
             )?;
+            let grant_notes = retrieval.companion_grant_notes(
+                &declared
+                    .entries
+                    .iter()
+                    .map(|p| &p.award.receipt.target)
+                    .collect(),
+            )?;
+            // The page groups receipts by neighbor. Supporting witnesses describe
+            // the same award and don't warrant a second declaration label.
+            let repeated = declared
+                .entries
+                .chunk_by(|a, b| a.neighbor(source_direction) == b.neighbor(source_direction))
+                .filter(|group| group.len() > 1)
+                .map(|group| group[0].neighbor(source_direction).clone())
+                .collect::<BTreeSet<_>>();
             for path in declared.entries {
                 let Some(record) = records.get(path.neighbor(source_direction)) else {
                     continue;
@@ -251,9 +268,18 @@ pub(super) fn record_paths(
                     }),
                     witnesses,
                 );
+                if let Some(note) = grant_notes.get(&(path.owner.clone(), receipt.target.clone())) {
+                    route.notes.push(note.clone());
+                }
                 if offered {
                     route.kind = atlas_app_model::ProgressionAccessRole::Offer;
                     route.label = "Choice".into();
+                } else if repeated.contains(&record.key) {
+                    if receipt.field.starts_with("/system/items/") {
+                        route.label = "Listed item".into();
+                    } else if receipt.field.starts_with("/system/rules/") {
+                        route.label = "Grant rule".into();
+                    }
                 }
                 selection.terms.insert(
                     route.id.clone(),
@@ -345,7 +371,7 @@ pub(super) fn record_paths(
                 });
             }
         }
-        let records = summaries(retrieval, keys.iter())?;
+        let records = record_summaries(retrieval, keys.iter())?;
         for block in blocks {
             response.grants.push(super::outcomes::grant_view(
                 key, block, retrieval, &records,
@@ -378,25 +404,53 @@ pub(super) fn record_paths(
                 .push(outcome_link(neighbor, path, &records, retrieval, &covered)?);
         }
     }
+    if scope.is_none_or(|s| s == Scope::CompanionAccess) {
+        let choices = retrieval.companion_choices(key, source_direction, offset, limit)?;
+        if choices.has_more {
+            response.next_offset = Some(offset + limit);
+        }
+        let records = record_summaries(
+            retrieval,
+            choices
+                .entries
+                .iter()
+                .map(|entry| entry.neighbor(source_direction)),
+        )?;
+        for entry in choices.entries {
+            let Some(record) = records.get(entry.neighbor(source_direction)) else {
+                continue;
+            };
+            let step = entry.step;
+            let restriction = entry.restriction;
+            let choice = super::companion_edge(step.kind);
+            let mut notes: Vec<_> = restriction.into_iter().collect();
+            if let atlas_app_model::CompanionEdgeView::SpecialChoice { level } = choice {
+                notes.push(format!("Select as a level {level} class feat without the druid or Leaf Order requirements."));
+            } else if let Some(limit) = step.selection_limit() {
+                notes.push(limit.to_owned());
+            }
+            response.links.push(link(
+                record_node(retrieval, record),
+                ProgressionPathAccessKind::CompanionChoice { choice },
+                "Companion choice",
+                None,
+                Origin::Pair(&key.to_string()),
+                notes,
+                retrieval,
+            ));
+        }
+    }
     if direction == ProgressionPathDirection::Outgoing
-        && offset == 0
         && scope.is_none_or(|scope| scope == Scope::CompanionAccess)
     {
-        let owner_key = key.to_string();
-        for acquisition in companion_acquisition(retrieval, retrieval.companion_capabilities(key)?)?
-        {
-            if let Some(provider) = acquisition
-                .providers
-                .iter()
-                .find(|provider| provider.record.navigation.record_key == owner_key)
-            {
-                let capability = acquisition.capability;
-                let target = companion_node(capability)?;
-                response
-                    .links
-                    .push(companion_link(retrieval, &owner_key, target, provider));
-            }
-        }
+        companion_links(
+            retrieval,
+            CompanionAnchor::Provider(key),
+            &key.to_string(),
+            offset,
+            limit,
+            &mut response,
+        )?;
     }
     let checked = qualification::project(
         retrieval,
@@ -453,7 +507,7 @@ pub(super) fn subject_paths(
     } else if direction == ProgressionPathDirection::Incoming {
         if offset == 0 && scope.is_none_or(|scope| scope == Scope::References) {
             let references = retrieval.read_subject_references(key)?;
-            for record in summaries(retrieval, references.iter())?.into_values() {
+            for record in record_summaries(retrieval, references.iter())?.into_values() {
                 response.links.push(link(
                     record_node(retrieval, &record),
                     ProgressionPathAccessKind::Reference {},
@@ -468,33 +522,14 @@ pub(super) fn subject_paths(
         if scope.is_none_or(|scope| scope == Scope::CompanionAccess)
             && let Some(capability) = companion_capability(key)
         {
-            for acquisition in companion_acquisition(retrieval, BTreeSet::from([capability]))? {
-                if acquisition.providers.len() > offset + page_size {
-                    response.next_offset = Some(offset + page_size);
-                }
-                for provider in acquisition
-                    .providers
-                    .into_iter()
-                    .skip(offset)
-                    .take(page_size)
-                {
-                    let record = &provider.record;
-                    response.links.push(companion_link(
-                        retrieval,
-                        key,
-                        ProgressionSubjectView {
-                            subject: Record {
-                                record_key: record.navigation.record_key.to_string(),
-                            },
-                            label: record.title.clone(),
-                            level: record.level,
-                            navigation: Some(record.navigation.clone()),
-                            fact: None,
-                        },
-                        &provider,
-                    ));
-                }
-            }
+            companion_links(
+                retrieval,
+                CompanionAnchor::Capability(capability),
+                key,
+                offset,
+                page_size,
+                &mut response,
+            )?;
         }
         if (atlas_record::progression::proficiency_rank(key).is_some()
             || atlas_record::progression::capability(key).is_some())
@@ -506,7 +541,7 @@ pub(super) fn subject_paths(
             }
             let mut keys = outcome_keys(&paths.entries)?;
             keys.extend(paths.entries.iter().map(|p| p.record.clone()));
-            let records = summaries(retrieval, keys.iter())?;
+            let records = record_summaries(retrieval, keys.iter())?;
             for mut path in paths.entries {
                 if let Some(record) = records.get(&path.record) {
                     super::page::include_prompts(
@@ -569,6 +604,7 @@ pub(super) fn rank_node(
 ) -> ProgressionSubjectView {
     let name = super::proficiency_subject_label(subject);
     ProgressionSubjectView {
+        identity: None,
         subject: Requirement { key: key.into() },
         label: format!("{} in {name}", proficiency_rank_label(rank)),
         level: None,
@@ -579,6 +615,7 @@ pub(super) fn rank_node(
 
 pub(super) fn capability_node(key: &str, target: &Capability) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        identity: None,
         subject: Requirement { key: key.into() },
         label: super::outcomes::target_label(target),
         level: None,
@@ -609,6 +646,7 @@ pub(super) fn outcome_id(path: &atlas_search::OutcomePath) -> String {
 fn outcome_keys(paths: &[atlas_search::OutcomePath]) -> AppServiceResult<BTreeSet<RecordKey>> {
     let mut keys = BTreeSet::new();
     for path in paths {
+        keys.extend(path.inherited_from.iter().cloned());
         if let (Effect::Proficiency(p), Some(context)) = (&path.outcome, &path.rank_context) {
             effect_keys(p, &path.condition, &context.availability, &mut keys)?;
         }
@@ -702,7 +740,18 @@ fn outcome_link(
         _ => return Err(invalid_artifact("rank context disagrees with its effect").into()),
     };
     let id = outcome_id(&path);
+    let inherited_from = if matches!(neighbor.subject, Record { .. })
+        && let Some(source) = &path.inherited_from
+    {
+        let record = records.get(source).ok_or_else(|| {
+            invalid_artifact(format!("Missing inherited proficiency source {source}"))
+        })?;
+        Some(record_node(retrieval, record))
+    } else {
+        None
+    };
     let outcome = Box::new(atlas_app_model::ProgressionOutcomeView {
+        inherited_from,
         grant_id: path
             .rank_context
             .as_ref()
@@ -737,6 +786,7 @@ pub(super) fn companion_node(
     };
     let key = companion_subject_key(capability).map_err(invalid_artifact)?;
     Ok(ProgressionSubjectView {
+        identity: None,
         subject: Requirement { key },
         label: label.into(),
         level: None,
@@ -745,63 +795,52 @@ pub(super) fn companion_node(
     })
 }
 
-fn companion_link(
+fn companion_links(
     retrieval: &AtlasRetrievalService,
-    anchor: &str,
-    neighbor: ProgressionSubjectView,
-    provider: &atlas_app_model::CompanionProviderView,
-) -> ProgressionGraphLinkView {
-    let mut notes = provider.record.label.iter().cloned().collect::<Vec<_>>();
-    for route in &provider.routes {
-        if !route.steps.is_empty() {
-            notes.push(
-                route
-                    .steps
-                    .iter()
-                    .map(|step| {
-                        step.label.as_ref().map_or_else(
-                            || step.title.clone(),
-                            |label| format!("{} ({label})", step.title),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" → "),
-            );
-        }
+    anchor: CompanionAnchor<'_>,
+    owner: &str,
+    offset: usize,
+    limit: usize,
+    response: &mut ProgressionGraphPageView,
+) -> AppServiceResult<()> {
+    let incoming = matches!(anchor, CompanionAnchor::Capability(_));
+    let page = retrieval.companion_page(anchor, offset, limit)?;
+    if page.has_more {
+        response.next_offset = Some(offset + limit);
     }
-    link(
-        neighbor,
-        ProgressionPathAccessKind::CompanionAccess {},
-        if provider.special {
-            "Special companion access"
-        } else {
-            "Companion access"
-        },
-        None,
-        Origin::Pair(anchor),
-        notes,
+    let records = record_summaries(
         retrieval,
-    )
-}
-
-pub(super) fn summaries<'a>(
-    retrieval: &AtlasRetrievalService,
-    keys: impl Iterator<Item = &'a RecordKey>,
-) -> AppServiceResult<BTreeMap<RecordKey, SourceRecordSummary>> {
-    let keys = keys
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    if keys.is_empty() {
-        return Ok(BTreeMap::new());
+        page.entries.iter().map(|(_, provider)| &provider.key),
+    )?;
+    for (capability, provider) in page.entries {
+        let Some(summary) = records.get(&provider.key) else {
+            continue;
+        };
+        let Some(record) = companion_record(retrieval, summary, &provider) else {
+            continue;
+        };
+        let neighbor = if incoming {
+            record_node(retrieval, summary)
+        } else {
+            companion_node(capability)?
+        };
+        response.links.push(link(
+            neighbor,
+            ProgressionPathAccessKind::CompanionAccess {
+                companion_provider: Box::new(record),
+            },
+            if provider.special {
+                "Special companion access"
+            } else {
+                "Companion access"
+            },
+            None,
+            Origin::Pair(owner),
+            vec![],
+            retrieval,
+        ));
     }
-    Ok(retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect())
+    Ok(())
 }
 
 pub(super) fn record_node(
@@ -809,6 +848,7 @@ pub(super) fn record_node(
     record: &SourceRecordSummary,
 ) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        identity: Some(super::record_identity(record)),
         subject: Record {
             record_key: record.key.to_string(),
         },
@@ -858,7 +898,11 @@ fn link(
             let mut pair = [anchor, other];
             pair.sort_unstable();
             let [a, b] = pair;
-            (format!("{kind:?}:{}:{a}{b}", a.len()), None)
+            let name = match &kind {
+                ProgressionPathAccessKind::CompanionAccess { .. } => "CompanionAccess".to_owned(),
+                _ => format!("{kind:?}"),
+            };
+            (format!("{name}:{}:{a}{b}", a.len()), None)
         }
     };
     let evidence_location = evidence.clone().map(crate::projection::content_location);
@@ -931,7 +975,7 @@ mod tests {
         let mut keys = BTreeSet::new();
         let context = super::super::outcomes::tests::context();
         effect_keys(&effect, &None, &context.availability, &mut keys).unwrap();
-        let records = summaries(&retrieval, keys.iter()).unwrap();
+        let records = record_summaries(&retrieval, keys.iter()).unwrap();
         assert_eq!(
             super::super::outcomes::notes(&owner, &effect, &context, &None, &records),
             ["Applies if you didn’t choose Survival for Woodland Training or Coastal Training."]
@@ -1000,6 +1044,7 @@ mod tests {
                 offset,
                 Some(Scope::DeclaredGrants),
                 1,
+                false,
             )
             .unwrap()
         };
@@ -1014,6 +1059,9 @@ mod tests {
         );
         let reverse = read(&target, ProgressionPathDirection::Incoming, 0);
         assert_eq!(reverse.links.len(), 2);
+        for link in &reverse.links {
+            assert_eq!(link.route.occurrence().unwrap().label, "Grant rule");
+        }
         assert_ne!(reverse.links[0].route.id(), reverse.links[1].route.id());
         assert_eq!(reverse.next_offset, Some(1));
         let second = read(&target, ProgressionPathDirection::Incoming, 1);
@@ -1060,6 +1108,7 @@ mod tests {
             0,
             Some(Scope::Outcomes),
             10,
+            false,
         )
         .unwrap();
         assert_eq!(page.links.len(), 1);
@@ -1312,6 +1361,7 @@ mod tests {
             0,
             None,
             super::super::PAGE_SIZE,
+            false,
         )
         .unwrap();
         for (paths, neighbor) in [
@@ -1327,9 +1377,19 @@ mod tests {
             let ProgressionPathAccessView::Relation(route) = route else {
                 panic!("expected companion link")
             };
-            assert_eq!(route.kind, ProgressionPathAccessKind::CompanionAccess {});
+            let ProgressionPathAccessKind::CompanionAccess {
+                companion_provider: provider,
+            } = &route.kind
+            else {
+                panic!("expected companion provider")
+            };
+            assert!(provider.incoming.is_none());
+            assert!(route.notes.is_empty());
             assert_eq!(route.label, "Special companion access");
-            assert_eq!(route.notes, ["While in Calistria’s grace"]);
+            assert_eq!(
+                provider.label.as_deref(),
+                Some("While in Calistria’s grace")
+            );
         }
     }
 
@@ -1461,6 +1521,7 @@ mod tests {
             0,
             None,
             super::super::PAGE_SIZE,
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -1543,6 +1604,7 @@ mod tests {
                 0,
                 None,
                 super::super::PAGE_SIZE,
+                false,
             )
             .unwrap();
             let grant = paths

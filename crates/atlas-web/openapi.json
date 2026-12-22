@@ -4125,6 +4125,58 @@
         ],
         "type": "string"
       },
+      "CompanionEdgeView": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "grant"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "choice"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "special_choice"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "CompanionKind": {
         "enum": [
           "animal",
@@ -4158,6 +4210,12 @@
               "$ref": "#/components/schemas/CompanionOptionContextView"
             },
             "type": "array"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/ProgressionRecordIdentityView"
+          },
+          "incoming": {
+            "$ref": "#/components/schemas/CompanionEdgeView"
           },
           "label": {
             "type": "string"
@@ -4384,15 +4442,21 @@
             "type": "boolean"
           },
           "steps": {
+            "description": "Starting option followed by each intermediate destination.",
             "items": {
               "$ref": "#/components/schemas/CompanionOptionView"
             },
             "type": "array"
+          },
+          "terminal": {
+            "$ref": "#/components/schemas/CompanionEdgeView",
+            "description": "The final destination is the enclosing provider record."
           }
         },
         "required": [
           "special",
-          "steps"
+          "steps",
+          "terminal"
         ],
         "type": "object"
       },
@@ -19349,6 +19413,9 @@
           "id": {
             "type": "string"
           },
+          "identity": {
+            "$ref": "#/components/schemas/ProgressionRecordIdentityView"
+          },
           "level": {
             "description": "Printed level of the displayed record. Offers and grants can have different levels.",
             "format": "int32",
@@ -19891,6 +19958,47 @@
         ],
         "type": "object"
       },
+      "ProgressionEntryEvidenceKind": {
+        "enum": [
+          "scheduled_feature",
+          "starting_skill",
+          "prior_companion_grant"
+        ],
+        "type": "string"
+      },
+      "ProgressionEntryEvidenceView": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProgressionEntryEvidenceKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ContentLocationView"
+          },
+          "support": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "level",
+          "label",
+          "source",
+          "support"
+        ],
+        "type": "object"
+      },
       "ProgressionEntryView": {
         "properties": {
           "condensable_match": {
@@ -19898,6 +20006,9 @@
           },
           "has_prerequisite_dependents": {
             "type": "boolean"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/ProgressionRecordIdentityView"
           },
           "level": {
             "format": "int32",
@@ -20812,6 +20923,10 @@
             "description": "References a proficiency block included in this response that presents\nthis exact rank. Shared decision identity alone never hides an effect.",
             "type": "string"
           },
+          "inherited_from": {
+            "$ref": "#/components/schemas/ProgressionSubjectView",
+            "description": "A focused rank can inherit its schedule without the full provider block."
+          },
           "presentation": {
             "$ref": "#/components/schemas/ProgressionOutcomePresentation"
           },
@@ -20976,6 +21091,9 @@
           },
           {
             "properties": {
+              "companion_provider": {
+                "$ref": "#/components/schemas/CompanionOptionView"
+              },
               "kind": {
                 "enum": [
                   "companion_access"
@@ -20984,6 +21102,26 @@
               }
             },
             "required": [
+              "companion_provider",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A checked, limited choice along a companion path, never proof of an award.",
+            "properties": {
+              "choice": {
+                "$ref": "#/components/schemas/CompanionEdgeView"
+              },
+              "kind": {
+                "enum": [
+                  "companion_choice"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "choice",
               "kind"
             ],
             "type": "object"
@@ -21354,6 +21492,25 @@
           }
         ]
       },
+      "ProgressionRecordIdentityView": {
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/ProgressionSourceCategory"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "kind",
+          "source"
+        ],
+        "type": "object"
+      },
       "ProgressionRecordQualification": {
         "enum": [
           "plain",
@@ -21364,6 +21521,9 @@
       },
       "ProgressionRecordView": {
         "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/ProgressionRecordIdentityView"
+          },
           "level": {
             "format": "int32",
             "minimum": 0,
@@ -21439,7 +21599,15 @@
           "artifact_generation": {
             "type": "string"
           },
+          "browse_selections": {
+            "description": "Browse the provider's actual selection before expanding its possible results.",
+            "type": "boolean"
+          },
           "list_page": {
+            "type": "boolean"
+          },
+          "omit_companion_acquisition": {
+            "description": "Skip the separate provider directory when the caller follows typed subjects.",
             "type": "boolean"
           },
           "read": {
@@ -21763,6 +21931,9 @@
           },
           "has_prerequisites": {
             "type": "boolean"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/ProgressionRecordIdentityView"
           },
           "label": {
             "type": "string"
@@ -22285,6 +22456,13 @@
       },
       "ProgressionRouteQualificationView": {
         "properties": {
+          "entry_evidence": {
+            "description": "Bound to this occurrence and to paths in its independent requirements.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionEntryEvidenceView"
+            },
+            "type": "array"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/ProgressionRouteEvidenceView"
@@ -22368,6 +22546,10 @@
           "dedication": {
             "type": "string"
           },
+          "dedication_title": {
+            "description": "Caption for the exact dedication when projected on a route.",
+            "type": "string"
+          },
           "evidence": {
             "$ref": "#/components/schemas/ProgressionRouteEvidenceView"
           },
@@ -22418,6 +22600,12 @@
           "repeatable": {
             "type": "boolean"
           },
+          "restrictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "selector_level": {
             "format": "int32",
             "minimum": 0,
@@ -22436,6 +22624,18 @@
           "evidence"
         ],
         "type": "object"
+      },
+      "ProgressionSourceCategory": {
+        "enum": [
+          "character_background",
+          "class",
+          "class_feature",
+          "feat",
+          "ancestry",
+          "heritage",
+          "other"
+        ],
+        "type": "string"
       },
       "ProgressionSourceNoteView": {
         "properties": {
@@ -22599,6 +22799,10 @@
                   "null"
                 ]
               },
+              "general_companion": {
+                "$ref": "#/components/schemas/ProgressionSubjectView",
+                "description": "A broader directory, never a route to this particular qualification."
+              },
               "incoming": {
                 "$ref": "#/components/schemas/ProgressionGraphPageView"
               },
@@ -22666,6 +22870,9 @@
         "properties": {
           "fact": {
             "$ref": "#/components/schemas/ProgressionRequirementBody"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/ProgressionRecordIdentityView"
           },
           "label": {
             "type": "string"

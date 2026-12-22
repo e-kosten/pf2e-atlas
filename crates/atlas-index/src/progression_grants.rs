@@ -5,8 +5,10 @@ use crate::{
     prepared_progression::bodies, progression::indexed_key, reference_pack_applies,
 };
 use atlas_domain::{EffectAddress, ReceiptLane, RecordKey};
+use atlas_record::progression::qualification::normal::{Established, Needs, Support};
 use atlas_record::{progression::awards::Award, source_content::SourceContentLocator};
 use rusqlite::{Row, params};
+use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ProgressionAward {
@@ -195,6 +197,160 @@ impl SqliteIndexReader {
         Ok(values.collect::<Result<_, _>>()?)
     }
 
+    /// Collect only class slots and grant parts addressed by this selected
+    /// page. The class roster, receipt and effect must agree on the same slot.
+    /// A feat selector supplied by a fixed feature (Improved Flexibility) is
+    /// distinct from a choice of features. Only the latter excludes the slot.
+    pub fn normal_entry(
+        &self,
+        needs: &BTreeMap<RecordKey, Needs>,
+    ) -> Result<BTreeMap<RecordKey, Vec<Support>>, IndexError> {
+        use atlas_record::progression::class_sources::ClassFeature;
+        let requests = needs
+            .iter()
+            .filter(|(_, n)| n.training || !n.features.is_empty() || !n.companions.is_empty())
+            .map(|(k, n)| (k, &n.features, n.training, &n.companions))
+            .collect::<Vec<_>>();
+        if requests.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(
+            "WITH selected AS MATERIALIZED (
+               SELECT r.key,r.name,r.level,r.record_id,h.companions_json,
+                      json_extract(h.advancement_json,'$.features.value') features,
+                      json_extract(k.value,'$[1]') wanted,
+                      json_extract(k.value,'$[2]') training,
+                      json_extract(k.value,'$[3]') companions
+               FROM json_each(?1) k
+               JOIN records r ON r.key=json_extract(k.value,'$[0]')
+               JOIN record_progression h ON h.record_id=r.record_id AND h.part=0
+               WHERE (r.source_type='class' AND json_extract(h.advancement_json,'$.slug') IS NOT NULL)
+                 OR (r.source_type='feat' AND h.companions_json IS NOT NULL)
+             ), slots AS (
+               SELECT p.key, f.value feature, t.name, t.level, h.companions_json, p.wanted, p.companions,
+                      count(*) OVER (PARTITION BY p.key,t.key) copies
+               FROM selected p CROSS JOIN json_each(p.features) f
+               CROSS JOIN records t ON t.key=json_extract(f.value,'$.target')
+               CROSS JOIN ability_projection a ON a.root_record_id=t.record_id AND a.category='classfeature'
+               LEFT JOIN record_progression h ON h.record_id=t.record_id AND h.part=0
+               WHERE t.pack_id='classfeatures' AND t.source_type='feat' AND t.name IS NOT NULL
+                 AND typeof(t.level)='integer' AND t.level BETWEEN 1 AND 255
+                 AND h.requirements_json IS NULL AND h.choices_json IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM progression_edges e WHERE e.source_record_id=t.record_id AND e.kind='feat_access')
+             )
+             SELECT key, feature, name, level, companions_json, NULL, NULL, NULL
+             FROM slots s WHERE copies=1 AND (json_extract(feature,'$.target') IN (SELECT value FROM json_each(s.wanted))
+               OR (companions_json IS NOT NULL AND json_array_length(companions)>0))
+             UNION ALL
+             SELECT p.key, NULL, NULL, NULL, NULL, o.grant_part,o.step_index,o.effect_index
+             FROM selected p CROSS JOIN progression_outcomes o ON o.owner_record_id=p.record_id
+             WHERE p.training AND p.features IS NOT NULL AND o.field_path GLOB '/system/trainedSkills/value/*'
+             UNION ALL
+             SELECT key,NULL,name,level,companions_json,NULL,NULL,NULL
+             FROM selected WHERE companions_json IS NOT NULL AND json_array_length(companions)>0
+               AND name IS NOT NULL AND typeof(level)='integer' AND level BETWEEN 1 AND 255"
+        )?;
+        let mut rows = statement.query([serde_json::to_string(&requests)?])?;
+        let mut selected = Vec::new();
+        let mut parts = std::collections::BTreeSet::new();
+        let mut facts = BTreeMap::<RecordKey, Vec<Support>>::new();
+        while let Some(row) = rows.next()? {
+            let owner = indexed_key(row.get(0)?)?;
+            let feature = row
+                .get::<_, Option<String>>(1)?
+                .map(|f| serde_json::from_str::<ClassFeature>(&f))
+                .transpose()?;
+            let address = match &feature {
+                Some(f) => f.receipt,
+                None => row
+                    .get::<_, Option<usize>>(5)?
+                    .map(|part| -> rusqlite::Result<_> {
+                        Ok(EffectAddress(part, row.get(6)?, row.get(7)?))
+                    })
+                    .transpose()?,
+            };
+            let companions: Vec<(
+                atlas_domain::CompanionCapability,
+                atlas_record::progression::companions::CompanionProvider,
+            )> = row
+                .get::<_, Option<String>>(4)?
+                .map(|s| serde_json::from_str(&s))
+                .transpose()?
+                .unwrap_or_default();
+            let capability = companions.into_iter().find_map(|(cap, p)| {
+                (!p.special
+                    && &p.key
+                        == feature
+                            .as_ref()
+                            .and_then(|f| f.target.as_ref())
+                            .unwrap_or(&owner)
+                    && needs[&owner].companions.contains(&cap))
+                .then_some(cap)
+            });
+            if let Some(address) = address {
+                parts.insert((owner.clone(), address.0));
+                selected.push((
+                    owner,
+                    address,
+                    feature,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<u8>>(3)?,
+                    capability,
+                ));
+            } else if feature.is_none()
+                && owner.pack().as_str() == "feats-srd"
+                && let Some(capability) = capability
+            {
+                let fact = Support::companion(
+                    &owner,
+                    atlas_record::progression::access::description().into(),
+                    row.get(3)?,
+                    owner.clone(),
+                    row.get(2)?,
+                    capability,
+                );
+                facts.entry(owner).or_default().push(fact);
+            }
+        }
+        if !parts.is_empty() {
+            self.count_statement();
+        }
+        let grants = bodies(self.native()?, &parts)?;
+        for (owner, EffectAddress(part, step, effect), feature, name, level, capability) in selected
+        {
+            let grant = &grants[&(owner.clone(), part)].grant;
+            let item = match (feature, name, level) {
+                (Some(f), Some(name), Some(level)) => {
+                    Support::scheduled(&owner, &f, grant, name, level)
+                }
+                (None, None, None) => Support::training(&owner, grant, step, effect),
+                _ => {
+                    return Err(IndexError::Invalid(
+                        "inconsistent class entry evidence".into(),
+                    ));
+                }
+            };
+            if let Some(support) = item {
+                let entries = facts.entry(owner.clone()).or_default();
+                if let Some(capability) = capability
+                    && let Established::Feature { key, name } = &support.fact
+                {
+                    entries.push(Support::companion(
+                        &owner,
+                        support.source.field.clone(),
+                        support.level,
+                        key.clone(),
+                        name.clone(),
+                        capability,
+                    ));
+                }
+                entries.push(support);
+            }
+        }
+        Ok(facts)
+    }
+
     pub fn checked_progression_grants(
         &self,
         key: &RecordKey,
@@ -246,6 +402,80 @@ mod tests {
         SourceRelationshipDirection::{Incoming, Outgoing},
         test_support::open_reader,
     };
+
+    #[test]
+    #[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+    fn normal_entry_uses_prepared_training_distinct_scheduled_receipts_and_prior_companions() {
+        use atlas_domain::{CompanionCapability, ProficiencySubject};
+        let path = std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap();
+        let reader = open_reader(&path).unwrap();
+        let fighter: RecordKey = "classes:8zn3cD6GSmoo1LW4".parse().unwrap();
+        let wizard: RecordKey = "classes:RwjIZzIxzPpUglnK".parse().unwrap();
+        let witch: RecordKey = "classes:bYDXk9HUMKOuym9h".parse().unwrap();
+        let beastmaster: RecordKey = "feats-srd:wdmUH6hdat7jpEWt".parse().unwrap();
+        let bravery: RecordKey = "classfeatures:GJKJafDGuX4BeAeN".parse().unwrap();
+        let thesis: RecordKey = "classfeatures:M89l9FOnjHe63wD7".parse().unwrap();
+        let needs = BTreeMap::from([
+            (
+                fighter.clone(),
+                Needs {
+                    features: [bravery.clone()].into(),
+                    ..Needs::default()
+                },
+            ),
+            (
+                wizard.clone(),
+                Needs {
+                    training: true,
+                    features: [thesis].into(),
+                    companions: [CompanionCapability::Familiar].into(),
+                },
+            ),
+            (
+                witch.clone(),
+                Needs {
+                    companions: [CompanionCapability::Familiar].into(),
+                    ..Needs::default()
+                },
+            ),
+            (
+                beastmaster.clone(),
+                Needs {
+                    companions: [CompanionCapability::AnimalCompanion].into(),
+                    ..Needs::default()
+                },
+            ),
+        ]);
+        reader.reset_read_metrics();
+        let result = reader.normal_entry(&needs).unwrap();
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
+        assert!(
+            result[&fighter].iter().any(|s| s.level == 3
+                && matches!(&s.fact, Established::Feature{key,..} if key==&bravery))
+        );
+        assert!(result[&wizard].iter().any(|s|matches!(&s.fact,Established::Training(ProficiencySubject::Skill{name}) if name=="Arcana")));
+        assert!(
+            result[&wizard]
+                .iter()
+                .all(|s| matches!(s.fact, Established::Training(_)))
+        );
+        assert!(result[&witch].iter().any(|s| s.level == 1
+            && matches!(
+                &s.fact,
+                Established::Companion {
+                    capability: CompanionCapability::Familiar,
+                    ..
+                }
+            )));
+        assert!(result[&beastmaster].iter().any(|s| s.level == 2
+            && matches!(
+                &s.fact,
+                Established::Companion {
+                    capability: CompanionCapability::AnimalCompanion,
+                    ..
+                }
+            )));
+    }
 
     #[test]
     #[ignore = "requires ATLAS_PROGRESSION_CORPUS"]

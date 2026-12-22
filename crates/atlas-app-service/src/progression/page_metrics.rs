@@ -36,6 +36,7 @@ fn audit_selected_page_reads() {
             0,
             Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
             LIST_PAGE_SIZE,
+            false,
         )
         .unwrap();
         let metrics = reader.read_metrics();
@@ -112,6 +113,7 @@ fn audit_selected_page_reads() {
             0,
             Some(atlas_app_model::ProgressionConnectionScope::Records),
             LIST_PAGE_SIZE,
+            false,
         )
         .unwrap();
         eprintln!(
@@ -126,7 +128,7 @@ fn audit_selected_page_reads() {
             reader.reset_read_metrics();
             let started = std::time::Instant::now();
             let list = access::feat_groups(
-                &mut access::Projection::new(&reader, full),
+                &mut access::Projection::new(&reader, full, Default::default()),
                 &record,
                 pool.clone(),
                 ProgressionFeatGroupSelection::Any {},

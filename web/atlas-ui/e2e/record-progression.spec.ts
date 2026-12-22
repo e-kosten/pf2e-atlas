@@ -92,6 +92,13 @@ function graphEntry(page: Page) {
   return page.getByRole("complementary", { name: "Selected graph entry" });
 }
 
+async function expandProviderGroup(section: Locator, name: RegExp) {
+  const group = section.getByRole("button", { name });
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+  await group.press("Enter");
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+}
+
 async function showGraphRoute(
   scope: Locator,
   name: string,
@@ -511,6 +518,7 @@ test("restores an expanded Graph through preview history, a full record and Sear
     name: "Available through",
     exact: true,
   });
+  await expandProviderGroup(providers, /^Backgrounds ·/);
   await showGraphRoute(providers, "Field Medic");
   const edges = canvas.locator(".x6-edge");
   const count = await edges.count();
@@ -588,10 +596,12 @@ test("keeps separate graph visits to the same record URL independent", async ({
       exact: true,
     })
     .press("Enter");
-  await showGraphRoute(
-    graphEntry(page).getByRole("region", { name: "Available through", exact: true }),
-    "Field Medic",
-  );
+  const providers = graphEntry(page).getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  await expandProviderGroup(providers, /^Backgrounds ·/);
+  await showGraphRoute(providers, "Field Medic");
   await expect(drawn).toBeVisible();
 
   await page.getByRole("link", { name: "Search", exact: true }).click();
@@ -994,6 +1004,9 @@ test("closes an unrelated line without losing the card's reading position", asyn
     .press("Enter");
   const entry = graphEntry(page);
   const grants = entry.getByRole("region", { name: "Available through", exact: true });
+  // While the next page arrives, the browser anchors the same row as
+  // “loaded” labels disappear. Compare absolute offsets on the settled list.
+  await expandProviderGroup(grants, /^Backgrounds · 23$/);
   await expect(
     grants.getByRole("link", { name: "Field Medic", exact: true }),
   ).toBeVisible();
@@ -1928,11 +1941,20 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
     name: "Available through a skill choice",
     exact: true,
   });
+  for (const section of [providers, broad])
+    await expandProviderGroup(section, /^Feats ·/);
+  await expandProviderGroup(providers, /^Backgrounds ·/);
+  await expandProviderGroup(broad, /^Heritages ·/);
   await expect(broad).toContainText("Natural Skill");
-  for (const section of [providers, broad]) {
-    const names = await section
-      .getByRole("listitem")
-      .evaluateAll((rows) => rows.map((row) => row.querySelector("a")?.href));
+  for (const [section, total] of [
+    [providers, 37],
+    [broad, 192],
+  ] as const) {
+    const rows = section.getByRole("listitem").filter({ has: page.getByRole("link") });
+    await expect(rows).toHaveCount(total);
+    const names = await rows.evaluateAll((rows) =>
+      rows.map((row) => row.querySelector("a")?.href),
+    );
     expect(new Set(names).size).toBe(names.length);
     await expect(
       section.getByRole("heading", { name: new RegExp("\\(" + names.length + "\\)") }),
@@ -2082,7 +2104,9 @@ test("keeps the first grant page visible and retries a failed continuation", asy
     name: "Available through",
     exact: true,
   });
-  await expect(providers.getByRole("listitem")).toHaveCount(firstPageSize);
+  const rows = providers.getByRole("listitem").filter({ has: page.getByRole("link") });
+  await expandProviderGroup(providers, /^Feats ·/);
+  await expect(rows).toHaveCount(firstPageSize);
   const retry = providers.getByRole("button", {
     name: "Retry access providers",
     exact: true,
@@ -2094,10 +2118,17 @@ test("keeps the first grant page visible and retries a failed continuation", asy
   await expect(bulk).toHaveCount(0);
   fail = false;
   await retry.press("Enter");
-  await expect(
-    graphEntry(page).getByRole("region", { name: "Available through a skill choice" }),
-  ).toContainText("Natural Skill");
-  await expect(providers.getByRole("listitem").nth(firstPageSize)).toBeVisible();
+  const broad = graphEntry(page).getByRole("region", {
+    name: "Available through a skill choice",
+  });
+  await expandProviderGroup(broad, /^Feats ·/);
+  await expect(broad).toContainText("Natural Skill");
+  await expect(providers.getByRole("button", { name: /^Feats ·/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expandProviderGroup(providers, /^Backgrounds ·/);
+  await expect(rows).toHaveCount(37);
   await expect(bulk).toBeVisible();
   await expect(edges).toHaveCount(3);
 });
@@ -5102,49 +5133,187 @@ test("explores Aiuvarin’s elf feat access on a narrow touch viewport", async (
   }
 });
 
-test("lists ways to acquire all three companion capabilities and preserves the originating branch", async ({
+test("follows companion prerequisites in the current reader and restores the originating branch", async ({
   page,
 }) => {
-  await page.goto("/records/feats-srd:espST21gwaZQFxpw");
-  await page.getByRole("button", { name: "Progression", exact: true }).click();
-  await expect(page.getByText("Any of", { exact: true })).toBeVisible();
-  const familiar = page.getByText("Ways to get a familiar", { exact: true });
-  const animal = page.getByText("Ways to get an animal companion", { exact: true });
-  await familiar.click();
-  await animal.click();
-  const companion = page.getByRole("link", {
-    name: "Unicorn Rider Dedication",
-    exact: true,
+  const reads: boolean[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().endsWith("/api/records/progression") &&
+      request.method() === "POST"
+    )
+      reads.push(request.postDataJSON().omit_companion_acquisition === true);
   });
-  await expect(
-    page.getByRole("link", { name: "Animal Accomplice", exact: true }),
-  ).toBeVisible();
-  await expect(companion).toBeVisible();
+  await page.goto(
+    "/records/feats-srd:espST21gwaZQFxpw?record_view=explore&record_tab=progression",
+  );
+  const explore = page.getByRole("region", { name: "Explore record" });
+  const list = explore.locator(".progression-list-reading");
+  await expect(list.getByText("Any of", { exact: true })).toBeVisible();
   const origin = page.url();
-  await companion.click();
-  const drawer = page.getByRole("dialog");
+  for (const [label, option] of [
+    ["familiar", "Animal Accomplice"],
+    ["an animal companion", "Unicorn Rider Dedication"],
+  ]) {
+    const link = list.getByRole("link", { name: label, exact: true }).first();
+    await expect(link).toHaveAttribute("href", /progression[?]requirement=/);
+    await link.press("Enter");
+    await expect(
+      list.getByRole("link", { name: new RegExp("^" + option + "( ·|$)") }).first(),
+    ).toBeVisible();
+    await expect(page).toHaveURL(origin);
+    await explore.getByRole("button", { name: "Back to previous progression" }).click();
+    await expect(link).toBeFocused();
+  }
+  await page.goto(
+    "/records/feats-srd:cTR67ZKDD1EKntXw?record_view=explore&record_tab=progression",
+  );
+  await list
+    .getByRole("link", { name: "construct companion", exact: true })
+    .first()
+    .click();
   await expect(
-    drawer.getByRole("heading", { name: "Unicorn Rider Dedication", exact: true }),
+    list.getByRole("link", { name: /^Prototype Companion( ·|$)/ }).first(),
   ).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(drawer).toBeHidden();
-  await expect(companion).toBeFocused();
-  await expect(page).toHaveURL(origin);
+  const dedication = list.getByRole("link", { name: /^Inventor Dedication( ·|$)/ });
+  await expect(dedication).toHaveCount(0);
+  await list
+    .getByRole("link", { name: /^Construct Innovation( ·|$)/ })
+    .first()
+    .click();
+  await expect(dedication.first()).toBeVisible();
+  await dedication.first().click();
+  await expect(
+    list.getByRole("link", { name: /^Construct Innovation( ·|$)/ }).first(),
+  ).toBeVisible();
+  expect(reads.length).toBeGreaterThan(0);
+  expect(reads.every(Boolean)).toBe(true);
+});
 
-  await page.goto("/records/feats-srd:cTR67ZKDD1EKntXw");
-  await page.getByRole("button", { name: "Progression", exact: true }).click();
-  const constructSummary = page.getByText("Ways to get a construct companion", {
-    exact: true,
-  });
-  const construct = page.locator("details").filter({ has: constructSummary });
-  await constructSummary.click();
+test("keeps a special familiar restriction on both ends of the connection", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=boons-and-curses:Ks1HaYEuSRybaq8U&view=list",
+  );
+  const list = page.locator(".progression-list-reading");
+  const restriction = "While in Calistria’s grace";
+  await expect(list.getByText(restriction, { exact: true })).toBeVisible();
+  await list.getByRole("link", { name: /^a familiar$/i }).click();
+  await expect(page.getByRole("heading", { name: /^A familiar$/i })).toBeVisible();
+  await expect(list.getByText(restriction, { exact: true })).toBeVisible();
+  await page.goBack();
+  await page.getByText("Graph", { exact: true }).click();
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(inspector).toContainText(restriction);
+});
+
+test("compares Enhanced Familiar offers and jumps to the downstream feats", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=feats-srd:N7dTFxpjXGn4ddq8&view=list",
+  );
+  const list = page.locator(".progression-list-reading");
+  // The collapsed list fits this viewport but the expanded one needs to scroll.
+  await page.setViewportSize({ width: 1728, height: 1450 });
+  const jump = list.getByRole("button", { name: "Required by 3", exact: true });
+  await expect(jump).toBeInViewport();
+  await expect(list.getByText("Classes (7) · Offered at level 2")).toBeVisible();
+  const more = list.getByRole("button", { name: /14 options from 7 dedications/ });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  const heading = page.locator(".progression-page__subject");
+  const rect = () =>
+    heading.evaluate((node) => [node.getBoundingClientRect().x, node.clientWidth]);
+  const before = await rect();
+  await expect(list.getByText(/Excludes feats with the wandering trait/)).toBeVisible();
+  await more.press("Enter");
+  const wizard = list
+    .locator("[data-dedication]")
+    .filter({ hasText: "Wizard Dedication" });
+  await expect(wizard).toHaveCount(1);
+  const basic = list.locator("[data-dedication]").filter({ hasText: "Basic Arcana" });
+  await expect(basic).toContainText("Level 4");
+  await expect(basic).toContainText("Choose a feat of level 2 or lower");
+  const advanced = list
+    .locator("[data-dedication]")
+    .filter({ hasText: "Advanced Arcana" });
+  await expect(advanced).toContainText("Level 6");
+  await expect(advanced).toContainText(/half your character level/i);
+  await expect(advanced).toContainText("Can be selected more than once");
+  expect(await rect()).toEqual(before);
   await expect(
-    construct.getByRole("link", { name: "Prototype Companion", exact: true }),
+    list.getByRole("link", { name: "Basic Arcana", exact: true }),
   ).toBeVisible();
   await expect(
-    construct.getByRole("link", { name: "Inventor Dedication", exact: true }),
+    list.getByRole("link", { name: "Advanced Arcana", exact: true }),
   ).toBeVisible();
-  await expect(construct.getByText("Choose", { exact: true }).first()).toBeVisible();
+  await jump.press("Enter");
+  await expect(
+    list.getByRole("heading", { name: "Required by", exact: true }),
+  ).toBeFocused();
+});
+
+test("names the dedication for selector pairs in Graph", async ({ page }) => {
+  await page.goto(
+    "/characters/progression?record=feats-srd:N7dTFxpjXGn4ddq8&view=graph",
+  );
+  await page.getByRole("button", { name: /14 options from 7 dedications/ }).click();
+  await expect(page.locator(".progression-dedication")).toHaveCount(7);
+  await expect(
+    page
+      .locator(".progression-dedication")
+      .getByText("Wizard Dedication", { exact: true }),
+  ).toBeVisible();
+});
+
+test("keeps separate source declarations under the same neighbor in both directions", async ({
+  page,
+}) => {
+  for (const [key, title] of [
+    ["backgrounds:FlXu29r5C4CborZv", "Assurance"],
+    ["feats-srd:W6Gl9ePmItfDHji0", "Friend of Greensteeples"],
+  ]) {
+    await page.goto("/characters/progression?record=" + key + "&view=list");
+    const row = page
+      .locator(".progression-list-reading li.record-progression__relation")
+      .filter({
+        has: page.getByRole("link", { name: new RegExp("^" + title + "( ·|$)") }),
+      });
+    await expect(row).toHaveCount(1);
+    const declarations = row.locator(".record-progression__access-offerings > li");
+    await expect(declarations).toHaveCount(2);
+    await expect(declarations.filter({ hasText: "Grant rule" })).toContainText(
+      "Deception or Society",
+    );
+    await expect(declarations.filter({ hasText: "Listed item" })).not.toContainText(
+      "Deception",
+    );
+  }
+});
+
+test("links the general companion directory separately from a specific horse requirement", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=feats-srd:KGskOgyMJVlpNtua&view=list",
+  );
+  await page
+    .getByRole("link", { name: "horse animal companion", exact: true })
+    .first()
+    .click();
+  await expect(
+    page.getByText(/No verified way to meet this specific requirement/),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Required by" })
+      .locator("li.record-progression__relation"),
+  ).toHaveCount(3);
+  await page.getByRole("link", { name: "General animal companion options" }).click();
+  await expect(
+    page.getByRole("heading", { name: /^An animal companion$/i }),
+  ).toBeVisible();
 });
 
 test("opens ancestry and class context in the existing drawer at the same row text size", async ({
@@ -5152,7 +5321,7 @@ test("opens ancestry and class context in the existing drawer at the same row te
 }) => {
   await page.goto("/records/feats-srd:N7dTFxpjXGn4ddq8");
   await page.getByRole("button", { name: "Progression", exact: true }).click();
-  await page.getByText("Ways to get a familiar", { exact: true }).click();
+  await page.getByRole("link", { name: "a familiar", exact: true }).first().click();
   const origin = page.url();
 
   for (const [name, key, feat] of [
@@ -5160,16 +5329,21 @@ test("opens ancestry and class context in the existing drawer at the same row te
     ["Lizardfolk", "ancestries:HWEgF7Gmoq55VhTL", "Crocodile's Twin"],
     ["Alchemist", "classes:XwfcJuskrhI9GIjX", "Alchemical Familiar"],
   ]) {
-    const row = page.locator(".record-progression__provider").filter({
-      has: page.getByRole("link", { name: feat, exact: true }),
-    });
-    const owner = row.getByRole("link", { name, exact: true });
-    const title = row.getByRole("link", { name: feat, exact: true });
+    const row = page
+      .locator(".progression-list-reading li.record-progression__relation")
+      .filter({
+        has: page.getByRole("link", { name: new RegExp("^" + feat + "( ·|$)") }),
+      });
+    const owner = row.getByRole("link", { name: "Read " + name, exact: true });
+    const title = row.getByRole("link", { name: new RegExp("^" + feat + "( ·|$)") });
     const fontSize = await title.evaluate(
       (element) => getComputedStyle(element).fontSize,
     );
     await expect(owner).toHaveAttribute("href", recordHref(key));
-    await expect(owner).toHaveCSS("font-size", fontSize);
+    await expect(row.getByRole("link", { name, exact: true })).toHaveCSS(
+      "font-size",
+      fontSize,
+    );
     await expect(row.getByText("Level 1", { exact: true })).toHaveCSS(
       "font-size",
       fontSize,
@@ -5463,6 +5637,44 @@ test("embedded tab keeps the current panel through slow, cancelled and failed gr
   } finally {
     gate.resolve();
   }
+});
+
+test("returns to the independent prerequisite inside an expanded class offer", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=classes:8zn3cD6GSmoo1LW4&view=list");
+  const feats = page.getByRole("region", { name: "Class feats" });
+  await feats.getByRole("combobox", { name: "Class feat level" }).click();
+  await page.getByRole("option", { name: "Level 8", exact: true }).click();
+  const offer = feats.locator("[data-progression-feat-level='8'] > li").filter({
+    has: page.getByRole("link", { name: "Resounding Bravery", exact: true }),
+  });
+  await expect(offer.getByRole("link", { name: "Bravery at level 3" })).toBeVisible();
+  await expect(offer.getByText("Also requires", { exact: true })).toHaveCount(0);
+  const prerequisite = offer.getByRole("link", { name: "Bravery", exact: true });
+  const bravery = page
+    .locator(".progression-page__subject")
+    .getByRole("heading", { name: "Bravery", exact: true });
+  await offer.locator("details").evaluate((details) => {
+    const summary = details.querySelector("summary");
+    const link = details.querySelector("a");
+    if (!summary || !link) throw new Error("Missing prerequisite disclosure");
+    summary.click();
+    link.click();
+  });
+  await expect(bravery).toBeVisible();
+  await page.goBack();
+  await expect(prerequisite).toBeVisible();
+
+  const summary = offer.locator("summary");
+  await summary.press("Enter");
+  await expect(prerequisite).toBeHidden();
+  await summary.press("Enter");
+  await prerequisite.press("Enter");
+  await expect(bravery).toBeVisible();
+  await page.goBack();
+  await expect(prerequisite).toBeVisible();
+  await expect(prerequisite).toBeFocused();
 });
 
 test("embedded Fighter hands off displayed pages while another level is pending", async ({

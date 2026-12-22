@@ -46,7 +46,12 @@ import {
   type GraphDirection,
   type GraphModel,
 } from "./progressionGraphModel";
-import { connectionRoles, connectionTreatment } from "./progressionGraphPresentation";
+import {
+  accessLabel,
+  connectionRole,
+  connectionRoles,
+  connectionTreatment,
+} from "./progressionGraphPresentation";
 
 function navigation(record_key: string): RecordNavigationView {
   return {
@@ -172,6 +177,35 @@ function withDependents(view: GraphFixture) {
 }
 
 describe("Progression graph relationships", () => {
+  it("distinguishes an ancestry decision from subsequent access to a feat", () => {
+    const access: ProgressionAccessOccurrenceView = {
+      id: "adoption-lore",
+      provider: "adoption",
+      target: "lore",
+      printed_level: 1,
+      kind: "offer",
+      label: "Conditional access · Elf feat pool",
+      mechanism: {
+        kind: "selectable",
+        selection: { kind: "adopted_ancestry_feat", requires_gm_ruling: true },
+      },
+    };
+    expect(accessLabel(access)).toBe("Conditional access · Elf feat pool");
+    expect(accessSection(access, true).title).toBe("Available through");
+    const choice = {
+      ...access,
+      id: "adoption-elf",
+      target: "elf",
+      label: "Ancestry choice",
+      printed_level: null,
+    };
+    expect(accessSection(choice, false).title).toBe("Ancestry feat access");
+    expect(connectionRole(choice)).toBe("conditional_access");
+    expect(connectionRole(access)).toBe("conditional_access");
+    expect(accessLabel(choice)).toBe("Ancestry choice");
+    expect(accessLabel(offer("other", "provider", "feat"))).toBe("Offers at level 4");
+  });
+
   it("routes the Combat Grab providers to distinct ports on its card", async () => {
     const providers = [
       ["Wrestler Dedication", 2, 184],

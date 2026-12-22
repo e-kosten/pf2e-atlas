@@ -268,6 +268,7 @@ fn directed_receipts_match_the_source_choice_and_timing() {
             target.key(),
             Route::Award(receipt),
             &[],
+            &[],
             &proof::requirements(&clauses),
         );
         assert_eq!(result.residual.is_empty(), covered, "{path} {result:?}");

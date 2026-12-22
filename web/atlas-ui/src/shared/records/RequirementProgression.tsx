@@ -1,12 +1,16 @@
+import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
+import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
 import { progressionScroller } from "./progressionScroller";
 import {
   ProgressionListContinuation,
   listTarget,
   type ListTarget,
+  ProgressionListCount,
   ProgressionListLayout,
   ProgressionListSection,
 } from "./ProgressionListLayout";
 import {
+  useQuery,
   keepPreviousData,
   useInfiniteQuery,
   useQueryClient,
@@ -35,7 +39,10 @@ import {
 } from "../queries/referenceQueries";
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { ReadRecord, ProgressionRelationshipIdentity } from "./ProgressionRelationship";
-import { progressionLevelFacts } from "./progressionAccessPresentation";
+import {
+  inheritedTiming,
+  progressionLevelFacts,
+} from "./progressionAccessPresentation";
 import {
   ProgressionModeControl,
   type WorkspaceProgressionLayout,
@@ -50,6 +57,7 @@ import {
 } from "./progressionRequirementPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
 import {
+  progressionVisitQueryOptions,
   followProgressionVisit,
   retainProgressionVisit,
   scopeProgressionVisit,
@@ -62,6 +70,7 @@ import {
   type RequirementOverview,
 } from "./recordExploreQueries";
 
+import { CompanionContext } from "./CompanionContext";
 const RequirementGraph = lazy(() =>
   import("./ProgressionGraph").then((module) => ({
     default: module.RequirementProgressionGraph,
@@ -92,6 +101,23 @@ export function RequirementProgression({
   const readingVisit = useRecordReadingVisit();
   const graphVisit = scopeProgressionVisit(router, visit);
   const subject = overview.node.subject;
+  const expandedKey = progressionVisitKey(graphVisit, generation, subject, "expanded");
+  const { data: expanded } = useQuery({
+    ...progressionVisitQueryOptions,
+    queryKey: expandedKey,
+    queryFn: () => [] as string[],
+    initialData: [] as string[],
+    enabled: false,
+  });
+  const expansion = {
+    expanded,
+    setExpanded: (key: string, open: boolean) => {
+      transition.cancel();
+      client.setQueryData<string[]>(expandedKey, (prior = []) =>
+        open ? [...new Set([...prior, key])] : prior.filter((x) => x !== key),
+      );
+    },
+  };
   useLayoutEffect(
     () => retainProgressionVisit(router, client, graphVisit, generation, subject),
     [router, client, graphVisit, generation, subject],
@@ -205,6 +231,7 @@ export function RequirementProgression({
               <Connections
                 key={direction}
                 direction={direction}
+                expansion={expansion}
                 first={overview[direction]}
                 overview={overview}
                 generation={generation}
@@ -250,12 +277,14 @@ export function RequirementProgression({
 }
 
 function Connections({
+  expansion,
   direction,
   first,
   overview,
   generation,
   onReload,
 }: {
+  expansion: Pick<GroupState, "expanded" | "setExpanded">;
   direction: ProgressionPathDirection;
   first: ProgressionGraphPageView;
   overview: RequirementOverview;
@@ -294,7 +323,7 @@ function Connections({
   const dependents = pages.flatMap((page) => page.dependents);
   const groups = groupedSections(links, ({ route }) =>
     accessSection(route, direction === "incoming"),
-  );
+  ).map((group) => ({ ...group, rows: providerRows(group.rows) }));
   const settledEmpty =
     !pages.some((page) => page.links.length) &&
     !dependents.length &&
@@ -315,6 +344,15 @@ function Connections({
   )
     return null;
   const pagesKey = JSON.stringify(queryKey);
+  const captionFor = recordCaptions(
+    links.map((link) => link.neighbor),
+    overview.node,
+  );
+  const dependentCaption = recordCaptions(
+    dependents.map((e) => ({ ...e, label: e.title })),
+    overview.node,
+  );
+  const partial = query.hasNextPage || !!query.error || query.isFetching;
   return (
     <>
       {settledEmpty && (
@@ -340,15 +378,44 @@ function Connections({
           title={group.title}
           pages={pagesKey}
         >
-          <ul className="record-progression__relations">
-            {providerRows(group.rows).map(({ neighbor, routes }) => (
+          {direction === "incoming" && (
+            <ProgressionListCount
+              section={group.key}
+              count={group.rows.length}
+              partial={partial}
+            />
+          )}
+          <ProgressionAccessRows
+            className="record-progression__relations"
+            items={group.rows}
+            state={
+              direction === "incoming"
+                ? {
+                    ...expansion,
+                    scope: group.key,
+                    partial,
+                  }
+                : undefined
+            }
+            rowKey={({ neighbor, routes }) =>
+              JSON.stringify([neighbor.subject, routes[0].id])
+            }
+            describe={({ neighbor, routes }) => ({
+              identity: neighbor.identity,
+              label: neighbor.label,
+              routes,
+              route: routes[0],
+            })}
+            renderRow={({ neighbor, routes }, onFocus, bucket) => (
               <ConnectionRecord
                 key={JSON.stringify([neighbor.subject, routes[0].id])}
                 node={neighbor}
+                caption={captionFor(neighbor, bucket?.mixedKinds)}
+                onFocus={onFocus}
                 routes={routes}
               />
-            ))}
-          </ul>
+            )}
+          />
         </ProgressionListSection>
       ))}
       {!!dependents.length && (
@@ -361,9 +428,20 @@ function Connections({
           sectionKey="required_by"
           pages={pagesKey}
         >
+          {!overview.attribute && (
+            <ProgressionListCount
+              section="required_by"
+              count={dependents.length}
+              partial={partial}
+            />
+          )}
           <ul className="record-progression__relations">
             {dependents.map((entry) => (
-              <DependentRecord key={entry.navigation.record_key} entry={entry} />
+              <DependentRecord
+                key={entry.navigation.record_key}
+                entry={entry}
+                caption={dependentCaption({ ...entry, label: entry.title })}
+              />
             ))}
           </ul>
         </ProgressionListSection>
@@ -419,10 +497,14 @@ function providerRows(links: readonly ProgressionGraphLinkView[]) {
 }
 
 function ConnectionRecord({
+  caption,
+  onFocus,
   node,
   routes = [],
 }: {
   node: ProgressionSubjectView;
+  caption?: RecordCaption;
+  onFocus?: () => void;
   routes?: ProgressionPathAccessView[];
 }) {
   // Keep a step's level next to its own conditions when one provider
@@ -433,35 +515,64 @@ function ConnectionRecord({
     ),
   );
   const facts = routes.flatMap((route) => {
+    if (route.kind === "companion_access") return [];
     if (!presentation(route))
       return [accessLabel(route), ...progressionLevelFacts(route)];
     const step = route.notes?.filter((note) => !shared.has(note)) ?? [];
-    if ("level" in route && route.level != null && route.level !== node.level)
+    const inherited = inheritedTiming(route);
+    if (inherited) step.unshift(inherited);
+    else if ("level" in route && route.level != null && route.level !== node.level)
       step.unshift("Level " + route.level);
     return step.length ? [step.join(" · ")] : [];
   });
   return (
-    <li className="record-progression__relation">
+    <li
+      className="record-progression__relation"
+      onFocusCapture={onFocus}
+      data-companion-provider={routes[0]?.kind === "companion_access" || undefined}
+    >
       <ProgressionRelationshipIdentity
         title={
-          <ProgressionSubjectLink subject={node.subject} label={node.label}>
+          <ProgressionSubjectLink
+            subject={node.subject}
+            label={node.label}
+            accessibleLabel={
+              caption?.disambiguates ? node.label + " · " + caption.text : undefined
+            }
+          >
             {node.label}
           </ProgressionSubjectLink>
         }
         actions={
           node.navigation && (
-            <ReadRecord navigation={node.navigation} label={`Read ${node.label}`} />
+            <ReadRecord
+              navigation={node.navigation}
+              label={`Read ${node.label}${caption?.disambiguates ? " · " + caption.text : ""}`}
+            />
           )
         }
         level={node.level}
-        facts={[...new Set(facts)]}
+        facts={[...new Set(caption ? [caption.text, ...facts] : facts)]}
         metadata={[...shared].join(" · ")}
-      />
+      >
+        {routes.map(
+          (route) =>
+            route.kind === "companion_access" && (
+              <CompanionContext key={route.id} provider={route.companion_provider} />
+            ),
+        )}
+      </ProgressionRelationshipIdentity>
     </li>
   );
 }
 
-function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
+function DependentRecord({
+  entry,
+  caption,
+}: {
+  entry: ProgressionEntryView;
+  caption?: RecordCaption;
+}) {
   const others = entry.condensable_match
     ? flatPrerequisites(entry.requirements)?.filter(
         (item) => item.path !== entry.condensable_match,
@@ -487,14 +598,21 @@ function DependentRecord({ entry }: { entry: ProgressionEntryView }) {
           <ProgressionSubjectLink
             subject={{ kind: "record", record_key: entry.navigation.record_key }}
             label={entry.title}
+            accessibleLabel={
+              caption?.disambiguates ? entry.title + " · " + caption.text : undefined
+            }
           >
             {entry.title}
           </ProgressionSubjectLink>
         }
         actions={
-          <ReadRecord navigation={entry.navigation} label={`Read ${entry.title}`} />
+          <ReadRecord
+            navigation={entry.navigation}
+            label={`Read ${entry.title}${caption?.disambiguates ? " · " + caption.text : ""}`}
+          />
         }
         level={entry.level}
+        facts={caption ? [caption.text] : undefined}
       >
         {remaining ? (
           <div className="record-progression__meta">

@@ -3409,8 +3409,39 @@ export interface CompanionOptionContextView {
   navigation?: RecordNavigationView;
 }
 
+export type ProgressionSourceCategory = typeof ProgressionSourceCategory[keyof typeof ProgressionSourceCategory];
+
+
+export const ProgressionSourceCategory = {
+  character_background: 'character_background',
+  class: 'class',
+  class_feature: 'class_feature',
+  feat: 'feat',
+  ancestry: 'ancestry',
+  heritage: 'heritage',
+  other: 'other',
+} as const;
+
+export interface ProgressionRecordIdentityView {
+  category: ProgressionSourceCategory;
+  kind: string;
+  source: string;
+}
+
+export type CompanionEdgeView = {
+  kind: 'grant';
+} | {
+  kind: 'choice';
+} | {
+  kind: 'special_choice';
+  /** @minimum 0 */
+  level: number;
+};
+
 export interface CompanionOptionView {
   contexts?: CompanionOptionContextView[];
+  identity?: ProgressionRecordIdentityView;
+  incoming?: CompanionEdgeView;
   label?: string;
   /** @minimum 0 */
   level?: number;
@@ -3420,7 +3451,10 @@ export interface CompanionOptionView {
 
 export interface CompanionRouteView {
   special: boolean;
+  /** Starting option followed by each intermediate destination. */
   steps: CompanionOptionView[];
+  /** The final destination is the enclosing provider record. */
+  terminal: CompanionEdgeView;
 }
 
 export interface CompanionProviderView {
@@ -7380,6 +7414,7 @@ export type ProgressionRequirementBody = {
 export interface ProgressionRequirementView {
   body: ProgressionRequirementBody;
   has_prerequisites?: boolean;
+  identity?: ProgressionRecordIdentityView;
   label: string;
   /** A readable rendering of this whole group is already present in label. */
   label_is_summary?: boolean;
@@ -7452,6 +7487,8 @@ export interface ProgressionSelectorView {
   authored_notes: string[];
   class: string;
   dedication: string;
+  /** Caption for the exact dedication when projected on a route. */
+  dedication_title?: string;
   evidence: ProgressionRouteEvidenceView;
   excluded_traits: string[];
   facts: string[];
@@ -7465,6 +7502,7 @@ export interface ProgressionSelectorView {
   option_tag?: SelectedClassOption | null;
   prerequisite_level?: PrerequisiteLevel | null;
   repeatable: boolean;
+  restrictions?: string[];
   /** @minimum 0 */
   selector_level: number;
 }
@@ -7498,6 +7536,25 @@ export type ProgressionAccessMechanismView = {
 } | {
   kind: 'declared_grant';
 };
+
+export type ProgressionEntryEvidenceKind = typeof ProgressionEntryEvidenceKind[keyof typeof ProgressionEntryEvidenceKind];
+
+
+export const ProgressionEntryEvidenceKind = {
+  scheduled_feature: 'scheduled_feature',
+  starting_skill: 'starting_skill',
+  prior_companion_grant: 'prior_companion_grant',
+} as const;
+
+export interface ProgressionEntryEvidenceView {
+  kind: ProgressionEntryEvidenceKind;
+  label: string;
+  /** @minimum 0 */
+  level: number;
+  path: string;
+  source: ContentLocationView;
+  support: RecordNavigationView;
+}
 
 export type ProgressionRequirementDisposition = typeof ProgressionRequirementDisposition[keyof typeof ProgressionRequirementDisposition];
 
@@ -7534,6 +7591,8 @@ export const ProgressionRoutePrerequisitePolicy = {
 } as const;
 
 export interface ProgressionRouteQualificationView {
+  /** Bound to this occurrence and to paths in its independent requirements. */
+  entry_evidence?: ProgressionEntryEvidenceView[];
   evidence?: ProgressionRouteEvidenceView[];
   /** Present only when normal entry into the provider supplies additional facts. */
   normal_entry?: ProgressionResidualView;
@@ -7585,6 +7644,7 @@ export interface ProgressionAccessEntryView {
   context: ProgressionAccessContextView[];
   has_prerequisite_dependents?: boolean;
   id: string;
+  identity?: ProgressionRecordIdentityView;
   /**
      * Printed level of the displayed record. Offers and grants can have different levels.
      * @minimum 0
@@ -7696,6 +7756,7 @@ export type ProgressionSubject = {
 
 export interface ProgressionSubjectView {
   fact?: ProgressionRequirementBody;
+  identity?: ProgressionRecordIdentityView;
   label: string;
   /**
      * @minimum 0
@@ -7727,6 +7788,7 @@ export interface ProgressionDirectoryGroupView {
 export interface ProgressionEntryView {
   condensable_match?: string;
   has_prerequisite_dependents?: boolean;
+  identity?: ProgressionRecordIdentityView;
   /** @minimum 0 */
   level?: number;
   navigation: RecordNavigationView;
@@ -7973,6 +8035,8 @@ export interface ProgressionOutcomeView {
      * this exact rank. Shared decision identity alone never hides an effect.
      */
   grant_id?: string;
+  /** A focused rank can inherit its schedule without the full provider block. */
+  inherited_from?: ProgressionSubjectView;
   presentation: ProgressionOutcomePresentation;
   rank_context?: RankContext;
   selection: OutcomeSelection;
@@ -7987,7 +8051,11 @@ export type ProgressionPathAccessKind = {
 } | {
   kind: 'reference';
 } | {
+  companion_provider: CompanionOptionView;
   kind: 'companion_access';
+} | {
+  choice: CompanionEdgeView;
+  kind: 'companion_choice';
 } | {
   kind: 'heritage_choice';
 };
@@ -8170,6 +8238,7 @@ export type ProgressionRead = {
 };
 
 export interface ProgressionRecordView {
+  identity?: ProgressionRecordIdentityView;
   /** @minimum 0 */
   level?: number;
   navigation: RecordNavigationView;
@@ -8178,7 +8247,11 @@ export interface ProgressionRecordView {
 
 export interface ProgressionRequest {
   artifact_generation: string;
+  /** Browse the provider's actual selection before expanding its possible results. */
+  browse_selections?: boolean;
   list_page?: boolean;
+  /** Skip the separate provider directory when the caller follows typed subjects. */
+  omit_companion_acquisition?: boolean;
   read: ProgressionRead;
   record_key: string;
 }
@@ -8244,6 +8317,8 @@ export type ProgressionSubjectResult = {
   attribute?: ProgressionAttributeView;
   /** @nullable */
   context?: string | null;
+  /** A broader directory, never a route to this particular qualification. */
+  general_companion?: ProgressionSubjectView;
   incoming: ProgressionGraphPageView;
   kind: 'overview';
   node: ProgressionSubjectView;

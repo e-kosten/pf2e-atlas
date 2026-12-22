@@ -15,6 +15,8 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { LoadingStatus } from "../ui/LoadingStatus";
+import { CompanionContext } from "./CompanionContext";
+import { ProgressionEntryEvidence } from "./ProgressionEntryEvidence";
 import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
 import {
@@ -22,9 +24,7 @@ import {
   progressionLevelFacts,
   routeLevel,
   distinctPrintedLevel,
-  qualificationNotes,
-  routeRequirements,
-  qualificationSource,
+  qualificationDetails,
 } from "./progressionAccessPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
 import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
@@ -143,6 +143,10 @@ export function ProgressionConnectionDetails({
             {routes.length > 0 && (
               <ul className="progression-graph__rows progression-graph__connection-routes">
                 {routes.map((route) => {
+                  const provider =
+                    "companion_provider" in route
+                      ? route.companion_provider
+                      : undefined;
                   const ruleLink = connectionRuleLink(route);
                   const reading =
                     ruleLink && unreadRuleLinks.delete(ruleLinkKey(ruleLink))
@@ -152,14 +156,9 @@ export function ProgressionConnectionDetails({
                   const occurrence = "mechanism" in route ? route : undefined;
                   const level = routeLevel(route);
                   const printed = distinctPrintedLevel(route);
-                  const qualification = occurrence?.qualification;
-                  const additional = qualification
-                    ? routeRequirements(qualification.route_requirements)
-                    : [];
-                  const normal = qualification?.normal_entry
-                    ? routeRequirements(qualification.normal_entry)
-                    : [];
-                  const source = occurrence && qualificationSource(occurrence);
+                  const details =
+                    occurrence && qualificationDetails(occurrence, "edge");
+                  const { source, additional = [], independent = [] } = details ?? {};
                   const description =
                     sharedOffer && (level == null || level === targetLevel)
                       ? route.label
@@ -168,24 +167,42 @@ export function ProgressionConnectionDetails({
                     !sharedOffer || !showTargetLevel || printed !== targetLevel;
                   return (
                     <li key={route.id} data-inspector-row={route.id}>
-                      <ProgressionRelationshipIdentity
-                        title={<strong>{description}</strong>}
-                        facts={[
-                          ...(route.label === description || route.kind === "effect"
-                            ? []
-                            : [route.label]),
-                          ...progressionLevelFacts(route, {
-                            printed: showPrintedLevel ? printed : null,
-                          }),
-                        ]}
-                      />
+                      {provider ? (
+                        <>
+                          {provider.level != null && (
+                            <div className="progression-graph__meta">
+                              Level {provider.level}
+                            </div>
+                          )}
+                          <CompanionContext
+                            provider={provider}
+                            onReference={onReference}
+                          />
+                        </>
+                      ) : (
+                        <ProgressionRelationshipIdentity
+                          title={<strong>{description}</strong>}
+                          facts={[
+                            ...(route.label === description || route.kind === "effect"
+                              ? []
+                              : [route.label]),
+                            ...progressionLevelFacts(route, {
+                              printed: showPrintedLevel ? printed : null,
+                            }),
+                          ]}
+                        />
+                      )}
                       {accessRouteNotes(route).map((note, index) => (
                         <div className="progression-graph__meta" key={index}>
                           {note}
                         </div>
                       ))}
-                      {qualification && occurrence && (
+                      {details && (
                         <>
+                          <ProgressionEntryEvidence
+                            qualification={details.qualification}
+                            onReference={onReference}
+                          />
                           {additional.length > 0 && (
                             <>
                               <div className="progression-graph__meta">
@@ -197,18 +214,18 @@ export function ProgressionConnectionDetails({
                               />
                             </>
                           )}
-                          {normal.length > 0 && (
+                          {independent.length > 0 && (
                             <>
                               <div className="progression-graph__meta">
-                                If you take {from.label} normally, also requires
+                                Without assuming normal entry
                               </div>
                               <AccessRequirements
-                                requirements={normal}
+                                requirements={independent}
                                 onReference={onReference}
                               />
                             </>
                           )}
-                          {qualificationNotes(occurrence, "edge").map((note, index) => (
+                          {details.notes.map((note, index) => (
                             <div className="progression-graph__meta" key={index}>
                               {note}
                             </div>

@@ -88,6 +88,8 @@ export const sectionTitles = {
   declared_grants: "Grants",
   conditional_grants: "Conditional grants from",
   outcomes: "Proficiencies",
+  companion_choice: "Companion choices",
+  companion_sources: "Selected through",
   companion_access: "Companion access",
   referenced_record: "Referenced record",
   referenced_by: "Referenced by",
@@ -137,6 +139,8 @@ export function accessSection(
       const { heading, reverse_heading } = route.outcome.presentation;
       return outcomeSection(incoming ? reverse_heading : heading);
     }
+    case "companion_choice":
+      return section(incoming ? "companion_sources" : "companion_choice");
     case "companion_access":
       return section(incoming ? "providers" : "companion_access");
     case "declared_grant":
@@ -172,7 +176,12 @@ export function accessSection(
     case "required_dedication":
       return section("class_archetype_dedication");
     case "selectable":
-      return section("selectable");
+      return section(
+        "selectable",
+        mechanism.selection.kind === "adopted_ancestry_feat"
+          ? "Ancestry feat access"
+          : undefined,
+      );
     case "multiclass_feat":
       return section("multiclass_feats");
     case "fixed_grant":

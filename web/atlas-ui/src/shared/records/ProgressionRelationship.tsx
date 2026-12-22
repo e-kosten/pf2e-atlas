@@ -6,6 +6,32 @@ import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import type { RecordNavigationView } from "../../generated/atlas";
 import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 
+export function ProgressionDisclosure({
+  label,
+  open,
+  onOpenChange,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <details open={open}>
+      <summary
+        onClick={(event) => {
+          event.preventDefault();
+          onOpenChange(!open);
+        }}
+      >
+        {label}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 export function ProgressionRelationshipIdentity({
   title,
   className,

@@ -17,6 +17,7 @@ pub(super) enum Terms {
 pub(super) struct Selection {
     pub terms: BTreeMap<String, Terms>,
     pub neighbors: Vec<RecordKey>,
+    pub named: BTreeSet<RecordKey>,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
     pub offers: Vec<SourceContentLocator>,
     /// Reverse ancestry can request only the raw evidence locations.
@@ -60,6 +61,7 @@ impl<'a> SelectedPage<'a> {
     ) -> AppServiceResult<Self> {
         let Selection {
             neighbors,
+            mut named,
             summaries,
             offers,
             ..
@@ -75,7 +77,7 @@ impl<'a> SelectedPage<'a> {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        let named = remaining.keys().cloned().collect();
+        named.extend(remaining.keys().cloned());
         let (projection, summaries) =
             RequirementProjection::load_selected(retrieval, &keys, named, summaries)?;
         let mut page = Self {

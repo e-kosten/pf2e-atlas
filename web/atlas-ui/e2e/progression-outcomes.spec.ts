@@ -120,6 +120,38 @@ test("explains Captivator’s single choice once and preserves all four paths", 
   await expect(section).not.toContainText("You can choose Deception");
 });
 
+test("keeps Lore alternatives and unnumbered acquisition visible before expanding", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3AFhCsnHjdIUyKteCM");
+  const section = page.getByRole("region", { name: "Proficiencies", exact: true });
+  const schedule = section.locator("summary").filter({ hasText: "Astrology Lore" });
+  await expect(schedule).toContainText("Lizardfolk Lore");
+  await expect(section.getByText("Choose one Lore skill.")).toBeVisible();
+  const choices = section.getByRole("table", { name: "Proficiency ranks" });
+  await expect(choices).toBeHidden();
+  await schedule.press("Enter");
+  await expect(choices.getByRole("columnheader")).toHaveText([
+    "Character level",
+    "Astrology Lore",
+    "Lizardfolk Lore",
+  ]);
+  await expect(
+    choices.getByRole("link", { name: "Master in Astrology Lore" }),
+  ).toBeVisible();
+  await expect(
+    choices.getByRole("link", { name: "Master in Lizardfolk Lore" }),
+  ).toBeVisible();
+  await page.goto("/characters/progression?record=backgrounds%3ArzyRtasSTfHS3e0y");
+  await expect(
+    section.getByText("Trained when acquired", { exact: true }),
+  ).toBeVisible();
+  await section.getByText("Boneyard Lore ranks", { exact: true }).press("Enter");
+  await expect(
+    section.getByRole("table", { name: "Boneyard Lore ranks" }).getByRole("rowheader"),
+  ).toHaveText(["When acquired", "Level 3", "Level 7", "Level 15"]);
+});
+
 test("shows effective inherited ranks and opens the full source schedule", async ({
   page,
 }) => {
@@ -127,6 +159,9 @@ test("shows effective inherited ranks and opens the full source schedule", async
   await page.goto("/characters/progression?record=feats-srd%3A3urmaBBJ1obyU90b");
   const section = page.getByRole("region", { name: "Proficiencies", exact: true });
   const table = section.getByRole("table", { name: "Hunting Lore ranks" });
+  await expect(section).toContainText("Master from level 8 · Legendary from level 15");
+  await expect(table).toBeHidden();
+  await section.getByText("Hunting Lore ranks", { exact: true }).press("Enter");
   await expect(table.getByRole("columnheader")).toHaveText(["Character level", "Rank"]);
   await expect(table.getByRole("rowheader")).toHaveText(["8–14", "15+"]);
   await expect(table.getByRole("cell")).toHaveText(["Master", "Legendary"]);
@@ -138,6 +173,19 @@ test("shows effective inherited ranks and opens the full source schedule", async
   await expect(section).not.toContainText(
     /When acquired|level [37] benefit|(?:Trained|Expert) in Hunting Lore/i,
   );
+  for (const [rank, timing] of [
+    ["Master", "Master when acquired"],
+    ["Legendary", "Legendary at level 15"],
+  ]) {
+    await table.getByRole("link", { name: rank + " in Hunting Lore" }).press("Enter");
+    const provider = page.locator("li.record-progression__relation").filter({
+      has: page.getByRole("link", { name: /^Wild Hunter Dedication/ }),
+    });
+    await expect(provider).toContainText("Level 8");
+    await expect(provider).toContainText(timing + " · Through Additional Lore");
+    await page.goBack();
+    await expect(table).toBeVisible();
+  }
   const source = section.getByRole("link", { name: "Additional Lore", exact: true });
   await expect(source).toHaveAttribute(
     "href",
@@ -157,6 +205,10 @@ test("shows effective inherited ranks and opens the full source schedule", async
   await expect(table).toBeVisible();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(inspector).toContainText(
+    "Master from level 8 · Legendary from level 15",
+  );
+  await inspector.getByText("Hunting Lore ranks", { exact: true }).click();
   await expect(
     inspector.getByRole("table", { name: "Hunting Lore ranks" }),
   ).toBeVisible();
@@ -535,6 +587,8 @@ test("an open grant keeps only the selected skill route in Graph", async ({ page
     name: "Available through a skill choice",
     exact: true,
   });
+  await direct.getByRole("button", { name: /^Feats ·/ }).click();
+  await broad.getByRole("button", { name: /^Feats ·/ }).click();
   await expect(direct).toContainText("Captivator Dedication");
   await expect(direct).not.toContainText("Memory of Skill");
   await expect(
@@ -543,10 +597,20 @@ test("an open grant keeps only the selected skill route in Graph", async ({ page
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const entry = page.getByRole("complementary", { name: "Selected graph entry" });
   await entry
-    .getByRole("button", { name: "Show Memory of Skill in graph", exact: true })
+    .getByRole("region", { name: "Available through a skill choice", exact: true })
+    .getByRole("button", { name: /^Feats ·/ })
     .click();
   await entry
-    .getByRole("button", { name: "Follow Memory of Skill in graph", exact: true })
+    .getByRole("button", {
+      name: "Show Memory of Skill in graph",
+      exact: true,
+    })
+    .click();
+  await entry
+    .getByRole("button", {
+      name: "Follow Memory of Skill in graph",
+      exact: true,
+    })
     .click();
   const skills = entry.getByRole("region", { name: "Proficiencies", exact: true });
   await expect(skills.getByRole("link", { name: "Browse skills" })).toHaveCount(1);

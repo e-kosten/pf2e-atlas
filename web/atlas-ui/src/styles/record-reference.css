@@ -987,9 +987,7 @@
   min-inline-size: 0;
 }
 .record-progression__relations > li + li,
-.record-progression__provider + .record-progression__provider,
-.record-progression__pools > li + li,
-.record-progression__special-access {
+.record-progression__pools > li + li {
   border-block-start: 1px solid var(--line);
 }
 .record-progression__relation {
@@ -1079,8 +1077,7 @@
   padding-block-end: var(--space-control);
 }
 .record-progression__branches,
-.record-progression__requirements .record-progression__requirements,
-.record-progression__acquisition-body {
+.record-progression__requirements .record-progression__requirements {
   border-inline-start: 1px solid var(--line);
   padding-inline-start: var(--progression-branch-inset);
 }
@@ -1100,55 +1097,25 @@
 .record-progression__fact {
   padding-block: var(--space-micro);
 }
-.record-progression__fact > .record-progression__acquisition {
-  margin-block-start: var(--space-micro);
-}
-.record-progression__pools summary,
-.record-progression__acquisition > summary {
+.record-progression__pools summary {
   min-block-size: var(--progression-action-size);
   align-content: center;
   cursor: pointer;
 }
-.record-progression__acquisition > summary {
-  inline-size: fit-content;
-  color: var(--link);
-  font-size: 0.9em;
-}
-.record-progression__special-access {
-  padding-block: var(--space-control);
-}
-.record-progression__provider {
-  padding-block: var(--space-control);
-}
-.record-progression .record-progression__acquisition-routes {
-  margin-block-start: var(--space-micro);
-  padding-inline-start: var(--progression-branch-inset);
-}
-.record-progression__companion-option,
-.record-progression__route-step {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-control);
-  max-inline-size: 100%;
-}
-.record-progression__route-step:has(> svg) {
-  display: inline-grid;
-  grid-template-columns: auto minmax(0, 1fr);
-}
-.record-progression__route-step {
-  margin-inline-end: var(--space-control);
-}
-.record-progression__route-step > svg {
-  align-self: start;
-  margin-block-start: var(--space-micro);
-}
 .record-progression__companion-meta {
   color: var(--muted);
 }
-.record-progression__companion-level {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.progression-access-heading {
+  color: var(--muted);
+  padding-block: var(--space-control);
+}
+.progression-access-heading .ant-btn {
+  max-inline-size: 100%;
+  height: auto;
+  min-height: 2rem;
+  text-align: start;
+  white-space: normal;
+  font-weight: 600;
 }
 
 .record-progression .record-progression__context-link {
@@ -1160,4 +1127,30 @@
 .record-progression .record-progression__context-link:is(:hover, :focus-visible) {
   color: var(--link);
   text-decoration-color: currentcolor;
+}
+
+.record-progression__relations[data-access-grouped] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-control);
+}
+.record-progression__relations[data-access-grouped] > li {
+  flex-basis: 100%;
+}
+.record-progression__relations[data-access-grouped] > li[data-compact] {
+  flex-basis: auto;
+  max-inline-size: 100%;
+  border: 0;
+}
+.progression-counts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-control);
+}
+.progression-counts .ant-btn {
+  padding-inline: 0;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
 }

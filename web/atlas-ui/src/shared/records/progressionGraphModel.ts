@@ -1,5 +1,6 @@
 import type {
   ProgressionEntryView,
+  ProgressionRecordIdentityView,
   ProgressionSubject,
   ProgressionSubjectView,
   ProgressionPathAccessView,
@@ -14,6 +15,7 @@ import {
 } from "./progressionRequirements";
 
 export type GraphItem = {
+  identity?: ProgressionRecordIdentityView;
   label: string;
   linkLabel?: string;
   kind: ProgressionRequirementView["body"]["kind"];
@@ -60,6 +62,8 @@ export type GraphChoice = {
       group?: ProgressionRequirementView;
       requirementLabel: string;
       qualified?: boolean;
+      conditionKey?: string;
+      alternative?: boolean;
     }
   | {
       kind: "access";
@@ -118,8 +122,12 @@ export function startGraph(
   prerequisites: Requirements,
   label: string,
   level?: number,
+  identity?: ProgressionRecordIdentityView,
 ): GraphModel {
-  return startGraphForItem({ kind: "record", label, navigation, level }, prerequisites);
+  return startGraphForItem(
+    { kind: "record", label, navigation, level, identity },
+    prerequisites,
+  );
 }
 
 export function graphNodeItem(node: ProgressionSubjectView): GraphItem {
@@ -127,6 +135,7 @@ export function graphNodeItem(node: ProgressionSubjectView): GraphItem {
     kind:
       node.subject.kind === "record" ? "record" : (node.fact?.kind ?? "unavailable"),
     label: node.label,
+    identity: node.identity,
     level: node.level ?? undefined,
     navigation: node.navigation ?? undefined,
     subjectKey: node.subject.kind === "requirement" ? node.subject.key : undefined,
@@ -170,6 +179,7 @@ export function graphContents(graph: GraphModel): GraphContents {
           id,
           graph.nodes.get(id) ?? {
             kind: requirementCardKind(entry),
+            identity: entry.identity,
             label: entry.label + (entry.link_suffix ?? ""),
             linkLabel: entry.link_suffix ? entry.label : undefined,
             navigation: entry.navigation ?? undefined,
@@ -244,6 +254,7 @@ function entryItem(entry: ProgressionEntryView): GraphItem {
   return {
     kind: "record",
     label: entry.title,
+    identity: entry.identity,
     navigation: entry.navigation,
     level: entry.level ?? undefined,
   };
@@ -296,7 +307,7 @@ function* dependentChoices(source: string, entry: ProgressionEntryView) {
   const item = entryItem(entry);
   const owner = graphItemId(item)!;
   if (owner === source) return;
-  const paths = new Set(entry.witnesses.map(({ path }) => path));
+  const paths = new Map(entry.witnesses.map((witness) => [witness.path, witness]));
   const { group, clauses } = independentClauses(entry.requirements);
   function* visit(
     node: ProgressionRequirementView,
@@ -309,14 +320,20 @@ function* dependentChoices(source: string, entry: ProgressionEntryView) {
           node.navigation &&
           recordId(node.navigation) === source))
     ) {
-      yield prerequisiteChoice(
+      const qualified = requirementSubject(node) !== source || qualifiedRecord(node);
+      const choice = prerequisiteChoice(
         item,
         clause,
         node,
         "dependent",
         group,
-        requirementSubject(node) !== source || qualifiedRecord(node),
+        qualified,
       );
+      if (choice.kind === "dependent" && qualified) {
+        choice.conditionKey = node.subject_key;
+        choice.alternative = paths.get(node.path)?.alternative;
+      }
+      yield choice;
     }
     for (const child of requirementChildren(node)) yield* visit(child, clause);
   }

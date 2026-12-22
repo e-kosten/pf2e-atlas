@@ -18,8 +18,58 @@ struct Audit {
     counts: BTreeMap<String, usize>,
 }
 
+fn check_entry_evidence(route: &Route) {
+    use atlas_app_model::{
+        ProgressionEntryEvidenceKind as Kind, ProgressionRouteLevelView as Level,
+    };
+    fn contains(tree: &[ProgressionRequirementView], path: &str) -> bool {
+        tree.iter()
+            .any(|node| node.path == path || contains(node.children(), path))
+    }
+    let Some(q) = route.qualification.as_ref() else {
+        return;
+    };
+    let mut paths = BTreeSet::new();
+    for fact in &q.entry_evidence {
+        assert!(
+            paths.insert(&fact.path),
+            "repeated entry evidence {}",
+            route.id
+        );
+        assert_eq!(fact.source.record.to_string(), route.provider);
+        assert!(contains(q.route_requirements.applicable(), &fact.path));
+        assert_eq!(
+            contains(q.at_normal_entry().applicable(), &fact.path),
+            fact.kind == Kind::PriorCompanionGrant,
+            "entry evidence {}",
+            route.id
+        );
+        match (fact.kind, route.route_level) {
+            (Kind::StartingSkill, Some(Level::Printed {})) => {
+                assert_eq!(fact.level, 1);
+                assert_eq!(fact.support.record_key, route.provider);
+                assert!(
+                    fact.source
+                        .field
+                        .starts_with("/system/trainedSkills/value/")
+                );
+            }
+            (_, Some(Level::Printed {})) => {
+                assert!(fact.level < route.printed_level.unwrap());
+                assert!(fact.source.field.starts_with("/system/items/"));
+            }
+            (Kind::PriorCompanionGrant, Some(Level::Offered { level })) => {
+                assert!(fact.level < level);
+                assert_eq!(fact.support.record_key, route.provider);
+            }
+            _ => panic!("unexpected entry evidence {}", route.id),
+        }
+    }
+}
+
 impl Audit {
     fn observe(&mut self, route: &Route, surface: &str) {
+        check_entry_evidence(route);
         let mechanism = serde_json::to_value(&route.mechanism).unwrap();
         let kind = mechanism["kind"].as_str().unwrap();
         let witness = serde_json::to_string(&(
@@ -117,7 +167,8 @@ impl Audit {
         let surface = format!("{direction:?}/{scope:?}");
         self.check_pages(&surface, |offset, limit| {
             let page =
-                graph::record_paths(reader, key, direction, offset, Some(scope), limit).unwrap();
+                graph::record_paths(reader, key, direction, offset, Some(scope), limit, false)
+                    .unwrap();
             let routes = page
                 .record_routes
                 .into_iter()
@@ -299,12 +350,12 @@ fn check_access<P: PartialEq + std::fmt::Debug>(
     entries: impl Fn(&mut P) -> Vec<&mut ProgressionAccessEntryView>,
 ) -> P {
     let anchor = anchor.to_string();
-    let mut compact_projection = access::Projection::new(reader, false);
+    let mut compact_projection = access::Projection::new(reader, false, Default::default());
     let mut compact = read(&mut compact_projection);
     if entries(&mut compact).is_empty() {
         return compact;
     }
-    let mut full_projection = access::Projection::new(reader, true);
+    let mut full_projection = access::Projection::new(reader, true, Default::default());
     let mut full = read(&mut full_projection);
     assert_eq!(
         compact_projection.capabilities, full_projection.capabilities,
@@ -604,6 +655,16 @@ fn audit_route_qualification() {
         let witness: Value = serde_json::from_str(key).unwrap();
         let kind = witness[2].as_str().unwrap();
         let details = &audit.details[key];
+        for evidence in qualification["entry_evidence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            *audit
+                .counts
+                .entry(format!("entry/{}", evidence["kind"]))
+                .or_default() += 1;
+        }
         let mut printed_levels = details.values().map(|route| &route["printed_level"]);
         if let Some(level) = printed_levels.next()
             && printed_levels.any(|other| other != level)
@@ -883,7 +944,8 @@ fn audit_earlier_awards() {
             let mut offset = 0;
             loop {
                 let page =
-                    graph::record_paths(&reader, key, direction, offset, scope, limit).unwrap();
+                    graph::record_paths(&reader, key, direction, offset, scope, limit, false)
+                        .unwrap();
                 for link in page.links {
                     let route = &link.route;
                     let (receipt, timing, declared) = match route {
@@ -957,4 +1019,161 @@ fn audit_earlier_awards() {
     if let Some(output) = std::env::var_os("ATLAS_AUDIT_EARLIER") {
         std::fs::write(output, serde_json::to_vec(&outbound.unwrap()).unwrap()).unwrap();
     }
+}
+
+/// Recover every adjacent choice from ordinary, paginated navigation. A
+/// directory path alone cannot establish that the user can follow it back.
+#[test]
+#[ignore = "requires an explicit private full-corpus index"]
+fn audit_companion_navigation() {
+    use ProgressionPathDirection::{Incoming, Outgoing};
+    use atlas_app_model::{ProgressionPathAccessKind as Kind, ProgressionPathAccessView as Path};
+    let reader = audit_reader(PathBuf::from(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap(),
+    ));
+    let mut paths = 0;
+    let mut supplemental = BTreeSet::new();
+    for (capability, count) in [
+        (CompanionCapability::Familiar, 23),
+        (CompanionCapability::AnimalCompanion, 13),
+        (CompanionCapability::ConstructCompanion, 4),
+    ] {
+        let directory = reader
+            .companion_providers(&BTreeSet::from([capability]))
+            .unwrap();
+        assert_eq!(directory[&capability].len(), count);
+        // The explicit CLI directory is the independent reference order.
+        let explicit = companion_acquisition(&reader, BTreeSet::from([capability])).unwrap();
+        let mut offset = 0;
+        for expected in &explicit[0].providers {
+            let page = reader
+                .companion_page(
+                    atlas_search::CompanionAnchor::Capability(capability),
+                    offset,
+                    1,
+                )
+                .unwrap();
+            assert_eq!(page.entries.len(), 1);
+            assert_eq!(
+                page.entries[0].1.key.to_string(),
+                expected.record.navigation.record_key
+            );
+            offset += 1;
+            assert_eq!(page.has_more, offset < count);
+        }
+        assert_eq!(offset, count);
+        for provider in &directory[&capability] {
+            reader.reset_read_metrics();
+            let own = reader
+                .companion_page(
+                    atlas_search::CompanionAnchor::Provider(&provider.key),
+                    0,
+                    100,
+                )
+                .unwrap();
+            assert!(own.entries.iter().all(|(_, p)| p.key == provider.key));
+            assert!(own.entries.iter().any(|(c, _)| *c == capability));
+            assert_eq!(reader.read_metrics().sql_statements, 1);
+            reader.reset_read_metrics();
+            let links = graph::record_paths(
+                &reader,
+                &provider.key,
+                Outgoing,
+                0,
+                Some(Scope::CompanionAccess),
+                100,
+                true,
+            )
+            .unwrap();
+            let metrics = reader.read_metrics();
+            assert_eq!(metrics.summary_batches, 1);
+            assert_eq!(metrics.source_body_decodes, 0);
+            assert!(links.links.iter().any(|link| {
+                let Path::Relation(relation) = &link.route else {
+                    return false;
+                };
+                matches!(&relation.kind, Kind::CompanionAccess { companion_provider }
+                    if companion_provider.navigation.record_key == provider.key.to_string())
+            }));
+            if capability == CompanionCapability::Familiar
+                && provider.key.to_string() == "feats-srd:bcxIg7wi8ZAhvhOD"
+            {
+                eprintln!(
+                    "Familiar direct providers={} bytes={} reads={metrics:?}",
+                    own.entries.len(),
+                    serde_json::to_vec(&links).unwrap().len()
+                );
+            }
+            for path in &provider.paths {
+                paths += 1;
+                for step in path {
+                    let mut ids = Vec::new();
+                    for (direction, anchor, neighbor) in [
+                        (Incoming, &step.target, &step.source),
+                        (Outgoing, &step.source, &step.target),
+                    ] {
+                        let mut offset = 0;
+                        let mut found = BTreeSet::new();
+                        loop {
+                            let page = graph::record_paths(
+                                &reader, anchor, direction, offset, None, 50, true,
+                            )
+                            .unwrap();
+                            for row in &page.record_routes {
+                                if row.navigation.record_key != neighbor.to_string() {
+                                    continue;
+                                }
+                                for route in &row.routes {
+                                    let choice = matches!(route.mechanism, atlas_app_model::ProgressionAccessMechanismView::ClassChoice {});
+                                    let grant = matches!(
+                                        route.kind,
+                                        atlas_app_model::ProgressionAccessRole::Grant
+                                    );
+                                    if (step.kind == RouteKind::Choice && choice)
+                                        || (step.kind == RouteKind::Grant && grant)
+                                    {
+                                        assert!(found.insert(route.id.clone()));
+                                    }
+                                }
+                            }
+                            for link in &page.links {
+                                if link
+                                    .neighbor
+                                    .navigation
+                                    .as_ref()
+                                    .is_none_or(|nav| nav.record_key != neighbor.to_string())
+                                {
+                                    continue;
+                                }
+                                match &link.route {
+                                    Path::Access(route) if step.kind == RouteKind::Grant => {
+                                        if let Some(note) = provider.notes.get(&step.source) {
+                                            assert!(route.notes.contains(note), "{step:?}");
+                                        }
+                                    }
+                                    Path::Relation(r) if matches!(r.kind,Kind::CompanionChoice{choice} if choice==companion_edge(step.kind)) =>
+                                    {
+                                        supplemental.insert(step.clone());
+                                        assert!(!r.notes.is_empty());
+                                        if let Some(note) = provider.notes.get(&step.source) {
+                                            assert!(r.notes.contains(note));
+                                        }
+                                    }
+                                    _ => continue,
+                                }
+                                assert!(found.insert(link.route.id().to_owned()));
+                            }
+                            let Some(next) = page.next_offset else { break };
+                            assert!(next > offset);
+                            offset = next;
+                        }
+                        assert!(!found.is_empty(), "missing {direction:?} {step:?}");
+                        ids.push(found);
+                    }
+                    assert_eq!(ids[0], ids[1], "{step:?}");
+                }
+            }
+        }
+    }
+    assert_eq!((paths, supplemental.len()), (13, 4));
 }

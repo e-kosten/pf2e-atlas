@@ -103,6 +103,7 @@ impl Witness {
                 }
             };
         Ok(OutcomePath {
+            inherited_from: grant.inherited_from.clone(),
             prompts: grant.prompts.clone(),
             record: self.owner,
             ordinal: self.ordinal,

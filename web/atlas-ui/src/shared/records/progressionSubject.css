@@ -235,3 +235,23 @@
 .progression-modifier .ant-select {
   min-inline-size: 5.5rem;
 }
+
+.record-progression__access[data-dedication] {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.record-progression__access[data-dedication] h4 {
+  margin-block: var(--space-group) var(--space-control);
+}
+.record-progression__access[data-dedication] .record-progression__relation {
+  padding-inline-start: var(--progression-branch-inset);
+}
+.progression-access-exceptions {
+  color: var(--muted);
+  margin-inline-start: var(--space-group);
+  font-size: 0.875rem;
+}
+
+.record-progression__relation[data-companion-provider] .record-progression__facts {
+  font-size: 1em;
+}

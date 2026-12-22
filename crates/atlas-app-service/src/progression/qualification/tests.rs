@@ -17,6 +17,7 @@ fn any(path: &str, children: Vec<Requirement>) -> Requirement {
 }
 fn requirement(path: &str, body: Fact) -> Requirement {
     Requirement {
+        identity: None,
         label_is_summary: false,
         body,
         label: path.into(),
@@ -259,7 +260,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     let dedication = summary(key("JIpjpZ8VneQomkZw"));
     let inventor = summary(key("XR95taODq1sq82Du"));
     let fixed = access::from_pool(
-        &mut access::Projection::new(&reader, true),
+        &mut access::Projection::new(&reader, true, Default::default()),
         &dedication,
         ProgressionAccessPoolKind::FixedGrants,
         0,
@@ -278,7 +279,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     assert_eq!(waiver.evidence[0].location.record, dedication.key);
     assert_eq!(
         access::reverse(
-            &mut access::Projection::new(&reader, true),
+            &mut access::Projection::new(&reader, true, Default::default()),
             &inventor,
             0,
             PAGE_SIZE
@@ -295,6 +296,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         ProgressionPathDirection::Outgoing,
         0,
         PAGE_SIZE,
+        false,
     )
     .unwrap();
     assert_eq!(&graph.entries[0].routes[0], occurrence);
@@ -307,6 +309,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             0,
             Some(ProgressionConnectionScope::DeclaredGrants),
             PAGE_SIZE,
+            false,
         )
         .unwrap()
     };

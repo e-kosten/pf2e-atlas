@@ -536,6 +536,8 @@ struct Connections<'a> {
 }
 
 struct Neighbor<'a> {
+    identity: Option<&'a atlas_app_model::ProgressionRecordIdentityView>,
+    level: Option<u8>,
     subject: ProgressionSubject,
     label: &'a str,
     routes: Vec<&'a ProgressionAccessOccurrenceView>,
@@ -638,6 +640,8 @@ impl<'a> Connections<'a> {
             label,
             routes: Vec::new(),
             relations: Vec::new(),
+            identity: None,
+            level: None,
             records: Vec::new(),
             dependents: Vec::new(),
         });
@@ -671,6 +675,8 @@ impl<'a> Connections<'a> {
             else {
                 continue;
             };
+            row.identity = link.neighbor.identity.as_ref();
+            row.level = link.neighbor.level;
             match &link.route {
                 Access(route) => row.add_route(route),
                 Relation(r) => {
@@ -688,6 +694,8 @@ impl<'a> Connections<'a> {
                 let Some(row) = rows.neighbor(&subject, &entry.title, limit) else {
                     continue;
                 };
+                row.identity = entry.identity.as_ref();
+                row.level = entry.level;
                 for route in &entry.routes {
                     row.add_route(route);
                 }
@@ -780,6 +788,16 @@ fn connection_rows(
         ProgressionPathDirection::Incoming => RouteContext::Independent,
         ProgressionPathDirection::Outgoing => RouteContext::NormalEntry,
     };
+    let shared = if incoming {
+        Vec::new()
+    } else {
+        shared_instructions(
+            rows.neighbors
+                .iter()
+                .flat_map(|row| row.routes.iter().copied()),
+            line,
+        )
+    };
     for neighbor in rows.neighbors {
         let title = neighbor
             .relations
@@ -794,11 +812,34 @@ fn connection_rows(
             });
         section(title);
         if !title.is_some_and(|t| t.label == neighbor.label) {
-            line(2, neighbor.label);
+            match &neighbor.subject {
+                ProgressionSubject::Record { record_key } => {
+                    let level =
+                        heading_level(record_key, neighbor.level, neighbor.routes.first().copied());
+                    line(
+                        2,
+                        &record_label(neighbor.label, level, neighbor.identity, record_key),
+                    );
+                }
+                _ => line(2, neighbor.label),
+            }
         }
         let covered = !incoming && neighbor.offer_covers_tree();
-        print_routes(neighbor.routes.into_iter(), context, followup);
+        print_routes(neighbor.routes.into_iter(), context, followup, &shared);
         for relation in neighbor.relations {
+            if let atlas_app_model::ProgressionPathAccessKind::CompanionAccess {
+                companion_provider,
+            } = &relation.kind
+            {
+                line(4, &relation.label);
+                for context in &companion_provider.contexts {
+                    line(4, &context.label);
+                }
+                if let Some(label) = &companion_provider.label {
+                    line(4, label);
+                }
+                continue;
+            }
             if let Some(view) = relation.outcome().map(|o| &o.presentation)
                 && let Layout::Schedule { stage } = &view.layout
             {
@@ -830,9 +871,64 @@ fn connection_rows(
     }
 }
 
+// Routes always describe the target's printed level, including on reverse
+// reads. Keep the provider's own level even if it happens to be the same.
+fn heading_level(
+    key: &str,
+    level: Option<u8>,
+    first: Option<&ProgressionAccessOccurrenceView>,
+) -> Option<u8> {
+    level.filter(|n| {
+        first.is_none_or(|route| route.target != key || route.printed_level != Some(*n))
+    })
+}
+
+struct DecisionNotes<'a> {
+    route: &'a ProgressionAccessOccurrenceView,
+    notes: Vec<&'a String>,
+}
+
+impl DecisionNotes<'_> {
+    fn matches(&self, route: &ProgressionAccessOccurrenceView) -> bool {
+        self.route.provider == route.provider && self.route.mechanism == route.mechanism
+    }
+}
+
+// Compare only the choices actually printed on this page, including a
+// truncated overview. Leave exceptions beside their own destinations.
+fn shared_instructions<'a>(
+    routes: impl Iterator<Item = &'a ProgressionAccessOccurrenceView>,
+    mut emit: impl FnMut(usize, &str),
+) -> Vec<DecisionNotes<'a>> {
+    let mut groups: Vec<DecisionNotes<'a>> = Vec::new();
+    for route in routes {
+        if !matches!(
+            route.mechanism,
+            ProgressionAccessMechanismView::Selectable { .. }
+        ) {
+            continue;
+        }
+        if let Some(group) = groups.iter_mut().find(|group| group.matches(route)) {
+            group.notes.retain(|note| route.notes.contains(note));
+        } else {
+            groups.push(DecisionNotes {
+                route,
+                notes: route.notes.iter().collect(),
+            });
+        }
+    }
+    for group in &groups {
+        for note in &group.notes {
+            emit(2, note);
+        }
+    }
+    groups
+}
+
 fn route_summary(
     route: &ProgressionAccessOccurrenceView,
     grouped: bool,
+    shared: &[DecisionNotes<'_>],
     mut emit: impl FnMut(usize, &str),
 ) {
     use ProgressionRouteLevelView::*;
@@ -847,8 +943,18 @@ fn route_summary(
     if !grouped && let Some(level) = route.distinct_printed_level() {
         emit(4, &format!("Printed level {level}"));
     }
+    let decision = shared.iter().find(|decision| decision.matches(route));
+    if decision.is_some()
+        && let ProgressionAccessMechanismView::Selectable {
+            selection: atlas_domain::AccessSelection::DailyFighterFeat { pick, .. },
+        } = &route.mechanism
+    {
+        emit(4, &format!("Choice {pick}"));
+    }
     for note in &route.notes {
-        emit(if grouped { 6 } else { 4 }, note);
+        if !decision.is_some_and(|d| d.notes.contains(&note)) {
+            emit(if grouped { 6 } else { 4 }, note);
+        }
     }
 }
 
@@ -856,6 +962,7 @@ fn print_routes<'a>(
     routes: impl ExactSizeIterator<Item = &'a ProgressionAccessOccurrenceView>,
     context: RouteContext,
     followup: &Followup<'_>,
+    shared: &[DecisionNotes<'_>],
 ) {
     let mut routes = routes.peekable();
     let grouped = routes.len() > 1;
@@ -864,7 +971,7 @@ fn print_routes<'a>(
         line(4, &format!("Printed level {level}"));
     }
     for route in routes {
-        route_summary(route, grouped, line);
+        route_summary(route, grouped, shared, line);
         if let Some(selector) = route.mechanism.selector() {
             print_selector(selector, indent);
         }
@@ -892,8 +999,17 @@ fn title_at_level(title: &str, level: Option<u8>) -> String {
     )
 }
 
-fn record_label(title: &str, level: Option<u8>, key: &str) -> String {
-    format!("{} [{key}]", title_at_level(title, level))
+fn record_label(
+    title: &str,
+    level: Option<u8>,
+    identity: Option<&atlas_app_model::ProgressionRecordIdentityView>,
+    key: &str,
+) -> String {
+    let mut label = title_at_level(title, level);
+    if let Some(identity) = identity {
+        label.push_str(&format!(" · {}", identity.kind));
+    }
+    format!("{label} [{key}]")
 }
 
 fn requirement(node: &ProgressionRequirementView, indent: usize) {
@@ -904,7 +1020,10 @@ fn requirement(node: &ProgressionRequirementView, indent: usize) {
         node.link_suffix.as_deref().unwrap_or_default()
     );
     if let Some(key) = key {
-        line(indent, &format!("{label} [{key}]"));
+        line(
+            indent,
+            &record_label(&label, None, node.identity.as_ref(), key),
+        );
     } else if node.has_unavailable_text() {
         line(indent, &format!("{label} [unresolved]"));
     } else {
@@ -959,7 +1078,12 @@ fn required_by(page: &ProgressionPageView, followup: &Followup<'_>) {
     for row in &page.entries {
         line(
             2,
-            &record_label(&row.title, row.level, &row.navigation.record_key),
+            &record_label(
+                &row.title,
+                row.level,
+                row.identity.as_ref(),
+                &row.navigation.record_key,
+            ),
         );
         requirements(&row.requirements, row.condensable_match.as_deref(), 4);
     }
@@ -993,6 +1117,20 @@ fn print_qualification(
         return;
     };
     let show_waiver = context != RouteContext::NormalEntry;
+    if context == RouteContext::NormalEntry {
+        for fact in &qualification.entry_evidence {
+            let context = match fact.kind {
+                atlas_app_model::ProgressionEntryEvidenceKind::PriorCompanionGrant => {
+                    "Earlier grant"
+                }
+                _ => "On normal entry",
+            };
+            line(
+                indent,
+                &format!("{context} · {} [{}]", fact.label, fact.support.record_key),
+            );
+        }
+    }
     if show_waiver {
         if qualification.prerequisite_policy == ProgressionRoutePrerequisitePolicy::Waived {
             line(indent, "Normal prerequisites waived.");
@@ -1066,8 +1204,21 @@ fn print_qualification(
     }
 }
 
-fn access_entry(row: &ProgressionAccessEntryView, context: RouteContext, followup: &Followup<'_>) {
-    line(2, &format!("{} [{}]", row.title, row.navigation.record_key));
+fn access_entry(
+    row: &ProgressionAccessEntryView,
+    context: RouteContext,
+    followup: &Followup<'_>,
+    shared: &[DecisionNotes<'_>],
+) {
+    line(
+        2,
+        &record_label(
+            &row.title,
+            heading_level(&row.navigation.record_key, row.level, row.routes.first()),
+            row.identity.as_ref(),
+            &row.navigation.record_key,
+        ),
+    );
     for context in &row.context {
         let label = context.role.as_ref().map_or_else(
             || context.title.clone(),
@@ -1078,7 +1229,7 @@ fn access_entry(row: &ProgressionAccessEntryView, context: RouteContext, followu
     if let Some(selector) = row.selector.as_deref() {
         print_selector(selector, 4);
     }
-    print_routes(row.routes.iter(), context, followup);
+    print_routes(row.routes.iter(), context, followup, shared);
 }
 
 fn access_page(
@@ -1092,6 +1243,16 @@ fn access_page(
     if page.entries.is_empty() {
         line(2, "No records.");
     }
+    let shared = if matches!(
+        read,
+        PageRead::Pool(ProgressionPoolId::Access {
+            access_pool: PoolKind::Selectable
+        })
+    ) {
+        shared_instructions(page.entries.iter().flat_map(|row| &row.routes), line)
+    } else {
+        Vec::new()
+    };
     for row in &page.entries {
         access_entry(
             row,
@@ -1103,6 +1264,7 @@ fn access_page(
                 RouteContext::NormalEntry
             },
             followup,
+            &shared,
         );
     }
     followup.next_text(read, page.next_offset);
@@ -1146,6 +1308,9 @@ fn pool_page(view: &ProgressionPoolPageView, label: &str, followup: &Followup<'_
 
 fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
     line(0, &title_at_level(&view.record.title, view.record.level));
+    if let Some(identity) = &view.record.identity {
+        line(0, &format!("{} · {}", identity.kind, identity.source));
+    }
     println!("{}", view.record.navigation.record_key);
     match &view.result {
         ProgressionResult::Overview(overview) => {
@@ -1424,10 +1589,40 @@ mod tests {
     }
 
     #[test]
+    fn outgoing_instructions_keep_exceptions_on_their_own_choice() {
+        let choice = |target: &str, notes: Vec<&str>| {
+            serde_json::from_value::<ProgressionAccessOccurrenceView>(json!({
+            "provider":"ambition","target":target,"id":target,"label":"Potential choice","kind":"offer",
+            "mechanism":{"kind":"selectable","selection":{"kind":"own_class_feat","level":1}},
+            "notes":notes
+        })).unwrap()
+        };
+        let choices = [
+            choice("one", vec!["Choose a class feat"]),
+            choice("two", vec!["Choose a class feat", "Extra condition"]),
+        ];
+        let mut lines = Vec::new();
+        let mut emit = |_: usize, text: &str| lines.push(text.to_owned());
+        let shared = shared_instructions(choices.iter(), &mut emit);
+        for route in &choices {
+            route_summary(route, false, &shared, &mut emit);
+        }
+        assert_eq!(
+            lines,
+            [
+                "Choose a class feat",
+                "Potential choice",
+                "Potential choice",
+                "Extra condition"
+            ]
+        );
+    }
+
+    #[test]
     fn route_text_distinguishes_grant_offer_and_target_levels_and_keeps_choices() {
         let lines = |route: &ProgressionAccessOccurrenceView, grouped| {
             let mut lines = Vec::new();
-            route_summary(route, grouped, |_, text| lines.push(text.to_owned()));
+            route_summary(route, grouped, &[], |_, text| lines.push(text.to_owned()));
             lines
         };
         let mut grant = serde_json::from_value::<ProgressionAccessOccurrenceView>(json!({
@@ -1469,6 +1664,9 @@ mod tests {
                 "route_level":{"kind":"offered", "level":level}, "printed_level":6
             }))
             .unwrap();
+            assert_eq!(heading_level("feat", Some(6), Some(&offer)), None);
+            assert_eq!(heading_level("dedication", Some(6), Some(&offer)), Some(6));
+            assert_eq!(heading_level("feat", Some(6), None), Some(6));
             let heading = format!("Offered level {level} · Archetype feat");
             assert_eq!(lines(&offer, false), [heading.as_str(), "Printed level 6"]);
             assert_eq!(lines(&offer, true), [heading]);

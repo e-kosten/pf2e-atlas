@@ -321,6 +321,39 @@ impl SqliteIndexReader {
             .collect()
     }
 
+    /// Native pools for the concrete Adopted Ancestry targets on the selected page.
+    pub fn ancestry_feat_memberships(
+        &self,
+        targets: &[&RecordKey],
+    ) -> Result<BTreeMap<RecordKey, Vec<String>>, IndexError> {
+        let mut result = BTreeMap::<RecordKey, Vec<String>>::new();
+        if targets.is_empty() {
+            return Ok(result);
+        }
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(result);
+        };
+        let definitions = native_ancestry_definitions("?1");
+        let sql = format!(
+            "WITH {definitions}
+             SELECT DISTINCT r.key, a.trait
+             FROM native_ancestry_feats a
+             JOIN records r ON r.record_id=a.target
+             WHERE r.key IN (SELECT value FROM json_each(?2))
+             ORDER BY r.key,a.trait"
+        );
+        self.count_statement();
+        let mut statement = self.native()?.prepare_cached(&sql)?;
+        let mut rows = statement.query(params![packs, serde_json::to_string(targets)?])?;
+        while let Some(row) = rows.next()? {
+            result
+                .entry(indexed_key(row.get(0)?)?)
+                .or_default()
+                .push(row.get(1)?);
+        }
+        Ok(result)
+    }
+
     pub fn native_ancestry_feat_levels(
         &self,
         key: &RecordKey,

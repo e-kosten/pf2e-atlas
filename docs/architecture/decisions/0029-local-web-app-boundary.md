@@ -201,6 +201,11 @@ attachment exposes the history controls in the workspace header.
 ## Browser/backend compatibility
 
 Progression projects the same prepared decisions into browser and CLI JSON.
+Protocol revision 47 ranks exact companion subjects alongside matching records
+in the Progression finder. The browser requests immediate companion relations
+and browsable ancestry choices. Record clients can still request the complete
+companion directory and expanded selectable feats.
+
 Protocol revision 46 uses the domain grant, its ordered steps and the same
 effect variants for complete decisions and focused links. The server resolves
 shared prompt definitions for the selected grants. A focused rank binds the

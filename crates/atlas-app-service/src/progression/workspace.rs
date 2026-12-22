@@ -20,7 +20,7 @@ use atlas_record::progression::{
     ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability, proficiency_rank,
     skill_rank, skill_rank_subject_key,
 };
-use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
+use atlas_search::AtlasRetrievalService;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl AtlasAppService {
@@ -83,11 +83,11 @@ impl AtlasAppService {
                     let visit =
                         graph::subject_visit(retrieval, &key, None)?.ok_or_else(not_found)?;
                     let candidate = resolve_requirement(retrieval, &visit)?;
-                    let titles =
-                        finder_summaries(retrieval, candidate.context_owner.iter().cloned())?;
+                    let titles = super::record_summaries(retrieval, &candidate.context_owner)?;
                     let context = candidate.context(&titles);
                     ProgressionSubjectResult::Overview {
                         attribute: attribute_context(retrieval, &key)?.map(Box::new),
+                        general_companion: general_companion(candidate.node.fact.as_ref())?,
                         node: Box::new(candidate.into_node(retrieval)),
                         context,
                         incoming: graph::subject_paths(
@@ -231,11 +231,11 @@ fn find(
         .skip(offset)
         .take(PAGE_SIZE)
         .collect::<Vec<_>>();
-    let summaries = finder_summaries(
+    let summaries = super::record_summaries(
         retrieval,
         selected.iter().filter_map(|(_, matched)| match matched {
-            FinderMatch::Record(key) => Some(key.clone()),
-            FinderMatch::Requirement(candidate) => candidate.context_owner.clone(),
+            FinderMatch::Record(key) => Some(key),
+            FinderMatch::Requirement(candidate) => candidate.context_owner.as_ref(),
             FinderMatch::Skill(_) => None,
         }),
     )?;
@@ -263,22 +263,6 @@ enum FinderMatch {
     Skill(ProgressionMatchView),
 }
 
-fn finder_summaries(
-    retrieval: &AtlasRetrievalService,
-    keys: impl Iterator<Item = RecordKey>,
-) -> AppServiceResult<BTreeMap<RecordKey, SourceRecordSummary>> {
-    let keys = keys
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    Ok(retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect())
-}
-
 fn name_match(query: &str, name: &str) -> Option<u8> {
     if name == query {
         Some(0)
@@ -298,21 +282,14 @@ fn record_match(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
 ) -> ProgressionMatchView {
-    let source = record
-        .publication_title
-        .as_value()
-        .unwrap_or(&record.pack_label);
-    let kind = crate::projection::kind_label(
-        record
-            .root_kind
-            .as_deref()
-            .or_else(|| record.source_type.as_value().map(String::as_str))
-            .unwrap_or("record"),
-    );
-    let description = format!("{kind} · {source}");
+    let node = graph::record_node(retrieval, record);
+    let description = node
+        .identity
+        .as_ref()
+        .map(|identity| format!("{} · {}", identity.kind, identity.source));
     ProgressionMatchView::Subject {
-        node: Box::new(graph::record_node(retrieval, record)),
-        description: Some(description),
+        node: Box::new(node),
+        description,
     }
 }
 
@@ -371,7 +348,12 @@ struct RequirementCandidate {
 
 impl RequirementCandidate {
     fn new(node: ProgressionSubjectView) -> Self {
-        let names = BTreeSet::from([node.label.clone()]);
+        let mut names = BTreeSet::from([node.label.clone()]);
+        if let Some(atlas_app_model::ProgressionRequirementBody::Companion { capability }) =
+            &node.fact
+        {
+            names.insert(companion_label(*capability).to_owned());
+        }
         Self {
             node,
             context_owner: None,
@@ -420,6 +402,41 @@ impl RequirementCandidate {
     }
 }
 
+fn general_companion(
+    fact: Option<&atlas_app_model::ProgressionRequirementBody>,
+) -> AppServiceResult<Option<Box<ProgressionSubjectView>>> {
+    use atlas_app_model::ProgressionRequirementBody;
+    use atlas_domain::{CompanionCapability, CompanionKind};
+    let Some(ProgressionRequirementBody::Condition {
+        condition:
+            atlas_domain::BuildCondition::QualifiedCompanion(
+                atlas_domain::QualifiedCompanionRequirement::Has {
+                    companion,
+                    qualification: Some(_),
+                },
+            ),
+    }) = fact
+    else {
+        return Ok(None);
+    };
+    let capability = match companion {
+        CompanionKind::Animal => CompanionCapability::AnimalCompanion,
+        CompanionKind::Construct => CompanionCapability::ConstructCompanion,
+        _ => return Ok(None),
+    };
+    // These canonical subjects always resolve, even without a local provider.
+    graph::companion_node(capability).map(Box::new).map(Some)
+}
+
+fn companion_label(capability: atlas_domain::CompanionCapability) -> &'static str {
+    use atlas_domain::CompanionCapability::*;
+    match capability {
+        Familiar => "Familiar",
+        AnimalCompanion => "Animal companion",
+        ConstructCompanion => "Construct companion",
+    }
+}
+
 fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>> {
     [
         CompanionCapability::Familiar,
@@ -430,13 +447,7 @@ fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>
     .map(|capability| {
         let mut node = graph::companion_node(*capability)?;
         if browse {
-            use atlas_domain::CompanionCapability::*;
-            node.label = match capability {
-                Familiar => "Familiar",
-                AnimalCompanion => "Animal companion",
-                ConstructCompanion => "Construct companion",
-            }
-            .into();
+            node.label = companion_label(*capability).to_owned();
         }
         Ok(node)
     })
@@ -475,6 +486,7 @@ fn resolve_requirement(
             });
         return Ok(RequirementCandidate::new(ProgressionSubjectView {
             subject: ProgressionSubject::Requirement { key: key.into() },
+            identity: None,
             label: format!("{} {minimum:+}", super::attribute_name(attribute)),
             fact: Some(super::requirement_facts::body(&expression)),
             level: None,
@@ -571,6 +583,7 @@ fn accumulate_requirement<'a>(
     );
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
         let mut candidate = RequirementCandidate::new(ProgressionSubjectView {
+            identity: None,
             subject: ProgressionSubject::Requirement {
                 key: key.to_owned(),
             },
@@ -588,4 +601,89 @@ fn accumulate_requirement<'a>(
         candidate.names.insert(node.label);
     }
     candidate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atlas_search::test_support::{input, open_input_fixture, record};
+    use serde_json::json;
+
+    #[test]
+    fn only_direct_qualified_companions_link_to_a_general_subject() {
+        use atlas_app_model::ProgressionRequirementBody as Fact;
+        use atlas_domain::CompanionQualification as Qualification;
+        use atlas_domain::{CompanionCapability, CompanionKind::*};
+        let condition = |companion, qualification| Fact::Condition {
+            condition: atlas_domain::BuildCondition::QualifiedCompanion(
+                atlas_domain::QualifiedCompanionRequirement::Has {
+                    companion,
+                    qualification,
+                },
+            ),
+        };
+        let horse = condition(Animal, Some(Qualification::Horse {}));
+        assert_eq!(
+            *general_companion(Some(&horse)).unwrap().unwrap(),
+            graph::companion_node(CompanionCapability::AnimalCompanion).unwrap()
+        );
+        let construct = condition(Construct, Some(Qualification::Advanced {}));
+        assert_eq!(
+            *general_companion(Some(&construct)).unwrap().unwrap(),
+            graph::companion_node(CompanionCapability::ConstructCompanion).unwrap()
+        );
+        for fact in [
+            condition(Animal, None),
+            condition(Pet, Some(Qualification::Wings {})),
+            condition(Eidolon, Some(Qualification::Wings {})),
+            condition(DragonAnimal, Some(Qualification::Mature {})),
+            Fact::AnyOf { children: vec![] },
+        ] {
+            assert!(general_companion(Some(&fact)).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn short_companion_names_rank_with_exact_records_before_prefixes_and_do_not_repeat() {
+        let entries = (0..=PAGE_SIZE).map(|n| {
+            let title = if n == 0 { "Familiar".to_owned() } else { format!("Familiar option {n}") };
+            record("feats-srd", "Item", json!({
+                "_id": format!("feat{n:012}"), "type": "feat", "name": title,
+                "system": {"category":"skill","prerequisites":{"value":[{"value":"trained in Medicine"}]}}
+            }))
+        }).collect();
+        let mut fixture = input(entries, false);
+        fixture.context.reference_preparation = Some(super::super::graph_preparation());
+        let hash = fixture.context.preparation_sha256().unwrap();
+        for entry in &mut fixture.records {
+            entry.preparation_context_hash.clone_from(&hash);
+        }
+        let (mut retrieval, _artifact) = open_input_fixture(fixture).unwrap();
+        let mut labels = |query, offset| {
+            let (page, more) = find(&mut retrieval, query, offset).unwrap();
+            let names = page
+                .into_iter()
+                .map(|entry| match entry {
+                    ProgressionMatchView::Subject { node, .. } => node.label,
+                    _ => panic!("expected a subject"),
+                })
+                .collect::<Vec<_>>();
+            (names, more)
+        };
+        let (first, next) = labels("familiar", 0);
+        assert_eq!(&first[..2], ["Familiar", "A familiar"]);
+        let (rest, end) = labels("familiar", next.unwrap());
+        assert_eq!(end, None);
+        assert_eq!(
+            first.into_iter().chain(rest).collect::<BTreeSet<_>>().len(),
+            PAGE_SIZE + 2
+        );
+        for (query, expected) in [
+            ("a familiar", "A familiar"),
+            ("animal companion", "An animal companion"),
+            ("construct companion", "A construct companion"),
+        ] {
+            assert_eq!(labels(query, 0).0[0], expected);
+        }
+    }
 }

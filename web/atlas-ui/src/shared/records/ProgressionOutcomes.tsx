@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { InlineContext } from "../ui/actions/InlineAction";
-import { ReadRecord } from "./ProgressionRelationship";
+import { ProgressionDisclosure, ReadRecord } from "./ProgressionRelationship";
 import type {
   ProgressionGrantView,
   ProgressionGraphLinkView as Link,
@@ -26,13 +26,20 @@ function destination(
   );
 }
 
+type ScheduleState = {
+  isOpen: (id: string) => boolean;
+  setOpen: (id: string, open: boolean) => void;
+};
+
 // The graph has its own controls for concrete neighbors. It still shares the
 // decision, schedule, conditions and directory action with the list.
 export function ProgressionGrants({
   grants,
   links,
+  schedules,
 }: {
   grants: ProgressionGrantView[];
+  schedules: ScheduleState;
   links?: readonly Link[];
 }) {
   const routes = new Map(links?.map((link) => [link.route.id, link]));
@@ -45,7 +52,6 @@ export function ProgressionGrants({
           {descriptions.map(
             ({ id, table, inheritance, summary, destinations, notes }) => (
               <li className="progression-grant" key={id}>
-                {summary && <p>{summary}</p>}
                 {inheritance && (
                   <p>
                     {inheritance.subject && (
@@ -62,56 +68,14 @@ export function ProgressionGrants({
                     </ProgressionSubjectLink>
                   </p>
                 )}
+                {summary && <p>{summary}</p>}
                 {table && (
-                  <div className="progression-grant__table">
-                    <table className="progression-comparison" aria-label={table.label}>
-                      <thead>
-                        <tr>
-                          {table.columns.map((title, index) => (
-                            <th key={index} scope="col">
-                              {title}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {table.rows.map(({ cells }, index) => (
-                          <tr key={index}>
-                            {cells.map(
-                              (
-                                { text, feature, route_id, accessible_label },
-                                column,
-                              ) => {
-                                const Cell = column === 0 ? "th" : "td";
-                                const link = route_id && routes.get(route_id);
-                                return (
-                                  <Cell
-                                    key={column}
-                                    scope={column === 0 ? "row" : undefined}
-                                  >
-                                    <InlineContext
-                                      actions={
-                                        feature && (
-                                          <ReadRecord
-                                            navigation={feature}
-                                            label={"Read " + (accessible_label ?? text)}
-                                          />
-                                        )
-                                      }
-                                    >
-                                      {link
-                                        ? destination(link, text, accessible_label)
-                                        : text}
-                                    </InlineContext>
-                                  </Cell>
-                                );
-                              },
-                            )}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <GrantTable
+                    table={table}
+                    routes={routes}
+                    disclosure={inheritance && summary ? id : undefined}
+                    schedules={schedules}
+                  />
                 )}
                 {links && destinations.length > 0 && (
                   <div className="progression-grant__links">
@@ -134,11 +98,84 @@ export function ProgressionGrants({
   );
 }
 
+function GrantTable({
+  table,
+  routes,
+  disclosure,
+  schedules,
+}: {
+  table: NonNullable<ProgressionGrantView["table"]>;
+  routes: ReadonlyMap<string, Link>;
+  disclosure?: string;
+  schedules: ScheduleState;
+}) {
+  const content = (
+    <div className="progression-grant__table">
+      <table className="progression-comparison" aria-label={table.label}>
+        <thead>
+          <tr>
+            {table.columns.map((title, index) => (
+              <th key={index} scope="col">
+                {title}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map(({ cells }, index) => (
+            <tr key={index}>
+              {cells.map(({ text, feature, route_id, accessible_label }, column) => {
+                const Cell = column === 0 ? "th" : "td";
+                const link = route_id && routes.get(route_id);
+                return (
+                  <Cell key={column} scope={column === 0 ? "row" : undefined}>
+                    <InlineContext
+                      actions={
+                        feature && (
+                          <ReadRecord
+                            navigation={feature}
+                            label={"Read " + (accessible_label ?? text)}
+                          />
+                        )
+                      }
+                    >
+                      {link ? destination(link, text, accessible_label) : text}
+                    </InlineContext>
+                  </Cell>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+  if (!disclosure) return content;
+  // For a comparison the column headings name the alternatives. Keep
+  // those visible even when the individual rank rows are collapsed.
+  const caption =
+    table.columns.length > 2
+      ? [table.label, ...table.columns.slice(1)].join(" · ")
+      : table.label;
+  const key = JSON.stringify(["schedule", disclosure]);
+  return (
+    <ProgressionDisclosure
+      label={caption}
+      open={schedules.isOpen(key)}
+      onOpenChange={(open) => schedules.setOpen(key, open)}
+    >
+      {content}
+    </ProgressionDisclosure>
+  );
+}
+
 export function ProgressionOutcomes<T extends Link>({
   links,
   grants,
   renderRow,
+  schedules,
 }: {
+  schedules: ScheduleState;
   links: T[];
   grants: ProgressionGrantView[];
   renderRow: (link: T) => ReactNode;
@@ -154,24 +191,26 @@ export function ProgressionOutcomes<T extends Link>({
   );
   const order = (link: T) => presentation(link.route)?.order ?? 0;
   // Preserve the server's destination order outside a schedule.
-  const schedules = new Map<string, T[]>();
+  const orderedGroups = new Map<string, T[]>();
   for (const link of simple) {
     const view = presentation(link.route);
     if (view?.layout.kind !== "schedule") continue;
-    const rows = schedules.get(view.group_id) ?? [];
+    const rows = orderedGroups.get(view.group_id) ?? [];
     rows.push(link);
-    schedules.set(view.group_id, rows);
+    orderedGroups.set(view.group_id, rows);
   }
-  for (const rows of schedules.values()) rows.sort((a, b) => order(b) - order(a));
+  for (const rows of orderedGroups.values()) rows.sort((a, b) => order(b) - order(a));
   const ordered = simple.map((link) => {
     const view = presentation(link.route);
     return view?.layout.kind === "schedule"
-      ? (schedules.get(view.group_id)?.pop() ?? link)
+      ? (orderedGroups.get(view.group_id)?.pop() ?? link)
       : link;
   });
   return (
     <>
-      {grants.length > 0 && <ProgressionGrants grants={grants} links={links} />}
+      {grants.length > 0 && (
+        <ProgressionGrants grants={grants} links={links} schedules={schedules} />
+      )}
       {simple.length > 0 && (
         <ul className="record-progression__relations">{ordered.map(renderRow)}</ul>
       )}

@@ -55,6 +55,13 @@ impl AtlasRetrievalService {
             .native_ancestry_connections(key, direction, offset, limit)?)
     }
 
+    pub fn ancestry_feat_memberships(
+        &self,
+        targets: &[&RecordKey],
+    ) -> Result<BTreeMap<RecordKey, Vec<String>>, SearchError> {
+        Ok(self.index.ancestry_feat_memberships(targets)?)
+    }
+
     pub fn native_ancestry_feat_levels(
         &self,
         key: &RecordKey,
@@ -101,6 +108,16 @@ impl AtlasRetrievalService {
         Ok(self.index.checked_progression_grants(key, direction)?)
     }
 
+    pub fn normal_entry(
+        &self,
+        needs: &BTreeMap<RecordKey, atlas_record::progression::qualification::normal::Needs>,
+    ) -> Result<
+        BTreeMap<RecordKey, Vec<atlas_record::progression::qualification::normal::Support>>,
+        SearchError,
+    > {
+        Ok(self.index.normal_entry(needs)?)
+    }
+
     pub fn class_feat_pool_levels(&self, key: &RecordKey) -> Result<Vec<Option<u8>>, SearchError> {
         Ok(self.index.class_feat_pool_levels(key)?)
     }
@@ -131,10 +148,11 @@ impl AtlasRetrievalService {
         direction: atlas_index::SourceRelationshipDirection,
         offset: usize,
         limit: usize,
+        browse_selections: bool,
     ) -> Result<ProgressionPage<atlas_index::ProgressionPathNeighbor>, SearchError> {
         Ok(self
             .index
-            .read_progression_paths(key, direction, offset, limit)?)
+            .read_progression_paths(key, direction, offset, limit, browse_selections)?)
     }
 
     pub fn progression_subject_evidence(
@@ -194,8 +212,11 @@ impl AtlasRetrievalService {
         key: &RecordKey,
         offset: usize,
         limit: usize,
+        browse_selections: bool,
     ) -> Result<ProgressionPage<Vec<atlas_index::IndexedFeatAccess>>, SearchError> {
-        Ok(self.index.selection_pool_page(key, offset, limit)?)
+        Ok(self
+            .index
+            .selection_pool_page(key, offset, limit, browse_selections)?)
     }
 
     pub fn feat_access_from(
@@ -318,11 +339,36 @@ impl AtlasRetrievalService {
     ) -> Result<BTreeMap<RecordKey, atlas_index::ProgressionCreation>, SearchError> {
         Ok(self.index.progression_creation(keys)?)
     }
-    pub fn companion_capabilities(
+    pub fn companion_grant_notes(
+        &self,
+        targets: &BTreeSet<&RecordKey>,
+    ) -> Result<BTreeMap<(RecordKey, RecordKey), String>, SearchError> {
+        Ok(self.index.companion_grant_notes(targets)?)
+    }
+    pub fn companion_choices(
         &self,
         key: &RecordKey,
-    ) -> Result<std::collections::BTreeSet<atlas_domain::CompanionCapability>, SearchError> {
-        Ok(self.index.companion_capabilities(key)?)
+        direction: atlas_index::SourceRelationshipDirection,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<atlas_index::CompanionChoice>, SearchError> {
+        Ok(self
+            .index
+            .companion_choices(key, direction, offset, limit)?)
+    }
+    pub fn companion_page(
+        &self,
+        anchor: atlas_index::CompanionAnchor<'_>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<
+        ProgressionPage<(
+            atlas_domain::CompanionCapability,
+            atlas_record::progression::companions::CompanionProvider,
+        )>,
+        SearchError,
+    > {
+        Ok(self.index.companion_page(anchor, offset, limit)?)
     }
 
     pub fn companion_providers(

@@ -29,6 +29,7 @@ pub struct OutcomePage {
 }
 
 pub struct OutcomePath {
+    pub inherited_from: Option<RecordKey>,
     pub prompts: Vec<atlas_domain::Prompt>,
     /// Computed over every matching witness of a reverse provider before paging.
     pub broad_only: bool,
@@ -41,7 +42,54 @@ pub struct OutcomePath {
     pub condition: Option<atlas_domain::ActivationCondition>,
 }
 
+pub enum CompanionAnchor<'a> {
+    Provider(&'a RecordKey),
+    Capability(CompanionCapability),
+}
+
+pub struct CompanionChoice {
+    pub step: atlas_record::progression::companions::RouteStep,
+    pub restriction: Option<String>,
+}
+
+impl CompanionChoice {
+    pub fn neighbor(&self, direction: SourceRelationshipDirection) -> &RecordKey {
+        match direction {
+            SourceRelationshipDirection::Incoming => &self.step.source,
+            SourceRelationshipDirection::Outgoing => &self.step.target,
+        }
+    }
+}
+
 impl SqliteIndexReader {
+    /// Resolve annotations only for terminal grants in this page. An earlier
+    /// choice's restrictions do not belong to every way of getting the feat.
+    pub fn companion_grant_notes(
+        &self,
+        targets: &BTreeSet<&RecordKey>,
+    ) -> Result<BTreeMap<(RecordKey, RecordKey), String>, IndexError> {
+        self.count_statement();
+        let mut query=self.native()?.prepare_cached(
+            "SELECT c.value FROM record_progression p, json_each(p.companions_json) c
+             WHERE p.part=0 AND p.companions_json IS NOT NULL
+               AND p.record_id IN (SELECT record_id FROM records WHERE key IN (SELECT value FROM json_each(?1)))"
+        )?;
+        let mut rows = query.query([serde_json::to_string(targets)?])?;
+        let mut notes = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let (_, provider): (CompanionCapability, CompanionProvider) =
+                serde_json::from_str(&row.get::<_, String>(0)?)?;
+            for step in provider.paths.iter().filter_map(|path| path.last()) {
+                if step.kind == atlas_record::progression::companions::RouteKind::Grant
+                    && let Some(note) = provider.notes.get(&step.source)
+                {
+                    notes.insert((step.source.clone(), step.target.clone()), note.clone());
+                }
+            }
+        }
+        Ok(notes)
+    }
+
     pub fn companion_providers(
         &self,
         capabilities: &BTreeSet<CompanionCapability>,
@@ -65,15 +113,83 @@ impl SqliteIndexReader {
         Ok(result)
     }
 
-    pub fn companion_capabilities(
+    /// Select adjacent choices from the published paths. Native class choices
+    /// already have their own access occurrences. Do not promote the other
+    /// choices to ordinary offers, which would change qualification and Search.
+    pub fn companion_choices(
         &self,
         key: &RecordKey,
-    ) -> Result<BTreeSet<CompanionCapability>, IndexError> {
+        direction: SourceRelationshipDirection,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<CompanionChoice>, IndexError> {
+        let endpoint = match direction {
+            SourceRelationshipDirection::Outgoing => "$.source",
+            SourceRelationshipDirection::Incoming => "$.target",
+        };
         self.count_statement();
-        let mut stmt = self.native()?.prepare_cached("SELECT json_extract(c.value,'$[0]') FROM records r JOIN record_progression p ON p.record_id=r.record_id AND p.part=0, json_each(p.companions_json) c WHERE r.key=?1")?;
-        let rows = stmt.query_map([key.to_string()], |r| r.get::<_, String>(0))?;
-        rows.map(|v| Ok(serde_json::from_value(serde_json::Value::String(v?))?))
-            .collect()
+        let mut stmt = self.native()?.prepare_cached(
+            "SELECT DISTINCT step.value,
+                json_extract(c.value, '$[1].notes.' || json_quote(json_extract(step.value,'$.source')))
+             FROM record_progression p, json_each(p.companions_json) c,
+                  json_each(c.value, '$[1].paths') path, json_each(path.value) step
+             WHERE p.part=0 AND p.companions_json IS NOT NULL
+               AND json_extract(step.value, ?1)=?2
+               AND json_extract(step.value,'$.kind') IN ('Choice','SpecialChoice')
+               AND NOT EXISTS (
+                 SELECT 1 FROM progression_edges e
+                 WHERE e.kind='feat_access'
+                   AND e.source_record_id=(SELECT record_id FROM records WHERE key=json_extract(step.value,'$.source'))
+                   AND e.target_record_id=(SELECT record_id FROM records WHERE key=json_extract(step.value,'$.target'))
+                   AND json_extract(e.mechanism_json,'$.kind')='class_option')
+             ORDER BY 1,2 LIMIT ?3 OFFSET ?4",
+        )?;
+        let mut rows = stmt.query(params![
+            endpoint,
+            key.to_string(),
+            query_limit(limit)?,
+            offset
+        ])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            entries.push(CompanionChoice {
+                step: serde_json::from_str(&row.get::<_, String>(0)?)?,
+                restriction: row.get(1)?,
+            });
+        }
+        Ok(page(entries, limit))
+    }
+
+    /// Choose immediate providers before loading summaries, using the same
+    /// special, level and title order as the explicit evidence directory.
+    pub fn companion_page(
+        &self,
+        anchor: CompanionAnchor<'_>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<(CompanionCapability, CompanionProvider)>, IndexError> {
+        let (filter, value) = match anchor {
+            CompanionAnchor::Provider(key) => ("r.key=?1", key.to_string()),
+            CompanionAnchor::Capability(cap) => (
+                "json_extract(c.value,'$[0]')=json_extract(?1,'$')",
+                serde_json::to_string(&cap)?,
+            ),
+        };
+        let sql = format!(
+            "SELECT c.value FROM records r JOIN record_progression p USING(record_id),
+              json_each(p.companions_json) c
+              WHERE p.part=0 AND p.companions_json IS NOT NULL AND {filter}
+              ORDER BY json_extract(c.value,'$[1].special'),r.level,r.name,r.record_id,c.key
+              LIMIT ?2 OFFSET ?3"
+        );
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&sql)?;
+        let mut rows = stmt.query(params![value, query_limit(limit)?, offset])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            entries.push(serde_json::from_str(&row.get::<_, String>(0)?)?);
+        }
+        Ok(page(entries, limit))
     }
 
     pub fn progression_subject_evidence(
