@@ -48,6 +48,7 @@ import {
 } from "./progressionGraphModel";
 import {
   accessLabel,
+  connectionRole,
   connectionRoles,
   connectionTreatment,
 } from "./progressionGraphPresentation";
@@ -199,6 +200,8 @@ describe("Progression graph relationships", () => {
       printed_level: null,
     };
     expect(accessSection(choice, false).title).toBe("Ancestry feat access");
+    expect(connectionRole(choice)).toBe("conditional_access");
+    expect(connectionRole(access)).toBe("conditional_access");
     expect(accessLabel(choice)).toBe("Ancestry choice");
     expect(accessLabel(offer("other", "provider", "feat"))).toBe("Offers at level 4");
   });

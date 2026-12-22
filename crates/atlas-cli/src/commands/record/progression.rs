@@ -788,6 +788,16 @@ fn connection_rows(
         ProgressionPathDirection::Incoming => RouteContext::Independent,
         ProgressionPathDirection::Outgoing => RouteContext::NormalEntry,
     };
+    let shared = if incoming {
+        Vec::new()
+    } else {
+        shared_instructions(
+            rows.neighbors
+                .iter()
+                .flat_map(|row| row.routes.iter().copied()),
+            line,
+        )
+    };
     for neighbor in rows.neighbors {
         let title = neighbor
             .relations
@@ -815,7 +825,7 @@ fn connection_rows(
             }
         }
         let covered = !incoming && neighbor.offer_covers_tree();
-        print_routes(neighbor.routes.into_iter(), context, followup, &[]);
+        print_routes(neighbor.routes.into_iter(), context, followup, &shared);
         for relation in neighbor.relations {
             if let atlas_app_model::ProgressionPathAccessKind::CompanionAccess {
                 companion_provider,
@@ -873,10 +883,52 @@ fn heading_level(
     })
 }
 
+struct DecisionNotes<'a> {
+    route: &'a ProgressionAccessOccurrenceView,
+    notes: Vec<&'a String>,
+}
+
+impl DecisionNotes<'_> {
+    fn matches(&self, route: &ProgressionAccessOccurrenceView) -> bool {
+        self.route.provider == route.provider && self.route.mechanism == route.mechanism
+    }
+}
+
+// Compare only the choices actually printed on this page, including a
+// truncated overview. Leave exceptions beside their own destinations.
+fn shared_instructions<'a>(
+    routes: impl Iterator<Item = &'a ProgressionAccessOccurrenceView>,
+    mut emit: impl FnMut(usize, &str),
+) -> Vec<DecisionNotes<'a>> {
+    let mut groups: Vec<DecisionNotes<'a>> = Vec::new();
+    for route in routes {
+        if !matches!(
+            route.mechanism,
+            ProgressionAccessMechanismView::Selectable { .. }
+        ) {
+            continue;
+        }
+        if let Some(group) = groups.iter_mut().find(|group| group.matches(route)) {
+            group.notes.retain(|note| route.notes.contains(note));
+        } else {
+            groups.push(DecisionNotes {
+                route,
+                notes: route.notes.iter().collect(),
+            });
+        }
+    }
+    for group in &groups {
+        for note in &group.notes {
+            emit(2, note);
+        }
+    }
+    groups
+}
+
 fn route_summary(
     route: &ProgressionAccessOccurrenceView,
     grouped: bool,
-    shared: &[&ProgressionAccessOccurrenceView],
+    shared: &[DecisionNotes<'_>],
     mut emit: impl FnMut(usize, &str),
 ) {
     use ProgressionRouteLevelView::*;
@@ -891,18 +943,16 @@ fn route_summary(
     if !grouped && let Some(level) = route.distinct_printed_level() {
         emit(4, &format!("Printed level {level}"));
     }
-    if shared
-        .iter()
-        .any(|decision| decision.mechanism == route.mechanism && decision.notes == route.notes)
-    {
-        if let ProgressionAccessMechanismView::Selectable {
+    let decision = shared.iter().find(|decision| decision.matches(route));
+    if decision.is_some()
+        && let ProgressionAccessMechanismView::Selectable {
             selection: atlas_domain::AccessSelection::DailyFighterFeat { pick, .. },
         } = &route.mechanism
-        {
-            emit(4, &format!("Choice {pick}"));
-        }
-    } else {
-        for note in &route.notes {
+    {
+        emit(4, &format!("Choice {pick}"));
+    }
+    for note in &route.notes {
+        if !decision.is_some_and(|d| d.notes.contains(&note)) {
             emit(if grouped { 6 } else { 4 }, note);
         }
     }
@@ -912,7 +962,7 @@ fn print_routes<'a>(
     routes: impl ExactSizeIterator<Item = &'a ProgressionAccessOccurrenceView>,
     context: RouteContext,
     followup: &Followup<'_>,
-    shared: &[&ProgressionAccessOccurrenceView],
+    shared: &[DecisionNotes<'_>],
 ) {
     let mut routes = routes.peekable();
     let grouped = routes.len() > 1;
@@ -1158,7 +1208,7 @@ fn access_entry(
     row: &ProgressionAccessEntryView,
     context: RouteContext,
     followup: &Followup<'_>,
-    shared: &[&ProgressionAccessOccurrenceView],
+    shared: &[DecisionNotes<'_>],
 ) {
     line(
         2,
@@ -1193,37 +1243,16 @@ fn access_page(
     if page.entries.is_empty() {
         line(2, "No records.");
     }
-    let mut shared: Vec<&ProgressionAccessOccurrenceView> = Vec::new();
-    if matches!(
+    let shared = if matches!(
         read,
         PageRead::Pool(ProgressionPoolId::Access {
             access_pool: PoolKind::Selectable
         })
     ) {
-        // An exception on a single route must stay on that route.
-        let routes = || page.entries.iter().flat_map(|row| &row.routes);
-        for route in routes() {
-            if !matches!(
-                route.mechanism,
-                ProgressionAccessMechanismView::Selectable { .. }
-            ) || route.notes.is_empty()
-                || shared
-                    .iter()
-                    .any(|other| other.mechanism == route.mechanism)
-            {
-                continue;
-            }
-            if routes()
-                .filter(|other| other.mechanism == route.mechanism)
-                .all(|other| other.notes == route.notes)
-            {
-                for note in &route.notes {
-                    line(2, note);
-                }
-                shared.push(route);
-            }
-        }
-    }
+        shared_instructions(page.entries.iter().flat_map(|row| &row.routes), line)
+    } else {
+        Vec::new()
+    };
     for row in &page.entries {
         access_entry(
             row,
@@ -1557,6 +1586,36 @@ mod tests {
             ["first", "fourth"]
         );
         assert_eq!(preview(usize::MAX).neighbors.len(), 3);
+    }
+
+    #[test]
+    fn outgoing_instructions_keep_exceptions_on_their_own_choice() {
+        let choice = |target: &str, notes: Vec<&str>| {
+            serde_json::from_value::<ProgressionAccessOccurrenceView>(json!({
+            "provider":"ambition","target":target,"id":target,"label":"Potential choice","kind":"offer",
+            "mechanism":{"kind":"selectable","selection":{"kind":"own_class_feat","level":1}},
+            "notes":notes
+        })).unwrap()
+        };
+        let choices = [
+            choice("one", vec!["Choose a class feat"]),
+            choice("two", vec!["Choose a class feat", "Extra condition"]),
+        ];
+        let mut lines = Vec::new();
+        let mut emit = |_: usize, text: &str| lines.push(text.to_owned());
+        let shared = shared_instructions(choices.iter(), &mut emit);
+        for route in &choices {
+            route_summary(route, false, &shared, &mut emit);
+        }
+        assert_eq!(
+            lines,
+            [
+                "Choose a class feat",
+                "Potential choice",
+                "Potential choice",
+                "Extra condition"
+            ]
+        );
     }
 
     #[test]

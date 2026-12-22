@@ -62,6 +62,8 @@ it("keeps level roles and exact dedication keys separate even with identical cap
   expect(groups[0].mixedKinds).toBe(false);
   expect(groups.flatMap((g) => g.items)).toEqual(rows);
   expect(groups[4].dedications?.get("dedication1")).toEqual([multi[1], multi[8]]);
+  const reversed = accessGroups([...multi].reverse(), (x) => x);
+  expect(reversed[0].dedications?.get("dedication1")).toEqual([multi[1], multi[8]]);
   expect([...groups[4].restrictions!]).toEqual([
     "Excludes feats with the wandering trait",
     "Choose a muse through Bard Dedication to access its feats.",

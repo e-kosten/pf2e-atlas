@@ -861,6 +861,7 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   await feats.getByRole("combobox").click();
   await page.getByRole("option", { name: "Level 1", exact: true }).click();
   const level = feats.getByRole("list", { name: "Level 1", exact: true });
+  await expect(level).toHaveAttribute("data-progression-feat-level", "1");
   await level.getByRole("link", { name: "Elven Lore", exact: true }).click();
   const providers = page.getByRole("region", {
     name: "Available through",

@@ -99,7 +99,7 @@ pub use progression_paths::{
     ProgressionPathRoute,
 };
 pub use progression_subjects::{
-    CompanionChoice, OutcomePage, OutcomePath, ProgressionSubjectEvidence,
+    CompanionAnchor, CompanionChoice, OutcomePage, OutcomePath, ProgressionSubjectEvidence,
 };
 mod projections;
 mod publication_delta;

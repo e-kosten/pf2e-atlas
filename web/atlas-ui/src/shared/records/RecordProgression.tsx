@@ -89,6 +89,7 @@ import {
   progressionLevelFacts,
   routeLevel,
   accessRouteNotes,
+  relationshipNotes,
   grantOf,
   qualificationNotes,
   routeRequirements,
@@ -1272,7 +1273,7 @@ function RecordConnections({
                   route.level !== neighborLevel
                 )
                   facts.unshift(`Level ${route.level}`);
-                facts.push(...accessRouteNotes(route));
+                facts.push(...relationshipNotes(route));
                 const rowContext = {
                   ...context,
                   path: [...context.path, direction, rowKey],
@@ -1282,6 +1283,7 @@ function RecordConnections({
                   scope !== "outcomes" &&
                   route.label !== title &&
                   route.kind !== "declared_grant" &&
+                  route.kind !== "companion_choice" &&
                   !(
                     route.kind === "effect" &&
                     route.outcome.effect.kind === "proficiency"
@@ -1593,10 +1595,7 @@ function AccessEntry({
         ]
       : [];
   const decision = route && selectionDetails(route, selectionNotes);
-  const detailsNotes = [
-    ...(decision?.notes ?? route?.notes ?? []),
-    ...(selector?.authored_notes ?? []),
-  ];
+  const detailsNotes = [...(decision?.notes ?? route?.notes ?? [])];
   const rowContext = { ...context, path: [...context.path, kind, entry.id] };
   const dedication = selector && group?.dedications?.get(selector.dedication);
   const owner =
@@ -1656,6 +1655,7 @@ function AccessEntry({
             selector: dedication ? undefined : selector,
           }),
           ...(selector?.facts ?? []),
+          ...(selector?.authored_notes ?? []),
         ]}
         metadata={
           (!sharedLevel ||

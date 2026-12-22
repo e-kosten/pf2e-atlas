@@ -4,7 +4,7 @@ import type {
   ProgressionRecordIdentityView as Identity,
 } from "../../generated/atlas";
 import { accessSection } from "./progressionSections";
-import { routeLevel } from "./progressionAccessPresentation";
+import { accessSelector, routeLevel } from "./progressionAccessPresentation";
 
 export type AccessItem = {
   route?: Route;
@@ -130,6 +130,11 @@ export function accessGroups<T>(
     group.fold =
       group.items.length > 5 &&
       (bucket.key === "multiclass" || bucket.key.startsWith("skill:"));
+  }
+  const level = (row: T) =>
+    accessSelector(describe(row).route)?.selector_level ?? Infinity;
+  for (const options of groups.get("multiclass")?.dedications?.values() ?? []) {
+    options.sort((a, b) => level(a) - level(b));
   }
   if (groups.size === 1 && groups.has("other")) return [];
   return [...groups.values()];

@@ -36,7 +36,7 @@ use atlas_app_model::{
 };
 use atlas_domain::{CompanionCapability, RecordKey, SourceRecordSummary};
 use atlas_record::progression::access::{ARCHETYPES_JOURNAL, AccessMechanism};
-use atlas_record::progression::companions::{RouteKind, RouteStep};
+use atlas_record::progression::companions::{CompanionProvider, RouteKind, RouteStep};
 use atlas_record::progression::qualification as proof;
 use atlas_record::progression::{
     Attribute, CastingRequirement, DistinctSkillSet, EntryCondition, ProficiencyRank,
@@ -281,7 +281,6 @@ impl AtlasAppService {
                 companion_acquisition(
                     retrieval,
                     companion_capabilities(&result, access.capabilities),
-                    true,
                 )?
             };
             Ok(ProgressionView {
@@ -1509,22 +1508,51 @@ fn companion_route(
     })
 }
 
+fn companion_option(
+    retrieval: &AtlasRetrievalService,
+    summary: &SourceRecordSummary,
+    label: Option<String>,
+) -> Option<CompanionOptionView> {
+    Some(CompanionOptionView {
+        identity: Some(record_identity(summary)),
+        incoming: None,
+        navigation: navigation(&summary.key, retrieval),
+        title: summary.name.as_value()?.clone(),
+        contexts: Vec::new(),
+        label,
+        level: display_level(summary),
+    })
+}
+
+fn companion_record(
+    retrieval: &AtlasRetrievalService,
+    summary: &SourceRecordSummary,
+    provider: &CompanionProvider,
+) -> Option<CompanionOptionView> {
+    let mut record = companion_option(
+        retrieval,
+        summary,
+        provider.notes.get(&provider.key).cloned(),
+    )?;
+    record.contexts = provider
+        .contexts
+        .iter()
+        .map(|context| CompanionOptionContextView {
+            label: context.label.clone(),
+            navigation: context.owner.as_ref().map(|key| navigation(key, retrieval)),
+        })
+        .collect();
+    Some(record)
+}
+
 fn companion_acquisition(
     retrieval: &AtlasRetrievalService,
     capabilities: BTreeSet<CompanionCapability>,
-    include_paths: bool,
 ) -> AppServiceResult<Vec<CompanionAcquisitionView>> {
     if capabilities.is_empty() {
         return Ok(Vec::new());
     }
-    let mut providers = retrieval.companion_providers(&capabilities)?;
-    // A direct relation needs only the endpoint and its own context. Keep
-    // the complete paths for callers requesting the evidence directory.
-    if !include_paths {
-        for provider in providers.values_mut().flatten() {
-            provider.paths.clear();
-        }
-    }
+    let providers = retrieval.companion_providers(&capabilities)?;
     let keys = providers
         .values()
         .flatten()
@@ -1548,43 +1576,24 @@ fn companion_acquisition(
         .map(|summary| (summary.key.clone(), summary))
         .collect::<BTreeMap<_, _>>();
 
-    let option = |key: &RecordKey, label| -> Option<CompanionOptionView> {
-        let summary = summaries.get(key)?;
-        Some(CompanionOptionView {
-            identity: Some(record_identity(summary)),
-            incoming: None,
-            navigation: navigation(key, retrieval),
-            title: summary.name.as_value()?.clone(),
-            contexts: Vec::new(),
-            label,
-            level: display_level(summary),
-        })
-    };
     Ok(providers
         .into_iter()
         .filter_map(|(capability, providers)| {
             let mut providers = providers
                 .into_iter()
                 .filter_map(|provider| {
-                    let mut record =
-                        option(&provider.key, provider.notes.get(&provider.key).cloned())?;
-                    record.contexts = provider
-                        .contexts
-                        .into_iter()
-                        .map(|context| CompanionOptionContextView {
-                            label: context.label,
-                            navigation: context
-                                .owner
-                                .as_ref()
-                                .map(|key| navigation(key, retrieval)),
-                        })
-                        .collect();
+                    let record =
+                        companion_record(retrieval, summaries.get(&provider.key)?, &provider)?;
                     let routes = provider
                         .paths
                         .into_iter()
                         .filter_map(|path| {
                             companion_route(&provider.key, &path, |key| {
-                                option(key, provider.notes.get(key).cloned())
+                                companion_option(
+                                    retrieval,
+                                    summaries.get(key)?,
+                                    provider.notes.get(key).cloned(),
+                                )
                             })
                         })
                         .collect();

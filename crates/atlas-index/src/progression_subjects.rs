@@ -42,6 +42,11 @@ pub struct OutcomePath {
     pub condition: Option<atlas_domain::ActivationCondition>,
 }
 
+pub enum CompanionAnchor<'a> {
+    Provider(&'a RecordKey),
+    Capability(CompanionCapability),
+}
+
 pub struct CompanionChoice {
     pub step: atlas_record::progression::companions::RouteStep,
     pub restriction: Option<String>,
@@ -146,15 +151,36 @@ impl SqliteIndexReader {
         Ok(page(entries, limit))
     }
 
-    pub fn companion_capabilities(
+    /// Choose immediate providers before loading summaries, using the same
+    /// special, level and title order as the explicit evidence directory.
+    pub fn companion_page(
         &self,
-        key: &RecordKey,
-    ) -> Result<BTreeSet<CompanionCapability>, IndexError> {
+        anchor: CompanionAnchor<'_>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ProgressionPage<(CompanionCapability, CompanionProvider)>, IndexError> {
+        let (filter, value) = match anchor {
+            CompanionAnchor::Provider(key) => ("r.key=?1", key.to_string()),
+            CompanionAnchor::Capability(cap) => (
+                "json_extract(c.value,'$[0]')=json_extract(?1,'$')",
+                serde_json::to_string(&cap)?,
+            ),
+        };
+        let sql = format!(
+            "SELECT c.value FROM records r JOIN record_progression p USING(record_id),
+              json_each(p.companions_json) c
+              WHERE p.part=0 AND p.companions_json IS NOT NULL AND {filter}
+              ORDER BY json_extract(c.value,'$[1].special'),r.level,r.name,r.record_id,c.key
+              LIMIT ?2 OFFSET ?3"
+        );
         self.count_statement();
-        let mut stmt = self.native()?.prepare_cached("SELECT json_extract(c.value,'$[0]') FROM records r JOIN record_progression p ON p.record_id=r.record_id AND p.part=0, json_each(p.companions_json) c WHERE r.key=?1")?;
-        let rows = stmt.query_map([key.to_string()], |r| r.get::<_, String>(0))?;
-        rows.map(|v| Ok(serde_json::from_value(serde_json::Value::String(v?))?))
-            .collect()
+        let mut stmt = self.native()?.prepare_cached(&sql)?;
+        let mut rows = stmt.query(params![value, query_limit(limit)?, offset])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            entries.push(serde_json::from_str(&row.get::<_, String>(0)?)?);
+        }
+        Ok(page(entries, limit))
     }
 
     pub fn progression_subject_evidence(

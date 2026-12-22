@@ -3,12 +3,16 @@ import { routeLevel } from "./progressionAccessPresentation";
 import type { GraphRelation } from "./progressionGraphModel";
 
 type ConnectionRole =
-  ProgressionPathAccessView["kind"] | "prerequisite" | "alternative";
+  | ProgressionPathAccessView["kind"]
+  | "conditional_access"
+  | "prerequisite"
+  | "alternative";
 
 export type ConnectionTreatment = ConnectionRole | "multiple";
 
 export const connectionStyles = {
   prerequisite: { label: "Prerequisite", dash: undefined },
+  conditional_access: { label: "Conditional access", dash: "7 3 2 3" },
   offer: { label: "Offer", dash: "10 4" },
   effect: { label: "Effect", dash: "5 2 3 2" },
   grant: { label: "Grant", dash: "3 3" },
@@ -24,6 +28,12 @@ export const connectionStyles = {
 } satisfies Record<ConnectionTreatment, { label: string; dash: string | undefined }>;
 
 export function connectionRole(route: ProgressionPathAccessView) {
+  if (
+    "mechanism" in route &&
+    route.mechanism.kind === "selectable" &&
+    route.mechanism.selection.kind === "adopted_ancestry_feat"
+  )
+    return "conditional_access";
   return route.kind === "effect" && route.outcome.effect.kind === "proficiency"
     ? "grant"
     : route.kind;
@@ -46,15 +56,10 @@ export function connectionTreatment(edge: GraphRelation): ConnectionTreatment {
 
 export function accessLabel(route: ProgressionPathAccessView) {
   const { label } = route;
-  if (
-    "mechanism" in route &&
-    route.mechanism.kind === "selectable" &&
-    route.mechanism.selection.kind === "adopted_ancestry_feat"
-  )
-    return label;
   const kind = connectionRole(route);
   const level = routeLevel(route);
   const phrase = {
+    conditional_access: label,
     effect: label,
     grant: "Grants",
     declared_grant: "Declares a grant",

@@ -1,5 +1,5 @@
 use super::{
-    companion_acquisition, dependents, display_level, navigation, occurrence, path_page,
+    companion_record, dependents, display_level, navigation, occurrence, path_page,
     proficiency_rank_label, project_matched_page, qualification, record_title, requirement_facts,
 };
 use crate::{AppServiceError, AppServiceResult};
@@ -18,7 +18,9 @@ use atlas_record::{
     },
     source_content::SourceContentLocator,
 };
-use atlas_search::{AtlasRetrievalService, GetRecordsRequest, SourceRelationshipDirection};
+use atlas_search::{
+    AtlasRetrievalService, CompanionAnchor, GetRecordsRequest, SourceRelationshipDirection,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ProgressionSubject::{Record, Requirement};
@@ -447,25 +449,16 @@ pub(super) fn record_paths(
         }
     }
     if direction == ProgressionPathDirection::Outgoing
-        && offset == 0
         && scope.is_none_or(|scope| scope == Scope::CompanionAccess)
     {
-        let owner_key = key.to_string();
-        for acquisition in
-            companion_acquisition(retrieval, retrieval.companion_capabilities(key)?, false)?
-        {
-            if let Some(provider) = acquisition
-                .providers
-                .iter()
-                .find(|provider| provider.record.navigation.record_key == owner_key)
-            {
-                let capability = acquisition.capability;
-                let target = companion_node(capability)?;
-                response
-                    .links
-                    .push(companion_link(retrieval, &owner_key, target, provider));
-            }
-        }
+        companion_links(
+            retrieval,
+            CompanionAnchor::Provider(key),
+            &key.to_string(),
+            offset,
+            limit,
+            &mut response,
+        )?;
     }
     let checked = qualification::project(
         retrieval,
@@ -537,36 +530,14 @@ pub(super) fn subject_paths(
         if scope.is_none_or(|scope| scope == Scope::CompanionAccess)
             && let Some(capability) = companion_capability(key)
         {
-            for acquisition in
-                companion_acquisition(retrieval, BTreeSet::from([capability]), false)?
-            {
-                if acquisition.providers.len() > offset + page_size {
-                    response.next_offset = Some(offset + page_size);
-                }
-                for provider in acquisition
-                    .providers
-                    .into_iter()
-                    .skip(offset)
-                    .take(page_size)
-                {
-                    let record = &provider.record;
-                    response.links.push(companion_link(
-                        retrieval,
-                        key,
-                        ProgressionSubjectView {
-                            identity: record.identity.clone(),
-                            subject: Record {
-                                record_key: record.navigation.record_key.to_string(),
-                            },
-                            label: record.title.clone(),
-                            level: record.level,
-                            navigation: Some(record.navigation.clone()),
-                            fact: None,
-                        },
-                        &provider,
-                    ));
-                }
-            }
+            companion_links(
+                retrieval,
+                CompanionAnchor::Capability(capability),
+                key,
+                offset,
+                page_size,
+                &mut response,
+            )?;
         }
         if (atlas_record::progression::proficiency_rank(key).is_some()
             || atlas_record::progression::capability(key).is_some())
@@ -832,27 +803,52 @@ pub(super) fn companion_node(
     })
 }
 
-fn companion_link(
+fn companion_links(
     retrieval: &AtlasRetrievalService,
-    anchor: &str,
-    neighbor: ProgressionSubjectView,
-    provider: &atlas_app_model::CompanionProviderView,
-) -> ProgressionGraphLinkView {
-    link(
-        neighbor,
-        ProgressionPathAccessKind::CompanionAccess {
-            companion_provider: Box::new(provider.record.clone()),
-        },
-        if provider.special {
-            "Special companion access"
-        } else {
-            "Companion access"
-        },
-        None,
-        Origin::Pair(anchor),
-        vec![],
+    anchor: CompanionAnchor<'_>,
+    owner: &str,
+    offset: usize,
+    limit: usize,
+    response: &mut ProgressionGraphPageView,
+) -> AppServiceResult<()> {
+    let incoming = matches!(anchor, CompanionAnchor::Capability(_));
+    let page = retrieval.companion_page(anchor, offset, limit)?;
+    if page.has_more {
+        response.next_offset = Some(offset + limit);
+    }
+    let records = summaries(
         retrieval,
-    )
+        page.entries.iter().map(|(_, provider)| &provider.key),
+    )?;
+    for (capability, provider) in page.entries {
+        let Some(summary) = records.get(&provider.key) else {
+            continue;
+        };
+        let Some(record) = companion_record(retrieval, summary, &provider) else {
+            continue;
+        };
+        let neighbor = if incoming {
+            record_node(retrieval, summary)
+        } else {
+            companion_node(capability)?
+        };
+        response.links.push(link(
+            neighbor,
+            ProgressionPathAccessKind::CompanionAccess {
+                companion_provider: Box::new(record),
+            },
+            if provider.special {
+                "Special companion access"
+            } else {
+                "Companion access"
+            },
+            None,
+            Origin::Pair(owner),
+            vec![],
+            retrieval,
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn summaries<'a>(

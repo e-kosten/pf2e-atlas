@@ -44,6 +44,7 @@ import {
 } from "./progressionGraphPresentation";
 import {
   progressionLevelFacts,
+  relationshipNotes,
   inheritedTiming,
   selectionDetails,
   selectionInstructions,
@@ -159,6 +160,8 @@ export function inspectorRowPresentation(
     : (relatedOffers ?? []).map((offer) => offer.route);
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
+    if (route.kind === "companion_access" || route.kind === "companion_choice")
+      return [accessLabel(route), ...relationshipNotes(route)];
     const outcome = "outcome" in route ? route.outcome : undefined;
     if (outcome) {
       const grant = group?.grants?.find(({ id }) => id === outcome.grant_id);
@@ -248,6 +251,7 @@ export function inspectorRowPresentation(
       ...progressionLevelFacts(route, {
         printed: repeatedPrintedLevel ? null : printed,
       }),
+      ...(route.kind === "declared_grant" ? relationshipNotes(route) : []),
     ];
   });
   const facts = (summaries[0] ?? []).filter((fact) =>

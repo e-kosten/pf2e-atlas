@@ -5190,6 +5190,24 @@ test("follows companion prerequisites in the current reader and restores the ori
   expect(reads.every(Boolean)).toBe(true);
 });
 
+test("keeps a special familiar restriction on both ends of the connection", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=boons-and-curses:Ks1HaYEuSRybaq8U&view=list",
+  );
+  const list = page.locator(".progression-list-reading");
+  const restriction = "While in Calistria’s grace";
+  await expect(list.getByText(restriction, { exact: true })).toBeVisible();
+  await list.getByRole("link", { name: /^a familiar$/i }).click();
+  await expect(page.getByRole("heading", { name: /^A familiar$/i })).toBeVisible();
+  await expect(list.getByText(restriction, { exact: true })).toBeVisible();
+  await page.goBack();
+  await page.getByText("Graph", { exact: true }).click();
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(inspector).toContainText(restriction);
+});
+
 test("compares Enhanced Familiar offers and jumps to the downstream feats", async ({
   page,
 }) => {

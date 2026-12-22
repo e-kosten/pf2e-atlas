@@ -356,11 +356,19 @@ impl AtlasRetrievalService {
             .index
             .companion_choices(key, direction, offset, limit)?)
     }
-    pub fn companion_capabilities(
+    pub fn companion_page(
         &self,
-        key: &RecordKey,
-    ) -> Result<std::collections::BTreeSet<atlas_domain::CompanionCapability>, SearchError> {
-        Ok(self.index.companion_capabilities(key)?)
+        anchor: atlas_index::CompanionAnchor<'_>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<
+        ProgressionPage<(
+            atlas_domain::CompanionCapability,
+            atlas_record::progression::companions::CompanionProvider,
+        )>,
+        SearchError,
+    > {
+        Ok(self.index.companion_page(anchor, offset, limit)?)
     }
 
     pub fn companion_providers(

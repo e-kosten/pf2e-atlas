@@ -80,6 +80,14 @@ export function selectorSummary(selector: ProgressionSelectorView): string[] {
   ];
 }
 
+// Companion details already render the label with its class context.
+// Summaries need the same restriction beside the link in either direction.
+export function relationshipNotes(route: ProgressionPathAccessView): readonly string[] {
+  const label = route.kind === "companion_access" && route.companion_provider.label;
+  const notes = accessRouteNotes(route);
+  return label ? [label, ...notes] : notes;
+}
+
 export function accessRouteNotes(route: ProgressionPathAccessView): readonly string[] {
   const selector = accessSelector(route);
   if (selector)

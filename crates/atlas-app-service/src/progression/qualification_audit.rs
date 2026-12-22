@@ -1042,7 +1042,68 @@ fn audit_companion_navigation() {
             .companion_providers(&BTreeSet::from([capability]))
             .unwrap();
         assert_eq!(directory[&capability].len(), count);
+        // The explicit CLI directory is the independent reference order.
+        let explicit = companion_acquisition(&reader, BTreeSet::from([capability])).unwrap();
+        let mut offset = 0;
+        for expected in &explicit[0].providers {
+            let page = reader
+                .companion_page(
+                    atlas_search::CompanionAnchor::Capability(capability),
+                    offset,
+                    1,
+                )
+                .unwrap();
+            assert_eq!(page.entries.len(), 1);
+            assert_eq!(
+                page.entries[0].1.key.to_string(),
+                expected.record.navigation.record_key
+            );
+            offset += 1;
+            assert_eq!(page.has_more, offset < count);
+        }
+        assert_eq!(offset, count);
         for provider in &directory[&capability] {
+            reader.reset_read_metrics();
+            let own = reader
+                .companion_page(
+                    atlas_search::CompanionAnchor::Provider(&provider.key),
+                    0,
+                    100,
+                )
+                .unwrap();
+            assert!(own.entries.iter().all(|(_, p)| p.key == provider.key));
+            assert!(own.entries.iter().any(|(c, _)| *c == capability));
+            assert_eq!(reader.read_metrics().sql_statements, 1);
+            reader.reset_read_metrics();
+            let links = graph::record_paths(
+                &reader,
+                &provider.key,
+                Outgoing,
+                0,
+                Some(Scope::CompanionAccess),
+                100,
+                true,
+            )
+            .unwrap();
+            let metrics = reader.read_metrics();
+            assert_eq!(metrics.summary_batches, 1);
+            assert_eq!(metrics.source_body_decodes, 0);
+            assert!(links.links.iter().any(|link| {
+                let Path::Relation(relation) = &link.route else {
+                    return false;
+                };
+                matches!(&relation.kind, Kind::CompanionAccess { companion_provider }
+                    if companion_provider.navigation.record_key == provider.key.to_string())
+            }));
+            if capability == CompanionCapability::Familiar
+                && provider.key.to_string() == "feats-srd:bcxIg7wi8ZAhvhOD"
+            {
+                eprintln!(
+                    "Familiar direct providers={} bytes={} reads={metrics:?}",
+                    own.entries.len(),
+                    serde_json::to_vec(&links).unwrap().len()
+                );
+            }
             for path in &provider.paths {
                 paths += 1;
                 for step in path {

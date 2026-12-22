@@ -89,7 +89,7 @@ export const sectionTitles = {
   conditional_grants: "Conditional grants from",
   outcomes: "Proficiencies",
   companion_choice: "Companion choices",
-  companion_sources: "Companion choices through",
+  companion_sources: "Selected through",
   companion_access: "Companion access",
   referenced_record: "Referenced record",
   referenced_by: "Referenced by",
