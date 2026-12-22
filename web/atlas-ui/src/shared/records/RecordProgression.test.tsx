@@ -837,6 +837,74 @@ it("keeps access evidence modes separate through continuation and rejects mismat
   client.clear();
 });
 
+it("rejects non-advancing or invalid continuations before they can join a List", async () => {
+  const read = (offset: number) =>
+    loadProgression(
+      speaker.record_key,
+      "generation",
+      { kind: "required_by", offset },
+      new AbortController().signal,
+      true,
+    );
+  for (const next_offset of [-1, 0, 2, 72, 72.5, Number.MAX_SAFE_INTEGER + 1]) {
+    getProgression.mockImplementationOnce(async (request: ProgressionRequest) =>
+      response(request, { kind: "required_by", page: { entries: [], next_offset } }),
+    );
+    await expect(read(72)).rejects.toThrow("Invalid progression response");
+  }
+  getProgression.mockImplementationOnce(async (request: ProgressionRequest) =>
+    overview(request, { required_by: { entries: [], next_offset: 0 } }),
+  );
+  await expect(
+    loadProgression(
+      speaker.record_key,
+      "generation",
+      { kind: "overview" },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow("Invalid progression response");
+});
+
+it("keeps dependents through a failed continuation and resumes past an empty page on Retry", async () => {
+  const reads: number[] = [];
+  const entry = (title: string, navigation: RecordNavigationView) => ({
+    title,
+    navigation,
+    requirements: [],
+    witnesses: [],
+  });
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (request.read.kind === "overview")
+      return overview(request, {
+        required_by: {
+          entries: [entry("Earlier dependent", training)],
+          next_offset: 72,
+        },
+      });
+    if (request.read.kind !== "required_by") throw new Error("Unexpected read");
+    reads.push(request.read.offset);
+    if (reads.length === 1) throw new Error("Continuation failed");
+    return response(request, {
+      kind: "required_by",
+      page:
+        request.read.offset === 72
+          ? { entries: [], next_offset: 144 }
+          : { entries: [entry("Final dependent", ancestryFeat)] },
+    });
+  });
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  const original = screen.getByRole("link", { name: "Earlier dependent" });
+  expect(original).toBeVisible();
+  expect(reads).toEqual([72]);
+  fireEvent.click(retry);
+  expect(await screen.findByRole("link", { name: "Final dependent" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Earlier dependent" })).toBe(original);
+  expect(reads).toEqual([72, 72, 144]);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
 it("rejects a page for a different heritage, level selection or offset", async () => {
   const read = {
     kind: "feat_groups",

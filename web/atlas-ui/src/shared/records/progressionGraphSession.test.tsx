@@ -16,6 +16,12 @@ import {
 } from "./recordExploreQueries";
 import { rootNavigation } from "./useReferenceReading";
 
+const tab = vi.hoisted(() => ({ active: true }));
+vi.mock("../../app/DesktopTabContext", async (original) => ({
+  ...(await original<typeof import("../../app/DesktopTabContext")>()),
+  useDesktopTab: () => tab,
+}));
+
 const getProgression = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
@@ -74,6 +80,7 @@ function runGraph(recordRoot: ProgressionGraphRootRead) {
   );
   return {
     ...hook,
+    client,
     close: () => {
       hook.unmount();
       client.clear();
@@ -143,6 +150,47 @@ it("leaves the previous inspector's focus behind when selecting a different card
     expect(graph.result.current.bookmark?.fullscreen).toBe(true);
     expect(graph.result.current.bookmark?.entry).toEqual({ inspectorTop: 0 });
   } finally {
+    graph.close();
+  }
+});
+
+it("pauses after an in-flight page on a hidden tab and resumes with the next offset", async () => {
+  const offsets: number[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (
+      request.read.kind !== "required_by" ||
+      request.record_key !== subject.record_key
+    )
+      return emptyBranch(request);
+    const { offset } = request.read;
+    offsets.push(offset);
+    if (offset === 12) await held;
+    return response(request, {
+      kind: "required_by",
+      page: { entries: [], next_offset: offset < 24 ? offset + 12 : undefined },
+    });
+  });
+  const graph = runGraph(graphRoot());
+  try {
+    await waitFor(() => expect(offsets).toEqual([0, 12]));
+    tab.active = false;
+    graph.rerender();
+    release();
+    await waitFor(() => expect(graph.client.isFetching()).toBe(0));
+    expect(offsets).toEqual([0, 12]);
+    tab.active = true;
+    graph.rerender();
+    await waitFor(() => expect(offsets).toEqual([0, 12, 24]));
+    await waitFor(() =>
+      expect(graph.result.current.inspection.get("down")?.pending).toBe(false),
+    );
+  } finally {
+    tab.active = true;
+    release();
     graph.close();
   }
 });
