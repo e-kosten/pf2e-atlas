@@ -350,12 +350,12 @@ fn check_access<P: PartialEq + std::fmt::Debug>(
     entries: impl Fn(&mut P) -> Vec<&mut ProgressionAccessEntryView>,
 ) -> P {
     let anchor = anchor.to_string();
-    let mut compact_projection = access::Projection::new(reader, false);
+    let mut compact_projection = access::Projection::new(reader, false, Default::default());
     let mut compact = read(&mut compact_projection);
     if entries(&mut compact).is_empty() {
         return compact;
     }
-    let mut full_projection = access::Projection::new(reader, true);
+    let mut full_projection = access::Projection::new(reader, true, Default::default());
     let mut full = read(&mut full_projection);
     assert_eq!(
         compact_projection.capabilities, full_projection.capabilities,

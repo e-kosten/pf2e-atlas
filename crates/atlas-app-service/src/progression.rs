@@ -158,8 +158,8 @@ impl AtlasAppService {
                         "Progression record not found.",
                     )
                 })?;
-            let mut access = access::Projection::new(retrieval, read.include_entry_requirements());
-            access.browse_selections = options.browse_selections;
+            let mut access =
+                access::Projection::new(retrieval, read.include_entry_requirements(), options);
             let result = match read {
                 ProgressionRead::Overview {
                     include_first_pool,
@@ -245,7 +245,7 @@ impl AtlasAppService {
                             offset,
                             scope,
                             limit,
-                            options.browse_selections,
+                            access.browse_selections,
                         )?,
                         subject,
                         direction,
@@ -275,13 +275,11 @@ impl AtlasAppService {
                     offset,
                 },
             };
-            let companion_acquisition = if options.omit_companion_acquisition {
-                Vec::new()
-            } else {
-                companion_acquisition(
-                    retrieval,
-                    companion_capabilities(&result, access.capabilities),
-                )?
+            let companion_acquisition = match access.capabilities {
+                Some(collected) => {
+                    companion_acquisition(retrieval, companion_capabilities(&result, collected))?
+                }
+                None => Vec::new(),
             };
             Ok(ProgressionView {
                 record: ProgressionRecordView {
@@ -835,6 +833,27 @@ fn prerequisite_targets<'a>(
         .collect()
 }
 
+fn record_summaries<'a>(
+    retrieval: &AtlasRetrievalService,
+    keys: impl IntoIterator<Item = &'a RecordKey>,
+) -> AppServiceResult<BTreeMap<RecordKey, SourceRecordSummary>> {
+    let keys = keys
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    Ok(retrieval
+        .get_records(GetRecordsRequest { record_keys: &keys })?
+        .records
+        .into_iter()
+        .map(|record| (record.key.clone(), record))
+        .collect())
+}
+
 fn prerequisite_titles(
     retrieval: &AtlasRetrievalService,
     keys: &[RecordKey],
@@ -1010,17 +1029,7 @@ impl<'a> RequirementProjection<'a> {
         let targets = prerequisite_targets(records.values());
         named.extend(targets.iter().cloned());
         named.retain(|key| !summaries.contains_key(key));
-        if !named.is_empty() {
-            summaries.extend(
-                retrieval
-                    .get_records(GetRecordsRequest {
-                        record_keys: &named.into_iter().collect::<Vec<_>>(),
-                    })?
-                    .records
-                    .into_iter()
-                    .map(|record| (record.key.clone(), record)),
-            );
-        }
+        summaries.extend(record_summaries(retrieval, &named)?);
         let titles = targets
             .iter()
             .filter_map(|key| Some((key.clone(), summaries.get(key)?.name.as_value()?.clone())))
@@ -1553,28 +1562,16 @@ fn companion_acquisition(
         return Ok(Vec::new());
     }
     let providers = retrieval.companion_providers(&capabilities)?;
-    let keys = providers
-        .values()
-        .flatten()
-        .flat_map(|provider| {
-            std::iter::once(&provider.key).chain(
-                provider
-                    .paths
-                    .iter()
-                    .flatten()
-                    .flat_map(|step| [&step.source, &step.target]),
-            )
-        })
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    let summaries = retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .map(|summary| (summary.key.clone(), summary))
-        .collect::<BTreeMap<_, _>>();
+    let keys = providers.values().flatten().flat_map(|provider| {
+        std::iter::once(&provider.key).chain(
+            provider
+                .paths
+                .iter()
+                .flatten()
+                .flat_map(|step| [&step.source, &step.target]),
+        )
+    });
+    let summaries = record_summaries(retrieval, keys)?;
 
     Ok(providers
         .into_iter()

@@ -52,6 +52,15 @@ pub struct CompanionChoice {
     pub restriction: Option<String>,
 }
 
+impl CompanionChoice {
+    pub fn neighbor(&self, direction: SourceRelationshipDirection) -> &RecordKey {
+        match direction {
+            SourceRelationshipDirection::Incoming => &self.step.source,
+            SourceRelationshipDirection::Outgoing => &self.step.target,
+        }
+    }
+}
+
 impl SqliteIndexReader {
     /// Resolve annotations only for terminal grants in this page. An earlier
     /// choice's restrictions do not belong to every way of getting the feat.

@@ -20,7 +20,7 @@ use atlas_record::progression::{
     ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability, proficiency_rank,
     skill_rank, skill_rank_subject_key,
 };
-use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
+use atlas_search::AtlasRetrievalService;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl AtlasAppService {
@@ -83,8 +83,7 @@ impl AtlasAppService {
                     let visit =
                         graph::subject_visit(retrieval, &key, None)?.ok_or_else(not_found)?;
                     let candidate = resolve_requirement(retrieval, &visit)?;
-                    let titles =
-                        finder_summaries(retrieval, candidate.context_owner.iter().cloned())?;
+                    let titles = super::record_summaries(retrieval, &candidate.context_owner)?;
                     let context = candidate.context(&titles);
                     ProgressionSubjectResult::Overview {
                         attribute: attribute_context(retrieval, &key)?.map(Box::new),
@@ -232,11 +231,11 @@ fn find(
         .skip(offset)
         .take(PAGE_SIZE)
         .collect::<Vec<_>>();
-    let summaries = finder_summaries(
+    let summaries = super::record_summaries(
         retrieval,
         selected.iter().filter_map(|(_, matched)| match matched {
-            FinderMatch::Record(key) => Some(key.clone()),
-            FinderMatch::Requirement(candidate) => candidate.context_owner.clone(),
+            FinderMatch::Record(key) => Some(key),
+            FinderMatch::Requirement(candidate) => candidate.context_owner.as_ref(),
             FinderMatch::Skill(_) => None,
         }),
     )?;
@@ -262,22 +261,6 @@ enum FinderMatch {
     Record(RecordKey),
     Requirement(Box<RequirementCandidate>),
     Skill(ProgressionMatchView),
-}
-
-fn finder_summaries(
-    retrieval: &AtlasRetrievalService,
-    keys: impl Iterator<Item = RecordKey>,
-) -> AppServiceResult<BTreeMap<RecordKey, SourceRecordSummary>> {
-    let keys = keys
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    Ok(retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect())
 }
 
 fn name_match(query: &str, name: &str) -> Option<u8> {

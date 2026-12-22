@@ -1,6 +1,7 @@
 use super::{
     companion_record, dependents, display_level, navigation, occurrence, path_page,
-    proficiency_rank_label, project_matched_page, qualification, record_title, requirement_facts,
+    proficiency_rank_label, project_matched_page, qualification, record_summaries, record_title,
+    requirement_facts,
 };
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::{
@@ -18,9 +19,7 @@ use atlas_record::{
     },
     source_content::SourceContentLocator,
 };
-use atlas_search::{
-    AtlasRetrievalService, CompanionAnchor, GetRecordsRequest, SourceRelationshipDirection,
-};
+use atlas_search::{AtlasRetrievalService, CompanionAnchor, SourceRelationshipDirection};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ProgressionSubject::{Record, Requirement};
@@ -156,7 +155,7 @@ pub(super) fn record_paths(
         if native.has_more {
             response.next_offset = Some(offset + limit);
         }
-        let records = summaries(
+        let records = record_summaries(
             retrieval,
             native.entries.iter().map(|entry| &entry.neighbor),
         )?;
@@ -200,7 +199,7 @@ pub(super) fn record_paths(
             response.next_offset = Some(offset + limit);
         }
         if !declared.entries.is_empty() {
-            let records = summaries(
+            let records = record_summaries(
                 retrieval,
                 declared
                     .entries
@@ -372,7 +371,7 @@ pub(super) fn record_paths(
                 });
             }
         }
-        let records = summaries(retrieval, keys.iter())?;
+        let records = record_summaries(retrieval, keys.iter())?;
         for block in blocks {
             response.grants.push(super::outcomes::grant_view(
                 key, block, retrieval, &records,
@@ -410,26 +409,19 @@ pub(super) fn record_paths(
         if choices.has_more {
             response.next_offset = Some(offset + limit);
         }
-        let incoming = direction == ProgressionPathDirection::Incoming;
-        let neighbor = |step: &atlas_record::progression::companions::RouteStep| {
-            if incoming {
-                step.source.clone()
-            } else {
-                step.target.clone()
-            }
-        };
-        let keys: Vec<_> = choices
-            .entries
-            .iter()
-            .map(|entry| neighbor(&entry.step))
-            .collect();
-        let records = summaries(retrieval, keys.iter())?;
+        let records = record_summaries(
+            retrieval,
+            choices
+                .entries
+                .iter()
+                .map(|entry| entry.neighbor(source_direction)),
+        )?;
         for entry in choices.entries {
-            let step = entry.step;
-            let restriction = entry.restriction;
-            let Some(record) = records.get(&neighbor(&step)) else {
+            let Some(record) = records.get(entry.neighbor(source_direction)) else {
                 continue;
             };
+            let step = entry.step;
+            let restriction = entry.restriction;
             let choice = super::companion_edge(step.kind);
             let mut notes: Vec<_> = restriction.into_iter().collect();
             if let atlas_app_model::CompanionEdgeView::SpecialChoice { level } = choice {
@@ -515,7 +507,7 @@ pub(super) fn subject_paths(
     } else if direction == ProgressionPathDirection::Incoming {
         if offset == 0 && scope.is_none_or(|scope| scope == Scope::References) {
             let references = retrieval.read_subject_references(key)?;
-            for record in summaries(retrieval, references.iter())?.into_values() {
+            for record in record_summaries(retrieval, references.iter())?.into_values() {
                 response.links.push(link(
                     record_node(retrieval, &record),
                     ProgressionPathAccessKind::Reference {},
@@ -549,7 +541,7 @@ pub(super) fn subject_paths(
             }
             let mut keys = outcome_keys(&paths.entries)?;
             keys.extend(paths.entries.iter().map(|p| p.record.clone()));
-            let records = summaries(retrieval, keys.iter())?;
+            let records = record_summaries(retrieval, keys.iter())?;
             for mut path in paths.entries {
                 if let Some(record) = records.get(&path.record) {
                     super::page::include_prompts(
@@ -816,7 +808,7 @@ fn companion_links(
     if page.has_more {
         response.next_offset = Some(offset + limit);
     }
-    let records = summaries(
+    let records = record_summaries(
         retrieval,
         page.entries.iter().map(|(_, provider)| &provider.key),
     )?;
@@ -849,26 +841,6 @@ fn companion_links(
         ));
     }
     Ok(())
-}
-
-pub(super) fn summaries<'a>(
-    retrieval: &AtlasRetrievalService,
-    keys: impl Iterator<Item = &'a RecordKey>,
-) -> AppServiceResult<BTreeMap<RecordKey, SourceRecordSummary>> {
-    let keys = keys
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    if keys.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    Ok(retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect())
 }
 
 pub(super) fn record_node(
@@ -1003,7 +975,7 @@ mod tests {
         let mut keys = BTreeSet::new();
         let context = super::super::outcomes::tests::context();
         effect_keys(&effect, &None, &context.availability, &mut keys).unwrap();
-        let records = summaries(&retrieval, keys.iter()).unwrap();
+        let records = record_summaries(&retrieval, keys.iter()).unwrap();
         assert_eq!(
             super::super::outcomes::notes(&owner, &effect, &context, &None, &records),
             ["Applies if you didn’t choose Survival for Woodland Training or Coastal Training."]

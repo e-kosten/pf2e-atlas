@@ -247,7 +247,7 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             "pool advertisement for selector {index}"
         );
         let first = from_pool(
-            &mut Projection::new(&reader, true),
+            &mut Projection::new(&reader, true, Default::default()),
             &summary,
             Pool::MulticlassFeats,
             0,
@@ -258,7 +258,7 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             assert_eq!(first.entries.len(), 1);
             assert_eq!(first.entries[0].navigation.record_key, MEMBER);
             let exhausted = from_pool(
-                &mut Projection::new(&reader, true),
+                &mut Projection::new(&reader, true, Default::default()),
                 &summary,
                 Pool::MulticlassFeats,
                 PAGE_SIZE,
@@ -285,7 +285,13 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         .records
         .pop()
         .unwrap();
-    let first = reverse(&mut Projection::new(&reader, true), &summary, 0, PAGE_SIZE).unwrap();
+    let first = reverse(
+        &mut Projection::new(&reader, true, Default::default()),
+        &summary,
+        0,
+        PAGE_SIZE,
+    )
+    .unwrap();
     assert_eq!(first.next_offset, Some(PAGE_SIZE));
     assert_eq!(first.entries.len(), PAGE_SIZE);
     assert_eq!(
@@ -320,7 +326,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         ],
     );
     let second = reverse(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &summary,
         PAGE_SIZE,
         PAGE_SIZE,
@@ -385,14 +391,29 @@ fn full_access_matches_the_displayed_record_and_preserves_route_answers() {
     };
     let member = summary(MEMBER);
     for offset in [0, PAGE_SIZE] {
-        let mut compact = Projection::new(&reader, false);
-        let mut full = Projection::new(&reader, true);
+        let mut compact = Projection::new(&reader, false, Default::default());
+        let mut full = Projection::new(&reader, true, Default::default());
         let page = reverse(&mut compact, &member, offset, PAGE_SIZE).unwrap();
         let mut detailed = reverse(&mut full, &member, offset, PAGE_SIZE).unwrap();
+        let mut browser = Projection::new(
+            &reader,
+            false,
+            super::super::PageOptions {
+                omit_companion_acquisition: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            reverse(&mut browser, &member, offset, PAGE_SIZE).unwrap(),
+            page
+        );
+        assert!(browser.capabilities.is_none());
         assert_eq!(compact.capabilities, full.capabilities);
         assert_eq!(
             compact
                 .capabilities
+                .as_ref()
+                .unwrap()
                 .contains(&CompanionCapability::Familiar),
             offset == 0
         );
@@ -423,7 +444,7 @@ fn full_access_matches_the_displayed_record_and_preserves_route_answers() {
     let muse = summary(MUSE);
     let read = |full| {
         from_pool(
-            &mut Projection::new(&reader, full),
+            &mut Projection::new(&reader, full, Default::default()),
             &muse,
             Pool::ClassChoices,
             0,
@@ -532,7 +553,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
         .records
         .remove(0);
     let pool = from_pool(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &selector_summary,
         Pool::MulticlassFeats,
         0,
@@ -553,9 +574,15 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     assert!(basic.prerequisite_level.is_none());
 
     let reverse = [
-        reverse(&mut Projection::new(&reader, true), &summary, 0, PAGE_SIZE).unwrap(),
         reverse(
-            &mut Projection::new(&reader, true),
+            &mut Projection::new(&reader, true, Default::default()),
+            &summary,
+            0,
+            PAGE_SIZE,
+        )
+        .unwrap(),
+        reverse(
+            &mut Projection::new(&reader, true, Default::default()),
             &summary,
             PAGE_SIZE,
             PAGE_SIZE,
@@ -670,7 +697,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         .records
         .remove(0);
     let list = archetype_feat_page(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &summary,
         FeatLevelSelection::Level(Some(4)),
         0,
@@ -755,7 +782,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
         .unwrap();
     let read = |selection, offset| {
         feat_groups(
-            &mut Projection::new(&reader, true),
+            &mut Projection::new(&reader, true, Default::default()),
             &owner,
             ProgressionFeatGroupPool::Archetype {},
             selection,
@@ -767,7 +794,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
 
     reader.reset_read_metrics();
     let all = feat_groups(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &owner,
         ProgressionFeatGroupPool::Archetype {},
         ProgressionFeatGroupSelection::Any {},
@@ -845,7 +872,7 @@ fn grouped_class_pages_equal_exact_partitions_and_keep_unlisted_last() {
         .unwrap();
     let read = |selection, offset, limit| {
         feat_groups(
-            &mut Projection::new(&reader, true),
+            &mut Projection::new(&reader, true, Default::default()),
             &owner,
             ProgressionFeatGroupPool::Class {},
             selection,
@@ -982,7 +1009,7 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         .records
         .remove(0);
     let page = class_list_feat_page(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &owner,
         FeatLevelSelection::Level(Some(1)),
         0,
@@ -1167,7 +1194,7 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
         .records
         .remove(0);
     let page = native_ancestry_feat_page(
-        &mut Projection::new(&reader, false),
+        &mut Projection::new(&reader, false, Default::default()),
         &owner,
         FeatLevelSelection::Any,
         0,
@@ -1549,7 +1576,7 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
     };
     let read = |value: &str, offset| {
         from_pool(
-            &mut Projection::new(&reader, true),
+            &mut Projection::new(&reader, true, Default::default()),
             &get(value),
             Pool::Selectable,
             offset,
@@ -1639,7 +1666,13 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
         "feats-srd:PickCandidate002"
     );
     let first_key = &picks[0].target;
-    let providers = reverse(&mut Projection::new(&reader, true), &get(first_key), 0, 20).unwrap();
+    let providers = reverse(
+        &mut Projection::new(&reader, true, Default::default()),
+        &get(first_key),
+        0,
+        20,
+    )
+    .unwrap();
     let provider = providers
         .entries
         .iter()

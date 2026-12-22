@@ -128,16 +128,20 @@ pub(super) struct Projection<'a> {
     pub retrieval: &'a AtlasRetrievalService,
     include_entry_requirements: bool,
     pub browse_selections: bool,
-    pub capabilities: BTreeSet<CompanionCapability>,
+    pub capabilities: Option<BTreeSet<CompanionCapability>>,
 }
 
 impl<'a> Projection<'a> {
-    pub fn new(retrieval: &'a AtlasRetrievalService, include_entry_requirements: bool) -> Self {
+    pub fn new(
+        retrieval: &'a AtlasRetrievalService,
+        include_entry_requirements: bool,
+        options: super::PageOptions,
+    ) -> Self {
         Self {
             retrieval,
             include_entry_requirements,
-            browse_selections: false,
-            capabilities: BTreeSet::new(),
+            browse_selections: options.browse_selections,
+            capabilities: (!options.omit_companion_acquisition).then(BTreeSet::new),
         }
     }
 
@@ -153,9 +157,11 @@ impl<'a> Projection<'a> {
             .branches
             .get(key)
             .is_some_and(|branch| branch.has_dependents);
-        super::add_companion_capabilities(inputs.requirements(key), &mut self.capabilities);
-        for route in &entry.routes {
-            super::add_route_companion_capabilities(route, &mut self.capabilities);
+        if let Some(capabilities) = &mut self.capabilities {
+            super::add_companion_capabilities(inputs.requirements(key), capabilities);
+            for route in &entry.routes {
+                super::add_route_companion_capabilities(route, capabilities);
+            }
         }
         if self.include_entry_requirements {
             entry.requirements = inputs.coverage(key, anchor);
@@ -322,17 +328,7 @@ pub(super) fn native_ancestry_feat_page(
 ) -> AppServiceResult<ProgressionAccessPageView> {
     let retrieval = projection.retrieval;
     let page = retrieval.native_ancestry_feat_page(&owner.key, selection, offset, limit)?;
-    let keys = page
-        .entries
-        .iter()
-        .map(|row| row.neighbor.clone())
-        .collect::<Vec<_>>();
-    let records = retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect::<BTreeMap<_, _>>();
+    let records = super::record_summaries(retrieval, page.entries.iter().map(|row| &row.neighbor))?;
     let rows = page
         .entries
         .into_iter()
@@ -376,14 +372,7 @@ pub(super) fn heritage_feat_page(
         }
         None => retrieval.read_ancestry_feat_pool(trait_key, offset, limit)?,
     };
-    let records = retrieval
-        .get_records(GetRecordsRequest {
-            record_keys: &page.entries,
-        })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect::<BTreeMap<_, _>>();
+    let records = super::record_summaries(retrieval, &page.entries)?;
     let entries = page
         .entries
         .iter()
@@ -633,12 +622,7 @@ fn project_groups(
             next_offset,
         });
     }
-    let targets = retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect::<BTreeMap<_, _>>();
+    let targets = super::record_summaries(retrieval, &keys)?;
     let mut selectors = BTreeMap::new();
     if kind == Pool::ArchetypeFeats {
         for route in retrieval.feat_access_from_keys(&keys)? {
@@ -821,28 +805,21 @@ pub(super) fn reverse(
         .take(limit)
         .collect::<Vec<_>>();
 
-    let mut keys = BTreeSet::new();
+    let mut keys = Vec::new();
     let mut needs_options = false;
     for row in &rows {
-        keys.insert(row.record.clone());
+        keys.push(row.record);
         if let Some(AccessMechanism::MulticlassPool {
             dedication,
             option_tag,
             ..
         }) = row.mechanism()
         {
-            keys.insert(dedication.clone());
+            keys.push(dedication);
             needs_options |= option_tag.is_some();
         }
     }
-    let mut summaries = retrieval
-        .get_records(GetRecordsRequest {
-            record_keys: &keys.into_iter().collect::<Vec<_>>(),
-        })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect::<BTreeMap<_, _>>();
+    let mut summaries = super::record_summaries(retrieval, keys)?;
     summaries.insert(record.key.clone(), record.clone());
     let mut terms = BTreeMap::new();
     let mut selected = rows
@@ -1115,18 +1092,7 @@ fn grant_page<'a>(
         .collect::<Vec<_>>();
     let next_offset = (groups.len() > limit).then_some(offset + limit);
     let groups = &groups[..limit.min(groups.len())];
-    let keys = groups
-        .iter()
-        .map(|group| group[0].record.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    let records = retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect::<BTreeMap<_, _>>();
+    let records = super::record_summaries(retrieval, groups.iter().map(|group| group[0].record))?;
     let mut terms = BTreeMap::new();
     let entries = groups
         .iter()
