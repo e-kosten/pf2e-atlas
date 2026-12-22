@@ -693,6 +693,18 @@
   color: var(--link);
   background: var(--panel-subtle);
 }
+.progression-graph__indirect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-micro) var(--space-control);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.progression-graph__indirect .ant-btn {
+  padding-inline: 0;
+  font-size: inherit;
+}
 .progression-graph__condition {
   overflow-wrap: anywhere;
 }

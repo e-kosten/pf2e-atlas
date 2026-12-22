@@ -3255,6 +3255,7 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{forward}");
+    assert!(forward.get("prerequisite_branches").is_none());
     let overview = &forward["result"];
     let cumulative = &overview["prerequisites"][0];
     assert_eq!(cumulative["body"]["kind"], "all_of");
@@ -3268,6 +3269,21 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     assert_eq!(follow_up["title"], "Aftercare");
     assert!(follow_up.get("has_prerequisite_dependents").is_none());
     assert_eq!(follow_up["requirements"][0]["has_prerequisites"], true);
+    let (status, branch) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(json!({
+                "record_key": "feats:prerequisite0004", "artifact_generation": generation,
+                "read": {"kind": "graph_root"}, "include_prerequisite_branches": true,
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{branch}");
+    assert_eq!(branch["result"]["prerequisites"][0]["shareable"], true);
+    // Emergency Medic includes an alternative, so the server cannot
+    // supply a list of interchangeable mandatory leaves.
+    assert_eq!(branch["prerequisite_branches"], json!([]));
     assert!(
         alternatives["body"]["children"][0]
             .get("has_prerequisites")

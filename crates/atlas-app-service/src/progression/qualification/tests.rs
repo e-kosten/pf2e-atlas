@@ -26,6 +26,7 @@ fn requirement(path: &str, body: Fact) -> Requirement {
         path: path.into(),
         navigation: None,
         has_prerequisites: false,
+        shareable: false,
         source_location: None,
     }
 }

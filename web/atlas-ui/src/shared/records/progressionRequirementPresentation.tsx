@@ -2,76 +2,9 @@ import {
   requirementChildren,
   walkProgressionRequirements,
 } from "./progressionRequirements";
-import { recordNavigationIdentity } from "./recordNavigationIdentity";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { Fragment, type ReactNode } from "react";
 import type { ProgressionRequirementView } from "../../generated/atlas";
-
-export function flatPrerequisites(entries: ProgressionRequirementView[]) {
-  const [first] = entries;
-  if (entries.length !== 1) return;
-  if (first.body.kind === "all_of") {
-    if (first.body.children.every((entry) => requirementChildren(entry).length === 0))
-      return first.body.children;
-  } else if (requirementChildren(first).length === 0) {
-    return entries;
-  }
-}
-
-// Only equate mandatory leaves with an exact, addressable typed identity.
-// In particular, a navigable record can carry a separate qualification.
-function visibleFact(item: ProgressionRequirementView) {
-  const { body, subject_key: key, navigation } = item;
-  if (item.link_suffix) return;
-  if (body.kind === "record") {
-    if (body.qualification !== "plain" || navigation?.record_key !== body.record_key)
-      return;
-    return JSON.stringify([
-      "record",
-      recordNavigationIdentity(body.record_key, navigation),
-      key,
-    ]);
-  }
-  if (!key || navigation) return;
-  switch (body.kind) {
-    case "proficiency":
-      return JSON.stringify([body.kind, key, body.minimum, body.subject]);
-    case "attribute_minimum":
-      return JSON.stringify([body.kind, key, body.attribute, body.minimum]);
-    case "distinct_skills":
-      return JSON.stringify([body.kind, key, body.minimums, body.skills]);
-    case "class_is":
-      return JSON.stringify([body.kind, key, body.class]);
-  }
-}
-
-export function establishedFacts(
-  inherited: ReadonlySet<string>,
-  entries: ProgressionRequirementView[],
-) {
-  const facts = new Set(inherited);
-  for (const item of flatPrerequisites(entries) ?? []) {
-    const key = visibleFact(item);
-    if (key) facts.add(key);
-  }
-  return facts;
-}
-
-export function nestedRequirements(
-  entries: ProgressionRequirementView[],
-  established: ReadonlySet<string>,
-) {
-  const simple = flatPrerequisites(entries);
-  if (simple) {
-    const remaining = simple.filter((item) => {
-      const key = visibleFact(item);
-      return !key || !established.has(key);
-    });
-    if (remaining.length !== simple.length)
-      return { entries: remaining, additional: true };
-  }
-  return { entries, additional: false };
-}
 
 export function requirementPhrase(
   nodes: ProgressionRequirementView[],

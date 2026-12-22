@@ -21236,6 +21236,24 @@
         ],
         "type": "object"
       },
+      "ProgressionPrerequisiteBranchView": {
+        "properties": {
+          "prerequisites": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionRequirementView"
+            },
+            "type": "array"
+          },
+          "record_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key",
+          "prerequisites"
+        ],
+        "type": "object"
+      },
       "ProgressionRead": {
         "oneOf": [
           {
@@ -21603,6 +21621,10 @@
             "description": "Browse the provider's actual selection before expanding its possible results.",
             "type": "boolean"
           },
+          "include_prerequisite_branches": {
+            "description": "Include one level of prerequisite evidence for an overview, graph root or focused tree.",
+            "type": "boolean"
+          },
           "list_page": {
             "type": "boolean"
           },
@@ -21951,6 +21973,10 @@
           },
           "path": {
             "type": "string"
+          },
+          "shareable": {
+            "description": "This mandatory leaf can be matched by its exact subject and reading destination.",
+            "type": "boolean"
           },
           "source_location": {
             "$ref": "#/components/schemas/ContentLocationView"
@@ -22913,6 +22939,13 @@
           "companion_acquisition": {
             "items": {
               "$ref": "#/components/schemas/CompanionAcquisitionView"
+            },
+            "type": "array"
+          },
+          "prerequisite_branches": {
+            "description": "Immediate comparable trees only. Omission means the caller did not request evidence.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionPrerequisiteBranchView"
             },
             "type": "array"
           },

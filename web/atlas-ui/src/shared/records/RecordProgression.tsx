@@ -29,7 +29,6 @@ import {
   lazy,
   Suspense,
   useCallback,
-  useEffect,
   useContext,
   useLayoutEffect,
   useId,
@@ -50,6 +49,7 @@ import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { useAtlasRouter } from "../../app/router";
 import type {
+  ProgressionPrerequisiteBranchView,
   ProgressionAccessEntryView,
   ProgressionEntryView,
   ProgressionAccessPageView,
@@ -106,6 +106,10 @@ import {
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import {
   conditionRows,
+  establishedFacts,
+  nestedRequirements,
+  flatPrerequisites,
+  sharedPrerequisite,
   qualifiedRecord,
   requirementChildren,
   walkProgressionRequirements,
@@ -135,9 +139,6 @@ import {
 } from "./recordExploreQueries";
 
 import {
-  establishedFacts,
-  nestedRequirements,
-  flatPrerequisites,
   attributeAndSkills,
   requirementPhrase,
 } from "./progressionRequirementPresentation";
@@ -150,6 +151,7 @@ interface ProgressionContext {
   ancestors: readonly string[];
   path: readonly string[];
   shownPrerequisiteKeys: ReadonlySet<string>;
+  prerequisiteBranches?: readonly ProgressionPrerequisiteBranchView[];
   expandedBranches: readonly string[];
   setBranchExpanded: (key: string, open: boolean) => void;
   rememberHandoff: (key: string) => void;
@@ -682,7 +684,13 @@ function ProgressionList({
                 title={sectionTitles.prerequisites}
                 sectionKey="prerequisites"
               >
-                <RequirementList entries={prerequisites} context={root} />
+                <RequirementList
+                  entries={prerequisites}
+                  context={{
+                    ...root,
+                    prerequisiteBranches: data.prerequisite_branches,
+                  }}
+                />
               </ProgressionListSection>
             );
           case "required-by":
@@ -1347,77 +1355,81 @@ function RecordConnections({
   );
 }
 
-function PrerequisiteReference(props: ReferenceProps) {
-  const { context, navigation, direction } = props;
-  const key = JSON.stringify([...context.path, direction]);
-  const eligible = !!direction && !context.ancestors.includes(navigation.record_key);
-  const open = eligible && context.expandedBranches.includes(key);
-  const query = useQuery({
-    ...progressionQuery(navigation.record_key, context.generation, {
-      kind: "prerequisites",
-    }),
-    enabled: open,
-  });
-  const original = query.data?.result.prerequisites;
-  const visible =
-    original && nestedRequirements(original, context.shownPrerequisiteKeys);
-  const covered = !query.error && visible?.entries.length === 0;
-  const holder = useRef<HTMLDivElement>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  // Close the just-checked branch before retiring its control. Only move
-  // focus if the reader is still on that control.
-  useLayoutEffect(() => {
-    if (!open || !covered) return;
-    const row = holder.current;
-    if (row?.querySelector(".pane-toggle") === document.activeElement)
-      row?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
-    context.setBranchExpanded(key, false);
-  }, [context, key, open, covered]);
-  if (open && covered && !confirmed) setConfirmed(true);
-  useEffect(() => {
-    if (!confirmed) return;
-    const timer = setTimeout(() => setConfirmed(false), 2500);
-    return () => clearTimeout(timer);
-  }, [confirmed]);
-  return (
-    <div ref={holder}>
-      <ProgressionReference
-        {...props}
-        direction={covered && !open ? undefined : direction}
-        upstream={
-          open &&
-          (query.error ? (
-            <ProgressionError
-              error={query.error}
-              retry={() => void query.refetch()}
-              onReload={context.onReload}
-              reloadLabel={context.reloadLabel}
-            />
-          ) : !visible ? (
-            <LoadingStatus label="Loading prerequisites…" />
-          ) : (
-            !covered && (
-              <>
-                <h4>{visible.additional ? "Also requires" : "Requires"}</h4>
-                <RequirementList
-                  entries={visible.entries}
-                  original={original}
-                  context={{
-                    ...context,
-                    ancestors: [...context.ancestors, navigation.record_key],
-                  }}
-                />
-              </>
-            )
-          ))
-        }
+function PrerequisiteBranch({
+  context,
+  recordKey,
+  additional,
+}: {
+  context: ProgressionContext;
+  recordKey: string;
+  additional: boolean;
+}) {
+  const query = useQuery(
+    progressionQuery(recordKey, context.generation, { kind: "prerequisites" }, true),
+  );
+  if (query.error)
+    return (
+      <ProgressionError
+        error={query.error}
+        retry={() => void query.refetch()}
+        onReload={context.onReload}
+        reloadLabel={context.reloadLabel}
       />
-      {confirmed && (
-        <div className="record-progression__meta" role="status">
-          All prerequisites are listed above.
-        </div>
-      )}
-    </div>
+    );
+  if (!query.data) return <LoadingStatus label="Loading prerequisites…" />;
+  const original = query.data.result.prerequisites;
+  const visible = additional
+    ? nestedRequirements(original, context.shownPrerequisiteKeys)
+    : undefined;
+  return (
+    <>
+      <h4>{visible?.additional ? "Also requires" : "Requires"}</h4>
+      <RequirementList
+        entries={visible?.entries ?? original}
+        original={original}
+        context={{
+          ...context,
+          prerequisiteBranches: query.data.prerequisite_branches,
+          ancestors: [...context.ancestors, recordKey],
+        }}
+      />
+    </>
+  );
+}
+
+function PrerequisiteReference({
+  item,
+  context,
+  ...props
+}: ReferenceProps & { item: ProgressionRequirementView }) {
+  const key = props.navigation.record_key;
+  const branches = context.prerequisiteBranches;
+  const eligible = item.has_prerequisites && !context.ancestors.includes(key);
+  const branch =
+    eligible && item.shareable
+      ? branches?.find((b) => b.record_key === key)
+      : undefined;
+  // An ancestor or the record itself cannot be its own proof.
+  const inherited = new Set(context.shownPrerequisiteKeys);
+  const self = sharedPrerequisite(item);
+  if (self) inherited.delete(self);
+  const visible = branch && nestedRequirements(branch.prerequisites, inherited);
+  const expand = eligible && !(visible?.additional && !visible.entries.length);
+  return (
+    <ProgressionReference
+      {...props}
+      context={context}
+      direction={expand ? "up" : undefined}
+      upstream={
+        expand && (
+          <PrerequisiteBranch
+            recordKey={key}
+            context={{ ...context, shownPrerequisiteKeys: inherited }}
+            additional={!!visible?.additional}
+          />
+        )
+      }
+    />
   );
 }
 
@@ -2049,12 +2061,12 @@ function RequirementList({
           >
             {item.navigation ? (
               <PrerequisiteReference
+                item={item}
                 label={item.label}
                 caption={captionFor(item)}
                 linkSuffix={item.link_suffix}
                 navigation={item.navigation}
                 subjectKey={item.subject_key}
-                direction={item.has_prerequisites ? "up" : undefined}
                 context={{
                   ...context,
                   shownPrerequisiteKeys,

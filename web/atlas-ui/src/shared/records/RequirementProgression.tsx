@@ -51,8 +51,8 @@ import {
 } from "./ProgressionModeControl";
 import { ProgressionError } from "./ProgressionError";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import { flatPrerequisites } from "./progressionRequirements";
 import {
-  flatPrerequisites,
   attributeAndSkills,
   requirementPhrase,
 } from "./progressionRequirementPresentation";

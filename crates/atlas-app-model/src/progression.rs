@@ -205,6 +205,9 @@ pub struct ProgressionRequest {
     /// Browse the provider's actual selection before expanding its possible results.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub browse_selections: bool,
+    /// Include one level of prerequisite evidence for an overview, graph root or focused tree.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_prerequisite_branches: bool,
     pub read: ProgressionRead,
 }
 
@@ -361,6 +364,9 @@ pub struct ProgressionRequirementView {
     pub navigation: Option<RecordNavigationView>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_prerequisites: bool,
+    /// This mandatory leaf can be matched by its exact subject and reading destination.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shareable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub source_location: Option<ContentLocationView>,
@@ -1186,8 +1192,19 @@ pub struct ProgressionView {
     pub record: ProgressionRecordView,
     pub artifact_generation: String,
     pub result: ProgressionResult,
+    /// Immediate comparable trees only. Omission means the caller did not request evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub prerequisite_branches: Option<Vec<ProgressionPrerequisiteBranchView>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub companion_acquisition: Vec<CompanionAcquisitionView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionPrerequisiteBranchView {
+    pub record_key: String,
+    pub prerequisites: Vec<ProgressionRequirementView>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

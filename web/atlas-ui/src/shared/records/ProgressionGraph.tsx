@@ -1066,6 +1066,11 @@ function GraphWorkspace({
       const peer = id && frame.canvas.items.get(id);
       return id && id !== selected && peer && !isJoin(peer) ? id : undefined;
     },
+    onUnpin: (choice: GraphChoice, trigger: HTMLElement) =>
+      operate(selected, "unpin", trigger, choice, {
+        key: choice.id,
+        choices: [choice],
+      }),
     onFollow: follow,
     onDetails: openRowDetails,
     onReference: showReference,
@@ -1765,6 +1770,7 @@ function InspectionRows({
   direction,
   subject,
   onShow,
+  onUnpin,
   inspectableNode,
   onFollow,
   onDetails,
@@ -1776,6 +1782,7 @@ function InspectionRows({
   groupState?: GroupState;
   direction: GraphDirection;
   subject: GraphItem;
+  onUnpin: (choice: GraphChoice, trigger: HTMLElement) => void;
   onShow: (
     choice: GraphChoice,
     direction: GraphDirection,
@@ -1856,7 +1863,8 @@ function InspectionRows({
           ? label + " (" + caption.text + ")"
           : label;
         const connection = row.connector;
-        const node = connection ? inspectableNode(row, direction) : undefined;
+        const via = "choice" in row ? row.via : undefined;
+        const node = connection || via ? inspectableNode(row, direction) : undefined;
         const operation = choice && operationFor(choice);
         const action = node
           ? "Follow"
@@ -1942,6 +1950,28 @@ function InspectionRows({
                 />
               )}
             </div>
+            {via && choice && (
+              <div className="progression-graph__indirect">
+                <span>Via {via}</span>
+                <Button
+                  type="link"
+                  size="small"
+                  aria-label={`${connection ? "Remove" : "Draw"} direct line for ${actionLabel}`}
+                  loading={
+                    operation?.status === "pending"
+                      ? { delay: loadingFeedbackDelay }
+                      : false
+                  }
+                  onClick={(event) =>
+                    connection
+                      ? onUnpin(choice, event.currentTarget)
+                      : onShow(choice, direction, event.currentTarget)
+                  }
+                >
+                  {connection ? "Remove direct line" : "Draw direct line"}
+                </Button>
+              </div>
+            )}
             {direction === "down" && choice?.kind === "access" && (
               <OptionConditions
                 choices={("choice" in row && row.occurrences) || [choice]}
@@ -1954,6 +1984,7 @@ function InspectionRows({
                 direction={direction}
                 subject={subject}
                 onShow={onShow}
+                onUnpin={onUnpin}
                 inspectableNode={inspectableNode}
                 onFollow={onFollow}
                 onDetails={onDetails}

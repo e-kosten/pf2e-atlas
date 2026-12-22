@@ -46,6 +46,7 @@ import {
   startGraphForItem,
   graphSubject,
   startGraph,
+  seedPrerequisiteChains,
   subjectId,
   type GraphBranchPage,
   type GraphContents,
@@ -83,7 +84,8 @@ import {
 } from "./recordExploreQueries";
 
 export type GraphScope = { key: string; choices: readonly GraphChoice[] };
-export type GraphAction = GraphDirection | "collapse-up" | "collapse-down" | "hide";
+export type GraphAction =
+  GraphDirection | "collapse-up" | "collapse-down" | "hide" | "unpin";
 export type Operation = { status: "pending" } | { status: "failed"; error: Error };
 export type BranchStatus =
   | { status: "ready" | "inspect" | "exhausted" | "pending" | "checking" }
@@ -253,13 +255,19 @@ function branchPageSource(
     family === "requirements" &&
     direction === "up" &&
     offset === 0 &&
-    recordKey === root.recordRoot?.record.navigation.record_key
+    root.recordRoot
   ) {
-    const page: GraphBranchPage = {
-      kind: "prerequisites",
-      prerequisites: root.recordRoot.result.prerequisites,
-    };
-    return { kind: "overview", page } as const;
+    const { recordRoot } = root;
+    const prerequisites =
+      recordKey === recordRoot.record.navigation.record_key
+        ? recordRoot.result.prerequisites
+        : recordRoot.prerequisite_branches?.find(
+            (child) => child.record_key === recordKey,
+          )?.prerequisites;
+    if (prerequisites) {
+      const page: GraphBranchPage = { kind: "prerequisites", prerequisites };
+      return { kind: "overview", page } as const;
+    }
   }
   const read = progressionQuery(
     recordKey,
@@ -447,6 +455,10 @@ function foldDirection(action: GraphAction) {
 
 function prune(frame: Frame, id: string, action: GraphAction, scope?: GraphScope) {
   const { graph, contents, canvas } = frame;
+  if (action === "unpin" && scope && canvas.indirect?.has(scope.key)) {
+    const drawnWitnesses = new Set(graph.drawnWitnesses);
+    if (drawnWitnesses.delete(scope.key)) return { ...graph, drawnWitnesses };
+  }
   const direction = foldDirection(action);
   if (direction)
     return collapseGraphBranch(graph, id, direction, contents, canvas, scope?.choices);
@@ -512,12 +524,17 @@ function startupIncomingPage(
 function initialProgressionGraph(root: ProgressionGraphRoot) {
   if (root.kind === "record") {
     if (!root.recordRoot || !root.incomingSettled) return;
-    const graph = startGraph(
+    const base = startGraph(
       root.recordRoot.record.navigation,
       root.recordRoot.result.prerequisites,
       root.detail.record.title,
       root.detail.record.level ?? undefined,
       root.recordRoot.record.identity,
+    );
+    const graph = seedPrerequisiteChains(
+      base,
+      root.recordRoot.result.prerequisites,
+      root.recordRoot.prerequisite_branches,
     );
     const incoming = startupIncomingPage(root.detail, root.incoming);
     return incoming
@@ -711,10 +728,13 @@ export function useProgressionGraph(
           [...scan.choices.values()].map((choice) => ({
             choice,
             connector: choiceConnector(painted, choice),
+            via: frame.canvas.indirect?.get(choice.id),
           })),
         );
         const expandable = rows
-          .filter(({ connector, represented }) => !connector && !represented)
+          .filter(
+            ({ connector, represented, via }) => !connector && !represented && !via,
+          )
           .map(({ choice }) => choice);
         if (inspect) {
           inspection.set(direction, {

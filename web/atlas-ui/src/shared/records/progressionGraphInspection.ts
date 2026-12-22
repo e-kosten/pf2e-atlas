@@ -57,6 +57,7 @@ import {
 
 export type InspectedChoice = {
   choice: GraphChoice;
+  via?: string;
   connector?: string;
   direct?: Endpoints;
   relatedOffers?: Offer[];
@@ -303,8 +304,8 @@ export function resolveChoices(
   inspected: readonly InspectedChoice[],
 ): InspectedChoice[] {
   const byPeer = new Map<string, InspectedChoice | null>();
-  const rows = inspected.map(({ choice, connector }): InspectedChoice => {
-    const row: InspectedChoice = { choice, connector };
+  const rows = inspected.map(({ choice, connector, via }): InspectedChoice => {
+    const row: InspectedChoice = { choice, connector, via };
     if (choice.kind === "access" || choice.group) return row;
     const source = directRecord(choice.clause);
     if (!source) return row;
@@ -564,26 +565,6 @@ export function inspectorGroups(
             contents.items.get(source)?.kind === "all_of",
         )
       : undefined;
-  const conjunctionEdge = conjunction
-    ? painted.find(({ witnesses }) =>
-        witnesses?.some(({ id }) => id === independentWitness),
-      )
-    : undefined;
-  const simplifiedInputs =
-    conjunctionEdge && conjunction && conjunctionEdge.source !== conjunction.source
-      ? [...contents.relations.values()].filter(
-          ({ source, target }) =>
-            source === conjunctionEdge.source && target === conjunction.source,
-        )
-      : [];
-  const simplifiedInput =
-    simplifiedInputs.length === 1 ? simplifiedInputs[0] : undefined;
-  if (simplifiedInput) {
-    const row = relationships.find((row) =>
-      simplifiedInput.witnesses?.some(({ id }) => inspectorRowKey(row) === id),
-    );
-    if (row) row.connector = conjunctionEdge?.id;
-  }
   const represented = new Set(relationships.map(inspectorRowKey));
   const paintedIds = new Set(painted.map(({ id }) => id));
   const known =
@@ -639,12 +620,7 @@ export function inspectorGroups(
       id: witness ?? edge.id,
       item,
       node,
-      connector:
-        edge.id === simplifiedInput?.id
-          ? conjunctionEdge?.id
-          : paintedIds.has(edge.id)
-            ? edge.id
-            : undefined,
+      connector: paintedIds.has(edge.id) ? edge.id : undefined,
       alternative: edge.alternative,
       inputs,
     };
