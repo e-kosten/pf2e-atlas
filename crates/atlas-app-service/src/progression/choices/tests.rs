@@ -88,8 +88,8 @@ fn audit_build_choices() {
         ("Cleric", "feats-srd:smCDaPlpRDA47xjK", 7),
         ("Enigma", "classfeatures:4ripp6EfdVpS0d60", 7),
         ("Basic Synergy", "feats-srd:TC6zELq2BOqVfgMh", 15),
-        ("Makari", "heritages:e6ykfotynKPzR2PT", 2),
-        ("Born of Elements", "heritages:RXn2y7QVHVB0XHr8", 8),
+        ("Makari", "heritages:e6ykfotynKPzR2PT", 5),
+        ("Born of Elements", "heritages:RXn2y7QVHVB0XHr8", 9),
         ("Beast Trainer", "feats-srd:wtTye8OrC9cuK7YP", 3),
     ];
     let ordinary = retrieval

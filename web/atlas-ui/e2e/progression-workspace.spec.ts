@@ -155,13 +155,23 @@ test("stacks skill directions with outline jumps and one link per read destinati
     await expect.poll(() => offsets).toEqual([100, 200]);
     release[1].resolve();
     await broad.getByRole("button", { name: /^Heritages ·/, expanded: false }).click();
-    await expect(
-      available.getByRole("link", { name: "Choose a deity", exact: true }),
-    ).toHaveAttribute("href", /[?&]choice=.+&scope=.+&view=list/);
-    await expect(natureRows).toHaveCount(270);
+    for (const name of [
+      "Choose a deity",
+      "Choose a bloodline",
+      "Choose an eidolon",
+      "Choose a patron",
+      "Choose a mystery",
+      "Choose a racket",
+      "Choose a spellcasting archetype",
+    ])
+      await expect(available.getByRole("link", { name, exact: true })).toHaveAttribute(
+        "href",
+        /[?&]choice=.+&scope=.+&view=list/,
+      );
+    await expect(natureRows).toHaveCount(276);
     await expect(
       outline.getByRole("button", { name: "Available through", exact: true }),
-    ).toHaveAttribute("aria-description", "95");
+    ).toHaveAttribute("aria-description", "101");
     await expect(
       outline.getByRole("button", {
         name: "Available through a skill choice",
@@ -203,16 +213,28 @@ test("regrouping a completed skill keeps the focused occurrence in view", async 
   const held = Promise.withResolvers<void>();
   await page.route("**/api/progression/subject", async (route) => {
     const { read } = route.request().postDataJSON();
-    if (read.kind === "connections" && read.direction === "incoming" && read.offset > 0)
+    if (
+      read.kind === "connections" &&
+      read.direction === "incoming" &&
+      read.offset === 200
+    )
       await held.promise;
     await route.continue().catch(() => {});
   });
   try {
     await page.goto("/characters/progression");
     await page.getByRole("link", { name: "Trained in Nature", exact: true }).click();
-    // The deity source takes a place in the first 100. Keep this focus
-    // target in the last first-page skill row before the group settles.
-    const link = page.getByRole("link", { name: "Ancestral Longevity", exact: true });
+    // Skill choices start on page two. Keep the feat group open so
+    // the final page inserts more rows above the focused class feature.
+    const choices = page.getByRole("region", {
+      name: "Available through a skill choice",
+      exact: true,
+    });
+    await choices.getByRole("button", { name: /^Feats$/, expanded: false }).click();
+    const link = choices.getByRole("link", {
+      name: "Initiate Benefit (Tome)",
+      exact: true,
+    });
     const top = () => link.evaluate((element) => element.getBoundingClientRect().top);
     await link.evaluate((element) => {
       element.scrollIntoView({ block: "end" });

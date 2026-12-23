@@ -363,3 +363,30 @@ test("Order Explorer exposes the first-level feat alongside all Leaf Order depen
   await page.goBack();
   await expect(feat).toBeVisible();
 });
+
+test("a lasting cantrip choice links back to its heritage and keeps later feats separate", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=heritages%3Ae6ykfotynKPzR2PT&view=list",
+  );
+  const spells = options(page);
+  const lance = spells.getByRole("link", { name: "Divine Lance", exact: true });
+  await expect(lance).toBeVisible();
+  await expect(
+    spells.getByRole("link", { name: "Forbidding Ward", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Required by", exact: true }),
+  ).toContainText("River Adaptation");
+  await lance.click();
+  const sources = page.getByRole("region", { name: "Available through", exact: true });
+  await expect(
+    sources.getByRole("link", { name: "Makari Lizardfolk", exact: true }),
+  ).toBeVisible();
+  await expect(sources).toContainText(
+    "Choose one innate divine cantrip to cast at will.",
+  );
+  await page.goBack();
+  await expect(lance).toBeFocused();
+});

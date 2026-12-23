@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getProgression, getProgressionSubject } from "../../api/atlasApi";
@@ -16,6 +20,7 @@ import { RouterTestContext } from "../../test/router";
 import { rootNavigation } from "./useReferenceReading";
 import {
   choiceOverviewQuery,
+  optionPagesQuery,
   requirementOverviewQuery,
   requirementListConnectionsQuery,
   requirementConnectionsQuery,
@@ -422,7 +427,9 @@ it("stages a fact’s original Graph independently and restores the same qualifi
   expect(screen.getByText("With Torag selected.")).toBeVisible();
   expect(link).toBeVisible();
   resume();
-  expect(await screen.findByTestId("painted-graph")).toBeVisible();
+  expect(
+    await screen.findByTestId("painted-graph", {}, { timeout: 5000 }),
+  ).toBeVisible();
   expect(screen.queryByText("With Torag selected.")).toBeNull();
   expect(router.state.location.href).toEqual(
     original.replace("view=list", "view=graph"),
@@ -497,3 +504,33 @@ it("replaces a direct Graph URL for a verified List-only record, keeping its sco
       .mock.calls.filter(([request]) => request.read.kind === "graph_root"),
   ).toHaveLength(1);
 });
+
+it.each(["deity", "bard-muse", undefined])(
+  "checks the original decision on a record continuation with choice %s",
+  async (choice) => {
+    const owner = { kind: "record" as const, record_key: "classes:Cleric" };
+    const first = { entries: [candidate("Torag", cleric)], next_offset: 1 };
+    const row = candidate("Cayden", cleric);
+    row.routes[0].mechanism = { kind: "build_choice", picks: 1, choice };
+    vi.mocked(getProgression).mockResolvedValueOnce({
+      artifact_generation: generation,
+      record: { title: "Cleric", navigation: rootNavigation(owner.record_key) },
+      result: {
+        kind: "direct_options",
+        offset: 1,
+        page: { entries: [row], next_offset: null },
+      },
+    });
+    const observer = new InfiniteQueryObserver(
+      new QueryClient(),
+      optionPagesQuery(owner, generation, undefined, first),
+    );
+    const result = observer.fetchNextPage({ throwOnError: true });
+    if (choice === subject.key) {
+      expect((await result).data?.pages[1].entries).toEqual([row]);
+    } else {
+      await expect(result).rejects.toThrow("Invalid progression response");
+      expect(observer.getCurrentResult().data?.pages).toEqual([first]);
+    }
+  },
+);

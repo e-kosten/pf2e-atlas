@@ -159,6 +159,9 @@
   border: 0;
   padding: 0;
 }
+.record-explore__tools .progression-preparation-status {
+  inset-block-start: calc(100% + var(--space-control) + 1px);
+}
 .record-explore__tools .progression-page__identity {
   display: flex;
   flex-wrap: wrap;

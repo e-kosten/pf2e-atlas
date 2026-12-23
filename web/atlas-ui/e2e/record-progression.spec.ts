@@ -5470,7 +5470,19 @@ test("follows companion prerequisites in the current reader and restores the ori
   await expect(dedication.first()).toBeVisible();
   await dedication.first().click();
   await expect(
-    list.getByRole("link", { name: /^Construct Innovation( ·|$)/ }).first(),
+    explore.getByRole("heading", { name: "Inventor Dedication", exact: true }),
+  ).toBeVisible();
+  await list
+    .getByRole("region", { name: "Choices", exact: true })
+    .getByRole("link", { name: "Choose an innovation", exact: true })
+    .click();
+  await expect(
+    list.getByText("Current path", { exact: true }).locator("xpath=ancestor::li[1]"),
+  ).toContainText("Inventor Dedication");
+  await expect(
+    list
+      .getByRole("region", { name: "Options", exact: true })
+      .getByRole("link", { name: "Construct Innovation", exact: true }),
   ).toBeVisible();
   expect(reads.length).toBeGreaterThan(0);
   expect(reads.every(Boolean)).toBe(true);

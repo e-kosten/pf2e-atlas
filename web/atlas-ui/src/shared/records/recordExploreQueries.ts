@@ -1053,7 +1053,12 @@ function validRecordOptions(
     !route.mechanism.choice
       ? route.provider
       : view.record.navigation.record_key;
-  return validOptions(page, offset, provider, choice);
+  // Continuations are checked against the initial decision in optionPagesQuery.
+  const expected =
+    offset && route?.mechanism.kind === "build_choice"
+      ? route.mechanism.choice
+      : choice;
+  return validOptions(page, offset, provider, expected);
 }
 
 function validOptions(
@@ -1076,7 +1081,7 @@ function validOptions(
             route.provider === provider &&
             route.target === navigation.record_key &&
             route.mechanism.kind === "build_choice" &&
-            (!choice || route.mechanism.choice === choice),
+            route.mechanism.choice === choice,
         ),
     )
   );
@@ -1203,8 +1208,16 @@ export function optionPagesQuery(
           true,
           scope,
         );
-        const route = view.result.page.entries[0]?.routes[0];
-        if (route && route.provider !== first.entries[0]?.routes[0]?.provider)
+        const initial = first.entries[0]?.routes[0];
+        if (
+          initial?.mechanism.kind !== "build_choice" ||
+          !validOptions(
+            view.result.page,
+            offset,
+            provider ?? initial.provider,
+            initial.mechanism.choice,
+          )
+        )
           throw invalidProgressionResponse();
         return view.result.page;
       }
