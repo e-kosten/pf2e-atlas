@@ -1,4 +1,6 @@
 import { SpellListBrowse } from "./ProgressionOutcomes";
+import { ChoiceProgression } from "./ChoiceProgression";
+import type { ProgressionTarget } from "../../app/progressionLocation";
 import { createPortal } from "react-dom";
 import type { ProviderDisclosures } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
@@ -45,7 +47,7 @@ import {
 } from "../../app/progressionLocation";
 import { onReferenceOpening } from "../../app/referenceOpening";
 import { useAtlasRouter } from "../../app/router";
-import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
+import type { RecordNavigationView } from "../../generated/atlas";
 import {
   boundReferenceMeta,
   rejectedReferenceGeneration,
@@ -56,6 +58,7 @@ import {
   progressionOpener,
   progressionPreferredMode,
   progressionVisitKey,
+  recordVisitSubject,
   scopeProgressionVisit,
   setProgressionPreferredMode,
   type ProgressionOpener,
@@ -81,6 +84,8 @@ import {
   type ProgressionOverview,
   progressionOverviewQuery,
   type ProgressionRecordRoot,
+  choiceOverviewQuery,
+  type ChoiceOverview,
   requirementOverviewQuery,
   type RequirementOverview,
 } from "./recordExploreQueries";
@@ -112,10 +117,12 @@ function matchingOpenerLinks(
   );
 }
 
-function identity(subject: ProgressionSubject) {
-  return subject.kind === "record"
-    ? `record:${subject.record_key}`
-    : `requirement:${subject.key}`;
+function identity(subject: ProgressionTarget) {
+  return JSON.stringify([
+    subject.kind,
+    subject.kind === "record" ? subject.record_key : subject.key,
+    subject.list_scope,
+  ]);
 }
 
 type FocusedGroup = {
@@ -126,7 +133,7 @@ type FocusedGroup = {
 type WorkspaceRoot = {
   focus?: ProgressionFocus;
   group?: FocusedGroup;
-  subject: ProgressionSubject;
+  subject: ProgressionTarget;
   generation: string;
 } & (
   | {
@@ -135,14 +142,23 @@ type WorkspaceRoot = {
       rules?: { title: string; navigation: RecordNavigationView };
     }
   | { kind: "requirement"; overview: RequirementOverview }
+  | {
+      kind: "choice";
+      subject: Extract<ProgressionTarget, { kind: "choice" }>;
+      overview: ChoiceOverview;
+    }
 );
 
 function recordWorkspaceRoot(
   view: ProgressionOverview | ProgressionGraphRootRead,
-  subject: ProgressionSubject,
+  subject: ProgressionTarget,
 ): WorkspaceRoot | undefined {
   const header = view.result.workspace_header;
-  if (!header?.has_progression) return;
+  if (
+    !header ||
+    (!header.has_progression && !(view.result.kind === "overview" && header.list_only))
+  )
+    return;
   const { navigation, level, title } = view.record;
   const generation = view.artifact_generation;
   const detail: ProgressionRecordRoot = {
@@ -154,7 +170,9 @@ function recordWorkspaceRoot(
       title,
       identity: view.record.identity,
     },
-    progression: header.has_progression,
+    progression: header.has_progression || !!header.list_only,
+    listOnly: header.list_only,
+    listScope: subject.list_scope,
   };
   const rules = header.rules && {
     title: header.rules.kind === "class" ? "Class rules" : "Archetype rules",
@@ -163,10 +181,17 @@ function recordWorkspaceRoot(
   return { kind: "record", detail, subject, generation, rules };
 }
 
+export function listOnly(root?: WorkspaceRoot) {
+  return (
+    root?.kind === "choice" ||
+    (root?.kind === "record" ? root.detail.listOnly : root?.overview.node.list_only)
+  );
+}
+
 export function workspaceRoot(
   client: QueryClient,
   generation?: string,
-  subject?: ProgressionSubject,
+  subject?: ProgressionTarget,
   mode: ProgressionMode = "list",
   focus?: ProgressionFocus,
 ) {
@@ -178,44 +203,94 @@ export function workspaceRoot(
       // A focused root owns only the common header and verified group.
       // Staging prepares each view independently. Keep that root mounted
       // across a switch even if the original contribution query has expired.
-      subject?.kind === "record" ? (focus ?? mode) : undefined,
+      focus ?? mode,
     ],
     meta: boundReferenceMeta(generation),
     enabled: Boolean(generation && subject),
     staleTime: Infinity,
     retry: false,
-    initialData: () => {
-      if (!generation || subject?.kind !== "record" || focus) return;
+    initialData: (): WorkspaceRoot | undefined => {
+      if (!generation || !subject || focus) return;
+      if (subject.kind === "choice") return;
+      if (subject.kind === "requirement") {
+        const overview = client.getQueryData(
+          requirementOverviewQuery(
+            subject.key,
+            generation,
+            mode === "list" ? { scope: subject.list_scope } : undefined,
+          ).queryKey,
+        );
+        return (
+          overview && ({ kind: "requirement", overview, subject, generation } as const)
+        );
+      }
       const view =
         mode === "graph"
           ? client.getQueryData(
               progressionGraphRootQuery(subject.record_key, generation).queryKey,
             )
           : client.getQueryData(
-              progressionOverviewQuery(subject.record_key, generation).queryKey,
+              progressionOverviewQuery(
+                subject.record_key,
+                generation,
+                subject.list_scope,
+              ).queryKey,
             );
       // Staged mode switches already prepared this read. Adopt its header before paint.
       return view && recordWorkspaceRoot(view, subject);
     },
     queryFn: async ({ signal }): Promise<WorkspaceRoot> => {
       if (!subject || !generation) throw new Error("Missing progression subject");
-      if (subject.kind === "requirement") {
+      if (subject.kind === "choice") {
         const overview = await client.fetchQuery(
-          requirementOverviewQuery(subject.key, generation),
+          choiceOverviewQuery(subject.key, generation, subject.list_scope),
         );
+        signal.throwIfAborted();
+        return { kind: "choice", overview, subject, generation };
+      }
+      if (subject.kind === "requirement") {
+        const read = (list: boolean) =>
+          client.fetchQuery(
+            requirementOverviewQuery(
+              subject.key,
+              generation,
+              list ? { scope: subject.list_scope } : undefined,
+            ),
+          );
+        let overview;
+        try {
+          overview = await read(mode === "list");
+        } catch (error) {
+          if (
+            mode !== "graph" ||
+            !(error instanceof AtlasApiError) ||
+            ![400, 404].includes(error.status)
+          )
+            throw error;
+          // A copied Graph URL may point at a verified List-only fact.
+          signal.throwIfAborted();
+          overview = await read(true);
+          if (!overview.node.list_only) throw error;
+        }
         signal.throwIfAborted();
         return { kind: "requirement", overview, subject, generation };
       }
-      const view =
-        mode === "graph"
-          ? await client.fetchQuery(
-              progressionGraphRootQuery(subject.record_key, generation),
-            )
-          : await client.fetchQuery(
-              progressionOverviewQuery(subject.record_key, generation),
-            );
-      signal.throwIfAborted();
-      const record = recordWorkspaceRoot(view, subject);
+      let record: WorkspaceRoot | undefined;
+      if (mode === "graph") {
+        const graph = await client.fetchQuery(
+          progressionGraphRootQuery(subject.record_key, generation),
+        );
+        signal.throwIfAborted();
+        record = recordWorkspaceRoot(graph, subject);
+      }
+      if (!record) {
+        const list = await client.fetchQuery(
+          progressionOverviewQuery(subject.record_key, generation, subject.list_scope),
+        );
+        signal.throwIfAborted();
+        if (mode === "list" || list.result.workspace_header?.list_only)
+          record = recordWorkspaceRoot(list, subject);
+      }
       if (!record)
         throw new AtlasApiError(404, "This record has no progression to explore.");
       if (focus) {
@@ -283,7 +358,7 @@ type ModeSwitch = {
 
 export function useProgressionRoot(
   generation?: string,
-  subject?: ProgressionSubject,
+  subject?: ProgressionTarget,
   mode?: ProgressionMode,
   focus?: ProgressionFocus,
 ) {
@@ -308,7 +383,7 @@ type Finder = {
 
 type WorkspaceProps = {
   active?: WorkspaceRoot;
-  subject?: ProgressionSubject;
+  subject?: ProgressionTarget;
   mode?: ProgressionMode;
   generation?: string;
   visit: string;
@@ -451,9 +526,7 @@ export function ProgressionWorkspace({
           client,
           visit,
           active.generation,
-          active.kind === "record"
-            ? active.detail.selected
-            : active.overview.node.subject,
+          active.kind === "record" ? recordVisitSubject(active.detail) : active.subject,
         )
       : undefined;
     if (target === identity(active.subject)) {
@@ -490,7 +563,7 @@ export function ProgressionWorkspace({
           progressionVisitKey(
             scopeProgressionVisit(router, visit),
             active.generation,
-            active.detail.selected,
+            recordVisitSubject(active.detail),
             "view",
           ),
           (view) =>
@@ -819,7 +892,7 @@ export function ProgressionWorkspace({
           : undefined,
       ]);
       let seedGraph: ((client: QueryClient, visit: string) => void) | undefined;
-      if (mode === "graph") {
+      if (mode === "graph" && next.kind !== "choice" && !listOnly(next)) {
         const host = canFocusTabElement(content.current)
           ? content.current
           : (finderRegion?.current ?? null);
@@ -842,6 +915,9 @@ export function ProgressionWorkspace({
           client,
           next.detail.selected.record_key,
           generation,
+          undefined,
+          undefined,
+          next.detail.listScope,
         );
       }
       if (!current()) return;
@@ -872,11 +948,15 @@ export function ProgressionWorkspace({
             visit,
             generation,
             active.kind === "record"
-              ? active.detail.selected
-              : active.overview.node.subject,
+              ? recordVisitSubject(active.detail)
+              : active.subject,
             opener,
           );
-        embedded.open(nextVisit, destination, mode ?? "list");
+        embedded.open(
+          nextVisit,
+          destination,
+          listOnly(next) ? "list" : (mode ?? "list"),
+        );
         return;
       }
       const stop = router.subscribe("onBeforeLoad", ({ toLocation }) => {
@@ -887,15 +967,15 @@ export function ProgressionWorkspace({
           client,
           visit,
           generation,
-          active.kind === "record"
-            ? active.detail.selected
-            : active.overview.node.subject,
+          active.kind === "record" ? recordVisitSubject(active.detail) : active.subject,
           opener,
         );
       });
       try {
         await router.navigate({
-          ...intent.link,
+          ...(listOnly(next) && mode === "graph"
+            ? progressionDestination(destination, "list")
+            : intent.link),
           resetScroll: false,
           state: {
             atlasProgressionVisit: nextVisit,
@@ -939,6 +1019,7 @@ export function ProgressionWorkspace({
             node: active.overview.general_companion,
             missing:
               active.overview.incoming.next_offset == null &&
+              !active.overview.incoming.facts?.length &&
               active.overview.incoming.links.every(
                 (link) => link.route.kind === "reference",
               ),
@@ -947,7 +1028,9 @@ export function ProgressionWorkspace({
     name:
       active?.kind === "record"
         ? active.detail.record.title
-        : (active?.overview.attribute?.title ??
+        : ((active?.kind === "requirement"
+            ? active.overview.attribute?.title
+            : undefined) ??
           active?.overview.node.label ??
           "Progression"),
     spellSearch:
@@ -956,7 +1039,7 @@ export function ProgressionWorkspace({
     context:
       active?.kind === "requirement"
         ? (active.overview.context ?? undefined)
-        : active?.detail.record.identity && !embedded?.outer
+        : active?.kind === "record" && active.detail.record.identity && !embedded?.outer
           ? [
               active.detail.record.identity.kind,
               active.detail.record.identity.spell_rank != null
@@ -972,7 +1055,9 @@ export function ProgressionWorkspace({
     navigation:
       active?.kind === "record"
         ? active.detail.selected
-        : (active?.overview.node.navigation ?? undefined),
+        : active?.kind === "requirement"
+          ? (active.overview.node.navigation ?? undefined)
+          : undefined,
     subject,
     mode: currentMode,
     focus: active?.focus,
@@ -995,7 +1080,11 @@ export function ProgressionWorkspace({
       {!rejected && subjectHeader && !active && (
         <ProgressionSubjectFrame
           header={subjectHeader}
-          viewControl={<ProgressionModeControl mode={currentMode ?? "list"} disabled />}
+          viewControl={
+            subject?.kind === "choice" ? null : (
+              <ProgressionModeControl mode={currentMode ?? "list"} disabled />
+            )
+          }
           content={content}
           viewSwitch={viewSwitch}
         />
@@ -1014,8 +1103,20 @@ export function ProgressionWorkspace({
               onReload={onReload}
               renderLayout={renderSubject}
             />
+          ) : active.kind === "choice" ? (
+            <ChoiceProgression
+              key={visit}
+              target={active.subject}
+              generation={active.generation}
+              overview={active.overview}
+              visit={visit}
+              onReload={onReload}
+              reloadLabel={reloadLabel}
+              renderLayout={renderSubject}
+            />
           ) : (
             <RequirementProgression
+              listScope={active.subject.list_scope}
               key={visit}
               generation={active.generation}
               overview={active.overview}
@@ -1047,8 +1148,8 @@ export function ProgressionWorkspace({
             visit,
             active.generation,
             active.kind === "record"
-              ? active.detail.selected
-              : active.overview.node.subject,
+              ? recordVisitSubject(active.detail)
+              : active.subject,
             captureOpener(trigger),
           );
         },
@@ -1269,7 +1370,7 @@ function ProgressionSubjectHeader({
     missing: boolean;
   };
   navigation?: RecordNavigationView;
-  subject: ProgressionSubject;
+  subject: ProgressionTarget;
   mode?: ProgressionMode;
   focus?: ProgressionFocus;
   viewControl: ReactNode;

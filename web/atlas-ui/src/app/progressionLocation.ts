@@ -11,6 +11,10 @@ export type ProgressionFocus = {
 
 export type ProgressionMode = "list" | "graph";
 
+// Context belongs to the visit. The backend subject and ordinary Graph keep
+// their canonical identity even while List shows a particular way to reach it.
+export type ProgressionTarget = ProgressionSubject & { list_scope?: string };
+
 export type ProgressionResults = { text: string; category: ProgressionBrowseCategory };
 export type ProgressionResultsOrigin = { visit: string; results: ProgressionResults };
 
@@ -48,7 +52,7 @@ export function progressionResultsSearch(
 
 export type ProgressionLocation =
   | {
-      subject?: ProgressionSubject;
+      subject?: ProgressionTarget;
       mode?: ProgressionMode;
       focus?: ProgressionFocus;
       results?: ProgressionResults;
@@ -59,7 +63,7 @@ export type ProgressionLocation =
 const subjectByteLimit = 4096;
 const urlAlphabet = /^[A-Za-z0-9_-]+$/;
 
-function encodeRequirement(key: string) {
+function encodeKey(key: string) {
   const bytes = new TextEncoder().encode(key);
   return btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
@@ -67,16 +71,36 @@ function encodeRequirement(key: string) {
     .replace(/=+$/, "");
 }
 
+function decodeKey(encoded: unknown) {
+  if (
+    typeof encoded !== "string" ||
+    encoded.length > Math.ceil((subjectByteLimit * 4) / 3) ||
+    !urlAlphabet.test(encoded)
+  )
+    return;
+  try {
+    const raw = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
+    if (raw.length > subjectByteLimit) return;
+    const key = new TextDecoder("utf-8", { fatal: true }).decode(
+      Uint8Array.from(raw, (character) => character.charCodeAt(0)),
+    );
+    if (encodeKey(key) === encoded) return key;
+  } catch {
+    return;
+  }
+}
+
 export function progressionSearch(
-  subject: ProgressionSubject,
+  subject: ProgressionTarget,
   mode?: ProgressionMode,
   focus?: ProgressionFocus,
 ): AtlasSearchParams {
   return {
     ...(subject.kind === "record"
       ? { record: subject.record_key }
-      : { requirement: encodeRequirement(subject.key) }),
-    ...(mode ? { view: mode } : {}),
+      : { [subject.kind]: encodeKey(subject.key) }),
+    ...(subject.list_scope ? { scope: encodeKey(subject.list_scope) } : {}),
+    ...(mode ? { view: subject.kind === "choice" ? "list" : mode } : {}),
     ...(focus && subject.kind === "record" && subject.record_key === focus.provider
       ? {
           contributor: focus.contributor,
@@ -89,7 +113,17 @@ export function progressionSearch(
 }
 
 export function progressionLocation(search: AtlasSearchParams): ProgressionLocation {
-  const { record, requirement, view, decision, contributor, role, target } = search;
+  const {
+    record,
+    requirement,
+    choice,
+    scope,
+    view,
+    decision,
+    contributor,
+    role,
+    target,
+  } = search;
   let focus: ProgressionFocus | undefined;
   if ([decision, contributor, role, target].some((value) => value !== undefined)) {
     const validKey = (key: unknown): key is string =>
@@ -111,35 +145,29 @@ export function progressionLocation(search: AtlasSearchParams): ProgressionLocat
   }
   if (view !== undefined && view !== "graph" && view !== "list")
     return { invalid: true };
+  const subjects = [record, requirement, choice].filter((value) => value !== undefined);
+  if (!subjects.length && scope === undefined)
+    return { results: progressionResults(search) };
+  if (subjects.length !== 1) return { invalid: true };
+  const context = scope === undefined ? undefined : decodeKey(scope);
+  if (scope !== undefined && !context) return { invalid: true };
+  const binding = context ? { list_scope: context } : {};
   if (record !== undefined) {
     if (
-      requirement !== undefined ||
       typeof record !== "string" ||
-      !/^[^:/\s]+:[^:/\s]+$/.test(record)
+      !/^[^:/\s]+:[^:/\s]+$/.test(record) ||
+      new TextEncoder().encode(record).length > subjectByteLimit
     )
       return { invalid: true };
     return {
-      subject: { kind: "record", record_key: record },
+      subject: { kind: "record", record_key: record, ...binding },
       mode: view,
       ...(focus ? { focus } : {}),
     };
   }
-  if (requirement === undefined) return { results: progressionResults(search) };
-  if (
-    typeof requirement !== "string" ||
-    requirement.length > Math.ceil((subjectByteLimit * 4) / 3) ||
-    !urlAlphabet.test(requirement)
-  )
-    return { invalid: true };
-  try {
-    const raw = atob(requirement.replace(/-/g, "+").replace(/_/g, "/"));
-    if (raw.length > subjectByteLimit) return { invalid: true };
-    const key = new TextDecoder("utf-8", { fatal: true }).decode(
-      Uint8Array.from(raw, (character) => character.charCodeAt(0)),
-    );
-    if (encodeRequirement(key) !== requirement) return { invalid: true };
-    return { subject: { kind: "requirement", key }, mode: view };
-  } catch {
-    return { invalid: true };
-  }
+  const key = decodeKey(subjects[0]);
+  if (!key) return { invalid: true };
+  if (choice !== undefined)
+    return { subject: { kind: "choice", key, ...binding }, mode: "list" };
+  return { subject: { kind: "requirement", key, ...binding }, mode: view };
 }

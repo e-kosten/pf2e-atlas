@@ -3008,20 +3008,19 @@ test("retires the graph visit on a late generation mismatch from another card", 
   let originalGeneration: string | undefined;
   const replacementGeneration = "b".repeat(64);
   let refreshed = false;
-  await page.route(
-    (url) => decodeURIComponent(url.pathname) === `/api/records/${PATHFINDER_AGENT}`,
-    async (route) => {
-      if (!refreshed) return route.continue();
-      const response = await route.fetch();
-      await route.fulfill({
-        response,
-        json: {
-          ...(await response.json()),
-          artifact_generation: replacementGeneration,
-        },
-      });
-    },
-  );
+  await page.route("**/api/records/detail", async (route) => {
+    const { record_key, embedded_path } = route.request().postDataJSON();
+    if (!refreshed || record_key !== PATHFINDER_AGENT || embedded_path.length)
+      return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        artifact_generation: replacementGeneration,
+      },
+    });
+  });
   await page.route("**/api/related", async (route) => {
     const body = route.request().postDataJSON();
     if (body.artifact_generation !== replacementGeneration) return route.continue();
@@ -5467,6 +5466,7 @@ test("follows companion prerequisites in the current reader and restores the ori
     .getByRole("link", { name: /^Construct Innovation( ·|$)/ })
     .first()
     .click();
+  await list.getByRole("link", { name: "Choose an innovation", exact: true }).click();
   await expect(dedication.first()).toBeVisible();
   await dedication.first().click();
   await expect(
@@ -5690,8 +5690,11 @@ test("waits for later declared choices before counting providers and keeps true 
     gate.resolve();
   }
   await expect(providers.getByRole("heading").first()).toHaveText(
-    "Available through (2)",
+    "Available through (7)",
   );
+  await expect(
+    providers.getByRole("link", { name: "Rogue Dedication", exact: true }),
+  ).toBeVisible();
   await expect(providers).toContainText("Granted if you choose Risky Surgery");
   await expect(list.getByRole("heading", { name: "Declared grants" })).toHaveText(
     "Declared grants (3)",

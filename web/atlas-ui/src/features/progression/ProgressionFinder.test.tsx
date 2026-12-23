@@ -1,3 +1,4 @@
+import { RouterTestContext } from "../../test/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { findProgressionSubjects } from "../../api/atlasApi";
@@ -111,4 +112,54 @@ it("labels rare directory groups and only reports linked heritage counts on ance
   );
   expect(screen.getAllByText("Shared source")).toHaveLength(2);
   expect(screen.getByRole("button", { name: "Other heritages" })).toBeVisible();
+});
+
+it("shows the supplied count for a List-only heritage without changing its title", async () => {
+  vi.mocked(findProgressionSubjects).mockResolvedValue({
+    artifact_generation: "generation",
+    matches: [],
+    next_offset: null,
+    directory: [
+      {
+        key: "versatile",
+        label: "Versatile heritages",
+        entries: [
+          {
+            node: {
+              subject: { kind: "record", record_key: "heritages:example" },
+              label: "Example heritage",
+              list_only: true,
+              option_count: 2,
+            },
+            explorable: false,
+            heritage_count: 0,
+          },
+        ],
+      },
+    ],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RouterTestContext>
+        <ProgressionFinder
+          active
+          criteria={{ text: "", category: "ancestries" }}
+          focusSearch={false}
+          generation="generation"
+          getBookmark={() => ({ scroll: 0 })}
+          onActivateResult={vi.fn()}
+          onCriteria={vi.fn()}
+          onEdit={vi.fn()}
+          onReload={vi.fn()}
+          setBookmark={vi.fn()}
+        />
+      </RouterTestContext>
+    </QueryClientProvider>,
+  );
+  const link = await screen.findByRole("link", { name: "Example heritage" });
+  expect(link).toHaveAttribute("href", expect.stringContaining("view=list"));
+  expect(link.closest("li")).toHaveTextContent("Leads to 2 options");
+  expect(vi.mocked(findProgressionSubjects).mock.lastCall?.[0]).toMatchObject({
+    include_option_counts: true,
+  });
 });

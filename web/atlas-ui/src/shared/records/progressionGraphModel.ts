@@ -117,7 +117,9 @@ export function recordId(navigation: RecordNavigationView) {
   return `record:${navigation.record_key}`;
 }
 
-export function graphSubject(item: GraphItem): ProgressionSubject | undefined {
+export function graphSubject(
+  item: GraphItem,
+): Exclude<ProgressionSubject, { kind: "choice" }> | undefined {
   if (item.subjectKey) return { kind: "requirement", key: item.subjectKey };
   if (item.kind === "record" && item.navigation)
     return { kind: "record", record_key: item.navigation.record_key };
@@ -126,7 +128,7 @@ export function graphSubject(item: GraphItem): ProgressionSubject | undefined {
 export function subjectId(subject: ProgressionSubject) {
   return subject.kind === "record"
     ? "record:" + subject.record_key
-    : "requirement:" + subject.key;
+    : subject.kind + ":" + subject.key;
 }
 
 export function graphItemId(item: GraphItem): string | undefined {

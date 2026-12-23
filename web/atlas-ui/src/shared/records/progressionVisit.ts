@@ -5,9 +5,9 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import type { ProgressionMode } from "../../app/progressionLocation";
+import type { ProgressionMode, ProgressionTarget } from "../../app/progressionLocation";
 import type { AtlasRouter } from "../../app/router";
-import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
+import type { RecordNavigationView } from "../../generated/atlas";
 import {
   referenceQueryMeta,
   rejectedReferenceGeneration,
@@ -15,7 +15,7 @@ import {
 import { recordReadingVisit } from "./recordExploreLocation";
 
 type VisitSubject =
-  RecordNavigationView | ProgressionSubject | { kind: "results"; tab: string };
+  RecordNavigationView | ProgressionTarget | { kind: "results"; tab: string };
 type VisitFamily = "view" | "expanded" | "graph" | "finder" | "position";
 type VisitGroup = ReturnType<typeof visitGroup>;
 export type ProgressionFeatLevel = "any" | number | null;
@@ -122,12 +122,30 @@ export function isProgressionBackEntry(router: AtlasRouter, entry: string) {
   return forRouter(router).backEntry === entry;
 }
 
+// Keep List bindings in the visit identity even when displaying the
+// unfiltered Graph. The record reader continues to use the real selection.
+export function recordVisitSubject({
+  selected,
+  listScope,
+}: {
+  selected: RecordNavigationView;
+  listScope?: string;
+}) {
+  return listScope
+    ? {
+        kind: "record" as const,
+        record_key: selected.record_key,
+        list_scope: listScope,
+      }
+    : selected;
+}
+
 export function progressionOpener(
   router: AtlasRouter,
   client: QueryClient,
   visit: string,
   generation: string,
-  subject: RecordNavigationView | ProgressionSubject,
+  subject: RecordNavigationView | ProgressionTarget,
   opener?: ProgressionOpener,
 ) {
   const group = visitGroup(scopeProgressionVisit(router, visit), generation, subject);

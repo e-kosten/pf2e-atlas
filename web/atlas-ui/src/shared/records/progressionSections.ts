@@ -79,6 +79,9 @@ export function featLevelLabel(level: number | null) {
 }
 
 export const sectionTitles = {
+  choices: "Choices",
+  direct_options: "Options",
+  facts: "Character facts",
   heritage_choice: "Heritage choices",
   parent: "Heritage of",
   prerequisites: "Prerequisites",
@@ -195,6 +198,8 @@ export function accessSection(
       return section("class_features");
     case "class_choice":
       return section("class_choices");
+    case "build_choice":
+      return section("direct_options");
     case "class_archetype_choice":
       return section("class_archetype_entries");
     case "required_dedication":
@@ -290,6 +295,9 @@ const priority = {
   invested_item_limit: 61,
   removed_features: 62,
   replaced_features: 63,
+  facts: 64,
+  choices: 78,
+  direct_options: 79,
   required_by: 70,
   referenced_by: 71,
   contributes_to: 72,

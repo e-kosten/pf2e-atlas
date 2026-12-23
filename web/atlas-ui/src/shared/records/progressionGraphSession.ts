@@ -1,3 +1,4 @@
+import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
   useQuery,
   useQueryClient,
@@ -76,7 +77,11 @@ import {
   type RelationshipFacts,
 } from "./progressionGraphInspection";
 import type { InspectorPosition } from "./progressionInspectorBookmark";
-import { progressionVisitKey, progressionVisitQueryOptions } from "./progressionVisit";
+import {
+  recordVisitSubject,
+  progressionVisitKey,
+  progressionVisitQueryOptions,
+} from "./progressionVisit";
 import {
   progressionQuery,
   type ProgressionRecordRoot,
@@ -152,7 +157,18 @@ export type ProgressionGraphRoot =
       incoming?: Extract<GraphBranchPage, { kind: "graph" }>["page"];
       incomingSettled: boolean;
     }
-  | { kind: "requirement"; generation: string; overview: RequirementOverview };
+  | {
+      kind: "requirement";
+      generation: string;
+      overview: RequirementOverview;
+      subject?: ProgressionTarget;
+    };
+
+function graphVisitSubject(root: ProgressionGraphRoot) {
+  return root.kind === "record"
+    ? recordVisitSubject(root.detail)
+    : (root.subject ?? root.overview.node.subject);
+}
 
 function readBranch<T extends BranchResponse, Key extends QueryKey>(
   options: FetchQueryOptions<T, Error, T, Key>,
@@ -179,7 +195,12 @@ export function canRestoreGraph(
   detail: ProgressionRecordRoot,
 ) {
   const saved = client.getQueryData<GraphVisitSnapshot>(
-    progressionVisitKey(visit, detail.artifact_generation, detail.selected, "graph"),
+    progressionVisitKey(
+      visit,
+      detail.artifact_generation,
+      recordVisitSubject(detail),
+      "graph",
+    ),
   );
   return Boolean(saved?.frame && !saved.staleError);
 }
@@ -591,8 +612,7 @@ export async function prepareProgressionGraph(
   if (!frame) throw new GraphClearanceError();
   const generation =
     root.kind === "record" ? root.detail.artifact_generation : root.generation;
-  const selection =
-    root.kind === "record" ? root.detail.selected : root.overview.node.subject;
+  const selection = graphVisitSubject(root);
   return (client: QueryClient, visit: string) => {
     client.setQueryData<GraphVisitSnapshot>(
       progressionVisitKey(visit, generation, selection, "graph"),
@@ -613,8 +633,7 @@ export function useProgressionGraph(
   const client = useQueryClient();
   const generation =
     root.kind === "record" ? root.detail.artifact_generation : root.generation;
-  const identity =
-    root.kind === "record" ? root.detail.selected : root.overview.node.subject;
+  const identity = useMemo(() => graphVisitSubject(root), [root]);
   const key = useMemo(
     () => progressionVisitKey(visit, generation, identity, "graph"),
     [identity, generation, visit],

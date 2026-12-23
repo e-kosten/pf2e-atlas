@@ -363,7 +363,7 @@ function ProgressionPreviewActions({
   const rejected = useRejectedReferenceGeneration(detail.artifact_generation);
   const contextual = useContextualReader();
   if (rejected) return null;
-  const graph = Boolean(detail.progression);
+  const graph = Boolean(detail.progression && !detail.progression.list_only);
   const action = (label: string, graph = false) => {
     const destination = recordProgressionDestination(detail.selected, graph);
     const Icon = graph ? GitFork : ListTree;

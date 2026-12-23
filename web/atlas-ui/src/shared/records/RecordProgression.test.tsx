@@ -122,6 +122,7 @@ function response(
   return {
     record: { navigation: rootNavigation(request.record_key), title: "Record" },
     artifact_generation: request.artifact_generation,
+    list_scope: request.list_scope,
     result,
     ...fields,
   };
@@ -1603,4 +1604,341 @@ it("groups reverse references by the qualified subject and preserves alternative
   expect(screen.getAllByRole("heading", { name: "Selected speaker" })).toHaveLength(2);
   expect(screen.getByText("Alternative prerequisite")).toBeVisible();
   expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
+});
+
+it("shows direct counts in Explore, keeping the disclosure specific to prerequisite dependents", async () => {
+  const entries: ProgressionEntryView[] = [
+    {
+      title: "Full catalog",
+      navigation: training,
+      level: 2,
+      option_count: 5,
+      has_prerequisite_dependents: true,
+      requirements: [],
+      witnesses: [],
+    },
+    {
+      title: "Offered only",
+      navigation: ancestryFeat,
+      option_count: 1,
+      requirements: [],
+      witnesses: [],
+    },
+    {
+      title: "No later choices",
+      navigation: aiuvarin,
+      requirements: [],
+      witnesses: [],
+    },
+  ];
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (request.read.kind === "overview")
+      return overview(request, { required_by: { entries } });
+    if (request.read.kind === "required_by")
+      return response(request, {
+        kind: "required_by",
+        page: { entries: [entries[2]] },
+      });
+    throw new Error("Unexpected record read");
+  });
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  const catalog = await screen.findByRole("link", { name: "Full catalog" });
+  const facts = catalog.closest("li")!.querySelector(".record-progression__facts");
+  expect(facts).toHaveTextContent("Level 2");
+  expect(facts).toHaveTextContent("Leads to 5 options");
+  expect(
+    screen.getByRole("link", { name: "Offered only" }).closest("li"),
+  ).toHaveTextContent("Leads to 1 option");
+  expect(
+    screen.queryByRole("button", { name: "Expand Offered only" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: "No later choices" }).closest("li"),
+  ).not.toHaveTextContent("Leads to");
+  expect(getProgression).toHaveBeenCalledTimes(1);
+  expect(getProgression.mock.lastCall?.[0]).toMatchObject({
+    include_build_choices: true,
+    include_option_counts: true,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Expand Full catalog" }));
+  const nested = await screen.findByRole("heading", { name: "Required by", level: 4 });
+  expect(nested).not.toHaveAttribute("data-list-section");
+  await waitFor(() =>
+    expect(screen.getAllByRole("link", { name: "No later choices" })).toHaveLength(2),
+  );
+});
+
+it("shows scoped choices and facts even if no legacy providers exist", async () => {
+  const choice = {
+    subject: { kind: "choice" as const, key: "deity" },
+    title: "Choose a deity",
+    list_scope: "deity:via-cleric",
+  };
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    overview(request, {
+      choices: [
+        {
+          ...choice,
+          option_count: 476,
+          qualifications: ["Only if you do not already have a deity."],
+        },
+      ],
+      available_through: {
+        ...emptyAccess,
+        choices: [
+          { ...choice, list_scope: "deity:member" },
+          {
+            subject: { kind: "record", record_key: heritage.record_key },
+            title: "Budding Speaker",
+            qualifications: ["Choose one of the listed feats."],
+          },
+        ],
+      },
+      facts: [
+        {
+          title: "Worship",
+          subject: { kind: "requirement", key: "worship" },
+          list_scope: "individual",
+        },
+      ],
+    }),
+  );
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  const upstream = await screen.findByRole("region", { name: "Available through" });
+  const forward = screen.getByRole("region", { name: "Choices" });
+  expect(within(upstream).getByRole("link", { name: choice.title })).toHaveAttribute(
+    "href",
+    expect.stringMatching(/choice=.+&scope=/),
+  );
+  expect(upstream).not.toHaveTextContent("Leads to");
+  expect(
+    within(upstream).getByRole("link", { name: "Budding Speaker" }),
+  ).toHaveAttribute("href", expect.stringMatching(/record=.+&view=list/));
+  expect(
+    within(upstream).getByRole("link", { name: "Read Budding Speaker" }),
+  ).toHaveAttribute("href", "/records/" + heritage.record_key);
+  expect(upstream).toHaveTextContent("Choose one of the listed feats.");
+  expect(forward).toHaveTextContent("Leads to 476 options");
+  expect(forward).toHaveTextContent("Only if you do not already have a deity.");
+  expect(screen.getByRole("link", { name: "Worship" })).toHaveAttribute(
+    "href",
+    expect.stringMatching(/requirement=.+&scope=/),
+  );
+  expect(
+    screen.queryByRole("link", { name: "Read Choose a deity" }),
+  ).not.toBeInTheDocument();
+});
+
+it("keeps an embedded candidate's scope on full links and List return without sending it to Graph", async () => {
+  const route = "v1:via-speaker";
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    switch (request.read.kind) {
+      case "overview":
+        if (request.record_key === training.record_key)
+          return overview(request, {
+            qualifications: [
+              request.list_scope === route ? "Through Speaker" : "Ordinary training",
+            ],
+            direct_options: request.list_scope
+              ? {
+                  entries: [
+                    {
+                      title: "Starting benefit",
+                      id: "benefit",
+                      navigation: ancestryFeat,
+                      level: 1,
+                      context: [],
+                      requirements: { kind: "included", tree: [], witnesses: [] },
+                      routes: [
+                        {
+                          kind: "offer",
+                          id: "starting",
+                          label: "Choice",
+                          provider: speaker.record_key,
+                          target: ancestryFeat.record_key,
+                          mechanism: { kind: "build_choice", picks: 1 },
+                        },
+                      ],
+                    },
+                  ],
+                }
+              : undefined,
+          });
+        return overview(request, {
+          choices: [
+            {
+              subject: { kind: "choice", key: "training" },
+              title: "Choose training",
+              list_scope: "training-path",
+            },
+          ],
+          direct_choice: "training",
+          direct_options: {
+            entries: [
+              {
+                title: "Speaker Training",
+                id: "training",
+                navigation: training,
+                level: 1,
+                option_count: 8,
+                has_prerequisite_dependents: true,
+                list_scope: route,
+                context: [],
+                requirements: {
+                  kind: "included",
+                  tree: [
+                    {
+                      ...buddingSpeaker,
+                      destination: {
+                        title: buddingSpeaker.label,
+                        subject: { kind: "requirement", key: "speaker" },
+                        list_scope: "speaker-path",
+                      },
+                    },
+                  ],
+                  witnesses: [],
+                },
+                routes: [
+                  {
+                    kind: "offer",
+                    id: "candidate",
+                    label: "Choice",
+                    provider: speaker.record_key,
+                    target: training.record_key,
+                    mechanism: { kind: "build_choice", choice: "training", picks: 1 },
+                  },
+                ],
+              },
+            ],
+            next_offset: null,
+          },
+        });
+      case "required_by":
+        return response(request, {
+          kind: "required_by",
+          page: {
+            entries: [
+              {
+                title: "Later training",
+                navigation: ancestryFeat,
+                requirements: [],
+                witnesses: [],
+              },
+            ],
+          },
+        });
+      case "graph_root":
+        return graphRoot(request);
+      case "graph":
+        return response(request, {
+          ...request.read,
+          subject: { kind: "record", record_key: request.record_key },
+          page: { links: [], dependents: [] },
+        });
+      default:
+        throw new Error("Unexpected read " + request.read.kind);
+    }
+  });
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  const candidate = await screen.findByRole("link", { name: "Speaker Training" });
+  expect(candidate.closest("li")).toHaveTextContent("Leads to 8 options");
+  expect(candidate).toHaveAttribute(
+    "href",
+    expect.stringMatching(/record=.+&scope=.+&view=list/),
+  );
+  const direct = screen.getByRole("region", { name: "Choose training" });
+  expect(
+    within(direct).getByRole("link", { name: buddingSpeaker.label }),
+  ).toHaveAttribute("href", expect.stringMatching(/requirement=.+&scope=/));
+  expect(
+    within(direct).getByRole("link", { name: "Read " + buddingSpeaker.label }),
+  ).toHaveAttribute("href", "/records/" + heritage.record_key);
+  expect(within(direct).getByRole("link", { name: "Choose training" })).toHaveAttribute(
+    "href",
+    expect.stringMatching(/choice=.+&scope=/),
+  );
+  fireEvent.click(
+    within(direct).getByRole("button", { name: "Expand Speaker Training" }),
+  );
+  expect(
+    await within(direct).findByRole("link", { name: "Later training" }),
+  ).toBeVisible();
+  expect(
+    within(direct).getByRole("heading", { name: "Required by", level: 4 }),
+  ).toBeVisible();
+  expect(getProgression.mock.lastCall?.[0]).toMatchObject({
+    record_key: training.record_key,
+    list_scope: route,
+    read: { kind: "required_by", offset: 0 },
+  });
+  fireEvent.click(candidate);
+  expect(await screen.findByText("Through Speaker")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Starting benefit" })).toBeVisible();
+  const full = () => screen.getByRole("link", { name: "Open full progression" });
+  expect(full()).toHaveAttribute(
+    "href",
+    expect.stringMatching(/record=.+&scope=.+&view=list/),
+  );
+  expect(
+    screen.getByRole("link", { name: "View general progression" }),
+  ).toHaveAttribute("href", expect.not.stringContaining("scope="));
+  fireEvent.click(screen.getByRole("radio", { name: "Graph" }));
+  expect(await screen.findByTestId("painted-graph")).toBeVisible();
+  expect(screen.queryByText("Through Speaker")).toBeNull();
+  expect(full()).toHaveAttribute(
+    "href",
+    expect.stringMatching(/record=.+&scope=.+&view=graph/),
+  );
+  const requests = getProgression.mock.calls.map(
+    ([request]) => request as ProgressionRequest,
+  );
+  const graph = requests.filter(
+    (request) => request.read.kind === "graph_root" || request.read.kind === "graph",
+  );
+  expect(graph.length).toBeGreaterThan(0);
+  for (const request of graph) {
+    expect(request).not.toHaveProperty("list_scope");
+    expect(request).not.toHaveProperty("include_build_choices");
+    expect(request).not.toHaveProperty("include_option_counts");
+  }
+  fireEvent.click(screen.getByRole("radio", { name: "List" }));
+  expect(await screen.findByText("Through Speaker")).toBeVisible();
+  expect(full()).toHaveAttribute(
+    "href",
+    expect.stringMatching(/record=.+&scope=.+&view=list/),
+  );
+  fireEvent.click(screen.getByRole("link", { name: "View general progression" }));
+  expect(await screen.findByText("Ordinary training")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Starting benefit" })).toBeNull();
+});
+
+it("rejects a reverse choice without its traced route and a mismatched linked options heading", async () => {
+  const choices = [
+    { subject: { kind: "choice" as const, key: "muse" }, title: "Choose a muse" },
+  ];
+  const read = () =>
+    loadProgression(
+      speaker.record_key,
+      "test",
+      { kind: "overview" },
+      new AbortController().signal,
+      true,
+    );
+  getProgression.mockImplementationOnce((request: ProgressionRequest) =>
+    overview(request, {
+      available_through: { ...emptyAccess, choices },
+    }),
+  );
+  await expect(read()).rejects.toThrow("Invalid progression response");
+  getProgression.mockImplementationOnce((request: ProgressionRequest) =>
+    overview(request, {
+      choices: [{ ...choices[0], list_scope: "one" }],
+      direct_choice: "bloodline",
+      direct_options: { entries: [], next_offset: null },
+    }),
+  );
+  await expect(read()).rejects.toThrow("Invalid progression response");
 });

@@ -1,3 +1,4 @@
+import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
   progressionScrollBounds,
   progressionScrollOwner,
@@ -270,11 +271,16 @@ export default function ProgressionGraph(props: Props) {
 export function RequirementProgressionGraph({
   generation,
   overview,
+  subject,
   ...props
-}: GraphProps & { generation: string; overview: RequirementOverview }) {
+}: GraphProps & {
+  generation: string;
+  overview: RequirementOverview;
+  subject?: ProgressionTarget;
+}) {
   const root = useMemo<ProgressionGraphRoot>(
-    () => ({ kind: "requirement", generation, overview }),
-    [generation, overview],
+    () => ({ kind: "requirement", generation, overview, subject }),
+    [generation, overview, subject],
   );
   return <GraphWorkspace {...props} root={root} />;
 }

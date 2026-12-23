@@ -74,7 +74,7 @@ export function listTarget(
         )
       : undefined);
   const section = heading?.dataset.listSection;
-  if (!section) return;
+  if (!section || ["choices", "direct_options", "facts"].includes(section)) return;
   const value = heading
     .closest("section")
     ?.querySelector<HTMLElement>("[data-progression-feat-level]")
@@ -124,6 +124,7 @@ export function ProgressionListCount({ section, count, partial, filtered }: Coun
 
 export function ProgressionListHeading({
   title,
+  titleLink,
   sectionKey,
   id,
   heading = "h2",
@@ -131,6 +132,7 @@ export function ProgressionListHeading({
   navigable = true,
 }: {
   title: string;
+  titleLink?: ReactNode;
   sectionKey?: string;
   id?: string;
   heading?: "h2" | "h3";
@@ -163,7 +165,7 @@ export function ProgressionListHeading({
       ref={captureHeading}
       tabIndex={-1}
     >
-      {title}
+      {titleLink ?? title}
       {total && <span className="progression-section-count">&nbsp;({total})</span>}
     </Heading>
   );
@@ -171,6 +173,7 @@ export function ProgressionListHeading({
 
 export function ProgressionListSection({
   title,
+  titleLink,
   sectionKey,
   children,
   controls,
@@ -181,6 +184,7 @@ export function ProgressionListSection({
   pages,
 }: {
   title: string;
+  titleLink?: ReactNode;
   sectionKey?: string;
   children: ReactNode;
   controls?: ReactNode;
@@ -194,6 +198,7 @@ export function ProgressionListSection({
   const label = (
     <ProgressionListHeading
       title={title}
+      titleLink={titleLink}
       sectionKey={sectionKey}
       id={id}
       heading={heading}
@@ -219,6 +224,7 @@ export function ProgressionListSection({
 // A read can supply several sections and several reads can supply a single
 // destination. Keep the read's body keyed independently from the heading.
 export type ListPart = Section & {
+  titleLink?: ReactNode;
   body: ReactNode;
   stream?: string;
   compact?: boolean;
@@ -241,6 +247,7 @@ export function ProgressionSections({ parts }: { parts: readonly ListPart[] }) {
       <ProgressionListSection
         key={key}
         title={first.title}
+        titleLink={first.titleLink}
         sectionKey={key}
         navigable={peers.some((p) => p.navigable !== false)}
         className={first.compact ? "record-progression__compact-rows" : undefined}

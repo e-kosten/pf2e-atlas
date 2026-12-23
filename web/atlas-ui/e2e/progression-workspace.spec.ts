@@ -6,9 +6,23 @@ import type {
 import { decodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 async function simulateLaterMedicinePage(page: Page) {
-  let continuation: ProgressionGraphPageView | undefined;
+  const continuations = new Map<string, ProgressionGraphPageView>();
   await page.route("**/api/progression/subject", async (route) => {
-    const { key, read } = route.request().postDataJSON();
+    const {
+      key,
+      read,
+      artifact_generation,
+      list_scope,
+      include_build_choices,
+      include_option_counts,
+    } = route.request().postDataJSON();
+    const visit = JSON.stringify([
+      key,
+      artifact_generation,
+      list_scope,
+      include_build_choices,
+      include_option_counts,
+    ]);
     if (!key.includes('"name":"Medicine"') || !key.includes('"minimum":"trained"'))
       return route.fallback();
     if (read.kind === "overview") {
@@ -17,7 +31,10 @@ async function simulateLaterMedicinePage(page: Page) {
       if (view.result.kind !== "overview")
         throw new Error("Expected a subject overview");
       const outgoing = view.result.outgoing;
-      continuation = { links: [], dependents: outgoing.dependents.slice(12) };
+      continuations.set(visit, {
+        links: [],
+        dependents: outgoing.dependents.slice(12),
+      });
       outgoing.dependents = outgoing.dependents.slice(0, 12);
       outgoing.next_offset = 100;
       return route.fulfill({ response, json: view });
@@ -27,11 +44,13 @@ async function simulateLaterMedicinePage(page: Page) {
       read.direction === "outgoing" &&
       read.offset === 100
     ) {
+      const continuation = continuations.get(visit);
       if (!continuation)
         throw new Error("Expected an overview before its continuation");
       return route.fulfill({
         json: {
-          artifact_generation: route.request().postDataJSON().artifact_generation,
+          artifact_generation,
+          list_scope,
           key,
           result: { ...read, page: continuation },
         },
@@ -136,10 +155,13 @@ test("stacks skill directions with outline jumps and one link per read destinati
     await expect.poll(() => offsets).toEqual([100, 200]);
     release[1].resolve();
     await broad.getByRole("button", { name: /^Heritages ·/, expanded: false }).click();
-    await expect(natureRows).toHaveCount(269);
+    await expect(
+      available.getByRole("link", { name: "Choose a deity", exact: true }),
+    ).toHaveAttribute("href", /[?&]choice=.+&scope=.+&view=list/);
+    await expect(natureRows).toHaveCount(270);
     await expect(
       outline.getByRole("button", { name: "Available through", exact: true }),
-    ).toHaveAttribute("aria-description", "94");
+    ).toHaveAttribute("aria-description", "95");
     await expect(
       outline.getByRole("button", {
         name: "Available through a skill choice",
@@ -188,7 +210,9 @@ test("regrouping a completed skill keeps the focused occurrence in view", async 
   try {
     await page.goto("/characters/progression");
     await page.getByRole("link", { name: "Trained in Nature", exact: true }).click();
-    const link = page.getByRole("link", { name: "Ancient Memories", exact: true });
+    // The deity source takes a place in the first 100. Keep this focus
+    // target in the last first-page skill row before the group settles.
+    const link = page.getByRole("link", { name: "Ancestral Longevity", exact: true });
     const top = () => link.evaluate((element) => element.getBoundingClientRect().top);
     await link.evaluate((element) => {
       element.scrollIntoView({ block: "end" });
@@ -246,7 +270,9 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
   const resume = Promise.withResolvers<void>();
   let laterProvider: ProgressionGraphPageView["links"][number] | undefined;
   await page.route("**/api/progression/subject", async (route) => {
-    const { artifact_generation, key, read } = route.request().postDataJSON();
+    const { artifact_generation, key, read, list_scope } = route
+      .request()
+      .postDataJSON();
     if (!key.includes('"name":"Medicine"') || !key.includes('"minimum":"trained"'))
       return route.fallback();
     if (read.kind === "overview") {
@@ -288,6 +314,7 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
         json: {
           artifact_generation,
           key,
+          list_scope,
           result: { ...read, page: { links: [laterProvider], dependents: [] } },
         },
         headers: {
@@ -1054,17 +1081,52 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
     "/characters/progression?record=feats-srd%3AihN8gkHSdPG9Trte&view=list",
   );
   const choices = page.getByRole("region", {
-    name: "Ancestry feat access",
+    name: "Choose an ancestry",
     exact: true,
   });
   const elf = choices.getByRole("link", { name: "Elf", exact: true });
   await expect(elf).toBeVisible();
+  const choice = choices.getByRole("link", { name: "Choose an ancestry", exact: true });
+  await expect(choice).toHaveAttribute("href", /[?&]choice=.+&scope=.+&view=list/);
+  await expect(elf.locator("xpath=ancestor::li[1]")).toContainText(
+    "Leads to 50 options",
+  );
   await expect(choices.getByText(/The GM decides/)).toHaveCount(1);
   await expect(choices).toContainText("common ancestry or one you have access to");
   await expect(choices.getByRole("link", { name: "Anadi", exact: true })).toBeVisible();
   await expect(
     choices.getByRole("link", { name: "Adapted Cantrip", exact: true }),
   ).toHaveCount(0);
+  await expect(elf).not.toHaveAttribute("href", /[?&]scope=/);
+  await choice.press("Enter");
+  await expect(page).toHaveURL(/[?&]choice=.+&scope=.+&view=list/);
+  const optionsList = page.getByRole("region", { name: "Options", exact: true });
+  const source = page.getByRole("region", { name: "Available through", exact: true });
+  await expect(source.getByText("Current path")).toBeVisible();
+  await expect(
+    source
+      .getByRole("listitem")
+      .filter({ hasText: "Current path" })
+      .getByRole("link", { name: "Adopted Ancestry", exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    optionsList.getByRole("link", { name: "Elf", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Graph", { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(
+    optionsList.getByRole("link", { name: "Elf", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "View general choice" }).click();
+  await expect(page).toHaveURL(/[?&]choice=[^&]+&view=list/);
+  await expect(
+    source.getByRole("link", { name: /View options through Adopted Ancestry/ }),
+  ).toBeVisible();
+  await expect(optionsList).toHaveCount(0);
+  await page.goBack();
+  await expect(optionsList).toBeVisible();
+  await page.goBack();
+  await expect(choice).toBeVisible();
   await elf.click();
   const feats = page.getByRole("region", { name: "Ancestry feats", exact: true });
   await feats.getByRole("combobox").click();
@@ -1595,7 +1657,16 @@ test("opens the complete ancestry feat browser after heritage and grant rules", 
       grantRead.boundingBox(),
       grantLevel.boundingBox(),
     ]);
-  expect(heritageRow!.height).toBeCloseTo(featRow!.height, 0);
+  const summary = choices
+    .getByRole("listitem")
+    .first()
+    .locator(".record-progression__facts");
+  await expect(summary).toHaveText("Leads to 1 option");
+  await expect(rows.first().locator(".record-progression__facts")).toHaveCount(0);
+  expect(heritageRow!.height).toBeCloseTo(
+    featRow!.height + (await summary.boundingBox())!.height,
+    0,
+  );
   expect(grantFact!.y).toBeGreaterThanOrEqual(grantAction!.y + grantAction!.height);
   expect(heritageAction!.height).toBeCloseTo(featAction!.height, 0);
   expect(heritageAction!.height).toBeCloseTo(grantAction!.height, 0);

@@ -1,10 +1,11 @@
+import type { ProgressionTarget } from "../../app/progressionLocation";
 import { useLayoutEffect, useRef, useState } from "react";
 import { isCancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { progressionDestination } from "../../app/destinations";
 import { useAtlasRouter } from "../../app/router";
 import type { ProgressionMode } from "../../app/progressionLocation";
-import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
+import type { RecordNavigationView } from "../../generated/atlas";
 import { canFocusTabElement } from "../../app/DesktopTabContext";
 import {
   rejectedReferenceGeneration,
@@ -15,6 +16,7 @@ import { ReferenceHelpProvider } from "./ReferenceHelp";
 import {
   ProgressionWorkspace,
   useProgressionRoot,
+  listOnly,
   workspaceRoot,
 } from "./ProgressionWorkspace";
 import { ProgressionError } from "./ProgressionError";
@@ -31,6 +33,7 @@ import {
 import {
   progressionOpener,
   progressionVisitKey,
+  recordVisitSubject,
   progressionVisitQueryOptions,
   retainProgressionVisit,
   scopeProgressionVisit,
@@ -39,7 +42,7 @@ import {
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 
 type Position = {
-  subject: ProgressionSubject;
+  subject: ProgressionTarget;
   mode: ProgressionMode;
   previousIndex?: number;
   followed?: boolean;
@@ -57,7 +60,7 @@ export type EmbeddedHost = {
   newTab: boolean;
   back?: () => void;
   changeMode: (mode: ProgressionMode) => void;
-  open: (visit: string, subject: ProgressionSubject, mode: ProgressionMode) => void;
+  open: (visit: string, subject: ProgressionTarget, mode: ProgressionMode) => void;
   follow: (snapshot: Snapshot) => void;
   full: (trigger: HTMLElement) => void;
 };
@@ -125,12 +128,13 @@ export function useProgressionTab(
       if (!current()) return;
       const record =
         root.kind === "record"
-          ? root.detail.selected.record_key === selected.record_key
+          ? !root.detail.listScope &&
+            root.detail.selected.record_key === selected.record_key
             ? detail
             : root.detail
           : undefined;
-      const identity = record?.selected ?? subject;
-      if (mode === "graph") {
+      const identity = record ? recordVisitSubject(record) : subject;
+      if (mode === "graph" && root.kind !== "choice" && !listOnly(root)) {
         const graphKey = progressionVisitKey(scoped, generation, identity, "graph");
         if (!client.getQueryData<GraphVisitSnapshot>(graphKey)?.frame) {
           const [{ prepareProgressionGraph }, graph] = await Promise.all([
@@ -154,6 +158,7 @@ export function useProgressionTab(
           generation,
           view?.featLevel,
           view?.heritageLevels,
+          record.listScope,
         );
       }
       if (!current()) return;
@@ -244,7 +249,7 @@ function ReaderSubject({
     );
   const initial: Position = {
     subject: { kind: "record", record_key: selected.record_key },
-    mode: progressionGraph ? "graph" : "list",
+    mode: progressionGraph && !detail.listOnly ? "graph" : "list",
   };
   const { data: position } = useQuery({
     ...progressionVisitQueryOptions,
@@ -257,11 +262,15 @@ function ReaderSubject({
     () => retainProgressionVisit(router, client, scoped, generation, selected),
     [router, client, scoped, generation, selected],
   );
-  const { subject, mode } = position;
-  const { active, root } = useProgressionRoot(generation, subject, mode);
-  const outer = subject.kind === "record" && subject.record_key === selected.record_key;
+  const { subject } = position;
+  const { active, root } = useProgressionRoot(generation, subject, position.mode);
+  const mode = listOnly(active) ? "list" : position.mode;
+  const outer =
+    !subject.list_scope &&
+    subject.kind === "record" &&
+    subject.record_key === selected.record_key;
   const current = outer && active?.kind === "record" ? { ...active, detail } : active;
-  const key = current?.kind === "record" ? current.detail.selected : subject;
+  const key = current?.kind === "record" ? recordVisitSubject(current.detail) : subject;
   const sourceKey = (family: "view" | "graph" | "expanded") =>
     progressionVisitKey(scoped, generation, key, family);
   function seed(
@@ -271,7 +280,8 @@ function ReaderSubject({
     full = false,
   ) {
     if (value === undefined) return;
-    const target = full && active?.kind === "record" ? active.detail.selected : key;
+    const target =
+      full && active?.kind === "record" ? recordVisitSubject(active.detail) : key;
     client.setQueryData(
       progressionVisitKey(
         scopeProgressionVisit(router, id),

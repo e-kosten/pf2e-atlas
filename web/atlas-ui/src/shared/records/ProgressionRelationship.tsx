@@ -49,11 +49,18 @@ export function ProgressionProviderColumns({
   );
 }
 
+export function optionSummary(count?: number) {
+  return count && count > 0
+    ? "Leads to " + count + (count === 1 ? " option" : " options")
+    : undefined;
+}
+
 export function ProgressionRelationshipIdentity({
   title,
   className,
   actions,
   level,
+  optionCount,
   facts,
   metadata,
   comparison,
@@ -63,11 +70,13 @@ export function ProgressionRelationshipIdentity({
   className?: string;
   actions?: ReactNode;
   level?: number | null;
+  optionCount?: number;
   facts?: readonly string[];
   metadata?: ReactNode;
   comparison?: { role: ReactNode; timing?: string; notes: readonly string[] };
   children?: ReactNode;
 }) {
+  const summary = optionSummary(optionCount);
   return (
     <div
       data-peer={comparison ? "" : undefined}
@@ -75,6 +84,9 @@ export function ProgressionRelationshipIdentity({
     >
       <div className="record-progression__name">
         <InlineContext actions={actions}>{title}</InlineContext>
+        {comparison && summary && (
+          <div className="record-progression__meta">{summary}</div>
+        )}
         {comparison &&
           facts?.map((fact, index) => (
             <div className="record-progression__meta" key={index}>
@@ -96,9 +108,10 @@ export function ProgressionRelationshipIdentity({
           {children}
         </div>
       ) : (
-        (level != null || Boolean(facts?.length) || metadata) && (
+        (level != null || summary || Boolean(facts?.length) || metadata) && (
           <div className="record-progression__meta record-progression__facts">
             {level != null && <span>Level {level}</span>}
+            {summary && <span>{summary}</span>}
             {facts?.map((fact, index) => (
               <span key={index}>{fact}</span>
             ))}
