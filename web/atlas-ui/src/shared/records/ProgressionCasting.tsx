@@ -1,6 +1,6 @@
+import { Collapse } from "antd";
 import type { ClassCastingView } from "../../generated/atlas";
 import type { RecordReferenceHandler } from "./PreparedContent";
-import { ProgressionDisclosure } from "./ProgressionRelationship";
 import { GrantTable, type ScheduleState } from "./ProgressionOutcomes";
 import { ClassRecordLink } from "./ReferenceProfiles";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
@@ -22,47 +22,59 @@ export function ProgressionCasting({
   const expanded = schedules.isOpen(key);
   return (
     <div className="progression-grant progression-casting">
-      <ProgressionDisclosure
-        label="Daily cantrips and spell slots"
-        open={expanded}
-        onOpenChange={(next) => schedules.setOpen(key, next)}
-      >
-        {expanded && (
-          <div className="reference-profile__class-links">
-            <ClassRecordLink
-              navigation={{ ...source, field: null, passage: null }}
-              landing={source}
-              onReference={open}
-            >
-              Class table
-            </ClassRecordLink>
-          </div>
-        )}
-        {expanded &&
-          notes.map(({ rule, text }) => (
-            <p key={rule.record_key}>
-              {text}{" "}
-              <ClassRecordLink
-                navigation={rootNavigation(rule.record_key)}
-                onReference={open}
-              >
-                {rule.title}
-              </ClassRecordLink>
-            </p>
-          ))}
-        {expanded &&
-          tables.map((table) => (
-            <div key={table.label} className="progression-casting__track">
-              <strong>{table.label}</strong>
-              <GrantTable
-                scrollable
-                table={table}
-                routes={new Map()}
-                schedules={schedules}
-              />
-            </div>
-          ))}
-      </ProgressionDisclosure>
+      <Collapse
+        size="small"
+        activeKey={expanded ? [key] : []}
+        onChange={(keys) => schedules.setOpen(key, keys.includes(key))}
+        destroyOnHidden
+        items={[
+          {
+            key,
+            label: <strong>Daily cantrips and spell slots</strong>,
+            children: (
+              <>
+                {tables.map((table, index) => (
+                  <div key={table.label} className="progression-casting__track">
+                    <div className="reference-profile__advancement-heading">
+                      <strong>{table.label}</strong>
+                      {index === 0 && (
+                        <ClassRecordLink
+                          navigation={{ ...source, field: null, passage: null }}
+                          landing={source}
+                          onReference={open}
+                        >
+                          Class table
+                        </ClassRecordLink>
+                      )}
+                    </div>
+                    <GrantTable
+                      scrollable
+                      table={table}
+                      routes={new Map()}
+                      schedules={schedules}
+                    />
+                  </div>
+                ))}
+                {notes.length > 0 && (
+                  <div className="progression-casting__notes">
+                    {notes.map(({ rule, text }) => (
+                      <p key={rule.record_key}>
+                        {text}{" "}
+                        <ClassRecordLink
+                          navigation={rootNavigation(rule.record_key)}
+                          onReference={open}
+                        >
+                          {rule.title}
+                        </ClassRecordLink>
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { ConfigProvider } from "antd";
 import { expect, it, vi } from "vitest";
 import { createAtlasRouter } from "../../app/router";
 import type { ClassCastingView } from "../../generated/atlas";
@@ -102,7 +103,11 @@ it("uses the class visit disclosure, named tracks and rule landings in both sche
       </QueryClientProvider>
     );
   }
-  const view = render(visit(true));
+  const view = render(visit(true), {
+    wrapper: ({ children }) => (
+      <ConfigProvider theme={{ token: { motion: false } }}>{children}</ConfigProvider>
+    ),
+  });
   expect(screen.getByRole("heading", { name: "Advancement by level" })).toBeVisible();
   expect(screen.getByRole("table", { name: "Advancement by level" })).toBeVisible();
   expect(
@@ -114,8 +119,11 @@ it("uses the class visit disclosure, named tracks and rule landings in both sche
   expect(screen.queryByRole("link", { name: "Divine spells" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Class table" })).not.toBeInTheDocument();
   const summary = "Daily cantrips and spell slots";
-  fireEvent.click(screen.getByText(summary));
+  const toggle = () => screen.getByRole("button", { name: summary });
+  expect(toggle()).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(toggle());
   view.rerender(visit(true));
+  expect(toggle()).toHaveAttribute("aria-expanded", "true");
   const source = screen.getByRole("link", { name: "Class table" });
   fireEvent.click(source);
   expect(read).toHaveBeenCalledWith(
@@ -133,6 +141,10 @@ it("uses the class visit disclosure, named tracks and rule landings in both sche
     ).toHaveTextContent(track.rows[0].cells[2].text);
   }
   const rule = screen.getByRole("link", { name: "Supreme Incarnation" });
+  const lastTable = screen.getByRole("table", { name: casting.tables[1].label });
+  expect(lastTable.compareDocumentPosition(rule)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
   fireEvent.click(rule);
   expect(read).toHaveBeenLastCalledWith(
     casting.notes[0].rule.record_key,
@@ -142,7 +154,8 @@ it("uses the class visit disclosure, named tracks and rule landings in both sche
   );
   view.rerender(visit(false));
   expect(screen.getAllByRole("table")).toHaveLength(2);
-  fireEvent.click(screen.getByText(summary));
+  fireEvent.click(toggle());
   view.rerender(visit(false));
+  expect(toggle()).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

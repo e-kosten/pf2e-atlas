@@ -2193,8 +2193,9 @@ tables need more cell spacing. Keep source-authored tables as tables.
 Use the same daily spell table in class advancement, the spellcasting
 feature and the inspector. Label each track, level and rank in the cell
 context. Keep horizontal scrolling local to the table. Restore the open
-disclosure with the Progression visit. Show the class table source inside
-that disclosure. Keep the casting feature in the class advancement rows
+bordered disclosure with the Progression visit. Keep the source link
+beside the first track heading. Place the rule notes below the last
+table, outside the scrolling area. Keep the casting feature in the class advancement rows
 and avoid linking a feature back to itself. Use ordinary subject links
 and Graph controls for spell lists. Put the editable Search action on
 the list subject and its selected graph node. For a cantrip pool, keep

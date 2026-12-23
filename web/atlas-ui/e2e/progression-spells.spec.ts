@@ -190,12 +190,15 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
   ]) {
     await page.goto(path);
     const casting = page.locator(".progression-casting");
-    const toggle = casting.getByText("Daily cantrips and spell slots");
+    const toggle = casting.getByRole("button", {
+      name: "Daily cantrips and spell slots",
+    });
     await expect(toggle).toBeVisible();
     await toggle.scrollIntoViewIfNeeded();
     await toggle.focus();
     await expect(toggle).toBeFocused();
     await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
     const tables = casting.getByRole("table");
     if (path.startsWith("/records/")) {
       await expect(tables).toHaveCount(2);
@@ -207,6 +210,16 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
         casting.getByRole("cell", { name: /^Level 20, .*Rank 10, 1/ }),
       ).toBeVisible();
     }
+    const notes = casting.locator(".progression-casting__notes");
+    await expect(notes).toBeVisible();
+    expect(
+      await notes.evaluate((footer) => {
+        const frame = footer.previousElementSibling!.querySelector('[role="region"]')!;
+        return (
+          footer.getBoundingClientRect().top >= frame.getBoundingClientRect().bottom - 1
+        );
+      }),
+    ).toBe(true);
     for (const table of await tables.all()) {
       await expect(table.getByRole("row")).toHaveCount(21);
       const pinned = await table.evaluate((t) => {
@@ -233,7 +246,8 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
     expect(
       await casting.evaluate((el) => el.scrollWidth - el.clientWidth),
     ).toBeLessThanOrEqual(1);
-    await toggle.press("Enter");
+    await toggle.press("Space");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(tables).toHaveCount(0);
   }
 });
