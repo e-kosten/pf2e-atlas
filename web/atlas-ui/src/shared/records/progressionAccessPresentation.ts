@@ -24,7 +24,9 @@ function declarationKey(route: ProgressionAccessOccurrenceView) {
     route.award?.receipt.occurrence,
     route.award?.receipt.contributor,
     route.award?.receipt.spell,
-    route.award?.condition,
+    // A contributor's condition distinguishes choice paths. Other declarations
+    // already expose their readable conditions in the description and details.
+    route.award?.receipt.contributor ? route.award.condition : undefined,
     route.evidence?.map(({ kind, navigation, occurrence }) => [
       kind,
       navigation,

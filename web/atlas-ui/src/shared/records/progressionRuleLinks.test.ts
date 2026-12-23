@@ -184,13 +184,20 @@ it("counts repeated declarations without merging different destinations or quali
     };
   }
   const first = declaration("0");
+  const second = declaration("1");
+  const unsupported = {
+    kind: "test",
+    value: { kind: "unsupported", reason: "roll_option" },
+  } as const;
+  first.award!.condition = unsupported;
+  second.award!.condition = { kind: "not", value: unsupported };
   const unique = declaration("2", passage("Different rule", 2));
   const waived = declaration("3");
   waived.qualification = {
     route_requirements: { kind: "waived" },
     prerequisite_policy: "waived",
   };
-  const routes = [first, declaration("1"), unique, waived];
+  const routes = [first, second, unique, waived];
   expect(declarationRows(routes)).toEqual([
     { route: first, count: 2 },
     { route: unique, count: 1 },

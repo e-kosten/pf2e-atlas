@@ -84,6 +84,15 @@ describe("expansion framing", () => {
     });
   });
 
+  it("keeps a visible anchor in the gutter steady for an oversized branch", () => {
+    const after = { nodes: [anchor, card("new", 500, 230)], edges: [] };
+    const view = { ...camera, x: 119 }; // Five pixels from the right edge.
+    expect(frameGraphExpansion(expansion, after, viewport, view)).toEqual({
+      view,
+      offscreen: true,
+    });
+  });
+
   it("reveals only the clipped anchor when the branch is too tall", () => {
     const after = { nodes: [anchor, card("new", 120, 700)], edges: [] };
     expect(

@@ -1761,7 +1761,7 @@ fn named_spell_label(title: &str, access: Option<atlas_domain::NamedSpellAccess>
     match access {
         None => format!("Can cast {title}"),
         Some(NamedSpellAccess::FromSpellSlot) => format!("Can cast {title} from a spell slot"),
-        Some(NamedSpellAccess::InRepertoire) => format!("Has {title} in spell repertoire"),
+        Some(NamedSpellAccess::InRepertoire) => format!("{title} in your spell repertoire"),
         Some(NamedSpellAccess::Granted { grant }) => {
             let kind = match grant {
                 SpellGrant::Bloodline => "a bloodline",

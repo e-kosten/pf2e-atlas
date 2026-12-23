@@ -48,6 +48,15 @@ function union(a: Box, b: Box): Box {
   };
 }
 
+function containsBox(bounds: Box, box: Box) {
+  return (
+    box.x >= bounds.x &&
+    box.y >= bounds.y &&
+    box.x + box.width <= bounds.x + bounds.width &&
+    box.y + box.height <= bounds.y + bounds.height
+  );
+}
+
 function closestTranslation(start: number, size: number, inset: number, space: number) {
   if (size > space) return (space - size) / 2 + inset - start;
   return Math.max(inset - start, Math.min(0, inset + space - start - size));
@@ -199,17 +208,15 @@ export function frameGraphExpansion(
   // If the whole branch fits, let it use the gutter before hiding cards.
   // revealBox centers a region that exceeds the padded bounds on either axis.
   const oversized = region.width > viewport.width || region.height > viewport.height;
-  const next = revealBox(oversized ? anchorBox : region, bounds, view);
-  const offscreen =
-    oversized &&
-    byExpansion.some((node) => {
-      const box = screenBox(nodeBox(node), next);
-      return (
-        box.x < bounds.x ||
-        box.y < bounds.y ||
-        box.x + box.width > bounds.x + bounds.width ||
-        box.y + box.height > bounds.y + bounds.height
-      );
-    });
+  if (!oversized) return { view: revealBox(region, bounds, view), offscreen: false };
+
+  // A restored or fullscreen camera can leave the card inside the gutter.
+  // When the branch cannot fit, pan only if the card itself is clipped.
+  const next = containsBox({ x: 0, y: 0, ...viewport }, anchorBox)
+    ? view
+    : revealBox(anchorBox, bounds, view);
+  const offscreen = byExpansion.some(
+    (node) => !containsBox(bounds, screenBox(nodeBox(node), next)),
+  );
   return { view: next, offscreen };
 }
