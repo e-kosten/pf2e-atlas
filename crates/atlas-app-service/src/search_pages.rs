@@ -9,6 +9,47 @@ use atlas_search::{
     ListRecordsRequest, RecordResolutionMatchKind, RecordScope, SearchPage, TextSearchRequest,
 };
 
+// The initial batch and later reads use the same admitted Boolean predicate,
+// exact award addresses, and per-result paging as the selected Search row.
+pub(crate) fn progression_matches(
+    retrieval: &atlas_search::AtlasRetrievalService,
+    filter: &atlas_domain::QueryPredicate,
+    keys: &[atlas_domain::RecordKey],
+    number: u32,
+) -> AppServiceResult<
+    std::collections::BTreeMap<atlas_domain::RecordKey, atlas_app_model::ProgressionMatchesView>,
+> {
+    let matches = retrieval.award_proofs(filter, keys, SearchPage::new(number, 3)?)?;
+    Ok(matches
+        .into_iter()
+        .map(|(key, matches)| {
+            let actions = matches
+                .proofs
+                .into_iter()
+                .map(|proof| atlas_app_model::ProgressionSearchAction {
+                    clause_id: proof.clause_id,
+                    direction: proof.direction,
+                    role: proof.role,
+                    decision: proof.decision,
+                    provider: proof.provider,
+                    contributor: proof.contributor,
+                    target: proof.target,
+                    provider_label: proof.provider_label,
+                    contributor_label: proof.contributor_label,
+                    target_label: proof.target_label,
+                })
+                .collect();
+            (
+                key,
+                atlas_app_model::ProgressionMatchesView {
+                    actions,
+                    page: search_page_view(matches.page),
+                },
+            )
+        })
+        .collect())
+}
+
 impl AtlasAppService {
     pub fn search_exact(
         &self,
@@ -221,7 +262,7 @@ impl AtlasAppService {
                                 exact_journal_pages: None,
                                 similarity: None,
                                 relationship_evidence: vec![],
-                                progression_actions: vec![],
+                                progression_matches: None,
                                 record: localized_summary_view(record, retrieval),
                                 matches: vec![],
                                 matching_sections: None,
@@ -291,29 +332,9 @@ impl AtlasAppService {
                     })
                     .collect::<AppServiceResult<Vec<_>>>()?;
                 if let Some(filter) = &award_filter {
-                    let mut actions = std::collections::BTreeMap::<_, Vec<_>>::new();
-                    for proof in retrieval.award_proofs(filter, &keys)? {
-                        let result = match proof.direction {
-                            atlas_domain::QueryRelationshipDirection::Incoming => &proof.provider,
-                            atlas_domain::QueryRelationshipDirection::Outgoing => &proof.target,
-                        };
-                        actions.entry(result.clone()).or_default().push(
-                            atlas_app_model::ProgressionSearchAction {
-                                clause_id: proof.clause_id,
-                                direction: proof.direction,
-                                role: proof.role,
-                                decision: proof.decision,
-                                provider: proof.provider,
-                                contributor: proof.contributor,
-                                target: proof.target,
-                                provider_label: proof.provider_label,
-                                contributor_label: proof.contributor_label,
-                                target_label: proof.target_label,
-                            },
-                        );
-                    }
+                    let mut matches = progression_matches(retrieval, filter, &keys, 1)?;
                     for (row, key) in rows.iter_mut().zip(&keys) {
-                        row.progression_actions = actions.remove(key).unwrap_or_default();
+                        row.progression_matches = matches.remove(key);
                     }
                 }
                 if let Some(filter) = &evidence_filter {

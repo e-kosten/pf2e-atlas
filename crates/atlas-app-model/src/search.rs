@@ -236,16 +236,23 @@ pub struct SearchResultRow {
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub similarity: Option<crate::SimilarityEvidenceView>,
     pub relationship_evidence: Vec<RelationshipEvidenceView>,
-    /// Direct awards proved by this page's filter in its reference generation.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// First page of distinct focused routes proved by the result filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub progression_actions: Vec<ProgressionSearchAction>,
+    pub progression_matches: Option<ProgressionMatchesView>,
     pub record: RecordSummaryView,
     pub matches: Vec<SearchWitnessView>,
     /// Display destinations coalesced across retrieval lanes; raw witnesses remain above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub matching_sections: Option<Vec<SearchMatchSectionView>>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressionMatchesView {
+    pub page: SearchPageView,
+    pub actions: Vec<ProgressionSearchAction>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

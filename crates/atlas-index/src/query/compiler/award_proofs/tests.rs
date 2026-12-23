@@ -157,7 +157,8 @@ fn evidence_respects_boolean_guards_and_exact_reverse_members() {
     let keys = (1..=6)
         .map(|id| RecordKey::parse(&format!("test:{id:016}")).unwrap())
         .collect::<Vec<_>>();
-    let actions = |source| read_proofs(&db, None, &parse_where(source).unwrap(), &keys).unwrap();
+    let actions =
+        |source| read_proofs(&db, None, &parse_where(source).unwrap(), &keys, 0, 3).unwrap();
     let proof = actions(
         "progression_with('test:0000000000000003','offers') || (false && progression_with('test:0000000000000004','offers'))",
     );
@@ -184,4 +185,33 @@ fn evidence_respects_boolean_guards_and_exact_reverse_members() {
     assert!(
         actions("progression_effects.exists(e, !(e.target=='test:0000000000000006'))").is_empty()
     );
+}
+
+#[test]
+fn pages_distinct_paths_per_result_after_checking_every_branch() {
+    let db = fixture();
+    let keys = (1..=6)
+        .map(|id| RecordKey::parse(&format!("test:{id:016}")).unwrap())
+        .collect::<Vec<_>>();
+    let leaf = "progression_effects.exists(e, e.target=='test:0000000000000005' || e.target=='test:0000000000000006')";
+    let query = parse_where(&format!("({leaf}) || ({leaf})")).unwrap();
+    let page = |offset| read_proofs(&db, None, &query, &keys, offset, 1).unwrap();
+    let first = page(0);
+    assert_eq!(first.len(), 2);
+    assert_eq!((first[0].total, first[1].total), (3, 2));
+    assert_eq!(first[0].provider, keys[0]);
+    assert_eq!(first[1].provider, keys[1]);
+    let second = page(1);
+    assert_eq!(second.len(), 2);
+    let third = page(2);
+    assert_eq!(third.len(), 1);
+    assert_eq!(third[0].provider, keys[0]);
+    assert!(page(3).is_empty());
+    let paths = first
+        .into_iter()
+        .chain(second)
+        .chain(third)
+        .map(|p| (p.provider, p.decision, p.contributor, p.target))
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(paths.len(), 5);
 }

@@ -1,8 +1,8 @@
 import { DEFAULT_MATCH_DISPLAY, type MatchDisplay } from "../search/searchPreferences";
 import { useContext } from "react";
 import { ReaderMatchNavigation } from "./ReaderMatchNavigation";
-import { Flex, Typography, theme } from "antd";
-import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import { Typography, theme } from "antd";
+import { ProgressionMatches } from "./ProgressionMatches";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
 import type {
@@ -48,19 +48,8 @@ export function SearchMatchContext({
           clauses?.some((clause) => clause.clause_id === item.clause_id),
         )
       : [];
-  const actions = new Map(
-    (generation && filter ? (row.progression_actions ?? []) : []).map((action) => [
-      JSON.stringify([
-        action.provider,
-        action.decision,
-        action.contributor,
-        action.target,
-        action.role,
-      ]),
-      action,
-    ]),
-  );
-  if (!sections.length && !evidence.length && !similarity && !actions.size) return null;
+  const paths = generation && filter ? row.progression_matches : undefined;
+  if (!sections.length && !evidence.length && !similarity && !paths) return null;
   return (
     <div className="reader-match-context">
       {similarity && (
@@ -104,37 +93,19 @@ export function SearchMatchContext({
           </ul>
         </section>
       )}
-      {!!actions.size && (
+      {paths && filter && generation && (
         <section aria-label="Matching progression">
           <Typography.Title level={3} style={{ fontSize: token.fontSizeLG, margin: 0 }}>
             Matching progression
           </Typography.Title>
-          <ul className="reader-match-context__sections">
-            {[...actions].map(([key, action]) => {
-              const { provider, contributor, target, decision, role } = action;
-              const label =
-                action.direction === "outgoing"
-                  ? action.provider_label
-                  : action.target_label;
-              const context = label + " with " + action.contributor_label;
-              const title = role === "offers" ? "View choice" : "View conditions";
-              return (
-                <li key={key}>
-                  <Flex wrap align="baseline" gap="small">
-                    <span>{context}</span>
-                    <ProgressionSubjectLink
-                      subject={{ kind: "record", record_key: provider }}
-                      label={action.provider_label}
-                      accessibleLabel={title + " for " + context}
-                      focus={{ provider, contributor, target, decision, role }}
-                    >
-                      {title}
-                    </ProgressionSubjectLink>
-                  </Flex>
-                </li>
-              );
-            })}
-          </ul>
+          <ProgressionMatches
+            key={JSON.stringify([generation, filter, row.record.record_key])}
+            first={paths}
+            filter={filter}
+            generation={generation}
+            resultKey={row.record.record_key}
+            onRefresh={onRefresh}
+          />
         </section>
       )}
       {!!evidence.length && (

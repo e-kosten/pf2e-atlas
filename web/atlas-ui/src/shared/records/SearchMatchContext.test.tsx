@@ -59,15 +59,24 @@ it("links each distinct contributed choice to its focused provider and respects 
       record: summaryFixture(target, "Imaginary Weapon"),
       relationship_evidence: [],
       matches: [],
-      progression_actions: [
-        action,
-        { ...action, clause_id: "second" },
-        {
-          ...action,
-          provider: "feats-srd:KgD26HpSrKyciB8f",
-          provider_label: "Parallel Breakthrough",
+      progression_matches: {
+        page: {
+          number: 1,
+          size: 3,
+          total: 2,
+          count: 2,
+          has_more: false,
+          next_page: null,
         },
-      ],
+        actions: [
+          action,
+          {
+            ...action,
+            provider: "feats-srd:KgD26HpSrKyciB8f",
+            provider_label: "Parallel Breakthrough",
+          },
+        ],
+      },
     },
     filter: { kind: "progression_with" as const, role: "offers" as const, contributor },
     generation: "current",

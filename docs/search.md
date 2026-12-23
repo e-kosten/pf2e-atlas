@@ -276,6 +276,9 @@ To work backwards, choose **Progression effect** and set its target to
 Imaginary Weapon. Use **Add contributor** to limit the results to providers
 with a matching mind on that same effect. **Psi Development** and **Parallel
 Breakthrough** both offer Imaginary Weapon, under different conditions.
+When several paths match the selected result, **Matching progression** shows
+up to three at a time. Use the page controls below the paths to see the rest.
+A path that satisfies several clauses appears once.
 
 The picker shows starting records with at least one outgoing connection of any selected
 type. Open the result’s Progression Graph to see the connections and how each

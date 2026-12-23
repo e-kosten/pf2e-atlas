@@ -704,7 +704,7 @@ test("Search progression proofs bind input and outcome on one member in both dir
   const spell = (await search(offers(contributor))).find(
     (row) => row.record.record_key === target,
   );
-  const forward = spell?.progression_actions?.find(
+  const forward = spell?.progression_matches?.actions.find(
     (action) => action.provider === provider,
   );
   expect(forward).toMatchObject({
@@ -717,7 +717,7 @@ test("Search progression proofs bind input and outcome on one member in both dir
   const feat = (await search(reverse(contributor))).find(
     (row) => row.record.record_key === provider,
   );
-  expect(feat?.progression_actions).toMatchObject([
+  expect(feat?.progression_matches?.actions).toMatchObject([
     {
       provider,
       contributor,
@@ -739,7 +739,7 @@ test("Search progression proofs bind input and outcome on one member in both dir
   ]);
   expect(
     (await search(offers(contributor, provider), "records")).every(
-      (row) => row.progression_actions === undefined,
+      (row) => row.progression_matches === undefined,
     ),
   ).toBe(true);
   const paragon = "classfeatures:QEtgbY8N2V4wTbsI";
@@ -749,4 +749,97 @@ test("Search progression proofs bind input and outcome on one member in both dir
       (row) => row.record.record_key,
     ),
   ).toEqual(["classfeatures:zOMYv2nl2gGICErA"]);
+});
+
+test("Search progression proofs page all 18 distinct Psi Development choices and restore focus", async ({
+  page,
+  request,
+}) => {
+  await showMatchingSections(page);
+  const provider = "feats-srd:HkbP5zbN2meRiP7w";
+  const search = async (filter: QueryPredicate) => {
+    const response = await request.post("/api/search/page", {
+      data: {
+        criteria: { kind: "list_records", filter },
+        page: { number: 1, size: 25 },
+        result_detail: "evidence",
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()) as SearchResultsPage;
+  };
+  const offered = await search({
+    kind: "progression_from",
+    mode: "direct",
+    link_types: ["offers"],
+    record_key: provider,
+  });
+  const targets = offered.rows.map((row) => row.record.record_key);
+  expect(targets).toHaveLength(18);
+  const reverse: QueryPredicate = {
+    kind: "exists",
+    collection: "progression_effects",
+    scope_id: "paths",
+    clause_id: "paths",
+    predicate: { kind: "in", field: "target", values: targets },
+  };
+  const filter: QueryPredicate = {
+    kind: "any_of",
+    children: [reverse, { ...reverse, scope_id: "repeat", clause_id: "repeat" }],
+  };
+  const batch = await search(filter);
+  const first = batch.rows.find(
+    (row) => row.record.record_key === provider,
+  )?.progression_matches;
+  expect(first?.page).toMatchObject({ number: 1, total: 18, count: 3, next_page: 2 });
+  const paths = [...first!.actions];
+  const continuation = (
+    number: number,
+    artifact_generation = batch.artifact_generation,
+  ) =>
+    request.post("/api/records/progression", {
+      data: {
+        record_key: provider,
+        artifact_generation,
+        read: { kind: "search_matches", filter, number },
+      },
+    });
+  for (let number = 2; number <= 6; number++) {
+    const response = await continuation(number);
+    expect(response.ok()).toBeTruthy();
+    const { result }: ProgressionView = await response.json();
+    if (result.kind !== "search_matches") throw new Error("Expected matching paths");
+    expect(result.page).toMatchObject({
+      number,
+      total: 18,
+      count: 3,
+      has_more: number < 6,
+    });
+    paths.push(...result.actions);
+  }
+  expect(paths.map((action) => action.target).sort()).toEqual([...targets].sort());
+  expect((await continuation(2, "stale")).status()).toBe(409);
+  expect((await continuation(7)).ok()).toBe(false);
+
+  await page.goto("/search?filter=" + encodeFilterUrl(reverse));
+  const results = page.getByRole("region", { name: "Search results" });
+  await results.getByRole("link", { name: /^Psi Development\b/ }).click();
+  const section = page.getByRole("region", { name: "Matching progression" });
+  const links = section.getByRole("link", { name: /^View choice/ });
+  await expect(links).toHaveCount(3);
+  const next = section.getByLabel("Next progression matches page");
+  await next.click();
+  await expect(links.first()).toHaveAccessibleName(
+    "View choice for " + paths[3].target_label + " with " + paths[3].contributor_label,
+  );
+  const href = await links.first().getAttribute("href");
+  await links.first().press("Enter");
+  await expect(
+    page
+      .locator("[data-contribution-route]")
+      .getByRole("link", { name: paths[3].target_label, exact: true }),
+  ).toBeFocused();
+  await page.goBack();
+  await expect(links.first()).toHaveAttribute("href", href!);
+  await expect(links.first()).toBeFocused();
 });

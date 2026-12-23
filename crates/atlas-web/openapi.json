@@ -21008,6 +21008,24 @@
           }
         ]
       },
+      "ProgressionMatchesView": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionSearchAction"
+            },
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/SearchPageView"
+          }
+        },
+        "required": [
+          "page",
+          "actions"
+        ],
+        "type": "object"
+      },
       "ProgressionModifierView": {
         "properties": {
           "key": {
@@ -21546,6 +21564,31 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Page matching paths for one Search result in this reference generation.",
+            "properties": {
+              "filter": {
+                "$ref": "#/components/schemas/QueryPredicateInputSchema"
+              },
+              "kind": {
+                "enum": [
+                  "search_matches"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "filter",
+              "number",
               "kind"
             ],
             "type": "object"
@@ -22357,6 +22400,27 @@
       },
       "ProgressionResult": {
         "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProgressionMatchesView"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "search_matches"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           {
             "allOf": [
               {
@@ -28594,12 +28658,9 @@
             },
             "type": "array"
           },
-          "progression_actions": {
-            "description": "Direct awards proved by this page's filter in its reference generation.",
-            "items": {
-              "$ref": "#/components/schemas/ProgressionSearchAction"
-            },
-            "type": "array"
+          "progression_matches": {
+            "$ref": "#/components/schemas/ProgressionMatchesView",
+            "description": "First page of distinct focused routes proved by the result filter."
           },
           "record": {
             "$ref": "#/components/schemas/RecordSummaryView"

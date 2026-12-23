@@ -10,6 +10,8 @@ use atlas_domain::{QueryRelationshipDirection, RecordKey};
 use rusqlite::{params_from_iter, types::Value};
 
 pub struct AwardProof {
+    /// Number of distinct focused paths for this result across all matched clauses.
+    pub total: u64,
     pub clause_id: String,
     pub direction: QueryRelationshipDirection,
     pub role: ContributionRole,
@@ -128,6 +130,8 @@ fn read_proofs(
     reader: Option<&SqliteIndexReader>,
     query: &ValidatedQuery,
     keys: &[RecordKey],
+    offset: u32,
+    limit: u32,
 ) -> Result<Vec<AwardProof>, IndexError> {
     if keys.is_empty() || !has_award_filter(query.predicate()) {
         return Ok(Vec::new());
@@ -162,7 +166,7 @@ fn read_proofs(
         );
         guards.push(format!("({guard}) IS TRUE AS branch{index}"));
         branches.push(format!(
-            "SELECT DISTINCT {id} AS clause_id,{} AS reverse,a.role,a.field_path,
+            "SELECT accepted.record_id,{id}, {},a.role,a.field_path,
                 provider.key,input.key,target.key,
                 coalesce(provider.name,provider.key),coalesce(input.name,input.key),coalesce(target.name,target.key)
              FROM accepted JOIN progression_edges a ON a.{result}=accepted.record_id
@@ -177,12 +181,32 @@ fn read_proofs(
             i32::from(reverse)
         ));
     }
+    // Repeated positive clauses may explain the same path. Retain one real
+    // witness for that path before counting or paging, independently per key.
+    let first = parameter(&mut params, i64::from(offset).into());
+    let last = parameter(&mut params, (i64::from(offset) + i64::from(limit)).into());
     let sql = format!(
         "WITH accepted AS MATERIALIZED (
             SELECT r.record_id,{} FROM records r
             JOIN json_each({requested}) requested ON r.key=requested.value
             WHERE r.document_kind<>'Macro' AND ({}) IS TRUE
-         ) {} ORDER BY 1,2,3,8,9,10,4,5,6,7",
+         ), witnesses(result_id,clause,reverse,role,decision,provider,input,target,
+                       provider_label,input_label,target_label) AS ({}),
+         ranked AS (
+            SELECT min(clause) AS proof,reverse,role,decision,provider,input,target,
+                   provider_label,input_label,target_label,
+                   count(*) OVER (PARTITION BY result_id) AS total,
+                   row_number() OVER (
+                     PARTITION BY result_id ORDER BY reverse,role,provider_label,input_label,
+                     target_label,decision,provider,input,target
+                   ) AS position, result_id
+            FROM witnesses
+            GROUP BY result_id,reverse,role,decision,provider,input,target
+         )
+         SELECT proof,reverse,role,decision,provider,input,target,
+                provider_label,input_label,target_label,total
+         FROM ranked WHERE position>{first} AND position<={last}
+         ORDER BY result_id,position",
         guards.join(","),
         tree.truth,
         branches.join(" UNION ALL ")
@@ -213,6 +237,7 @@ fn read_proofs(
             provider_label: row.get(7)?,
             contributor_label: row.get(8)?,
             target_label: row.get(9)?,
+            total: row.get(10)?,
         });
     }
     Ok(result)
@@ -223,8 +248,10 @@ impl SqliteIndexReader {
         &self,
         query: &ValidatedQuery,
         keys: &[RecordKey],
+        offset: u32,
+        limit: u32,
     ) -> Result<Vec<AwardProof>, IndexError> {
-        read_proofs(self.native()?, Some(self), query, keys)
+        read_proofs(self.native()?, Some(self), query, keys, offset, limit)
     }
 }
 

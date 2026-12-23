@@ -118,7 +118,7 @@ pub use atlas_index::SourceUnitPrice;
 mod result_order_tests;
 
 mod relationship_selection;
-pub use relationship_selection::CheckedRelationshipSelection;
+pub use relationship_selection::{AwardProofPage, CheckedRelationshipSelection};
 
 #[cfg(test)]
 mod core_search_tests;

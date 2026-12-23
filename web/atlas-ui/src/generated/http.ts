@@ -8276,6 +8276,41 @@ export interface ProgressionInlineLinkView {
   text: string;
 }
 
+export interface ProgressionSearchAction {
+  clause_id: string;
+  contributor: RecordKey;
+  contributor_label: string;
+  decision: string;
+  direction: QueryRelationshipDirection;
+  provider: RecordKey;
+  provider_label: string;
+  role: ContributionRole;
+  target: RecordKey;
+  target_label: string;
+}
+
+export interface SearchPageView {
+  /** @minimum 0 */
+  count: number;
+  has_more: boolean;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  next_page: number | null;
+  /** @minimum 0 */
+  number: number;
+  /** @minimum 0 */
+  size: number;
+  /** @minimum 0 */
+  total: number;
+}
+
+export interface ProgressionMatchesView {
+  actions: ProgressionSearchAction[];
+  page: SearchPageView;
+}
+
 export interface ProgressionPoolView {
   label: string;
   trait_key: string;
@@ -8359,6 +8394,11 @@ export type ProgressionRead = {
 } | {
   kind: 'graph_root';
 } | {
+  filter: QueryPredicateInputSchema;
+  kind: 'search_matches';
+  /** @minimum 0 */
+  number: number;
+} | {
   contributor: RecordKey;
   decision: string;
   kind: 'contribution';
@@ -8431,7 +8471,9 @@ export interface ProgressionRequest {
   record_key: string;
 }
 
-export type ProgressionResult = ProgressionOverviewView & {
+export type ProgressionResult = ProgressionMatchesView & {
+  kind: 'search_matches';
+} | ProgressionOverviewView & {
   kind: 'overview';
 } | ProgressionFamilyView & {
   kind: 'family';
@@ -8471,19 +8513,6 @@ export type ProgressionResult = ProgressionOverviewView & {
   pool: ProgressionFeatGroupPool;
   selection: ProgressionFeatGroupSelection;
 };
-
-export interface ProgressionSearchAction {
-  clause_id: string;
-  contributor: RecordKey;
-  contributor_label: string;
-  decision: string;
-  direction: QueryRelationshipDirection;
-  provider: RecordKey;
-  provider_label: string;
-  role: ContributionRole;
-  target: RecordKey;
-  target_label: string;
-}
 
 export type ProgressionSubjectRead = {
   kind: 'overview';
@@ -8739,23 +8768,6 @@ export interface RelationshipClauseSummaryView {
   record: RecordSummaryView;
   relationship: QueryRelationship;
   title: string;
-}
-
-export interface SearchPageView {
-  /** @minimum 0 */
-  count: number;
-  has_more: boolean;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  next_page: number | null;
-  /** @minimum 0 */
-  number: number;
-  /** @minimum 0 */
-  size: number;
-  /** @minimum 0 */
-  total: number;
 }
 
 export interface RelationshipEvidenceView {
@@ -9258,8 +9270,8 @@ export interface SearchResultRow {
   matches: SearchWitnessView[];
   /** Display destinations coalesced across retrieval lanes; raw witnesses remain above. */
   matching_sections?: SearchMatchSectionView[];
-  /** Direct awards proved by this page's filter in its reference generation. */
-  progression_actions?: ProgressionSearchAction[];
+  /** First page of distinct focused routes proved by the result filter. */
+  progression_matches?: ProgressionMatchesView;
   record: RecordSummaryView;
   relationship_evidence: RelationshipEvidenceView[];
   similarity?: SimilarityEvidenceView;

@@ -2,6 +2,7 @@ import { useAtlasRouter } from "../../app/router";
 import { referenceRecordTarget } from "./recordReferenceDestination";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { referenceQueryMeta } from "../queries/referenceQueries";
+import { EvidencePagination } from "./EvidencePagination";
 import { ErrorNotice } from "../feedback/ErrorNotice";
 import {
   destinationHref,
@@ -9,8 +10,8 @@ import {
   navigateDestination,
 } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
-import { Button, Pagination, Space, Typography } from "antd";
-import { cloneElement, isValidElement, useState, type AriaAttributes } from "react";
+import { Button, Space, Typography } from "antd";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AtlasApiError, getRelationshipOccurrences } from "../../api/atlasApi";
 import type {
@@ -163,22 +164,10 @@ function EvidencePage({
         })}
       </ul>
       {evidence.page.total > evidence.page.size && (
-        <Pagination
-          size="small"
-          simple
+        <EvidencePagination
+          page={evidence.page}
+          label="links"
           current={page}
-          pageSize={evidence.page.size}
-          total={evidence.page.total}
-          showSizeChanger={false}
-          itemRender={(_number, type, element) =>
-            (type === "prev" || type === "next") &&
-            isValidElement<AriaAttributes>(element)
-              ? cloneElement(element, {
-                  "aria-label":
-                    type === "prev" ? "Previous links page" : "Next links page",
-                })
-              : element
-          }
           disabled={changed || query.isFetching}
           onChange={setPage}
         />

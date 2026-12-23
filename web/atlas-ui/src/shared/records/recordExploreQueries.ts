@@ -112,6 +112,21 @@ function matchesProgressionRead<Read extends ProgressionRead>(
     );
   }
   if (view.result.kind !== read.kind) return false;
+  if (view.result.kind === "search_matches") {
+    const { actions, page } = view.result;
+    const key = view.record.navigation.record_key;
+    return (
+      read.kind === "search_matches" &&
+      page.number === read.number &&
+      page.count === actions.length &&
+      actions.length > 0 &&
+      actions.length <= page.size &&
+      actions.every(
+        (action) =>
+          (action.direction === "incoming" ? action.provider : action.target) === key,
+      )
+    );
+  }
   const expected =
     "include_entry_requirements" in read && read.include_entry_requirements
       ? "included"

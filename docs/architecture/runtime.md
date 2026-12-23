@@ -1373,6 +1373,13 @@ level cap. Native ancestry offers use the same verified membership in the
 Search starting-record picker and Graph's native ancestry lane. Preparation resolves declared grants and projects their Search roles.
 Graph reads the selected connections and their addressed effects. Search
 uses the roles on the edges without decoding the grant bodies.
+
+A Search page with match evidence batches the first three verified progression
+paths per result. Each distinct provider, decision, input, role and target
+retains one matching positive clause and direction. The query deduplicates
+paths before counting and paging. Further pages use the same predicate and
+result through a generation-bound `search_matches` Progression read. Opening
+a path resolves its logical keys through the ordinary contribution read.
 Qualified casting and build conditions retain their authored context in Graph.
 
 Search walks selected connections with a deduplicating recursive read.

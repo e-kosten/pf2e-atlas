@@ -475,6 +475,7 @@ impl Followup<'_> {
             }
             ProgressionResult::Prerequisites { .. }
             | ProgressionResult::GraphRoot { .. }
+            | ProgressionResult::SearchMatches(_)
             | ProgressionResult::Family(_)
             | ProgressionResult::FeatGroups { .. } => {}
             ProgressionResult::RequiredBy { page } => {
@@ -1670,7 +1671,9 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 println!("No progression recorded.");
             }
         }
-        ProgressionResult::Family(_) | ProgressionResult::FeatGroups { .. } => {}
+        ProgressionResult::SearchMatches(_)
+        | ProgressionResult::Family(_)
+        | ProgressionResult::FeatGroups { .. } => {}
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => {
             heading("Prerequisites");

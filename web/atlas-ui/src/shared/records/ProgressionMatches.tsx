@@ -1,0 +1,122 @@
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Flex } from "antd";
+import type { QueryPredicate, ProgressionMatchesView } from "../../generated/atlas";
+import { ErrorNotice } from "../feedback/ErrorNotice";
+import {
+  boundReferenceMeta,
+  isArtifactGenerationChanged,
+} from "../queries/referenceQueries";
+import { EvidencePagination } from "./EvidencePagination";
+import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import { progressionQuery } from "./recordExploreQueries";
+import { useRecordReadingVisit } from "./recordExploreLocation";
+
+type Props = {
+  first: ProgressionMatchesView;
+  filter: QueryPredicate;
+  generation: string;
+  resultKey: string;
+  onRefresh?: () => Promise<void>;
+};
+
+export function ProgressionMatches(props: Props) {
+  const { first } = props;
+  return first.page.has_more ? (
+    <PagedMatches {...props} />
+  ) : (
+    <Paths actions={first.actions} />
+  );
+}
+
+function PagedMatches({ first, filter, generation, resultKey, onRefresh }: Props) {
+  const visit = useRecordReadingVisit();
+  const client = useQueryClient();
+  // Restore the page containing the original link before the reader focuses it on Back.
+  const key = useMemo(
+    () => ["progression-matches", visit, generation, resultKey, filter],
+    [visit, generation, resultKey, filter],
+  );
+  const { data: previous } = useQuery({
+    queryKey: key,
+    meta: boundReferenceMeta(generation),
+    enabled: false,
+    initialData: first,
+  });
+  const [requested, request] = useState<number>();
+  const number = requested ?? previous.page.number;
+  const query = useQuery({
+    ...progressionQuery(resultKey, generation, {
+      kind: "search_matches",
+      filter,
+      number,
+    }),
+    enabled: number !== 1,
+  });
+  const matches = number === 1 ? first : (query.data?.result ?? previous);
+  useEffect(() => {
+    if (matches.page.number !== previous.page.number)
+      client.setQueryData<ProgressionMatchesView>(key, {
+        page: matches.page,
+        actions: matches.actions,
+      });
+  }, [client, key, matches, previous]);
+  const changed = isArtifactGenerationChanged(query.error);
+  return (
+    <div aria-busy={query.isFetching}>
+      {query.error && (
+        <ErrorNotice
+          title="Unable to update progression matches"
+          description="Previously loaded matches remain below."
+          error={query.error}
+          action={
+            <Button
+              size="small"
+              disabled={changed && !onRefresh}
+              onClick={() => (changed ? void onRefresh?.() : void query.refetch())}
+            >
+              {changed ? "Refresh results" : "Retry"}
+            </Button>
+          }
+        />
+      )}
+      <Paths actions={matches.actions} />
+      <EvidencePagination
+        label="progression matches"
+        current={matches.page.number}
+        page={first.page}
+        disabled={changed || query.isFetching}
+        onChange={request}
+      />
+    </div>
+  );
+}
+
+function Paths({ actions }: Pick<ProgressionMatchesView, "actions">) {
+  return (
+    <ul className="reader-match-context__sections">
+      {actions.map((action) => {
+        const { provider, contributor, target, decision, role } = action;
+        const label =
+          action.direction === "outgoing" ? action.provider_label : action.target_label;
+        const context = label + " with " + action.contributor_label;
+        const title = role === "offers" ? "View choice" : "View conditions";
+        return (
+          <li key={JSON.stringify([provider, contributor, target, decision, role])}>
+            <Flex wrap align="baseline" gap="small">
+              <span>{context}</span>
+              <ProgressionSubjectLink
+                subject={{ kind: "record", record_key: provider }}
+                label={action.provider_label}
+                accessibleLabel={title + " for " + context}
+                focus={{ provider, contributor, target, decision, role }}
+              >
+                {title}
+              </ProgressionSubjectLink>
+            </Flex>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

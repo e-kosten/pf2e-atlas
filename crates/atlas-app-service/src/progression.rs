@@ -248,6 +248,21 @@ impl AtlasAppService {
                         limit,
                     )?,
                 },
+                ProgressionRead::SearchMatches { filter, number } => {
+                    let matches = crate::search_pages::progression_matches(
+                        retrieval,
+                        &filter,
+                        std::slice::from_ref(&key),
+                        number,
+                    )?
+                    .remove(&key)
+                    .ok_or_else(|| {
+                        AppServiceError::invalid_request(
+                            "No matching progression paths on this page.",
+                        )
+                    })?;
+                    ProgressionResult::SearchMatches(matches)
+                }
                 ProgressionRead::Contribution {
                     contributor,
                     decision,
@@ -719,7 +734,7 @@ fn companion_capabilities(
             add_companion_capabilities(&overview.prerequisites, &mut capabilities);
             page(&overview.required_by, &mut capabilities);
         }
-        ProgressionResult::Family(_) => {}
+        ProgressionResult::Family(_) | ProgressionResult::SearchMatches(_) => {}
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => {
             add_companion_capabilities(prerequisites, &mut capabilities);

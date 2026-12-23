@@ -48,6 +48,11 @@ pub enum ProgressionRead {
     Family {},
     Prerequisites {},
     GraphRoot {},
+    /// Page matching paths for one Search result in this reference generation.
+    SearchMatches {
+        filter: Box<atlas_domain::QueryPredicate>,
+        number: u32,
+    },
     Contribution {
         contributor: atlas_domain::RecordKey,
         decision: String,
@@ -132,6 +137,7 @@ impl ProgressionRead {
             } => *include_entry_requirements,
             Self::Family {}
             | Self::Prerequisites {}
+            | Self::SearchMatches { .. }
             | Self::Contribution { .. }
             | Self::GraphRoot {}
             | Self::RequiredBy { .. }
@@ -150,6 +156,7 @@ impl ProgressionRead {
             Self::Overview { .. }
             | Self::Family {}
             | Self::Prerequisites {}
+            | Self::SearchMatches { .. }
             | Self::Contribution { .. }
             | Self::GraphRoot {}
             | Self::AvailableThrough { .. } => 0,
@@ -1310,6 +1317,7 @@ pub struct ProgressionRecordView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionResult {
+    SearchMatches(crate::ProgressionMatchesView),
     Overview(Box<ProgressionOverviewView>),
     Family(ProgressionFamilyView),
     Prerequisites {

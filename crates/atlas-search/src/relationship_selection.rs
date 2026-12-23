@@ -20,6 +20,11 @@ pub(crate) struct PreparedFilter {
     selections: Vec<(QueryRecordSelection, CheckedRelationshipSelection)>,
 }
 
+pub struct AwardProofPage {
+    pub proofs: Vec<atlas_index::query::AwardProof>,
+    pub page: crate::SearchPageInfo,
+}
+
 impl AtlasRetrievalService {
     pub fn connected_record_keys(
         &self,
@@ -228,9 +233,28 @@ impl AtlasRetrievalService {
         &self,
         filter: &QueryPredicate,
         keys: &[RecordKey],
-    ) -> Result<Vec<atlas_index::query::AwardProof>, SearchError> {
+        page: crate::SearchPage,
+    ) -> Result<std::collections::BTreeMap<RecordKey, AwardProofPage>, SearchError> {
+        use atlas_domain::QueryRelationshipDirection;
         let query = self.validate_filter(filter)?;
-        Ok(self.index.award_proofs(&query, keys)?)
+        let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for proof in self
+            .index
+            .award_proofs(&query, keys, page.offset()?, page.size())?
+        {
+            let result = match proof.direction {
+                QueryRelationshipDirection::Incoming => &proof.provider,
+                QueryRelationshipDirection::Outgoing => &proof.target,
+            };
+            groups.entry(result.clone()).or_default().push(proof);
+        }
+        groups
+            .into_iter()
+            .map(|(key, proofs)| {
+                let page = crate::SearchPageInfo::from_page(page, proofs.len(), proofs[0].total)?;
+                Ok((key, AwardProofPage { page, proofs }))
+            })
+            .collect()
     }
 
     pub fn relationship_proofs(
