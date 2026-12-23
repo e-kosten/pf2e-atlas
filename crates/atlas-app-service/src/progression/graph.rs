@@ -498,7 +498,8 @@ pub(super) fn record_paths(
         }
     }
     if benefits && scope.is_none_or(|s| s == Scope::CompanionAccess) {
-        let choices = retrieval.companion_choices(key, source_direction, offset, limit)?;
+        let choices =
+            retrieval.companion_choices(key, source_direction, offset, limit, options.choices)?;
         if choices.has_more {
             response.next_offset = Some(offset + limit);
         }
@@ -533,7 +534,8 @@ pub(super) fn record_paths(
             ));
         }
     }
-    if direction == ProgressionPathDirection::Outgoing
+    if benefits
+        && direction == ProgressionPathDirection::Outgoing
         && scope.is_none_or(|scope| scope == Scope::CompanionAccess)
     {
         companion_links(

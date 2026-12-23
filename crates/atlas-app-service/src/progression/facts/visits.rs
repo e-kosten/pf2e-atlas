@@ -9,15 +9,30 @@ fn reverse_choice(
     let Some(choice) = target.choice() else {
         return Ok(None);
     };
+    reverse_path(retrieval, target, binding, choice)
+}
+
+fn reverse_path(
+    retrieval: &ListProjection<'_>,
+    target: &Target,
+    binding: &Binding,
+    choice: BuildChoice,
+) -> AppServiceResult<Option<ProgressionListLinkView>> {
     let scope = ChoiceScope {
         route: None,
         choice,
-        provider: None,
+        provider: binding.provider.clone(),
         prior: None,
         member: binding.member.as_ref().or_else(|| target.member()).cloned(),
         fact: Some(key(target)?),
     };
-    if choices::providers(retrieval, &scope)?.is_empty() {
+    let providers = choices::providers(retrieval, &scope)?;
+    if providers.is_empty()
+        || binding
+            .provider
+            .as_ref()
+            .is_some_and(|provider| !providers.contains(provider))
+    {
         return Ok(None);
     }
     if matches!(
@@ -101,6 +116,7 @@ fn worship_related(
         individual: true,
         member: member.cloned(),
         skill: None,
+        provider: None,
     };
     let supports_individual = has_individual_requirement(&retrieval.catalog)
         && (member.is_none()
@@ -121,6 +137,7 @@ fn worship_related(
             individual: false,
             member: member.cloned(),
             skill: None,
+            provider: None,
         },
     )?
     .is_some()
@@ -139,6 +156,9 @@ fn describe(
     node: &mut ProgressionSubjectView,
 ) -> AppServiceResult<()> {
     node.list_scope = binding.encode();
+    if binding.provider.is_some() {
+        training::describe(retrieval, target, binding, node)?
+    }
     if let Some(skill) = &binding.skill {
         node.qualifications.push(format!(
             "You need Assurance and expert proficiency in {skill}."
@@ -269,10 +289,10 @@ fn outgoing(
 fn sources(
     retrieval: &ListProjection<'_>,
     subject: &str,
-    shared: Option<ProgressionListLinkView>,
+    shared: Vec<ProgressionListLinkView>,
     binding: &Binding,
 ) -> AppServiceResult<Vec<ProgressionListLinkView>> {
-    let mut extra = Vec::from_iter(shared);
+    let mut extra = shared;
     let mut local = retrieval.fact_contributions(&retrieval.catalog, subject)?;
     if let Some(skill) = &binding.skill {
         local.retain_mut(|link| {
@@ -324,6 +344,11 @@ pub(in crate::progression) fn subject(
         return Ok(Some(ordinary));
     };
     let binding = Binding::parse(request.list_scope.as_deref())?;
+    if binding.provider.is_some()
+        && (!matches!(target, Target::Trained(_)) || binding.member.is_none())
+    {
+        return Err(invalid());
+    }
     if target == Target::Individual || binding.member.is_some() && target.member().is_some() {
         return Err(invalid());
     }
@@ -348,13 +373,20 @@ pub(in crate::progression) fn subject(
         }
         target = Target::Individual;
     }
-    let shared = reverse_choice(retrieval, &target, &binding)?;
-    if binding.member.is_some() && shared.is_none() {
+    let mut shared = Vec::new();
+    for &choice in BuildChoice::ALL {
+        if target.permits(choice)
+            && let Some(link) = reverse_path(retrieval, &target, &binding, choice)?
+        {
+            shared.push(link);
+        }
+    }
+    if binding.member.is_some() && shared.is_empty() {
         return Err(invalid());
     }
     let mut result = if visit.is_some() {
         workspace::subject_result(retrieval, request)?
-    } else if shared.is_some() {
+    } else if !shared.is_empty() {
         let name = target
             .member()
             .map(|m| member_title(retrieval, m))

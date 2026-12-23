@@ -1,4 +1,5 @@
 use super::*;
+mod inventory;
 fn key(key: &str) -> RecordKey {
     RecordKey::parse(key).unwrap()
 }
@@ -123,6 +124,80 @@ fn audit_build_choices() {
         }
     }
     assert!(failures.is_empty(), "{failures:?}");
+    assert!(
+        catalog
+            .routes
+            .iter()
+            .all(|r| !r.candidates.contains(&r.provider))
+    );
+    let conservator = key("backgrounds:Ods1qOZ8CTCru8XQ");
+    let pair = &catalog.paired[&conservator];
+    assert_eq!(pair[&key("feats-srd:ASy9AKEIRxPYUi5o")], "Crafting");
+    assert_eq!(pair[&key("feats-srd:W6Gl9ePmItfDHji0")], "Thievery");
+    let weapon = key("classfeatures:bok3P78CMchFibxC");
+    let blunt = key("classfeatures:O3r84Uv6HytaSIbX");
+    let terms = qualifications::qualifications(
+        catalog,
+        catalog.from_provider(&weapon).next().unwrap(),
+        &blunt,
+    );
+    assert_eq!(
+        terms,
+        ["Requires a ranged weapon. Incompatible with a thrown weapon or an advanced weapon."]
+    );
+    let wizard = key("classfeatures:xYYhJtGhFSWNifcO");
+    assert_eq!(
+        catalog
+            .from_provider(&wizard)
+            .next()
+            .unwrap()
+            .candidates
+            .len(),
+        5
+    );
+    let initial = key("classfeatures:IDBB44egwiQ4qZNh");
+    let first = catalog.from_provider(&initial).next().unwrap();
+    assert_eq!(
+        totals::scoped(
+            catalog,
+            &key("classfeatures:X11Y3T1IzmtNqGMV"),
+            None,
+            Some(Terms::Standard),
+            Some(first)
+        )
+        .direct
+        .len(),
+        4
+    );
+    let excluded = key("feats-srd:EOmTf95t03y4IGdp");
+    let reverse = ListProjection::focused(&retrieval, Some(&excluded), false).unwrap();
+    for data in [catalog, &reverse.catalog] {
+        let mut checked = 0;
+        for r in data
+            .routes
+            .iter()
+            .filter(|r| matches!(r.decision.mode, Terms::Fury | Terms::InstinctAbility))
+        {
+            checked += 1;
+            assert!(!r.candidates.contains(&excluded));
+        }
+        assert_eq!(checked, 2);
+    }
+    let air = key("classfeatures:vEiENk0IzuzRQesp");
+    let gate = catalog
+        .from_provider(&air)
+        .find(|r| r.decision.choice == Some(BuildChoice::Gate))
+        .unwrap();
+    for element in &gate.candidates {
+        let filtered = totals::scoped(catalog, element, None, Some(gate.decision.mode), Some(gate));
+        assert!(!filtered.direct.is_empty());
+        assert!(
+            filtered
+                .direct
+                .iter()
+                .all(|k| catalog.level(k).unwrap() <= 5)
+        );
+    }
     let orders = catalog
         .from_provider(&key("feats-srd:9onf3uGvZRnNLPR6"))
         .find(|r| r.decision.choice == Some(BuildChoice::Order))

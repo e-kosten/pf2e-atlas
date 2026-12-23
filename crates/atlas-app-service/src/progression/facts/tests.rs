@@ -112,6 +112,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
                 individual: true,
                 member,
                 skill: None,
+                provider: None,
             },
         )
     };
@@ -162,6 +163,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
                 individual: false,
                 member: Some(pantheon),
                 skill: None,
+                provider: None,
             },
         ),
     );
@@ -524,6 +526,7 @@ fn audit_fact_round_trips() {
         member: None,
         individual: true,
         skill: None,
+        provider: None,
     };
     let (_, incoming, _) = overview(&projection, &request(&follows(), herald));
     let read = ProgressionSubjectRequest {
@@ -650,4 +653,195 @@ fn audit_fact_round_trips() {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX at the pinned source"]
+fn audit_member_training() {
+    use std::collections::BTreeSet;
+    let reader = super::super::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
+    );
+    let projection = ListProjection::focused(&reader, None, false).unwrap();
+    let catalog = &projection.catalog;
+    let cases: &[(&str, &str, &[&str])] = &[
+        (
+            "feats-srd:vhw3n86TEs6laopA",
+            "classfeatures:u4nlOzPj2WHkIj9l",
+            &["Diplomacy"],
+        ),
+        (
+            "feats-srd:9onf3uGvZRnNLPR6",
+            "classfeatures:u4nlOzPj2WHkIj9l",
+            &[],
+        ),
+        (
+            "feats-srd:5UQagWB13Z8xR5Z6",
+            "classfeatures:vhW3glAaEfq2DKrw",
+            &["Diplomacy", "Religion"],
+        ),
+        (
+            "feats-srd:CN7tu5H6wTe9ENmO",
+            "classfeatures:vhW3glAaEfq2DKrw",
+            &[],
+        ),
+        (
+            "feats-srd:y0vdu6DGhKKElmE6",
+            "classfeatures:FdLx4VODZEYLGOK9",
+            &["Arcana"],
+        ),
+        (
+            "feats-srd:y0vdu6DGhKKElmE6",
+            "classfeatures:v2JQB6j3VIKWqPpQ",
+            &["Religion"],
+        ),
+        (
+            "feats-srd:USt0jwK8XI5loG4E",
+            "classfeatures:qRLRrHf0kzaJ7xt0",
+            &["Deception", "Intimidation"],
+        ),
+        (
+            "feats-srd:OUNj8nXTHwGcEdlh",
+            "classfeatures:RI2EMRBBPNSoTJXu",
+            &["Nature"],
+        ),
+        (
+            "feats-srd:SwzPqEsLzZpNufvm",
+            "classfeatures:hippAZGFRtFd26dd",
+            &["Diplomacy", "Religion"],
+        ),
+        (
+            "feats-srd:eAlrvPVb8qt8Lruw",
+            "classfeatures:4lGhbEjlEoGP4scl",
+            &["Acrobatics", "Diplomacy"],
+        ),
+        (
+            "feats-srd:CbfszeYw3cf99kdv",
+            "classfeatures:X11Y3T1IzmtNqGMV",
+            &[],
+        ),
+    ];
+    for &(source, member, expected) in cases {
+        let provider = id(source);
+        let member = id(member);
+        let route = catalog
+            .from_provider(&provider)
+            .find(|r| r.candidates.contains(&member))
+            .unwrap();
+        let choice = route.decision.choice.unwrap();
+        let member_links = member_facts(
+            catalog,
+            route,
+            &member,
+            &member_title(&projection, &member).unwrap(),
+            &[],
+            true,
+        )
+        .unwrap();
+        let training_links = member_links
+            .iter()
+            .filter_map(|link| {
+                let ProgressionSubject::Requirement { key } = &link.subject else {
+                    return None;
+                };
+                let Target::Trained(name) = Target::from_key(key)? else {
+                    return None;
+                };
+                Some((name, link))
+            })
+            .collect::<Vec<_>>();
+        let actual = training_links
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(actual, expected.iter().copied().collect(), "{source}");
+        for skill in [
+            "Diplomacy",
+            "Religion",
+            "Arcana",
+            "Society",
+            "Stealth",
+            "Nature",
+            "Intimidation",
+            "Acrobatics",
+        ] {
+            let target = Target::Trained(skill.into());
+            assert_eq!(
+                atlas_search::facts::matches(
+                    &key(&target).unwrap(),
+                    &provider,
+                    &route.decision,
+                    &member,
+                    catalog
+                ),
+                expected.contains(&skill),
+                "{source} {skill}"
+            );
+        }
+        for (name, link) in training_links {
+            let binding = Binding::parse(link.list_scope.as_deref()).unwrap();
+            let req = request(&Target::Trained(name), binding);
+            let (node, incoming, _) = overview(&projection, &req);
+            assert!(
+                node.qualifications
+                    .iter()
+                    .any(|n| n.contains("already trained")),
+                "{source} {:?}",
+                node.qualifications
+            );
+            assert_eq!(incoming.facts.len(), 1);
+            let upstream = &incoming.facts[0];
+            assert_eq!(upstream.title, choices::title(choice));
+            let req = ProgressionSubjectRequest {
+                read: ProgressionSubjectRead::ChoiceOverview {},
+                key: choice.id().into(),
+                list_scope: upstream.list_scope.clone(),
+                ..req
+            };
+            let ProgressionSubjectResult::ChoiceOverview {
+                active: Some(active),
+                options: Some(options),
+                ..
+            } = choices::subject(&projection, &req).unwrap()
+            else {
+                unreachable!()
+            };
+            assert_eq!(
+                active.provider.subject,
+                ProgressionSubject::Record {
+                    record_key: source.to_owned()
+                }
+            );
+            let candidate = options
+                .entries
+                .iter()
+                .find(|e| e.navigation.record_key == member.to_string())
+                .unwrap();
+            assert!(candidate.facts.contains(link));
+        }
+    }
+    let (_, incoming, _) = overview(
+        &projection,
+        &request(&Target::Trained("Diplomacy".into()), Binding::default()),
+    );
+    for choice in [
+        BuildChoice::Deity,
+        BuildChoice::Order,
+        BuildChoice::Bloodline,
+        BuildChoice::Eidolon,
+        BuildChoice::Methodology,
+        BuildChoice::Style,
+        BuildChoice::Root,
+    ] {
+        assert_eq!(
+            incoming
+                .facts
+                .iter()
+                .filter(|l| l.title == choices::title(choice))
+                .count(),
+            1,
+            "{choice:?}"
+        );
+    }
+    assert!(!incoming.links.is_empty());
 }

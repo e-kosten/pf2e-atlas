@@ -16,6 +16,21 @@ pub(super) fn destinations<'a>(
     ordinary: Option<&BuildOptions>,
     mode: Option<Terms>,
 ) -> Destinations<'a> {
+    scoped(catalog, key, ordinary, mode, None)
+}
+
+pub(super) fn scoped<'a>(
+    catalog: &'a BuildCatalog,
+    key: &RecordKey,
+    ordinary: Option<&BuildOptions>,
+    mode: Option<Terms>,
+    selected: Option<&BuildRoute>,
+) -> Destinations<'a> {
+    let gate_level = selected
+        .filter(|r| {
+            r.decision.choice == Some(BuildChoice::Gate) && r.decision.mode == Terms::Standard
+        })
+        .map(|r| catalog.level(&r.provider).unwrap_or(1));
     let mut shared = BTreeMap::new();
     let mut local = Vec::new();
     let mut direct = BTreeSet::new();
@@ -26,7 +41,9 @@ pub(super) fn destinations<'a>(
         // choice is also visible as an immediate pick and counts once.
         let mut available = BTreeSet::new();
         if let Some(o) = ordinary {
-            available.extend(o.dependents.iter().cloned());
+            if mode != Some(Terms::Borrowed) {
+                available.extend(o.dependents.iter().cloned());
+            }
             if matches!(mode, Some(Terms::AdditionalOrder | Terms::AdditionalMuse)) {
                 direct.clone_from(&o.starting);
             }
@@ -49,7 +66,15 @@ pub(super) fn destinations<'a>(
         } else if route.decision.mode != Terms::Specialization || route.decision.via.is_some() {
             // The original school already exposes its declared offers.
             local.push(route);
-            direct.extend(route.candidates.iter().cloned());
+            direct.extend(
+                route
+                    .candidates
+                    .iter()
+                    .filter(|k| {
+                        gate_level.is_none_or(|max| catalog.level(k).is_some_and(|n| n <= max))
+                    })
+                    .cloned(),
+            );
         }
     }
     others.extend(direct.iter().cloned());
@@ -175,19 +200,28 @@ pub(super) fn candidates(
     retrieval: &ListProjection<'_>,
     page: &mut ProgressionAccessPageView,
     mode: Terms,
+    route: &BuildRoute,
 ) -> AppServiceResult<()> {
-    if matches!(mode, Terms::AdditionalMuse | Terms::AdditionalOrder) {
+    if matches!(mode, Terms::AdditionalMuse | Terms::AdditionalOrder)
+        || route.decision.choice == Some(BuildChoice::Gate)
+    {
         let keys = page
             .entries
             .iter()
             .map(|r| RecordKey::parse(&r.navigation.record_key).map_err(|_| invalid()))
             .collect::<Result<BTreeSet<_>, _>>()?;
         let data = retrieval.build_options(&keys)?;
+        let expanded = (!retrieval.catalog.deferred.is_disjoint(&keys))
+            .then(|| retrieval.build_catalog(Some(&keys), None, false))
+            .transpose()?;
+        let catalog = expanded.as_ref().unwrap_or(&retrieval.catalog);
         for row in &mut page.entries {
             let key = RecordKey::parse(&row.navigation.record_key).map_err(|_| invalid())?;
-            let dest = destinations(&retrieval.catalog, &key, data.get(&key), Some(mode));
+            let dest = scoped(catalog, &key, data.get(&key), Some(mode), Some(route));
             row.option_count = (dest.total > 0).then_some(dest.total);
-            if dest.direct.is_empty() {
+            if matches!(mode, Terms::AdditionalMuse | Terms::AdditionalOrder)
+                && dest.direct.is_empty()
+            {
                 row.qualifications.push(NO_INITIAL_FEAT.into());
             }
         }

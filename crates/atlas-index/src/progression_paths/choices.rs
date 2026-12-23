@@ -14,7 +14,10 @@ pub struct BuildRoute {
 
 #[derive(Default)]
 pub struct BuildCatalog {
+    pub training: BTreeMap<RecordKey, Vec<atlas_record::progression::facts::training::Training>>,
     pub routes: Vec<BuildRoute>,
+    /// Skill and receipt from the very same checked grant step.
+    pub paired: BTreeMap<RecordKey, BTreeMap<RecordKey, String>>,
     /// Providers whose wide domains were not requested by the anchor.
     /// Finish only those present in an actual displayed batch.
     pub deferred: BTreeSet<RecordKey>,
@@ -25,6 +28,34 @@ pub struct BuildCatalog {
 }
 
 impl BuildCatalog {
+    pub(crate) fn represented(
+        &self,
+        key: &RecordKey,
+        direction: SourceRelationshipDirection,
+    ) -> (BTreeSet<&RecordKey>, bool) {
+        let mut keys = BTreeSet::new();
+        let mut adopted = false;
+        for r in &self.routes {
+            let Some(family) = r.decision.choice else {
+                continue;
+            };
+            match direction {
+                SourceRelationshipDirection::Outgoing if r.provider == *key => {
+                    adopted |= family == atlas_domain::BuildChoice::Ancestry;
+                    keys.extend(&r.candidates);
+                }
+                SourceRelationshipDirection::Incoming if r.candidates.contains(key) => {
+                    keys.insert(&r.provider);
+                }
+                _ => {}
+            }
+        }
+
+        (keys, adopted)
+    }
+    pub fn level(&self, key: &RecordKey) -> Option<u8> {
+        self.order.get(key).and_then(|v| v.0)
+    }
     pub fn ordered(&self, keys: &BTreeSet<RecordKey>) -> Vec<RecordKey> {
         let mut result: Vec<_> = keys.iter().cloned().collect();
         result.sort_by_key(|k| {
@@ -76,6 +107,11 @@ impl SqliteIndexReader {
             }
             if let Some(member) = terms.member {
                 catalog.members.insert(key.clone(), member);
+                catalog
+                    .order
+                    .insert(key.clone(), (row.get(2)?, row.get(3)?));
+            }
+            if !terms.decisions.is_empty() {
                 catalog
                     .order
                     .insert(key.clone(), (row.get(2)?, row.get(3)?));
@@ -150,7 +186,7 @@ impl SqliteIndexReader {
             }
         }
         for (provider, decision) in decisions {
-            let candidates = match decision.choice {
+            let mut candidates = match decision.choice {
                 Some(BuildChoice::Ancestry) => ancestries
                     .iter()
                     .filter(|(_, (rarity, size, humanoid))| match decision.mode {
@@ -205,12 +241,14 @@ impl SqliteIndexReader {
                     .cloned()
                     .unwrap_or_default(),
             };
+            candidates.remove(&provider);
             catalog.routes.push(BuildRoute {
                 provider,
                 decision,
                 candidates,
             });
         }
+        catalog.training = self.member_training(&catalog, providers)?;
         Ok(catalog)
     }
 
@@ -231,7 +269,19 @@ impl SqliteIndexReader {
             })
             .collect();
         self.count_statement();
-        let query=format!("SELECT d.key,r.key,r.level,r.name_lookup_key FROM json_each(?2) d CROSS JOIN json_each(d.value) ref
+        let query=format!("SELECT d.key,r.key,r.level,r.name_lookup_key,(
+            SELECT min(json_extract(f.value,'$.value.subject.name'))
+            FROM progression_edges e
+            JOIN record_progression g ON g.record_id=e.source_record_id AND g.part=e.grant_part
+            CROSS JOIN json_each(g.grant_json,'$.steps['||e.step_index||'].effects') f
+            WHERE e.kind='award' AND e.source_record_id=(SELECT record_id FROM records WHERE key=d.key)
+              AND e.target_record_id=r.record_id AND json_extract(f.value,'$.kind')='proficiency'
+              AND json_extract(f.value,'$.value.subject.kind')='skill'
+              AND json_extract(f.value,'$.value.rank')='trained'
+              AND json_extract(f.value,'$.value.selection')='named'
+              AND json_extract(f.value,'$.value.change')='grant_minimum'
+            HAVING count(DISTINCT json_extract(f.value,'$.value.subject.name'))=1
+        ) FROM json_each(?2) d CROSS JOIN json_each(d.value) ref
             JOIN records r ON r.key=ref.key AND r.content_hash=ref.value WHERE {policy}");
         let mut stmt = self.native()?.prepare_cached(&query)?;
         let mut rows = stmt.query([packs, &serde_json::to_string(&references)?])?;
@@ -240,8 +290,17 @@ impl SqliteIndexReader {
             catalog
                 .order
                 .insert(key.clone(), (row.get(2)?, row.get(3)?));
+            if let Some(skill) = row.get::<_, Option<String>>(4)? {
+                catalog
+                    .paired
+                    .entry(indexed_key(row.get(0)?)?)
+                    .or_default()
+                    .insert(key.clone(), skill);
+            }
             result.entry(row.get(0)?).or_default().insert(key);
         }
+        // Both Fury Instinct and Instinct Ability explicitly exclude
+        // Draconic Arrogance. The pinned source audit binds its record key.
         let focus = if expand {
             ""
         } else if reverse.is_some() {
@@ -255,30 +314,30 @@ impl SqliteIndexReader {
              ('dedication','multiclass','general','skill','lineage','nephilim','kashrishi','wizard','spellshape','evolution','goblin','oread','impulse','kineticist','barbarian','monk','composite','wood','air','earth','water','fire','metal')
             GROUP BY t.record_key
         ), feats AS (
-           SELECT r.record_id id,r.level,a.category c,t.tags t FROM traits t JOIN records r ON r.key=t.record_key
+           SELECT r.record_id id,r.key,r.level,a.category c,t.tags t FROM traits t JOIN records r ON r.key=t.record_key
            JOIN ability_projection a ON a.root_record_id=r.record_id WHERE r.source_type='feat'
         ), candidates AS (
           SELECT feats.id,mode.value family FROM feats JOIN json_each(json_array(
             iif(c='class' AND t->>'dedication' AND t->>'multiclass','multiclass',NULL),
             iif(c='class' AND t->>'dedication','dedication',NULL),
-            iif(t->>'general' AND level=1,'general',NULL),
-            iif(t->>'general' AND level BETWEEN 1 AND 7,'advanced_general',NULL),
-            iif(t->>'skill','skill',NULL), iif(t->>'general','officer',NULL),
+            iif(c IN ('general','skill') AND t->>'general' AND level=1,'general',NULL),
+            iif(c IN ('general','skill') AND t->>'general' AND level BETWEEN 1 AND 7,'advanced_general',NULL),
+            iif(c='skill' AND t->>'skill','skill',NULL), iif(c IN ('general','skill') AND t->>'general','officer',NULL),
             iif(t->>'lineage' AND t->>'nephilim','lineage',NULL),
             iif(c='ancestry' AND t->>'kashrishi' AND level=1,'kashrishi',NULL),
-            iif(t->>'wizard' AND t->>'spellshape' AND level=1,'spellshape',NULL),
-            iif(t->>'wizard' AND level=1,'wizard',NULL),
+            iif(c='class' AND t->>'wizard' AND t->>'spellshape' AND level=1,'spellshape',NULL),
+            iif(c='class' AND t->>'wizard' AND level=1,'wizard',NULL),
             iif(c='class' AND t->>'evolution' AND level=1,'evolution',NULL),
-            iif(c='class' AND t->>'barbarian' AND level=1,'fury',NULL),
-            iif(c='class' AND t->>'barbarian' AND level=1,'instinct_ability',NULL),
+            iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','fury',NULL),
+            iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','instinct_ability',NULL),
             iif(c='class' AND t->>'monk' AND level=1,'monk',NULL),
             iif(c='class' AND t->>'kineticist' AND level<=2,'kinetic',NULL),
-            iif(t->>'impulse' AND t->>'wood' AND t->>'composite' IS NULL,'wood_impulse',NULL),
-            iif(t->>'impulse' AND t->>'earth' AND t->>'composite' IS NULL,'earth_impulse',NULL),
-            iif(t->>'impulse' AND t->>'air' AND t->>'composite' IS NULL,'air_impulse',NULL),
-            iif(t->>'impulse' AND t->>'water' AND t->>'composite' IS NULL,'water_impulse',NULL),
-            iif(t->>'impulse' AND t->>'metal' AND t->>'composite' IS NULL,'metal_impulse',NULL),
-            iif(t->>'impulse' AND t->>'fire' AND t->>'composite' IS NULL,'fire_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'wood' AND t->>'composite' IS NULL,'wood_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'earth' AND t->>'composite' IS NULL,'earth_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'air' AND t->>'composite' IS NULL,'air_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'water' AND t->>'composite' IS NULL,'water_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'metal' AND t->>'composite' IS NULL,'metal_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'fire' AND t->>'composite' IS NULL,'fire_impulse',NULL),
             iif(c='ancestry' AND t->>'goblin','goblin',NULL),
             iif(c='ancestry' AND t->>'oread','oread',NULL)
           )) mode WHERE mode.value IS NOT NULL

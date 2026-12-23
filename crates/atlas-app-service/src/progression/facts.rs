@@ -23,6 +23,7 @@ use atlas_search::{
 use serde::{Deserialize, Serialize};
 
 mod requirements;
+mod training;
 mod visits;
 use requirements::{access, annotate, available, entries, page};
 pub(super) use visits::subject;
@@ -40,6 +41,8 @@ struct Binding {
     member: Option<RecordKey>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     skill: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider: Option<RecordKey>,
 }
 
 impl Binding {
@@ -180,6 +183,7 @@ fn requirement_link(
             individual,
             member: member.cloned(),
             skill: None,
+            provider: None,
         }
         .encode(),
         title: title(target, name)?,
@@ -286,6 +290,7 @@ fn member_facts(
         }
         links.push(link);
     }
+    links.extend(training::links(catalog, route, member)?);
     Ok(links)
 }
 
@@ -581,7 +586,7 @@ pub(super) fn validate_choice(
     {
         return Err(invalid());
     }
-    if target.choice() != Some(scope.choice)
+    if !target.permits(scope.choice)
         || matches!(&target,Target::Condition(BuildCondition::Selection(Selection::Tradition{any_of,..})) if any_of.len()!=1)
             && !retrieval.has_progression_subject(fact)?
     {

@@ -1,5 +1,6 @@
 //! Checked consequences of choosing a member, for navigation only. This
 //! relation cannot discharge a prerequisite or turn access into possession.
+pub mod training;
 use super::decisions::{Decision, Faith, FaithKind, Member, Terms};
 use atlas_domain::{
     BuildChoice, BuildCondition, ConditionReference, DivineFont, DivineRequirement as Divine,
@@ -72,6 +73,8 @@ impl Target {
         }
     }
 
+    /// The unique picker for a selector or deity requirement. Skill ranks
+    /// can have sources in several unrelated decisions.
     pub fn choice(&self) -> Option<BuildChoice> {
         use BuildCondition::{Divine as Faith, Selection as Selected};
         match self {
@@ -85,8 +88,7 @@ impl Target {
                 | Divine::HasFont { .. }
                 | Divine::IsSanctified { .. },
             ))
-            | Self::Individual
-            | Self::Trained(_) => Some(BuildChoice::Deity),
+            | Self::Individual => Some(BuildChoice::Deity),
             Self::Condition(Selected(s)) => match s {
                 Selection::ClassOption { selector, .. } => BuildChoice::ALL
                     .iter()
@@ -104,6 +106,13 @@ impl Target {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    pub fn permits(&self, choice: BuildChoice) -> bool {
+        match self {
+            Self::Trained(_) => choice == BuildChoice::Deity || training::has_training(choice),
+            _ => self.choice() == Some(choice),
         }
     }
 
@@ -132,7 +141,7 @@ pub fn supports(
     let Some(choice) = route.choice else {
         return false;
     };
-    if target.choice() != Some(choice) || target.member().is_some_and(|member| member != key) {
+    if !target.permits(choice) || target.member().is_some_and(|member| member != key) {
         return false;
     }
     let Some(data) = data.filter(|data| data.families.contains(&choice)) else {

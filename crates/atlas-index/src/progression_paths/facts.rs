@@ -10,23 +10,52 @@ use atlas_domain::{BuildCondition, BuildFact, CharacterRequirement, Effect, Reco
 pub use atlas_record::progression::facts::INDIVIDUAL;
 use atlas_record::progression::{
     build_condition,
-    decisions::{Decision, Member, Terms},
+    decisions::{Decision, Terms},
     facts::{
         INDIVIDUAL_FIELD, INDIVIDUAL_LEAF, INDIVIDUAL_OWNER, Target, assurance_skills,
         common_language, supports,
+        training::{self, Training},
     },
 };
 use rusqlite::params;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn matches(
     fact: &str,
     provider: &RecordKey,
     route: &Decision,
     member: &RecordKey,
-    data: Option<&Member>,
+    catalog: &BuildCatalog,
 ) -> bool {
-    Target::from_key(fact).is_some_and(|target| supports(&target, provider, route, member, data))
+    let Some(target) = Target::from_key(fact) else {
+        return false;
+    };
+    if let Target::Trained(name) = &target
+        && route.choice.is_some_and(training::has_training)
+    {
+        return training_for(catalog, route, member)
+            .iter()
+            .any(|t| &t.name == name);
+    }
+    supports(
+        &target,
+        provider,
+        route,
+        member,
+        catalog.members.get(member),
+    )
+}
+
+pub fn training_for(catalog: &BuildCatalog, route: &Decision, member: &RecordKey) -> Vec<Training> {
+    let (Some(choice), Some(data)) = (route.choice, catalog.members.get(member)) else {
+        return vec![];
+    };
+    let terms = catalog
+        .training
+        .get(member)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    training::effective(choice, route.mode, data, terms)
 }
 
 /// These paths have evidence in addition to the consumer's bare subject
@@ -95,6 +124,88 @@ impl OperandFamily {
 }
 
 impl SqliteIndexReader {
+    /// Read only candidate skill addresses, then decode each selected grant
+    /// part once, including prompts shared with earlier parts of the award.
+    pub(super) fn member_training(
+        &self,
+        catalog: &BuildCatalog,
+        providers: Option<&BTreeSet<RecordKey>>,
+    ) -> Result<BTreeMap<RecordKey, Vec<Training>>, IndexError> {
+        // A rank visit needs all sources. A record visit only needs the
+        // decisions it provides or in which it is an actual candidate.
+        let members: BTreeSet<_> = catalog
+            .routes
+            .iter()
+            .filter(|r| r.decision.choice.is_some_and(training::has_training))
+            .filter(|r| {
+                providers.is_none_or(|anchors| {
+                    anchors.is_empty()
+                        || anchors.contains(&r.provider)
+                        || !anchors.is_disjoint(&r.candidates)
+                })
+            })
+            .flat_map(|r| r.candidates.iter())
+            .collect();
+        let mut result = BTreeMap::new();
+        if members.is_empty() {
+            return Ok(result);
+        }
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(
+            "SELECT r.key,o.grant_part,o.step_index,o.effect_index,o.target_subject
+             FROM json_each(?1) members JOIN records r ON r.key=members.value
+             JOIN progression_outcomes o ON o.owner_record_id=r.record_id
+             WHERE o.operation='proficiency_floor' AND o.rank=1 AND o.duration='permanent'
+               AND o.selection IN ('fixed','automatic','named')
+               AND json_extract(o.target_subject,'$.subject.kind')='skill'
+             ORDER BY r.key,o.ordinal",
+        )?;
+        let mut rows = stmt.query([serde_json::to_string(&members)?])?;
+        let mut parts = BTreeSet::new();
+        let mut addresses = vec![];
+        while let Some(row) = rows.next()? {
+            let key = (indexed_key(row.get(0)?)?, row.get::<_, usize>(1)?);
+            parts.insert(key.clone());
+            addresses.push((
+                key,
+                row.get::<_, usize>(2)?,
+                row.get::<_, usize>(3)?,
+                row.get::<_, String>(4)?,
+            ));
+        }
+        if parts.is_empty() {
+            return Ok(result);
+        }
+        self.count_statement();
+        let grants = bodies(self.native()?, &parts)?;
+        for (address, step, effect, subject) in addresses {
+            let Some(step) = grants.get(&address).and_then(|p| p.grant.steps.get(step)) else {
+                return Err(IndexError::Invalid("Missing training step".into()));
+            };
+            let Some(Effect::Proficiency(outcome)) = step.effects.get(effect) else {
+                return Err(IndexError::Invalid("Missing training effect".into()));
+            };
+            if atlas_record::progression::skill_rank_subject_key(
+                outcome.subject.clone(),
+                outcome.rank,
+            )? != subject
+            {
+                return Err(IndexError::Invalid("Mismatched training outcome".into()));
+            }
+            for &family in &catalog.members[&address.0].families {
+                let Some(term) = training::from_outcome(family, step.condition.as_ref(), outcome)
+                else {
+                    continue;
+                };
+                let terms = result.entry(address.0.clone()).or_default();
+                if !terms.contains(&term) {
+                    terms.push(term)
+                }
+            }
+        }
+        Ok(result)
+    }
+
     /// A deity offers a font. The full cleric class also awards Divine Font.
     /// Require both the reviewed benefit and its actual scheduled occurrence
     /// in the same reference as the cleric's choice.

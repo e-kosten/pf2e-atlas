@@ -401,10 +401,11 @@ impl AtlasRetrievalService {
         direction: atlas_index::SourceRelationshipDirection,
         offset: usize,
         limit: usize,
+        catalog: Option<&atlas_index::BuildCatalog>,
     ) -> Result<ProgressionPage<atlas_index::CompanionChoice>, SearchError> {
         Ok(self
             .index
-            .companion_choices(key, direction, offset, limit)?)
+            .companion_choices(key, direction, offset, limit, catalog)?)
     }
     pub fn companion_page(
         &self,

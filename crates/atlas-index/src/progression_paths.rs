@@ -617,23 +617,7 @@ impl SqliteIndexReader {
         // for the very same neighbor must survive before LIMIT/OFFSET.
         let mut represented = String::new();
         if let Some(catalog) = choices {
-            let mut keys = BTreeSet::new();
-            let mut adopted = false;
-            for r in &catalog.routes {
-                let Some(family) = r.decision.choice else {
-                    continue;
-                };
-                match direction {
-                    SourceRelationshipDirection::Outgoing if r.provider == *key => {
-                        adopted |= family == atlas_domain::BuildChoice::Ancestry;
-                        keys.extend(&r.candidates);
-                    }
-                    SourceRelationshipDirection::Incoming if r.candidates.contains(key) => {
-                        keys.insert(&r.provider);
-                    }
-                    _ => {}
-                }
-            }
+            let (keys, adopted) = catalog.represented(key, direction);
             if !keys.is_empty() {
                 let keys = parameter(&mut parameters, serde_json::to_string(&keys)?.into());
                 let role = if adopted {

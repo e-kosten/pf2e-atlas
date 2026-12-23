@@ -10,6 +10,7 @@ use atlas_record::progression::decisions::Terms;
 use atlas_search::{BuildCatalog, BuildOptions, BuildRoute};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+mod qualifications;
 #[cfg(test)]
 mod tests;
 pub(super) mod totals;
@@ -116,13 +117,7 @@ impl ChoiceScope {
         }
         r.candidates.contains(member)
             && self.fact.as_ref().is_none_or(|fact| {
-                atlas_search::facts::matches(
-                    fact,
-                    &r.provider,
-                    &r.decision,
-                    member,
-                    catalog.members.get(member),
-                )
+                atlas_search::facts::matches(fact, &r.provider, &r.decision, member, catalog)
             })
     }
     fn routes<'a>(&self, catalog: &'a BuildCatalog) -> Vec<&'a BuildRoute> {
@@ -239,6 +234,14 @@ fn labels(route: &BuildRoute) -> Vec<String> {
         ExistingDeity => {
             "If you already follow a deity, choose a cause compatible with your sanctification. Gain its edicts and anathema only."
         }
+        Standard
+            if route.decision.choice == Some(BuildChoice::Gate) && route.decision.picks == 1 =>
+        {
+            "Fork the Path adds a new element and a non-composite impulse of your level or lower. Expand the Portal uses your existing elements instead."
+        }
+        Another if route.decision.choice == Some(BuildChoice::Gate) => {
+            "Choose a second element and an impulse for it. Your kineticist level is half your level for prerequisites."
+        }
         Standard if route.decision.choice == Some(BuildChoice::Gate) => {
             "Choose one element for a single gate or two for a dual gate."
         }
@@ -272,7 +275,9 @@ fn labels(route: &BuildRoute) -> Vec<String> {
         AdditionalMuse => {
             "Choose another muse. Choose a 1st-level feat that requires the muse. You gain no other muse benefits."
         }
-        Borrowed => "Choose a different bloodline for the listed spell benefit.",
+        Borrowed => {
+            "Choose a different bloodline for its blood magic effect only. You don’t gain its tradition or other benefits."
+        }
         Secondary => "Select a second deity within the stated restrictions.",
         Adaptive => "Choose a common Medium humanoid ancestry for your form and ancestry feats.",
         Remnants => "Choose a common or uncommon humanoid ancestry.",
@@ -548,7 +553,7 @@ fn candidate_page(
         let requirements = inputs.coverage(&key, provider);
         let record = inputs.summaries.get(&key).ok_or_else(invalid)?;
         let level = display_level(record);
-        let mut qualifications = vec![];
+        let mut qualifications = qualifications::qualifications(catalog, route, &key);
         if let Some(tier) = catalog.members.get(&key).and_then(|m| m.tactic_tier)
             && tier > 0
         {
@@ -653,7 +658,7 @@ fn candidate_page(
         } else {
             route.decision.mode
         };
-        totals::candidates(retrieval, &mut page, mode)?;
+        totals::candidates(retrieval, &mut page, mode, route)?;
     }
     if let Some(scope) = scope {
         super::facts::candidates(retrieval, scope, &mut page)?;
@@ -790,7 +795,13 @@ pub(super) fn record(
     let counts = options.include_option_counts;
     let paths = || -> AppServiceResult<_> {
         let ordinary = retrieval.build_options(&BTreeSet::from([key.clone()]))?;
-        Ok(totals::destinations(catalog, key, ordinary.get(key), mode))
+        Ok(totals::scoped(
+            catalog,
+            key,
+            ordinary.get(key),
+            mode,
+            selected,
+        ))
     };
     let direct = |dest: &totals::Destinations, offset| {
         let route = selected
@@ -849,7 +860,10 @@ pub(super) fn record(
                     record_key: route.provider.to_string(),
                 },
                 title: record_title(summaries.get(&route.provider).ok_or_else(invalid)?),
-                qualifications: labels(route),
+                qualifications: labels(route)
+                    .into_iter()
+                    .chain(qualifications::qualifications(catalog, route, key))
+                    .collect(),
                 option_count: None,
                 list_scope: None,
             });
