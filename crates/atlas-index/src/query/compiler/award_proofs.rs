@@ -1,6 +1,6 @@
 //! Direct Search actions use the same positive Boolean branches as reference
 //! evidence. Only the prepared award address can tie a contributor to a target.
-use super::{compile_tree, contribution_role, parameter};
+use super::{compile_tree, parameter};
 use crate::{IndexError, SqliteIndexReader, ValidatedQuery};
 use atlas_domain::query::{
     ContributionRole, PROGRESSION_EFFECTS, ProgressionDepth, ProgressionLinkType, QueryCompare,
@@ -79,7 +79,7 @@ fn matches_award(
             let mut condition = format!(
                 "input.key={} AND a.role='{}'",
                 key(contributor),
-                contribution_role(*role)
+                role.as_str()
             );
             if let Some(provider) = provider {
                 condition.push_str(&format!(" AND provider.key={}", key(provider)));
@@ -150,6 +150,8 @@ fn read_proofs(
     let requested = parameter(&mut params, serde_json::to_string(keys)?.into());
     let mut branches = Vec::new();
     let mut guards = Vec::new();
+    // Reserve caller IDs even on clauses that do not emit a path.
+    let mut next_id = 0;
     for (index, (leaf, guard)) in leaves.into_iter().enumerate() {
         let (reverse, condition) = matches_award(leaf, reader, &mut params)?;
         let result = if reverse {
@@ -161,7 +163,15 @@ fn read_proofs(
             &mut params,
             leaf.clause_id
                 .clone()
-                .unwrap_or_else(|| format!("progression-{index}"))
+                .unwrap_or_else(|| {
+                    loop {
+                        let id = format!("progression-{next_id}");
+                        next_id += 1;
+                        if !query.clause_ids.contains(&id) {
+                            break id;
+                        }
+                    }
+                })
                 .into(),
         );
         guards.push(format!("({guard}) IS TRUE AS branch{index}"));
@@ -225,11 +235,8 @@ fn read_proofs(
             } else {
                 QueryRelationshipDirection::Outgoing
             },
-            role: match row.get::<_, String>(2)?.as_str() {
-                "offers" => ContributionRole::Offers,
-                "conditional_grants" => ContributionRole::ConditionalGrants,
-                _ => return Err(IndexError::Invalid("invalid contribution role".into())),
-            },
+            role: ContributionRole::parse(&row.get::<_, String>(2)?)
+                .ok_or_else(|| IndexError::Invalid("invalid contribution role".into()))?,
             decision: row.get(3)?,
             provider: crate::read_units::parse_key(row.get(4)?)?,
             contributor: crate::read_units::parse_key(row.get(5)?)?,

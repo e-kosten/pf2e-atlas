@@ -269,11 +269,6 @@ impl AtlasAppService {
                     target,
                     role,
                 } => {
-                    use atlas_domain::query::ContributionRole;
-                    let role = match role {
-                        ContributionRole::Offers => "offers",
-                        ContributionRole::ConditionalGrants => "conditional_grants",
-                    };
                     let paths = retrieval.focused_contribution(
                         &key,
                         &contributor,

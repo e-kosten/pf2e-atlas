@@ -200,7 +200,7 @@ impl AtlasRetrievalService {
         provider: &RecordKey,
         input: &RecordKey,
         decision: &str,
-        role: &str,
+        role: atlas_domain::query::ContributionRole,
         target: &RecordKey,
     ) -> Result<Vec<atlas_index::OutcomePath>, SearchError> {
         let (rows, more) = self.index.contributed_outcomes(
@@ -209,9 +209,14 @@ impl AtlasRetrievalService {
             0,
             1,
         )?;
-        if more || rows.is_empty() {
+        if rows.is_empty() {
+            return Err(SearchError::invalid_search_options(
+                "This progression path is no longer available.",
+            ));
+        }
+        if more {
             return Err(atlas_index::IndexError::Invalid(
-                "unavailable progression contribution".into(),
+                "ambiguous progression contribution".into(),
             )
             .into());
         }

@@ -1,4 +1,4 @@
-//! CLI transport for exact, generation-bound reference occurrence pages.
+//! CLI transport for exact, generation-bound reference and progression evidence.
 use super::args::GraphOccurrencesOptions;
 use crate::commands::{
     filters::resolve_filter,
@@ -25,13 +25,62 @@ pub(crate) fn run(options: GraphOccurrencesOptions) -> Result<ExitCode, String> 
             return report_app_error(
                 AppError::new(
                     AppErrorCode::FilterInvalid,
-                    "Choose a positive link condition with --where, --links-to or --linked-from.",
+                    if options.progression {
+                        "Choose a progression condition with --where."
+                    } else {
+                        "Choose a positive link condition with --where, --links-to or --linked-from."
+                    },
                 ),
                 options.json,
             );
         }
         Err(error) => return report_app_error(error, options.json),
     };
+    if options.progression {
+        use atlas_app_model::{ProgressionRead, ProgressionRequest, ProgressionResult};
+        let record = &options.result_record_key;
+        let result = match app_result(
+            service.record_progression(
+                ProgressionRequest {
+                    record_key: record.clone(),
+                    artifact_generation: options.artifact_generation,
+                    read: ProgressionRead::SearchMatches {
+                        filter: Box::new(filter),
+                        number: options.page,
+                    },
+                    list_page: false,
+                    omit_companion_acquisition: false,
+                    browse_selections: false,
+                    include_prerequisite_branches: false,
+                },
+                &atlas_app_service::ReadExecutionContext::uncancellable(),
+            ),
+            options.json,
+        )? {
+            std::ops::ControlFlow::Continue(value) => value,
+            std::ops::ControlFlow::Break(exit) => return Ok(exit),
+        };
+        let ProgressionResult::SearchMatches(paths) = result.result else {
+            return Err("Expected matching progression paths".into());
+        };
+        let filters = filter_args(&options.filter_options);
+        let continuation = OccurrenceArgs {
+            workspace: workspace.as_deref().ok(),
+            filter: &filters,
+            generation: &result.artifact_generation,
+            json: options.json,
+            detail: options.detail,
+        };
+        if options.json {
+            let mut data = continuation.progression_json(record, &paths);
+            data["artifact_generation"] = serde_json::json!(result.artifact_generation);
+            data["result_record_key"] = serde_json::json!(record);
+            write_json_data(data)?;
+        } else {
+            continuation.print_progression(record, &paths);
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let clause_id =
         match atlas_domain::select_relationship_clause_id(&filter, options.clause_id.as_deref()) {
             Ok(id) => id,

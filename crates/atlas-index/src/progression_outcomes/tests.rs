@@ -299,7 +299,12 @@ fn contributed_decisions_are_atomic_in_every_direction() {
     let (focused, more) = reader
         .contributed_outcomes(
             &dream,
-            Some((&psi, "/system/rules/1/choices", "offers", &imaginary)),
+            Some((
+                &psi,
+                "/system/rules/1/choices",
+                atlas_domain::query::ContributionRole::Offers,
+                &imaginary,
+            )),
             0,
             1,
         )
@@ -316,7 +321,12 @@ fn contributed_decisions_are_atomic_in_every_direction() {
         reader
             .contributed_outcomes(
                 &regalia,
-                Some((&psi, "/system/rules/1/choices", "offers", &imaginary)),
+                Some((
+                    &psi,
+                    "/system/rules/1/choices",
+                    atlas_domain::query::ContributionRole::Offers,
+                    &imaginary
+                )),
                 0,
                 1
             )

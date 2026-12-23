@@ -43,13 +43,20 @@ impl ReceiptRole {
         }
     }
 
-    pub fn as_str(self) -> Option<&'static str> {
+    pub fn contribution_role(self) -> Option<crate::query::ContributionRole> {
+        use crate::query::ContributionRole;
         match self {
-            Self::Automatic => Some("grants"),
-            Self::Conditional => Some("conditional_grants"),
-            Self::Offer => Some("offers"),
-            Self::DisplayOnly => None,
+            Self::Conditional => Some(ContributionRole::ConditionalGrants),
+            Self::Offer => Some(ContributionRole::Offers),
+            Self::Automatic | Self::DisplayOnly => None,
         }
+    }
+
+    pub fn as_str(self) -> Option<&'static str> {
+        if self == Self::Automatic {
+            return Some("grants");
+        }
+        self.contribution_role().map(|role| role.as_str())
     }
 }
 

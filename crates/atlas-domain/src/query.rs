@@ -129,6 +129,21 @@ pub enum ContributionRole {
     ConditionalGrants,
 }
 
+impl ContributionRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Offers => "offers",
+            Self::ConditionalGrants => "conditional_grants",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Offers, Self::ConditionalGrants]
+            .into_iter()
+            .find(|role| role.as_str() == value)
+    }
+}
+
 // Omit an unused provider. An explicitly supplied value must be a key,
 // because silently accepting null would widen a two-input predicate.
 fn provider_key<'de, D: serde::Deserializer<'de>>(

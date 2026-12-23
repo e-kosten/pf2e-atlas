@@ -188,20 +188,14 @@ fn lower(
                     }
                 };
                 let role = match literal(role)? {
-                    QueryLiteral::String(role) if role == "offers" => {
-                        atlas_domain::query::ContributionRole::Offers
+                    QueryLiteral::String(role) => {
+                        atlas_domain::query::ContributionRole::parse(&role)
                     }
-                    QueryLiteral::String(role) if role == "conditional_grants" => {
-                        atlas_domain::query::ContributionRole::ConditionalGrants
-                    }
-                    _ => {
-                        return Err(error(
-                            "progression_with",
-                            "Use offers or conditional_grants",
-                            None,
-                        ));
-                    }
-                };
+                    _ => None,
+                }
+                .ok_or_else(|| {
+                    error("progression_with", "Use offers or conditional_grants", None)
+                })?;
                 QueryExpression::ProgressionWith {
                     contributor: key(contributor)?,
                     role,

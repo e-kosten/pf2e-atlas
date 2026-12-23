@@ -1,7 +1,7 @@
 //! Read the same input and restrictions on provider, contributor and result visits.
 use super::*;
 use atlas_app_model::{ProgressionContributionView, ProgressionGrantView};
-use atlas_domain::{ContributionMember, DeferredGrantScope as Scope, Receipt, ReceiptRole};
+use atlas_domain::{ContributionMember, DeferredGrantScope as Scope, Receipt};
 
 struct Labels {
     instruction: &'static str,
@@ -160,11 +160,10 @@ pub(super) fn context(
         Some(ContributionMember::Surface) => (Some("Surface".into()), None),
         None => (None, None),
     };
-    let role = match r.role {
-        ReceiptRole::Offer => atlas_domain::query::ContributionRole::Offers,
-        ReceiptRole::Conditional => atlas_domain::query::ContributionRole::ConditionalGrants,
-        _ => return Err(invalid_artifact("unsupported contribution role").into()),
-    };
+    let role = r
+        .role
+        .contribution_role()
+        .ok_or_else(|| invalid_artifact("unsupported contribution role"))?;
     let contributor = record_node(retrieval, lookup(&input.producer)?);
     Ok(Some(ProgressionContributionView {
         role,

@@ -647,14 +647,6 @@ fn comparison_field(
     Ok(field)
 }
 
-fn contribution_role(role: atlas_domain::query::ContributionRole) -> &'static str {
-    use atlas_domain::query::ContributionRole;
-    match role {
-        ContributionRole::Offers => "offers",
-        ContributionRole::ConditionalGrants => "conditional_grants",
-    }
-}
-
 fn compile_tree<'a>(
     p: &'a QueryPredicate,
     scope: Option<&str>,
@@ -673,7 +665,7 @@ fn compile_tree<'a>(
     };
     let truth = match &p.expression {
         QueryExpression::ProgressionContributorAnchor { role } => {
-            let role = contribution_role(*role);
+            let role = role.as_str();
             format!(
                 "r.record_id IN (SELECT contributor_record_id FROM progression_edges
                 WHERE contributor_record_id IS NOT NULL AND kind='award' AND role='{role}')"
@@ -684,7 +676,7 @@ fn compile_tree<'a>(
             provider,
             role,
         } => {
-            let role = contribution_role(*role);
+            let role = role.as_str();
             let input = parameter(parameters, contributor.to_string().into());
             let source = provider
                 .as_ref()

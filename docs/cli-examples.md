@@ -461,6 +461,13 @@ Use `conditional_grants` for a benefit that applies without a new pick, such
 as Second Adept. Its effect selection is `automatic`. Effects without a
 contributor have `e.availability["contributor"] == "missing"`.
 
+Use `--detail=preview` or `--detail=full` with Search to see the provider,
+contributor and result on each matching path. For Similar, use `--explain`.
+When a result has more than three paths, run its printed `atlas graph
+occurrences --progression` command. JSON output includes the same command
+as `progression_matches.next_args` on that row. It keeps the original filter,
+result key, workspace and reference generation.
+
 Compare Parallel Breakthrough with the spells The Tangible Dream grants
 to a psychic. The first search offers Imaginary Weapon but excludes Astral
 Rain. The second includes both. The last command shows the psychic’s daily

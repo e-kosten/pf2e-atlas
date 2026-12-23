@@ -225,7 +225,12 @@ impl SqliteIndexReader {
     pub fn contributed_outcomes(
         &self,
         input: &RecordKey,
-        focus: Option<(&RecordKey, &str, &str, &RecordKey)>,
+        focus: Option<(
+            &RecordKey,
+            &str,
+            atlas_domain::query::ContributionRole,
+            &RecordKey,
+        )>,
         offset: usize,
         limit: usize,
     ) -> Result<(Vec<OutcomePath>, bool), IndexError> {
@@ -258,7 +263,7 @@ impl SqliteIndexReader {
                     offset,
                     focus.map(|f| f.0.to_string()),
                     focus.map(|f| f.1),
-                    focus.map(|f| f.2),
+                    focus.map(|f| f.2.as_str()),
                     focus.map(|f| f.3.to_string())
                 ],
                 Witness::read,

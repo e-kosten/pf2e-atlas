@@ -8,6 +8,7 @@ use std::collections::HashSet;
 #[derive(Debug, Clone)]
 pub struct ValidatedQuery {
     pub(super) predicate: QueryPredicate,
+    pub(super) clause_ids: HashSet<String>,
 }
 impl ValidatedQuery {
     pub fn predicate(&self) -> &QueryPredicate {
@@ -406,5 +407,6 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
     }
     Ok(ValidatedQuery {
         predicate: predicate.clone(),
+        clause_ids: ids,
     })
 }

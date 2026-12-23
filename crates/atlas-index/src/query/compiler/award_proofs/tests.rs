@@ -215,3 +215,24 @@ fn pages_distinct_paths_per_result_after_checking_every_branch() {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(paths.len(), 5);
 }
+
+#[test]
+fn generated_progression_proof_ids_respect_supplied_ids() {
+    let db = fixture();
+    let mut filter = parse_where("progression_with('test:0000000000000003','offers') || progression_with('test:0000000000000004','offers')").unwrap().predicate().clone();
+    let QueryExpression::AnyOf { children } = &mut filter.expression else {
+        panic!()
+    };
+    children[0].clause_id = None;
+    children[1].clause_id = Some("progression-0".into());
+    let query = crate::query::validate_query(&filter).unwrap();
+    let keys = [RecordKey::parse("test:0000000000000005").unwrap()];
+    let proofs = read_proofs(&db, None, &query, &keys, 0, 3).unwrap();
+    assert_eq!(proofs.len(), 3);
+    for proof in proofs {
+        assert_eq!(
+            proof.clause_id == "progression-0",
+            proof.contributor.to_string() == "test:0000000000000004"
+        );
+    }
+}
