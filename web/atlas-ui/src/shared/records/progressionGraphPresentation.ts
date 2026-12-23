@@ -1,6 +1,13 @@
 import type { ProgressionPathAccessView } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
-import type { GraphRelation } from "./progressionGraphModel";
+import type { GraphRelation, GraphItem } from "./progressionGraphModel";
+
+export function cardMetadata(item: GraphItem) {
+  if (item.decision) return "With " + item.decision.input.label;
+  if (item.rank != null) return `Rank ${item.rank}`;
+  if (item.level != null) return `Level ${item.level}`;
+  if (item.kind === "authored_text") return "Source text";
+}
 
 type ConnectionRole =
   | ProgressionPathAccessView["kind"]

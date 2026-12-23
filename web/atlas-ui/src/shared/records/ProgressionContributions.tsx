@@ -8,6 +8,7 @@ import type {
 import {
   byContribution,
   contributionGroupKey,
+  contributionHeadingKey,
   memberRoleKey,
 } from "./progressionContributionGroups";
 import { routeLevel } from "./progressionAccessPresentation";
@@ -225,9 +226,8 @@ export function ContributionRows({
       </>
     );
   }
-  const decisions = byContribution(
-    members,
-    ({ contribution }) => contribution.decision_id,
+  const decisions = byContribution(members, ({ contribution, route }) =>
+    contributionHeadingKey(contribution, route),
   );
   return (
     <ul className="progression-grants">
@@ -235,7 +235,7 @@ export function ContributionRows({
         const { contribution: decision, route } = rows[0];
         return (
           <li
-            key={decision.decision_id}
+            key={contributionHeadingKey(decision, route)}
             className="progression-grant progression-decision"
           >
             <DecisionHeading

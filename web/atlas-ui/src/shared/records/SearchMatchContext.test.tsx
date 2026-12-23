@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { SearchResultRow } from "../../generated/atlas";
@@ -81,9 +82,12 @@ it("links each distinct contributed choice to its focused provider and respects 
     filter: { kind: "progression_with" as const, role: "offers" as const, contributor },
     generation: "current",
   };
+  const client = new QueryClient();
   const view = render(
     <RouterTestContext>
-      <SearchMatchContext {...props} matchDisplay="sections" />
+      <QueryClientProvider client={client}>
+        <SearchMatchContext {...props} matchDisplay="sections" />
+      </QueryClientProvider>
     </RouterTestContext>,
   );
   const links = screen.getAllByRole("link", { name: /View choice/ });

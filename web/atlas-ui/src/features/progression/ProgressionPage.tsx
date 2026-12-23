@@ -7,9 +7,14 @@ import {
   useState,
   type ComponentProps,
 } from "react";
+import { appError } from "../../shared/feedback/errorMessages";
 import { getReadiness } from "../../api/atlasApi";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
-import { progressionResultsDestination } from "../../app/destinations";
+import { AtlasLink } from "../../app/AtlasLink";
+import {
+  progressionDestination,
+  progressionResultsDestination,
+} from "../../app/destinations";
 import { destinationHref } from "../../app/navigation";
 import {
   progressionLocation,
@@ -82,6 +87,10 @@ export function ProgressionPage() {
     location.invalid ? undefined : location.focus,
   );
   const finderOpen = !subject || root.isError;
+  const unavailablePath =
+    !location.invalid &&
+    location.focus &&
+    appError(root.error)?.code === "invalid_request";
   const surfaceEntry = finderOpen ? resultsVisit : entry;
   const selectedResults = useRef<ProgressionResults>(undefined);
   const bookmarkKey = (visit: string) =>
@@ -139,6 +148,7 @@ export function ProgressionPage() {
     if (!active) return;
     client.setQueryData(["progression-return", tabId], {
       subject: active.subject,
+      focus: active.focus,
       mode: currentMode,
       visit,
       resultsOrigin,
@@ -233,12 +243,24 @@ export function ProgressionPage() {
             />
           )}
           {!rejected && root.isError && (
-            <ProgressionError
-              error={root.error}
-              retry={() => void root.refetch()}
-              onReload={onReload}
-              reloadLabel="Refresh reference data"
-            />
+            <>
+              <ProgressionError
+                title={
+                  unavailablePath
+                    ? "This progression path is no longer available"
+                    : undefined
+                }
+                error={root.error}
+                retry={unavailablePath ? undefined : () => void root.refetch()}
+                onReload={onReload}
+                reloadLabel="Refresh reference data"
+              />
+              {unavailablePath && subject && (
+                <AtlasLink {...progressionDestination(subject, currentMode)}>
+                  Open progression without the selected path
+                </AtlasLink>
+              )}
+            </>
           )}
           <div className="progression-page__panes">
             {!rejected && finderOpen && (

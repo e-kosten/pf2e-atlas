@@ -7,6 +7,7 @@ import {
 } from "./progressionGraphModel";
 import {
   accessLabel,
+  cardMetadata,
   connectionRoles,
   connectionTreatment,
   connectionStyles,
@@ -589,13 +590,7 @@ function renderLayout(
 ): GraphLayout {
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
     const { x, y, width, height } = boxes.get(id)!;
-    const metadata = data.decision
-      ? "With " + data.decision.input.label
-      : data.rank != null
-        ? "Rank " + data.rank
-        : data.level != null
-          ? "Level " + data.level
-          : undefined;
+    const metadata = cardMetadata(data);
     return {
       id,
       data,

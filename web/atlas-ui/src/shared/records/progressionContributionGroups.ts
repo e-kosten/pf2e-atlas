@@ -32,3 +32,19 @@ export function memberRoleKey(context: Contribution, route: ProgressionPathAcces
     routeLevel(route),
   ]);
 }
+
+// Separate automatic grants can share a caption, but choices always retain
+// their own pick budget. Individual input groups keep their exact route IDs.
+export function contributionHeadingKey(
+  context: Contribution,
+  route: ProgressionPathAccessView,
+) {
+  if (context.role === "offers") return context.decision_id;
+  return JSON.stringify([
+    context.provider.subject,
+    context.instruction,
+    context.guidance,
+    context.rank,
+    routeLevel(route),
+  ]);
+}

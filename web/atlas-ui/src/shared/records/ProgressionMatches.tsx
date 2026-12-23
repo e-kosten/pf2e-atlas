@@ -6,6 +6,7 @@ import { ErrorNotice } from "../feedback/ErrorNotice";
 import {
   boundReferenceMeta,
   isArtifactGenerationChanged,
+  useRejectedReferenceGeneration,
 } from "../queries/referenceQueries";
 import { EvidencePagination } from "./EvidencePagination";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
@@ -22,10 +23,35 @@ type Props = {
 
 export function ProgressionMatches(props: Props) {
   const { first } = props;
+  const rejected = useRejectedReferenceGeneration(props.generation);
+  if (rejected) return <StaleMatches error={rejected} onRefresh={props.onRefresh} />;
   return first.page.has_more ? (
     <PagedMatches {...props} />
   ) : (
     <Paths actions={first.actions} />
+  );
+}
+
+function StaleMatches({
+  error,
+  onRefresh,
+}: {
+  error: unknown;
+  onRefresh?: Props["onRefresh"];
+}) {
+  return (
+    <ErrorNotice
+      error={error}
+      title="Progression matches have changed"
+      description="Refresh results to see current paths."
+      action={
+        onRefresh && (
+          <Button size="small" onClick={() => void onRefresh()}>
+            Refresh results
+          </Button>
+        )
+      }
+    />
   );
 }
 
@@ -61,7 +87,8 @@ function PagedMatches({ first, filter, generation, resultKey, onRefresh }: Props
         actions: matches.actions,
       });
   }, [client, key, matches, previous]);
-  const changed = isArtifactGenerationChanged(query.error);
+  if (isArtifactGenerationChanged(query.error))
+    return <StaleMatches error={query.error} onRefresh={onRefresh} />;
   return (
     <div aria-busy={query.isFetching}>
       {query.error && (
@@ -70,12 +97,8 @@ function PagedMatches({ first, filter, generation, resultKey, onRefresh }: Props
           description="Previously loaded matches remain below."
           error={query.error}
           action={
-            <Button
-              size="small"
-              disabled={changed && !onRefresh}
-              onClick={() => (changed ? void onRefresh?.() : void query.refetch())}
-            >
-              {changed ? "Refresh results" : "Retry"}
+            <Button size="small" onClick={() => void query.refetch()}>
+              Retry
             </Button>
           }
         />
@@ -83,9 +106,9 @@ function PagedMatches({ first, filter, generation, resultKey, onRefresh }: Props
       <Paths actions={matches.actions} />
       <EvidencePagination
         label="progression matches"
-        current={matches.page.number}
-        page={first.page}
-        disabled={changed || query.isFetching}
+        page={matches.page}
+        loading={query.isFetching}
+        disabled={query.isError}
         onChange={request}
       />
     </div>

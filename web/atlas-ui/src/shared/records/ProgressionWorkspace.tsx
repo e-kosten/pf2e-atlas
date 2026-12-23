@@ -175,8 +175,10 @@ export function workspaceRoot(
       "progression-workspace",
       generation,
       subject,
-      subject?.kind === "record" ? mode : undefined,
-      ...(focus ? [focus] : []),
+      // A focused root owns only the common header and verified group.
+      // Staging prepares each view independently. Keep that root mounted
+      // across a switch even if the original contribution query has expired.
+      subject?.kind === "record" ? (focus ?? mode) : undefined,
     ],
     meta: boundReferenceMeta(generation),
     enabled: Boolean(generation && subject),
@@ -504,7 +506,11 @@ export function ProgressionWorkspace({
       const restore = () => {
         const links = origin.modifier
           ? []
-          : matchingOpenerLinks(pane, origin.href, origin.featSelection);
+          : matchingOpenerLinks(
+              origin.header ? (embedded?.toolbar ?? pane.parentElement) : pane,
+              origin.href,
+              origin.featSelection,
+            );
         const link = origin.modifier
           ? (embedded?.toolbar ?? pane.parentElement)?.querySelector<HTMLInputElement>(
               ".progression-modifier input",
@@ -755,8 +761,11 @@ export function ProgressionWorkspace({
           ...(trigger instanceof HTMLAnchorElement
             ? {
                 href: trigger.href,
+                header: !content.current?.contains(trigger),
                 occurrence: matchingOpenerLinks(
-                  content.current,
+                  content.current?.contains(trigger)
+                    ? content.current
+                    : (embedded?.toolbar ?? content.current?.parentElement ?? null),
                   trigger.href,
                   featSelection,
                 ).indexOf(trigger),
@@ -764,7 +773,9 @@ export function ProgressionWorkspace({
             : { modifier: true as const }),
           scroll: scroller?.scrollTop,
           offset:
-            scroller && trigger instanceof HTMLAnchorElement
+            scroller &&
+            trigger instanceof HTMLAnchorElement &&
+            content.current?.contains(trigger)
               ? trigger.getBoundingClientRect().top -
                 scroller.getBoundingClientRect().top
               : undefined,

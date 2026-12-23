@@ -2850,28 +2850,32 @@ for (const delayed of ["declared_grants", "outcomes"]) {
       const params = new URLSearchParams({
         record: "classfeatures:3JLW5vPshsJf3nCY",
         view: "list",
-        contributor: "classfeatures:a3pSIKkDVTvvNSRO",
-        decision: "/system/rules/0/uuid",
+        contributor: "classfeatures:QWXvksGJhOjXbBqi",
+        decision: "/system/rules/2/uuid",
         role: "conditional_grants",
-        target: "actionspf2e:4IxCKbGaEM9nUhld",
+        target: "actionspf2e:vO0Y1dVjNfbDyT4S",
       });
       await page.goto("/characters/progression?" + params);
       await Promise.all([waiting.promise, settled.promise]);
       if (delayed === "outcomes")
         await expect(
-          page.getByRole("link", { name: "Vital Shot", exact: true }),
+          page.getByRole("link", { name: "Finish The Job", exact: true }),
         ).toBeVisible();
-      const grant = page.getByRole("link", { name: "Finish The Job", exact: true });
+      const grant = page.getByRole("link", { name: "Vital Shot", exact: true });
       await expect(grant).toBeFocused();
       release.resolve();
       await expect(
-        page.getByRole("link", { name: "Vital Shot", exact: true }),
+        page.getByRole("link", { name: "Finish The Job", exact: true }),
       ).toBeVisible();
       await expect(grant).toHaveCount(1);
+      await expect(grant).toBeFocused();
+      const caption = page.getByText("Gain the benefit for your way", { exact: true });
+      await expect(caption).toHaveCount(1);
       await page.getByText("Graph", { exact: true }).click();
       await expect(
-        page.getByRole("button", { name: "Draw Finish The Job in graph" }),
+        page.getByRole("button", { name: "Draw Vital Shot in graph" }),
       ).toBeFocused();
+      await expect(caption).toHaveCount(1);
     } finally {
       release.resolve();
     }

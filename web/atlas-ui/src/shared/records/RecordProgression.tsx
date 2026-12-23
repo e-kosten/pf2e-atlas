@@ -537,7 +537,7 @@ function RecordProgressionContent({
       destination = listTarget(
         surface.current,
         progressionScroller(surface.current),
-        !!saved?.frame,
+        !!saved?.frame || !!focused,
       );
     }
     setTarget(destination);

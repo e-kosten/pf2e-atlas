@@ -141,6 +141,8 @@ it("keeps occurrence failure local and delegates generation recovery to the sear
     "Previously loaded links remain below.",
   );
   expect(screen.getByRole("link", { name: "Goblin" })).toBeVisible();
+  expect(screen.getByRole("textbox")).toHaveValue("1");
+  expect(screen.getByRole("button", { name: "Next links page" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Refresh results" }));
   await waitFor(() => expect(view.refresh).toHaveBeenCalledOnce());
   expect(api).toHaveBeenCalledOnce();

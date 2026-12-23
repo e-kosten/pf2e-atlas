@@ -68,6 +68,7 @@ function EvidencePage({
   onNavigate,
 }: Parameters<typeof RelationshipEvidence>[0]) {
   const [page, setPage] = useState(1);
+  const [previous, setPrevious] = useState(evidence);
   const query = useQuery<RelationshipOccurrencesPage>({
     meta: referenceQueryMeta,
     queryKey: [
@@ -82,7 +83,6 @@ function EvidencePage({
     ],
     enabled: page !== 1,
     staleTime: Infinity,
-    placeholderData: (previous) => previous,
     queryFn: async ({ signal }) => {
       const response = await getRelationshipOccurrences(
         {
@@ -116,7 +116,7 @@ function EvidencePage({
     },
   });
   const changed = isArtifactGenerationChanged(query.error);
-  const displayed = page === 1 ? evidence : (query.data ?? evidence);
+  const displayed = page === 1 ? evidence : (query.data ?? previous);
   return (
     <div className="relationship-evidence__body" aria-busy={query.isFetching}>
       {query.error && (
@@ -165,11 +165,18 @@ function EvidencePage({
       </ul>
       {evidence.page.total > evidence.page.size && (
         <EvidencePagination
-          page={evidence.page}
+          page={displayed.page}
           label="links"
-          current={page}
-          disabled={changed || query.isFetching}
-          onChange={setPage}
+          loading={query.isFetching}
+          disabled={query.isError}
+          onChange={(next) => {
+            setPrevious({
+              clause_id: evidence.clause_id,
+              occurrences: displayed.occurrences,
+              page: displayed.page,
+            });
+            setPage(next);
+          }}
         />
       )}
       <Typography.Text type="secondary">

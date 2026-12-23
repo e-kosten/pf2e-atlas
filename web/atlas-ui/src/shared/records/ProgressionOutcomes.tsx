@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { ClassBrowseLink } from "./ReferenceProfiles";
 import { InlineContext } from "../ui/actions/InlineAction";
 import {
@@ -11,7 +11,11 @@ import type {
   ProgressionGrantView,
   ProgressionGraphLinkView as Link,
 } from "../../generated/atlas";
-import { BrowseSkillsLink, ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import {
+  BrowseSkillsLink,
+  ProgressionActivation,
+  ProgressionSubjectLink,
+} from "./ProgressionSubjectLink";
 import { presentation, grantHasOverview } from "./progressionSections";
 import { ContributionRows, type ContributionOrigin } from "./ProgressionContributions";
 import "./progressionOutcomes.css";
@@ -21,9 +25,12 @@ export function SpellListBrowse({
 }: {
   action: ProgressionSubjectView["spell_search"];
 }) {
+  const activation = useContext(ProgressionActivation);
   return (
     action && (
-      <ClassBrowseLink predicate={action.predicate}>{action.label}</ClassBrowseLink>
+      <ClassBrowseLink predicate={action.predicate} onBrowse={activation?.browse}>
+        {action.label}
+      </ClassBrowseLink>
     )
   );
 }
@@ -32,7 +39,6 @@ export function SpellListBrowse({
 // next to the pool, including when there are no named spell destinations.
 export function SpellPoolLink({ route }: { route: Link["route"] }) {
   if (route.kind !== "effect" || !route.outcome.spell_search) return null;
-  const { label, predicate } = route.outcome.spell_search;
   return (
     <div className="record-progression__meta">
       <InlineContext
@@ -42,7 +48,7 @@ export function SpellPoolLink({ route }: { route: Link["route"] }) {
           )
         }
       >
-        <ClassBrowseLink predicate={predicate}>{label}</ClassBrowseLink>
+        <SpellListBrowse action={route.outcome.spell_search} />
       </InlineContext>
     </div>
   );

@@ -228,6 +228,11 @@
   text-align: center;
   padding-inline: var(--space-control);
 }
+@container (width < 51rem) {
+  .progression-casting__track .progression-comparison :is(th, td) {
+    padding-inline: var(--space-micro);
+  }
+}
 .progression-casting__track .progression-comparison tbody tr + tr :is(th, td) {
   border-block-start: 1px solid var(--line);
 }

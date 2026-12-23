@@ -601,6 +601,42 @@ test("Psi Development and the contributing mind share one editable Search condit
   await page.reload();
   await expect(selected).toBeFocused();
   await expect(selected).toBeInViewport();
+  const menuButton = page.getByRole("button", { name: "Characters", exact: true });
+  await menuButton.click();
+  const bookmark = page
+    .getByRole("menu", { name: "Characters" })
+    .getByRole("link", { name: "Progression" });
+  await expect(bookmark).toHaveAttribute(
+    "href",
+    new URL(page.url()).pathname + new URL(page.url()).search,
+  );
+  await page.keyboard.press("Escape");
+  const gaps = await page.evaluateHandle(() => {
+    const missing: string[] = [];
+    const observer = new MutationObserver(() => {
+      const title = document.querySelector("h1")?.innerText;
+      if (title !== "Psi Development") missing.push(title ?? "missing");
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return { missing, observer };
+  });
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  await expect(
+    page.getByRole("button", { name: "Draw Imaginary Weapon in graph" }),
+  ).toBeFocused();
+  await page.getByRole("radio", { name: "List", exact: true }).press("Space");
+  await expect(selected).toBeVisible();
+  expect(
+    await gaps.evaluate(({ missing, observer }) => {
+      observer.disconnect();
+      return missing;
+    }),
+  ).toEqual([]);
+  expect(new URL(page.url()).searchParams.get("target")).toBe(target);
   await page.goBack();
   await expect(page).toHaveURL(origin);
   await expect(link).toBeVisible();
@@ -842,4 +878,109 @@ test("Search progression proofs page all 18 distinct Psi Development choices and
   await page.goBack();
   await expect(links.first()).toHaveAttribute("href", href!);
   await expect(links.first()).toBeFocused();
+});
+
+test("a stale focused progression path recovers on its provider without a workspace warning", async ({
+  page,
+}) => {
+  const params = new URLSearchParams({
+    record: "feats-srd:HkbP5zbN2meRiP7w",
+    view: "list",
+    decision: "/system/rules/1/choices",
+    contributor: "classfeatures:8dAm3ULUqaK4N5a7",
+    target: "spells-srd:sUr5KCpeE6AXfvPp",
+    role: "conditional_grants",
+  });
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/records/progression") &&
+      r.request().postDataJSON()?.read.kind === "contribution",
+  );
+  await page.goto("/characters/progression?" + params);
+  expect((await response).status()).toBe(400);
+  await expect(page.getByRole("alert")).toContainText(
+    "This progression path is no longer available",
+  );
+  await page
+    .getByRole("link", { name: "Open progression without the selected path" })
+    .press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Psi Development" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Imaginary Weapon", exact: true }),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("decision")).toBe(false);
+});
+
+test("Search progression proofs preserve the displayed page on retry and hide invalidated links", async ({
+  page,
+}) => {
+  await showMatchingSections(page);
+  const filter: QueryPredicate = {
+    kind: "exists",
+    collection: "progression_effects",
+    scope_id: "paths",
+    clause_id: "choices",
+    predicate: {
+      kind: "in",
+      field: "target",
+      values: [
+        "spells-srd:sUr5KCpeE6AXfvPp",
+        "spells-srd:TVKNbcgTee19PXZR",
+        "spells-srd:0zU8CPejjQFnhZFI",
+        "spells-srd:pwzdSlJgYqN7bs2w",
+      ],
+    },
+  };
+  const release = Promise.withResolvers<void>();
+  let attempts = 0;
+  await page.route("**/api/records/progression", async (route) => {
+    const { read } = route.request().postDataJSON();
+    if (read.kind !== "search_matches") return route.continue();
+    const response = await route.fetch();
+    if (++attempts === 1) {
+      await release.promise;
+      return route.fulfill({
+        response,
+        status: 400,
+        json: { code: "invalid_request", message: "Page unavailable." },
+      });
+    }
+    return route.fulfill({
+      response,
+      status: 409,
+      json: {
+        code: "artifact_generation_changed",
+        message: "Reference collection changed.",
+        recoverable_action: "refresh_results",
+      },
+    });
+  });
+  await page.goto("/search?filter=" + encodeFilterUrl(filter));
+  await page
+    .getByRole("region", { name: "Search results" })
+    .getByRole("link", { name: /^Psi Development\b/ })
+    .click();
+  const section = page.getByRole("region", { name: "Matching progression" });
+  const links = section.getByRole("link", { name: /View choice/ });
+  await expect(links).toHaveCount(3);
+  await section.getByLabel("Next progression matches page").click();
+  try {
+    await expect(
+      section.getByRole("status", { name: "Loading progression matches…" }),
+    ).toBeVisible();
+    await expect(links).toHaveCount(3);
+    await expect(section.getByRole("textbox")).toHaveValue("1", { timeout: 1000 });
+  } finally {
+    release.resolve();
+  }
+  await expect(section.getByRole("alert")).toContainText("Previously loaded matches");
+  await expect(links).toHaveCount(3);
+  await expect(section.getByRole("textbox")).toHaveValue("1", { timeout: 1000 });
+  await section.getByRole("button", { name: "Retry" }).click();
+  await expect(links).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Refresh results" }).first(),
+  ).toBeVisible();
 });

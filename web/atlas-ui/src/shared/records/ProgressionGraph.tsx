@@ -1723,7 +1723,7 @@ function GraphSection({
   function renderGroup(group: InspectorSection, level = false): ReactNode {
     const levels = !grouped || level ? [] : levelSections(group);
     const inputs = level ? [] : contributionSections(group);
-    const decisions = new Set(inputs.map((input) => input.contribution!.decision_id));
+    const decisions = new Set(inputs.map((input) => input.contribution.decision_id));
     const ordinaryGrants = group.grants?.filter(
       ({ id, table }) => table || !decisions.has(id),
     );
@@ -1853,24 +1853,14 @@ function GraphSection({
               }}
             />
           )}
-          {inputs.map((child, index) => {
-            const choice = child.rows[0];
-            return (
-              <div key={child.key} className="progression-graph__decision">
-                {start &&
-                  child.contribution?.decision_id !==
-                    inputs[index - 1]?.contribution?.decision_id &&
-                  "choice" in choice &&
-                  choice.choice.kind === "access" && (
-                    <DecisionHeading
-                      context={child.contribution!}
-                      route={choice.choice.route}
-                    />
-                  )}
-                {renderGroup(child, true)}
-              </div>
-            );
-          })}
+          {inputs.map((child, index) => (
+            <div key={child.key} className="progression-graph__decision">
+              {start && child.headingKey !== inputs[index - 1]?.headingKey && (
+                <DecisionHeading context={child.contribution} route={child.route} />
+              )}
+              {renderGroup(child, true)}
+            </div>
+          ))}
           {group.rows.length > 0 &&
             (levels.length ? (
               levels.map((child) => renderGroup(child, true))

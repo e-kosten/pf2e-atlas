@@ -34,7 +34,8 @@ export type ProgressionViewState = {
 };
 
 export type ProgressionOpener = (
-  { modifier: true } | { modifier?: false; href: string; occurrence: number }
+  | { modifier: true }
+  | { modifier?: false; href: string; occurrence: number; header?: boolean }
 ) & {
   full?: boolean;
   entry: string;

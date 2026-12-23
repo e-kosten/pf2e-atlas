@@ -16,7 +16,10 @@ import type {
   ProgressionGraphPageView,
 } from "../../generated/atlas";
 import { qualifiedRecord, requirementChildren } from "./progressionRequirements";
-import { contributionGroupKey } from "./progressionContributionGroups";
+import {
+  contributionGroupKey,
+  contributionHeadingKey,
+} from "./progressionContributionGroups";
 import type {
   ProgressionPathAccessView,
   ProgressionRequirementView,
@@ -839,16 +842,21 @@ export function completedInspectorSection(group: InspectorSection): InspectorSec
 }
 
 export function contributionSections(group: InspectorSection) {
-  const inputs = new Map<string, InspectorSection>();
+  type Input = InspectorSection & {
+    contribution: ProgressionContributionView;
+    route: ProgressionPathAccessView;
+    headingKey: string;
+  };
+  const inputs = new Map<string, Input>();
   for (const row of group.rows) {
-    const context =
-      "choice" in row && row.choice.kind === "access"
-        ? row.choice.contribution
-        : undefined;
+    if (!("choice" in row) || row.choice.kind !== "access") continue;
+    const { contribution: context, route } = row.choice;
     if (!context) continue;
     const key = contributionGroupKey(context);
-    const child: InspectorSection = inputs.get(key) ?? {
+    const child: Input = inputs.get(key) ?? {
       ...group,
+      route,
+      headingKey: contributionHeadingKey(context, route),
       key,
       contribution: context,
       title:

@@ -76,6 +76,9 @@ test("cantrip pools open editable Search with the relevant tradition and rarity"
     await expect(page.getByRole("dialog", { name: "Advanced filters" })).toContainText(
       new RegExp(tradition, "i"),
     );
+    await page.keyboard.press("Escape");
+    await page.goBack();
+    await expect(browse).toBeFocused();
   }
 });
 
@@ -112,7 +115,8 @@ test("the primal list connects fixed and conditional providers and owns the brow
       "If your " + source + " gives you the primal tradition.",
     );
   }
-  await page.getByRole("link", { name: "Browse primal spells" }).click();
+  const browse = page.getByRole("link", { name: "Browse primal spells" });
+  await browse.press("Enter");
   await expect(page).toHaveURL(/\/search\?/);
   const { filter } = decodeSearchStateFromParams(new URL(page.url()).searchParams);
   expect(filter).toMatchObject({
@@ -127,6 +131,7 @@ test("the primal list connects fixed and conditional providers and owns the brow
     page.getByRole("region", { name: "Search results" }).getByRole("link").first(),
   ).toBeVisible();
   await page.goBack();
+  await expect(browse).toBeFocused();
   await expect(providers).toHaveCount(4);
   await ways.getByRole("link", { name: "Sorcerer Spellcasting", exact: true }).click();
   await expect(casting.getByRole("listitem")).toHaveCount(4);

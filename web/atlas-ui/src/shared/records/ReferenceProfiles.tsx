@@ -336,8 +336,10 @@ const classBrowseSort: BrowseResultSort = {
 export function ClassBrowseLink({
   predicate,
   children,
+  onBrowse,
 }: {
   predicate: QueryPredicate;
+  onBrowse?: (trigger: HTMLElement) => void;
   children: ReactNode;
 }) {
   const contextual = useContextualReader();
@@ -357,6 +359,7 @@ export function ClassBrowseLink({
       onClick={(event) => {
         if (contextual || !isPrimaryActivation(event)) return;
         event.preventDefault();
+        onBrowse?.(event.currentTarget);
         void navigateDestination(
           route,
           { searchBrowseSort: classBrowseSort, dismissReadingOverlays: true },
@@ -369,7 +372,7 @@ export function ClassBrowseLink({
   );
 }
 
-export function ClassSpellSearchLinks({ search }: { search: ClassSpellSearchView }) {
+function ClassSpellSearchLinks({ search }: { search: ClassSpellSearchView }) {
   const traditions = search.traditions.map(({ label, predicate }) => (
     <ClassBrowseLink key={label} predicate={predicate}>
       {label}
