@@ -91,6 +91,19 @@ pub const REFERENCE_INPUTS: [&str; 4] = [
     GRANT_REVIEWS,
 ];
 
+/// Identifies a reviewed mind for labeling an existing grant pool. Membership
+/// alone never establishes that the grants survived source verification.
+pub fn is_psychic_mind(key: &RecordKey) -> bool {
+    matches!(
+        outcomes::CATALOG
+            .as_ref()
+            .ok()
+            .and_then(|c| c.get(key))
+            .and_then(|entry| entry.psychic.as_ref()),
+        Some(outcomes::admission::Psychic::Mind { .. })
+    )
+}
+
 /// The compiled catalog used by source preparation and contributor diagnostics.
 pub fn prerequisite_mappings() -> Result<&'static PrerequisiteMappings, &'static str> {
     MAPPINGS.as_ref().map_err(String::as_str)

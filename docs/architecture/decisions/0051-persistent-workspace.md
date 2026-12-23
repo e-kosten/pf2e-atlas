@@ -238,8 +238,22 @@ one occurrence and lets Progression page the decisions a record contributes
 to. Matching against grant JSON would require decoding unrelated grants.
 Adding another directed edge would make ordinary traversal imply access
 through the contributor alone. The outcome and its award already share an
-address, so the outcome needs no second copy of the contributor. A tradition
-remains a casting capability. Its spell catalog supplies no award witnesses.
+address, so the outcome needs no second copy of the contributor.
+
+Keep `SpellList` separate from `Spellcasting` even when both mention the
+same tradition. An innate cantrip, a repertoire increase and a slot benefit
+can all target a casting tradition without granting access to its list.
+The class feature grants the list once. An earlier option can determine
+which list applies. The typed condition travels with the outcome in both
+directions. The spell catalog supplies no award witnesses.
+
+Keep the spell benefit on the receipt. For example, a cleric list offer
+has a list rank and no decision slot. An innate grant can instead carry
+rank changes tied to proficiency. Putting these facts on the target would
+change unrelated routes to the same spell. Similarly, store each class’s
+daily totals once on its schedule. The casting feature resolves that
+schedule by its verified binding. Treating the table cells as additional
+awards would overcount slots and obscure ranks a class loses.
 
 Schema 58 accepts destination ranks 1 through 4 for both floors and
 increases. The operation determines whether a prior state is implied.

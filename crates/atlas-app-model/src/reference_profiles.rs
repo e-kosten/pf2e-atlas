@@ -102,11 +102,33 @@ pub struct ClassWeaponProficiencyView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClassAdvancementView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub casting: Option<Box<ClassCastingView>>,
     pub levels: Vec<ClassLevelView>,
     pub unplaced_features: Vec<ClassFeatureView>,
     pub features_state: atlas_domain::QueryFieldState,
     pub unavailable_schedules: Vec<ClassUnavailableScheduleView>,
 }
+
+/// Daily totals from the class journal, shared by class and feature visits.
+/// They are not additive grants and have no drawable destinations.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassCastingView {
+    pub feature: crate::RecordTitleLinkView,
+    pub source: RecordNavigationView,
+    pub tables: Vec<crate::ProgressionGrantTableView>,
+    pub notes: Vec<ClassCastingNoteView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassCastingNoteView {
+    pub text: String,
+    pub rule: crate::RecordTitleLinkView,
+}
+
 impl ClassAdvancementView {
     pub fn features(&self) -> impl Iterator<Item = &ClassFeatureView> {
         self.levels

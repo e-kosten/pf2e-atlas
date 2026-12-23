@@ -354,7 +354,10 @@ function scanBranch(
       if (
         inspect &&
         page.kind === "graph" &&
-        (page.page.grants || page.page.source_notes || page.page.contributions)
+        (page.page.grants ||
+          page.page.source_notes ||
+          page.page.contributions ||
+          page.page.casting)
       )
         outcomePages.push(page.page);
       for (const choice of branchChoices(item, page, (owner) =>

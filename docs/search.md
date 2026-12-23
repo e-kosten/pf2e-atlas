@@ -234,7 +234,9 @@ of a starting record. Choose which connections to follow.
   Ambushing Knockdown. A selection can be one alternative in a larger
   requirement. A mention alone adds no match. Existing saved searches
   include these selections after the reference refresh.
-- **Offers** follows options you can choose. Wrestler Dedication offers Combat
+- **Offers** follows options you can choose and spells added to a class list.
+  For example, Sarenrae makes Fireball available to her clerics at rank 3.
+  This leaves Fireball’s own traditions unchanged. Wrestler Dedication offers Combat
   Grab at level 4. Combat Grab has printed level 2 for the Search Level filter.
   Ancestries and versatile heritages offer feats from their verified feat pools.
 - **Automatic grants** follows records you gain when you take the option or
@@ -272,7 +274,8 @@ grants instead of offers.
 
 To work backwards, choose **Progression effect** and set its target to
 Imaginary Weapon. Use **Add contributor** to limit the results to providers
-with a matching mind on that same effect.
+with a matching mind on that same effect. **Psi Development** and **Parallel
+Breakthrough** both offer Imaginary Weapon, under different conditions.
 
 The picker shows starting records with at least one outgoing connection of any selected
 type. Open the result’s Progression Graph to see the connections and how each
@@ -311,6 +314,38 @@ Dedication, which accepts Nature or Society. Open a result to read its full
 prerequisites. Skill filtering covers named standard skills and unrestricted
 skill requirements. Requirements tied to groups such as Recall Knowledge
 remain in the feat’s rules.
+
+### Compare spell choices with class grants
+
+Open **The Tangible Dream** in Progression. A psychic with that conscious
+mind gains Figment, Shield and Imaginary Weapon at level 1, Astral Rain at
+level 6 and Hologram Cage at level 10. Look under **Contributes to** to
+compare the choices that use this mind.
+
+| Choice | How The Tangible Dream qualifies | Options |
+| --- | --- | --- |
+| Psychic Dedication | You choose this mind | Figment or Shield |
+| Psi Development | You chose this mind at dedication | The other standard cantrip or Imaginary Weapon |
+| Parallel Breakthrough | Your own conscious mind is different | Figment, Shield or Imaginary Weapon |
+
+In Graph, draw a choice to see the feat, mind and spell together. Open
+**Imaginary Weapon** to follow the same routes back. Astral Rain is a
+deeper cantrip, so neither level 6 feat offers it.
+
+For a broader choice, open **Cantrip Expansion** and follow **Browse
+occult cantrips**. You can edit the Search filters. The psychic option
+adds two cantrips to your repertoire. Browsing leaves the graph unchanged.
+
+Open **Druid Spellcasting** and follow **Primal spells** to see which
+features give access to that list. In Graph, draw the same connection.
+Druid gives access at level 1. For a sorcerer, witch or summoner, check
+the bloodline, patron or eidolon condition on the route. **Browse primal
+spells** opens the base list in Search. Individual spell awards have
+their own routes.
+
+Open a class or its spellcasting feature and expand **Daily cantrips and
+spell slots** to compare levels. Each row gives the total for that level.
+For an animist, check the prepared and apparition tables separately.
 
 ### Compare results in a table
 

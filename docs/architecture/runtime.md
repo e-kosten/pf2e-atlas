@@ -315,6 +315,29 @@ See the [progression rulings](../development/progression-rulings.md). If a decla
 retains both sources and the step supplies its timing. A spell slot retains its
 tradition, source and rank. Replacement and suppression describe a change to
 an ordinary class schedule without rewriting that schedule.
+
+Psychic Dedication uses the first prompt on the selected mind. Parallel
+Breakthrough uses the reviewed standard and surface entries on a different
+mind. The class awards have their own level and class condition. A deity’s
+structured spell list produces one offer per resolved entry. The list rank
+and the recipient spell’s base rank remain distinct. Other written spell
+awards need a reviewed owner, matching description and verified recipients.
+A matching literal and clause supply one receipt with both witnesses.
+
+The verified class roster and level 1 feature establish a base spell list.
+The feature publishes one Grant targeting a `SpellList` capability. For a
+bloodline, patron or eidolon, each automatic step tests the resulting
+tradition. Exactly one applies. A choice within the prior option can
+determine that result. The steps create no further selection. List access
+can stand without a verified daily table. Neither a casting proficiency
+nor a spell with a tradition supplies that access.
+
+The class schedule holds daily totals from its checked chapter and binds
+them to one verified spellcasting feature. The same projection supplies
+the class, the feature and the Graph inspector. It distinguishes a verified
+absence from unavailable evidence. Browsing a tradition or a cantrip pool
+opens an editable predicate. It leaves the prepared awards unchanged.
+
 The Graph can traverse typed prerequisites, providers and rank steps within a
 record visit. The Progression from filter includes verified native ancestry
 feats in Offers. Heritage choices keep their

@@ -391,7 +391,7 @@ for the new `progression_outcomes` table.
 Schema 60 adds a nullable contributor foreign key and a partial lookup index
 on generated awards. Existing rows start with no contributor. Run
 `atlas setup --check` and then `atlas setup` with compatible PF2e sources.
-Preparation advances to `record-progression/v16` and query catalog 27 while
+Preparation advances to `record-progression/v18` and query catalog 27 while
 retaining `authored-query/v9`. It resolves the source input and rebuilds
 affected grants, preserving stable record IDs, saved work and compatible
 vectors. The upgrade archives saved work before applying the migration.
@@ -407,8 +407,19 @@ evidence supports the exact historical key. No saved identifiers are rewritten.
 
 Saved filter expressions survive. In the pinned source, Second Adept and
 Intense Implement move 22 results from Offers to Conditional grants. Their
-effect selection changes from `named` to `automatic`. Psi Development adds
-18 named possibilities. No results are generated from a tradition alone.
+effect selection changes from `named` to `automatic`. Psychic Dedication
+adds 12 named possibilities, Psi Development and Parallel Breakthrough
+18 each. The six minds supply 84 separate class awards. The 1,478 deity
+list entries use the offer role with no pick. In `record-progression/v18`
+the 12 verified spellcasting features publish nine fixed list outcomes and
+12 guarded alternatives across three variable casters. The four shared
+list subjects are capability targets in the existing outcome index.
+Their members add no spell edges.
+
+Spell benefits and the checked source proof are fields in the existing
+prepared grant. Daily slot totals live once in the class advancement
+section. The linked casting feature reads those same totals. Neither
+requires a second migration or a change to the stored spell record.
 
 Schema 59 replaces all three generated layouts together. Run
 `atlas setup --check` followed by `atlas setup` with compatible PF2e sources.

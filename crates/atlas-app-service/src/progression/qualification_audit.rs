@@ -884,6 +884,7 @@ fn audit_earlier_awards() {
     let mut targets = BTreeSet::new();
     let mut expected = BTreeMap::new();
     let mut counts = BTreeMap::new();
+    let mut psychic = BTreeMap::new();
     let mut statement = read.connection().prepare(
         "SELECT r.key,o.target_subject,o.field_path,o.ordinal,o.selection,e.lane,e.role
          FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
@@ -916,8 +917,9 @@ fn audit_earlier_awards() {
                 "offers"
             }
         );
-        if provider == "feats-srd:HkbP5zbN2meRiP7w" {
-            assert!(target.starts_with("spells-srd:") && selection == "named" && !declared);
+        if target.starts_with("spells-srd:") {
+            *psychic.entry(provider.clone()).or_insert(0) += 1;
+            assert!(selection == "named" && !declared);
         } else {
             assert_eq!(
                 selection == "named",
@@ -954,7 +956,15 @@ fn audit_earlier_awards() {
             ((false, "named".into()), 22)
         ])
     );
-    assert_eq!((providers.len(), targets.len()), (19, 97));
+    assert_eq!(
+        psychic,
+        BTreeMap::from([
+            ("feats-srd:OW3W2vMARiojda7e".into(), 12),
+            ("feats-srd:HkbP5zbN2meRiP7w".into(), 18),
+            ("feats-srd:KgD26HpSrKyciB8f".into(), 18),
+        ])
+    );
+    assert_eq!((providers.len(), targets.len()), (21, 97));
     let reader = audit_reader(path);
     let collect = |anchors: &BTreeSet<RecordKey>, direction, scope, limit| {
         let mut found = BTreeMap::new();
@@ -1046,7 +1056,7 @@ fn audit_earlier_awards() {
         let full = collect(anchors, direction, None, PAGE_SIZE);
         let mut declared = collect(anchors, direction, Some(Scope::DeclaredGrants), 2);
         let outcomes = collect(anchors, direction, Some(Scope::Outcomes), 2);
-        assert_eq!((full.len(), declared.len(), outcomes.len()), (119, 12, 107));
+        assert_eq!((full.len(), declared.len(), outcomes.len()), (149, 12, 137));
         declared.extend(outcomes);
         assert_eq!(declared, full);
         if let Some(previous) = outbound.as_ref() {

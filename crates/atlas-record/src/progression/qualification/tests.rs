@@ -88,6 +88,7 @@ fn award(guard: Option<Expression>) -> Award {
             target: target(),
             field: "/system/rules/3/uuid".into(),
             occurrence: None,
+            spell: None,
             contributor: None,
             substitution: None,
             lane: if guard.is_some() {

@@ -35,8 +35,13 @@ function outcomeSection({ kind, label }: ProgressionOutcomeSection): Section {
   }
 }
 
-type OutcomePage = Pick<ProgressionGraphPageView, "grants" | "source_notes">;
-export type OutcomeSection = Pick<OutcomePage, "grants"> & { notes?: string[] };
+type OutcomePage = Pick<
+  ProgressionGraphPageView,
+  "grants" | "source_notes" | "casting"
+>;
+export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
+  notes?: string[];
+};
 
 // A grant can have zero concrete destinations. Start with those grants in
 // page order, then keep all remaining sections and any source-only notes.
@@ -48,6 +53,11 @@ export function withOutcomes<T>(
   const notes = pages.flatMap((page) => page.source_notes ?? []);
   type Result = Section & OutcomeSection & { rows: T[] };
   const map = new Map<string, Result>();
+  const casting = pages.find((page) => page.casting)?.casting;
+  if (casting) {
+    const descriptor = outcomeSection({ kind: "spellcasting", label: "Spellcasting" });
+    map.set(descriptor.key, { ...descriptor, casting, rows: [] });
+  }
   for (const grant of grants) {
     const descriptor = outcomeSection(grant.heading);
     const group: Result = map.get(descriptor.key) ?? { ...descriptor, rows: [] };
@@ -84,7 +94,7 @@ export const sectionTitles = {
   class_archetype_dedication: "Required dedication",
   required_by: "Required by",
   contributes_to: "Contributes to",
-  fixed_grants: "Granted feats and features",
+  fixed_grants: "Fixed grants",
   multiclass_feats: "Multiclass feat options",
   selectable: "Possible choices",
   declared_grants: "Grants",
@@ -196,10 +206,22 @@ export function accessSection(
     case "fixed_grant":
       return section(
         "fixed_grants",
-        family?.details.kind === "archetype" ? "Granted by the dedication" : undefined,
+        route.award?.receipt.spell?.kind === "psi_cantrip" ||
+          route.award?.receipt.spell?.kind === "repertoire"
+          ? "Psychic class spells"
+          : family?.details.kind === "archetype"
+            ? "Granted by the dedication"
+            : undefined,
       );
     case "declared_grant":
-      return section("declared_grants");
+      switch (route.award?.receipt.spell?.kind) {
+        case "cleric_list":
+          return section("declared_grants", "Cleric spell list");
+        case "devotion":
+          return section("declared_grants", "Choose one devotion spell");
+        default:
+          return section("declared_grants");
+      }
   }
 }
 

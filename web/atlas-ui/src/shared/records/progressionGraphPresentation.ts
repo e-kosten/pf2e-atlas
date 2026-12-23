@@ -17,7 +17,7 @@ export const connectionStyles = {
   prerequisite: { label: "Prerequisite", dash: undefined },
   decision: { label: "Choice", dash: "6 2 2 2" },
   contribution: { label: "Contributes to", dash: "2 4" },
-  conditional_grant: { label: "Conditional grant", dash: "3 3" },
+  conditional_grant: { label: "Conditional grant", dash: "8 2 2 2 2 2" },
   conditional_access: { label: "Conditional access", dash: "7 3 2 3" },
   offer: { label: "Offer", dash: "10 4" },
   effect: { label: "Effect", dash: "5 2 3 2" },
@@ -46,9 +46,17 @@ export function connectionRole(route: ProgressionPathAccessView) {
     route.outcome.effect.value.contributor
   )
     return route.outcome.selection === "named" ? "offer" : "conditional_grant";
-  return route.kind === "effect" && route.outcome.effect.kind === "proficiency"
-    ? "grant"
-    : route.kind;
+  if (route.kind !== "effect") return route.kind;
+  const { effect, selection } = route.outcome;
+  if (effect.kind === "proficiency") return "grant";
+  if (
+    effect.kind === "advancement" &&
+    effect.value.kind === "capability" &&
+    effect.value.value.operation.kind === "grant"
+  ) {
+    return selection === "automatic" ? "conditional_grant" : "grant";
+  }
+  return "effect";
 }
 
 export function connectionRoles(edge: GraphRelation): ConnectionRole[] {
@@ -76,7 +84,10 @@ export function accessLabel(route: ProgressionPathAccessView) {
     conditional_access: label,
     conditional_grant: label,
     effect: label,
-    grant: "Grants",
+    grant:
+      route.kind === "effect" && route.outcome.effect.kind === "advancement"
+        ? label
+        : "Grants",
     declared_grant: "Declares a grant",
     rank_increase: "Standard skill increase",
     companion_choice: label,

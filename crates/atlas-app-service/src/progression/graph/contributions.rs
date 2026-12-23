@@ -13,6 +13,18 @@ struct Labels {
 fn labels(scope: Scope) -> Labels {
     use Scope::*;
     let (instruction, junction, input, guidance) = match scope {
+        PsychicFirstCantrip => (
+            "Choose a psi cantrip",
+            "First psi cantrip",
+            "Conscious mind",
+            "Choose one standard psi cantrip from the mind you select at dedication.",
+        ),
+        DifferentMind => (
+            "Choose a psi cantrip",
+            "Psi cantrip",
+            "Different conscious mind",
+            "Choose one standard or surface psi cantrip from a conscious mind other than your own.",
+        ),
         PsychicDedication => (
             "Choose a second psi cantrip",
             "Second psi cantrip",
@@ -79,6 +91,12 @@ fn labels(scope: Scope) -> Labels {
 fn input_condition(scope: Scope, name: &str) -> String {
     use Scope::*;
     match scope {
+        PsychicFirstCantrip => {
+            format!("Choose one standard psi cantrip if you select {name} at dedication.")
+        }
+        DifferentMind => format!(
+            "Choose one of these cantrips only if your conscious mind is different from {name}."
+        ),
         PsychicDedication => {
             format!("These options apply if you chose {name} at Psychic Dedication.")
         }
@@ -136,7 +154,8 @@ pub(super) fn context(
     let (member_label, restriction) = match input.member {
         Some(ContributionMember::Standard) => (
             Some("Standard".into()),
-            Some("Exclude the cantrip you chose at dedication".into()),
+            (input.scope == Scope::PsychicDedication)
+                .then(|| "Exclude the cantrip you chose at dedication".into()),
         ),
         Some(ContributionMember::Surface) => (Some("Surface".into()), None),
         None => (None, None),

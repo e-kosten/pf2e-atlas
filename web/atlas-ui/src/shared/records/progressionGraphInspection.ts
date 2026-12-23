@@ -172,9 +172,12 @@ export function inspectorRowPresentation(
     ? (occurrences?.map(({ route }) => route) ?? [accessRoute])
     : (relatedOffers ?? []).map((offer) => offer.route);
   const comparison =
-    direction === "up" &&
     accessRoute &&
-    (groupKind === "providers" || groupKind === "native_ancestry")
+    ((direction === "up" &&
+      (groupKind === "providers" || groupKind === "native_ancestry")) ||
+      ("mechanism" in accessRoute &&
+        accessRoute.award?.receipt.spell &&
+        !accessRoute.award.receipt.contributor))
       ? providerComparison(
           routes,
           subject.level,
@@ -240,11 +243,15 @@ export function inspectorRowPresentation(
         : undefined;
       const notes = renderedInOverview
         ? []
-        : route.notes?.filter((note) => !shared?.notes.includes(note));
+        : route.notes?.filter(
+            (note) => !shared?.notes.includes(note) && !group?.notes?.includes(note),
+          );
       const inherited = inheritedTiming(route);
       if (inherited) return [inherited, ...(notes ?? [])];
       return [
-        ...(outcome.timing.trigger === "acquisition" && notes?.length
+        ...(outcome.timing.trigger === "acquisition" &&
+        routeLevel(route) == null &&
+        notes?.length
           ? ["When acquired"]
           : []),
         ...("level" in route && route.level != null && route.level !== item.level

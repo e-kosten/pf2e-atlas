@@ -524,6 +524,7 @@ fn resolve_requirement(
                 minimum,
             });
         return Ok(RequirementCandidate::new(ProgressionSubjectView {
+            spell_search: None,
             subject: ProgressionSubject::Requirement { key: key.into() },
             identity: None,
             label: format!("{} {minimum:+}", super::attribute_name(attribute)),
@@ -622,6 +623,7 @@ fn accumulate_requirement<'a>(
     );
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
         let mut candidate = RequirementCandidate::new(ProgressionSubjectView {
+            spell_search: None,
             identity: None,
             subject: ProgressionSubject::Requirement {
                 key: key.to_owned(),

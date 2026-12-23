@@ -11,6 +11,17 @@ pub enum SpellTradition {
     Primal,
 }
 
+impl SpellTradition {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Arcane => "arcane",
+            Self::Primal => "primal",
+            Self::Occult => "occult",
+            Self::Divine => "divine",
+        }
+    }
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

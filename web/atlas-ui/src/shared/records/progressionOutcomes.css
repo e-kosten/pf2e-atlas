@@ -194,3 +194,33 @@
 .progression-comparison .inline-context-tail {
   display: inline-block;
 }
+.progression-casting details > p,
+.progression-casting__track {
+  margin-block-start: var(--space-control);
+}
+.progression-casting__track .progression-grant__table {
+  max-block-size: 55dvh;
+}
+.progression-casting__track .progression-comparison thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+.progression-casting__track .progression-comparison thead th:first-child {
+  z-index: 2;
+}
+.progression-casting__track .progression-comparison {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.progression-casting__track .progression-comparison :is(th, td) {
+  text-align: center;
+  padding-inline: var(--space-control);
+}
+.progression-casting__track .progression-comparison th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--panel);
+  text-align: start;
+}

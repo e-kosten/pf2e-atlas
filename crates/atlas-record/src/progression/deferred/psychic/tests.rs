@@ -5,8 +5,8 @@ use crate::progression::{
     tests::{record, visit},
 };
 use atlas_domain::{
-    ActivationCondition, ContributionMember, DeferredGrantScope, Domain, GuardTest, ReceiptRole,
-    RecordKey,
+    ActivationCondition, ContributionMember, DeferredGrantScope, Domain, GuardTest, OutcomeTrigger,
+    PsiCantripRole, ReceiptLane, ReceiptRole, RecordKey, SpellBenefit,
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf};
@@ -17,12 +17,18 @@ const DEDICATION: &str = "feats-srd:OW3W2vMARiojda7e";
 const SHIELD: &str = "spells-srd:TVKNbcgTee19PXZR";
 const FIGMENT: &str = "spells-srd:0zU8CPejjQFnhZFI";
 const WEAPON: &str = "spells-srd:sUr5KCpeE6AXfvPp";
+const CONSCIOUS: &str = "classfeatures:0fv6NVMZZ0peGL9e";
+const PARALLEL: &str = "feats-srd:KgD26HpSrKyciB8f";
+const RAIN: &str = "spells-srd:nUSi2B7RhIKjaiXQ";
+const CAGE: &str = "spells-srd:wykbu2KW9tMBRySr";
+const WHISPER: &str = "classfeatures:rdWWlqvxXgfWDaSO";
+const SENDING: &str = "spells-srd:R9xqCBblkS5KE4y7";
 
 type Inventory = BTreeMap<String, Value>;
 
 #[test]
 fn decoded_bindings_preserve_the_host_prior_prompt_and_member_role() {
-    use atlas_domain::{Contributor, PriorPrompt, Receipt, ReceiptLane};
+    use atlas_domain::{Contributor, PriorPrompt, Receipt};
     let mind = RecordKey::parse(DREAM).unwrap();
     let input = Contributor {
         producer: mind.clone(),
@@ -43,6 +49,9 @@ fn decoded_bindings_preserve_the_host_prior_prompt_and_member_role() {
         occurrence: None,
         lane: ReceiptLane::Outcome,
         role: ReceiptRole::Offer,
+        spell: Some(SpellBenefit::PsiCantrip {
+            role: PsiCantripRole::Standard,
+        }),
         contributor: Some(input),
         substitution: None,
         declaration: None,
@@ -83,6 +92,10 @@ fn decoded_bindings_preserve_the_host_prior_prompt_and_member_role() {
     let contribution = receipt.contributor.as_mut().unwrap();
     contribution.member = Some(ContributionMember::Surface);
     contribution.producer_field = "/system/rules/7/value/2/value".into();
+    assert!(!valid(&receipt, None));
+    receipt.spell = Some(SpellBenefit::PsiCantrip {
+        role: PsiCantripRole::Surface,
+    });
     assert!(valid(&receipt, None));
     assert!(!valid(&receipt, Some(&guard)));
     receipt.target = RecordKey::parse("spells-srd:nUSi2B7RhIKjaiXQ").unwrap();
@@ -94,22 +107,24 @@ fn inventory() -> Inventory {
     let mut all = Inventory::new();
     for (path, pack) in [
         ("feats/archetype/psychic", "feats-srd"),
+        ("feats/class/psychic/level-6", "feats-srd"),
         ("class-features", "classfeatures"),
         ("spells", "spells-srd"),
     ] {
         visit(&root.join(path), &mut |_, item| {
             let key = format!("{pack}:{}", item["_id"].as_str().unwrap());
             let include = match pack {
-                "classfeatures" => item["system"]["traits"]["otherTags"]
-                    .as_array()
-                    .is_some_and(|tags| {
-                        tags.contains(&json!("psychic-conscious-mind"))
-                            && !tags.contains(&json!("class-archetype"))
-                    }),
-                "spells-srd" => item["system"]["traits"]["value"]
-                    .as_array()
-                    .is_some_and(|traits| traits.contains(&json!("cantrip"))),
-                _ => matches!(key.as_str(), DEDICATION | DEVELOPMENT),
+                "classfeatures" => {
+                    key == CONSCIOUS
+                        || item["system"]["traits"]["otherTags"]
+                            .as_array()
+                            .is_some_and(|tags| {
+                                tags.contains(&json!("psychic-conscious-mind"))
+                                    && !tags.contains(&json!("class-archetype"))
+                            })
+                }
+                "spells-srd" => true,
+                _ => matches!(key.as_str(), DEDICATION | DEVELOPMENT | PARALLEL),
             };
             if include {
                 assert!(all.insert(key, item).is_none());
@@ -119,7 +134,7 @@ fn inventory() -> Inventory {
     all
 }
 
-fn awards(items: &Inventory, duplicate: Option<&str>) -> Vec<super::Award> {
+fn prepare(items: &Inventory, duplicate: Option<&str>) -> DeferredGrantPreparation {
     let mut prep = DeferredGrantPreparation::default();
     for (key, source) in items {
         let rec = record(key.split_once(':').unwrap().0, source.clone());
@@ -129,7 +144,12 @@ fn awards(items: &Inventory, duplicate: Option<&str>) -> Vec<super::Award> {
             prep.observe(&rules);
         }
     }
-    prep.finish(&BTreeMap::new())
+    prep
+}
+
+fn awards(items: &Inventory, duplicate: Option<&str>) -> Vec<super::Award> {
+    prepare(items, duplicate)
+        .finish(&BTreeMap::new())
         .remove(&RecordKey::parse(DEVELOPMENT).unwrap())
         .unwrap_or_default()
 }
@@ -141,7 +161,7 @@ fn pinned_development_consumes_the_selected_minds_two_standards_and_surface() {
     let rows = awards(&items, None);
     for (mind, source) in items
         .iter()
-        .filter(|(k, _)| k.starts_with("classfeatures:"))
+        .filter(|(k, _)| k.starts_with("classfeatures:") && *k != CONSCIOUS)
     {
         let targets = rows
             .iter()
@@ -268,7 +288,7 @@ fn pinned_development_consumes_the_selected_minds_two_standards_and_surface() {
     assert!(
         !rows
             .iter()
-            .any(|row| row.receipt.target.to_string() == "spells-srd:nUSi2B7RhIKjaiXQ")
+            .any(|row| row.receipt.target.to_string() == RAIN)
     );
 }
 
@@ -361,4 +381,275 @@ fn pinned_development_withholds_only_the_unsupported_input() {
     assert_eq!(awards(&items, None).len(), 2);
     items.remove(WEAPON);
     assert_eq!(awards(&items, None).len(), 2);
+}
+
+fn class_slot() -> BTreeMap<RecordKey, Option<u8>> {
+    use crate::progression::{ProficiencyLink, class_sources::ClassPreparation};
+    use sha2::{Digest, Sha256};
+    let root = PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap());
+    let bytes = std::fs::read(root.join("packs/pf2e/classes/psychic.json")).unwrap();
+    let source: Value = serde_json::from_slice(&bytes).unwrap();
+    let uuid = "Compendium.pf2e.classfeatures.Item.Conscious Mind";
+    let links = source["system"]["items"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, item)| item["uuid"] == uuid)
+        .map(|(key, _)| ProficiencyLink {
+            field: format!("/system/items/{key}/uuid"),
+            target: Some(RecordKey::parse(CONSCIOUS).unwrap()),
+            authored: uuid.into(),
+            occurrence: None,
+        })
+        .collect::<Vec<_>>();
+    let mut classes = ClassPreparation::default();
+    classes.observe_slots(
+        &record("classes", source),
+        &format!("{:x}", Sha256::digest(bytes)),
+        &links,
+    );
+    classes.opportunities()
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_class_awards_follow_conscious_mind_only() {
+    use PsiCantripRole::*;
+    let mut items = inventory();
+    items.retain(|key, _| !key.starts_with("feats-srd:"));
+    let prepared = prepare(&items, None);
+    assert!(prepared.finish(&BTreeMap::new()).is_empty());
+    let all = prepared.finish(&class_slot());
+    assert_eq!(all.len(), 6);
+    for (mind, rows) in &all {
+        assert_eq!(rows.len(), 14, "{mind}");
+        let mut parts = Vec::new();
+        attach_receipts(&mut parts, vec![], rows, &[]).unwrap();
+        assert_eq!(parts.len(), 14);
+        for part in &parts {
+            let decoded: GrantPart =
+                serde_json::from_slice(&serde_json::to_vec(part).unwrap()).unwrap();
+            assert!(decoded.valid());
+            assert!(decoded.grant.choice.is_none());
+        }
+        let mut roles = Vec::new();
+        let mut ranks = Vec::new();
+        for row in rows {
+            let receipt = &row.receipt;
+            assert_eq!(receipt.role, ReceiptRole::Automatic);
+            assert_eq!(receipt.lane, ReceiptLane::Fixed);
+            assert_eq!(receipt.field, "/system/description/value");
+            assert!(receipt.contributor.is_none());
+            assert!(matches!(&row.condition,
+                Some(ActivationCondition::Test(GuardTest::Option {
+                    family: atlas_domain::GrantOption::Class, value, ..
+                })) if value == "psychic"));
+            let level = row.timing.earliest_level.unwrap();
+            assert_eq!(
+                row.timing.trigger,
+                if level == 1 {
+                    OutcomeTrigger::Acquisition
+                } else {
+                    OutcomeTrigger::Level
+                }
+            );
+            match receipt.spell.unwrap() {
+                SpellBenefit::PsiCantrip { role } => roles.push((role, level)),
+                SpellBenefit::Repertoire { rank } => ranks.push((rank, level)),
+                other => panic!("Unexpected benefit {other:?}"),
+            }
+        }
+        assert_eq!(
+            ranks,
+            (1..=9).map(|rank| (rank, 2 * rank - 1)).collect::<Vec<_>>()
+        );
+        assert_eq!(roles.len(), 5);
+        for expected in [(Standard, 1), (Surface, 1), (Deeper, 6), (Deepest, 10)] {
+            let count = if expected.0 == Standard { 2 } else { 1 };
+            assert_eq!(
+                roles.iter().filter(|role| **role == expected).count(),
+                count
+            );
+        }
+    }
+    let benefit = |mind, spell: &str| {
+        all[&RecordKey::parse(mind).unwrap()]
+            .iter()
+            .find(|r| r.receipt.target.to_string() == spell)
+            .unwrap()
+            .receipt
+            .spell
+            .unwrap()
+    };
+    for (spell, role) in [
+        (FIGMENT, Standard),
+        (SHIELD, Standard),
+        (WEAPON, Surface),
+        (RAIN, Deeper),
+        (CAGE, Deepest),
+    ] {
+        assert_eq!(benefit(DREAM, spell), SpellBenefit::PsiCantrip { role });
+    }
+    assert_eq!(items[SENDING]["system"]["level"]["value"], 5);
+    assert_eq!(
+        benefit(WHISPER, SENDING),
+        SpellBenefit::Repertoire { rank: 6 }
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_first_and_parallel_prompts_have_their_own_domains() {
+    let items = inventory();
+    let all = prepare(&items, None).finish(&BTreeMap::new());
+    assert_eq!(all.len(), 3);
+    for (feat, scope, selector, count, level) in [
+        (
+            DEDICATION,
+            DeferredGrantScope::PsychicFirstCantrip,
+            None,
+            2,
+            2,
+        ),
+        (PARALLEL, DeferredGrantScope::DifferentMind, Some(0), 3, 6),
+    ] {
+        let rows = &all[&RecordKey::parse(feat).unwrap()];
+        assert_eq!(rows.len(), 6 * count);
+        let mut parts = Vec::new();
+        attach_receipts(&mut parts, vec![], rows, &[]).unwrap();
+        assert_eq!(parts.len(), 1);
+        let mut part: GrantPart =
+            serde_json::from_slice(&serde_json::to_vec(&parts[0]).unwrap()).unwrap();
+        assert!(part.valid());
+        let terms = &part.grant.choice.as_ref().unwrap().options;
+        assert_eq!(terms.len(), 1);
+        assert_eq!(terms[0].picks, 1);
+        assert_eq!(terms[0].slots.len(), 1);
+        assert_eq!(terms[0].slots[0].producer, selector);
+        assert_eq!(terms[0].slots[0].domain, Domain::ContributedRecords);
+        let groups = part.grant.contributions();
+        assert_eq!(groups.len(), 6);
+        for group in groups {
+            assert_eq!(group.members.len(), count);
+        }
+        let mut dream = Vec::new();
+        for row in rows {
+            let receipt = &row.receipt;
+            assert!(row.condition.is_none());
+            assert_eq!(row.timing.earliest_level, Some(level));
+            let input = receipt.contributor.as_ref().unwrap();
+            assert_eq!(input.scope, scope);
+            assert_eq!(input.selector, selector);
+            let mind = input.producer.to_string();
+            if mind == DREAM {
+                dream.push(receipt.target.to_string());
+            }
+            if feat == DEDICATION {
+                let host = input.prior.as_ref().unwrap();
+                assert_eq!(host.owner, input.producer);
+                assert_eq!(items[&mind].pointer(&host.field), Some(&json!(super::POOL)));
+                assert_eq!(input.member, Some(ContributionMember::Standard));
+                assert_eq!(receipt.field, "/system/description/value");
+            } else {
+                assert!(input.prior.is_none());
+                assert_eq!(input.producer_field, "/system/description/value");
+                assert_eq!(receipt.field, "/system/rules/0/choices");
+            }
+        }
+        dream.sort();
+        assert_eq!(
+            dream,
+            if feat == DEDICATION {
+                vec![FIGMENT, SHIELD]
+            } else {
+                vec![FIGMENT, SHIELD, WEAPON]
+            }
+        );
+        part.grant.steps[0].timing.earliest_level = Some(level + 1);
+        assert!(!part.valid());
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_psychic_inputs_are_independent_and_do_not_expand_traits() {
+    let mut items = inventory();
+    items.retain(|key, _| {
+        matches!(
+            key.as_str(),
+            DREAM | CONSCIOUS | PARALLEL | DEDICATION | DEVELOPMENT | SHIELD | WEAPON | RAIN | CAGE
+        )
+    });
+    let slots = class_slot();
+    let counts = |items: &Inventory| {
+        let all = prepare(items, None).finish(&slots);
+        [DREAM, PARALLEL, DEDICATION, DEVELOPMENT]
+            .map(|key| all.get(&RecordKey::parse(key).unwrap()).map_or(0, Vec::len))
+    };
+    let mut unrelated = items[RAIN].clone();
+    unrelated["name"] = json!("Another Occult Spell");
+    unrelated["_id"] = json!("OtherSpell000001");
+    items.insert("spells-srd:OtherSpell000001".into(), unrelated);
+    assert_eq!(counts(&items), [4, 2, 1, 2]);
+    for (owner, path, value, expected) in [
+        (
+            CONSCIOUS,
+            "/system/rules/1/uuid",
+            json!("other"),
+            [0, 2, 1, 2],
+        ),
+        (
+            CONSCIOUS,
+            "/system/description/value",
+            json!("changed"),
+            [0, 2, 1, 2],
+        ),
+        (
+            PARALLEL,
+            "/system/rules/0/choices/filter/0/or/0",
+            json!("item:slug:astral-rain"),
+            [4, 0, 1, 2],
+        ),
+        (
+            PARALLEL,
+            "/system/rules/1/predicate/2",
+            json!("item:slug:other"),
+            [4, 0, 1, 2],
+        ),
+        (
+            PARALLEL,
+            "/system/description/value",
+            json!("changed"),
+            [4, 0, 1, 2],
+        ),
+        (
+            DREAM,
+            "/system/rules/8/flag",
+            json!("changed"),
+            [4, 2, 0, 0],
+        ),
+        (
+            DREAM,
+            "/system/description/value",
+            json!("changed"),
+            [0, 0, 0, 0],
+        ),
+        (
+            DEDICATION,
+            "/system/rules/2/uuid",
+            json!("other"),
+            [4, 2, 0, 0],
+        ),
+        (RAIN, "/system/level/value", json!(1), [3, 2, 1, 2]),
+        (
+            WEAPON,
+            "/system/traits/value",
+            json!(["cantrip"]),
+            [3, 1, 1, 1],
+        ),
+    ] {
+        let mut changed = items.clone();
+        *changed.get_mut(owner).unwrap().pointer_mut(path).unwrap() = value;
+        assert_eq!(counts(&changed), expected, "{owner} {path}");
+    }
 }

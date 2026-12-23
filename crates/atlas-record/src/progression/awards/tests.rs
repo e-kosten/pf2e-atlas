@@ -619,6 +619,7 @@ fn contributed_slots_keep_the_same_destination_under_two_inputs_and_distinct_pro
             occurrence: None,
             substitution: None,
             role: ReceiptRole::Offer,
+            spell: None,
             contributor: Some(Contributor {
                 producer: RecordKey::parse(contributor).unwrap(),
                 producer_field: "/system/rules/0/value/value".into(),

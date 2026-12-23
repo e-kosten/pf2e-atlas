@@ -27,7 +27,8 @@ import {
   section as describeSection,
   featDestination,
 } from "./progressionSections";
-import { ProgressionOutcomes } from "./ProgressionOutcomes";
+import { ProgressionOutcomes, SpellPoolLink } from "./ProgressionOutcomes";
+import { ProgressionCasting } from "./ProgressionCasting";
 import { Select } from "antd";
 import {
   lazy,
@@ -907,6 +908,18 @@ function ClassProgression({
         <ProgressionListHeading sectionKey="class_features" title={title} />
       )}
       value={{ advancement: value.advancement, journal: null, feat_search: null }}
+      casting={
+        value.advancement.casting && (
+          <ProgressionCasting
+            schedule={value.advancement.casting}
+            schedules={{
+              isOpen: (id) => context.expandedBranches.includes(id),
+              setOpen: context.setBranchExpanded,
+            }}
+            onReference={context.onReference}
+          />
+        )
+      }
       onReference={context.onReference}
       featureLink={(destination, name, occurrence) =>
         explorable.has(destination.record_key) ? (
@@ -1374,7 +1387,12 @@ function connectionParts(
       entries.length > 0 &&
       rows.every(({ route }) => route.kind === "declared_grant");
     const partial = query.hasNextPage || query.isFetching || Boolean(query.error);
-    const populated = !!(entries.length || notes?.length || grants?.length);
+    const populated = !!(
+      entries.length ||
+      notes?.length ||
+      grants?.length ||
+      group.casting
+    );
     const origin =
       group.kind === "contributes_to"
         ? "input"
@@ -1442,7 +1460,9 @@ function connectionParts(
                   ? providerComparison([route], context.parent?.level, neighbor.label)
                   : group.kind === "providers" && siblings
                     ? providerComparison(siblings, context.parent?.level)
-                    : undefined;
+                    : "mechanism" in route && route.award?.receipt.spell
+                      ? providerComparison(siblings ?? [route])
+                      : undefined;
               const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
               const routeFact =
                 "mechanism" in route ? routeLevelFact(route) : undefined;
@@ -1464,7 +1484,9 @@ function connectionParts(
                 route.level !== neighborLevel
               )
                 facts.unshift(`Level ${route.level}`);
-              facts.push(...relationshipNotes(route));
+              facts.push(
+                ...relationshipNotes(route).filter((note) => !notes?.includes(note)),
+              );
               const rowContext = {
                 ...context,
                 path: [...context.path, direction, rowKey],
@@ -1513,6 +1535,7 @@ function connectionParts(
                       )
                     }
                   >
+                    <SpellPoolLink route={route} />
                     <AccessQualifications
                       occurrences={siblings ?? ("mechanism" in route ? [route] : [])}
                       ordinaryRead={read}
@@ -1524,6 +1547,16 @@ function connectionParts(
               );
             }}
           />
+          {group.casting && (
+            <ProgressionCasting
+              schedule={group.casting}
+              schedules={{
+                isOpen: (id) => context.expandedBranches.includes(id),
+                setOpen: context.setBranchExpanded,
+              }}
+              onReference={context.onReference}
+            />
+          )}
           {index === groups.length - 1 && (
             <ProgressionReadStatus
               error={query.error}
@@ -1813,7 +1846,8 @@ function AccessEntry({
       : [];
   const decision = route && selectionDetails(route, selectionNotes);
   const provider =
-    kind === "access_providers" && !group?.dedications && !ancestryPools.length
+    (kind === "access_providers" && !group?.dedications && !ancestryPools.length) ||
+    (kind === "fixed_grant" && route?.award?.receipt.spell)
       ? providerComparison(entry.routes, context.parent?.level)
       : undefined;
   const sharedLevel = group?.level != null;

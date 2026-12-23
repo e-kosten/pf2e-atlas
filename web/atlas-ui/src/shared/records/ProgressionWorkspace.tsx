@@ -1,3 +1,4 @@
+import { SpellListBrowse } from "./ProgressionOutcomes";
 import { createPortal } from "react-dom";
 import type { ProviderDisclosures } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
@@ -938,6 +939,8 @@ export function ProgressionWorkspace({
         : (active?.overview.attribute?.title ??
           active?.overview.node.label ??
           "Progression"),
+    spellSearch:
+      active?.kind === "requirement" ? active.overview.node.spell_search : undefined,
     attribute: active?.kind === "requirement" ? active.overview.attribute : undefined,
     context:
       active?.kind === "requirement"
@@ -945,9 +948,11 @@ export function ProgressionWorkspace({
         : active?.detail.record.identity && !embedded?.outer
           ? [
               active.detail.record.identity.kind,
-              active.detail.record.level != null
-                ? "Level " + active.detail.record.level
-                : undefined,
+              active.detail.record.identity.spell_rank != null
+                ? "Rank " + active.detail.record.identity.spell_rank
+                : active.detail.record.level != null
+                  ? "Level " + active.detail.record.level
+                  : undefined,
               active.detail.record.identity.source,
             ]
               .filter(Boolean)
@@ -1227,6 +1232,7 @@ function ProgressionSubjectHeader({
   onBreadcrumb,
   resultsOrigin,
   name,
+  spellSearch,
   attribute,
   context,
   general,
@@ -1244,6 +1250,7 @@ function ProgressionSubjectHeader({
   onBreadcrumb: () => void;
   resultsOrigin?: ProgressionResultsOrigin;
   name: string;
+  spellSearch?: RequirementOverview["node"]["spell_search"];
   attribute?: RequirementOverview["attribute"];
   context?: string;
   general?: {
@@ -1338,6 +1345,11 @@ function ProgressionSubjectHeader({
         </Heading>
         {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}
+        {mode !== "graph" && spellSearch && (
+          <p>
+            <SpellListBrowse action={spellSearch} />
+          </p>
+        )}
         {general && (
           <p>
             {general.missing && (

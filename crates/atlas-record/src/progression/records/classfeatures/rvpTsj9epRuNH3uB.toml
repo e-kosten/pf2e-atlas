@@ -11,3 +11,16 @@ standard = [
     { name = "Guidance", target = "spells-srd:izcxFQFwf3woCnFs" },
 ]
 surface = { name = "Glimpse Weakness", target = "spells-srd:cNnHV97gPqxJ3Rrr" }
+deeper = { name = "Omnidirectional Scan", target = "spells-srd:l4bHFR9UW2XiY3kH" }
+deepest = { name = "Foresee the Path", target = "spells-srd:s4HTepjhQWV1yfBs" }
+repertoire = [
+    { name = "Sure Strike", target = "spells-srd:Gb7SeieEvd0pL2Eh" },
+    { name = "Augury", target = "spells-srd:41TZEjhO6D1nWw2X" },
+    { name = "Locate", target = "spells-srd:LQzlKbYjZSMFQawP" },
+    { name = "Clairvoyance", target = "spells-srd:zvKWclOZ7A53DObE" },
+    { name = "Scouting Eye", target = "spells-srd:Ek5XI0aEdZhBgm21" },
+    { name = "Truesight", target = "spells-srd:uqlxMQQeSGWEVjki" },
+    { name = "True Target", target = "spells-srd:AlbpWWN87yGegoAF" },
+    { name = "Unrelenting Observation", target = "spells-srd:y2cQYLr5mljDSu1G" },
+    { name = "Foresight", target = "spells-srd:qsNeG9KZpODSACMq" },
+]

@@ -169,6 +169,8 @@ pub struct Entry {
     pub capability: Option<admission::Capability>,
     pub selection: Option<admission::Selection>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub spells: Option<admission::Spells>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub psychic: Option<admission::Psychic>,
     pub review: Option<Review>,
     pub training: Option<Training>,

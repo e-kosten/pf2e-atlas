@@ -46,6 +46,20 @@ A level 20 psychic who takes another feat keeps one rank 10 slot.
 Counting the journal’s two slots as the base and then applying Mind Over
 Matter would incorrectly give a psychic with the feat three.
 
+## Deity lists with lower ranks
+
+Use the rank on the deity’s list to describe the cleric list addition. Keep
+the spell’s own rank as its minimum casting rank. Display both when they
+differ. A list entry alone gives no permission to cast below that minimum.
+
+In [Foundry’s deity records][deities], The Last Breath lists Prismatic Sphere
+at rank 7 and Arazni lists Never Mind at rank 5. The corresponding
+[spell records][spells] start at ranks 9 and 6 respectively. The structured
+lists identify the spell and list rank only. Atlas preserves those values
+without changing the base spells, granting slots or assuming a casting exception.
+
+[deities]: https://github.com/foundryvtt/pf2e/tree/52dfeee703b887237f5e454747bcae45b136f9af/packs/pf2e/deities
+[spells]: https://github.com/foundryvtt/pf2e/tree/52dfeee703b887237f5e454747bcae45b136f9af/packs/pf2e/spells/spells
 [class]: https://2e.aonprd.com/Classes.aspx?ID=69
 [faq]: https://cdn.paizo.com/pathfinder/faq
 [features]: https://github.com/foundryvtt/pf2e/tree/52dfeee703b887237f5e454747bcae45b136f9af/packs/pf2e/class-features

@@ -11,3 +11,16 @@ standard = [
     { name = "Warp Step", target = "spells-srd:sX2g6WFSQPNW9jzx" },
 ]
 surface = { name = "Distortion Lens", target = "spells-srd:WOM9alxiTdp0HEVD" }
+deeper = { name = "Ghostly Shift", target = "spells-srd:JqHAxsMUZ4Mr5bTr" }
+deepest = { name = "Tesseract Tunnel", target = "spells-srd:Z1MoMTcgFQiCI90t" }
+repertoire = [
+    { name = "Thoughtful Gift", target = "spells-srd:qTr2oCgIXl703Whb" },
+    { name = "Enlarge", target = "spells-srd:wzctak6BxOW8xvFV" },
+    { name = "Rally Point", target = "spells-srd:98gJvb8Xtn8OLIY7" },
+    { name = "Translocate", target = "spells-srd:VlNcjmYyu95vOUe8" },
+    { name = "Strange Geometry", target = "spells-srd:m4Mc5XbdML92BKOE" },
+    { name = "Collective Transposition", target = "spells-srd:c3XygMbzrZMgV1y3" },
+    { name = "Momentary Recovery", target = "spells-srd:ggtZTxeyEnDYbt6f" },
+    { name = "Quandary", target = "spells-srd:Oj1PJBMQD9vuwCv7" },
+    { name = "Bilocation", target = "spells-srd:HHCgEEkeeShVQf8d" },
+]

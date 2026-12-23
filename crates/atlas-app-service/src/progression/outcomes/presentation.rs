@@ -68,6 +68,7 @@ fn headings(effect: &Effect) -> (Kind, Kind) {
                     Capability::InvestedItems => (InvestedItemLimit, InvestmentLimits),
                     Capability::ClassFeature { .. } => (GrantedFeatures, Providers),
                     Capability::Spellcasting { .. } => (Spellcasting, SpellcastingChanges),
+                    Capability::SpellList { .. } => (Spellcasting, Providers),
                 },
             },
         },

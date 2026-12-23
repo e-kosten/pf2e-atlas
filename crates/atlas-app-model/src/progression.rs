@@ -683,6 +683,10 @@ pub enum ProgressionOutcomeLayout {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOutcomeView {
+    /// Editable browsing only. The spells matched by this predicate are not destinations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_search: Option<crate::ReferenceFilterActionView>,
     /// A focused rank can inherit its schedule without the full provider block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -828,6 +832,10 @@ impl ProgressionPathAccessView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionSubjectView {
+    /// Optional editable browse action for a spell list. Its members are not neighbors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_search: Option<crate::ReferenceFilterActionView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub identity: Option<ProgressionRecordIdentityView>,
@@ -949,6 +957,9 @@ pub struct ProgressionGrantCellView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionGraphPageView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub casting: Option<Box<crate::ClassCastingView>>,
     /// Outgoing awards of other providers whose immediate input is this record.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -1260,6 +1271,10 @@ pub struct ProgressionPrerequisiteBranchView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionRecordIdentityView {
+    /// Base rank of the record, independent of acquisition level and list rank.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_rank: Option<u8>,
     pub category: ProgressionSourceCategory,
     pub kind: String,
     pub source: String,

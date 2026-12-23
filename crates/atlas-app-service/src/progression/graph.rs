@@ -326,6 +326,15 @@ pub(super) fn record_paths(
     }
     if scope.is_none_or(|scope| scope == Scope::Outcomes) {
         let incoming = direction == ProgressionPathDirection::Incoming;
+        // The scoped class List already receives its totals via ClassAdvancement.
+        // Unscoped Graph and CLI visits use this page, as do casting features.
+        if !incoming && offset == 0 {
+            response.casting = crate::presentation::class_reader::casting::for_record(
+                retrieval,
+                key,
+                scope.is_none(),
+            )?;
+        }
         let anchor = key.to_string();
         let page = retrieval.read_outcome_paths(
             (!incoming).then_some(key),
@@ -440,6 +449,25 @@ pub(super) fn record_paths(
                         }),
                         _ => None,
                     });
+                }
+            }
+        }
+        if !incoming {
+            use atlas_domain::{CapabilityGuard, Condition, GuardTest};
+            for path in &entries {
+                if let Some(Condition::Test(GuardTest::Capability {
+                    test: CapabilityGuard::ClassTradition { source, .. },
+                })) = &path.condition
+                    && let Effect::Advancement(change) = &path.outcome
+                {
+                    response.source_notes.push(source_note(
+                        key,
+                        change.field().to_owned(),
+                        super::outcomes::list_instruction(*source),
+                        atlas_app_model::ProgressionOutcomeSectionKind::Spellcasting,
+                    ));
+                    // One prior choice determines the base list on this feature.
+                    break;
                 }
             }
         }
@@ -665,6 +693,7 @@ pub(super) fn rank_node(
 ) -> ProgressionSubjectView {
     let name = super::proficiency_subject_label(subject);
     ProgressionSubjectView {
+        spell_search: None,
         identity: None,
         subject: Requirement { key: key.into() },
         label: format!("{} in {name}", proficiency_rank_label(rank)),
@@ -676,6 +705,7 @@ pub(super) fn rank_node(
 
 pub(super) fn capability_node(key: &str, target: &Capability) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        spell_search: crate::presentation::class_reader::spell_search::browse(target),
         identity: None,
         subject: Requirement { key: key.into() },
         label: super::outcomes::target_label(target),
@@ -802,10 +832,17 @@ fn outcome_link(
             p.selection,
         ),
         (Effect::Advancement(a), None) => {
-            let (verb, notes) = super::outcomes::change_notes(a, path.condition.as_ref());
+            let (verb, notes) = super::outcomes::change_notes(
+                a,
+                path.condition.as_ref(),
+                matches!(neighbor.subject, Requirement { .. }),
+            );
             (
                 verb,
-                a.level(),
+                match a.target() {
+                    Capability::SpellList { .. } => path.timing.earliest_level,
+                    _ => a.level(),
+                },
                 a.field().to_owned(),
                 notes,
                 a.selection(path.condition.as_ref()),
@@ -845,6 +882,7 @@ fn outcome_link(
         None
     };
     let outcome = Box::new(atlas_app_model::ProgressionOutcomeView {
+        spell_search: crate::presentation::class_reader::spell_search::cantrips(&path.outcome),
         inherited_from,
         grant_id: path
             .rank_context
@@ -883,6 +921,7 @@ pub(super) fn companion_node(
     };
     let key = companion_subject_key(capability).map_err(invalid_artifact)?;
     Ok(ProgressionSubjectView {
+        spell_search: None,
         identity: None,
         subject: Requirement { key },
         label: label.into(),
@@ -945,6 +984,7 @@ pub(super) fn record_node(
     record: &SourceRecordSummary,
 ) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        spell_search: None,
         identity: Some(super::record_identity(record)),
         subject: Record {
             record_key: record.key.to_string(),

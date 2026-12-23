@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ClassBrowseLink } from "./ReferenceProfiles";
 import { InlineContext } from "../ui/actions/InlineAction";
 import {
   ProgressionDisclosure,
@@ -6,6 +7,7 @@ import {
   ProgressionRelationshipIdentity,
 } from "./ProgressionRelationship";
 import type {
+  ProgressionSubjectView,
   ProgressionGrantView,
   ProgressionGraphLinkView as Link,
 } from "../../generated/atlas";
@@ -13,6 +15,38 @@ import { BrowseSkillsLink, ProgressionSubjectLink } from "./ProgressionSubjectLi
 import { presentation, grantHasOverview } from "./progressionSections";
 import { ContributionRows, type ContributionOrigin } from "./ProgressionContributions";
 import "./progressionOutcomes.css";
+
+export function SpellListBrowse({
+  action,
+}: {
+  action: ProgressionSubjectView["spell_search"];
+}) {
+  return (
+    action && (
+      <ClassBrowseLink predicate={action.predicate}>{action.label}</ClassBrowseLink>
+    )
+  );
+}
+
+// The same editable Search action as the class reader. Keep the source
+// next to the pool, including when there are no named spell destinations.
+export function SpellPoolLink({ route }: { route: Link["route"] }) {
+  if (route.kind !== "effect" || !route.outcome.spell_search) return null;
+  const { label, predicate } = route.outcome.spell_search;
+  return (
+    <div className="record-progression__meta">
+      <InlineContext
+        actions={
+          route.evidence && (
+            <ReadRecord navigation={route.evidence} label="Read cantrip rule" />
+          )
+        }
+      >
+        <ClassBrowseLink predicate={predicate}>{label}</ClassBrowseLink>
+      </InlineContext>
+    </div>
+  );
+}
 
 function destination(
   { neighbor, route }: Link,
@@ -31,7 +65,7 @@ function destination(
   );
 }
 
-type ScheduleState = {
+export type ScheduleState = {
   isOpen: (id: string) => boolean;
   setOpen: (id: string, open: boolean) => void;
 };
@@ -118,19 +152,26 @@ export function ProgressionGrants({
   );
 }
 
-function GrantTable({
+export function GrantTable({
   table,
   routes,
   disclosure,
   schedules,
+  scrollable,
 }: {
+  scrollable?: boolean;
   table: NonNullable<ProgressionGrantView["table"]>;
   routes: ReadonlyMap<string, Link>;
   disclosure?: string;
   schedules: ScheduleState;
 }) {
   const content = (
-    <div className="progression-grant__table">
+    <div
+      className="progression-grant__table"
+      role={scrollable ? "region" : undefined}
+      aria-label={scrollable ? table.label : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+    >
       <table className="progression-comparison" aria-label={table.label}>
         <thead>
           <tr>
@@ -148,7 +189,11 @@ function GrantTable({
                 const Cell = column === 0 ? "th" : "td";
                 const link = route_id && routes.get(route_id);
                 return (
-                  <Cell key={column} scope={column === 0 ? "row" : undefined}>
+                  <Cell
+                    key={column}
+                    scope={column === 0 ? "row" : undefined}
+                    aria-label={!feature && !link ? accessible_label : undefined}
+                  >
                     <InlineContext
                       actions={
                         feature && (

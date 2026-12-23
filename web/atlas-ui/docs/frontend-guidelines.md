@@ -2190,6 +2190,16 @@ authored spell tables in the class chapter where Atlas can verify their
 destinations. Compact table rows suit short progression values; prose-heavy roll
 tables need more cell spacing. Keep source-authored tables as tables.
 
+Use the same daily spell table in class advancement, the spellcasting
+feature and the inspector. Label each track, level and rank in the cell
+context. Keep horizontal scrolling local to the table. Restore the open
+disclosure with the Progression visit. Show the class table source inside
+that disclosure. Keep the casting feature in the class advancement rows
+and avoid linking a feature back to itself. Use ordinary subject links
+and Graph controls for spell lists. Put the editable Search action on
+the list subject and its selected graph node. For a cantrip pool, keep
+the editable Search action with its restrictions and source.
+
 ### Standalone Progression
 
 Share the subject view with Explore. Only the standalone page owns the finder,

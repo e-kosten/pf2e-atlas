@@ -102,6 +102,7 @@ pub struct ClassSchedule {
     pub casting_choice: Option<ClassChoice>,
     pub doctrine: Option<ClassChoice>,
     pub spell_lists: Option<SpellLists>,
+    pub casting: super::ClassCastingEvidence,
 }
 
 fn levels(field: Field<'_, &Schedule>) -> ClassField<Vec<u8>> {
@@ -311,6 +312,7 @@ impl ClassPreparation {
             casting_choice: None,
             doctrine: None,
             spell_lists: None,
+            casting: super::ClassCastingEvidence::Unavailable,
         };
         if let Some(origin) = origin {
             self.annotate(&mut schedule, origin, content);
@@ -320,6 +322,35 @@ impl ClassPreparation {
 }
 
 impl ClassSchedule {
+    pub fn casting_is_bound(&self) -> bool {
+        let super::ClassCastingEvidence::Table(table) = &self.casting else {
+            return true;
+        };
+        let bound = |key: &RecordKey| {
+            self.features
+                .value
+                .iter()
+                .flatten()
+                .filter(|feature| feature.target.as_ref() == Some(key) && feature.receipt.is_some())
+                .count()
+                == 1
+        };
+        self.slug
+            .as_deref()
+            .and_then(super::annotations::casting_feature)
+            .is_some_and(|feature| feature == table.feature.to_string())
+            && self
+                .chapter
+                .as_ref()
+                .is_some_and(|chapter| chapter.verified)
+            && self.spell_lists.is_some()
+            && bound(&table.feature)
+            && table
+                .rules
+                .iter()
+                .all(|(_, key)| key.pack().as_str() != "classfeatures" || bound(key))
+    }
+
     pub fn bind(&mut self, grants: &[GrantPart]) {
         for (part, grant) in grants.iter().enumerate() {
             for (step, body) in grant.grant.steps.iter().enumerate() {
@@ -352,6 +383,9 @@ impl ClassSchedule {
                     }
                 }
             }
+        }
+        if !self.casting_is_bound() {
+            self.casting = super::ClassCastingEvidence::Unavailable;
         }
     }
 }

@@ -30,13 +30,24 @@ impl From<Grant> for GrantPart {
 fn checked_input(
     input: &atlas_domain::Contributor,
     r: &atlas_domain::Receipt,
-    condition: Option<&ActivationCondition>,
+    step: &Step,
 ) -> bool {
     use atlas_domain::DeferredGrantScope::*;
-    if input.scope == PsychicDedication {
-        return super::super::deferred::psychic::valid_member(input, r, condition);
+    let condition = step.condition.as_ref();
+    if matches!(
+        input.scope,
+        PsychicDedication | PsychicFirstCantrip | DifferentMind
+    ) {
+        let level = if input.scope == PsychicFirstCantrip {
+            2
+        } else {
+            6
+        };
+        return step.timing.trigger == atlas_domain::OutcomeTrigger::Acquisition
+            && step.timing.earliest_level == Some(level)
+            && super::super::deferred::psychic::valid_member(input, r, condition);
     }
-    if input.prior.is_some() || input.member.is_some() {
+    if input.prior.is_some() || input.member.is_some() || r.spell.is_some() {
         return false;
     }
     match input.scope {
@@ -111,7 +122,7 @@ impl GrantPart {
                         || input.producer == r.target
                         || input.producer_field.is_empty()
                         || input.option.is_empty()
-                        || !checked_input(input, r, step.condition.as_ref())
+                        || !checked_input(input, r, step)
                         || !checked_terms(&self.grant, step, r.role, input.selector))
                 {
                     return false;
@@ -133,6 +144,17 @@ impl GrantPart {
                     (None, None) => false,
                     _ => return false,
                 };
+                if r.contributor.is_none() && (r.spell.is_some() || proof.spell.is_some()) {
+                    if !proof
+                        .spell
+                        .as_ref()
+                        .is_some_and(|p| p.valid(r, &self.grant, step))
+                        || (r.declaration.is_some() && !verified)
+                    {
+                        return false;
+                    }
+                    continue;
+                }
                 if !verified
                     && r.lane != ReceiptLane::Scheduled
                     && r.role != ReceiptRole::DisplayOnly
@@ -207,6 +229,7 @@ pub fn attach_receipts(
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
     enum Group {
         Prompt(usize),
+        Written,
         Contributed(atlas_domain::DeferredGrantScope, Option<usize>, bool),
     }
     let mut groups = BTreeMap::new();
@@ -253,9 +276,15 @@ pub fn attach_receipts(
             part.evidence.sort_by_key(|(s, e, _)| (*s, *e));
             continue;
         }
-        let offer = if receipt.role == ReceiptRole::Offer {
+        let written = receipt.role == ReceiptRole::Offer && proof.spell.is_some();
+        let list = matches!(
+            receipt.spell,
+            Some(atlas_domain::SpellBenefit::ClericList { .. })
+        );
+        let offer = if receipt.role == ReceiptRole::Offer && !list {
             Some(match (&receipt.contributor, &condition) {
                 (Some(b), _) => (b.selector, None),
+                (None, None) if written => (None, None),
                 (
                     None,
                     Some(ActivationCondition::Test(GuardTest::Choice {
@@ -273,6 +302,7 @@ pub fn attach_receipts(
                 input.selector,
                 offer.is_some(),
             )),
+            None if written && !list => Some(Group::Written),
             None => offer.and_then(|(i, _)| i.map(Group::Prompt)),
         };
         let index = group.map_or(grants.len(), |disc| {
@@ -316,6 +346,9 @@ pub fn attach_receipts(
             } else if !records.contains(&receipt.target) {
                 records.push(receipt.target.clone())
             }
+        }
+        if list && !written {
+            return Err("spell list access requires a verified list");
         }
         if receipt.lane != ReceiptLane::Outcome {
             part.evidence.push((part.grant.steps.len(), 0, proof));

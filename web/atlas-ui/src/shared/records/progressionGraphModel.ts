@@ -20,6 +20,7 @@ import {
 } from "./progressionRequirements";
 
 export type GraphItem = {
+  spellSearch?: ProgressionSubjectView["spell_search"];
   identity?: ProgressionRecordIdentityView;
   label: string;
   linkLabel?: string;
@@ -147,7 +148,7 @@ export function startGraph(
   identity?: ProgressionRecordIdentityView,
 ): GraphModel {
   return startGraphForItem(
-    { kind: "record", label, navigation, level, identity },
+    { kind: "record", label, navigation, level, identity, rank: identity?.spell_rank },
     prerequisites,
   );
 }
@@ -210,7 +211,9 @@ export function graphNodeItem(node: ProgressionSubjectView): GraphItem {
     kind:
       node.subject.kind === "record" ? "record" : (node.fact?.kind ?? "unavailable"),
     label: node.label,
+    spellSearch: node.spell_search,
     identity: node.identity,
+    rank: node.identity?.spell_rank,
     level: node.level ?? undefined,
     navigation: node.navigation ?? undefined,
     subjectKey: node.subject.kind === "requirement" ? node.subject.key : undefined,
@@ -273,7 +276,7 @@ function addContribution(
       label: context.junction,
       decision: context,
     });
-  if (context.rank != null)
+  if (context.rank != null && items.get(target)?.rank == null)
     items.set(target, { ...items.get(target)!, rank: context.rank });
   for (const [from, to, leg] of contributionSegments(source, target, context)) {
     const id = contributionEdgeId(from, to, leg);
@@ -397,6 +400,7 @@ function entryItem(entry: ProgressionEntryView): GraphItem {
     kind: "record",
     label: entry.title,
     identity: entry.identity,
+    rank: entry.identity?.spell_rank,
     navigation: entry.navigation,
     level: entry.level ?? undefined,
   };

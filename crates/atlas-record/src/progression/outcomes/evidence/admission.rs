@@ -29,6 +29,12 @@ pub struct Selection {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Psychic {
+    ConsciousMind {
+        description: String,
+    },
+    ParallelBreakthrough {
+        description: String,
+    },
     Dedication {
         description: String,
     },
@@ -47,6 +53,10 @@ pub enum Psychic {
 pub struct PsiRoster {
     pub standard: [SpellReference; 2],
     pub surface: SpellReference,
+    pub deeper: SpellReference,
+    pub deepest: SpellReference,
+    /// In printed order, starting with rank 1.
+    pub repertoire: [SpellReference; 9],
 }
 
 #[derive(Deserialize, Serialize)]
@@ -54,6 +64,9 @@ pub struct PsiRoster {
 pub struct SpellReference {
     pub name: String,
     pub target: atlas_domain::RecordKey,
+    /// Only supplied when the written list uses a rank above the spell's base.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_rank: Option<u8>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -120,4 +133,29 @@ pub struct SkillAward {
     pub target: atlas_domain::RecordKey,
     pub uuid: String,
     pub lore: Option<String>,
+}
+
+/// Each written decision has one reviewed clause, independent of other grants
+/// on the same record. All named alternatives must resolve before admission.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spells {
+    pub description: String,
+    pub level: u8,
+    pub kind: SpellRule,
+    #[serde(default)]
+    pub targets: Vec<atlas_domain::RecordKey>,
+    #[serde(default)]
+    pub requires_font:
+        std::collections::BTreeMap<atlas_domain::RecordKey, atlas_domain::DivineFont>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpellRule {
+    Devotion,
+    DevotionChoice,
+    ArcaneSense,
+    LearnRitual,
+    PsychicExpansion,
 }

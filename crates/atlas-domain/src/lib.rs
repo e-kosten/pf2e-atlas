@@ -6,7 +6,7 @@ mod advancement;
 pub mod categories;
 pub use advancement::{
     Advancement, Capability, CapabilityChange, CapabilityGuard, ChangeOperation,
-    DarkvisionExclusion, Movement,
+    ClassTraditionSource, DarkvisionExclusion, Movement,
 };
 mod proficiency;
 pub use proficiency::{
@@ -49,7 +49,9 @@ pub use casting::{
 mod deferred;
 pub use deferred::{ContributionMember, Contributor, DeferredGrantScope, PriorPrompt};
 mod receipt;
-pub use receipt::{AwardDeclaration, Receipt, ReceiptLane, ReceiptRole};
+pub use receipt::{
+    AwardDeclaration, PsiCantripRole, Receipt, ReceiptLane, ReceiptRole, SpellBenefit,
+};
 mod grant;
 pub use grant::{
     ActivationCondition, Condition, GrantChoice, GrantComparison, GrantOption, GuardTest,

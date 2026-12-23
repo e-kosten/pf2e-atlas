@@ -14,3 +14,9 @@ fallback = { condition = "you’re already trained in Occultism", when = "traine
 key = "0:139:training:0"
 clause = "You also become trained in Fortune-Telling Lore, and you learn the @UUID[Compendium.pf2e.spells-srd.Item.Harrowing] ritual."
 grant = [{ subjects = ["Fortune-Telling Lore"] }]
+
+[spells]
+kind = "learn_ritual"
+level = 2
+description = "3fecfb0e82221e3a4461ed589cc4cf11352d4c41397780e28acedaf349a7449a"
+targets = ["spells-srd:ofAQyLtLEGnOIs3N"]

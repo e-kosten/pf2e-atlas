@@ -85,7 +85,12 @@ import {
   type Operation,
   type ProgressionGraphRoot,
 } from "./progressionGraphSession";
-import { ProgressionGrants } from "./ProgressionOutcomes";
+import {
+  ProgressionGrants,
+  SpellListBrowse,
+  SpellPoolLink,
+} from "./ProgressionOutcomes";
+import { ProgressionCasting } from "./ProgressionCasting";
 import { memberRoleKey, contributionGroupKey } from "./progressionContributionGroups";
 import { ContributionSubject, DecisionHeading } from "./ProgressionContributions";
 import {
@@ -1347,6 +1352,7 @@ function GraphWorkspace({
           </div>
         )}
         <div className="progression-graph__identity-actions">
+          {!explanation && <SpellListBrowse action={item.spellSearch} />}
           {item.decision && (
             <Button
               type="link"
@@ -1886,6 +1892,7 @@ function GraphSection({
                   grouped ||
                   group.declaredGrants ||
                   group.grants ||
+                  group.notes?.length ||
                   group.kind === "providers" ||
                   group.kind === "native_ancestry" ||
                   group.kind === "selectable"
@@ -1908,6 +1915,15 @@ function GraphSection({
                 {...rowHandlers}
               />
             ))}
+          {group.casting && (
+            <ProgressionCasting
+              schedule={group.casting}
+              schedules={{
+                isOpen: (id) => graph.disclosures?.get(id) === true,
+                setOpen: graph.setDisclosure,
+              }}
+            />
+          )}
         </ProgressionInspectorGroup>
       </section>
     );
@@ -2078,13 +2094,24 @@ function InspectionRows({
         const comparison =
           shared || subgroup?.dedications ? undefined : display.comparison;
         const summary = comparison ? [] : (shared ?? facts);
-        const actionLabel = caption?.disambiguates
+        const actionTarget = caption?.disambiguates
           ? label + " (" + caption.text + ")"
           : label;
         const connection = row.connector;
         const via = "choice" in row ? row.via : undefined;
         const node = connection || via ? inspectableNode(row, direction) : undefined;
         const contribution = choice?.kind === "access" && choice.contribution;
+        // A contributor can also grant the very same record independently.
+        const origin =
+          contribution && group?.kind === "contributes_to"
+            ? contribution.provider.label
+            : group?.kind === "fixed_grants" &&
+                choice?.kind === "access" &&
+                "mechanism" in choice.route &&
+                choice.route.award?.receipt.spell
+              ? group.title
+              : undefined;
+        const actionLabel = origin ? actionTarget + " via " + origin : actionTarget;
         const operation = choice && operationFor(choice);
         const action = node
           ? "Follow"
@@ -2155,7 +2182,9 @@ function InspectionRows({
                       : undefined
                     : description
                 }
-              />
+              >
+                {choice?.kind === "access" && <SpellPoolLink route={choice.route} />}
+              </ProgressionRelationshipIdentity>
               {(node || (choice && !connection)) && (
                 <InlineIconButton
                   className="progression-graph__choice-navigation"

@@ -206,7 +206,7 @@ const scheduleLabels: Record<ClassScheduleKind, string> = {
   skill_increase: "Skill increase",
 };
 
-function ClassRecordLink({
+export function ClassRecordLink({
   children,
   navigation,
   landing,
@@ -215,7 +215,7 @@ function ClassRecordLink({
   children: ReactNode;
   navigation: RecordNavigationView;
   landing?: RecordNavigationView | null;
-  onReference: RecordReferenceHandler;
+  onReference?: RecordReferenceHandler;
 }) {
   return (
     <Typography.Link
@@ -227,7 +227,7 @@ function ClassRecordLink({
         }),
       )}
       onClick={(event) => {
-        if (!isPrimaryActivation(event)) return;
+        if (!onReference || !isPrimaryActivation(event)) return;
         event.preventDefault();
         onReference(
           navigation.record_key,
@@ -333,7 +333,7 @@ const classBrowseSort: BrowseResultSort = {
   rules: [{ field: "level", direction: "asc" }],
 };
 
-function ClassBrowseLink({
+export function ClassBrowseLink({
   predicate,
   children,
 }: {
@@ -369,7 +369,7 @@ function ClassBrowseLink({
   );
 }
 
-function ClassSpellSearchLinks({ search }: { search: ClassSpellSearchView }) {
+export function ClassSpellSearchLinks({ search }: { search: ClassSpellSearchView }) {
   const traditions = search.traditions.map(({ label, predicate }) => (
     <ClassBrowseLink key={label} predicate={predicate}>
       {label}
@@ -400,12 +400,14 @@ export function ClassAdvancement({
   value,
   onReference,
   featureLink,
+  casting,
   headingLevel: Heading = "h3",
   renderHeading,
 }: {
   value: Pick<ClassReferenceView, "advancement" | "journal" | "feat_search">;
   onReference: RecordReferenceHandler;
   featureLink?: ClassFeatureLink;
+  casting?: ReactNode;
   headingLevel?: "h2" | "h3";
   renderHeading?: (title: string) => React.ReactNode;
 }) {
@@ -418,6 +420,7 @@ export function ClassAdvancement({
     unavailable_schedules.length === 0 &&
     features_state === "value" &&
     !value.feat_search &&
+    !casting &&
     !journal?.advancement
   )
     return null;
@@ -446,6 +449,7 @@ export function ClassAdvancement({
           </div>
         )}
       </div>
+      {casting}
       {levels.length > 0 && (
         <table
           className="reference-profile__advancement"

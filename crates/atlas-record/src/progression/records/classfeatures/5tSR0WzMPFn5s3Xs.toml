@@ -11,3 +11,16 @@ standard = [
     { name = "Ignition", target = "spells-srd:6DfLZBl8wKIV03Iq" },
 ]
 surface = { name = "Thermal Stasis", target = "spells-srd:dhpXpzt7TCm8TbHM" }
+deeper = { name = "Entropic Wheel", target = "spells-srd:X4T5RlQBrdpmA35n" }
+deepest = { name = "Redistribute Potential", target = "spells-srd:bZMwSGc9t5K7uxZV" }
+repertoire = [
+    { name = "Breathe Fire", target = "spells-srd:y6rAdMK6EFlV6U0t" },
+    { name = "Blazing Bolt", target = "spells-srd:ZxHC7V7HtjUsB8zH" },
+    { name = "Fireball", target = "spells-srd:sxQZ6yqTn0czJxVd" },
+    { name = "Ice Storm", target = "spells-srd:kHyjQbibRGPNCixx" },
+    { name = "Howling Blizzard", target = "spells-srd:xxWhyl81w3ckslAU" },
+    { name = "Frozen Fog", target = "spells-srd:nOVSmPZsCm1C1sI3" },
+    { name = "Volcanic Eruption", target = "spells-srd:O7ZEqWjwdKyo2CUv" },
+    { name = "Arctic Rift", target = "spells-srd:C2GYCH3TtUFqPfdX" },
+    { name = "Falling Stars", target = "spells-srd:jrBa9deU2ULFWvSl" },
+]

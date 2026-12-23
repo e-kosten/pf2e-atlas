@@ -29,6 +29,7 @@ const INITIATE: &str = "flags.system.thaumaturge.initiateBenefit";
 #[derive(Default)]
 pub struct DeferredGrantPreparation {
     psychic: psychic::Preparation,
+    deity_lists: awards::spells::DeityLists,
     resolver: SourceReferenceIndex,
     features: BTreeSet<RecordKey>,
     consumers: Vec<Consumer>,
@@ -62,6 +63,14 @@ impl DeferredGrantPreparation {
         let record = rules.record;
         let key = record.key();
         match key.pack().as_str() {
+            "deities" => {
+                self.deity_lists.observe(record);
+                return;
+            }
+            "spells-srd" => {
+                self.resolver.insert_source(key, record.source());
+                return;
+            }
             "classfeatures" => self.resolver.insert_source(key, record.source()),
             "actionspf2e" => {
                 self.resolver.insert_source(key, record.source());
@@ -273,12 +282,14 @@ impl DeferredGrantPreparation {
                         substitution: None,
                         lane: ReceiptLane::Outcome,
                         role,
+                        spell: None,
                         contributor: Some(contributor),
                     },
                 });
             }
         }
-        self.psychic.finish(&mut result);
+        self.psychic.finish(&mut result, slots, &self.resolver);
+        self.deity_lists.finish(&self.resolver, &mut result);
         for rows in result.values_mut() {
             fn key(
                 a: &Award,
@@ -286,12 +297,14 @@ impl DeferredGrantPreparation {
                 &str,
                 Option<&RecordKey>,
                 Option<atlas_domain::ContributionMember>,
+                Option<u8>,
                 &RecordKey,
             ) {
                 (
                     &a.receipt.field,
                     a.receipt.contributor.as_ref().map(|e| &e.producer),
                     a.receipt.contributor.as_ref().and_then(|e| e.member),
+                    a.timing.earliest_level,
                     &a.receipt.target,
                 )
             }

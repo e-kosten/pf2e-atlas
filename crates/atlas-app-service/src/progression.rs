@@ -938,6 +938,7 @@ fn record_identity(record: &SourceRecordSummary) -> atlas_app_model::Progression
         _ => Category::Other,
     };
     atlas_app_model::ProgressionRecordIdentityView {
+        spell_rank: spell_rank(record),
         category,
         kind: crate::projection::kind_label(kind),
         source: record
@@ -1713,12 +1714,22 @@ fn record_title(summary: &SourceRecordSummary) -> String {
         .unwrap_or_else(|| "Unnamed record".to_owned())
 }
 
+fn spell_rank(summary: &SourceRecordSummary) -> Option<u8> {
+    (summary.level_basis == Some(atlas_domain::SourceLevelBasis::SpellRank))
+        .then(|| numeric_level(summary))
+        .flatten()
+}
+
 fn display_level(summary: &SourceRecordSummary) -> Option<u8> {
     // Search summaries also expose spell ranks through the numeric level field.
     // Only levels can describe the printed level of a progression subject.
     if summary.level_basis == Some(atlas_domain::SourceLevelBasis::SpellRank) {
         return None;
     }
+    numeric_level(summary)
+}
+
+fn numeric_level(summary: &SourceRecordSummary) -> Option<u8> {
     summary
         .level
         .as_value()

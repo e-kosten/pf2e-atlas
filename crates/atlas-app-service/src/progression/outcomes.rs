@@ -824,6 +824,8 @@ pub(super) fn deferred_notes(earlier: &Contributor, producer: Option<&str>) -> V
     use atlas_domain::DeferredGrantScope::*;
     let name = producer.unwrap_or("the earlier selection");
     vec![match earlier.scope {
+        PsychicFirstCantrip => format!("If you select {name} at dedication."),
+        DifferentMind => format!("Only if your conscious mind is different from {name}."),
         PsychicDedication => format!("With {name} selected at Psychic Dedication."),
         ThirdImplement => format!("Applies if {name} is your third implement."),
         RemainingImplement => {
@@ -833,9 +835,29 @@ pub(super) fn deferred_notes(earlier: &Contributor, producer: Option<&str>) -> V
     }]
 }
 
+fn tradition_source(source: atlas_domain::ClassTraditionSource) -> &'static str {
+    use atlas_domain::ClassTraditionSource::*;
+    match source {
+        Bloodline => "bloodline",
+        Patron => "patron",
+        Eidolon => "eidolon",
+    }
+}
+
+/// A feature has a single list determined by an earlier option. Keep that
+/// instruction with the feature and on isolated edges. Incoming visits
+/// need the exact tradition as well because they mix different providers.
+pub(super) fn list_instruction(source: atlas_domain::ClassTraditionSource) -> String {
+    format!(
+        "Your {} determines which spell list you use.",
+        tradition_source(source)
+    )
+}
+
 pub(super) fn change_notes(
     effect: &Advancement,
     condition: Option<&atlas_domain::ActivationCondition>,
+    provider_view: bool,
 ) -> (&'static str, Vec<String>) {
     let mut notes = vec![];
     let verb = match effect {
@@ -864,6 +886,10 @@ pub(super) fn change_notes(
                         };
                         format!("If {}.{exclusion}", tests.join(if *otherwise { " and " } else { " or " }))
                     }
+                    Guard::ClassTradition { source, .. } if provider_view => list_instruction(*source),
+                    Guard::ClassTradition { source, tradition } => {
+                        format!("If your {} gives you the {} tradition.", tradition_source(*source), tradition.as_str())
+                    }
                     Guard::Restriction { text } => text.clone(),
                     Guard::Heritage{name,or_repeat_for:Some(prior)}=>format!("If you’re a {name} or you take this feat a second time as a {prior}."),
                     Guard::Heritage{name,or_repeat_for:None}=>format!("If you’re a {name}."),
@@ -884,6 +910,13 @@ pub(super) fn change_notes(
                         proficiency_subject_label(&subject)
                     ));
                     "Matches proficiency"
+                }
+                Operation::Grant if matches!(c.target, Capability::SpellList { .. }) => {
+                    if condition.is_some() {
+                        "Conditionally grants list access"
+                    } else {
+                        "Grants list access"
+                    }
                 }
                 Operation::Grant => "Grants",
                 Operation::Choose { .. } => "Offers a choice",
@@ -925,7 +958,17 @@ pub(super) fn change_notes(
                     format!("Choose signature spell {ordinal} from your repertoire.")
                 }
             };
-            notes.push(note);
+            if let Some(atlas_domain::Condition::Test(atlas_domain::GuardTest::Option {
+                family: atlas_domain::GrantOption::Class,
+                value,
+                ..
+            })) = condition
+                && value == "psychic"
+            {
+                notes.push("As a psychic, add two occult cantrips to your repertoire.".into());
+            } else {
+                notes.push(note);
+            }
             if let Some(source) = &s.journal {
                 notes.push(source.heading.clone());
             }
