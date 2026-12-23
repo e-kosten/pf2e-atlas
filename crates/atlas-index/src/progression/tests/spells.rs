@@ -117,6 +117,7 @@ fn browse_membership_never_expands_a_pool_and_only_deity_lists_supply_offers() {
         ("classfeatures", "class-features/sorcerer-spellcasting"),
         ("classes", "classes/bard"),
         ("classfeatures", "class-features/bard-spellcasting"),
+        ("spells-srd", "spells/spells/rank-3/lightning-bolt"),
         ("spells-srd", "spells/spells/cantrip/figment"),
     ];
     let expansion = "feats-srd:A7ofsoPva0UtjqrX";
@@ -149,7 +150,12 @@ fn browse_membership_never_expands_a_pool_and_only_deity_lists_supply_offers() {
             mutate(
                 1,
                 "/system/spells/3",
-                json!("Compendium.pf2e.spells-srd.Item.Detect Magic"),
+                // Retarget a valid offer, then withdraw it with a cantrip.
+                if phase == 3 {
+                    json!("Compendium.pf2e.spells-srd.Item.Lightning Bolt")
+                } else {
+                    json!("Compendium.pf2e.spells-srd.Item.Detect Magic")
+                },
             );
         }
         resolve_fixture_references(&mut source);
@@ -157,7 +163,8 @@ fn browse_membership_never_expands_a_pool_and_only_deity_lists_supply_offers() {
     };
     let (_dir, path) = build(&input(0));
     let mut snapshot = None;
-    for phase in 0..4 {
+    let mut edge_count = None;
+    for phase in 0..5 {
         if phase > 0 {
             crate::test_support::publish_input(&path, &input(phase)).unwrap();
         }
@@ -167,7 +174,7 @@ fn browse_membership_never_expands_a_pool_and_only_deity_lists_supply_offers() {
             &reader,
             "kind == 'cantrip' && 'occult' in spell.traditions && spell.focus == false",
         );
-        assert_eq!(spells.len(), [1, 2, 1, 1][phase]);
+        assert_eq!(spells.len(), [1, 2, 1, 1, 1][phase]);
         // A fixed list and a variable list share one target. Neither requires a
         // daily schedule (the chapter is absent) or expands with list membership.
         let druid = "classfeatures:b8pnRxGuNzG0buuh";
@@ -227,8 +234,9 @@ fn browse_membership_never_expands_a_pool_and_only_deity_lists_supply_offers() {
             .read_outcome_paths(Some(&expansion.parse().unwrap()), None, 0, 1)
             .unwrap();
         assert_eq!(group.entries.len(), 1);
+        let initial = *edge_count.get_or_insert(edges);
+        assert_eq!(edges, initial - usize::from(phase == 4));
         let state = (
-            edges,
             group.entries[0].outcome.clone(),
             group.entries[0].condition.clone(),
         );
@@ -237,14 +245,11 @@ fn browse_membership_never_expands_a_pool_and_only_deity_lists_supply_offers() {
             &reader,
             &format!("progression_from('{deity}', ['offers'], 'direct')"),
         );
-        assert_eq!(
-            offers,
-            [if phase == 3 {
-                "spells-srd:gpzpAAAJ1Lza2JVl"
-            } else {
-                fireball
-            }]
-        );
+        match phase {
+            3 => assert_eq!(offers, ["spells-srd:9AAkVUCwF6WVNNY2"]),
+            4 => assert!(offers.is_empty()),
+            _ => assert_eq!(offers, [fireball]),
+        }
         assert!(
             results(
                 &reader,
