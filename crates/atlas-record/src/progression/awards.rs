@@ -257,12 +257,11 @@ use serde::{Deserialize, Serialize};
 pub(super) use spells::spell_award;
 use std::collections::BTreeMap;
 
-/// Receiver checks require the unique pending prompts and the title of a
-/// destination, never its entire record after source collection.
+/// Keep only destination identity, spell facts and pending prompts after collection.
 pub struct ReceiptReceiver {
     name: String,
     character: bool,
-    spell: bool,
+    spell: Option<spells::SpellTarget>,
     choices: BTreeMap<String, Choices>,
 }
 
@@ -275,8 +274,7 @@ impl ReceiptReceiver {
         }
         let mut choices = BTreeMap::new();
         let mut character = false;
-        let spell = record.key().pack().as_str() == "spells-srd"
-            && matches!(node, SourceNodeView::Item(ItemSourceView::SpellSource(_)));
+        let spell = spells::SpellTarget::read(record);
         if let SourceNodeView::Item(item) = node {
             character = matches!(
                 (record.key().pack().as_str(), item),
@@ -776,8 +774,10 @@ pub fn prepare_receipts<'a>(
             Some(pick.declaration),
         );
     }
-    spells::written(provider, links, &mut results, |key| {
-        receiver(key).is_some_and(|r| r.spell)
+    spells::written(provider, links, &mut results, |key, benefit| {
+        receiver(key)
+            .and_then(|r| r.spell.as_ref())
+            .is_some_and(|spell| spell.permits(benefit))
     });
     // Two independent awards must survive even if their recipients agree.
     let mut endpoints = BTreeMap::<RecordKey, Vec<usize>>::new();

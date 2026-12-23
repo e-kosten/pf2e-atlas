@@ -10,15 +10,98 @@ use crate::{
         },
     },
     source_content::ContentReferenceTarget,
-    source_record::{SourceBackedRecord, SourceNodeView, SourceReferenceIndex},
+    source_record::{
+        ItemSourceView, SourceBackedRecord, SourceFieldView, SourceNodeView, SourceReferenceIndex,
+        foundry_slug,
+    },
 };
 use atlas_domain::{
     ActivationCondition, Grant, GrantOption, GuardTest, OutcomeTiming, OutcomeTrigger,
     PsiCantripRole, Receipt, ReceiptLane, ReceiptRole, RecordKey, SpellBenefit, Step,
 };
+use atlas_foundry_model::SourcePresence;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+
+/// A resolved UUID establishes identity, not the kind of spell the rule can grant.
+pub(in crate::progression) struct SpellTarget {
+    pub(in crate::progression) rank: u8,
+    pub(in crate::progression) slug: String,
+    ritual: bool,
+    focus: bool,
+    cantrip: bool,
+    psychic: bool,
+}
+
+impl SpellTarget {
+    pub(in crate::progression) fn read(record: &SourceBackedRecord) -> Option<Self> {
+        if record.key().pack().as_str() != "spells-srd" {
+            return None;
+        }
+        let SourceNodeView::Item(item @ ItemSourceView::SpellSource(spell)) =
+            SourceNodeView::from(record.source())
+        else {
+            return None;
+        };
+        let system = spell.system.as_value()?;
+        let rank = system
+            .level
+            .as_value()?
+            .value
+            .as_value()?
+            .as_u64()?
+            .try_into()
+            .ok()?;
+        if !(1..=10).contains(&rank) {
+            return None;
+        }
+        Some(Self {
+            rank,
+            ritual: match item.spell_ritual() {
+                SourceFieldView::Missing => false,
+                SourceFieldView::Value(value) => value,
+                _ => return None,
+            },
+            focus: item.spell_focus().value()?,
+            cantrip: item.spell_cantrip().value()?,
+            psychic: item.traits().value()?.iter().any(|t| t == "psychic"),
+            slug: match &system.slug {
+                SourcePresence::Value(slug) => slug.clone(),
+                SourcePresence::Missing | SourcePresence::Null => {
+                    foundry_slug(spell.name.as_value()?)
+                }
+                SourcePresence::Invalid(_) => return None,
+            },
+        })
+    }
+
+    pub(in crate::progression) fn permits(&self, benefit: SpellBenefit) -> bool {
+        if self.ritual {
+            return benefit == SpellBenefit::Ritual;
+        }
+        match benefit {
+            SpellBenefit::Ritual => false,
+            SpellBenefit::Devotion { .. } => self.focus && !self.cantrip && self.rank == 1,
+            SpellBenefit::ArcaneInnateAtWill { rank, .. } => {
+                !self.focus && self.cantrip && self.rank == rank
+            }
+            // List and repertoire ranks can differ from the base spell rank.
+            SpellBenefit::ClericList { .. } | SpellBenefit::Repertoire { .. } => {
+                !self.focus && !self.cantrip
+            }
+            SpellBenefit::PsiCantrip { role } => {
+                use PsiCantripRole::*;
+                let rank = match role {
+                    Standard | Surface => 1,
+                    Deeper => 3,
+                    Deepest => 5,
+                };
+                self.cantrip && self.psychic == (role != Standard) && self.rank == rank
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::progression) struct SpellProof {
@@ -104,7 +187,7 @@ pub(super) fn written(
     record: &SourceBackedRecord,
     links: &[ProficiencyLink],
     awards: &mut Vec<Award>,
-    admitted: impl Fn(&RecordKey) -> bool,
+    admitted: impl Fn(&RecordKey, SpellBenefit) -> bool,
 ) {
     let Some(review) = reviewed(record) else {
         return;
@@ -121,7 +204,7 @@ pub(super) fn written(
         else {
             return;
         };
-        if !admitted(target) {
+        if !admitted(target, benefit) {
             return;
         }
         let mut award = spell_award(record.key(), target, benefit, review.level);
@@ -130,25 +213,26 @@ pub(super) fn written(
             // A literal and the checked clause teach one ritual. Preserve
             // the actual GrantItem, and both witnesses, on that occurrence.
             let mut literals = awards.iter_mut().filter(|a| a.receipt.target == *target);
-            if let Some(existing) = literals.next() {
-                if literals.next().is_some()
-                    || existing.receipt.field != "/system/rules/1/uuid"
-                    || existing.receipt.role != ReceiptRole::Automatic
-                    || existing.condition.is_some()
-                    || !existing
-                        .proof
-                        .declaration
-                        .as_ref()
-                        .is_some_and(|p| p.verified)
-                {
-                    return;
-                }
-                existing.receipt.spell = Some(benefit);
-                existing.receipt.occurrence = award.receipt.occurrence;
-                existing.proof.supporting.push(award.receipt.field);
-                existing.proof.spell = award.proof.spell;
+            let Some(existing) = literals.next() else {
+                return;
+            };
+            if literals.next().is_some()
+                || existing.receipt.field != "/system/rules/1/uuid"
+                || existing.receipt.role != ReceiptRole::Automatic
+                || existing.condition.is_some()
+                || !existing
+                    .proof
+                    .declaration
+                    .as_ref()
+                    .is_some_and(|p| p.verified)
+            {
                 return;
             }
+            existing.receipt.spell = Some(benefit);
+            existing.receipt.occurrence = award.receipt.occurrence;
+            existing.proof.supporting.push(award.receipt.field);
+            existing.proof.spell = award.proof.spell;
+            return;
         }
         if review.kind == SpellRule::DevotionChoice {
             award.receipt.lane = ReceiptLane::Declared;
@@ -182,6 +266,7 @@ impl DeityLists {
     pub(in crate::progression) fn finish(
         &self,
         index: &SourceReferenceIndex,
+        spells: &BTreeMap<RecordKey, SpellTarget>,
         result: &mut BTreeMap<RecordKey, Vec<Award>>,
     ) {
         for (owner, rank, uuid) in &self.0 {
@@ -191,10 +276,11 @@ impl DeityLists {
             let ContentReferenceTarget::Record { key } = link.target else {
                 continue;
             };
-            if key.pack().as_str() != "spells-srd" || link.item_family.as_deref() != Some("spell") {
+            let benefit = SpellBenefit::ClericList { rank: *rank };
+            if !spells.get(&key).is_some_and(|spell| spell.permits(benefit)) {
                 continue;
             }
-            let mut entry = spell_award(owner, &key, SpellBenefit::ClericList { rank: *rank }, 1);
+            let mut entry = spell_award(owner, &key, benefit, 1);
             entry.timing.earliest_level = None;
             entry.receipt.field = format!("/system/spells/{rank}");
             entry.receipt.role = ReceiptRole::Offer;
@@ -283,14 +369,14 @@ impl SpellProof {
         {
             return false;
         }
-        if r.declaration.is_some() {
-            return review.kind == SpellRule::LearnRitual
+        if review.kind == SpellRule::LearnRitual {
+            return r.declaration.is_some()
                 && r.field == "/system/rules/1/uuid"
                 && r.lane == ReceiptLane::Fixed
                 && r.role == ReceiptRole::Automatic
                 && unpicked;
         }
-        if r.field != access::description() {
+        if r.declaration.is_some() || r.field != access::description() {
             return false;
         }
         if review.kind == SpellRule::DevotionChoice {

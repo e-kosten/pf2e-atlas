@@ -347,3 +347,84 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
     }
     assert_eq!(cases, 220);
 }
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_second_adept_matches_the_effective_feature_slug() {
+    let second = record("classfeatures", fixture("class-features/second-adept"));
+    let shield = record("classfeatures", fixture("class-features/shield"));
+    let slots = std::collections::BTreeMap::from([(second.key().clone(), Some(11))]);
+    let count = |slug: &str| {
+        let mut target = fixture("class-features/thaumaturge/adept-benefit-shield");
+        target["system"]["slug"] = json!(slug);
+        let target = record("classfeatures", target);
+        let mut prep = DeferredGrantPreparation::default();
+        for item in [&second, &shield, &target] {
+            prep.observe(&RuleInputs::read(item));
+        }
+        prep.finish(&slots).get(second.key()).map_or(0, Vec::len)
+    };
+    assert_eq!(count("adept-benefit-shield"), 1);
+    assert_eq!(count("a-different-feature"), 0);
+
+    let mut bypass = fixture("class-features/second-adept");
+    bypass["system"]["rules"][1]["uuid"] = json!("{actor|flags.system.thaumaturge.adeptChoices}");
+    let mut raw = DeferredGrantPreparation::default();
+    for item in [
+        &record("classfeatures", bypass),
+        &shield,
+        &record(
+            "classfeatures",
+            fixture("class-features/thaumaturge/adept-benefit-shield"),
+        ),
+    ] {
+        raw.observe(&RuleInputs::read(item));
+    }
+    assert!(raw.finish(&slots).is_empty());
+
+    // Missing slug evidence cannot turn an unscheduled feature into a feat.
+    let mut invalid = fixture("class-features/second-adept");
+    invalid["system"]["slug"] = json!("");
+    let mut prep = DeferredGrantPreparation::default();
+    for item in [
+        record("classfeatures", invalid),
+        shield,
+        record(
+            "classfeatures",
+            fixture("class-features/thaumaturge/adept-benefit-shield"),
+        ),
+    ] {
+        prep.observe(&RuleInputs::read(&item));
+    }
+    assert!(prep.finish(&Default::default()).is_empty());
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_paragon_uses_the_adept_implement() {
+    let paragon = record("classfeatures", fixture("class-features/implement-paragon"));
+    let bell = record(
+        "classfeatures",
+        fixture("class-features/thaumaturge/paragon-benefit-bell"),
+    );
+    let shield = record(
+        "classfeatures",
+        fixture("class-features/thaumaturge/paragon-benefit-shield"),
+    );
+    let slots = std::collections::BTreeMap::from([(paragon.key().clone(), Some(17))]);
+    for (name, count) in [("Shield", 1), ("Bell", 0)] {
+        let mut adept = fixture("class-features/thaumaturge/adept-benefit-shield");
+        adept["system"]["rules"][0]["value"]["value"] = json!(format!(
+            "Compendium.pf2e.classfeatures.Item.Paragon Benefit ({name})"
+        ));
+        let writer = record("classfeatures", adept);
+        let mut prep = DeferredGrantPreparation::default();
+        for item in [&paragon, &bell, &shield, &writer] {
+            prep.observe(&RuleInputs::read(item));
+        }
+        assert_eq!(
+            prep.finish(&slots).get(paragon.key()).map_or(0, Vec::len),
+            count
+        );
+    }
+}

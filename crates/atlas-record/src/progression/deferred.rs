@@ -31,7 +31,8 @@ pub struct DeferredGrantPreparation {
     psychic: psychic::Preparation,
     deity_lists: awards::spells::DeityLists,
     resolver: SourceReferenceIndex,
-    features: BTreeSet<RecordKey>,
+    features: BTreeMap<RecordKey, String>,
+    spells: BTreeMap<RecordKey, awards::spells::SpellTarget>,
     consumers: Vec<Consumer>,
     producers: BTreeMap<String, Vec<Producer>>,
     duplicates: BTreeSet<RecordKey>,
@@ -54,7 +55,7 @@ struct Producer {
     level: u8,
     scope: Scope,
     target: Option<String>,
-    excludes: Option<String>,
+    target_slug: Option<String>,
 }
 
 impl DeferredGrantPreparation {
@@ -68,6 +69,9 @@ impl DeferredGrantPreparation {
                 return;
             }
             "spells-srd" => {
+                if let Some(spell) = awards::spells::SpellTarget::read(record) {
+                    self.spells.insert(key.clone(), spell);
+                }
                 self.resolver.insert_source(key, record.source());
                 return;
             }
@@ -99,11 +103,8 @@ impl DeferredGrantPreparation {
             return;
         };
         let feature = key.pack().as_str() == "classfeatures";
-        if feature {
-            if system.category.as_value() != Some(&FeatSystemSourceCategory::Classfeature) {
-                return;
-            }
-            self.features.insert(key.clone());
+        if feature && system.category.as_value() != Some(&FeatSystemSourceCategory::Classfeature) {
+            return;
         }
         let Some((level, _, _, _)) = feat_facts(record) else {
             return;
@@ -124,13 +125,14 @@ impl DeferredGrantPreparation {
             .and_then(|t| t.other_tags.as_value())
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let (field, slug) = if let Some(slug) = system.slug.as_value() {
-            ("/system/slug", slug.clone())
-        } else if let Some(name) = feat.name.as_value() {
-            ("/name", foundry_slug(name))
-        } else {
-            return;
+        let (field, slug) = match (&system.slug, feat.name.as_value()) {
+            (SourcePresence::Value(slug), _) if !slug.is_empty() => ("/system/slug", slug.clone()),
+            (SourcePresence::Missing | SourcePresence::Null, Some(name)) => {
+                ("/name", foundry_slug(name))
+            }
+            _ => return,
         };
+        self.features.insert(key.clone(), slug.clone());
         if tags.iter().any(|t| t == "gunslinger-way") && slug.starts_with("way-of-the-") {
             self.producers
                 .entry(format!("feature:{slug}"))
@@ -141,7 +143,7 @@ impl DeferredGrantPreparation {
                     level,
                     scope: Scope::GunslingerWay,
                     target: None,
-                    excludes: None,
+                    target_slug: None,
                 });
         }
         for (i, rule) in rules.indexed() {
@@ -159,7 +161,7 @@ impl DeferredGrantPreparation {
                 target,
                 scope,
                 member,
-                excludes,
+                target_slug,
             } in bindings(effect, path, tags, &slug)
             {
                 if rules.conflicting_write(i, &option) {
@@ -171,7 +173,7 @@ impl DeferredGrantPreparation {
                     level,
                     scope,
                     target: Some(target),
-                    excludes,
+                    target_slug,
                 });
             }
         }
@@ -191,7 +193,7 @@ impl DeferredGrantPreparation {
             }
             // A class feature's printed level does not prove the character
             // receives it there. Feats have a standalone acquisition floor.
-            let opportunity = if self.features.contains(&read.key) {
+            let opportunity = if read.key.pack().as_str() == "classfeatures" {
                 slots.get(&read.key).copied().flatten()
             } else {
                 Some(read.level)
@@ -225,17 +227,14 @@ impl DeferredGrantPreparation {
                     {
                         continue;
                     }
-                } else if !self.features.contains(&target) {
+                } else if !self.features.contains_key(&target) {
                     continue;
                 }
                 if target == read.key || target == write.key {
                     continue;
                 }
-                if let Some(excluded) = &write.excludes
-                    && !resolved
-                        .display_name
-                        .as_deref()
-                        .is_some_and(|name| &foundry_slug(name) == excluded)
+                if let Some(expected) = &write.target_slug
+                    && self.features.get(&target) != Some(expected)
                 {
                     continue;
                 }
@@ -243,7 +242,7 @@ impl DeferredGrantPreparation {
                     .use_as
                     .unwrap_or((write.scope, ReceiptRole::Conditional));
                 let condition = if scope == Scope::RemainingImplement {
-                    let Some(slug) = &write.excludes else {
+                    let Some(slug) = &write.target_slug else {
                         continue;
                     };
                     Some(ActivationCondition::Not(Box::new(
@@ -288,8 +287,10 @@ impl DeferredGrantPreparation {
                 });
             }
         }
-        self.psychic.finish(&mut result, slots, &self.resolver);
-        self.deity_lists.finish(&self.resolver, &mut result);
+        self.psychic
+            .finish(&mut result, slots, &self.resolver, &self.spells);
+        self.deity_lists
+            .finish(&self.resolver, &self.spells, &mut result);
         for rows in result.values_mut() {
             fn key(
                 a: &Award,
@@ -355,6 +356,11 @@ fn consumer(
         .strip_prefix("{actor|")
         .and_then(|p| p.strip_suffix('}'))
     {
+        // These flags contain candidate pools. Only the reviewed selector
+        // below can turn one of their members into a receipt.
+        if matches!(option, ADEPT | PARAGON) {
+            return None;
+        }
         row.option = option.into();
     } else {
         let flag = awards::binding_flag(uuid)?;
@@ -415,7 +421,7 @@ struct Binding {
     target: String,
     scope: Scope,
     member: String,
-    excludes: Option<String>,
+    target_slug: Option<String>,
 }
 
 fn bindings(
@@ -481,7 +487,7 @@ fn bindings(
                         scope,
                         target: uuid.clone(),
                         member: format!("/{name}"),
-                        excludes: None,
+                        target_slug: None,
                     })
                 })
                 .collect()
@@ -505,7 +511,7 @@ fn bindings(
                 scope,
                 target: uuid.clone(),
                 member: String::new(),
-                excludes: None,
+                target_slug: None,
             }]
         }
         (Some(Mode::Add), Some(JSONValue::Object(SourceValue::Object(values))), _, _)
@@ -514,7 +520,7 @@ fn bindings(
             let Some(SourceValue::String(uuid)) = single(values, "value") else {
                 return vec![];
             };
-            let (scope, excludes) = match (guard, path) {
+            let (scope, target_slug) = match (guard, path) {
                 (Some("class:thaumaturge"), ADEPT) if tagged("thaumaturge-implement") => {
                     let Some(SourceValue::Array(terms)) = single(values, "predicate") else {
                         return vec![];
@@ -534,7 +540,10 @@ fn bindings(
                     if slug.starts_with("adept-benefit-")
                         && !values.fields().iter().any(|(k, _)| k == "predicate") =>
                 {
-                    (AdeptBenefit, None)
+                    (
+                        AdeptBenefit,
+                        Some(slug.replacen("adept-benefit-", "paragon-benefit-", 1)),
+                    )
                 }
                 _ => return vec![],
             };
@@ -543,7 +552,7 @@ fn bindings(
                 scope,
                 target: uuid.clone(),
                 member: "/value".into(),
-                excludes,
+                target_slug,
             }]
         }
         _ => vec![],

@@ -4,17 +4,14 @@ use super::Award;
 use crate::{
     progression::{
         RuleInputs, access,
-        awards::spell_award,
+        awards::{spell_award, spells::SpellTarget},
         outcomes::{
             CATALOG,
             admission::{PsiRoster, Psychic, SpellReference},
         },
     },
     source_content::ContentReferenceTarget,
-    source_record::{
-        ItemSourceView, SourceBackedRecord, SourceFieldView, SourceNodeView, SourceReferenceIndex,
-        foundry_slug,
-    },
+    source_record::{ItemSourceView, SourceNodeView, SourceReferenceIndex, foundry_slug},
 };
 use atlas_domain::{ContributionMember, PsiCantripRole, RecordKey, SpellBenefit};
 use atlas_foundry_model::SourcePresence;
@@ -32,7 +29,6 @@ const FLAG: &str = "dedicationCantrip";
 pub(super) struct Preparation {
     // Even a rejected duplicate makes that owner's evidence ambiguous.
     inputs: BTreeMap<RecordKey, Option<Input>>,
-    facts: BTreeMap<RecordKey, Spell>,
 }
 
 enum Input {
@@ -65,13 +61,6 @@ struct Member {
     kind: ContributionMember,
 }
 
-struct Spell {
-    rank: u8,
-    cantrip: bool,
-    psychic: bool,
-    slug: String,
-}
-
 fn declaration(key: &RecordKey) -> Option<&'static Psychic> {
     CATALOG.as_ref().ok()?.get(key)?.psychic.as_ref()
 }
@@ -80,12 +69,6 @@ impl Preparation {
     pub(super) fn observe(&mut self, rules: &RuleInputs<'_>) {
         let record = rules.record();
         let key = record.key();
-        if key.pack().as_str() == "spells-srd" {
-            if let Some(spell) = spell(record) {
-                self.facts.insert(key.clone(), spell);
-            }
-            return;
-        }
         let Some(review) = declaration(key) else {
             return;
         };
@@ -100,6 +83,7 @@ impl Preparation {
         result: &mut BTreeMap<RecordKey, Vec<Award>>,
         slots: &BTreeMap<RecordKey, Option<u8>>,
         resolver: &SourceReferenceIndex,
+        spells: &BTreeMap<RecordKey, SpellTarget>,
     ) {
         for (mind, input) in &self.inputs {
             let Some(Input::Mind {
@@ -118,7 +102,7 @@ impl Preparation {
                             && description.contains(&format!("@UUID[{uuid}]"))
                             && resolves(resolver, &uuid, mind)
                         {
-                            self.class_awards(result, mind, roster, resolver);
+                            Self::class_awards(result, mind, roster, resolver, spells);
                         }
                         continue;
                     }
@@ -133,7 +117,7 @@ impl Preparation {
                     _ => continue,
                 };
                 for entry in decision.entries(roster, dedication.as_ref()) {
-                    if self.checked(resolver, entry.source, choices::benefit(entry.kind)) {
+                    if Self::checked(resolver, spells, entry.source, choices::benefit(entry.kind)) {
                         result
                             .entry(provider.clone())
                             .or_default()
@@ -145,30 +129,20 @@ impl Preparation {
     }
 
     fn checked(
-        &self,
         resolver: &SourceReferenceIndex,
+        spells: &BTreeMap<RecordKey, SpellTarget>,
         source: &SpellReference,
         benefit: SpellBenefit,
     ) -> bool {
-        use PsiCantripRole::*;
-        let Some(spell) = self.facts.get(&source.target) else {
+        let Some(spell) = spells.get(&source.target) else {
             return false;
         };
-        let compatible = match benefit {
-            SpellBenefit::PsiCantrip { role } => {
-                let rank = match role {
-                    Standard | Surface => 1,
-                    Deeper => 3,
-                    Deepest => 5,
-                };
-                spell.cantrip && spell.psychic == (role != Standard) && spell.rank == rank
+        spell.permits(benefit)
+            && match benefit {
+                SpellBenefit::Repertoire { rank } => spell.rank == source.base_rank.unwrap_or(rank),
+                SpellBenefit::PsiCantrip { .. } => true,
+                _ => false,
             }
-            SpellBenefit::Repertoire { rank } => {
-                !spell.cantrip && spell.rank == source.base_rank.unwrap_or(rank)
-            }
-            _ => false,
-        };
-        compatible
             && spell.slug == foundry_slug(&source.name)
             && resolves(resolver, &source.uuid(), &source.target)
     }
@@ -176,15 +150,15 @@ impl Preparation {
     /// The verified Conscious Mind rule unlocks the next printed rank at
     /// every odd level, independently of the spell's underlying base rank.
     fn class_awards(
-        &self,
         result: &mut BTreeMap<RecordKey, Vec<Award>>,
         mind: &RecordKey,
         roster: &PsiRoster,
         resolver: &SourceReferenceIndex,
+        spells: &BTreeMap<RecordKey, SpellTarget>,
     ) {
         use PsiCantripRole::*;
         let mut grant = |source: &SpellReference, benefit, level| {
-            if self.checked(resolver, source, benefit) {
+            if Self::checked(resolver, spells, source, benefit) {
                 result.entry(mind.clone()).or_default().push(spell_award(
                     mind,
                     &source.target,
@@ -218,39 +192,6 @@ impl SpellReference {
     fn uuid(&self) -> String {
         format!("Compendium.pf2e.spells-srd.Item.{}", self.name)
     }
-}
-
-fn spell(record: &SourceBackedRecord) -> Option<Spell> {
-    let SourceNodeView::Item(item @ ItemSourceView::SpellSource(spell)) =
-        SourceNodeView::from(record.source())
-    else {
-        return None;
-    };
-    if !matches!(
-        item.spell_ritual(),
-        SourceFieldView::Missing | SourceFieldView::Value(false)
-    ) {
-        return None;
-    }
-    let system = spell.system.as_value()?;
-    let traits = system.traits.as_value()?.value.as_value()?;
-    Some(Spell {
-        rank: system
-            .level
-            .as_value()?
-            .value
-            .as_value()?
-            .as_u64()?
-            .try_into()
-            .ok()?,
-        cantrip: traits.iter().any(|t| t == "cantrip"),
-        psychic: traits.iter().any(|t| t == "psychic"),
-        slug: match &system.slug {
-            SourcePresence::Value(slug) => slug.clone(),
-            SourcePresence::Missing | SourcePresence::Null => foundry_slug(spell.name.as_value()?),
-            SourcePresence::Invalid(_) => return None,
-        },
-    })
 }
 
 #[cfg(test)]

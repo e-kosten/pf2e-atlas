@@ -27,10 +27,23 @@ fn pinned_written_spells_require_the_reviewed_owner_and_each_exact_target() {
         "rituals/harrowing",
     ]
     .map(|name| record("spells-srd", fixture(&format!("spells/{name}"))));
+    let mut ordinary = fixture("spells/focus/lay-on-hands");
+    ordinary["system"]["traits"]["value"] = json!(["champion"]);
     let owner = fixture("class-features/devotion-spells");
     let devotion = record("classfeatures", owner.clone());
     let choices = prepare(&devotion, &targets);
     assert_eq!(choices.len(), 3);
+    assert!(
+        prepare(
+            &devotion,
+            &[
+                record("spells-srd", fixture("spells/focus/shields-of-the-spirit")),
+                record("spells-srd", ordinary),
+                record("spells-srd", fixture("spells/focus/touch-of-the-void"))
+            ]
+        )
+        .is_empty()
+    );
     assert!(
         prepare(&devotion, &targets[1..]).is_empty(),
         "no incomplete choice"
@@ -215,4 +228,43 @@ fn pinned_cantrip_expansion_is_one_class_scoped_pool() {
         .unwrap()
         .retain(|t| t != "psychic");
     assert!(prep.grants(&record("feats-srd", item)).0.is_empty());
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_spell_targets_require_compatible_facts_and_structured_evidence() {
+    let arcane = record("feats-srd", fixture("feats/skill/level-1/arcane-sense"));
+    let mut detect = fixture("spells/spells/cantrip/detect-magic");
+    detect["system"]["level"]["value"] = json!(2);
+    assert!(prepare(&arcane, &[record("spells-srd", detect)]).is_empty());
+
+    let mut owner = fixture("feats/archetype/harrower/harrower-dedication");
+    let mut ritual = fixture("spells/rituals/harrowing");
+    owner["system"]["rules"][1]["uuid"] = json!("Compendium.pf2e.spells-srd.Item.Missing");
+    assert!(
+        prepare(
+            &record("feats-srd", owner),
+            &[record("spells-srd", ritual.clone())]
+        )
+        .is_empty()
+    );
+
+    let mut deity = fixture("deities/alocer");
+    deity["system"]["spells"] = json!({"1":"Compendium.pf2e.spells-srd.Item.Harrowing"});
+    let mut prep = DeferredGrantPreparation::default();
+    for source in [
+        record("deities", deity),
+        record("spells-srd", ritual.clone()),
+    ] {
+        prep.observe(&RuleInputs::read(&source));
+    }
+    assert!(prep.finish(&BTreeMap::new()).is_empty());
+
+    ritual["system"]["ritual"] = json!(null);
+    let owner = record(
+        "feats-srd",
+        fixture("feats/archetype/harrower/harrower-dedication"),
+    );
+    let awards = prepare(&owner, &[record("spells-srd", ritual)]);
+    assert!(awards.iter().all(|a| a.receipt.spell.is_none()));
 }
