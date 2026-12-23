@@ -69,6 +69,23 @@ export function revealGraphCard(
   return revealBox(screenBox(nodeBox(node), view), viewportBounds(viewport), view);
 }
 
+// Fresh visits keep the selected card legible. Explicit Fit and restored
+// cameras never use this minimum.
+export function initialGraphView(
+  selected: ProgressionNode,
+  viewport: CardSize,
+  fitted: GraphViewport,
+) {
+  const zoom = Math.min(0.9, focusGraphCard(selected, viewport).zoom);
+  if (fitted.zoom >= zoom) return fitted;
+  const scale = zoom / fitted.zoom;
+  return revealGraphCard(selected, viewport, {
+    zoom,
+    x: viewport.width / 2 + (fitted.x - viewport.width / 2) * scale,
+    y: viewport.height / 2 + (fitted.y - viewport.height / 2) * scale,
+  });
+}
+
 export function reorientGraphCamera(
   before: ProgressionNode | undefined,
   after: ProgressionNode,
@@ -179,7 +196,9 @@ export function frameGraphExpansion(
     (box, node) => union(box, screenBox(nodeBox(node), view)),
     anchorBox,
   );
-  const oversized = region.width > bounds.width || region.height > bounds.height;
+  // If the whole branch fits, let it use the gutter before hiding cards.
+  // revealBox centers a region that exceeds the padded bounds on either axis.
+  const oversized = region.width > viewport.width || region.height > viewport.height;
   const next = revealBox(oversized ? anchorBox : region, bounds, view);
   const offscreen =
     oversized &&

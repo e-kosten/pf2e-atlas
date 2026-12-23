@@ -127,7 +127,7 @@ fn pool(kind: Pool, label: &str, notes: Vec<String>) -> ProgressionAccessPoolVie
 pub(super) struct Projection<'a> {
     pub retrieval: &'a AtlasRetrievalService,
     include_entry_requirements: bool,
-    pub browse_selections: bool,
+    pub graph: super::graph::Options,
     pub capabilities: Option<BTreeSet<CompanionCapability>>,
 }
 
@@ -140,7 +140,7 @@ impl<'a> Projection<'a> {
         Self {
             retrieval,
             include_entry_requirements,
-            browse_selections: options.browse_selections,
+            graph: options.graph,
             capabilities: (!options.omit_companion_acquisition).then(BTreeSet::new),
         }
     }
@@ -224,7 +224,7 @@ pub(super) fn from_pool(
             &record.key,
             offset,
             limit,
-            projection.browse_selections,
+            projection.graph.browse_selections,
         )?;
         if offset == 0 && page.entries.is_empty() {
             return Err(unavailable());
@@ -348,7 +348,7 @@ pub(super) fn native_ancestry_feat_page(
             let mut result = entry(retrieval, record, feat.level);
             result
                 .routes
-                .push(occurrence::native_ancestry(feat, &row.heritage));
+                .push(occurrence::native_ancestry(feat, &row.heritage, None));
             Ok(result)
         })
         .collect::<AppServiceResult<Vec<_>>>()?;

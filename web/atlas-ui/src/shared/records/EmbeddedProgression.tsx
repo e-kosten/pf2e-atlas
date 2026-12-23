@@ -50,6 +50,7 @@ type Snapshot = {
   view?: unknown;
 };
 export type EmbeddedHost = {
+  toolbar?: HTMLElement | null;
   outer: boolean;
   readerSelection: RecordNavigationView;
   headerRules?: RecordNavigationView;
@@ -178,12 +179,14 @@ export function useProgressionTab(
 }
 
 export function EmbeddedProgression({
+  toolbar,
   detail,
   headerRules,
   onReference,
   onReload,
   reloadLabel,
 }: {
+  toolbar?: HTMLElement | null;
   detail: ProgressionRecordRoot;
   headerRules?: RecordNavigationView;
   onReference: RecordReferenceHandler;
@@ -198,6 +201,7 @@ export function EmbeddedProgression({
       generation={detail.artifact_generation}
     >
       <ReaderSubject
+        toolbar={toolbar}
         detail={detail}
         headerRules={headerRules}
         onReload={onReload}
@@ -208,11 +212,13 @@ export function EmbeddedProgression({
 }
 
 function ReaderSubject({
+  toolbar,
   detail,
   headerRules,
   onReload,
   reloadLabel = "Reload record",
 }: {
+  toolbar?: HTMLElement | null;
   detail: ProgressionRecordRoot;
   headerRules?: RecordNavigationView;
   onReload?: () => void;
@@ -294,6 +300,7 @@ function ReaderSubject({
     });
   }
   const embedded: EmbeddedHost = {
+    toolbar,
     outer,
     readerSelection: selected,
     headerRules,

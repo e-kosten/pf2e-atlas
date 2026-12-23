@@ -9,12 +9,23 @@ import type {
 } from "../../generated/atlas";
 import { detailFixture } from "../../test/fixtures";
 import type { GraphContents } from "./progressionGraphModel";
-import { useProgressionGraph } from "./progressionGraphSession";
+import { loadingFeedbackDelay } from "../ui/LoadingStatus";
+import {
+  type BranchInspection,
+  useOpeningInspection,
+  useProgressionGraph,
+} from "./progressionGraphSession";
 import {
   recordProgressionRoot,
   type ProgressionGraphRootRead,
 } from "./recordExploreQueries";
 import { rootNavigation } from "./useReferenceReading";
+
+const tab = vi.hoisted(() => ({ active: true }));
+vi.mock("../../app/DesktopTabContext", async (original) => ({
+  ...(await original<typeof import("../../app/DesktopTabContext")>()),
+  useDesktopTab: () => tab,
+}));
 
 const getProgression = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
@@ -74,6 +85,7 @@ function runGraph(recordRoot: ProgressionGraphRootRead) {
   );
   return {
     ...hook,
+    client,
     close: () => {
       hook.unmount();
       client.clear();
@@ -101,6 +113,59 @@ function emptyBranch(request: ProgressionRequest) {
 
 beforeEach(() => {
   getProgression.mockReset();
+});
+
+it("opens new inspector rows together without hiding drawn rows or restarting on retry", () => {
+  const row = (name: string): BranchInspection["rows"][number] => ({
+    choice: {
+      kind: "dependent",
+      id: name,
+      label: name,
+      item: { kind: "record", label: name },
+      requirementLabel: "Subject",
+      clause: {
+        body: {
+          kind: "record",
+          record_key: subject.record_key,
+          qualification: "plain",
+        },
+        path: authoredPath,
+        label: "Subject",
+        navigation: subject,
+      },
+    },
+  });
+  const drawn = { ...row("Drawn"), connector: "line" };
+  const pending: BranchInspection = {
+    pending: true,
+    rows: [drawn, row("Discovered")],
+    outcomePages: [{ links: [], dependents: [] }],
+  };
+  vi.useFakeTimers();
+  try {
+    const hook = renderHook(
+      ({ selected, branch }) => useOpeningInspection(selected, branch),
+      { initialProps: { selected: "first", branch: pending } },
+    );
+    expect(hook.result.current?.rows).toEqual([drawn]);
+    expect(hook.result.current?.outcomePages).toBeUndefined();
+    const complete = { ...pending, pending: false };
+    hook.rerender({ selected: "first", branch: complete });
+    expect(hook.result.current).toEqual(complete);
+    hook.rerender({ selected: "slow", branch: pending });
+    act(() => vi.advanceTimersByTime(loadingFeedbackDelay - 1));
+    expect(hook.result.current?.rows).toEqual([drawn]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(hook.result.current).toEqual(pending);
+    const failure = { ...pending, error: new Error("one group failed") };
+    hook.rerender({ selected: "retry", branch: failure });
+    expect(hook.result.current).toEqual(failure);
+    hook.rerender({ selected: "retry", branch: pending });
+    expect(hook.result.current).toEqual(pending);
+    hook.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("leaves the previous inspector's focus behind when selecting a different card", async () => {
@@ -143,6 +208,47 @@ it("leaves the previous inspector's focus behind when selecting a different card
     expect(graph.result.current.bookmark?.fullscreen).toBe(true);
     expect(graph.result.current.bookmark?.entry).toEqual({ inspectorTop: 0 });
   } finally {
+    graph.close();
+  }
+});
+
+it("pauses after an in-flight page on a hidden tab and resumes with the next offset", async () => {
+  const offsets: number[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (
+      request.read.kind !== "required_by" ||
+      request.record_key !== subject.record_key
+    )
+      return emptyBranch(request);
+    const { offset } = request.read;
+    offsets.push(offset);
+    if (offset === 12) await held;
+    return response(request, {
+      kind: "required_by",
+      page: { entries: [], next_offset: offset < 24 ? offset + 12 : undefined },
+    });
+  });
+  const graph = runGraph(graphRoot());
+  try {
+    await waitFor(() => expect(offsets).toEqual([0, 12]));
+    tab.active = false;
+    graph.rerender();
+    release();
+    await waitFor(() => expect(graph.client.isFetching()).toBe(0));
+    expect(offsets).toEqual([0, 12]);
+    tab.active = true;
+    graph.rerender();
+    await waitFor(() => expect(offsets).toEqual([0, 12, 24]));
+    await waitFor(() =>
+      expect(graph.result.current.inspection.get("down")?.pending).toBe(false),
+    );
+  } finally {
+    tab.active = true;
+    release();
     graph.close();
   }
 });

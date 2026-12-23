@@ -84,6 +84,7 @@ export function RelatedRecords(props: ExploreProps) {
   const related = useRelated(props.detail);
   const { mode, tab: active, resetUnavailableVersions } = useRecordExploreLocation();
   const host = useRef<HTMLElement>(null);
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const progression = useProgressionTab(recordProgressionRoot(props.detail), host);
   const graph = related.data?.references;
   const unknown = !graph || graph.kind === "error" || graph.kind === "unavailable";
@@ -134,6 +135,7 @@ export function RelatedRecords(props: ExploreProps) {
             label: "Progression",
             children: (
               <EmbeddedProgression
+                toolbar={toolbar}
                 detail={recordProgressionRoot(props.detail)}
                 headerRules={journalOverview(props.detail.presentation)?.navigation}
                 onReference={props.onReference}
@@ -158,6 +160,14 @@ export function RelatedRecords(props: ExploreProps) {
           onTabClick={(key) => {
             if (key !== "progression") progression.cancel();
           }}
+          // Keep the toolbar outside the tablist. Ant subtracts the width of
+          // extra content from the tabs even when it wraps onto its own line.
+          renderTabBar={(props, TabBar) => (
+            <div className="record-explore__tab-row">
+              <TabBar {...props} />
+              <div className="record-explore__tools" ref={setToolbar} />
+            </div>
+          )}
           tabBarExtraContent={
             progression.preparing && !progression.preparing.error ? (
               <LoadingStatus label="Loading progression…" />

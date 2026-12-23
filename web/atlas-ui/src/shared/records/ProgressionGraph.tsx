@@ -1,5 +1,16 @@
+import {
+  progressionScrollBounds,
+  progressionScrollOwner,
+  trackProgressionReading,
+} from "./progressionScroller";
 import { conditionRows } from "./progressionRequirements";
-import { accessSelector } from "./progressionAccessPresentation";
+import { ProgressionInspectorGroup } from "./ProgressionInspectorGroup";
+import { requirementPhrase } from "./progressionRequirementPresentation";
+import {
+  accessSelector,
+  levelGroupFacts,
+  qualificationDetails,
+} from "./progressionAccessPresentation";
 import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
 import { recordCaptions } from "./progressionRecordIdentity";
 import { requirementChildren } from "./progressionRequirements";
@@ -7,11 +18,9 @@ import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
-  ChevronDown,
-  ChevronRight,
   ArrowDown,
   ArrowRight,
-  GitFork,
+  Plus,
   Info,
   LocateFixed,
   Maximize2,
@@ -62,7 +71,9 @@ import {
 import {
   GraphClearanceError,
   canRestoreGraph,
+  useOpeningInspection,
   useProgressionGraph,
+  type BranchInspection,
   type BranchStatus,
   type GraphAction,
   type GraphScope,
@@ -78,10 +89,10 @@ import {
   sectionOptions,
   type InspectorSection,
   inspectorRowKey,
+  completedInspectorSection,
   inspectorRowPresentation,
   inspectorRowNode,
   type InspectorRow,
-  type InspectedChoice,
 } from "./progressionGraphInspection";
 import {
   useInspectorBookmark,
@@ -282,7 +293,7 @@ function GraphWorkspace({
   const readerSelection = useContext(ProgressionActivation)?.readerSelection;
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
-  const graph = useProgressionGraph(root, visit, surface);
+  const graph = useProgressionGraph(root, visit, surface, !!onPrepared);
   const { frame, selected, connector, relationship, layoutRequest } = graph;
   const [highlightKey, setHighlightKey] = useState<string>();
   const selectedRecord = frame?.contents.items.get(selected)?.navigation?.record_key;
@@ -301,6 +312,18 @@ function GraphWorkspace({
     ),
     enabled: !!needsFamily,
   });
+  const upstream = useOpeningInspection(selected, graph.inspection.get("up"));
+  const scanned = graph.inspection.get("down");
+  const downstream = useOpeningInspection(
+    selected,
+    scanned && needsFamily
+      ? {
+          ...scanned,
+          pending: scanned.pending || family.isPending,
+          error: scanned.error ?? family.error ?? undefined,
+        }
+      : scanned,
+  );
   const relationshipKey = relationship?.id;
   const layoutPending = layoutRequest?.status === "pending";
   const preparationError =
@@ -318,6 +341,12 @@ function GraphWorkspace({
   }>(() => ({ fullscreen: graph.bookmark?.fullscreen ?? false }));
   const fullscreenActive = useRef(placement.fullscreen);
   const ready = Boolean(frame && !onPrepared && !graph.staleError);
+  const pendingTarget = useRef(listTarget);
+  const inspecting =
+    !inspectionError &&
+    ((root.kind === "record" && !root.recordRoot) ||
+      !!upstream?.pending ||
+      !!downstream?.pending);
   const {
     scroller: entryScroller,
     rememberFocus: rememberEntryFocus,
@@ -331,12 +360,15 @@ function GraphWorkspace({
     graph.bookmark?.entry,
     (entry) => graph.rememberBookmark({ entry }),
     ready && !relationship,
-    !inspectionError &&
-      ((root.kind === "record" && !root.recordRoot) ||
-        [...graph.inspection.values()].some(({ pending }) => pending)),
+    inspecting,
     placement.fullscreen,
     selected,
+    pendingTarget,
   );
+  useLayoutEffect(() => {
+    if (ready && !relationshipKey && entryScroller.current)
+      return trackProgressionReading(entryScroller.current, "inspector");
+  }, [ready, selected, relationshipKey, placement.fullscreen, entryScroller]);
   const {
     scroller: detailScroller,
     rememberFocus: rememberDetailFocus,
@@ -383,7 +415,6 @@ function GraphWorkspace({
   const restoreConnectionJump = useRef<GraphBookmark["detailJump"]>(undefined);
   const focusInspector = useRef(false);
   const inspectDirection = useRef<GraphDirection>(undefined);
-  const pendingTarget = useRef(listTarget);
   useLayoutEffect(() => {
     if (!ready || !pendingTarget.current) return;
     const panel = activeBody.current;
@@ -418,6 +449,14 @@ function GraphWorkspace({
       (needsFamily && family.isPending)
     )
       return;
+    const pane = progressionScrollOwner(panel);
+    const stacked = pane !== panel;
+    // A visible List heading is a hint for the side panel only. On a phone,
+    // scrolling the reader to that heading would skip the drawing entirely.
+    if (stacked && !target.explicit) {
+      pendingTarget.current = undefined;
+      return;
+    }
     const find = (key: string) =>
       panel.querySelector<HTMLElement>(`[data-group-section="${CSS.escape(key)}"]`);
     const section = find(target.section);
@@ -437,11 +476,21 @@ function GraphWorkspace({
     }
     pendingTarget.current = undefined;
     acceptEntryInput();
-    const bounds = panel.getBoundingClientRect();
+    if (stacked) {
+      const active = document.activeElement;
+      if (active !== document.body && !active?.closest(".record-progression__mode"))
+        return;
+      const control =
+        destination.querySelector<HTMLElement>(
+          ':scope > .progression-graph__group-header [data-inspector-action="disclosure"]',
+        ) ?? destination;
+      control.focus({ preventScroll: true });
+    }
+    const bounds = progressionScrollBounds(pane);
     const targetBounds = destination.getBoundingClientRect();
     // Keep the surrounding headings visible if the group is already in view.
     if (targetBounds.top < bounds.top || targetBounds.bottom > bounds.bottom)
-      panel.scrollBy(0, targetBounds.top - bounds.top);
+      pane.scrollBy(0, targetBounds.top - bounds.top);
   });
   const focusBeforeChange = useRef<{
     element: HTMLElement;
@@ -557,10 +606,7 @@ function GraphWorkspace({
     registerCameraIntent();
     if (readerReturn.current?.scroller !== scroller)
       readerReturn.current = { scroller, top: scroller.scrollTop };
-    const top =
-      scroller === document.scrollingElement
-        ? 0
-        : scroller.getBoundingClientRect().top + scroller.clientTop;
+    const { top } = progressionScrollBounds(scroller);
     scroller.scrollTop += heading.getBoundingClientRect().top - top - 12;
     heading.focus({ preventScroll: true });
   }
@@ -571,7 +617,10 @@ function GraphWorkspace({
       enterConnection.current = undefined;
       if (fromKeyboard && inspectorButton.current?.getClientRects().length)
         showInspector();
-      else connectionHeading.current.focus({ preventScroll: true });
+      else {
+        connectionHeading.current.focus({ preventScroll: true });
+        connectionHeading.current.scrollIntoView?.({ block: "nearest" });
+      }
     }
     if (!relationship && focusReturnedConnector.current) {
       const id = focusReturnedConnector.current;
@@ -972,22 +1021,29 @@ function GraphWorkspace({
   const { contents, layout } = frame;
   const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
   const navigation = item.navigation;
+  const headerHasRecord =
+    !placement.fullscreen &&
+    !connector &&
+    selected === graph.rootId &&
+    root.kind === "record" &&
+    navigation &&
+    sameSelection(navigation, root.detail.selected);
   const alreadyReading =
     readerSelection && navigation && sameSelection(navigation, readerSelection);
   const pivot = !connector && selected !== graph.rootId && graphSubject(item);
   const hiding = graph.operation("hide");
-  const upstream = graph.inspection.get("up");
-  const scanned = graph.inspection.get("down");
-  const downstream =
-    scanned && needsFamily
-      ? {
-          ...scanned,
-          pending: scanned.pending || family.isPending,
-          error: scanned.error ?? family.error ?? undefined,
-        }
-      : scanned;
   const groups = {
-    up: inspectorGroups(selected, "up", contents, layout.edges, upstream?.rows ?? []),
+    up: inspectorGroups(
+      selected,
+      "up",
+      contents,
+      layout.edges,
+      upstream?.rows ?? [],
+    ).map((section) =>
+      upstream && !upstream.pending && !upstream.error
+        ? completedInspectorSection(section)
+        : section,
+    ),
     down: inspectorGroups(
       selected,
       "down",
@@ -996,6 +1052,10 @@ function GraphWorkspace({
       downstream?.rows ?? [],
       family.data?.result,
       downstream?.outcomePages,
+    ).map((section) =>
+      downstream && !downstream.pending && !downstream.error
+        ? completedInspectorSection(section)
+        : section,
     ),
   };
   const highlight =
@@ -1043,6 +1103,11 @@ function GraphWorkspace({
       const peer = id && frame.canvas.items.get(id);
       return id && id !== selected && peer && !isJoin(peer) ? id : undefined;
     },
+    onUnpin: (choice: GraphChoice, trigger: HTMLElement) =>
+      operate(selected, "unpin", trigger, choice, {
+        key: choice.id,
+        choices: [choice],
+      }),
     onFollow: follow,
     onDetails: openRowDetails,
     onReference: showReference,
@@ -1135,7 +1200,7 @@ function GraphWorkspace({
       highlight={highlight}
       getCamera={graph.getCamera}
       initialCenter={placement.center}
-      keepCenterOnResize={Boolean(workspace) && !placement.fullscreen}
+      keepCenterOnResize={!placement.fullscreen}
       branches={graph.branches}
       onVisible={(ids) => {
         if (fullscreenActive.current === placement.fullscreen) graph.setVisible(ids);
@@ -1195,11 +1260,15 @@ function GraphWorkspace({
         else acceptEntryInput();
       }}
     >
-      <div className="progression-graph__identity">
+      <div
+        className="progression-graph__identity"
+        data-header-record={headerHasRecord || undefined}
+        hidden={!!explanation}
+      >
         <h4 ref={inspectorHeading} tabIndex={-1}>
           {item.label}
         </h4>
-        {(item.identity || item.level != null) && (
+        {!explanation && (item.identity || item.level != null) && (
           <div className="progression-graph__meta">
             {[
               item.identity?.kind,
@@ -1218,6 +1287,7 @@ function GraphWorkspace({
           )}
           {!connector && navigation && !alreadyReading && (
             <AtlasLink
+              className="progression-graph__read-record"
               {...recordDestination({
                 recordKey: navigation.record_key,
                 selection: navigation,
@@ -1273,6 +1343,7 @@ function GraphWorkspace({
           <div
             className="progression-graph__sections"
             ref={entryScroller}
+            data-inspecting={inspecting || undefined}
             onScroll={onEntryScroll}
           >
             {inspectionError && retryInspectionData && (
@@ -1380,7 +1451,9 @@ function GraphWorkspace({
                 (single &&
                   (direction === "down" || providersOnly) &&
                   sections[0].rows.length > 1);
-              const count = single ? sections[0].rows.length : undefined;
+              const count = single
+                ? sectionOptions(sections[0].rows, direction).total
+                : undefined;
               const title =
                 sections.length === 1
                   ? sections[0].title
@@ -1408,7 +1481,7 @@ function GraphWorkspace({
                     if (direction === "down" && needsFamily && family.error)
                       void family.refetch();
                   }}
-                  collapsible={graph.pruning.has(action)}
+                  collapsible={complete && graph.pruning.has(action)}
                   operation={graph.operation(action)}
                   operate={(action, trigger) =>
                     operate(
@@ -1599,77 +1672,6 @@ function GraphSection({
         data-group-key={grouped ? key : undefined}
         data-group-section={grouped ? group.key : undefined}
       >
-        {grouped && (
-          <div
-            className="progression-graph__group-header"
-            onPointerEnter={(e) => {
-              if (e.pointerType !== "touch") setHighlightKey(key);
-            }}
-            onPointerLeave={() => setHighlightKey(undefined)}
-            onFocus={() => setHighlightKey(key)}
-            onBlur={() => setHighlightKey(undefined)}
-          >
-            <h6 aria-label={complete && total > 0 ? `${label} (${total})` : label}>
-              <Button
-                type="text"
-                size="small"
-                aria-expanded={open}
-                aria-label={label}
-                aria-description={
-                  complete && total > 0
-                    ? `${shown} of ${total} shown in graph`
-                    : undefined
-                }
-                icon={open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                onClick={() => graph.setDisclosure(key, !open)}
-              >
-                {group.title}
-                {complete && total > 0 && (
-                  <span className="progression-graph__meta">
-                    {" "}
-                    ({shown ? `${shown}/${total}` : total})
-                  </span>
-                )}
-              </Button>
-            </h6>
-            {complete && shown < total && (
-              <Button
-                type="link"
-                size="small"
-                aria-label={`${some ? "Show remaining" : "Show all"} ${label} in graph`}
-                loading={
-                  adding?.status === "pending" ? { delay: loadingFeedbackDelay } : false
-                }
-                onClick={(e) =>
-                  operate(selected, direction, e.currentTarget, undefined, scope)
-                }
-              >
-                {adding?.status === "failed"
-                  ? "Retry"
-                  : some
-                    ? "Show remaining"
-                    : "Show all"}
-              </Button>
-            )}
-            {canRemove && (
-              <Button
-                type="link"
-                size="small"
-                aria-label={`Collapse ${label} in graph`}
-                loading={
-                  removing?.status === "pending"
-                    ? { delay: loadingFeedbackDelay }
-                    : false
-                }
-                onClick={(e) =>
-                  operate(selected, action, e.currentTarget, undefined, scope)
-                }
-              >
-                {removing?.status === "failed" ? "Retry" : "Collapse"}
-              </Button>
-            )}
-          </div>
-        )}
         {grouped && error && (
           <GraphActionError
             error={error}
@@ -1677,44 +1679,82 @@ function GraphSection({
             reloadLabel={reloadLabel}
           />
         )}
-        {(!grouped || open) && group.notes?.map((note) => <p key={note}>{note}</p>)}
-        {(!grouped || open) && group.grants && (
-          <ProgressionGrants
-            grants={group.grants}
-            schedules={{
-              isOpen: (id) => graph.disclosures?.get(id) === true,
-              setOpen: graph.setDisclosure,
-            }}
-          />
-        )}
-        {(!grouped || open) &&
-          group.rows.length > 0 &&
-          (levels.length ? (
-            levels.map((child) => renderGroup(child, true))
-          ) : (
-            <InspectionRows
-              rows={grouped ? display : group.rows}
-              group={
-                grouped || group.grants || group.kind === "selectable"
-                  ? group
-                  : undefined
-              }
-              groupState={
-                direction === "up"
-                  ? {
-                      scope: key,
-                      expanded: [...(graph.disclosures ?? [])]
-                        .filter(([, open]) => open)
-                        .map(([id]) => id),
-                      setExpanded: graph.setDisclosure,
-                      partial: !complete,
-                    }
-                  : undefined
-              }
-              direction={direction}
-              {...rowHandlers}
-            />
+        <ProgressionInspectorGroup
+          label={label}
+          title={group.title}
+          grouped={grouped}
+          open={open}
+          total={complete ? total : undefined}
+          shown={shown}
+          toggle={() => graph.setDisclosure(key, !open)}
+          highlight={(active) => setHighlightKey(active ? key : undefined)}
+          draw={
+            complete && shown < total
+              ? {
+                  operation: adding,
+                  run: (e) =>
+                    operate(selected, direction, e.currentTarget, undefined, scope),
+                }
+              : undefined
+          }
+          remove={
+            canRemove
+              ? {
+                  operation: removing,
+                  run: (e) =>
+                    operate(selected, action, e.currentTarget, undefined, scope),
+                }
+              : undefined
+          }
+        >
+          {group.notes?.map((note) => (
+            <p key={note}>{note}</p>
           ))}
+          {group.selectionLevel != null && (
+            <strong>Level {group.selectionLevel}</strong>
+          )}
+          {group.grants && (
+            <ProgressionGrants
+              grants={group.grants}
+              schedules={{
+                isOpen: (id) => graph.disclosures?.get(id) === true,
+                setOpen: graph.setDisclosure,
+              }}
+            />
+          )}
+          {group.rows.length > 0 &&
+            (levels.length ? (
+              levels.map((child) => renderGroup(child, true))
+            ) : (
+              <InspectionRows
+                rows={display}
+                group={
+                  grouped ||
+                  group.declaredGrants ||
+                  group.grants ||
+                  group.kind === "providers" ||
+                  group.kind === "native_ancestry" ||
+                  group.kind === "selectable"
+                    ? group
+                    : undefined
+                }
+                groupState={
+                  direction === "up" && !group.declaredGrants
+                    ? {
+                        scope: key,
+                        expanded: [...(graph.disclosures ?? [])]
+                          .filter(([, open]) => open)
+                          .map(([id]) => id),
+                        setExpanded: graph.setDisclosure,
+                        partial: !complete,
+                      }
+                    : undefined
+                }
+                direction={direction}
+                {...rowHandlers}
+              />
+            ))}
+        </ProgressionInspectorGroup>
       </section>
     );
   }
@@ -1756,9 +1796,14 @@ function focusInspectorSection(
     `[data-inspector-direction="${direction}"]`,
   );
   if (!scroller || !section) return false;
-  scroller.scrollTop +=
-    section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  if (reveal) section.scrollIntoView({ block: "nearest" });
+  const pane = progressionScrollOwner(scroller);
+  const start = section.getBoundingClientRect().top;
+  const title = heading?.getBoundingClientRect().top;
+  const keepTitle =
+    pane !== scroller && title != null && start - title < pane.clientHeight / 2;
+  pane.scrollTop +=
+    (keepTitle ? title - 12 : start) - progressionScrollBounds(pane).top;
+  if (reveal && pane === scroller) section.scrollIntoView({ block: "nearest" });
   section.focus({ preventScroll: true });
   return true;
 }
@@ -1770,6 +1815,7 @@ function InspectionRows({
   direction,
   subject,
   onShow,
+  onUnpin,
   inspectableNode,
   onFollow,
   onDetails,
@@ -1781,6 +1827,7 @@ function InspectionRows({
   groupState?: GroupState;
   direction: GraphDirection;
   subject: GraphItem;
+  onUnpin: (choice: GraphChoice, trigger: HTMLElement) => void;
   onShow: (
     choice: GraphChoice,
     direction: GraphDirection,
@@ -1842,42 +1889,71 @@ function InspectionRows({
             ? selector.dedication_title
             : undefined;
         const caption = captionFor(display, subgroup?.mixedKinds);
-        const summary =
-          subgroup?.level != null &&
-          choice?.kind === "access" &&
-          choice.route.kind === "offer"
-            ? [
-                ...(choice.route.printed_level != null &&
-                choice.route.printed_level !== subject.level
-                  ? ["Printed level " + choice.route.printed_level]
-                  : []),
-                ...(choice.route.mechanism.kind === "archetype_feat" &&
-                choice.route.mechanism.skill_feat
-                  ? [choice.route.label]
-                  : []),
-              ]
-            : facts;
+        const shared =
+          subgroup?.level != null && choice?.kind === "access"
+            ? levelGroupFacts(choice.route, display.comparison)
+            : undefined;
+        const comparison =
+          shared || subgroup?.dedications ? undefined : display.comparison;
+        const summary = comparison ? [] : (shared ?? facts);
         const actionLabel = caption?.disambiguates
           ? label + " (" + caption.text + ")"
           : label;
         const connection = row.connector;
-        const node = connection ? inspectableNode(row, direction) : undefined;
+        const via = "choice" in row ? row.via : undefined;
+        const node = connection || via ? inspectableNode(row, direction) : undefined;
         const operation = choice && operationFor(choice);
         const action = node
           ? "Follow"
           : operation?.status === "failed"
-            ? "Retry showing"
-            : "Show";
+            ? "Retry drawing"
+            : "Draw";
         return (
           <li
             key={id}
             onFocusCapture={onFocus}
             data-inspector-row={id}
             data-choice-kind={choice?.kind}
+            data-drawn={node ? "" : undefined}
           >
             {item.heading && <strong>{item.heading}</strong>}
             {owner && <strong className="progression-dedication">{owner}</strong>}
             <div className="progression-graph__choice-heading">
+              <ProgressionRelationshipIdentity
+                className="progression-graph__choice-label"
+                title={
+                  navigation ? (
+                    <AtlasLink
+                      {...recordDestination({
+                        recordKey: navigation.record_key,
+                        selection: navigation,
+                      })}
+                      onClick={(event) => onReference(event, navigation)}
+                    >
+                      {label}
+                    </AtlasLink>
+                  ) : (
+                    label
+                  )
+                }
+                comparison={
+                  comparison && {
+                    ...comparison,
+                    role: selector
+                      ? comparison.role + " through " + selector.dedication_title
+                      : comparison.role,
+                  }
+                }
+                level={level}
+                facts={caption ? [caption.text, ...summary] : summary}
+                metadata={
+                  choice?.kind === "dependent" && choice.conditionKey
+                    ? choice.alternative
+                      ? "Alternative prerequisite"
+                      : undefined
+                    : description
+                }
+              />
               {(node || (choice && !connection)) && (
                 <InlineIconButton
                   className="progression-graph__choice-navigation"
@@ -1887,7 +1963,7 @@ function InspectionRows({
                     node ? (
                       <LocateFixed aria-hidden="true" />
                     ) : (
-                      <GitFork aria-hidden="true" />
+                      <Plus aria-hidden="true" />
                     )
                   }
                   loading={
@@ -1909,33 +1985,6 @@ function InspectionRows({
                   }}
                 />
               )}
-              <ProgressionRelationshipIdentity
-                className="progression-graph__choice-label"
-                title={
-                  navigation ? (
-                    <AtlasLink
-                      {...recordDestination({
-                        recordKey: navigation.record_key,
-                        selection: navigation,
-                      })}
-                      onClick={(event) => onReference(event, navigation)}
-                    >
-                      {label}
-                    </AtlasLink>
-                  ) : (
-                    label
-                  )
-                }
-                level={level}
-                facts={caption ? [caption.text, ...summary] : summary}
-                metadata={
-                  choice?.kind === "dependent" && choice.conditionKey
-                    ? choice.alternative
-                      ? "Alternative prerequisite"
-                      : undefined
-                    : description
-                }
-              />
               {((connection && !node) || hasDetails) && (
                 <InlineIconButton
                   className="progression-graph__choice-info"
@@ -1946,12 +1995,42 @@ function InspectionRows({
                 />
               )}
             </div>
+            {via && choice && (
+              <div className="progression-graph__indirect">
+                <span>Via {via}</span>
+                <Button
+                  type="link"
+                  size="small"
+                  data-inspector-action="direct"
+                  aria-label={`${connection ? "Remove" : "Draw"} direct line for ${actionLabel}`}
+                  loading={
+                    operation?.status === "pending"
+                      ? { delay: loadingFeedbackDelay }
+                      : false
+                  }
+                  onClick={(event) =>
+                    connection
+                      ? onUnpin(choice, event.currentTarget)
+                      : onShow(choice, direction, event.currentTarget)
+                  }
+                >
+                  {connection ? "Remove direct line" : "Draw direct line"}
+                </Button>
+              </div>
+            )}
+            {direction === "down" && choice?.kind === "access" && (
+              <OptionConditions
+                choices={("choice" in row && row.occurrences) || [choice]}
+                onReference={onReference}
+              />
+            )}
             {known && known.inputs.length > 0 && (
               <InspectionRows
                 rows={known.inputs}
                 direction={direction}
                 subject={subject}
                 onShow={onShow}
+                onUnpin={onUnpin}
                 inspectableNode={inspectableNode}
                 onFollow={onFollow}
                 onDetails={onDetails}
@@ -1974,6 +2053,46 @@ function InspectionRows({
       }}
     />
   );
+}
+
+function OptionConditions({
+  choices,
+  onReference,
+}: {
+  choices: readonly Extract<GraphChoice, { kind: "access" }>[];
+  onReference: (event: MouseEvent<HTMLElement>, record: RecordNavigationView) => void;
+}) {
+  // Use the conditions for this specific route. Option requirements alone
+  // can include a prerequisite which the current provider already fulfills.
+  return choices.map(({ route, id }) => {
+    if (!("mechanism" in route)) return null;
+    const facts = qualificationDetails(route, "outgoing");
+    if (!facts?.additional.length) return null;
+    return (
+      <div className="progression-graph__condition" key={id}>
+        {choices.length > 1 && <span>{route.label} · </span>}
+        <span>Also requires</span> ·{" "}
+        {requirementPhrase(facts.additional, ({ label, navigation, link_suffix }) =>
+          navigation ? (
+            <>
+              <AtlasLink
+                {...recordDestination({
+                  recordKey: navigation.record_key,
+                  selection: navigation,
+                })}
+                onClick={(event) => onReference(event, navigation)}
+              >
+                {label}
+              </AtlasLink>
+              {link_suffix}
+            </>
+          ) : (
+            label + (link_suffix ?? "")
+          ),
+        )}
+      </div>
+    );
+  });
 }
 
 function LegendItem({ kind }: { kind: ConnectionTreatment }) {
@@ -2045,7 +2164,7 @@ function DirectionSection({
   bulkOperation?: Operation;
   direction: GraphDirection;
   branch?: BranchStatus;
-  inspection?: { rows: InspectedChoice[]; pending: boolean; error?: Error };
+  inspection?: BranchInspection;
   count?: number;
   retry: () => void;
   collapsible: boolean;
@@ -2069,16 +2188,9 @@ function DirectionSection({
           : undefined;
   const canExpand =
     expandAll || status === "ready" || status === "pending" || status === "failed";
-  if (
-    !hasRows &&
-    !inspection?.pending &&
-    !inspection?.error &&
-    !canExpand &&
-    !collapsible &&
-    !operation &&
-    status !== "checking"
-  )
-    return null;
+  const hasContent =
+    hasRows || canExpand || collapsible || operation || inspection?.error;
+  if (!hasContent && !inspection?.pending && status !== "checking") return null;
   return (
     <section
       className="progression-graph__requirements"
@@ -2087,7 +2199,7 @@ function DirectionSection({
       data-group-section={sectionKey}
       tabIndex={-1}
     >
-      {!grouped && (
+      {!grouped && hasContent && (
         <div className="progression-graph__section-heading">
           <h5>
             {title}
@@ -2105,12 +2217,16 @@ function DirectionSection({
                 aria-label={
                   status === "failed"
                     ? `Retry ${directionLabel}`
-                    : `Expand ${directionLabel}`
+                    : `Draw ${directionLabel} on graph`
                 }
                 loading={status === "pending" ? { delay: loadingFeedbackDelay } : false}
                 onClick={(event) => operate(direction, event.currentTarget)}
               >
-                {status === "failed" ? "Retry" : expandAll ? "Expand all" : "Expand"}
+                {status === "failed"
+                  ? "Retry"
+                  : expandAll
+                    ? "Draw all"
+                    : "Draw on graph"}
               </Button>
             )}
             {(collapsible || operation) && (
@@ -2118,7 +2234,7 @@ function DirectionSection({
                 type="text"
                 size="small"
                 data-collapse={direction}
-                aria-label={`Collapse ${directionLabel}`}
+                aria-label={`Remove ${directionLabel} from graph`}
                 loading={
                   operation?.status === "pending"
                     ? { delay: loadingFeedbackDelay }
@@ -2126,7 +2242,7 @@ function DirectionSection({
                 }
                 onClick={(event) => operate(fold, event.currentTarget)}
               >
-                Collapse
+                Remove from graph
               </Button>
             )}
           </div>

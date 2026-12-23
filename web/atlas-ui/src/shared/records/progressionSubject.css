@@ -1,11 +1,23 @@
 .progression-page__detail {
-  --progression-reading-width: var(--document-measure);
+  --progression-reading-width: 60rem;
+  --progression-outline-width: 14rem;
+  --progression-list-width: calc(
+    var(--progression-reading-width) + var(--progression-outline-width) +
+      var(--space-section)
+  );
   container: progression-detail / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-group);
   min-block-size: 0;
   min-inline-size: 0;
+}
+
+/* Keep the title, jump control and first column on the same edge, even
+   when an outline appears or the pane needs a vertical scrollbar. */
+.progression-page__detail[data-embedded="false"][data-mode="list"] {
+  inline-size: min(100%, var(--progression-list-width));
+  margin-inline: auto;
 }
 
 .progression-page__main {
@@ -16,25 +28,25 @@
 }
 
 .progression-page__detail[data-mode="list"] > .progression-page__main {
-  scrollbar-gutter: stable both-edges;
-  padding-block: var(--space-group) var(--space-section);
+  scrollbar-gutter: stable;
+  padding-block-end: var(--space-section);
 }
 
-.progression-page__detail[data-embedded="false"][data-mode="list"]
-  > .progression-page__subject,
-.progression-page__detail[data-mode="list"] .progression-page__list-controls {
-  inline-size: min(100%, var(--progression-reading-width));
-  margin-inline: auto;
+.progression-page__list-controls {
+  display: flex;
+  flex: none;
 }
 
-.progression-page__detail[data-embedded="false"][data-mode="list"]:has(
-    .progression-list-layout[data-outline="true"]
-  )
-  > .progression-page__subject {
-  inline-size: min(
-    100%,
-    calc(var(--progression-reading-width) + 13rem + var(--space-section))
-  );
+@container progression-pane (height < 24rem) {
+  .progression-page__detail[data-embedded="false"] {
+    overflow-y: auto;
+  }
+
+  .progression-page__detail[data-embedded="false"] > .progression-page__main {
+    flex: none;
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
 }
 
 .progression-page__main:has(
@@ -47,11 +59,20 @@
 }
 
 .progression-page__main
-  > .record-progression__view:has(> .progression-graph--workspace) {
-  flex: 1 1 0;
-  min-block-size: 0;
+  > .record-progression__view:has(> .progression-graph--workspace),
+.progression-page__main .progression-graph--workspace {
+  flex: none;
 }
-
+@media (min-height: 32rem) {
+  @container progression-detail (min-width:55rem) {
+    .progression-page__main
+      > .record-progression__view:has(> .progression-graph--workspace),
+    .progression-page__main .progression-graph--workspace {
+      flex: 1 1 0;
+      min-block-size: 0;
+    }
+  }
+}
 .progression-page__subject {
   position: relative;
   z-index: 2;
@@ -73,7 +94,15 @@
 .progression-page__subject :is(h1, h2) {
   font-size: 1.5rem;
   color: var(--heading-color);
-  line-height: 1.2;
+  line-height: 1.875rem;
+}
+.progression-page__subject[aria-busy="true"] .progression-page__identity :is(h1, h2) {
+  min-block-size: 3.125rem;
+}
+.progression-page__subject p {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
 }
 
 .progression-page__identity {
@@ -120,21 +149,18 @@
 .progression-list-layout {
   --progression-outline-space: 65dvh;
   display: grid;
-  inline-size: min(100%, var(--progression-reading-width));
+  inline-size: min(100%, var(--progression-list-width));
   margin-inline: auto;
 }
 
 .progression-list-layout[data-outline="true"] {
-  grid-template-columns: minmax(0, var(--progression-reading-width)) 13rem;
+  grid-template-columns: minmax(0, 1fr) var(--progression-outline-width);
   gap: var(--space-section);
-  inline-size: min(
-    100%,
-    calc(var(--progression-reading-width) + 13rem + var(--space-section))
-  );
   align-items: start;
 }
 
 .progression-list-reading {
+  container: progression-reading / inline-size;
   grid-column: 1;
   grid-row: 1;
   min-inline-size: 0;
@@ -171,7 +197,33 @@
   padding-inline: 0;
 }
 
-.progression-list-layout h2[id] {
+.progression-section-count {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: var(--space-control);
+}
+.progression-list-reading .progression-section-count {
+  margin-inline-start: 0;
+  font-size: 1rem;
+  white-space: nowrap;
+}
+.progression-list-outline button.ant-btn {
+  inline-size: 100%;
+  justify-content: space-between;
+  padding-inline: var(--space-control);
+  line-height: 1.25rem;
+}
+.progression-list-outline button.ant-btn[aria-current],
+.progression-list-jump li button[aria-current] {
+  background: var(--panel);
+  font-weight: 600;
+}
+.progression-list-outline > strong {
+  padding-inline-start: var(--space-control);
+}
+.progression-list-layout :is(h2, h3)[id] {
   scroll-margin-block-start: var(--space-section);
 }
 
@@ -192,7 +244,7 @@
   }
 
   .progression-page__detail .record-progression__feat-level-group > h3 {
-    padding-block: var(--space-control);
+    padding-block: var(--space-micro);
   }
 
   .progression-page__detail .record-progression__feat-level-group:has(> h3) > :not(h3) {
@@ -215,14 +267,298 @@
   overflow: visible;
   scrollbar-gutter: auto;
 }
-.progression-page__detail[data-embedded="true"] .progression-page__identity {
+.progression-list-layout[aria-busy="true"] {
+  visibility: hidden;
+}
+.record-progression__contribution {
+  display: contents;
+}
+.record-progression__view {
+  display: grid;
+  gap: var(--space-group);
+  min-width: 0;
+}
+.record-progression__mode {
   display: flex;
+  align-items: center;
+  gap: var(--space-micro);
+}
+.record-progression__mode-status {
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+}
+.record-progression__cancel-icon {
+  display: grid;
+  place-items: center;
+}
+.record-progression__cancel-icon > * {
+  grid-area: 1 / 1;
+}
+.record-progression__cancel-icon > svg {
+  visibility: hidden;
+}
+.pane-toggle:is(:hover, :focus-visible) .record-progression__cancel-icon > .ant-spin {
+  visibility: hidden;
+}
+.pane-toggle:is(:hover, :focus-visible) .record-progression__cancel-icon > svg {
+  visibility: visible;
+}
+.record-progression {
+  --progression-branch-inset: var(--space-group);
+  --progression-action-size: 2rem;
+  font-size: 1rem;
+  line-height: 1.375rem;
+  display: grid;
+  gap: var(--space-section);
+  min-inline-size: 0;
+}
+@media (pointer: coarse) {
+  .record-progression {
+    --progression-action-size: 44px;
+  }
+}
+.record-progression :is(h2, h3, h4, p, ul) {
+  margin-block: 0;
+}
+.record-progression :is(section, .record-progression__branches) {
+  display: grid;
   gap: var(--space-control);
+  min-inline-size: 0;
+}
+.record-progression :is(h2, h3) {
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+}
+.record-progression h4 {
+  color: var(--muted);
+  font-size: 1em;
+  font-weight: 600;
+}
+.record-progression ul {
+  list-style: none;
+  padding-inline-start: 0;
+}
+.record-progression li {
+  min-inline-size: 0;
+}
+.record-progression__relations > li + li,
+.record-progression__pools > li + li {
+  border-block-start: 1px solid var(--line);
+}
+.record-progression__relation {
+  display: grid;
+  grid-template-columns: var(--progression-action-size) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-control);
+  min-block-size: calc(var(--progression-action-size) + 2 * var(--space-micro));
+  padding-block: var(--space-micro);
+}
+.record-progression__relation:not(:has(> .pane-toggle)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.record-progression__relation > .pane-toggle {
+  grid-column: 1;
+  align-self: start;
+  inline-size: var(--progression-action-size);
+  min-block-size: var(--progression-action-size);
+}
+.record-progression__identity {
+  min-inline-size: 0;
+}
+.record-progression__title {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.record-progression__name .record-progression__title {
+  align-content: center;
+  min-block-size: 32px;
+}
+.record-progression__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-group);
+  font-variant-numeric: tabular-nums;
+}
+.record-progression__meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.record-progression__relations:has(
+    > li > .record-progression__branch > .record-progression__relation > .pane-toggle
+  )
+  > li
+  > .record-progression__branch
+  > .record-progression__relation:not(:has(> .pane-toggle)) {
+  padding-inline-start: calc(var(--progression-action-size) + var(--space-control));
+}
+.record-progression
+  :is(
+    .record-progression__name,
+    .record-progression__fact,
+    .record-progression__requirements
+  )
+  a:not(.inline-icon-action),
+.record-progression .record-progression__title {
+  font-size: inherit;
+  line-height: inherit;
+}
+.record-progression__name,
+.record-progression__fact {
+  font-weight: 600;
+}
+.record-progression__fact {
+  min-block-size: var(--progression-action-size);
+  align-content: center;
+}
+/* Keep separators in the gap between facts. A fact that wraps onto a
+   new row starts directly under its label, without a leading divider. */
+.record-progression__facts {
+  overflow-x: clip;
+}
+.record-progression__facts > span {
+  position: relative;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.record-progression__facts > span + span::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.2em;
+  inset-inline-start: calc(-1 * var(--space-control));
+  border-inline-start: 1px solid var(--line);
+}
+.record-progression__feat-level {
+  inline-size: min(100%, 9rem);
+}
+.record-progression__feat-heading {
+  display: flex;
+  max-inline-size: 21rem;
+  justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
+  gap: var(--space-control);
 }
-.progression-page__detail[data-embedded="true"] .progression-page__subject h2 {
-  font-size: 1.125rem;
+.record-progression__compact-rows .record-progression__relation {
+  min-block-size: 0;
+}
+@container progression-reading (width < 20.5rem) {
+  .record-progression__feat-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .record-progression__feat-level {
+    inline-size: 100%;
+  }
+}
+.record-progression__feat-level-group {
+  display: grid;
+  gap: var(--space-control);
+  min-inline-size: 0;
+}
+
+.record-progression__feat-level-group h3 {
+  color: var(--muted);
+  font-size: 1em;
+}
+
+.record-progression__name .inline-context-tail--rich {
+  column-gap: var(--space-control);
+}
+.record-progression__feature-link {
+  display: inline-flex;
+  align-items: center;
+  column-gap: var(--space-micro);
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .record-progression__read-icon.inline-icon-action.ant-btn.ant-btn-icon-only {
+    inline-size: var(--progression-action-size);
+    block-size: var(--progression-action-size);
+    min-inline-size: var(--progression-action-size);
+  }
+}
+.record-progression .record-progression__access-offerings,
+.record-progression__access .record-progression__access-details {
+  display: grid;
+  gap: var(--space-micro);
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  padding-block-end: var(--space-control);
+}
+.record-progression__branches,
+.record-progression__requirements .record-progression__requirements {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: var(--progression-branch-inset);
+}
+.record-progression .record-progression__branches {
+  gap: var(--space-group);
+  margin-block: var(--space-micro) var(--space-control);
+  margin-inline-start: calc(var(--progression-action-size) / 2);
+  padding-inline-start: calc(var(--progression-action-size) / 2 + var(--space-control));
+}
+.progression-list-status {
+  color: var(--muted);
+  font-size: 0.875rem;
+  padding-block: var(--space-control);
+}
+.record-progression__requirements strong {
+  font-weight: 600;
+}
+.record-progression__requirements .record-progression__requirements {
+  margin-block: var(--space-micro);
+}
+.record-progression__fact {
+  padding-block: var(--space-micro);
+}
+.record-progression__pools summary {
+  min-block-size: var(--progression-action-size);
+  align-content: center;
+  cursor: pointer;
+}
+.record-progression__companion-meta {
+  color: var(--muted);
+}
+.progression-access-heading {
+  color: var(--muted);
+  padding-block: var(--space-control);
+}
+.progression-access-heading .ant-btn {
+  max-inline-size: 100%;
+  height: auto;
+  min-height: 2rem;
+  text-align: start;
+  white-space: normal;
+  font-weight: 600;
+}
+
+.record-progression .record-progression__context-link {
+  color: var(--muted);
+  text-decoration: underline solid color-mix(in srgb, currentcolor 55%, transparent) 1px;
+  text-underline-offset: 0.15em;
+}
+
+.record-progression .record-progression__context-link:is(:hover, :focus-visible) {
+  color: var(--link);
+  text-decoration-color: currentcolor;
+}
+
+.record-progression__relations[data-access-grouped] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-control);
+}
+.record-progression__relations[data-access-grouped] > li {
+  flex-basis: 100%;
+}
+.record-progression__relations[data-access-grouped] > li[data-compact] {
+  flex-basis: auto;
+  max-inline-size: 100%;
+  border: 0;
 }
 
 .progression-modifier {
@@ -254,4 +590,114 @@
 
 .record-progression__relation[data-companion-provider] .record-progression__facts {
   font-size: 1em;
+}
+
+/* Peer rows share their first column, including across section boundaries. */
+.record-progression__role,
+.record-progression__timing {
+  display: inline;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  font-weight: 550;
+}
+.record-progression__timing {
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.record-progression__timing::before {
+  content: " · ";
+}
+.record-progression__note {
+  margin-block-start: var(--space-micro);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  max-inline-size: 72ch;
+}
+.record-progression__comparison {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.record-progression__columns {
+  display: none;
+}
+.record-progression__identity[data-peer] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-group);
+}
+.record-progression__identity[data-peer] .record-progression__meta {
+  font-weight: 400;
+}
+.record-progression__comparison .record-progression__context-link {
+  font-size: inherit;
+}
+.record-progression__comparison .record-progression__access-offerings {
+  color: inherit;
+  padding-block-end: 0;
+  margin-block-start: var(--space-micro);
+}
+.record-progression__relation:has(> [data-peer]) {
+  padding-block: var(--space-control);
+}
+.record-progression section:has(> [data-list-section="selectable"]) > h4 {
+  padding-block: var(--space-control);
+  border-block-end: 1px solid var(--line);
+  color: var(--heading-color);
+}
+@container progression-reading (width >= 40.375rem) {
+  .record-progression {
+    --name-column: 34%;
+    --access-column: minmax(0, 1.33fr);
+    --level-column: minmax(9rem, 0.72fr);
+  }
+  .record-progression .progression-comparison thead th:first-child:nth-last-child(2) {
+    inline-size: calc(var(--name-column) + var(--space-group));
+  }
+  .record-progression__identity[data-peer],
+  .record-progression__columns {
+    display: grid;
+    grid-template-columns: var(--name-column) var(--access-column) var(--level-column);
+    column-gap: var(--space-group);
+  }
+  .record-progression__columns {
+    padding-block: var(--space-control);
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 550;
+    border-block-end: 1px solid var(--line);
+  }
+  .record-progression__identity[data-peer] > .record-progression__name {
+    grid-column: 1;
+    min-inline-size: 0;
+  }
+  .record-progression__comparison {
+    display: grid;
+    grid-column: 2/-1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+  }
+  .record-progression__comparison > * {
+    grid-column: 1/-1;
+  }
+  .record-progression__comparison:has(.record-progression__timing)
+    > .record-progression__role {
+    grid-column: 1;
+  }
+  .record-progression__comparison > .record-progression__timing {
+    grid-column: 2;
+  }
+  .record-progression__timing::before {
+    content: none;
+  }
+}
+
+.record-progression__relations .record-progression__access-details:empty,
+.record-progression__relations .record-progression__access-offerings:empty {
+  display: none;
+}
+.record-progression
+  :is(.record-progression__name, .record-progression__fact)
+  a[data-progression-subject] {
+  font-weight: inherit;
 }

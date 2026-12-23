@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { InlineContext } from "../ui/actions/InlineAction";
-import { ProgressionDisclosure, ReadRecord } from "./ProgressionRelationship";
+import {
+  ProgressionDisclosure,
+  ReadRecord,
+  ProgressionRelationshipIdentity,
+} from "./ProgressionRelationship";
 import type {
   ProgressionGrantView,
   ProgressionGraphLinkView as Link,
@@ -81,7 +85,22 @@ export function ProgressionGrants({
                   <div className="progression-grant__links">
                     {destinations.map((route) => {
                       const link = routes.get(route);
-                      return link && destination(link);
+                      return (
+                        link && (
+                          <ProgressionRelationshipIdentity
+                            key={route}
+                            title={destination(link)}
+                            actions={
+                              link.neighbor.navigation && (
+                                <ReadRecord
+                                  navigation={link.neighbor.navigation}
+                                  label={"Read " + link.neighbor.label}
+                                />
+                              )
+                            }
+                          />
+                        )
+                      );
                     })}
                   </div>
                 )}

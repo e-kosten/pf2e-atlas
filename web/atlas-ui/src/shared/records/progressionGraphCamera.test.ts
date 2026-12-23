@@ -3,6 +3,7 @@ import {
   focusGraphCard,
   focusGraphConnector,
   frameGraphExpansion,
+  initialGraphView,
   reorientGraphCamera,
 } from "./progressionGraphCamera";
 import type {
@@ -27,6 +28,21 @@ const anchor = card("anchor", 120, 136);
 const before: GraphLayout = { nodes: [anchor], edges: [] };
 const expansion = { anchor: anchor.id, before };
 
+describe("fresh graph camera", () => {
+  it("keeps an ordinary fit and reveals the complete selected card on a wide graph", () => {
+    expect(initialGraphView(anchor, viewport, camera)).toBe(camera);
+    const right = card("selected", 900, 120, 204);
+    const fitted = { x: 12, y: 136, zoom: 0.26 };
+    const view = initialGraphView(right, viewport, fitted);
+    expect(view.zoom).toBe(0.9);
+    expect(view.x + right.position.x * view.zoom).toBeGreaterThan(0);
+    expect(view.x + (right.position.x + right.size.width) * view.zoom).toBeCloseTo(
+      viewport.width - 12,
+    );
+    expect(fitted.zoom).toBe(0.26);
+  });
+});
+
 describe("expansion framing", () => {
   it("keeps a contained branch steady", () => {
     const after = { nodes: [anchor, card("new", 40, 230)], edges: [] };
@@ -47,6 +63,14 @@ describe("expansion framing", () => {
     expect(result?.view.y).toBeCloseTo(6.4);
     expect(result?.view.zoom).toBe(0.8);
     expect(result?.offscreen).toBe(false);
+  });
+
+  it("uses the gutter when that is enough to show the whole branch", () => {
+    const after = { nodes: [anchor, card("end", 120, 464)], edges: [] };
+    expect(frameGraphExpansion(expansion, after, viewport, camera)).toEqual({
+      view: { ...camera, y: -134 },
+      offscreen: false,
+    });
   });
 
   it("keeps the anchor steady when the branch is too wide", () => {

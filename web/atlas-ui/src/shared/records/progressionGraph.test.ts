@@ -38,6 +38,8 @@ import {
   hideOtherBranches,
   shownDependents,
   startGraph,
+  seedPrerequisiteChains,
+  witnessId,
   startGraphForItem,
   retainFocusedGrants,
   type GraphChoice,
@@ -519,7 +521,10 @@ describe("Progression graph relationships", () => {
         },
       ],
     );
-    expect(groups.map((group) => group.notes)).toEqual([["One", "Three"], ["Two"]]);
+    expect(groups.map(({ key, notes }) => [key, notes])).toEqual([
+      ["outcomes/proficiencies", ["Two"]],
+      ["outcomes/spellcasting", ["One", "Three"]],
+    ]);
   });
 
   it("keeps a reverse skill witness on its provider without inventing other skill paths", () => {
@@ -1451,6 +1456,119 @@ describe("Progression graph relationships", () => {
     }
   });
 
+  it("starts with the supported proficiency chain, keeps each real occurrence and restores the group after a cut", () => {
+    const trained: ProgressionRequirementView = {
+      body: {
+        kind: "proficiency",
+        subject: { kind: "skill", name: "Medicine" },
+        minimum: "trained",
+        rank_label: "Trained",
+      },
+      path: "/first",
+      label: "Trained in Medicine",
+      shareable: true,
+      subject_key: "medicine-trained",
+    };
+    const battle = {
+      ...requirement("battle", "/second"),
+      shareable: true,
+      has_prerequisites: true,
+    };
+    const tree = [group("all_of", "/requirements", trained, battle)];
+    const starter = startGraph(navigation("medic"), tree, "Medic");
+    const child = { ...trained, path: "/battle-training" };
+    const seed = (prerequisites: ProgressionRequirementView[]) =>
+      seedPrerequisiteChains(starter, tree, [{ record_key: "battle", prerequisites }]);
+    for (const other of [
+      [{ ...child, shareable: false }],
+      [{ ...child, subject_key: "medicine-expert" }],
+      [group("any_of", "/alt", child, requirement("other", "/other"))],
+      [group("all_of", "/requirements", child, requirement("other", "/other"))],
+      [battle],
+    ])
+      expect(seed(other).requirements.size).toBe(1);
+    const model = seed([child]);
+    const full = graphContents(model);
+    const canvas = canvasProgression(full);
+    const training = "requirement:medicine-trained";
+    expect([...canvas.items.keys()].sort()).toEqual([
+      "record:battle",
+      "record:medic",
+      training,
+    ]);
+    const connectors = choiceConnectors(canvas);
+    const first = witnessId("record:medic", trained.path);
+    const second = witnessId("record:medic", battle.path);
+    const third = witnessId("record:battle", child.path);
+    expect(connectors.has(first)).toBe(false);
+    expect(canvas.indirect?.get(first)).toBe("battle");
+    expect(canvas.relations.get(connectors.get(second)!)).toMatchObject({
+      source: "record:battle",
+      target: "record:medic",
+      witnesses: [{ id: second, clause: battle }],
+    });
+    expect(canvas.relations.get(connectors.get(third)!)).toMatchObject({
+      source: training,
+      target: "record:battle",
+      witnesses: [{ id: third, clause: child }],
+    });
+    const selected = canvas.items.get("record:medic")!;
+    const [choice] = branchChoices(selected, {
+      kind: "prerequisites",
+      prerequisites: tree,
+    });
+    const pinned = addGraphChoices(model, selected, [choice])!;
+    const direct = canvasProgression(graphContents(pinned));
+    expect(choiceConnectors(direct).has(first)).toBe(true);
+    expect(direct.indirect?.get(first)).toBe("battle");
+    const cut = collapseGraphBranch(model, "record:battle", "up", full, canvas)!;
+    const restored = canvasProgression(graphContents(cut));
+    expect(choiceConnectors(restored).has(first)).toBe(true);
+    expect(choiceConnectors(restored).has(third)).toBe(false);
+    const source = restored.items.get(training)!;
+    const reverse = requiredBy(
+      overview([
+        {
+          ...dependent("battle"),
+          requirements: [{ ...child, shareable: undefined }],
+          witnesses: [{ path: child.path, alternative: false }],
+        },
+      ]),
+    );
+    const redraw = (proof: ProgressionRequirementView) => {
+      const choices = branchChoices(source, reverse, (owner) =>
+        owner === "battle" ? [proof] : undefined,
+      );
+      return canvasProgression(graphContents(addGraphChoices(cut, source, choices)!));
+    };
+    expect(redraw(child).relations).toEqual(canvas.relations);
+    expect(redraw(child).indirect?.get(first)).toBe("battle");
+    for (const other of [
+      { ...child, subject_key: "medicine-expert" },
+      { ...child, path: "/wrong" },
+    ]) {
+      expect(choiceConnectors(redraw(other)).has(first)).toBe(true);
+    }
+    expect([...restored.items.values()].some((item) => item.kind === "all_of")).toBe(
+      true,
+    );
+  });
+
+  it("does not seed a cycle between sibling prerequisites", () => {
+    const a = { ...requirement("a", "/a"), shareable: true, has_prerequisites: true };
+    const b = { ...requirement("b", "/b"), shareable: true, has_prerequisites: true };
+    const tree = [group("all_of", "/requirements", a, b)];
+    const seeded = seedPrerequisiteChains(
+      startGraph(navigation("owner"), tree, "Owner"),
+      tree,
+      [
+        { record_key: "a", prerequisites: [b] },
+        { record_key: "b", prerequisites: [a] },
+      ],
+    );
+    expect([...seeded.requirements.keys()]).toEqual(["record:owner"]);
+  });
+
   it("keeps the pruned conjunction child available to show and follows the retained connection", () => {
     const prerequisites = [
       group(
@@ -1505,6 +1623,25 @@ describe("Progression graph relationships", () => {
       ]),
     );
     expect(canvasProgression(graph).relations).toEqual(graph.relations);
+  });
+
+  it("keeps separate sources and qualifications even on the same record card", () => {
+    const base = requirement("root", "/medic");
+    for (const other of [
+      { ...base, navigation: { ...navigation("root"), field: "description" } },
+      { ...base, link_suffix: " at level 2" },
+      {
+        ...base,
+        body: {
+          kind: "record",
+          record_key: "root",
+          qualification: "qualified_identity",
+        } as const,
+      },
+    ]) {
+      const graph = graphContents(openNear(sharedPrerequisites(), [other]));
+      expect(canvasProgression(graph).relations).toEqual(graph.relations);
+    }
   });
 
   it("keeps both inputs when the prerequisites refer to each other", () => {

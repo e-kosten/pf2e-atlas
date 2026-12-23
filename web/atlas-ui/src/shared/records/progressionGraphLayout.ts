@@ -620,9 +620,11 @@ function renderLayout(
       data: {},
       ariaLabel: relation.reference
         ? `${target.label} references ${source.label}`
-        : [...types, ...(relation.accessOnly ? [] : [requirement]), ...routes].join(
-            ". ",
-          ),
+        : [
+            ...types,
+            ...(relation.accessOnly ? [] : [requirement]),
+            ...new Set(routes),
+          ].join(". "),
       arrow: !relation.reference && !isJoin(target),
     };
   });

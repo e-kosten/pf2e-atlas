@@ -5,6 +5,7 @@ import {
   progressionListSelection,
   recordProgressionRoot,
 } from "./recordExploreQueries";
+import { establishedFacts, nestedRequirements } from "./progressionRequirements";
 import { useContext } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -299,7 +300,7 @@ it("opens an access-only graph and inspects the route level separately from the 
   ]);
   expect(await screen.findByTestId("painted-graph")).toBeVisible();
   const providers = screen.getByRole("region", { name: "Available through" });
-  expect(within(providers).getByText("Offers at level 4")).toBeVisible();
+  expect(within(providers).getByText("Offered at level 4")).toBeVisible();
   expect(within(providers).getByText("Printed level 2")).toBeVisible();
   fireEvent.click(
     within(providers).getByRole("button", { name: "Details for Budding Speaker" }),
@@ -661,13 +662,19 @@ it("shows a terminal match’s additional conditions without loading the branch"
     },
   ] satisfies ProgressionRequirementView[];
   const reload = vi.fn();
+  let release!: () => void;
+  const continuation = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const stalledBranch = new Promise<ProgressionView>(() => {});
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     request.read.kind === "required_by"
-      ? response(
-          request,
-          { kind: "required_by", page: { entries: [] } },
-          { artifact_generation: "changed" },
+      ? continuation.then(() =>
+          response(
+            request,
+            { kind: "required_by", page: { entries: [] } },
+            { artifact_generation: "changed" },
+          ),
         )
       : request.record_key === heritage.record_key
         ? overview(request, {
@@ -697,7 +704,14 @@ it("shows a terminal match’s additional conditions without loading the branch"
   ).not.toBeInTheDocument();
   expect(screen.queryByText("All of")).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  await waitFor(() =>
+    expect(
+      getProgression.mock.calls.some(
+        ([request]) => request.read.kind === "required_by",
+      ),
+    ).toBe(true),
+  );
+  release();
   fireEvent.click(await screen.findByRole("button", { name: "Reload record" }));
   expect(reload).toHaveBeenCalledOnce();
   expect(screen.queryByText("can't have a patron deity")).not.toBeInTheDocument();
@@ -824,6 +838,74 @@ it("keeps access evidence modes separate through continuation and rejects mismat
   client.clear();
 });
 
+it("rejects non-advancing or invalid continuations before they can join a List", async () => {
+  const read = (offset: number) =>
+    loadProgression(
+      speaker.record_key,
+      "generation",
+      { kind: "required_by", offset },
+      new AbortController().signal,
+      true,
+    );
+  for (const next_offset of [-1, 0, 2, 72, 72.5, Number.MAX_SAFE_INTEGER + 1]) {
+    getProgression.mockImplementationOnce(async (request: ProgressionRequest) =>
+      response(request, { kind: "required_by", page: { entries: [], next_offset } }),
+    );
+    await expect(read(72)).rejects.toThrow("Invalid progression response");
+  }
+  getProgression.mockImplementationOnce(async (request: ProgressionRequest) =>
+    overview(request, { required_by: { entries: [], next_offset: 0 } }),
+  );
+  await expect(
+    loadProgression(
+      speaker.record_key,
+      "generation",
+      { kind: "overview" },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow("Invalid progression response");
+});
+
+it("keeps dependents through a failed continuation and resumes past an empty page on Retry", async () => {
+  const reads: number[] = [];
+  const entry = (title: string, navigation: RecordNavigationView) => ({
+    title,
+    navigation,
+    requirements: [],
+    witnesses: [],
+  });
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (request.read.kind === "overview")
+      return overview(request, {
+        required_by: {
+          entries: [entry("Earlier dependent", training)],
+          next_offset: 72,
+        },
+      });
+    if (request.read.kind !== "required_by") throw new Error("Unexpected read");
+    reads.push(request.read.offset);
+    if (reads.length === 1) throw new Error("Continuation failed");
+    return response(request, {
+      kind: "required_by",
+      page:
+        request.read.offset === 72
+          ? { entries: [], next_offset: 144 }
+          : { entries: [entry("Final dependent", ancestryFeat)] },
+    });
+  });
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  const original = screen.getByRole("link", { name: "Earlier dependent" });
+  expect(original).toBeVisible();
+  expect(reads).toEqual([72]);
+  fireEvent.click(retry);
+  expect(await screen.findByRole("link", { name: "Final dependent" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Earlier dependent" })).toBe(original);
+  expect(reads).toEqual([72, 72, 144]);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
 it("rejects a page for a different heritage, level selection or offset", async () => {
   const read = {
     kind: "feat_groups",
@@ -939,7 +1021,7 @@ it("loads a pool on demand and continues it with the returned offset", async () 
   ).toHaveLength(1);
   fireEvent.click(summary);
   expect(await screen.findByRole("link", { name: "Elven Instincts" })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   await waitFor(() =>
     expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible(),
   );
@@ -1020,45 +1102,51 @@ it("pages access routes independently and opens a route's record in the drawer",
       },
     ] satisfies ProgressionAccessOccurrenceView[],
   };
+  let release!: () => void;
+  const continuation = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     request.read.kind === "access_providers"
-      ? response(request, {
-          kind: "access_providers",
-          page: {
-            entries: [
-              {
-                ...route(training, "Second route", 4),
-                routes: [
-                  {
-                    ...occurrence,
-                    provider: training.record_key,
-                    id: "separate-rule",
-                    kind: "grant",
-                    label: "Fixed grant",
-                    notes: ["Selected for you — forest"],
-                    route_level: { kind: "granted", level: 4 },
-                    mechanism: { kind: "fixed_grant" },
-                    qualification: {
-                      prerequisite_policy: "waived",
-                      route_requirements: { kind: "waived" },
-                      evidence: [
-                        {
-                          kind: "route_prerequisite_rule",
-                          location: {
-                            record: speaker.record_key,
-                            embedded_path: [],
-                            field: "/system/description/value",
+      ? continuation.then(() =>
+          response(request, {
+            kind: "access_providers",
+            page: {
+              entries: [
+                {
+                  ...route(training, "Second route", 4),
+                  routes: [
+                    {
+                      ...occurrence,
+                      provider: training.record_key,
+                      id: "separate-rule",
+                      kind: "grant",
+                      label: "Fixed grant",
+                      notes: ["Selected for you — forest"],
+                      route_level: { kind: "granted", level: 4 },
+                      mechanism: { kind: "fixed_grant" },
+                      qualification: {
+                        prerequisite_policy: "waived",
+                        route_requirements: { kind: "waived" },
+                        evidence: [
+                          {
+                            kind: "route_prerequisite_rule",
+                            location: {
+                              record: speaker.record_key,
+                              embedded_path: [],
+                              field: "/system/description/value",
+                            },
                           },
-                        },
-                      ],
+                        ],
+                      },
                     },
-                  },
-                ],
-              },
-            ],
-            next_offset: null,
-          },
-        })
+                  ],
+                },
+              ],
+              next_offset: null,
+            },
+          }),
+        )
       : overview(request, {
           available_through: {
             ...emptyAccess,
@@ -1080,7 +1168,7 @@ it("pages access routes independently and opens a route's record in the drawer",
   expect(screen.queryByRole("link", { name: /^Read rule$/ })).not.toBeInTheDocument();
   expect(screen.queryByText("No additional requirements")).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  release();
   expect(await screen.findByRole("link", { name: "Second route" })).toBeVisible();
   expect(screen.getByText("Granted at level 4")).toBeVisible();
   expect(screen.getByText("Selected for you — forest")).toBeVisible();
@@ -1223,6 +1311,191 @@ it.each([
     expect(screen.queryByText(/unverified/i)).not.toBeInTheDocument();
   },
 );
+
+it("only elides mandatory, typed facts on this prerequisite path", () => {
+  const trained = {
+    body: {
+      kind: "proficiency",
+      minimum: "trained",
+      rank_label: "Trained",
+      subject: { kind: "skill", name: "Medicine" },
+    },
+    path: "/medicine",
+    subject_key: "medicine-trained",
+    shareable: true,
+    label: "Trained in Medicine",
+  } satisfies ProgressionRequirementView;
+  const all = (...children: ProgressionRequirementView[]) =>
+    [
+      {
+        label: "All of",
+        path: "/",
+        body: { kind: "all_of", children },
+      },
+    ] satisfies ProgressionRequirementView[];
+  const shared = { ...speakerTraining, shareable: true };
+  const path = establishedFacts(new Set(), all(trained, shared));
+  const expert = {
+    ...trained,
+    subject_key: "medicine-expert",
+    body: { ...trained.body, minimum: "expert", rank_label: "Expert" },
+    label: "Expert in Medicine",
+  } satisfies ProgressionRequirementView;
+  const other = [
+    expert,
+    {
+      ...trained,
+      subject_key: "nature-trained",
+      body: { ...trained.body, subject: { kind: "skill", name: "Nature" } },
+    },
+    { ...trained, subject_key: undefined },
+    { ...trained, shareable: false, body: { kind: "authored_text" } },
+    { ...trained, shareable: false, body: { kind: "unavailable" } },
+    { ...speakerTraining, link_suffix: " with a choice" },
+    {
+      ...speakerTraining,
+      body: { ...speakerTraining.body, qualification: "qualified_identity" },
+    },
+    { ...speakerTraining, body: { ...speakerTraining.body, qualification: "other" } },
+    { ...speakerTraining, navigation: undefined },
+    alternatives,
+  ] satisfies ProgressionRequirementView[];
+  expect(nestedRequirements(all(trained, expert), path)).toEqual({
+    entries: [expert],
+    additional: true,
+  });
+  for (const condition of other) {
+    expect(nestedRequirements([condition], path)).toEqual({
+      entries: [condition],
+      additional: false,
+    });
+  }
+  const mixed = all(trained, alternatives);
+  expect(nestedRequirements(mixed, path)).toEqual({
+    entries: mixed,
+    additional: false,
+  });
+  const differentParent = establishedFacts(new Set(), [alternatives]);
+  expect(nestedRequirements([shared], differentParent).additional).toBe(false);
+  expect(nestedRequirements([shared], path).entries).toEqual([]);
+});
+
+it("keeps different reading destinations and carries mandatory facts through a partial match", async () => {
+  const ordinary = rootNavigation("feats:OrdinaryRecord01");
+  const another = rootNavigation("feats:OtherRecord00001");
+  const record = (navigation: RecordNavigationView, label: string, path: string) =>
+    ({
+      body: {
+        kind: "record",
+        record_key: navigation.record_key,
+        qualification: "plain",
+      },
+      shareable: true,
+      path,
+      navigation,
+      label,
+    }) satisfies ProgressionRequirementView;
+  const conjunction = (...children: ProgressionRequirementView[]) =>
+    [
+      {
+        path: "/requirements",
+        label: "All of",
+        body: { kind: "all_of", children },
+      },
+    ] satisfies ProgressionRequirementView[];
+  const first = record(ordinary, "First fact", "/fact");
+  const second = record(another, "Second fact", "/other");
+  const distinct = record(
+    { ...ordinary, field: "/system/description/value" },
+    "Specific source",
+    "/reading",
+  );
+  const third = record(
+    rootNavigation("feats:ThirdRecord00001"),
+    "Third fact",
+    "/third",
+  );
+  const middle = conjunction(distinct, second, third, {
+    ...speakerTraining,
+    shareable: true,
+    has_prerequisites: true,
+  });
+  getProgression.mockImplementation(async (request: ProgressionRequest) => {
+    if (request.read.kind === "overview")
+      return {
+        ...overview(request, {
+          prerequisites: conjunction(first, second, {
+            ...buddingSpeaker,
+            shareable: true,
+            has_prerequisites: true,
+          }),
+        }),
+        prerequisite_branches: [
+          { record_key: heritage.record_key, prerequisites: middle },
+        ],
+      };
+    return response(
+      request,
+      { kind: "prerequisites", prerequisites: middle },
+      {
+        prerequisite_branches: [
+          {
+            record_key: training.record_key,
+            prerequisites: conjunction(first, third),
+          },
+        ],
+      },
+    );
+  });
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Expand Budding Speaker" }),
+  );
+  expect(await screen.findByRole("heading", { name: "Also requires" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Read Specific source" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "First fact" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Expand Speaker in Training" }),
+  ).toBeNull();
+  expect(
+    getProgression.mock.calls.filter(([r]) => r.read.kind === "prerequisites"),
+  ).toMatchObject([[{ include_prerequisite_branches: true }, expect.anything()]]);
+  expect(screen.getAllByRole("link", { name: "Second fact" })).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "Third fact" })).toBeVisible();
+});
+
+it("renders covered prerequisites without an expander or follow-up read on the first frame", async () => {
+  const existing = { ...speakerTraining, shareable: true };
+  const parent = [
+    {
+      path: "/requirements",
+      label: "All of",
+      body: {
+        kind: "all_of",
+        children: [
+          existing,
+          { ...buddingSpeaker, shareable: true, has_prerequisites: true },
+        ],
+      },
+    },
+  ] satisfies ProgressionRequirementView[];
+  getProgression.mockImplementation(async (request: ProgressionRequest) => ({
+    ...overview(request, { prerequisites: parent }),
+    prerequisite_branches: [
+      { record_key: heritage.record_key, prerequisites: [existing] },
+    ],
+  }));
+  setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  expect(await screen.findByRole("link", { name: "Budding Speaker" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Budding Speaker/ })).toBeNull();
+  expect(screen.getByRole("link", { name: "Read Budding Speaker" })).toBeVisible();
+  expect(getProgression.mock.calls.map(([request]) => request)).toMatchObject([
+    { read: { kind: "overview" }, include_prerequisite_branches: true },
+  ]);
+});
 
 it("reads only prerequisite branches under Prerequisites and separates subject and record links", async () => {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {

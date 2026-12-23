@@ -323,7 +323,18 @@ effect addresses in the selected page, including when the display order
 differs from the source order.
 
 An overview composes the first prerequisite, dependent and access results within
-one reference snapshot. Graph opens a focused record header and prerequisite tree.
+one reference snapshot. The browser requests one step of prerequisite evidence
+on record Overview, Prerequisites and GraphRoot reads. The service identifies
+mandatory leaves with exact typed identities and reads eligible direct record
+branches together in the same snapshot. It does not walk grandchildren.
+The browser compares these identities and exact reading destinations within
+the active path. List keeps both direct facts and omits proven repetitions
+inside a branch. Graph can seed a complete connection between existing cards
+once at creation. Its canvas can simplify that path while the inspector keeps
+the original direct occurrences. Drawing or removing a connection edits the
+visit. Subsequent probes never reseed it.
+
+Graph opens a focused record header and prerequisite tree.
 Its first incoming Records page uses the ordinary scoped connection read. Each
 paged read carries the same reference generation and an explicit pool or direction. Connection pages accept an optional scope.
 Records, native ancestry and declared grants apply to record subjects.
@@ -544,13 +555,15 @@ pools retain their own trait identity and source evidence. The browser owns
 section order, selected level and navigation. The embedded reader and CLI
 can discover access through the overview without fetching family details.
 
-Standalone record Progression List opts into a 72-entry page budget for its
+Record Progression List opts into a 72-entry page budget for its
 ordinary bounded reads. Exact class feat levels retain their larger 96-entry
 budget and typed requirement directions retain their 100-entry budget. A read
-uses its selected budget for continuation. Finder, Graph, the embedded reader,
-and CLI reads use their existing policies.
+uses its selected budget for continuation. Both List hosts automatically
+request subsequent pages for the selected level and open branches, with at
+most two concurrent continuations per mounted List. Inactive tabs pause new
+requests. The finder, Graph and CLI retain their own read policies.
 
-The standalone feat browser reads one ordered page for Any level, an exact
+The feat browser reads ordered pages for Any level, an exact
 level, or the explicit unlisted group. Class, native ancestry, versatile
 heritage, and archetype use the same browser contract. Membership and
 printed or offered level are selected before the service hydrates the page's

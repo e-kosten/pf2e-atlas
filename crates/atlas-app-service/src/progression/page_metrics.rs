@@ -36,7 +36,7 @@ fn audit_selected_page_reads() {
             0,
             Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
             LIST_PAGE_SIZE,
-            false,
+            Default::default(),
         )
         .unwrap();
         let metrics = reader.read_metrics();
@@ -113,7 +113,7 @@ fn audit_selected_page_reads() {
             0,
             Some(atlas_app_model::ProgressionConnectionScope::Records),
             LIST_PAGE_SIZE,
-            false,
+            Default::default(),
         )
         .unwrap();
         eprintln!(

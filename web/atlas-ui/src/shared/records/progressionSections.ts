@@ -1,5 +1,6 @@
 import type {
   ProgressionFamilyView,
+  ProgressionOutcomeSectionKind,
   ProgressionGrantView,
   ProgressionOutcomeSection,
   ProgressionGraphPageView,
@@ -30,7 +31,7 @@ function outcomeSection({ kind, label }: ProgressionOutcomeSection): Section {
     case "conditional_grants":
       return section(kind, label);
     default:
-      return { kind: "outcomes", key: "outcomes/" + kind, title: label };
+      return { kind: "outcomes", outcome: kind, key: "outcomes/" + kind, title: label };
   }
 }
 
@@ -100,20 +101,27 @@ export const sectionTitles = {
 } as const;
 
 export type SectionKind = keyof typeof sectionTitles;
-export type Section = { kind: SectionKind; key: string; title: string };
+export type Section = {
+  kind: SectionKind;
+  outcome?: ProgressionOutcomeSectionKind;
+  key: string;
+  title: string;
+};
 export function section(
   kind: SectionKind,
   title: string = sectionTitles[kind],
 ): Section {
   return { kind, key: kind, title };
 }
-export function featSection(pool: ProgressionFeatGroupPool, label: string): Section {
+export function featDestination(pool: ProgressionFeatGroupPool) {
   const kind = `${pool.kind}_feats` as const;
   return {
     kind,
     key: pool.kind === "heritage" ? JSON.stringify([kind, pool.trait_key]) : kind,
-    title: `${label} feats`,
   };
+}
+export function featSection(pool: ProgressionFeatGroupPool, label: string): Section {
+  return { ...featDestination(pool), title: `${label} feats` };
 }
 export function needsSectionFamily(route: ProgressionPathAccessView) {
   return (
@@ -218,7 +226,61 @@ export function groupedSections<T>(
   }
   return orderSections([...groups.values()]);
 }
-const order = Object.keys(sectionTitles);
-export function orderSections<T extends Section>(items: T[]) {
-  return items.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+// Rank by what the relationship means to the selected subject. A single
+// outcomes stream can contain both immediate effects and later decisions.
+const priority = {
+  parent: 10,
+  referenced_record: 11,
+  previous_rank: 12,
+  rank_increase: 13,
+  prerequisites: 20,
+  native_ancestry: 30,
+  providers: 31,
+  skill_choices: 32,
+  companion_sources: 33,
+  granted_by: 34,
+  conditional_choices: 35,
+  conditional_grants: 36,
+  removed_by: 40,
+  replaced_by: 41,
+  proficiency_changes: 42,
+  spellcasting_changes: 43,
+  speed_changes: 44,
+  familiar_ability_limits: 45,
+  investment_limits: 46,
+  class_archetype_dedication: 50,
+  class_features: 51,
+  fixed_grants: 52,
+  declared_grants: 53,
+  granted_features: 54,
+  outcomes: 55,
+  proficiencies: 55,
+  spellcasting: 56,
+  senses: 57,
+  languages: 58,
+  speeds: 59,
+  familiar_abilities: 60,
+  invested_item_limit: 61,
+  removed_features: 62,
+  replaced_features: 63,
+  required_by: 70,
+  referenced_by: 71,
+  heritage_choice: 80,
+  class_choices: 81,
+  class_archetype_entries: 82,
+  feature_choices: 83,
+  companion_access: 84,
+  companion_choice: 85,
+  selectable: 86,
+  multiclass_feats: 87,
+  class_feats: 90,
+  ancestry_feats: 91,
+  heritage_feats: 92,
+  archetype_feats: 93,
+} satisfies Record<SectionKind | ProgressionOutcomeSectionKind, number>;
+
+type Placement = Pick<Section, "kind" | "outcome">;
+export function orderSections<T extends Placement>(items: readonly T[]) {
+  const rank = (value: T) => priority[value.outcome ?? value.kind];
+  return [...items].sort((a, b) => rank(a) - rank(b));
 }
