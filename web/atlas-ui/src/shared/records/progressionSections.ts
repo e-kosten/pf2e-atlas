@@ -155,6 +155,11 @@ export function accessSection(
     case "rank_increase":
       return section(incoming ? "previous_rank" : "rank_increase");
     case "effect": {
+      // A focused read carries the receipt as an effect. Keep its section
+      // stable when the ordinary declared occurrence arrives or is cached.
+      const { effect } = route.outcome;
+      if (effect.kind === "receive" && effect.value.lane === "declared")
+        return section(incoming ? "granted_by" : "declared_grants");
       const { heading, reverse_heading } = route.outcome.presentation;
       return outcomeSection(incoming ? reverse_heading : heading);
     }

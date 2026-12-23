@@ -40,12 +40,16 @@ export function connectionRole(route: ProgressionPathAccessView) {
     route.mechanism.selection.kind === "adopted_ancestry_feat"
   )
     return "conditional_access";
-  if (
-    route.kind === "effect" &&
-    route.outcome.effect.kind === "receive" &&
-    route.outcome.effect.value.contributor
-  )
-    return route.outcome.selection === "named" ? "offer" : "conditional_grant";
+  const receipt =
+    route.kind === "declared_grant"
+      ? route.award?.receipt
+      : route.kind === "effect" && route.outcome.effect.kind === "receive"
+        ? route.outcome.effect.value
+        : undefined;
+  if (receipt?.contributor) {
+    if (receipt.role === "offer") return "offer";
+    if (receipt.role === "conditional") return "conditional_grant";
+  }
   if (route.kind !== "effect") return route.kind;
   const { effect, selection } = route.outcome;
   if (effect.kind === "proficiency") return "grant";
@@ -82,7 +86,7 @@ export function accessLabel(route: ProgressionPathAccessView) {
   const level = routeLevel(route);
   const phrase = {
     conditional_access: label,
-    conditional_grant: label,
+    conditional_grant: route.kind === "declared_grant" ? "Conditionally grants" : label,
     effect: label,
     grant:
       route.kind === "effect" && route.outcome.effect.kind === "advancement"

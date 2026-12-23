@@ -39,7 +39,12 @@ import {
   resolveChoices,
   sectionOptions,
 } from "./progressionGraphInspection";
-import { connectionTreatment } from "./progressionGraphPresentation";
+import {
+  accessLabel,
+  connectionRole,
+  connectionTreatment,
+} from "./progressionGraphPresentation";
+import { accessSection } from "./progressionSections";
 import { layoutProgression } from "./progressionGraphLayout";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import { sizeForGraphLayout, orientGraphLayout } from "./progressionGraphOrientation";
@@ -637,6 +642,65 @@ describe("contributed choices", () => {
     )!;
     expect(hidden.access.size).toBe(3);
     expect(graphContents(hidden).items.has(subjectId(other.subject))).toBe(false);
+  });
+
+  it("finds the same declared member in a warm inspector as in the focused read", () => {
+    const focused = member(result, input, false, "merged", true);
+    const { route } = focused;
+    if (route.kind !== "effect" || route.outcome.effect.kind !== "receive")
+      throw new Error("Expected a contribution");
+    const receipt = route.outcome.effect.value;
+    receipt.lane = "declared";
+    route.label = "Conditionally grants";
+    const ordinary: ProgressionGraphLinkView = {
+      ...focused,
+      route: {
+        id: route.id,
+        kind: "declared_grant",
+        mechanism: { kind: "declared_grant" },
+        provider: provider.label,
+        target: result.label,
+        route_level: { kind: "granted", level: 6 },
+        award: { receipt, timing: route.outcome.timing },
+        label: "Declared grant",
+      },
+    };
+    const rows = choices([ordinary]);
+    const sections = inspectorGroups(
+      subjectId(provider.subject),
+      "down",
+      graphContents(draw(rows)),
+      [],
+      rows.map((choice) => ({ choice })),
+    );
+    const target = accessSection(route, false);
+    expect(target.key).toBe("declared_grants");
+    const section = sections.find(({ key }) => key === target.key)!;
+    const [group] = contributionSections(section);
+    expect(group.contribution).toEqual(focused.contribution);
+    expect(group.rows[0]).toMatchObject({ choice: { route: { id: route.id } } });
+    expect(connectionRole(ordinary.route)).toBe("conditional_grant");
+    expect(accessLabel(ordinary.route)).toBe(accessLabel(route));
+    expect(accessSection(route, true)).toEqual(accessSection(ordinary.route, true));
+  });
+
+  it("labels each conditional path on a shared result connector with its own input", async () => {
+    const other = subject("The Infinite Eye");
+    const graph = draw(
+      choices([
+        member(result, input, false, "one", true),
+        member(result, other, false, "two", true),
+      ]),
+    );
+    const canvas = canvasProgression(graphContents(graph));
+    const sizes = new Map(
+      [...canvas.items.keys()].map((key) => [key, { width: 188, height: 76 }]),
+    );
+    const layout = await layoutProgression(canvas, sizes);
+    const results = layout.edges.filter((edge) => edge.leg === "result");
+    expect(results).toHaveLength(1);
+    expect(results[0].ariaLabel).toContain("with The Tangible Dream");
+    expect(results[0].ariaLabel).toContain("with The Infinite Eye");
   });
 
   it("keeps distinct guards, contributors and typed receipts separate from prerequisite evidence", () => {

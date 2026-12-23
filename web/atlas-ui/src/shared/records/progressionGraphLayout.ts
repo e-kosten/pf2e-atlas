@@ -1,3 +1,4 @@
+import type { ProgressionPathAccessView } from "../../generated/atlas";
 import {
   isJoin,
   type GraphItem,
@@ -610,20 +611,19 @@ function renderLayout(
       ? `${source.label} is an alternative for ${target.label}`
       : `${source.label} is required by ${target.label}`;
     const treatment = connectionTreatment(relation);
-    const context = relation.contributions?.[0]?.contribution;
-    const routes =
-      relation.leg === "input"
-        ? [`${source.label} · ${context?.input_label} · Contributes to ${target.label}`]
-        : relation.leg === "decision"
-          ? [`${source.label} · ${target.label} with ${context?.input.label}`]
-          : (relation.access
-              ?.filter(
-                (route) => treatment !== "prerequisite" || route.kind !== "offer",
-              )
-              .map(
-                (route) =>
-                  `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}${context ? " with " + context.input.label : ""}`,
-              ) ?? []);
+    const describe = (route: ProgressionPathAccessView) =>
+      `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`;
+    const routes = relation.contributions
+      ? relation.contributions.map(({ route, contribution }) => {
+          if (relation.leg === "input")
+            return `${source.label} · ${contribution.input_label} · Contributes to ${target.label}`;
+          if (relation.leg === "decision")
+            return `${source.label} · ${target.label} with ${contribution.input.label}`;
+          return `${describe(route)} with ${contribution.input.label}`;
+        })
+      : (relation.access
+          ?.filter((route) => treatment !== "prerequisite" || route.kind !== "offer")
+          .map(describe) ?? []);
     const roles = connectionRoles(relation);
     const types =
       treatment === "multiple"
