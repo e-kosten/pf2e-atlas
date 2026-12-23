@@ -207,7 +207,14 @@ it.each(["matching", "changed"] as const)(
     ).toHaveLength(oldRequests);
     expect(recordApi).toHaveBeenCalledWith(
       recordKey,
-      undefined,
+      {
+        record_key: recordKey,
+        embedded_path: [],
+        fields: [],
+        source_fingerprint: null,
+        passage: null,
+        include_build_choices: true,
+      },
       expect.any(AbortSignal),
     );
     const refreshedUrl = new URL(window.location.href);

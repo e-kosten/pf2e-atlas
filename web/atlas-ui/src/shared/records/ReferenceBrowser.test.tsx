@@ -38,6 +38,14 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getEmbeddedReading: vi.fn(),
 }));
 const getDetail = vi.mocked(getRecordDetail);
+const ghoulRootRequest = {
+  record_key: "actors:ghoul",
+  embedded_path: [],
+  fields: [],
+  source_fingerprint: null,
+  passage: null,
+  include_build_choices: true,
+};
 const getAbilities = vi.mocked(getEmbeddedReading);
 const navigation = activityFixture("Jaws", "actors:ghoul").navigation;
 const rows: SearchResultRow[] = [
@@ -390,7 +398,7 @@ it("previews the whole summary without selecting on focus or inventing radio con
   await waitFor(() =>
     expect(getDetail).toHaveBeenCalledWith(
       "actors:ghoul",
-      undefined,
+      ghoulRootRequest,
       expect.any(AbortSignal),
     ),
   );
@@ -415,7 +423,7 @@ it("shows search context only after selection without an automatic match jump", 
   const context = await screen.findByRole("region", { name: "Search matches" });
   expect(within(context).getByRole("link", { name: "Jaws" })).toBeVisible();
   expect(getDetail).toHaveBeenCalledTimes(1);
-  expect(getDetail.mock.calls[0][1]).toBeUndefined();
+  expect(getDetail.mock.calls[0][1]).toEqual(ghoulRootRequest);
 });
 it("keeps typed inline activities in their parent but excludes spells and precise passages", () => {
   const parent = detailFixture("actors:ghoul");
