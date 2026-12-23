@@ -581,12 +581,18 @@ fn audit_route_qualification() {
     let read = workspace
         .read(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
         .unwrap();
+    // Prepared awards can have endpoints outside the character packs (such
+    // as deity spell lists) with no matching Foundry GrantItem occurrence.
+    // Exercise both directions even if neither endpoint was a prior seed.
     let keys = read.connection().prepare(
         "SELECT key FROM records WHERE source_type IN ('class','feat','background','ancestry','heritage')
          OR record_id IN (SELECT record_id FROM relationship_occurrences WHERE kind='DeclaredGrant' AND owners_json='[]')
          OR record_id IN (SELECT target_record_id FROM relationship_occurrences WHERE kind='DeclaredGrant' AND owners_json='[]')
          OR record_id IN (SELECT owner_record_id FROM progression_edges WHERE kind='feat_access')
-         OR record_id IN (SELECT target_record_id FROM progression_edges WHERE kind='feat_access') ORDER BY key"
+         OR record_id IN (SELECT target_record_id FROM progression_edges WHERE kind='feat_access')
+         OR record_id IN (SELECT source_record_id FROM progression_edges WHERE kind='award')
+         OR record_id IN (SELECT target_record_id FROM progression_edges WHERE kind='award')
+         ORDER BY key"
     ).unwrap().query_map([], |row| row.get::<_,String>(0)).unwrap()
         .map(|row| RecordKey::parse(&row.unwrap()).unwrap()).collect::<Vec<_>>();
     drop(read);
