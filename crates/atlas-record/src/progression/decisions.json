@@ -632,20 +632,6 @@
       }
     ]
   },
-  "feats-srd:RDObXSPRehPF09cm": {
-    "title": "Late Awakener",
-    "digest": "7d8843a42995acce1e3aa99066d1d8ba8757f1998cbe81fc164bf760f08d7c25",
-    "routes": [
-      {
-        "choice": null,
-        "mode": "animal_heritage",
-        "positions": [
-          0
-        ],
-        "picks": 1
-      }
-    ]
-  },
   "feats-srd:eVn6hBjNjTB4liKw": {
     "title": "Chosen of Lamashtu",
     "digest": "75681cce7ccd2abb01deb16f5b2cd755b448e9841a706f332a95d0b762dd5b5f",
@@ -2495,5 +2481,292 @@
         "via": "classfeatures:PGUiN4995rreH3aU"
       }
     ]
+  },
+  "feats-srd:TC6zELq2BOqVfgMh": {
+    "title": "Basic Synergy",
+    "digest": "31e331fe2bb3729116810152858c8423e3e3b46bafb259d1997c1c557d2a1a2f",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "synergy",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:Ekk2iEYMAXYT3EK2": {
+    "title": "Merge with the Source",
+    "digest": "5857c97582b5cfe26f0c9e47139313a061a51c109c06d064b8b4f7f06d7f2aa5",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "spells-srd:E3zIZ4pjlOuWeGRz": "a201a806a54defac0b7a665d6fe9cfe689f6fe941b49d5eb8134e93af1d35902",
+      "spells-srd:aSDfGcUOUVGU5m1g": "b61cd38d34e0984ccbd20a35d583a195631e5a546482c529eac5cb1a594c27ae",
+      "spells-srd:dKbv80rlAWVpz83C": "e17f39357fa69b10f7061b0608412069807bf433cc34c7b3fd6e47c57e886b4a",
+      "spells-srd:dR53f0p15EW7D0xC": "6904d9ced945a5f33239d20abb2e01eed5f6b93686ea5183e914d38ae8ac8e7d",
+      "spells-srd:1K6AYGisvo9gqdhs": "6e5b2941aca6a3e28bea798721f0fbf33985f0623e945d9f5f338c7920d997a1",
+      "spells-srd:zCcfPS4y5SrZzU2x": "f36c48530b5ec4f6367bc8b08b37283497f3f7ea49e0ed77a1e6e967c064f5e1"
+    }
+  },
+  "feats-srd:Dq4JSejEdCzGNeTc": {
+    "title": "Arcane Tattoos",
+    "digest": "54d9f3227703804ac040d62a654bc050c210875c2c8ff4f2810f6effe5e30300",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "spells-srd:TVKNbcgTee19PXZR": "eafa19a7e1e61038c45000d1a7864e470476333400b29e17f95594ba473b33fb",
+      "spells-srd:uZK2BYzPnxUBnDjr": "4f99791ae31dd9d9c699e2d26fe5092d22608899b7c51895e6ebb441954c7db3",
+      "spells-srd:4gBIw4IDrSfFHik4": "14632636dae12efb811e7577a69ab8f7a3b470225e7cf5040ff69f33b4fda92a",
+      "spells-srd:kBhaPuzLUSwS6vVf": "296c06b8a716c3c4677f6dfb798ae3af63e9e4571947d4c8f977764c39f27a0a",
+      "spells-srd:atlgGNI1E1Ox3O3a": "8bc8e394b963196b6f2e03e1a1ac4c88b04ac163ed106d9ce4c553fc5ae92e78",
+      "spells-srd:mAMEt4FFbdqoRnkN": "57a6d8b8d8428acc9d471dddcd82cf55e19835755478628259d705bbc9878b0a",
+      "spells-srd:AUctDF2fqPZN2w4W": "300f8b1eddb6e767328c500a192c33860d86f6ca7bfe75ac49fecda723747808"
+    }
+  },
+  "feats-srd:UsJtnrqWOs7puRZa": {
+    "title": "Dragon Spit",
+    "digest": "433b3ab458c930f332682ceb020106c2e954cee80e953011147edcd7655fddfb",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "spells-srd:gISYsBFby1TiXfBt": "f6a6f7217f5bba63d22273a482db3c54d9af603b0e56471cdb32f675462aed40",
+      "spells-srd:kBhaPuzLUSwS6vVf": "296c06b8a716c3c4677f6dfb798ae3af63e9e4571947d4c8f977764c39f27a0a",
+      "spells-srd:6DfLZBl8wKIV03Iq": "26d4f6b29329650e61da029a68682aa278ffd23bb6ef32099e6b91bf4648314d",
+      "spells-srd:gYjPm7YwGtEa1oxh": "2b7d32a2445de6aa81e19f94d3daa59b7eb8fd52b36551611661c3cb628d131a"
+    }
+  },
+  "feats-srd:t6GBBIwX7hvvxYyV": {
+    "title": "Hag Magic",
+    "digest": "77dceec74332c042ea7d25387122cb65d3564d6c7e3136e297e4ec1570bedb80",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "spells-srd:41TZEjhO6D1nWw2X": "3617ba18a556f53c5df869347ab817ef1563977f5681b87a8f1aef607483e250",
+      "spells-srd:vLA0q0WOK2YPuJs6": "b3ca8985d630db71e193ef89ca9e9a0bdf6480dac37011a8af0a01c2d99ab551",
+      "spells-srd:HXhWYJviWalN5tQ2": "57290640f61328e70dac20b4bb3cf81ca16c258b2bb1ac6f2adaa3dc96308985",
+      "spells-srd:zvKWclOZ7A53DObE": "84f1f22e954916c3acd797fcb9a21459b1e00f2ea9562c809a6c9fb017f4fb2e",
+      "spells-srd:yM3KTTSAIHhyuP14": "cef0ff7a3c1dce89ade4f67d77e6e0af81cc80009c77a58734dba1de18dfd155",
+      "spells-srd:i35dpZFI7jZcRoBo": "a5f28b6375c6b65c81cb14e4ea36faf4414220e7d4c2760b886d0738bf311a0a",
+      "spells-srd:Uqj344bezBq3ESdq": "593cab490449f749ffd8c80081f4c09bf45c475f6f4e794d7e71d8221472aa03",
+      "spells-srd:gPvtmKMRpg9I9D7H": "24fac1ee74dd4680e6c4b9d296d88a12d6c4ced9a8fa843110db51277cd42ce4",
+      "spells-srd:2qGqa33E4GPUCbMV": "f54fe67aef632736a8a7c6087c7e3e610b21db32296647e555531ae22e73d629",
+      "spells-srd:Seaah9amXg70RKw2": "330c2798774c5851b815799e44ed8e6a859c16c634d5b12bf5ac4e581a17008e",
+      "spells-srd:JyxTmqjYYn63V5LY": "f9afd782183c18ef6dd6ea529f90bbd831ed6e59f8d1c6199b2fb1c5a694ee96",
+      "spells-srd:KSAEhNfZyXMO7Z7V": "d9853fabb7983c84e0a996dc7d76806ce07f2ebc1ec7347deaafd76bac9fe06f"
+    }
+  },
+  "feats-srd:esKk5XrnlqRayDPG": {
+    "title": "Celestial Magic",
+    "digest": "ccc51f54523df34aac553964b345c97a431a2ef925469954928e6f44f3b85942",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 2
+      }
+    ],
+    "targets": {
+      "spells-srd:EfFMLVbmkBWmzoLF": "2b3e7278743f708feaf41086b136b0bfca5c53e67a8e5cc277aa76a7c695870b",
+      "spells-srd:ynm8JIU3sc3qUMpa": "c350fad244bfd3578a8def48116b75b0d0dca656c05965faeb1edbb516154cda",
+      "spells-srd:2qGqa33E4GPUCbMV": "f54fe67aef632736a8a7c6087c7e3e610b21db32296647e555531ae22e73d629",
+      "spells-srd:0qaqksrGGDj74HXE": "f15230b9160ee35b3ba57fc2ef2cfcae764da002ea85816edf1f5dfec065e79c",
+      "spells-srd:d7Lwx6KAs47MtF0q": "24d2e25cf6991d0363fcca1cf1bb136c0fc0769e53a45b1a9de33ee01543234a",
+      "spells-srd:BCuHKrDeJ4eq53M6": "57458b7bcc1599af663c98ff56bfce54dd3a98829e6b91045fef41f41a8f7610"
+    }
+  },
+  "feats-srd:UKYO5kiOnCY1hgCD": {
+    "title": "Fiendish Magic",
+    "digest": "17509b39126616dbab9848179ab3641fb679936e5483aeab26ea1a5cc2868aeb",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 2
+      }
+    ],
+    "targets": {
+      "spells-srd:PRrZ7anETWPm90YY": "1af11ddd3c13b96e63d55c6f6314ed7fb736dd2ff5c4987a84aa32bd337a594a",
+      "spells-srd:8ViwItUgwT4lOvvb": "5ca820af26bf3d7955a807a09f3dd7acdb7f6c7c244e99c9927e4ed6a848c1b6",
+      "spells-srd:XXqE1eY3w3z6xJCB": "7304e3b66ff54204d3e7e719293fdf121d8e0770a7cc9396081395f8a21c6192",
+      "spells-srd:jwK43yKsHTkJQvQ9": "8973abc9bd042ee739732c119ef723fe9093c6ce50fda1731d44d08f062742ff",
+      "spells-srd:1xbFBQDRs0hT5xZ9": "86f5b549ef4d47c558b27b897d37d94f1b9865aacb65d6623f2a58b47a2c3183",
+      "spells-srd:Mkbq9xlAUxHUHyR2": "9a0dddeafa56a05719e7e59373073f39096448730bbe5e4a35ff6742636f442c"
+    }
+  },
+  "feats-srd:IJa7dQvH3HLCBUhC": {
+    "title": "Methodical Magic",
+    "digest": "84d1a178d4a1513ebbf3f36a0704407b7d31f30206fcf3eed7415fc96b655018",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 2
+      }
+    ],
+    "targets": {
+      "spells-srd:b515AZlB0sridKSq": "de0478fc508b79b0715c7f6cf4b8245734d8b134f104e586223f163cc32e6a38",
+      "spells-srd:9HpwDN4MYQJnW0LG": "763000d838be11bcb5ab0beafd5f681ea391868711e01246e34daaf504a3488f",
+      "spells-srd:Azoh0BSoCASrA1lr": "9789c844e6c96c727917ad5f98e7aeea23b868acdb8d3e3a975d3121895598a1",
+      "spells-srd:dINQzhqGmIsqGMUY": "91740dc24cc59d0e3e8e9d2c1cb0c86065ba98fcbe69f28c0d989f398aea37ad",
+      "spells-srd:CXICME10TkEJxz0P": "8b876d08bc338311acda6595fce74596f58eb2cc64a46b2b53db5636fd0dd013",
+      "spells-srd:vTQvfYu2llKQedmY": "b0b24a224466d3eaf85c23a5a142f5d42a3b16e64dc25823d4690b3b95cc1d89"
+    }
+  },
+  "feats-srd:2HeRmbcHcsRMccir": {
+    "title": "Diverse Mystery",
+    "digest": "33d062bf14020ad321a2e79a6bc1efdac86501123befab4aee83b2bcdeeced41",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "spells-srd:d2pi7laQkzlr3wrS": "4c7a093770398ebcd3d9a30ebe6721dfd6761152d3c12bc5d2917b3eaf73bfe6",
+      "spells-srd:J5KrjQKCg2PrF1vz": "edeb633689908719ce774892c2b5536be1d0847fde4060dcf7911edfa3fa5dc9",
+      "spells-srd:NtzNCW32UlPdY2xS": "6acfb6cfd36d346fa2b324edc56c5673f6c91afecd6a722644c2521837a335e2",
+      "spells-srd:OTd17oXwJH9qb1cS": "533997f11ebd3caf0d3bdb812b073fa803915dadb5f7b29e3f20251c0c91faee",
+      "spells-srd:RpGB961b8FjXbGHi": "fb027e95b78a7c0d203f847c7ec99a5d64c2849bd9e4b95f3d113d172c5a15c9",
+      "spells-srd:2jWVNdVlbJq84dfT": "9d5936c7a7f4a14fd2f59101c0e6c7009982a3eea5de5ff4628de8a1d0fca421",
+      "spells-srd:DnVTBGCsai6zqMwL": "d40f7a5eea512e5b8fdb6247a5e30b10ef56bc7f578180bb0162c7026d824b2c",
+      "spells-srd:CBPcGH1FFDG9vf4Z": "71f13e7dcec18efe5958e7af6c737bc97c2b490f7d0c2725e7b7cae096686ba1",
+      "spells-srd:D6T17BdazhNy3KPm": "9913ed2f92629fc9e94649c14b5ac542087113f0e1eb710e61b9be1d69f5278b",
+      "spells-srd:pSNLufPPsReKQtJR": "f58c76e78891c8072b2a60da52a854927d3e7fca3507a4f96ab2f8c8139d5fc6",
+      "spells-srd:mlNYROcFrUF8nFgk": "83c36c84bcc8a72c21f685e148b0dda645edb9f0d7ceaa750f63358a4edbf19e",
+      "spells-srd:L37RTc7K79OUpZ7X": "651ff969eaddfc0d65238eafcad03d11307d9b42352d75ddb4fd4dc9a6f27923",
+      "spells-srd:AspA30tzKCHFWRf0": "dc37e4c29ba2b0bacab855576dbf1ad71afb58b38b0fe2f32d861d0540882704",
+      "spells-srd:Wi2HcreCfujKiCvW": "d7ed1b33af2492daca4c1ab176b807ae809fdf8ea0f6fdb0e842b6959806437e",
+      "spells-srd:2gQYrCPwBmwau26O": "f224f961084cf8ada7e75cfc93f35cdf64bb6a25de2875808840d2140d8e2da8",
+      "spells-srd:ziHDISWkFSwz3pmn": "9e755b448f2f4a403c435419677fb37505fa0ea3f77c34ee3cc06b9d8830f944",
+      "spells-srd:k2QrUk7jWMAWozMh": "6eb31bc774c1d3c8eb6120618dc9133cc7a1bb581b50679a62c23bb4384a40a8",
+      "spells-srd:LbPLNWlLCxKCo5gF": "bca0371188650b4209732c8c33e14979d2fc7049ef03cb75d88a202cb453f6e5",
+      "spells-srd:EzB9i7R6aBRAtJCh": "03526a8429953bec0d8d230c33efe8973f3c6a2888166d035f1cdc223473d7e1",
+      "spells-srd:LFSwMtQVP05EzlZe": "5264ac4557469f4fcc583e374041633f1075d64a1b863725821d0b0a34c43fdd",
+      "spells-srd:UbHK19RYbxRXWgWX": "bf9505524edeceb27ec0859f9612e8b9977245af6f8aaf86a0981e3784bf4103",
+      "spells-srd:LbqunTurwXB3u9Vp": "a96dc78e22ea50397a08245560dfd2f8754bf388806e29a0eaf457e110e7dac6"
+    }
+  },
+  "feats-srd:KgD26HpSrKyciB8f": {
+    "title": "Parallel Breakthrough",
+    "digest": "80e25b6c74b48f258c4bac3748570c16bf23957d4e66c50d8b5247f9a0052293",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "spells-srd:pwzdSlJgYqN7bs2w": "936f76a53bcefd87f17e8ea5d38934a9c6fefa2a8935bcd1ebcdcc6b6a3735bc",
+      "spells-srd:60sgbuMWN0268dB7": "b6cc1baae35011dcf173b620be53fe854d2637ec8993b28b1efe035b25dc4f8a",
+      "spells-srd:yyz029C9eqfY38PT": "b61cd410020310d57c38cddee45b11c3a1a5635a0b63e1a41c65bce93416f9d9",
+      "spells-srd:gpzpAAAJ1Lza2JVl": "ceb61ecbe5ed323d6db4d42dbd3dd0cba27d21797709ac757d5e1cff71daf42f",
+      "spells-srd:izcxFQFwf3woCnFs": "6932b883e83d8053d5fa11edae10b0c98ec3bf49e96e1fc0807c302446e5c6b8",
+      "spells-srd:cNnHV97gPqxJ3Rrr": "74de2c0768a51e1cdabc2e41411720f826cc75457afaee9abce3b7e9d1c61d71",
+      "spells-srd:IxhGEKl63R4QBvkj": "29189dc0a0618d7b3b77d74a84ee3f150ed08d3aae50dce6afd83f7d13bccada",
+      "spells-srd:6DfLZBl8wKIV03Iq": "26d4f6b29329650e61da029a68682aa278ffd23bb6ef32099e6b91bf4648314d",
+      "spells-srd:dhpXpzt7TCm8TbHM": "ab83db3f2db516c00a11fdab3b9f538f713607cf63a5320603e92e9c01a084f2",
+      "spells-srd:4gBIw4IDrSfFHik4": "14632636dae12efb811e7577a69ab8f7a3b470225e7cf5040ff69f33b4fda92a",
+      "spells-srd:vLzFcIaSXs7YTIqJ": "162ad49731ff04d87fde0d7bb615f567004ac3f26b98e8605fe65747702b590d",
+      "spells-srd:lpoWfblSMLcJfxsZ": "976dc645aa2902ac59ec78af7ffb9d0e0c4a7ba31b04673bcd20d788bf275e54",
+      "spells-srd:0zU8CPejjQFnhZFI": "cbe38758e310ca4b3831e0cde03ad3c4cea4d9467e6a6a2d263c78b71a79bfb5",
+      "spells-srd:TVKNbcgTee19PXZR": "eafa19a7e1e61038c45000d1a7864e470476333400b29e17f95594ba473b33fb",
+      "spells-srd:sUr5KCpeE6AXfvPp": "2871e937a6715546d3b002bdb6517d8e34cfd595e1460df78cf8b8c09cc0cbab",
+      "spells-srd:5gophZ4AOKW4VW27": "2e5bacccdeb410f0ddfe0d4cc7e7b22686406ccf65c6f3d7d5a18f7881d9c9bf",
+      "spells-srd:sX2g6WFSQPNW9jzx": "3dcfd6a5fb77500c38b56f615000223f77a938b31661fcb8b56dacc713b57165",
+      "spells-srd:WOM9alxiTdp0HEVD": "2f5c6c89bdbf4e32c24d9b6b84a1e1caf80aa457e7122680ea0387308a2287db"
+    }
+  },
+  "heritages:e6ykfotynKPzR2PT": {
+    "title": "Makari Lizardfolk",
+    "digest": "8d93e9000698b3f21d2507f3f51647d58fed16205270ab4a067635aa51c9e763",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "spells-srd:qwZBXN6zBoB9BHXE": "4e1d95f42c2fb4d356ff2a0869f04980a4f653729e05489aa270973dc8e1abb2",
+      "spells-srd:RA7VKcen3p56rVyZ": "276dc77628a9ab3dc2785a1753c5cac270ff2ef46678307c2e29e0d0289d961d"
+    }
+  },
+  "heritages:RXn2y7QVHVB0XHr8": {
+    "title": "Born of Elements",
+    "digest": "332ab76e692ddecb678232bdf944e8f949794e281e98f346f5cec9c0f7b20975",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "spells-srd:kBhaPuzLUSwS6vVf": "296c06b8a716c3c4677f6dfb798ae3af63e9e4571947d4c8f977764c39f27a0a",
+      "spells-srd:IxhGEKl63R4QBvkj": "29189dc0a0618d7b3b77d74a84ee3f150ed08d3aae50dce6afd83f7d13bccada",
+      "spells-srd:6DfLZBl8wKIV03Iq": "26d4f6b29329650e61da029a68682aa278ffd23bb6ef32099e6b91bf4648314d",
+      "spells-srd:iYRDFxeVpJ5KIjmr": "e9b94e4856122e8a37e2150742d291dd74fc381d1cf94d77cd8317b737bd1a6d",
+      "spells-srd:9I8mp7RkjeXbkYfx": "1951da319fd00db1ac2807e9290958df320365aab3cb223757242f2b0bcb01d3",
+      "spells-srd:zA0jNIBRgLsyTpbm": "fe6c5f77e60017c3442bed1af5a903075dd0af270118b3fb1b2dd85857e2e671",
+      "spells-srd:1Yoipc5jNcMehtEW": "fc88eb697983811174f4058a06c0345ad7bca796cbbc64d8c41b17ec13f755cf",
+      "spells-srd:eSL5hVT9gXrnRLtd": "f9f2096edb8a8530d84c6484504200fe85534f2e044cfce1d6ddba8098607a20"
+    }
   }
 }

@@ -20,6 +20,15 @@ use atlas_record::progression::{
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
 
+impl BuildCatalog {
+    pub fn member_training(&self, member: &RecordKey) -> &[Training] {
+        self.training
+            .get(member)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+}
+
 pub fn matches(
     fact: &str,
     provider: &RecordKey,
@@ -43,6 +52,7 @@ pub fn matches(
         route,
         member,
         catalog.members.get(member),
+        catalog.member_training(member),
     )
 }
 
@@ -50,12 +60,7 @@ pub fn training_for(catalog: &BuildCatalog, route: &Decision, member: &RecordKey
     let (Some(choice), Some(data)) = (route.choice, catalog.members.get(member)) else {
         return vec![];
     };
-    let terms = catalog
-        .training
-        .get(member)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    training::effective(choice, route.mode, data, terms)
+    training::effective(choice, route.mode, data, catalog.member_training(member))
 }
 
 /// These paths have evidence in addition to the consumer's bare subject

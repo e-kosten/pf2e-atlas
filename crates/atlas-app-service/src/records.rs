@@ -227,6 +227,7 @@ impl AtlasAppService {
                     matches!(
                         kind.as_str(),
                         "feat"
+                            | "spell"
                             | "action"
                             | "class"
                             | "ancestry"

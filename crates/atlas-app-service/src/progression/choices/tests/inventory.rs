@@ -41,6 +41,7 @@ fn audit_independent_choice_sets() {
             other => panic!("unreviewed category {other}"),
         };
     });
+    let mut summoner = BTreeSet::new();
     let mut wizard = BTreeSet::new();
     let mut barbarian = BTreeSet::new();
     let mut goblin = BTreeSet::new();
@@ -54,6 +55,13 @@ fn audit_independent_choice_sets() {
                 .is_some_and(|values| values.iter().any(|v| v == name))
         };
         let id = key(&format!("feats-srd:{}", doc["_id"].as_str().unwrap()));
+        if system["category"] == "class"
+            && matches!(system["level"]["value"].as_u64(), Some(1 | 2))
+            && has("summoner")
+            && !has("tandem")
+        {
+            summoner.insert(id.clone());
+        }
         if system["category"] == "ancestry" {
             if has("goblin") {
                 goblin.insert(id.clone());
@@ -79,6 +87,7 @@ fn audit_independent_choice_sets() {
     let primary = deities.union(&pantheons).cloned().collect::<BTreeSet<_>>();
     let entire = primary.union(&covenants).cloned().collect::<BTreeSet<_>>();
     for (source, expected) in [
+        (key("feats-srd:TC6zELq2BOqVfgMh"), &summoner),
         (cleric, &entire),
         (patron, &primary),
         (key("classfeatures:xYYhJtGhFSWNifcO"), &wizard),
@@ -107,6 +116,52 @@ fn audit_independent_choice_sets() {
             assert_eq!(scope.candidates(catalog, route), deities);
         }
     }
+    // A prompt resolving an earlier heritage and a temporary effect are
+    // not additional decisions. The other spell prompts are lasting picks.
+    for k in [
+        "feats-srd:RDObXSPRehPF09cm",
+        "feat-effects:ik5QuOpF0IO275Nm",
+    ] {
+        assert!(catalog.from_provider(&key(k)).next().is_none());
+    }
+    let spell_routes = [
+        ("heritages:e6ykfotynKPzR2PT", 2, 1),
+        ("heritages:RXn2y7QVHVB0XHr8", 8, 1),
+        ("feats-srd:2HeRmbcHcsRMccir", 22, 1),
+        ("feats-srd:KgD26HpSrKyciB8f", 18, 1),
+        ("feats-srd:Ekk2iEYMAXYT3EK2", 6, 1),
+        ("feats-srd:Dq4JSejEdCzGNeTc", 7, 1),
+        ("feats-srd:UsJtnrqWOs7puRZa", 4, 1),
+        ("feats-srd:t6GBBIwX7hvvxYyV", 12, 1),
+        ("feats-srd:esKk5XrnlqRayDPG", 6, 2),
+        ("feats-srd:UKYO5kiOnCY1hgCD", 6, 2),
+        ("feats-srd:IJa7dQvH3HLCBUhC", 6, 2),
+    ];
+    for (provider, count, picks) in spell_routes {
+        let provider = key(provider);
+        let r = catalog.from_provider(&provider).next().unwrap();
+        assert_eq!(r.candidates.len(), count, "{provider}");
+        assert_eq!(r.decision.picks, picks);
+        assert!(!labels(r).is_empty());
+        for spell in &r.candidates {
+            assert_eq!(spell.pack().as_str(), "spells-srd");
+            let focused = ListProjection::focused(&reader, Some(spell), false).unwrap();
+            assert!(
+                focused
+                    .catalog
+                    .from_provider(&provider)
+                    .any(|route| route.candidates.contains(spell))
+            );
+        }
+    }
+    let makari = key("heritages:e6ykfotynKPzR2PT");
+    assert_eq!(
+        catalog.from_provider(&makari).next().unwrap().candidates,
+        BTreeSet::from([
+            key("spells-srd:qwZBXN6zBoB9BHXE"),
+            key("spells-srd:RA7VKcen3p56rVyZ")
+        ])
+    );
     let gate = key("classfeatures:IDBB44egwiQ4qZNh");
     let air = key("classfeatures:X11Y3T1IzmtNqGMV");
     let route = catalog.from_provider(&gate).next().unwrap();

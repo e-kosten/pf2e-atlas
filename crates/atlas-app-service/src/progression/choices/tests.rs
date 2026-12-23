@@ -45,11 +45,11 @@ fn canonical_scopes_keep_bindings_separate() {
         member: Some(key("deities:a")),
         fact: Some("individual-deity".into()),
     };
-    assert_eq!(ChoiceScope::parse(&scope.encode()).unwrap(), scope);
+    assert_eq!(ChoiceScope::parse(&scope.encode().unwrap()).unwrap(), scope);
     for invalid in [
         "v1:{}",
         "v2:{}",
-        &format!("{} ", scope.encode()),
+        &format!("{} ", scope.encode().unwrap()),
         &"x".repeat(4097),
     ] {
         assert!(ChoiceScope::parse(invalid).is_err())
@@ -87,6 +87,9 @@ fn audit_build_choices() {
         ("Order Explorer", "feats-srd:9onf3uGvZRnNLPR6", 2),
         ("Cleric", "feats-srd:smCDaPlpRDA47xjK", 7),
         ("Enigma", "classfeatures:4ripp6EfdVpS0d60", 7),
+        ("Basic Synergy", "feats-srd:TC6zELq2BOqVfgMh", 15),
+        ("Makari", "heritages:e6ykfotynKPzR2PT", 2),
+        ("Born of Elements", "heritages:RXn2y7QVHVB0XHr8", 8),
         ("Beast Trainer", "feats-srd:wtTye8OrC9cuK7YP", 3),
     ];
     let ordinary = retrieval
@@ -290,11 +293,14 @@ fn sibling_routes_round_trip_without_counting_the_same_choice_twice() {
             prior: None,
             route: ChoiceScope::discriminator(&catalog, route),
         };
-        let parsed = ChoiceScope::parse(&scope.encode()).unwrap();
+        let parsed = ChoiceScope::parse(&scope.encode().unwrap()).unwrap();
         assert_eq!(parsed.active(&catalog).unwrap().decision, route.decision);
         scope.route = None;
         assert!(scope.active(&catalog).is_err());
-        scope.route = Some("other".into());
+        scope.route = Some(Decision {
+            picks: 0,
+            ..route.decision.clone()
+        });
         assert!(scope.active(&catalog).is_err());
     }
 }
@@ -333,7 +339,7 @@ fn audit_choice_pages_and_measure_batches() {
             prior: None,
             route: ChoiceScope::discriminator(catalog, route),
         };
-        assert!(routes.insert(scope.encode()));
+        assert!(routes.insert(scope.encode().unwrap()));
         assert_eq!(scope.active(catalog).unwrap().decision, route.decision);
         for target in &route.candidates {
             let reverse = ChoiceScope {

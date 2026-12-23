@@ -137,6 +137,7 @@ pub fn supports(
     route: &Decision,
     key: &RecordKey,
     data: Option<&Member>,
+    published: &[training::Training],
 ) -> bool {
     let Some(choice) = route.choice else {
         return false;
@@ -154,8 +155,7 @@ pub fn supports(
             | Selection::AnyOracleMystery => true,
             Selection::Tradition { any_of, .. } => {
                 // Borrowing a blood magic effect does not confer the bloodline's spells.
-                route.mode != Terms::Borrowed
-                    && tradition(data).is_some_and(|value| any_of.contains(&value))
+                traditions(route, data, published).any(|value| any_of.contains(&value))
             }
             _ => false,
         },
@@ -222,14 +222,44 @@ fn faith_supports(target: &Target, provider: &RecordKey, route: &Decision, faith
     }
 }
 
-fn tradition(data: &Member) -> Option<SpellTradition> {
-    Some(match data.tradition.as_deref()? {
+fn tradition(value: &str) -> Option<SpellTradition> {
+    Some(match value {
         "arcane" => SpellTradition::Arcane,
         "divine" => SpellTradition::Divine,
         "occult" => SpellTradition::Occult,
         "primal" => SpellTradition::Primal,
         _ => return None,
     })
+}
+
+/// A variable bloodline's exemplar prompt explicitly names its tradition.
+/// Its skill alone cannot establish one. Never combine a fixed tradition
+/// with unrelated options or transfer a borrowed blood magic effect.
+fn traditions<'a>(
+    route: &Decision,
+    data: &'a Member,
+    published: &'a [training::Training],
+) -> impl Iterator<Item = SpellTradition> + 'a {
+    let granted = matches!(route.mode, Terms::Standard | Terms::Reduced);
+    let variable =
+        granted && route.choice == Some(BuildChoice::Bloodline) && data.tradition.is_none();
+    let fixed = data
+        .tradition
+        .as_deref()
+        .filter(|_| granted)
+        .and_then(tradition);
+    fixed.into_iter().chain(
+        published
+            .iter()
+            .filter_map(move |term| match &term.selection {
+                training::Selection::Tradition(value)
+                    if variable && term.family == BuildChoice::Bloodline =>
+                {
+                    tradition(value)
+                }
+                _ => None,
+            }),
+    )
 }
 
 /// Candidate-specific witnesses. Include exact operand keys even if no feat
@@ -240,6 +270,7 @@ pub fn consequences(
     key: &RecordKey,
     data: &Member,
     alternatives: &[Target],
+    published: &[training::Training],
 ) -> Vec<Target> {
     let Some(choice) = route.choice else {
         return vec![];
@@ -249,7 +280,9 @@ pub fn consequences(
     };
     let mut result = Vec::new();
     let mut add = |target: Target| {
-        if supports(&target, provider, route, key, Some(data)) && !result.contains(&target) {
+        if supports(&target, provider, route, key, Some(data), published)
+            && !result.contains(&target)
+        {
             result.push(target);
         }
     };
@@ -310,7 +343,7 @@ pub fn consequences(
             Selection::AnyOracleMystery,
         ))),
         BuildChoice::Patron | BuildChoice::Bloodline => {
-            if let Some(value) = tradition(data) {
+            for value in traditions(route, data, published) {
                 let selector = if choice == BuildChoice::Bloodline {
                     TraditionSelector::SorcererBloodline
                 } else {
@@ -322,9 +355,9 @@ pub fn consequences(
                         any_of: vec![value],
                     },
                 )));
-                for target in alternatives {
-                    add(target.clone());
-                }
+            }
+            for target in alternatives {
+                add(target.clone());
             }
         }
         _ => {}
@@ -419,7 +452,7 @@ mod tests {
         let provider = RecordKey::parse("classfeatures:ONKUKCdsbGwhVoUb").unwrap();
         let avenger = route(BuildChoice::Deity, Terms::Patron);
         let data = faith(FaithKind::Deity);
-        let links = consequences(&provider, &avenger, &torag, &data, &[]);
+        let links = consequences(&provider, &avenger, &torag, &data, &[], &[]);
         let religion = |requirement| Target::Condition(BuildCondition::Divine(requirement));
         let worship = |record_key| {
             religion(Divine::Worships {
@@ -440,14 +473,16 @@ mod tests {
             &provider,
             &avenger,
             &torag,
-            Some(&data)
+            Some(&data),
+            &[]
         ));
         assert!(!supports(
             &worship(angradd),
             &provider,
             &avenger,
             &torag,
-            Some(&data)
+            Some(&data),
+            &[]
         ));
         for kind in [FaithKind::Pantheon, FaithKind::Covenant] {
             assert!(!supports(
@@ -455,12 +490,20 @@ mod tests {
                 &provider,
                 &avenger,
                 &torag,
-                Some(&faith(kind))
+                Some(&faith(kind)),
+                &[]
             ));
         }
         for link in links {
             assert_eq!(Target::from_key(&link.key().unwrap()), Some(link.clone()));
-            assert!(supports(&link, &provider, &avenger, &torag, Some(&data)));
+            assert!(supports(
+                &link,
+                &provider,
+                &avenger,
+                &torag,
+                Some(&data),
+                &[]
+            ));
         }
         for mode in [Terms::ExistingDeity, Terms::Secondary] {
             assert!(
@@ -469,6 +512,7 @@ mod tests {
                     &route(BuildChoice::Deity, mode),
                     &torag,
                     &data,
+                    &[],
                     &[]
                 )
                 .is_empty()
@@ -493,14 +537,15 @@ mod tests {
                 },
             }))
         };
-        let links = consequences(&provider, &method, &member, &data, &[]);
+        let links = consequences(&provider, &method, &member, &data, &[], &[]);
         assert_eq!(links, [target(NecromancerSelector::FatalMethod)]);
         assert!(!supports(
             &target(NecromancerSelector::GrimFascination),
             &provider,
             &method,
             &member,
-            Some(&data)
+            Some(&data),
+            &[]
         ));
     }
 
@@ -519,7 +564,7 @@ mod tests {
             (&dedication, std::slice::from_ref(&possession), false),
             (&class, std::slice::from_ref(&possession), true),
         ] {
-            let links = consequences(provider, &cleric, &torag, &member, extra);
+            let links = consequences(provider, &cleric, &torag, &member, extra, &[]);
             assert_eq!(links.contains(&possession), expected);
             assert!(links.contains(&Target::Trained("Crafting".into())));
         }
@@ -552,12 +597,30 @@ mod tests {
             target(selector, vec![SpellTradition::Arcane]),
             target(TraditionSelector::WitchPatron, vec![SpellTradition::Occult]),
         ];
+        let expected = [single, group];
         assert_eq!(
-            consequences(&provider, &bloodline, &member, &data, &alternatives),
-            [single, group]
+            consequences(&provider, &bloodline, &member, &data, &alternatives, &[]),
+            expected
         );
         let borrowed = route(BuildChoice::Bloodline, Terms::Borrowed);
-        assert!(consequences(&provider, &borrowed, &member, &data, &alternatives).is_empty());
+        assert!(consequences(&provider, &borrowed, &member, &data, &alternatives, &[]).is_empty());
+        let variable = Member {
+            tradition: None,
+            ..data
+        };
+        let links = |route: &Decision, selection| {
+            let term = training::Training {
+                family: BuildChoice::Bloodline,
+                name: "Occultism".into(),
+                selection,
+            };
+            consequences(&provider, route, &member, &variable, &alternatives, &[term])
+        };
+        let named = training::Selection::Tradition("occult".into());
+        assert_eq!(links(&bloodline, named.clone()), expected);
+        assert!(links(&borrowed, named).is_empty());
+        assert!(links(&bloodline, training::Selection::Fixed).is_empty());
+        assert!(links(&bloodline, training::Selection::Tradition("unknown".into())).is_empty());
     }
 
     #[test]

@@ -46,13 +46,13 @@ struct Binding {
 }
 
 impl Binding {
-    fn encode(&self) -> Option<String> {
-        (self.individual || self.member.is_some() || self.skill.is_some()).then(|| {
-            format!(
-                "fact-v1:{}",
-                serde_json::to_string(self).expect("serializable requirement binding")
-            )
-        })
+    fn encode(&self) -> AppServiceResult<Option<String>> {
+        if !(self.individual || self.member.is_some() || self.skill.is_some()) {
+            return Ok(None);
+        }
+        serde_json::to_string(self)
+            .map(|value| Some(format!("fact-v1:{value}")))
+            .map_err(|_| invalid())
     }
     fn parse(value: Option<&str>) -> AppServiceResult<Self> {
         let Some(value) = value else {
@@ -64,7 +64,7 @@ impl Binding {
         let result: Self =
             serde_json::from_str(value.strip_prefix("fact-v1:").ok_or_else(invalid)?)
                 .map_err(|_| invalid())?;
-        if result.encode().as_deref() != Some(value) {
+        if result.encode()?.as_deref() != Some(value) {
             return Err(invalid());
         }
         Ok(result)
@@ -90,6 +90,41 @@ fn language_name(language: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn tradition_names(any_of: &[SpellTradition]) -> String {
+    any_of
+        .iter()
+        .map(|t| match t {
+            SpellTradition::Arcane => "arcane",
+            SpellTradition::Divine => "divine",
+            SpellTradition::Occult => "occult",
+            SpellTradition::Primal => "primal",
+        })
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+/// Only after the typed matcher has verified this member. A bloodline
+/// without a fixed tradition can match through its exemplar choice.
+fn exemplar_note(
+    catalog: &BuildCatalog,
+    target: &Target,
+    member: Option<&RecordKey>,
+) -> Option<String> {
+    let Target::Condition(BuildCondition::Selection(Selection::Tradition {
+        selector: TraditionSelector::SorcererBloodline,
+        any_of,
+    })) = target
+    else {
+        return None;
+    };
+    catalog.members.get(member?)?.tradition.is_none().then(|| {
+        format!(
+            "Only if you choose an exemplar with the {} tradition.",
+            tradition_names(any_of)
+        )
+    })
 }
 
 fn title(target: &Target, member: Option<&str>) -> AppServiceResult<String> {
@@ -133,16 +168,7 @@ fn title(target: &Target, member: Option<&str>) -> AppServiceResult<String> {
                     TraditionSelector::SorcererBloodline => "bloodline",
                     TraditionSelector::WitchPatron => "patron",
                 };
-                let names = any_of
-                    .iter()
-                    .map(|t| match t {
-                        SpellTradition::Arcane => "arcane",
-                        SpellTradition::Divine => "divine",
-                        SpellTradition::Occult => "occult",
-                        SpellTradition::Primal => "primal",
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" or ");
+                let names = tradition_names(any_of);
                 format!("A {source} with the {names} tradition")
             }
             _ => return Err(invalid()),
@@ -185,7 +211,7 @@ fn requirement_link(
             skill: None,
             provider: None,
         }
-        .encode(),
+        .encode()?,
         title: title(target, name)?,
         qualifications: vec![],
         option_count: None,
@@ -240,7 +266,14 @@ fn member_facts(
     let Some(data) = catalog.members.get(member) else {
         return Ok(links);
     };
-    for target in consequences(&route.provider, &route.decision, member, data, alternatives) {
+    for target in consequences(
+        &route.provider,
+        &route.decision,
+        member,
+        data,
+        alternatives,
+        catalog.member_training(member),
+    ) {
         if !detail
             && (target == follows()
                 || matches!(
@@ -252,6 +285,8 @@ fn member_facts(
         }
         let binding = target.member().is_none().then_some(member);
         let mut link = requirement_link(&target, binding, Some(name))?;
+        link.qualifications
+            .extend(exemplar_note(catalog, &target, binding));
         if matches!(
             route.decision.mode,
             Terms::AdditionalOrder | Terms::AdditionalMuse | Terms::Borrowed | Terms::Reduced
@@ -302,6 +337,7 @@ pub(super) fn candidates(
     let catalog = &retrieval.catalog;
     let route = scope.active(catalog)?;
     let alternatives = additional_targets(retrieval, route)?;
+    let filter = scope.fact.as_deref().and_then(Target::from_key);
     for entry in &mut page.entries {
         let member = entry
             .navigation
@@ -309,6 +345,11 @@ pub(super) fn candidates(
             .parse()
             .map_err(graph::invalid_artifact)?;
         entry.facts = member_facts(catalog, route, &member, &entry.title, &alternatives, false)?;
+        if let Some(target) = &filter {
+            entry
+                .qualifications
+                .extend(exemplar_note(catalog, target, Some(&member)));
+        }
     }
     access(catalog, &mut page.entries)?;
     Ok(())
@@ -328,6 +369,11 @@ pub(super) fn choice(
         node.qualifications.push(format!(
             "Showing choices for “{}”.",
             title(&target, name.as_deref())?
+        ));
+        node.qualifications.extend(exemplar_note(
+            &retrieval.catalog,
+            &target,
+            scope.member.as_ref(),
         ));
     }
     if scope.provider.is_some() {
@@ -353,6 +399,7 @@ pub(super) fn choice(
                 &route.decision,
                 k,
                 catalog.members.get(k),
+                catalog.member_training(k),
             )
         }) {
             node.facts
@@ -427,7 +474,7 @@ fn contributions(
                     skill: Some(skill.clone()),
                     ..Default::default()
                 }
-                .encode();
+                .encode()?;
                 let note = if *conditional {
                     "If granted, this contributes toward the requirement."
                 } else {

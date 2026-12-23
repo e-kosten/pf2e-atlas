@@ -45,7 +45,7 @@ pub enum Terms {
     Devout,
     Multiclass,
     GoblinHeritage,
-    AnimalHeritage,
+    Synergy,
     General,
     AdvancedGeneral,
     Officer,
@@ -94,13 +94,22 @@ struct Declaration {
     #[serde(default)]
     targets: BTreeMap<RecordKey, String>,
 }
-static CATALOG: LazyLock<BTreeMap<String, Declaration>> =
-    LazyLock::new(|| serde_json::from_str(DECLARATIONS).expect("checked decision declarations"));
+type Catalog = BTreeMap<String, Declaration>;
+static CATALOG: LazyLock<Result<Catalog, String>> = LazyLock::new(|| {
+    serde_json::from_str(DECLARATIONS)
+        .map_err(|e| format!("invalid bundled progression decisions: {e}"))
+});
+
+pub(super) fn validate() -> Result<(), &'static str> {
+    CATALOG.as_ref().map(|_| ()).map_err(String::as_str)
+}
 
 /// Exact literal references from earlier choices with conditional or
 /// nested values. Check both the provider and each target revision.
 pub fn literal_candidates(key: &RecordKey) -> Option<&'static BTreeMap<RecordKey, String>> {
     CATALOG
+        .as_ref()
+        .ok()?
         .get(&key.to_string())
         .map(|d| &d.targets)
         .filter(|t| !t.is_empty())
@@ -117,7 +126,7 @@ impl Decisions {
         if key.to_string() == super::access::ARCHETYPES_JOURNAL {
             self.restrictions = hash == HERALD_JOURNAL;
         }
-        let Some(entry) = CATALOG.get(&key.to_string()) else {
+        let Some(entry) = CATALOG.as_ref().ok().and_then(|c| c.get(&key.to_string())) else {
             return;
         };
         // A reviewed root binds its complete rule positions, grant handoffs,
@@ -157,7 +166,10 @@ impl Decisions {
         if !self.verified.contains(key) {
             return vec![];
         }
-        CATALOG[&key.to_string()]
+        let Some(entry) = CATALOG.as_ref().ok().and_then(|c| c.get(&key.to_string())) else {
+            return vec![];
+        };
+        entry
             .routes
             .iter()
             .filter(|r| {
@@ -377,7 +389,8 @@ mod tests {
             assert_eq!(BuildChoice::from_id(family.id()), Some(*family));
             assert_eq!(serde_json::to_value(family).unwrap(), family.id());
         }
-        for (key, entry) in CATALOG.iter() {
+        let catalog = CATALOG.as_ref().unwrap();
+        for (key, entry) in catalog {
             assert!(
                 entry.digest.len() == 64 && entry.digest.bytes().all(|b| b.is_ascii_hexdigit())
             );
@@ -386,7 +399,7 @@ mod tests {
                 assert!(route.picks > 0);
                 if let Some(via) = &route.via {
                     assert_ne!(&via.to_string(), key);
-                    assert!(CATALOG.contains_key(&via.to_string()));
+                    assert!(catalog.contains_key(&via.to_string()));
                 }
             }
         }
@@ -398,6 +411,7 @@ mod tests {
         use crate::progression::tests::{record, visit};
         use sha2::{Digest, Sha256};
         let pin = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap());
+        let catalog = CATALOG.as_ref().unwrap();
         let mut decisions = Decisions::default();
         let mut counts = BTreeMap::new();
         let mut faith = [0usize; 3];
@@ -412,7 +426,7 @@ mod tests {
         ] {
             visit(&pin.join("packs/pf2e").join(dir), &mut |path, value| {
                 let key = format!("{}:{}", pack, value["_id"].as_str().unwrap());
-                if !CATALOG.contains_key(&key)
+                if !catalog.contains_key(&key)
                     && !matches!(pack, "classfeatures" | "actionspf2e" | "deities")
                     && value.pointer("/system/traits/otherTags").is_none()
                 {
@@ -420,7 +434,7 @@ mod tests {
                 }
                 let source = record(pack, value);
                 let rules = RuleInputs::read(&source);
-                if CATALOG.contains_key(&key) {
+                if catalog.contains_key(&key) {
                     decisions.observe(&rules, "stale");
                     assert!(!decisions.verified.contains(source.key()));
                     decisions.observe(
@@ -442,7 +456,7 @@ mod tests {
                 }
             })
         }
-        let missing = CATALOG
+        let missing = catalog
             .keys()
             .filter(|k| !decisions.verified.iter().any(|key| key.to_string() == **k))
             .collect::<Vec<_>>();

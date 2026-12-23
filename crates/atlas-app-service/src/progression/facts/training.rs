@@ -14,6 +14,10 @@ fn qualifications(term: &Training, mode: Terms) -> Vec<String> {
         Selection::Tradition(tradition) => {
             if term.family == BuildChoice::Patron {
                 result.push(format!("For the {tradition} tradition."));
+            } else if term.family == BuildChoice::Bloodline {
+                result.push(format!(
+                    "Only if you choose an exemplar with the {tradition} tradition."
+                ));
             } else {
                 result.push(format!("If you select the {tradition} tradition."));
             }
@@ -41,7 +45,7 @@ pub(super) fn links(
             provider: Some(route.provider.clone()),
             ..Default::default()
         }
-        .encode();
+        .encode()?;
         link.qualifications = qualifications(&term, route.decision.mode);
         result.push(link);
     }

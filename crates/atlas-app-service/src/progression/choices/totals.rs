@@ -79,10 +79,12 @@ pub(super) fn scoped<'a>(
     }
     others.extend(direct.iter().cloned());
     others.remove(key);
-    let total = if others.is_empty() && shared.len() == 1 && shared.values().all(|r| r.len() == 1) {
-        let members = &shared.values().flatten().next().unwrap().candidates;
-        direct.clone_from(members);
-        members.len()
+    let total = if others.is_empty()
+        && shared.len() == 1
+        && let Some([route]) = shared.values().next().map(Vec::as_slice)
+    {
+        direct.clone_from(&route.candidates);
+        direct.len()
     } else {
         others.len() + shared.len()
     };

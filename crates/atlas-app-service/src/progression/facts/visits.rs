@@ -50,8 +50,10 @@ fn reverse_path(
             key: choice.id().into(),
         },
         title: choices::title(choice),
-        list_scope: Some(scope.encode()),
-        qualifications: vec![],
+        list_scope: Some(scope.encode()?),
+        qualifications: exemplar_note(&retrieval.catalog, target, scope.member.as_ref())
+            .into_iter()
+            .collect(),
         option_count: None,
     }))
 }
@@ -155,7 +157,7 @@ fn describe(
     binding: &Binding,
     node: &mut ProgressionSubjectView,
 ) -> AppServiceResult<()> {
-    node.list_scope = binding.encode();
+    node.list_scope = binding.encode()?;
     if binding.provider.is_some() {
         training::describe(retrieval, target, binding, node)?
     }
@@ -170,6 +172,8 @@ fn describe(
             "With {} selected.",
             member_title(retrieval, member)?
         ));
+        node.qualifications
+            .extend(exemplar_note(&retrieval.catalog, target, Some(member)));
     }
     match target {
         Target::Individual

@@ -175,7 +175,6 @@ impl SqliteIndexReader {
                         | Terms::Literal
                         | Terms::Surki
                         | Terms::GoblinHeritage
-                        | Terms::AnimalHeritage
                 )
         };
         let expand = decisions.iter().any(|(key, d)| requested(key) && wide(d));
@@ -311,7 +310,7 @@ impl SqliteIndexReader {
         let sql=format!("WITH {native}, traits AS (
             SELECT t.record_key,json_group_object(t.value,1) tags FROM trait_members t
             WHERE t.owners_json='[]' AND t.lookup_member=1 {focus} AND t.value IN
-             ('dedication','multiclass','general','skill','lineage','nephilim','kashrishi','wizard','spellshape','evolution','goblin','oread','impulse','kineticist','barbarian','monk','composite','wood','air','earth','water','fire','metal')
+             ('dedication','multiclass','general','skill','lineage','nephilim','kashrishi','wizard','spellshape','evolution','goblin','oread','impulse','kineticist','summoner','tandem','barbarian','monk','composite','wood','air','earth','water','fire','metal')
             GROUP BY t.record_key
         ), feats AS (
            SELECT r.record_id id,r.key,r.level,a.category c,t.tags t FROM traits t JOIN records r ON r.key=t.record_key
@@ -327,6 +326,7 @@ impl SqliteIndexReader {
             iif(c='ancestry' AND t->>'kashrishi' AND level=1,'kashrishi',NULL),
             iif(c='class' AND t->>'wizard' AND t->>'spellshape' AND level=1,'spellshape',NULL),
             iif(c='class' AND t->>'wizard' AND level=1,'wizard',NULL),
+            iif(c='class' AND t->>'summoner' AND t->>'tandem' IS NULL AND level IN (1,2),'synergy',NULL),
             iif(c='class' AND t->>'evolution' AND level=1,'evolution',NULL),
             iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','fury',NULL),
             iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','instinct_ability',NULL),
@@ -342,7 +342,7 @@ impl SqliteIndexReader {
             iif(c='ancestry' AND t->>'oread','oread',NULL)
           )) mode WHERE mode.value IS NOT NULL
           UNION ALL SELECT target,'surki' FROM heritage_choices WHERE slug='surki'
-          UNION ALL SELECT target,iif(slug='goblin','goblin_heritage','animal_heritage') FROM heritage_choices WHERE slug IN ('goblin','awakened-animal')
+          UNION ALL SELECT target,'goblin_heritage' FROM heritage_choices WHERE slug='goblin'
           UNION ALL SELECT e.target_record_id,s.key FROM progression_edges e JOIN records s ON e.source_record_id=s.record_id
           JOIN record_progression p ON p.record_id=s.record_id AND p.part=0
           WHERE e.kind='award' AND e.role='offers' AND json_extract(p.selectors_json,'$.decisions[0].mode')='specialization'

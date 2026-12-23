@@ -616,6 +616,13 @@ candidates on that path. Displayed levels, pick limits and independent
 qualifications stay on the corresponding route. A member's own count can
 change with its provider.
 
+A lasting spell selection can be a local decision. Bind the provider and
+each spell to their reviewed source revisions. Keep restrictions such as
+form, tradition, rank and a different mystery with the pick. A lookup of
+an earlier selection, temporary effect or daily spell preparation adds no
+new decision. A conditional bloodline tradition needs evidence from its
+exemplar selection and retains that condition in either direction.
+
 `atlas-record` checks provider declarations and prepares typed membership
 properties. The reader resolves them under its reference generation and pack
 policy. `atlas-app-service` projects List links in both directions. A shared

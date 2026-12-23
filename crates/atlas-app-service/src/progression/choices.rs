@@ -6,7 +6,7 @@ use super::{
 };
 use atlas_app_model::*;
 use atlas_domain::{BuildChoice, RecordKey};
-use atlas_record::progression::decisions::Terms;
+use atlas_record::progression::decisions::{Decision, Terms};
 use atlas_search::{BuildCatalog, BuildOptions, BuildRoute};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,7 +53,7 @@ impl std::ops::Deref for ListProjection<'_> {
 pub(super) struct ChoiceScope {
     pub choice: BuildChoice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub route: Option<String>,
+    pub route: Option<Decision>,
     pub provider: Option<RecordKey>,
     pub member: Option<RecordKey>,
     pub fact: Option<String>,
@@ -64,20 +64,19 @@ fn invalid() -> AppServiceError {
     AppServiceError::invalid_request("This choice or path is unavailable.")
 }
 impl ChoiceScope {
-    pub(super) fn encode(&self) -> String {
-        format!(
-            "v1:{}",
-            serde_json::to_string(self).expect("serializable choice")
-        )
+    pub(super) fn encode(&self) -> AppServiceResult<String> {
+        serde_json::to_string(self)
+            .map(|value| format!("v1:{value}"))
+            .map_err(|_| invalid())
     }
     // Only siblings with the same provider and choice need a discriminator.
     // Bind the reviewed rule inputs, never a row number or a display label.
-    fn discriminator(catalog: &BuildCatalog, route: &BuildRoute) -> Option<String> {
+    fn discriminator(catalog: &BuildCatalog, route: &BuildRoute) -> Option<Decision> {
         catalog
             .from_provider(&route.provider)
             .filter(|r| r.decision.choice == route.decision.choice)
             .nth(1)
-            .map(|_| serde_json::to_string(&route.decision).expect("serializable decision"))
+            .map(|_| route.decision.clone())
     }
     fn parse(value: &str) -> AppServiceResult<Self> {
         if value.len() > 4096 {
@@ -85,7 +84,7 @@ impl ChoiceScope {
         }
         let scope: Self = serde_json::from_str(value.strip_prefix("v1:").ok_or_else(invalid)?)
             .map_err(|_| invalid())?;
-        if scope.encode() != value
+        if scope.encode()? != value
             || (scope.provider.is_none() && (scope.route.is_some() || scope.prior.is_some()))
         {
             return Err(invalid());
@@ -310,9 +309,20 @@ fn labels(route: &BuildRoute) -> Vec<String> {
             "Choose one 1st-level Oread feat now, ignoring the lineage limit for this pick. You can also select Oread feats later."
         }
         Specialization => "Choose a specialization in the School of Thassilonian Rune Magic.",
+        Skill if route.provider.id().as_str() == "c9rhGmKft1BVT4JO" => {
+            "Choose a skill feat associated with one of the two skills you increased. You must meet its prerequisites."
+        }
         Skill => "Choose a skill feat for which you qualify.",
+        Lineage => {
+            "Choose a nephilim lineage feat you don’t already have, even if you took a lineage feat at 1st level."
+        }
+        GoblinHeritage => "Choose a goblin heritage you don’t already have.",
+        Synergy => "Choose a 1st- or 2nd-level summoner feat without the tandem trait.",
+        Literal => qualifications::local_instruction(&route.provider),
         Officer => "Choose a general feat for which you qualify.",
-        Multiclass => "Choose a multiclass dedication for a different class.",
+        Multiclass => {
+            "Choose a multiclass dedication for a different class. Ignore its level prerequisite. You must meet all other prerequisites."
+        }
         _ => "",
     };
     let mut labels = Vec::new();
@@ -333,8 +343,8 @@ fn link(
     scope: &ChoiceScope,
     active: Option<&BuildRoute>,
     count: Option<usize>,
-) -> ProgressionListLinkView {
-    ProgressionListLinkView {
+) -> AppServiceResult<ProgressionListLinkView> {
+    Ok(ProgressionListLinkView {
         subject: ProgressionSubject::Choice {
             key: scope.choice.id().into(),
         },
@@ -349,8 +359,8 @@ fn link(
             })
             .unwrap_or_default(),
         option_count: count.filter(|n| *n > 0),
-        list_scope: Some(scope.encode()),
-    }
+        list_scope: Some(scope.encode()?),
+    })
 }
 
 fn source_page(
@@ -389,7 +399,7 @@ fn source_page(
         entries.push(ProgressionChoiceSourceView {
             provider: node(&route.provider)?,
             via: route.decision.via.as_ref().map(node).transpose()?,
-            choice: link(&context, Some(route), count),
+            choice: link(&context, Some(route), count)?,
         });
     }
     let end = offset + entries.len();
@@ -594,7 +604,8 @@ fn candidate_page(
                     ..s.clone()
                 }
                 .encode()
-            });
+            })
+            .transpose()?;
         let id = format!(
             "{}:{}:{}",
             provider,
@@ -665,7 +676,7 @@ fn candidate_page(
         if route.decision.mode == Terms::Champion {
             for row in &mut page.entries {
                 let member = RecordKey::parse(&row.navigation.record_key).map_err(|_| invalid())?;
-                if let Some(link) = causes(catalog, provider, &member, counts) {
+                if let Some(link) = causes(catalog, provider, &member, counts)? {
                     row.option_count = if counts && row.option_count.is_some() {
                         row.option_count.map(|n| n + 1)
                     } else {
@@ -684,7 +695,7 @@ fn causes(
     provider: &RecordKey,
     member: &RecordKey,
     counts: bool,
-) -> Option<ProgressionListLinkView> {
+) -> AppServiceResult<Option<ProgressionListLinkView>> {
     let scope = ChoiceScope {
         route: None,
         provider: Some(provider.clone()),
@@ -693,18 +704,23 @@ fn causes(
         choice: BuildChoice::Cause,
         fact: None,
     };
-    let route = scope.active(catalog).ok()?;
+    let Ok(route) = scope.active(catalog) else {
+        return Ok(None);
+    };
     let mut result = link(
         &scope,
         Some(route),
         counts.then(|| scope.candidates(catalog, route).len()),
-    );
+    )?;
     result.qualifications =
         vec!["Your sanctification determines which causes you can choose.".into()];
-    Some(result)
+    Ok(Some(result))
 }
 
-fn close_over(catalog: &BuildCatalog, key: &RecordKey) -> Vec<ProgressionListLinkView> {
+fn close_over(
+    catalog: &BuildCatalog,
+    key: &RecordKey,
+) -> AppServiceResult<Vec<ProgressionListLinkView>> {
     let families = catalog
         .routes
         .iter()
@@ -843,7 +859,7 @@ pub(super) fn record(
         )
     };
     let incoming = |view: &mut ProgressionAvailableThroughView| -> AppServiceResult<()> {
-        view.choices = close_over(catalog, key);
+        view.choices = close_over(catalog, key)?;
         let locals = catalog
             .routes
             .iter()
@@ -924,7 +940,7 @@ pub(super) fn record(
                     }
                 }
                 if route.decision.mode == Terms::Champion
-                    && let Some(choice) = causes(catalog, &route.provider, key, counts)
+                    && let Some(choice) = causes(catalog, &route.provider, key, counts)?
                 {
                     view.choices.push(choice)
                 }
@@ -947,7 +963,7 @@ pub(super) fn record(
                             &context,
                             Some(route),
                             counts.then_some(route.candidates.len()),
-                        ));
+                        )?);
                     }
                 }
                 for route in &dest.local {

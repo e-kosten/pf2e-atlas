@@ -396,6 +396,7 @@ impl ProgressionCandidate {
 
 impl ProgressionIndex {
     pub fn new() -> Result<Self, &'static str> {
+        decisions::validate()?;
         let mappings = prerequisite_mappings()?;
         Ok(Self {
             mappings: &mappings.mappings,

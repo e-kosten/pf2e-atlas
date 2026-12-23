@@ -14,7 +14,7 @@ fn id(s: &str) -> RecordKey {
 fn request(target: &Target, binding: Binding) -> ProgressionSubjectRequest {
     ProgressionSubjectRequest {
         key: key(target).unwrap(),
-        list_scope: binding.encode(),
+        list_scope: binding.encode().unwrap(),
         artifact_generation: "test".into(),
         include_build_choices: true,
         include_option_counts: true,
@@ -657,6 +657,110 @@ fn audit_fact_round_trips() {
 
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX at the pinned source"]
+fn audit_exemplar_traditions() {
+    use SpellTradition::*;
+    let reader = super::super::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
+    );
+    let projection = ListProjection::focused(&reader, None, false).unwrap();
+    let catalog = &projection.catalog;
+    let member = id("classfeatures:ZHabYxSgYK0XbjhM");
+    assert!(catalog.members[&member].tradition.is_none());
+    let borrowed = id("feats-srd:CN7tu5H6wTe9ENmO");
+    let borrowed_route = catalog
+        .from_provider(&borrowed)
+        .find(|r| r.candidates.contains(&member))
+        .unwrap();
+    let alternatives = additional_targets(&projection, borrowed_route).unwrap();
+    assert!(
+        member_facts(
+            catalog,
+            borrowed_route,
+            &member,
+            "Draconic",
+            &alternatives,
+            true
+        )
+        .unwrap()
+        .is_empty()
+    );
+    for (any_of, consumer) in [
+        (vec![Arcane], "feats-srd:qxh4evekG28Gt1vj"),
+        (vec![Divine], "feats-srd:WHOCaVobY7N3UTtA"),
+        (vec![Occult], "feats-srd:lL2fQJ2oRyBgga8Q"),
+        (vec![Primal], "feats-srd:K3TasgeZLJQ84qtZ"),
+        (vec![Divine, Occult], "feats-srd:YGBPIpHaOgCsa2qO"),
+    ] {
+        let note = format!(
+            "Only if you choose an exemplar with the {} tradition.",
+            tradition_names(&any_of)
+        );
+        let target = Target::Condition(BuildCondition::Selection(Selection::Tradition {
+            selector: TraditionSelector::SorcererBloodline,
+            any_of,
+        }));
+        let req = request(&target, Binding::default());
+        let (_, incoming, _) = overview(&projection, &req);
+        let mut choice = ProgressionSubjectRequest {
+            read: ProgressionSubjectRead::ChoiceOverview {},
+            key: BuildChoice::Bloodline.id().into(),
+            list_scope: incoming.facts[0].list_scope.clone(),
+            ..req.clone()
+        };
+        let ProgressionSubjectResult::ChoiceOverview { sources, .. } =
+            choices::subject(&projection, &choice).unwrap()
+        else {
+            unreachable!()
+        };
+        let mut providers = sources
+            .entries
+            .iter()
+            .map(|s| s.provider.label.as_str())
+            .collect::<Vec<_>>();
+        providers.sort();
+        assert_eq!(providers, ["Sorcerer", "Sorcerer Dedication"]);
+        for source in sources.entries {
+            choice.list_scope = source.choice.list_scope;
+            let ProgressionSubjectResult::ChoiceOverview {
+                options: Some(options),
+                ..
+            } = choices::subject(&projection, &choice).unwrap()
+            else {
+                unreachable!()
+            };
+            let candidate = options
+                .entries
+                .iter()
+                .find(|e| e.navigation.record_key == member.to_string())
+                .unwrap();
+            assert!(candidate.qualifications.contains(&note));
+            let expected = ProgressionSubject::Requirement {
+                key: req.key.clone(),
+            };
+            let matching = candidate
+                .facts
+                .iter()
+                .filter(|link| link.subject == expected)
+                .collect::<Vec<_>>();
+            assert_eq!(matching.len(), 1);
+            let link = matching[0];
+            assert!(link.qualifications.contains(&note));
+            let scoped = request(&target, Binding::parse(link.list_scope.as_deref()).unwrap());
+            let (node, incoming, outgoing) = overview(&projection, &scoped);
+            assert!(node.qualifications.contains(&note));
+            assert!(incoming.facts[0].qualifications.contains(&note));
+            assert!(
+                outgoing
+                    .dependents
+                    .iter()
+                    .any(|e| e.navigation.record_key == consumer)
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX at the pinned source"]
 fn audit_member_training() {
     use std::collections::BTreeSet;
     let reader = super::super::qualification_audit::audit_reader(
@@ -679,6 +783,18 @@ fn audit_member_training() {
             "feats-srd:5UQagWB13Z8xR5Z6",
             "classfeatures:vhW3glAaEfq2DKrw",
             &["Diplomacy", "Religion"],
+        ),
+        (
+            "feats-srd:5UQagWB13Z8xR5Z6",
+            "classfeatures:ZHabYxSgYK0XbjhM",
+            &["Intimidation", "Arcana", "Religion", "Occultism", "Nature"],
+        ),
+        // Unresolved at this pin. Demonic's Religion predicate in /system/rules/1
+        // spells the slug "crossblooded-evolutionn" and yields UnsupportedCondition.
+        (
+            "feats-srd:5UQagWB13Z8xR5Z6",
+            "classfeatures:w5koctOVrEcpxTIq",
+            &["Intimidation"],
         ),
         (
             "feats-srd:CN7tu5H6wTe9ENmO",
@@ -758,6 +874,7 @@ fn audit_member_training() {
         for skill in [
             "Diplomacy",
             "Religion",
+            "Occultism",
             "Arcana",
             "Society",
             "Stealth",

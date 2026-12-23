@@ -25,6 +25,71 @@ pub(super) fn qualifications(
             _ => "",
         },
         Terms::Literal => match (provider.to_string().as_str(), target.as_str()) {
+            ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:E3zIZ4pjlOuWeGRz")
+            | ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:aSDfGcUOUVGU5m1g")
+            | ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:dKbv80rlAWVpz83C")
+            | ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:dR53f0p15EW7D0xC") => {
+                "Faithspeaker only. Cast as a divine spell."
+            }
+            ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:1K6AYGisvo9gqdhs")
+            | ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:zCcfPS4y5SrZzU2x") => {
+                "Greenspeaker only. Cast as a primal spell."
+            }
+            ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:TVKNbcgTee19PXZR") => "Abjuration",
+            ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:uZK2BYzPnxUBnDjr") => "Conjuration",
+            ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:4gBIw4IDrSfFHik4") => "Enchantment",
+            ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:kBhaPuzLUSwS6vVf") => "Evocation",
+            ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:atlgGNI1E1Ox3O3a") => "Illusion",
+            ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:mAMEt4FFbdqoRnkN") => "Necromancy",
+            ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:AUctDF2fqPZN2w4W") => "Transmutation",
+            ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:Uqj344bezBq3ESdq") => "Cuckoo hag",
+            ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:8Umt1AzYfFbC4fui") => "Iron hag",
+            ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:gPvtmKMRpg9I9D7H")
+            | ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:2qGqa33E4GPUCbMV") => "Sea hag",
+            ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:z2mfh3oPnfYqXflY")
+            | ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:Seaah9amXg70RKw2") => "Sweet hag",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:d2pi7laQkzlr3wrS")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:J5KrjQKCg2PrF1vz") => "Ancestors mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:NtzNCW32UlPdY2xS")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:OTd17oXwJH9qb1cS") => "Ashes mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:RpGB961b8FjXbGHi")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:2jWVNdVlbJq84dfT") => "Battle mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:DnVTBGCsai6zqMwL")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:CBPcGH1FFDG9vf4Z") => "Blight mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:D6T17BdazhNy3KPm")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:pSNLufPPsReKQtJR") => "Bones mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:mlNYROcFrUF8nFgk")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:L37RTc7K79OUpZ7X") => "Cosmos mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:AspA30tzKCHFWRf0")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:Wi2HcreCfujKiCvW") => "Flames mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:2gQYrCPwBmwau26O")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:ziHDISWkFSwz3pmn") => "Life mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:k2QrUk7jWMAWozMh")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:LbPLNWlLCxKCo5gF") => "Lore mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:EzB9i7R6aBRAtJCh")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:LFSwMtQVP05EzlZe") => "Tempest mystery",
+            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:UbHK19RYbxRXWgWX")
+            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:LbqunTurwXB3u9Vp") => "Time mystery",
+            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:pwzdSlJgYqN7bs2w")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:60sgbuMWN0268dB7")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:yyz029C9eqfY38PT") => "The Distant Grasp",
+            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:gpzpAAAJ1Lza2JVl")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:izcxFQFwf3woCnFs")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:cNnHV97gPqxJ3Rrr") => "The Infinite Eye",
+            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:IxhGEKl63R4QBvkj")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:6DfLZBl8wKIV03Iq")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:dhpXpzt7TCm8TbHM") => {
+                "The Oscillating Wave"
+            }
+            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:4gBIw4IDrSfFHik4")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:vLzFcIaSXs7YTIqJ")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:lpoWfblSMLcJfxsZ") => "The Silent Whisper",
+            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:0zU8CPejjQFnhZFI")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:TVKNbcgTee19PXZR")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:sUr5KCpeE6AXfvPp") => "The Tangible Dream",
+            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:5gophZ4AOKW4VW27")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:sX2g6WFSQPNW9jzx")
+            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:WOM9alxiTdp0HEVD") => "The Unbound Step",
             ("classfeatures:78HIjRbGoONMpF31", "classfeatures:svGLZdD4PF7miAKA")
             | ("classfeatures:78HIjRbGoONMpF31", "classfeatures:dsy2w4LfjMIWgy5D")
             | ("classfeatures:78HIjRbGoONMpF31", "classfeatures:xndlv9T3JgYYUtf8")
@@ -232,4 +297,34 @@ pub(super) fn qualifications(
         result.push(terms.to_owned())
     }
     result
+}
+
+/// Source instructions apply to the whole pick in either direction.
+pub(super) fn local_instruction(provider: &RecordKey) -> &'static str {
+    match provider.to_string().as_str() {
+        "feats-srd:Ekk2iEYMAXYT3EK2" => "Choose one 7th-rank innate spell to cast once per day.",
+        "feats-srd:Dq4JSejEdCzGNeTc" => {
+            "Choose a school and gain its cantrip as an innate arcane spell at will."
+        }
+        "feats-srd:UsJtnrqWOs7puRZa" => "Choose one innate arcane cantrip to cast at will.",
+        "feats-srd:t6GBBIwX7hvvxYyV" => {
+            "Choose one common coven spell of 4th rank or lower. Additional spells depend on your mother’s hag type."
+        }
+        "feats-srd:esKk5XrnlqRayDPG"
+        | "feats-srd:UKYO5kiOnCY1hgCD"
+        | "feats-srd:IJa7dQvH3HLCBUhC" => {
+            "Choose two 2nd-rank divine innate spells. You can cast each once per day."
+        }
+        "feats-srd:2HeRmbcHcsRMccir" => {
+            "Choose an initial or advanced revelation spell from a mystery other than your own."
+        }
+        "feats-srd:KgD26HpSrKyciB8f" => {
+            "Choose a standard or surface 1st-rank psi cantrip from a conscious mind other than your own."
+        }
+        "heritages:e6ykfotynKPzR2PT" => "Choose one innate divine cantrip to cast at will.",
+        "heritages:RXn2y7QVHVB0XHr8" => {
+            "Choose one innate primal cantrip to cast at will in yaoguai form."
+        }
+        _ => "",
+    }
 }

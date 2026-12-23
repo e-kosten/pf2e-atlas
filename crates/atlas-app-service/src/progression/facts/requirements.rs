@@ -64,7 +64,9 @@ pub(super) fn annotate(
                                         )
                                     )
                             })
-                            .and_then(Binding::encode),
+                            .map(Binding::encode)
+                            .transpose()?
+                            .flatten(),
                         option_count: None,
                         qualifications: vec![],
                     });
