@@ -238,6 +238,26 @@ test or use Atlas.
 > or missing evidence. Give expected and actual behavior for each finding.
 > List the cases reviewed and any gaps. Leave files unchanged.
 
+### Inventory spell grants on a source update
+
+Use Python 3.11 or later. Point `ATLAS_PF2E_SOURCE` at the pinned checkout
+used to prepare the private workspace. Run the [offline inventory](../../scripts/development/spell-inventory.py)
+once for each matching source and workspace pair. Keep the reports local
+because they contain source excerpts. Use distinct output names for each pin.
+
+```sh
+python3 scripts/development/spell-inventory.py snapshot .atlas/workspace.sqlite "$ATLAS_PF2E_SOURCE" --check > .atlas/spell-inventory.json
+python3 scripts/development/spell-inventory.py compare BEFORE.json AFTER.json
+```
+
+Replace `BEFORE.json` and `AFTER.json` with the two report paths. Review
+`issues` first, then the added and removed leads. Check owner, edition,
+field, exact target and conditions against the source. A text match alone
+cannot establish a grant. Prefer verified structured data. For a missing
+written fact, update the owner's declaration and test the case that
+distinguishes it from an example, prerequisite, open pool or another
+recipient’s spell. Recheck both directions after preparing the new source.
+
 ### Resolve disputed progression rules
 
 1. Follow clear official rules and applicable errata for the edition under review,
