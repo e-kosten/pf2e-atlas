@@ -151,10 +151,11 @@ pub(super) fn build(
                 retrieval.source_fingerprint(),
             )
         });
-        let detail = attributes.get(&record.key).cloned().or_else(|| {
-            (category == Archetypes && node.label != super::record_title(record))
-                .then(|| super::record_title(record))
-        });
+        let detail = if category == Archetypes {
+            dedication_detail(&node.label, super::record_title(record))
+        } else {
+            attributes.get(&record.key).cloned()
+        };
         groups
             .entry(group)
             .or_default()
@@ -200,6 +201,10 @@ pub(super) fn build(
         entry.explorable = explorable.contains(&key);
     }
     Ok(groups)
+}
+
+fn dedication_detail(title: &str, feat: String) -> Option<String> {
+    (feat != title && feat.strip_suffix(" Dedication") != Some(title)).then_some(feat)
 }
 
 fn kinds(values: &[&str]) -> QueryExpression {
@@ -424,6 +429,17 @@ fn feat_pool(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_ordinary_dedication_title_is_redundant() {
+        assert_eq!(dedication_detail("Scout", "Scout".into()), None);
+        assert_eq!(dedication_detail("Scout", "Scout Dedication".into()), None);
+        let variant = "Scout Dedication (Legacy)";
+        assert_eq!(
+            dedication_detail("Scout", variant.into()).as_deref(),
+            Some(variant)
+        );
+    }
 
     #[test]
     fn pools_advertise_only_available_groups_and_their_level_meaning() {

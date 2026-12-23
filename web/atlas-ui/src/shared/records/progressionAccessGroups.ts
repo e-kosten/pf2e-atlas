@@ -67,7 +67,9 @@ function category({ route, identity }: AccessItem) {
     case "fixed_grant":
       return { key: "fixed", title: "Fixed grants" };
     case "declared_grant":
-      return { key: "declared", title: "Declared grants" };
+      return route.kind === "offer"
+        ? { key: "choices", title: "Choices" }
+        : { key: "declared", title: "Declared grants" };
   }
 }
 

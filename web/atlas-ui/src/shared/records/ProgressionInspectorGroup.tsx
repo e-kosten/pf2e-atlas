@@ -20,15 +20,13 @@ function GraphCommand({
   scope: string;
   command: Command;
 }) {
-  const title = command.operation?.status === "failed" ? "Retry" : label;
+  const retry = command.operation?.status === "failed";
   return (
     <Button
       size="small"
       data-inspector-action={action}
       aria-label={
-        title === "Retry"
-          ? `Retry ${label.toLowerCase()} for ${scope}`
-          : `${label} for ${scope}`
+        retry ? `Retry ${label.toLowerCase()} for ${scope}` : `${label} for ${scope}`
       }
       loading={
         command.operation?.status === "pending"
@@ -37,7 +35,7 @@ function GraphCommand({
       }
       onClick={command.run}
     >
-      {title}
+      {retry ? "Retry" : label}
     </Button>
   );
 }

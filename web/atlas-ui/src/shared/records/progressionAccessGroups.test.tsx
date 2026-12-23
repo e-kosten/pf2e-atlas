@@ -2,6 +2,8 @@ import { orderProviderRows, type InspectedChoice } from "./progressionGraphInspe
 import {
   selectionInstructions,
   providerComparison,
+  levelGroupFacts,
+  ancestryPoolNotes,
   sharedSelectionLevel,
   selectionDetails,
 } from "./progressionAccessPresentation";
@@ -311,4 +313,43 @@ it("keeps every pick qualification and only combines timing for the same proven 
   expect(providerComparison([one, { ...two, provider: "another" }])).toBeUndefined();
   expect(providerComparison([one, { ...two, route_level: undefined }])).toBeUndefined();
   expect(providerComparison([one], 4)?.notes).toContain("Printed level 2");
+});
+
+it("keeps exceptions when the ninth provider moves timing to a heading", () => {
+  const rows = Array.from({ length: 9 }, (_, i) =>
+    item(
+      String(i),
+      { kind: "archetype_feat", skill_feat: i === 0 },
+      { kind: "offered", level: 4 },
+    ),
+  );
+  const first = rows[0].route;
+  first.label = "Archetype skill feat";
+  first.notes = ["Only in this region"];
+  const flat = providerComparison([first], 1);
+  expect(accessGroups(rows.slice(0, 8), (row) => row)).toEqual([]);
+  expect(flat?.timing).toBe("Offered at level 4");
+  const [group] = accessGroups(rows, (row) => row);
+  expect(groupLabel(group, false)).toBe("Archetypes (9) · Offered at level 4");
+  expect(levelGroupFacts(first, flat)).toEqual([
+    "Archetype skill feat",
+    "Printed level 2",
+    "Only in this region",
+  ]);
+});
+
+it("only elides the typed pool in the matching native row and preserves authored notes", () => {
+  const { route } = item(
+    "A",
+    { kind: "ancestry_feat", trait_key: "a", pool: "A" },
+    { kind: "printed" },
+  );
+  route.notes = ["A ancestry feat pool"];
+  expect(providerComparison([route], 2, "A")?.notes).toEqual(route.notes);
+  expect(ancestryPoolNotes(route)).toEqual(["A ancestry feat pool"]);
+  route.notes = ["Additional restriction"];
+  expect(providerComparison([route], 2, "B")?.notes).toEqual([
+    "Additional restriction",
+    "A ancestry feat pool",
+  ]);
 });

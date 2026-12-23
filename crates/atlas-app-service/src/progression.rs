@@ -85,7 +85,7 @@ struct PageOptions {
     list_page: bool,
     include_prerequisite_branches: bool,
     omit_companion_acquisition: bool,
-    browse_selections: bool,
+    graph: graph::Options,
 }
 
 impl AtlasAppService {
@@ -105,7 +105,10 @@ impl AtlasAppService {
                 list_page: request.list_page,
                 include_prerequisite_branches: request.include_prerequisite_branches,
                 omit_companion_acquisition: request.omit_companion_acquisition,
-                browse_selections: request.browse_selections,
+                graph: graph::Options {
+                    browse_selections: request.browse_selections,
+                    native_pools: true,
+                },
             },
             execution,
         )
@@ -261,7 +264,7 @@ impl AtlasAppService {
                             offset,
                             scope,
                             limit,
-                            access.browse_selections,
+                            access.graph,
                         )?,
                         subject,
                         direction,
@@ -393,7 +396,7 @@ fn overview(
                 0,
                 None,
                 limit,
-                projection.browse_selections,
+                projection.graph,
             )?;
             let outgoing = graph::record_paths(
                 retrieval,
@@ -402,7 +405,7 @@ fn overview(
                 0,
                 None,
                 limit,
-                projection.browse_selections,
+                projection.graph,
             )?;
             (Some(incoming), Some(outgoing))
         } else if include_first_pool
@@ -418,7 +421,7 @@ fn overview(
                 0,
                 Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
                 limit,
-                projection.browse_selections,
+                projection.graph,
             )?;
             (
                 None,
@@ -1924,7 +1927,7 @@ mod tests {
         assert_eq!(overview.required_by.next_offset, Some(PAGE_SIZE));
         assert_eq!(overview.required_by.entries.len(), PAGE_SIZE);
 
-        let with_branches = |index: usize| {
+        let with_branches = |index: usize, read| {
             let view = service
                 .record_progression(
                     ProgressionRequest {
@@ -1934,7 +1937,7 @@ mod tests {
                         include_prerequisite_branches: true,
                         omit_companion_acquisition: true,
                         browse_selections: false,
-                        read: ProgressionRead::Prerequisites {},
+                        read,
                     },
                     &ReadExecutionContext::uncancellable(),
                 )
@@ -1943,8 +1946,17 @@ mod tests {
             assert_eq!(metrics.source_body_decodes, 0);
             (view.prerequisite_branches.unwrap(), metrics.sql_statements)
         };
-        let (one, first_cost) = with_branches(146);
-        let (both, second_cost) = with_branches(147);
+        let (one, first_cost) = with_branches(146, ProgressionRead::Prerequisites {});
+        let (both, second_cost) = with_branches(147, ProgressionRead::Prerequisites {});
+        let list = ProgressionRead::Overview {
+            include_entry_requirements: false,
+            include_first_pool: false,
+            include_ancestry_evidence: false,
+            include_workspace_header: true,
+        };
+        assert!(with_branches(146, list.clone()).0.is_empty());
+        assert_eq!(with_branches(147, list).0, both);
+        assert_eq!(with_branches(146, ProgressionRead::GraphRoot {}).0, one);
         assert_eq!(
             first_cost, second_cost,
             "one batch for all direct prerequisites"

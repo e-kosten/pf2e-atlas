@@ -670,8 +670,7 @@
 }
 /* A late offer can add Details beside Draw or Follow. Keep the primary
    action under the same pointer as the inspection completes. */
-.progression-graph__sections[data-inspecting]
-  .progression-graph__choice-heading:has(> .progression-graph__choice-navigation) {
+.progression-graph__choice-heading:has(> .progression-graph__choice-navigation) {
   grid-template-columns: minmax(0, 1fr) auto var(--graph-row-action-size);
 }
 .progression-graph__choice-navigation {

@@ -1525,6 +1525,30 @@ describe("Progression graph relationships", () => {
     const restored = canvasProgression(graphContents(cut));
     expect(choiceConnectors(restored).has(first)).toBe(true);
     expect(choiceConnectors(restored).has(third)).toBe(false);
+    const source = restored.items.get(training)!;
+    const reverse = requiredBy(
+      overview([
+        {
+          ...dependent("battle"),
+          requirements: [{ ...child, shareable: undefined }],
+          witnesses: [{ path: child.path, alternative: false }],
+        },
+      ]),
+    );
+    const redraw = (proof: ProgressionRequirementView) => {
+      const choices = branchChoices(source, reverse, (owner) =>
+        owner === "battle" ? [proof] : undefined,
+      );
+      return canvasProgression(graphContents(addGraphChoices(cut, source, choices)!));
+    };
+    expect(redraw(child).relations).toEqual(canvas.relations);
+    expect(redraw(child).indirect?.get(first)).toBe("battle");
+    for (const other of [
+      { ...child, subject_key: "medicine-expert" },
+      { ...child, path: "/wrong" },
+    ]) {
+      expect(choiceConnectors(redraw(other)).has(first)).toBe(true);
+    }
     expect([...restored.items.values()].some((item) => item.kind === "all_of")).toBe(
       true,
     );

@@ -1410,7 +1410,12 @@ it("keeps different reading destinations and carries mandatory facts through a p
     "Specific source",
     "/reading",
   );
-  const middle = conjunction(first, distinct, second, {
+  const third = record(
+    rootNavigation("feats:ThirdRecord00001"),
+    "Third fact",
+    "/third",
+  );
+  const middle = conjunction(distinct, second, third, {
     ...speakerTraining,
     shareable: true,
     has_prerequisites: true,
@@ -1419,7 +1424,7 @@ it("keeps different reading destinations and carries mandatory facts through a p
     if (request.read.kind === "overview")
       return {
         ...overview(request, {
-          prerequisites: conjunction(first, {
+          prerequisites: conjunction(first, second, {
             ...buddingSpeaker,
             shareable: true,
             has_prerequisites: true,
@@ -1436,7 +1441,7 @@ it("keeps different reading destinations and carries mandatory facts through a p
         prerequisite_branches: [
           {
             record_key: training.record_key,
-            prerequisites: conjunction(first, second),
+            prerequisites: conjunction(first, third),
           },
         ],
       },
@@ -1456,7 +1461,8 @@ it("keeps different reading destinations and carries mandatory facts through a p
   expect(
     getProgression.mock.calls.filter(([r]) => r.read.kind === "prerequisites"),
   ).toMatchObject([[{ include_prerequisite_branches: true }, expect.anything()]]);
-  expect(screen.getByRole("link", { name: "Second fact" })).toBeVisible();
+  expect(screen.getAllByRole("link", { name: "Second fact" })).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "Third fact" })).toBeVisible();
 });
 
 it("renders covered prerequisites without an expander or follow-up read on the first frame", async () => {

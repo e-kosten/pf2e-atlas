@@ -1180,6 +1180,10 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
         ),
     ];
     let mut input = input(records, false);
+    input
+        .context
+        .used_trait_labels
+        .insert("automaton".into(), "Automaton".into());
     input.context.reference_preparation = Some(super::super::graph_preparation());
     let hash = input.context.preparation_sha256().unwrap();
     for item in &mut input.records {
@@ -1224,7 +1228,7 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
             0,
             Some(ProgressionConnectionScope::NativeAncestry),
             PAGE_SIZE,
-            false,
+            Default::default(),
         )
         .unwrap();
         let mut offers = graph.links.iter().filter_map(|link| match &link.route {
@@ -1237,6 +1241,37 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
         assert_eq!(offer.provider, route.provider);
         assert_eq!(offer.qualification, route.qualification);
         assert_eq!(offer.evidence, route.evidence);
+        assert_eq!(offer.notes, ["Automaton ancestry feat pool"]);
+        assert!(matches!(
+            &offer.mechanism,
+            Mechanism::AncestryFeat { pool: None, .. }
+        ));
+        for scope in [None, Some(ProgressionConnectionScope::NativeAncestry)] {
+            let page = super::super::graph::record_paths(
+                &reader,
+                anchor,
+                direction,
+                0,
+                scope,
+                PAGE_SIZE,
+                super::super::graph::Options {
+                    native_pools: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let native = page
+                .links
+                .iter()
+                .filter_map(|l| l.route.occurrence())
+                .find(|o| o.id == route.id)
+                .unwrap();
+            assert!(
+                matches!(&native.mechanism, Mechanism::AncestryFeat { pool, .. } if pool.as_deref() == Some("Automaton"))
+            );
+            assert!(native.notes.is_empty());
+            assert_eq!(native.evidence, offer.evidence);
+        }
     }
 }
 

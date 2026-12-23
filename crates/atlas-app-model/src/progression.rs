@@ -578,7 +578,7 @@ pub enum ProgressionAccessMechanismView {
     },
     AncestryFeat {
         trait_key: String,
-        /// The pool name on opted-in reverse ancestry reads.
+        /// The pool name on browser native ancestry links and opted-in reverse ancestry reads.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "openapi", schema(nullable = false))]
         pool: Option<String>,
@@ -973,6 +973,7 @@ pub struct ProgressionDirectoryEntryView {
     pub node: ProgressionSubjectView,
     pub explorable: bool,
     pub source: Option<String>,
+    /// Class key attributes or a distinct archetype feat title, excluding the ordinary dedication name.
     pub detail: Option<String>,
     pub journal: Option<RecordNavigationView>,
     pub heritage_count: usize,
@@ -1192,7 +1193,8 @@ pub struct ProgressionView {
     pub record: ProgressionRecordView,
     pub artifact_generation: String,
     pub result: ProgressionResult,
-    /// Immediate comparable trees only. Omission means the caller did not request evidence.
+    /// Immediate comparable trees only. A root List with fewer than two comparable leaves
+    /// returns an empty list. Omission means the caller did not request evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub prerequisite_branches: Option<Vec<ProgressionPrerequisiteBranchView>>,

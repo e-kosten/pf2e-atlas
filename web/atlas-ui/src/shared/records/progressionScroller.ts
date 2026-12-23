@@ -52,6 +52,16 @@ export function trackProgressionReading(
       // inserted one when another response follows in the next frame.
       if (source === anchor?.pane && source.scrollTop === anchor.adjustedTop) return;
     }
+    // WebKit can focus the enclosing section on tap. Keep the more
+    // specific button under the finger through Draw → Follow.
+    if (
+      inspector &&
+      event.type === "focusin" &&
+      anchor &&
+      event.target instanceof Element &&
+      event.target.contains(anchor.node)
+    )
+      return;
     anchor = undefined;
     if (event.type === "pointerdown" && !inspector) return;
     if (inspector && !pending()) return;

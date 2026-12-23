@@ -216,6 +216,15 @@ function continuation(result: GraphBranchPage, offset: number) {
   return next;
 }
 
+function knownPrerequisites(root: ProgressionGraphRoot, owner: string) {
+  if (root.kind !== "record" || !root.recordRoot) return;
+  const { recordRoot } = root;
+  return owner === recordRoot.record.navigation.record_key
+    ? recordRoot.result.prerequisites
+    : recordRoot.prerequisite_branches?.find((child) => child.record_key === owner)
+        ?.prerequisites;
+}
+
 function branchPageSource(
   root: ProgressionGraphRoot,
   item: GraphItem,
@@ -251,20 +260,8 @@ function branchPageSource(
     } as const;
   }
   const recordKey = subject.record_key;
-  if (
-    root.kind === "record" &&
-    family === "requirements" &&
-    direction === "up" &&
-    offset === 0 &&
-    root.recordRoot
-  ) {
-    const { recordRoot } = root;
-    const prerequisites =
-      recordKey === recordRoot.record.navigation.record_key
-        ? recordRoot.result.prerequisites
-        : recordRoot.prerequisite_branches?.find(
-            (child) => child.record_key === recordKey,
-          )?.prerequisites;
+  if (family === "requirements" && direction === "up" && offset === 0) {
+    const prerequisites = knownPrerequisites(root, recordKey);
     if (prerequisites) {
       const page: GraphBranchPage = { kind: "prerequisites", prerequisites };
       return { kind: "overview", page } as const;
@@ -355,7 +352,9 @@ function scanBranch(
         (page.page.grants || page.page.source_notes)
       )
         outcomePages.push(page.page);
-      for (const choice of branchChoices(item, page)) {
+      for (const choice of branchChoices(item, page, (owner) =>
+        knownPrerequisites(root, owner),
+      )) {
         const existing = choices.get(choice.id);
         if (existing?.kind === "access" && existing.optionRequirements !== undefined)
           continue;

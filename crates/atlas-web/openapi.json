@@ -19601,7 +19601,7 @@
                 "type": "string"
               },
               "pool": {
-                "description": "The pool name on opted-in reverse ancestry reads.",
+                "description": "The pool name on browser native ancestry links and opted-in reverse ancestry reads.",
                 "type": "string"
               },
               "trait_key": {
@@ -19897,6 +19897,7 @@
       "ProgressionDirectoryEntryView": {
         "properties": {
           "detail": {
+            "description": "Class key attributes or a distinct archetype feat title, excluding the ordinary dedication name.",
             "type": [
               "string",
               "null"
@@ -22943,7 +22944,7 @@
             "type": "array"
           },
           "prerequisite_branches": {
-            "description": "Immediate comparable trees only. Omission means the caller did not request evidence.",
+            "description": "Immediate comparable trees only. A root List with fewer than two comparable leaves\nreturns an empty list. Omission means the caller did not request evidence.",
             "items": {
               "$ref": "#/components/schemas/ProgressionPrerequisiteBranchView"
             },

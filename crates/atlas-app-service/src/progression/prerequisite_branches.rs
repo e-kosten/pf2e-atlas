@@ -73,13 +73,20 @@ pub(super) fn project(
     owner: &RecordKey,
     result: &mut ProgressionResult,
 ) -> AppServiceResult<Vec<ProgressionPrerequisiteBranchView>> {
+    let overview = matches!(result, ProgressionResult::Overview(_));
     let tree = match result {
         ProgressionResult::Overview(overview) => &mut overview.prerequisites,
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => prerequisites,
         _ => return Ok(Vec::new()),
     };
-    let keys: Vec<_> = mandatory(tree)
+    let leaves = mandatory(tree);
+    // A List root has no inherited facts. A single comparable leaf cannot
+    // cover itself. Focused trees and graph probes still use that evidence.
+    if overview && leaves.iter().filter(|leaf| leaf.shareable).count() < 2 {
+        return Ok(Vec::new());
+    }
+    let keys: Vec<_> = leaves
         .iter()
         .filter(|leaf| leaf.shareable && leaf.has_prerequisites)
         .filter_map(|leaf| RecordKey::parse(&leaf.navigation.as_ref()?.record_key).ok())
@@ -104,4 +111,34 @@ pub(super) fn project(
             })
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ambiguous_and_qualified_occurrences_cannot_supply_proof() {
+        let record = |path: &str| -> Requirement {
+            serde_json::from_value(serde_json::json!({
+                "body":{"kind":"record", "record_key":"feats:Example000000001", "qualification":"plain"},
+                "navigation":{"record_key":"feats:Example000000001", "embedded_path":[]},
+                "label":"Example", "path":path
+            })).unwrap()
+        };
+        let mut root = record("/requirements");
+        root.body = Body::AllOf {
+            children: vec![record("/first"), record("/second")],
+        };
+        assert!(mandatory(std::slice::from_mut(&mut root)).is_empty());
+        assert!(root.children().iter().all(|item| !item.shareable));
+        let mut one = record("/one");
+        one.link_suffix = Some(" from this archetype".into());
+        assert!(!mandatory(std::slice::from_mut(&mut one))[0].shareable);
+        one.link_suffix = None;
+        if let Body::Record { qualification, .. } = &mut one.body {
+            *qualification = ProgressionRecordQualification::QualifiedIdentity;
+        }
+        assert!(!mandatory(std::slice::from_mut(&mut one))[0].shareable);
+    }
 }

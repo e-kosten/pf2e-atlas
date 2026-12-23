@@ -90,11 +90,13 @@ import {
 import {
   accessSelector,
   providerComparison,
+  levelGroupFacts,
   distinctPrintedLevel,
   routeLevelFact,
   progressionLevelFacts,
   routeLevel,
   accessRouteNotes,
+  declarationRows,
   relationshipNotes,
   qualificationDetails,
   selectorSummary,
@@ -1179,7 +1181,7 @@ function useRecordConnections(
     providersPending: streams.some(
       ({ read, query }) =>
         read.direction === "incoming" &&
-        (read.scope === "companion_access" || read.scope === "outcomes") &&
+        read.scope !== "native_ancestry" &&
         (query.isPending || query.isFetching || query.hasNextPage || query.isError),
     ),
     parts: streams.flatMap((stream) => connectionParts(stream, context)),
@@ -1238,13 +1240,14 @@ function connectionParts(
     }) ?? [];
 
   const groups = withOutcomes(
-    scope === "outcomes" || scope === "companion_access"
-      ? groupedSections(links, ({ route }) =>
-          accessSection(route, direction === "incoming"),
-        )
-      : links.length
-        ? [{ key: sectionKey, title: heading, kind: sectionKey, rows: links }]
-        : [],
+    groupedSections(links, ({ route }) =>
+      accessSection(
+        route,
+        direction === "incoming",
+        undefined,
+        scope === "native_ancestry",
+      ),
+    ),
     pages ?? [],
   );
   if (!groups.length && !query.hasNextPage && !query.error) return [];
@@ -1256,8 +1259,7 @@ function connectionParts(
       rows.map((row) => row.neighbor),
       context.parent,
     );
-    // Keep each declaration as an occurrence, including unresolved choices.
-    // Only its neighbor heading and ordinary reading action are shared.
+    // Counts describe neighbors. Keep every source route for the row details.
     const declarations = new Map<string, ProgressionAccessOccurrenceView[]>();
     const entries = rows.filter(({ neighbor, route }) => {
       if (
@@ -1274,8 +1276,7 @@ function connectionParts(
       return siblings.length === 1;
     });
     const incomingDeclarations =
-      scope === "declared_grants" &&
-      direction === "incoming" &&
+      group.kind === "granted_by" &&
       entries.length > 0 &&
       rows.every(({ route }) => route.kind === "declared_grant");
     const partial = query.hasNextPage || query.isFetching || Boolean(query.error);
@@ -1319,9 +1320,11 @@ function connectionParts(
                   : undefined;
               const multiple = siblings && siblings.length > 1;
               const comparison =
-                scope === "native_ancestry"
+                group.kind === "native_ancestry"
                   ? providerComparison([route], context.parent?.level, neighbor.label)
-                  : undefined;
+                  : group.kind === "providers" && siblings
+                    ? providerComparison(siblings, context.parent?.level)
+                    : undefined;
               const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
               const routeFact =
                 "mechanism" in route ? routeLevelFact(route) : undefined;
@@ -1391,13 +1394,14 @@ function connectionParts(
                         />
                       )
                     }
-                  />
-                  <AccessQualifications
-                    occurrences={siblings ?? ("mechanism" in route ? [route] : [])}
-                    ordinaryRead={read}
-                    incoming={direction === "incoming"}
-                    context={rowContext}
-                  />
+                  >
+                    <AccessQualifications
+                      occurrences={siblings ?? ("mechanism" in route ? [route] : [])}
+                      ordinaryRead={read}
+                      incoming={direction === "incoming"}
+                      context={rowContext}
+                    />
+                  </ProgressionRelationshipIdentity>
                 </li>
               );
             }}
@@ -1597,14 +1601,16 @@ function AccessQualifications({
           </div>
         ))}
         {source && (
-          <ProgressionRecordLink
-            navigation={source}
-            context={context}
-            occurrence={occurrence.id}
-            secondary
-          >
-            Read rule
-          </ProgressionRecordLink>
+          <div className="record-progression__meta">
+            <ProgressionRecordLink
+              navigation={source}
+              context={context}
+              occurrence={occurrence.id}
+              secondary
+            >
+              Read rule
+            </ProgressionRecordLink>
+          </div>
         )}
       </>
     );
@@ -1612,7 +1618,7 @@ function AccessQualifications({
   if (!grouped) return occurrences.length ? qualificationFor(occurrences[0]) : null;
   return (
     <ul className="record-progression__access-offerings">
-      {occurrences.map((route) => {
+      {declarationRows(occurrences).map(({ route, count }) => {
         const level = routeLevelFact(route);
         const listing = connectionRuleLink(route)?.navigation;
         const details = selectionDetails(route, selectionNotes);
@@ -1622,6 +1628,7 @@ function AccessQualifications({
             {!paired && (
               <>
                 {details?.pick ?? route.label}
+                {count > 1 && ` (${count} declarations)`}
                 {level && ` · ${level}`}
               </>
             )}
@@ -1687,11 +1694,18 @@ function AccessEntry({
         ]
       : [];
   const decision = route && selectionDetails(route, selectionNotes);
-  const comparison =
-    kind === "access_providers" && !group && !ancestryPools.length
+  const provider =
+    kind === "access_providers" && !group?.dedications && !ancestryPools.length
       ? providerComparison(entry.routes, context.parent?.level)
       : undefined;
-  const detailsNotes = comparison ? [] : [...(decision?.notes ?? route?.notes ?? [])];
+  const sharedLevel = group?.level != null;
+  const comparison = sharedLevel ? undefined : provider;
+  const detailsNotes = comparison
+    ? []
+    : (decision?.notes ??
+      (sharedLevel ? levelGroupFacts(route, provider) : undefined) ??
+      route?.notes ??
+      []);
   const rowContext = { ...context, path: [...context.path, kind, entry.id] };
   const dedication = selector && group?.dedications?.get(selector.dedication);
   const owner =
@@ -1706,7 +1720,6 @@ function AccessEntry({
       (record) => record.navigation.record_key === selector.dedication,
     );
   const contexts = entry.context.filter((record) => record !== owner && record !== via);
-  const sharedLevel = group?.level != null;
   const incoming =
     sharedLevel && route
       ? qualificationDetails(route, "incoming", entry.navigation)
@@ -1791,9 +1804,7 @@ function AccessEntry({
               ]
         }
         metadata={
-          (!sharedLevel ||
-            (route?.mechanism.kind === "archetype_feat" &&
-              route.mechanism.skill_feat)) &&
+          !sharedLevel &&
           !group?.dedications &&
           (kind === "access_pool" || kind === "access_providers") &&
           !ancestryPools.length &&

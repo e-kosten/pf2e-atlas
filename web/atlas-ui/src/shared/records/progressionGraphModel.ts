@@ -362,12 +362,48 @@ function prerequisiteChoice(
   };
 }
 
-function* dependentChoices(source: string, entry: ProgressionEntryView) {
+type PrerequisiteLookup = (owner: string) => ProgressionRequirementView[] | undefined;
+
+// Reverse pages carry the authored witnesses without the root's overlap proof.
+// Reuse that proof only for the identical occurrence in this generation.
+function dependentRequirements(
+  entry: ProgressionEntryView,
+  lookup?: PrerequisiteLookup,
+) {
+  const known = lookup?.(entry.navigation.record_key);
+  if (!known || entry.witnesses.some((w) => w.alternative)) return entry.requirements;
+  const evidence = flatPrerequisites(known);
+  const actual = flatPrerequisites(entry.requirements);
+  if (!evidence || !actual || evidence.length !== actual.length)
+    return entry.requirements;
+  const same = actual.every((leaf, i) => {
+    const proof = evidence[i];
+    return (
+      leaf.path === proof.path &&
+      leaf.body.kind === proof.body.kind &&
+      leaf.link_suffix === proof.link_suffix &&
+      leaf.subject_key === proof.subject_key &&
+      (leaf.body.kind !== "record" ||
+        (proof.body.kind === "record" &&
+          leaf.body.record_key === proof.body.record_key &&
+          leaf.body.qualification === proof.body.qualification)) &&
+      recordNavigationIdentity(leaf.navigation?.record_key ?? null, leaf.navigation) ===
+        recordNavigationIdentity(proof.navigation?.record_key ?? null, proof.navigation)
+    );
+  });
+  return same ? known : entry.requirements;
+}
+
+function* dependentChoices(
+  source: string,
+  entry: ProgressionEntryView,
+  lookup?: PrerequisiteLookup,
+) {
   const item = entryItem(entry);
   const owner = graphItemId(item)!;
   if (owner === source) return;
   const paths = new Map(entry.witnesses.map((witness) => [witness.path, witness]));
-  const { group, clauses } = independentClauses(entry.requirements);
+  const { group, clauses } = independentClauses(dependentRequirements(entry, lookup));
   function* visit(
     node: ProgressionRequirementView,
     clause: ProgressionRequirementView,
@@ -402,6 +438,7 @@ function* dependentChoices(source: string, entry: ProgressionEntryView) {
 export function* branchChoices(
   item: GraphItem,
   view: GraphBranchPage,
+  lookup?: PrerequisiteLookup,
 ): Generator<GraphChoice> {
   const id = graphItemId(item);
   if (!id) return;
@@ -427,7 +464,7 @@ export function* branchChoices(
   function* routes(entries: ProgressionEntryView[], incoming: boolean) {
     for (const record of entries) {
       if (recordId(record.navigation) === id) continue;
-      if (!incoming) yield* dependentChoices(id!, record);
+      if (!incoming) yield* dependentChoices(id!, record, lookup);
       for (const route of record.routes ?? [])
         yield access(
           entryItem(record),
@@ -448,11 +485,13 @@ export function* branchChoices(
         );
         yield { ...link, fromLink: true };
       }
-      for (const record of view.page.dependents) yield* dependentChoices(id, record);
+      for (const record of view.page.dependents)
+        yield* dependentChoices(id, record, lookup);
       yield* routes(view.page.record_routes ?? [], view.direction === "incoming");
       break;
     case "required_by":
-      for (const record of view.page.entries) yield* dependentChoices(id, record);
+      for (const record of view.page.entries)
+        yield* dependentChoices(id, record, lookup);
       break;
     case "prerequisites": {
       const { group, clauses } = independentClauses(view.prerequisites);

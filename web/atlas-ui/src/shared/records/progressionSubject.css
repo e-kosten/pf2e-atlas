@@ -380,8 +380,7 @@
   gap: var(--space-micro) var(--space-group);
   font-variant-numeric: tabular-nums;
 }
-.record-progression__meta,
-.record-progression__witness {
+.record-progression__meta {
   color: var(--muted);
   font-size: 0.875rem;
   line-height: 1.25rem;
@@ -481,7 +480,7 @@
     min-inline-size: var(--progression-action-size);
   }
 }
-.record-progression__access .record-progression__access-offerings,
+.record-progression .record-progression__access-offerings,
 .record-progression__access .record-progression__access-details {
   display: grid;
   gap: var(--space-micro);

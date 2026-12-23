@@ -1,4 +1,4 @@
-import { qualificationDetails } from "./progressionAccessPresentation";
+import { declarationRows, qualificationDetails } from "./progressionAccessPresentation";
 import { expect, it } from "vitest";
 import type {
   ProgressionAccessOccurrenceView,
@@ -155,4 +155,48 @@ it("offers the provider reading for an unresolved declaration only", () => {
   }
   route.award!.receipt.declaration = { evaluation: "on_grant" };
   expect(qualificationDetails(route, "edge")?.source).toBeUndefined();
+});
+
+it("counts repeated declarations without merging different destinations or qualifications", () => {
+  function declaration(
+    id: string,
+    navigation = journal,
+  ): ProgressionAccessOccurrenceView {
+    const field = `/system/rules/${id}/uuid`;
+    return {
+      id,
+      provider: journal.record_key,
+      target: "target",
+      label: "Grant rule",
+      kind: "declared_grant",
+      mechanism: { kind: "declared_grant" },
+      award: {
+        timing: { trigger: "unknown", earliest_level: null },
+        receipt: { target: "target", field, lane: "declared", role: "display_only" },
+      },
+      evidence: [
+        {
+          kind: "grant",
+          navigation,
+          location: { record: journal.record_key, field, embedded_path: [] },
+        },
+      ],
+    };
+  }
+  const first = declaration("0");
+  const unique = declaration("2", passage("Different rule", 2));
+  const waived = declaration("3");
+  waived.qualification = {
+    route_requirements: { kind: "waived" },
+    prerequisite_policy: "waived",
+  };
+  const routes = [first, declaration("1"), unique, waived];
+  expect(declarationRows(routes)).toEqual([
+    { route: first, count: 2 },
+    { route: unique, count: 1 },
+    { route: waived, count: 1 },
+  ]);
+  expect(routes.map((r) => r.award?.receipt.field)).toEqual(
+    routes.map((r) => `/system/rules/${r.id}/uuid`),
+  );
 });

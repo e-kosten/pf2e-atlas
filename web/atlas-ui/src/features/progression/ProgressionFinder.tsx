@@ -28,6 +28,7 @@ import {
 } from "react";
 import { AtlasButtonLink, AtlasLink } from "../../app/AtlasLink";
 import {
+  browseCategories,
   limitProgressionText,
   type ProgressionResults,
 } from "../../app/progressionLocation";
@@ -56,13 +57,14 @@ import {
   progressionNeedsReload,
 } from "../../shared/records/recordExploreQueries";
 
-const categories: { id: ProgressionBrowseCategory; label: string }[] = [
-  { id: "skills", label: "Skills" },
-  { id: "classes", label: "Classes" },
-  { id: "archetypes", label: "Archetypes" },
-  { id: "ancestries", label: "Ancestries" },
-  { id: "companions", label: "Companions" },
-];
+const categoryPresentation = {
+  skills: { label: "Skills", icon: GraduationCap },
+  classes: { label: "Classes", icon: Shield },
+  archetypes: { label: "Archetypes", icon: Swords },
+  ancestries: { label: "Ancestries", icon: Dna },
+  companions: { label: "Companions", icon: PawPrint },
+} satisfies Record<ProgressionBrowseCategory, { label: string; icon: typeof Shield }>;
+const categories = browseCategories.map((id) => ({ id, ...categoryPresentation[id] }));
 
 export type FinderBookmark = {
   scroll: number;
@@ -129,9 +131,7 @@ export function ProgressionFinder({
     : { kind: "browse", category: draft.category };
   const pendingText = !!text && text !== settledText;
   const label =
-    input.kind === "search"
-      ? input.text
-      : categories.find((category) => category.id === input.category)?.label;
+    input.kind === "search" ? input.text : categoryPresentation[input.category].label;
   const query = useInfiniteQuery<
     FinderPage,
     Error,
@@ -626,14 +626,6 @@ function jumpToHeading(id: string) {
 }
 
 type Jump = { id: string; label: string; sub: boolean };
-const icons = {
-  skills: GraduationCap,
-  classes: Shield,
-  archetypes: Swords,
-  ancestries: Dna,
-  companions: PawPrint,
-};
-
 function BrowseIndex({
   selected,
   select,
@@ -666,8 +658,7 @@ function BrowseIndex({
         role="group"
         aria-label="Browse by category"
       >
-        {categories.map(({ id, label }) => {
-          const Icon = icons[id];
+        {categories.map(({ id, label, icon: Icon }) => {
           return (
             <Button
               key={id}
@@ -917,7 +908,7 @@ function DirectoryEntries({
                     title={explorable ? subjectLink(node) : node.label}
                     actions={actions}
                   />
-                  {archetype && detail && detail !== node.label + " Dedication" && (
+                  {archetype && detail && (
                     <div className="progression-directory__dedication">{detail}</div>
                   )}
                 </div>

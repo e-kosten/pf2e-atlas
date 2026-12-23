@@ -21,6 +21,8 @@ import { ProgressionError } from "./ProgressionError";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
 import {
   accessRouteNotes,
+  declarationRows,
+  ancestryPoolNotes,
   progressionLevelFacts,
   routeLevel,
   distinctPrintedLevel,
@@ -168,7 +170,7 @@ export function ProgressionConnectionDetails({
           <div className="progression-graph__requirements">
             {routes.length > 0 && (
               <ul className="progression-graph__rows progression-graph__connection-routes">
-                {routes.map((route) => {
+                {declarationRows(routes).map(({ route, count }) => {
                   const provider =
                     "companion_provider" in route
                       ? route.companion_provider
@@ -209,6 +211,7 @@ export function ProgressionConnectionDetails({
                         <ProgressionRelationshipIdentity
                           title={<strong>{description}</strong>}
                           facts={[
+                            ...(count > 1 ? [count + " declarations"] : []),
                             ...(route.label === description || route.kind === "effect"
                               ? []
                               : [route.label]),
@@ -218,11 +221,13 @@ export function ProgressionConnectionDetails({
                           ]}
                         />
                       )}
-                      {accessRouteNotes(route).map((note, index) => (
-                        <div className="progression-graph__meta" key={index}>
-                          {note}
-                        </div>
-                      ))}
+                      {[...accessRouteNotes(route), ...ancestryPoolNotes(route)].map(
+                        (note, index) => (
+                          <div className="progression-graph__meta" key={index}>
+                            {note}
+                          </div>
+                        ),
+                      )}
                       {details && (
                         <>
                           <ProgressionEntryEvidence

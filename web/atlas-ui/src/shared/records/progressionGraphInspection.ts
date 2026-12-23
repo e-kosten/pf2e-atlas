@@ -45,6 +45,7 @@ import {
 import {
   progressionLevelFacts,
   providerComparison,
+  qualificationDetails,
   relationshipNotes,
   inheritedTiming,
   selectorSummary,
@@ -173,6 +174,14 @@ export function inspectorRowPresentation(
           groupKind === "native_ancestry" ? item.label : undefined,
         )
       : undefined;
+  if (
+    comparison &&
+    accessRoute?.kind === "offer" &&
+    accessRoute.mechanism.kind === "declared_grant"
+  ) {
+    const condition = qualificationDetails(accessRoute, "incoming");
+    if (condition) comparison.notes.push(...condition.notes);
+  }
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
     if (route.kind === "companion_access" || route.kind === "companion_choice")
@@ -557,7 +566,8 @@ export function orderProviderRows(rows: readonly InspectorRow[]) {
       !("choice" in row) ||
       row.choice.kind !== "access" ||
       !("mechanism" in row.choice.route) ||
-      row.choice.route.mechanism.kind === "ancestry_feat"
+      row.choice.route.mechanism.kind === "ancestry_feat" ||
+      row.choice.route.mechanism.kind === "declared_grant"
     ) {
       other.push(row);
       continue;

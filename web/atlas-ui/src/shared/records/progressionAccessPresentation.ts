@@ -7,6 +7,40 @@ import type {
 } from "../../generated/atlas";
 import { recordNavigationIdentity } from "./recordNavigationIdentity";
 
+// Repeated declarations may differ only by the source field that recorded
+// each occurrence. Count those for display, keeping all routes for graph
+// operations and any distinct condition, qualification or read destination.
+export function declarationRows<T extends ProgressionPathAccessView>(
+  routes: readonly T[],
+) {
+  const rows: { route: T; count: number }[] = [];
+  const seen = new Map<string, (typeof rows)[number]>();
+  for (const route of routes) {
+    const row = { route, count: 1 };
+    if (routes.length > 1 && route.kind === "declared_grant" && route.award) {
+      const { award, evidence } = route;
+      const key = JSON.stringify({
+        ...route,
+        id: undefined,
+        award: { ...award, receipt: { ...award.receipt, field: undefined } },
+        evidence: evidence?.map((item) =>
+          item.kind === "grant" && item.location.field === award.receipt.field
+            ? { ...item, location: { ...item.location, field: undefined } }
+            : item,
+        ),
+      });
+      const same = seen.get(key);
+      if (same) {
+        same.count++;
+        continue;
+      }
+      seen.set(key, row);
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
 // Use the provider's attainable timing, not the inherited feat's threshold.
 export function inheritedTiming(route: ProgressionPathAccessView) {
   if (route.kind !== "effect" || !route.outcome.inherited_from) return;
@@ -113,20 +147,30 @@ export function providerComparison(
         : "Offered at level " + level;
   const printed = distinctPrintedLevel(first);
   const notes = routes.flatMap((r) => accessRouteNotes(r));
-  // The native stream names the pool in its own row. A different pool
-  // or additional note stays visible and the source route remains intact.
-  if (
-    nativeLabel &&
-    mechanism.kind === "ancestry_feat" &&
-    notes.length === 1 &&
-    notes[0] === nativeLabel + " ancestry feat pool"
-  )
-    notes.pop();
+  if (nativeLabel) notes.push(...ancestryPoolNotes(first, nativeLabel));
   if (printed != null && printed !== targetLevel)
     notes.unshift("Printed level " + printed);
   if (mechanism.kind === "ancestry_feat" && timing)
     return { role: role + " " + timing, timing: undefined, notes, paired };
   return { role, timing, notes, paired };
+}
+
+// Native access already names the ancestry. Connection details have no such heading.
+export function ancestryPoolNotes(route: ProgressionPathAccessView, named?: string) {
+  if (!("mechanism" in route) || route.mechanism.kind !== "ancestry_feat") return [];
+  const pool = route.mechanism.pool;
+  return pool && pool !== named ? [pool + " ancestry feat pool"] : [];
+}
+
+// Level groups already supply the pool role and timing. Keep the individual
+// skill designation, printed-level exception and every provider-specific note.
+export function levelGroupFacts(
+  route: ProgressionPathAccessView | undefined,
+  comparison: ReturnType<typeof providerComparison>,
+) {
+  if (!comparison || route?.kind !== "offer") return;
+  const skill = route.mechanism.kind === "archetype_feat" && route.mechanism.skill_feat;
+  return skill ? [comparison.role, ...comparison.notes] : comparison.notes;
 }
 
 export function selectorSummary(selector: ProgressionSelectorView): string[] {

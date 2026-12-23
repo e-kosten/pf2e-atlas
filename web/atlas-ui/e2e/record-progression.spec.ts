@@ -7,6 +7,9 @@ import type {
 } from "../src/generated/atlas";
 
 // Exact RecordKeys from the managed PF2e source pin.
+const FRIGHTENED = "conditionitems:TBSHQspnbcqxsmjL";
+const RISKY_SURGERY = "feats-srd:bkZgWFSFV4cAf5Ot";
+const SENSE_THE_UNSEEN = "feats-srd:DM9rjXZrmx2MFX7k";
 const BATTLE_MEDICINE = "feats-srd:wYerMk6F1RZb0Fwt";
 const MEDIC = "feats-srd:MJg24e9fJd7OASvF";
 const DOCTORS_VISITATION = "feats-srd:1fBHZpM3Z3MQtzvi";
@@ -865,6 +868,31 @@ test("shows the two Medic prerequisites without an extra conjunction row", async
   await expect(trained).toHaveCount(1);
   await expect(battle).toHaveCount(1);
   await expect(all).toHaveCount(0);
+
+  await entry
+    .getByRole("button", { name: "Remove from graph for Prerequisites" })
+    .click();
+  await expect(trained).toHaveCount(0);
+  const canvas = page.locator(".progression-graph__viewport");
+  await canvas
+    .getByRole("button", {
+      name: "Inspect downstream connections for Trained in Medicine",
+    })
+    .press("Enter");
+  await entry
+    .getByRole("button", { name: "Draw Battle Medicine in graph" })
+    .press("Enter");
+  await expect(trained).toHaveCount(1);
+  await expect(all).toHaveCount(0);
+  await canvas
+    .getByRole("button", { name: /^Medic Dedication/ })
+    .first()
+    .press("Enter");
+  await expect(
+    prerequisites.getByRole("button", {
+      name: "Draw direct line for Trained in Medicine",
+    }),
+  ).toBeVisible();
 });
 
 test("restores the selected graph entries on Back and Forward after following nodes", async ({
@@ -2383,73 +2411,109 @@ test("scrolls the stacked inspector and drawing together in the reader", async (
   ).toBeFocused();
 });
 
-test("keeps the drawn phone row under the same touch point when earlier grants arrive", async ({
-  browser,
-  baseURL,
-}) => {
-  const context = await browser.newContext({
-    baseURL,
-    viewport: { width: 320, height: 740 },
-    hasTouch: true,
-    isMobile: true,
-    reducedMotion: "reduce",
+for (const { key, label, inspect, draw, focusSection, title } of [
+  { key: MEDIC, label: "Battle Medicine", title: "a Follow button without Details" },
+  {
+    key: MEDIC,
+    label: "Doctor's Visitation",
+    draw: true,
+    focusSection: true,
+    title: "a drawn phone row when the browser focuses its section",
+  },
+  {
+    key: WERECREATURE,
+    label: "Animal Fleetness",
+    inspect: "Werecreature Dedication",
+    draw: true,
+    title: "the drawn phone row when earlier grants arrive",
+  },
+]) {
+  test(`keeps ${title} at the same touch point`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({
+      baseURL,
+      viewport: focusSection
+        ? { width: 360, height: 750 }
+        : { width: 320, height: 740 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    const gate = Promise.withResolvers<void>();
+    try {
+      const page = await context.newPage();
+      await page.route("**/api/records/progression", async (route) => {
+        const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+        if (
+          record_key === key &&
+          read.kind === "graph" &&
+          read.direction === "outgoing" &&
+          !read.offset
+        )
+          await gate.promise;
+        await route.continue();
+      });
+      await page.goto(
+        `/records/${key}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+      );
+      if (inspect)
+        await page
+          .getByRole("button", {
+            name: `Inspect downstream connections for ${inspect}`,
+          })
+          .tap();
+      const inspector = graphEntry(page);
+      await expect(inspector.locator("[data-inspecting]")).toBeVisible();
+      const action = (verb: string) =>
+        inspector
+          .getByRole("button", {
+            name: `${verb} ${label} in graph`,
+            exact: true,
+          })
+          .first();
+      // Exercise the WebKit tap sequence even on engines with native anchoring.
+      if (focusSection)
+        await page.addStyleTag({ content: "html { overflow-anchor: none }" });
+      const initial = action(draw ? "Draw" : "Follow");
+      await initial.evaluate((button) => button.scrollIntoView({ block: "center" }));
+      if (draw) await initial.tap();
+      const follow = action("Follow");
+      await expect(follow).toBeInViewport();
+      if (focusSection)
+        await follow.evaluate((button) =>
+          button
+            .closest<HTMLElement>("[data-inspector-direction]")
+            ?.focus({ preventScroll: true }),
+        );
+      const point = await follow.evaluate((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      });
+      gate.resolve();
+      await expect(inspector.locator("[data-inspecting]")).toHaveCount(0);
+      if (inspect)
+        await expect(
+          inspector.getByRole("button", {
+            name: "Draw downstream connections on graph",
+          }),
+        ).toBeVisible();
+      await expect(follow).toBeInViewport();
+      expect(
+        await follow.evaluate(
+          (button, point) =>
+            button.contains(document.elementFromPoint(point.x, point.y)),
+          point,
+        ),
+      ).toBe(true);
+      await page.touchscreen.tap(point.x, point.y);
+      await expect(
+        inspector.getByRole("heading", { name: label, exact: true }),
+      ).toBeFocused();
+    } finally {
+      gate.resolve();
+      await context.close();
+    }
   });
-  const gate = Promise.withResolvers<void>();
-  try {
-    const page = await context.newPage();
-    await page.route("**/api/records/progression", async (route) => {
-      const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
-      if (
-        record_key === WERECREATURE &&
-        read.kind === "graph" &&
-        read.direction === "outgoing" &&
-        read.offset === 0
-      )
-        await gate.promise;
-      await route.continue();
-    });
-    await page.goto(
-      `/records/${WERECREATURE}?record_view=explore&record_tab=progression&record_progression_view=graph`,
-    );
-    await page
-      .getByRole("button", {
-        name: "Inspect downstream connections for Werecreature Dedication",
-      })
-      .tap();
-    const inspector = graphEntry(page);
-    const draw = inspector.getByRole("button", {
-      name: "Draw Animal Fleetness in graph",
-    });
-    await draw.evaluate((button) => button.scrollIntoView({ block: "center" }));
-    await draw.tap();
-    const follow = inspector.getByRole("button", {
-      name: "Follow Animal Fleetness in graph",
-    });
-    await expect(follow).toBeInViewport();
-    const point = await follow.evaluate((button) => {
-      const { x, y, width, height } = button.getBoundingClientRect();
-      return { x: x + width / 2, y: y + height / 2 };
-    });
-    gate.resolve();
-    await expect(
-      inspector.getByRole("button", { name: "Draw downstream connections on graph" }),
-    ).toBeVisible();
-    await expect(follow).toBeInViewport();
-    expect(
-      await follow.evaluate(
-        (button, point) => button.contains(document.elementFromPoint(point.x, point.y)),
-        point,
-      ),
-    ).toBe(true);
-    await page.touchscreen.tap(point.x, point.y);
-    await expect(
-      inspector.getByRole("heading", { name: "Animal Fleetness" }),
-    ).toBeFocused();
-  } finally {
-    gate.resolve();
-    await context.close();
-  }
-});
+}
 
 test("inspects an oversized phone branch and returns to the graph after drawing one route", async ({
   browser,
@@ -5484,6 +5548,149 @@ test("names the dedication for selector pairs in Graph", async ({ page }) => {
       .locator(".progression-dedication")
       .getByText("Wizard Dedication", { exact: true }),
   ).toBeVisible();
+});
+
+test("counts the same declared options it draws and opens, retaining both conditions", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=" + FRIGHTENED + "&view=graph");
+  const entry = graphEntry(page);
+  await expect(
+    entry.getByRole("heading", { name: "Declared grants (7)" }),
+  ).toBeVisible();
+  await expect(entry.locator("[data-inspector-row]")).toHaveCount(7);
+  await entry.getByRole("button", { name: "Draw Effect: Blood Wake in graph" }).click();
+  await expect(
+    entry.getByRole("button", { name: "Follow Effect: Blood Wake in graph" }),
+  ).toBeVisible();
+  await expect(
+    graphConnection(page, /^Effect: Blood Wake declares a grant · Frightened$/),
+  ).toHaveCount(1);
+  await entry.getByRole("button", { name: "Details for Effect: Blood Wake" }).click();
+  const details = page.locator(".progression-graph__connection-layer");
+  for (const condition of ["Failure", "Critical Failure"]) {
+    await expect(
+      details.getByText("Granted if you choose " + condition, { exact: true }),
+    ).toBeVisible();
+  }
+});
+
+test("counts identical declarations once per source without duplicating the rule link", async ({
+  page,
+}) => {
+  const path = "/characters/progression?record=conditionitems:lDVqvLKA6eF3Df60&view=";
+  await page.goto(path + "list");
+  const list = page.locator(".progression-list-reading");
+  await expect(
+    list.getByText("Grant rule (4 declarations)", { exact: true }),
+  ).toHaveCount(3);
+  await page.goto(
+    "/characters/progression?record=classfeatures:RI2UHuUZd3TC1OE8&view=list",
+  );
+  const outgoing = list
+    .locator(".record-progression__access-offerings > li")
+    .filter({ hasText: "4 declarations" });
+  await expect(outgoing.getByRole("link", { name: "Read rule" })).toBeVisible();
+  await expect(outgoing).toHaveText("Grant rule (4 declarations) Read rule", {
+    useInnerText: true,
+  });
+  await page.goto(path + "graph");
+  const entry = graphEntry(page);
+  await expect(
+    entry.getByRole("heading", { name: "Declared grants (10)" }),
+  ).toBeVisible();
+  await entry
+    .getByRole("button", { name: "Details for Curse of Engulfing Flames" })
+    .click();
+  const details = page.locator(".progression-graph__connection-layer");
+  await expect(details.getByText("4 declarations", { exact: true })).toBeVisible();
+  await expect(
+    details.getByRole("link", { name: "Read requirements rule" }),
+  ).toHaveCount(1);
+});
+
+test("waits for later declared choices before counting providers and keeps true grants separate", async ({
+  page,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  let rest: ProgressionView | undefined;
+  await page.route("**/api/records/progression", async (route) => {
+    const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+    if (
+      record_key !== RISKY_SURGERY ||
+      read.kind !== "graph" ||
+      read.direction !== "incoming" ||
+      read.scope !== "declared_grants"
+    )
+      return route.continue();
+    if (read.offset === 0) {
+      const response = await route.fetch();
+      const view: ProgressionView = await response.json();
+      if (view.result.kind !== "graph") throw new Error("Expected a scoped graph read");
+      const { page: first } = view.result;
+      const offers = first.links.filter((link) => link.route.kind === "offer");
+      rest = {
+        ...view,
+        result: { ...view.result, offset: 72, page: { ...first, links: offers } },
+      };
+      first.links = first.links.filter((link) => link.route.kind !== "offer");
+      first.next_offset = 72;
+      return route.fulfill({ response, json: view });
+    }
+    await gate.promise;
+    return route.fulfill({
+      json: rest,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+    });
+  });
+  await page.goto("/characters/progression?record=" + RISKY_SURGERY + "&view=list");
+  const list = page.locator(".progression-list-reading");
+  const providers = list.getByRole("region", { name: /^Available through/ });
+  try {
+    await expect(
+      providers.getByText("General Training", { exact: true }),
+    ).toBeVisible();
+    await expect(list.getByText("Barber", { exact: true })).toBeVisible();
+    await expect(providers.getByRole("heading").first()).toHaveText(
+      "Available through",
+    );
+  } finally {
+    gate.resolve();
+  }
+  await expect(providers.getByRole("heading").first()).toHaveText(
+    "Available through (2)",
+  );
+  await expect(providers).toContainText("Granted if you choose Risky Surgery");
+  await expect(list.getByRole("heading", { name: "Declared grants" })).toHaveText(
+    "Declared grants (3)",
+  );
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  const graph = graphEntry(page);
+  const access = graph.getByRole("region", { name: "Available through", exact: true });
+  await expect(access).toContainText("Corpse Stitcher");
+  await expect(access).toContainText("Granted if you choose Risky Surgery");
+  const grants = graph.getByRole("region", { name: "Declared grants", exact: true });
+  await expect(grants).toContainText("Barber");
+  await expect(grants).not.toContainText("Corpse Stitcher");
+});
+
+test("preserves a provider exception under a shared level in both views", async ({
+  page,
+}) => {
+  for (const view of ["list", "graph"]) {
+    await page.goto(
+      "/characters/progression?record=" + SENSE_THE_UNSEEN + "&view=" + view,
+    );
+    const scope =
+      view === "graph" ? graphEntry(page) : page.locator(".progression-list-reading");
+    await expect(scope.getByText("Archetypes (1) · Offered at level 14")).toBeVisible();
+    const row = scope
+      .getByText("Chelaxian Scion Dedication", { exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(row).toContainText("Charthagnion");
+  }
 });
 
 test("keeps separate source declarations under the same neighbor in both directions", async ({

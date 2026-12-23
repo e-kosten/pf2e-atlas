@@ -6,7 +6,11 @@ import {
 import { conditionRows } from "./progressionRequirements";
 import { ProgressionInspectorGroup } from "./ProgressionInspectorGroup";
 import { requirementPhrase } from "./progressionRequirementPresentation";
-import { accessSelector, qualificationDetails } from "./progressionAccessPresentation";
+import {
+  accessSelector,
+  levelGroupFacts,
+  qualificationDetails,
+} from "./progressionAccessPresentation";
 import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
 import { recordCaptions } from "./progressionRecordIdentity";
 import { requirementChildren } from "./progressionRequirements";
@@ -1723,7 +1727,7 @@ function GraphSection({
               levels.map((child) => renderGroup(child, true))
             ) : (
               <InspectionRows
-                rows={grouped ? display : group.rows}
+                rows={display}
                 group={
                   grouped ||
                   group.declaredGrants ||
@@ -1885,23 +1889,13 @@ function InspectionRows({
             ? selector.dedication_title
             : undefined;
         const caption = captionFor(display, subgroup?.mixedKinds);
-        const comparison = !subgroup ? display.comparison : undefined;
-        const summary = comparison
-          ? []
-          : subgroup?.level != null &&
-              choice?.kind === "access" &&
-              choice.route.kind === "offer"
-            ? [
-                ...(choice.route.printed_level != null &&
-                choice.route.printed_level !== subject.level
-                  ? ["Printed level " + choice.route.printed_level]
-                  : []),
-                ...(choice.route.mechanism.kind === "archetype_feat" &&
-                choice.route.mechanism.skill_feat
-                  ? [choice.route.label]
-                  : []),
-              ]
-            : facts;
+        const shared =
+          subgroup?.level != null && choice?.kind === "access"
+            ? levelGroupFacts(choice.route, display.comparison)
+            : undefined;
+        const comparison =
+          shared || subgroup?.dedications ? undefined : display.comparison;
+        const summary = comparison ? [] : (shared ?? facts);
         const actionLabel = caption?.disambiguates
           ? label + " (" + caption.text + ")"
           : label;
