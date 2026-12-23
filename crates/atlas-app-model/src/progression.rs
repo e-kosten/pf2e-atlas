@@ -546,6 +546,10 @@ pub struct ProgressionEntryEvidenceView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAwardView {
     pub receipt: atlas_domain::Receipt,
+    /// The class whose levels govern this spell award, when applicable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_class: Option<String>,
     pub timing: atlas_domain::OutcomeTiming,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]

@@ -211,9 +211,8 @@ export function accessSection(
     case "fixed_grant":
       return section(
         "fixed_grants",
-        route.award?.receipt.spell?.kind === "psi_cantrip" ||
-          route.award?.receipt.spell?.kind === "repertoire"
-          ? "Psychic class spells"
+        route.award?.spell_class
+          ? route.award.spell_class + " class spells"
           : family?.details.kind === "archetype"
             ? "Granted by the dedication"
             : undefined,

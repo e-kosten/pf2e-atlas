@@ -134,10 +134,10 @@ export function providerComparison(
   const spell = first.award?.receipt.spell;
   if (spell && !first.award?.receipt.contributor && routes.length === 1) {
     const level = routeLevel(first);
-    const psychic = spell.kind === "psi_cantrip" || spell.kind === "repertoire";
+    const spellClass = first.award?.spell_class;
     const timing =
-      psychic && level != null
-        ? "Psychic level " + level
+      spellClass && level != null
+        ? spellClass + " level " + level
         : first.kind === "offer" && level != null
           ? "Offered at level " + level
           : routeLevelFact(first);

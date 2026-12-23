@@ -7595,6 +7595,8 @@ export interface ProgressionAwardView {
   condition?: Condition;
   description?: string;
   receipt: Receipt;
+  /** The class whose levels govern this spell award, when applicable. */
+  spell_class?: string;
   timing: OutcomeTiming;
 }
 

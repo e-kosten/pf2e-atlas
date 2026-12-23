@@ -104,12 +104,13 @@ pub(super) fn pools(
         result.push(entry);
     }
     if grants.contains(&ProgressionAccessKind::FixedGrant) {
-        let title = if atlas_record::progression::is_psychic_mind(&record.key) {
-            "Psychic class spells"
-        } else {
-            "Fixed grants"
-        };
-        result.push(pool(Pool::FixedGrants, title, Vec::new()));
+        let title = super::qualification::spell_class(&record.key)
+            .map(|class| format!("{class} class spells"));
+        result.push(pool(
+            Pool::FixedGrants,
+            title.as_deref().unwrap_or("Fixed grants"),
+            Vec::new(),
+        ));
     }
     Ok(result)
 }

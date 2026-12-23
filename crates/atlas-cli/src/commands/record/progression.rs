@@ -1063,10 +1063,11 @@ fn connection_rows(
                 .find(|l| l.route.id() == relation.id)
                 .and_then(|l| l.contribution.as_ref())
             {
-                let action = if c.picks.is_some() {
-                    "Offered by"
-                } else {
-                    "Conditionally granted by"
+                let action = match c.role {
+                    atlas_domain::query::ContributionRole::Offers => "Offered by",
+                    atlas_domain::query::ContributionRole::ConditionalGrants => {
+                        "Conditionally granted by"
+                    }
                 };
                 line(
                     4,
@@ -1210,18 +1211,14 @@ fn route_summary(
     use ProgressionRouteLevelView::*;
     let heading = match route.route_level {
         Some(Offered { level }) => format!("Offered level {level} · {}", route.label),
-        Some(Granted { level })
-            if matches!(
-                route.award.as_deref().and_then(|a| a.receipt.spell),
-                Some(
-                    atlas_domain::SpellBenefit::PsiCantrip { .. }
-                        | atlas_domain::SpellBenefit::Repertoire { .. }
-                )
-            ) =>
-        {
-            format!("Psychic level {level} · {}", route.label)
+        Some(Granted { level }) => {
+            let source = route
+                .award
+                .as_ref()
+                .and_then(|award| award.spell_class.as_deref())
+                .unwrap_or("Grant");
+            format!("{source} level {level} · {}", route.label)
         }
-        Some(Granted { level }) => format!("Grant level {level} · {}", route.label),
         Some(Required { level }) => format!("Required level {level} · {}", route.label),
         Some(Printed {}) => title_at_level(&route.label, route.printed_level),
         None => route.label.clone(),

@@ -19996,6 +19996,10 @@
           "receipt": {
             "$ref": "#/components/schemas/Receipt"
           },
+          "spell_class": {
+            "description": "The class whose levels govern this spell award, when applicable.",
+            "type": "string"
+          },
           "timing": {
             "$ref": "#/components/schemas/OutcomeTiming"
           }
