@@ -161,6 +161,53 @@ fn lower(
                     predicate: Box::new(lower(&c.args[0], None, depth + 1, nodes)?),
                 }
             }
+            "progression_with" => {
+                let [contributor, role, rest @ ..] = c.args.as_slice() else {
+                    return Err(error(
+                        "progression_with",
+                        "Provide a contributor key, role and optional provider key",
+                        None,
+                    ));
+                };
+                let key = |arg| {
+                    let invalid = || error("progression_with", "Use an exact record key", None);
+                    let QueryLiteral::String(value) = literal(arg)? else {
+                        return Err(invalid());
+                    };
+                    value.parse().map_err(|_| invalid())
+                };
+                let provider = match rest {
+                    [] => None,
+                    [provider] => Some(key(provider)?),
+                    _ => {
+                        return Err(error(
+                            "progression_with",
+                            "Provide a contributor key, role and optional provider key",
+                            None,
+                        ));
+                    }
+                };
+                let role = match literal(role)? {
+                    QueryLiteral::String(role) if role == "offers" => {
+                        atlas_domain::query::ContributionRole::Offers
+                    }
+                    QueryLiteral::String(role) if role == "conditional_grants" => {
+                        atlas_domain::query::ContributionRole::ConditionalGrants
+                    }
+                    _ => {
+                        return Err(error(
+                            "progression_with",
+                            "Use offers or conditional_grants",
+                            None,
+                        ));
+                    }
+                };
+                QueryExpression::ProgressionWith {
+                    contributor: key(contributor)?,
+                    role,
+                    provider,
+                }
+            }
             "progression_from" => {
                 let [key, link_types, mode] = c.args.as_slice() else {
                     return Err(error(

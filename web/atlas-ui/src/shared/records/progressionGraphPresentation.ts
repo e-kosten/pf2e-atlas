@@ -4,6 +4,9 @@ import type { GraphRelation } from "./progressionGraphModel";
 
 type ConnectionRole =
   | ProgressionPathAccessView["kind"]
+  | "decision"
+  | "contribution"
+  | "conditional_grant"
   | "conditional_access"
   | "prerequisite"
   | "alternative";
@@ -12,6 +15,9 @@ export type ConnectionTreatment = ConnectionRole | "multiple";
 
 export const connectionStyles = {
   prerequisite: { label: "Prerequisite", dash: undefined },
+  decision: { label: "Choice", dash: "6 2 2 2" },
+  contribution: { label: "Contributes to", dash: "2 4" },
+  conditional_grant: { label: "Conditional grant", dash: "3 3" },
   conditional_access: { label: "Conditional access", dash: "7 3 2 3" },
   offer: { label: "Offer", dash: "10 4" },
   effect: { label: "Effect", dash: "5 2 3 2" },
@@ -34,6 +40,12 @@ export function connectionRole(route: ProgressionPathAccessView) {
     route.mechanism.selection.kind === "adopted_ancestry_feat"
   )
     return "conditional_access";
+  if (
+    route.kind === "effect" &&
+    route.outcome.effect.kind === "receive" &&
+    route.outcome.effect.value.contributor
+  )
+    return route.outcome.selection === "named" ? "offer" : "conditional_grant";
   return route.kind === "effect" && route.outcome.effect.kind === "proficiency"
     ? "grant"
     : route.kind;
@@ -41,6 +53,8 @@ export function connectionRole(route: ProgressionPathAccessView) {
 
 export function connectionRoles(edge: GraphRelation): ConnectionRole[] {
   if (edge.reference) return ["reference"];
+  if (edge.leg === "decision") return ["decision"];
+  if (edge.leg === "input") return ["contribution"];
   const roles = new Set<ConnectionRole>();
   if (!edge.accessOnly) roles.add(edge.alternative ? "alternative" : "prerequisite");
   for (const route of edge.access ?? []) roles.add(connectionRole(route));
@@ -60,6 +74,7 @@ export function accessLabel(route: ProgressionPathAccessView) {
   const level = routeLevel(route);
   const phrase = {
     conditional_access: label,
+    conditional_grant: label,
     effect: label,
     grant: "Grants",
     declared_grant: "Declares a grant",

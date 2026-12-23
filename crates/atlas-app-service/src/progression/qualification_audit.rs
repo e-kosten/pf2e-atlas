@@ -916,7 +916,18 @@ fn audit_earlier_awards() {
                 "offers"
             }
         );
-        *counts.entry((declared, selection)).or_insert(0) += 1;
+        if provider == "feats-srd:HkbP5zbN2meRiP7w" {
+            assert!(target.starts_with("spells-srd:") && selection == "named" && !declared);
+        } else {
+            assert_eq!(
+                selection == "named",
+                matches!(
+                    provider.as_str(),
+                    "classfeatures:Obm4ItMIIr0whYeO" | "classfeatures:QEtgbY8N2V4wTbsI"
+                )
+            );
+            *counts.entry((declared, selection)).or_insert(0) += 1;
+        }
         let id = if declared {
             format!(
                 "{}:{provider}{}:{target}declared-grant:{field}",
@@ -939,11 +950,11 @@ fn audit_earlier_awards() {
         counts,
         BTreeMap::from([
             ((true, "automatic".into()), 12),
-            ((false, "automatic".into()), 45),
-            ((false, "named".into()), 44)
+            ((false, "automatic".into()), 67),
+            ((false, "named".into()), 22)
         ])
     );
-    assert_eq!((providers.len(), targets.len()), (18, 79));
+    assert_eq!((providers.len(), targets.len()), (19, 97));
     let reader = audit_reader(path);
     let collect = |anchors: &BTreeSet<RecordKey>, direction, scope, limit| {
         let mut found = BTreeMap::new();
@@ -971,7 +982,7 @@ fn audit_earlier_awards() {
                                 continue;
                             }
                             let terms = occurrence.award.as_deref().unwrap();
-                            if terms.receipt.earlier.is_none() {
+                            if terms.receipt.contributor.is_none() {
                                 continue;
                             }
                             assert!(
@@ -987,7 +998,8 @@ fn audit_earlier_awards() {
                             let atlas_domain::Effect::Receive(value) = &effect.effect else {
                                 continue;
                             };
-                            assert!(value.earlier.is_some() && effect.grant_id.is_none());
+                            assert!(value.contributor.is_some());
+                            assert_eq!(effect.grant_id.is_some(), direction == Outgoing);
                             (value.as_ref(), effect.timing, false)
                         }
                     };
@@ -1006,7 +1018,19 @@ fn audit_earlier_awards() {
                         (provider, target, receipt.field.clone(), declared)
                     );
                     assert!(
-                        found.insert(route.id().to_owned(), link.route).is_none(),
+                        found
+                            .insert(route.id().to_owned(), {
+                                let mut route = link.route;
+                                if let ProgressionPathAccessView::Relation(relation) = &mut route
+                                    && let atlas_app_model::ProgressionPathAccessKind::Effect {
+                                        outcome,
+                                    } = &mut relation.kind
+                                {
+                                    outcome.grant_id = None;
+                                }
+                                (route, link.contribution)
+                            })
+                            .is_none(),
                         "repeated earlier award at {key} {direction:?} {scope:?}"
                     );
                 }
@@ -1022,13 +1046,54 @@ fn audit_earlier_awards() {
         let full = collect(anchors, direction, None, PAGE_SIZE);
         let mut declared = collect(anchors, direction, Some(Scope::DeclaredGrants), 2);
         let outcomes = collect(anchors, direction, Some(Scope::Outcomes), 2);
-        assert_eq!((full.len(), declared.len(), outcomes.len()), (101, 12, 89));
+        assert_eq!((full.len(), declared.len(), outcomes.len()), (119, 12, 107));
         declared.extend(outcomes);
         assert_eq!(declared, full);
         if let Some(previous) = outbound.as_ref() {
             assert_eq!(previous, &full);
         }
         outbound = Some(full);
+    }
+    // Contributor and focused reads must draw the very same occurrence,
+    // including when a declaration also supplies the award.
+    let full = outbound.as_ref().unwrap();
+    let mut inputs = BTreeSet::new();
+    for (_, context) in full.values() {
+        let ProgressionSubject::Record { record_key } = &context.as_ref().unwrap().input.subject
+        else {
+            panic!("expected an input record")
+        };
+        inputs.insert(RecordKey::parse(record_key).unwrap());
+    }
+    let mut from_inputs = BTreeMap::new();
+    for input in inputs {
+        let mut offset = 0;
+        loop {
+            let page = graph::record_paths(
+                &reader,
+                &input,
+                Outgoing,
+                offset,
+                Some(Scope::Outcomes),
+                1,
+                Default::default(),
+            )
+            .unwrap();
+            for link in page.contributions {
+                assert!(
+                    from_inputs
+                        .insert(link.route.id().to_owned(), link.contribution)
+                        .is_none()
+                );
+            }
+            let Some(next) = page.next_offset else { break };
+            assert!(next > offset);
+            offset = next;
+        }
+    }
+    assert_eq!(from_inputs.len(), full.len());
+    for (id, (_, context)) in full {
+        assert_eq!(from_inputs.get(id), Some(context), "from input for {id}");
     }
     if let Some(output) = std::env::var_os("ATLAS_AUDIT_EARLIER") {
         std::fs::write(output, serde_json::to_vec(&outbound.unwrap()).unwrap()).unwrap();

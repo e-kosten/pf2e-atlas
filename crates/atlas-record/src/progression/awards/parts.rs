@@ -27,6 +27,65 @@ impl From<Grant> for GrantPart {
     }
 }
 
+fn checked_input(
+    input: &atlas_domain::Contributor,
+    r: &atlas_domain::Receipt,
+    condition: Option<&ActivationCondition>,
+) -> bool {
+    use atlas_domain::DeferredGrantScope::*;
+    if input.scope == PsychicDedication {
+        return super::super::deferred::psychic::valid_member(input, r, condition);
+    }
+    if input.prior.is_some() || input.member.is_some() {
+        return false;
+    }
+    match input.scope {
+        RemainingImplement => {
+            let Some(ActivationCondition::Not(inner)) = condition else {
+                return false;
+            };
+            let ActivationCondition::Test(GuardTest::Option {
+                family: atlas_domain::GrantOption::Feature,
+                producer: None,
+                value,
+                ..
+            }) = inner.as_ref()
+            else {
+                return false;
+            };
+            r.role == ReceiptRole::Conditional && value.starts_with("adept-benefit-")
+        }
+        ThirdImplement => r.role == ReceiptRole::Conditional && condition.is_none(),
+        ThaumaturgeImplement | AdeptBenefit => r.role == ReceiptRole::Offer,
+        _ => r.role == ReceiptRole::Conditional,
+    }
+}
+
+fn checked_terms(grant: &Grant, step: &Step, role: ReceiptRole, selector: Option<usize>) -> bool {
+    match role {
+        ReceiptRole::Offer => {
+            let Some(choice) = &grant.choice else {
+                return false;
+            };
+            let [terms] = choice.options.as_slice() else {
+                return false;
+            };
+            let [slot] = terms.slots.as_slice() else {
+                return false;
+            };
+            step.option == Some(0)
+                && step.slot == Some(0)
+                && terms.picks == 1
+                && slot.producer == selector
+                && slot.domain == Domain::ContributedRecords
+        }
+        ReceiptRole::Conditional => {
+            step.slot.is_none() && step.option.is_none() && grant.choice.is_none()
+        }
+        _ => false,
+    }
+}
+
 impl GrantPart {
     /// Exact ordered coverage excludes duplicate, dangling and missing proofs.
     /// Earlier-choice-only receipts have no declaration or prerequisite proof.
@@ -47,13 +106,18 @@ impl GrantPart {
                     Effect::Advancement(_) => continue,
                     Effect::Receive(r) => r,
                 };
-                if let Some(earlier) = &r.earlier
-                    && (r.role != earlier.role() || r.substitution.is_some())
+                if let Some(input) = &r.contributor
+                    && (r.substitution.is_some()
+                        || input.producer == r.target
+                        || input.producer_field.is_empty()
+                        || input.option.is_empty()
+                        || !checked_input(input, r, step.condition.as_ref())
+                        || !checked_terms(&self.grant, step, r.role, input.selector))
                 {
                     return false;
                 }
                 if r.lane == ReceiptLane::Outcome {
-                    if r.earlier.is_none() || r.declaration.is_some() {
+                    if r.contributor.is_none() || r.declaration.is_some() {
                         return false;
                     }
                     continue;
@@ -72,7 +136,7 @@ impl GrantPart {
                 if !verified
                     && r.lane != ReceiptLane::Scheduled
                     && r.role != ReceiptRole::DisplayOnly
-                    && r.earlier.is_none()
+                    && r.contributor.is_none()
                     && r.substitution.is_none()
                 {
                     return false;
@@ -112,23 +176,38 @@ pub fn attach_receipts(
     paired: &[crate::progression::PairedAward],
 ) -> Result<(), &'static str> {
     let mut consumed = vec![false; earlier.len()];
-    for award in &mut awards {
-        let mut matching = earlier.iter().enumerate().filter(|(_, b)| {
-            b.receipt.field == award.receipt.field && b.receipt.target == award.receipt.target
-        });
-        if let (Some((i, b)), None) = (matching.next(), matching.next())
-            && !consumed[i]
-        {
-            consumed[i] = true;
+    for i in 0..awards.len() {
+        let same = |b: &Award| {
+            b.receipt.field == awards[i].receipt.field
+                && b.receipt.target == awards[i].receipt.target
+                && b.receipt.occurrence == awards[i].receipt.occurrence
+        };
+        let mut matching = earlier.iter().enumerate().filter(|(_, b)| same(b));
+        if let Some((j, b)) = matching.next() {
+            if matching.next().is_some() || awards.iter().filter(|a| same(a)).count() != 1 {
+                return Err("ambiguous declared contribution");
+            }
+            let award = &mut awards[i];
+            if let Some(condition) = &b.condition {
+                if award
+                    .condition
+                    .as_ref()
+                    .is_some_and(|prior| prior != condition)
+                {
+                    return Err("conflicting declared contribution condition");
+                }
+                award.condition = Some(condition.clone());
+            }
+            consumed[j] = true;
             award.timing = b.timing;
-            award.receipt.earlier.clone_from(&b.receipt.earlier);
+            award.receipt.contributor.clone_from(&b.receipt.contributor);
             award.receipt.role = b.receipt.role;
         }
     }
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
     enum Group {
         Prompt(usize),
-        Earlier(atlas_domain::DeferredGrantScope),
+        Contributed(atlas_domain::DeferredGrantScope, Option<usize>, bool),
     }
     let mut groups = BTreeMap::new();
     for award in awards.into_iter().chain(
@@ -175,22 +254,27 @@ pub fn attach_receipts(
             continue;
         }
         let offer = if receipt.role == ReceiptRole::Offer {
-            Some(match (&receipt.earlier, &condition) {
-                (Some(b), _) => (b.selector.ok_or("missing earlier selection")?, None),
+            Some(match (&receipt.contributor, &condition) {
+                (Some(b), _) => (b.selector, None),
                 (
                     None,
                     Some(ActivationCondition::Test(GuardTest::Choice {
                         producer, option, ..
                     })),
-                ) => (*producer, Some(*option)),
+                ) => (Some(*producer), Some(*option)),
                 _ => return Err("record offer without a verified choice"),
             })
         } else {
             None
         };
-        let group = offer
-            .map(|(i, _)| Group::Prompt(i))
-            .or_else(|| receipt.earlier.as_ref().map(|b| Group::Earlier(b.scope)));
+        let group = match &receipt.contributor {
+            Some(input) => Some(Group::Contributed(
+                input.scope,
+                input.selector,
+                offer.is_some(),
+            )),
+            None => offer.and_then(|(i, _)| i.map(Group::Prompt)),
+        };
         let index = group.map_or(grants.len(), |disc| {
             *groups
                 .entry((receipt.field.clone(), disc))
@@ -205,14 +289,21 @@ pub fn attach_receipts(
                     prompts: vec![],
                     steps: vec![],
                     choice: offer.map(|(producer, _)| {
-                        Choice::single(producer, Domain::Records(vec![]), None, false)
+                        let domain = if receipt.contributor.is_some() {
+                            Domain::ContributedRecords
+                        } else {
+                            Domain::Records(vec![])
+                        };
+                        Choice::record_slot(producer, domain)
                     }),
                 }
                 .into(),
             );
         }
         let part = &mut grants[index];
-        if let Some(choice) = &mut part.grant.choice {
+        if receipt.contributor.is_none()
+            && let Some(choice) = &mut part.grant.choice
+        {
             let Domain::Records(records) = &mut choice.options[0].slots[0].domain else {
                 return Err("incompatible prompt domain");
             };

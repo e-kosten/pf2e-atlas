@@ -1,7 +1,9 @@
 //! Product labels/help decorate query-owned choices without changing their scope.
 use crate::{AppServiceResult, definitions::HelpContext};
 use atlas_app_model::*;
-use atlas_domain::query::{CASTING_PREREQUISITE_SPELL, PROGRESSION_EFFECT_TARGET};
+use atlas_domain::query::{
+    CASTING_PREREQUISITE_SPELL, PROGRESSION_EFFECT_CONTRIBUTOR, PROGRESSION_EFFECT_TARGET,
+};
 use atlas_domain::{
     DefinitionKey, DefinitionNamespace as N, QueryFieldDefinition, QueryLiteral, RecordKey,
 };
@@ -135,7 +137,10 @@ fn record_choices<'a>(
     values: impl Iterator<Item = &'a QueryLiteral>,
 ) -> AppServiceResult<BTreeMap<String, FilterChoiceView>> {
     let casting_spell = field == CASTING_PREREQUISITE_SPELL;
-    let effect_target = field == PROGRESSION_EFFECT_TARGET;
+    let effect_target = matches!(
+        field,
+        PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
+    );
     let disambiguate = casting_spell || effect_target;
     if field != "actions" && !disambiguate {
         return Ok(BTreeMap::new());
@@ -146,8 +151,11 @@ fn record_choices<'a>(
             _ => None,
         })
         .filter(|key| match field {
-            PROGRESSION_EFFECT_TARGET => {
-                matches!(key.pack().as_str(), "classfeatures" | "actionspf2e")
+            PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR => {
+                matches!(
+                    key.pack().as_str(),
+                    "classfeatures" | "actionspf2e" | "spells-srd"
+                )
             }
             CASTING_PREREQUISITE_SPELL => true,
             _ => key.pack().as_str() == "bestiary-ability-glossary-srd",
@@ -164,7 +172,14 @@ fn record_choices<'a>(
         .filter(|record| {
             let source_type = match field {
                 CASTING_PREREQUISITE_SPELL => "spell",
-                PROGRESSION_EFFECT_TARGET if record.key.pack().as_str() == "classfeatures" => {
+                PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
+                    if record.key.pack().as_str() == "spells-srd" =>
+                {
+                    "spell"
+                }
+                PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
+                    if record.key.pack().as_str() == "classfeatures" =>
+                {
                     "feat"
                 }
                 _ => "action",
@@ -354,8 +369,10 @@ pub(crate) fn vocabulary(
             && let Some(choice) = records.remove(key)
         {
             options.push(choice);
-        } else if values.field == PROGRESSION_EFFECT_TARGET
-            && !options.iter().any(|o| &o.value == value)
+        } else if matches!(
+            values.field.as_str(),
+            PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
+        ) && !options.iter().any(|o| &o.value == value)
         {
             options.push(decorate(
                 &context,
@@ -407,6 +424,40 @@ mod tests {
     use super::*;
     use atlas_search::test_support::{open_source_fixture, record};
     use serde_json::json;
+
+    #[test]
+    fn contribution_discovery_preserves_mind_and_spell_keys() {
+        let (service, _artifact) = open_source_fixture(vec![
+            record("classfeatures","Item",json!({"_id":"8dAm3ULUqaK4N5a7","name":"The Tangible Dream","type":"feat","system":{"category":"classfeature"}})),
+            record("spells-srd","Item",json!({"_id":"sUr5KCpeE6AXfvPp","name":"Imaginary Weapon","type":"spell","system":{}})),
+        ],false).unwrap();
+        for (field, key, label) in [
+            (
+                PROGRESSION_EFFECT_TARGET,
+                "spells-srd:sUr5KCpeE6AXfvPp",
+                "Imaginary Weapon",
+            ),
+            (
+                PROGRESSION_EFFECT_CONTRIBUTOR,
+                "classfeatures:8dAm3ULUqaK4N5a7",
+                "The Tangible Dream",
+            ),
+        ] {
+            let page = vocabulary(
+                &service,
+                atlas_domain::QueryVocabulary {
+                    field: field.into(),
+                    options: vec![],
+                    selected_values: vec![QueryLiteral::String(key.into())],
+                    total_values: 0,
+                    basis: atlas_domain::QueryVocabularyBasis::ProductArtifact,
+                },
+            )
+            .unwrap();
+            assert_eq!(page.options[0].label, label);
+            assert_eq!(page.options[0].value, QueryLiteral::String(key.into()));
+        }
+    }
 
     #[test]
     fn progression_targets_resolve_for_discovery_and_off_page_selections() {

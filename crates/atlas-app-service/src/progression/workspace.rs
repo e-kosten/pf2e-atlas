@@ -77,29 +77,30 @@ impl AtlasAppService {
         }
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
-            let key = request.key;
+            let canonical_key = resolve_legacy_key(retrieval, &request.key)?;
+            let key = canonical_key.as_deref().unwrap_or(&request.key);
             let result = match request.read {
                 ProgressionSubjectRead::Overview {} => {
                     let visit =
-                        graph::subject_visit(retrieval, &key, None)?.ok_or_else(not_found)?;
+                        graph::subject_visit(retrieval, key, None)?.ok_or_else(not_found)?;
                     let candidate = resolve_requirement(retrieval, &visit)?;
                     let titles = super::record_summaries(retrieval, &candidate.context_owner)?;
                     let context = candidate.context(&titles);
                     ProgressionSubjectResult::Overview {
-                        attribute: attribute_context(retrieval, &key)?.map(Box::new),
+                        attribute: attribute_context(retrieval, key)?.map(Box::new),
                         general_companion: general_companion(candidate.node.fact.as_ref())?,
                         node: Box::new(candidate.into_node(retrieval)),
                         context,
-                        incoming: graph::subject_paths(
+                        incoming: Box::new(graph::subject_paths(
                             &visit,
                             ProgressionPathDirection::Incoming,
                             0,
-                        )?,
-                        outgoing: graph::subject_paths(
+                        )?),
+                        outgoing: Box::new(graph::subject_paths(
                             &visit,
                             ProgressionPathDirection::Outgoing,
                             0,
-                        )?,
+                        )?),
                     }
                 }
                 ProgressionSubjectRead::Connections {
@@ -110,12 +111,13 @@ impl AtlasAppService {
                     direction,
                     offset,
                     scope,
-                    page: graph::requirement_page(retrieval, &key, direction, offset, scope)?,
+                    page: graph::requirement_page(retrieval, key, direction, offset, scope)?,
                 },
             };
             Ok(ProgressionSubjectResponse {
                 artifact_generation: generation,
-                key,
+                canonical_key,
+                key: request.key,
                 result,
             })
         })
@@ -473,6 +475,43 @@ fn attribute_context(
     }))
 }
 
+/// Historical spell/element keys each project to exactly one possible
+/// destination. Require a byte-for-byte witness at an indexed leaf there.
+/// Never treat a user-supplied owner or spell qualifier as a new fact.
+fn resolve_legacy_key(
+    retrieval: &AtlasRetrievalService,
+    request: &str,
+) -> AppServiceResult<Option<String>> {
+    use atlas_record::progression::{legacy_subject_candidate, legacy_subject_key};
+    if request.len() > 4096 {
+        return Err(not_found());
+    }
+    let Some(key) = legacy_subject_candidate(request) else {
+        return Ok(None);
+    };
+    let evidence = retrieval.progression_subject_evidence(Some(&key))?;
+    let owners = evidence.occurrences.keys().cloned().collect::<Vec<_>>();
+    for (owner, record) in retrieval.read_progressions(&owners)? {
+        let Some(paths) = evidence.occurrences.get(&owner) else {
+            continue;
+        };
+        for (index, clause) in record.requirements.iter().enumerate() {
+            let mut witnessed = false;
+            clause.visit_nodes(index, |expression, path, _, _| {
+                if paths.contains_key(path)
+                    && legacy_subject_key(&owner, expression).as_deref() == Some(request)
+                {
+                    witnessed = true;
+                }
+            });
+            if witnessed {
+                return Ok(Some(key));
+            }
+        }
+    }
+    Err(not_found())
+}
+
 fn resolve_requirement(
     retrieval: &AtlasRetrievalService,
     visit: &graph::SubjectVisit<'_>,
@@ -597,6 +636,7 @@ fn accumulate_requirement<'a>(
         candidate
     });
     candidate.names.insert(label);
+    candidate.names.extend(node.alias);
     if node.target.is_some() {
         candidate.names.insert(node.label);
     }
@@ -608,6 +648,186 @@ mod tests {
     use super::*;
     use atlas_search::test_support::{input, open_input_fixture, record};
     use serde_json::json;
+
+    #[test]
+    fn a_renamed_spell_is_findable_under_both_names_with_its_access_condition() {
+        let mut data = input(
+            vec![
+                record(
+                    "spells-srd",
+                    "Item",
+                    json!({
+                        "_id":"9WGeBwIIbbUuWKq0","type":"spell","name":"Summon Undead","system":{}
+                    }),
+                ),
+                record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":"5Cm2TYHzoO2DbQNM","type":"feat","name":"Reanimator Dedication",
+                        "system":{"category":"class","prerequisites":{"value":[
+                            {"value":"able to cast animate dead with a spell slot"}
+                        ]}}
+                    }),
+                ),
+                record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":"OtherSummon00001","type":"feat","name":"Other Summoner",
+                        "system":{"category":"class","prerequisites":{"value":[
+                            {"value":"ability to cast summon undead"}
+                        ]}}
+                    }),
+                ),
+            ],
+            false,
+        );
+        data.context.reference_preparation = Some(super::super::graph_preparation());
+        let hash = data.context.preparation_sha256().unwrap();
+        for entry in &mut data.records {
+            entry.preparation_context_hash.clone_from(&hash);
+        }
+        let (mut reader, _artifact) = open_input_fixture(data).unwrap();
+        let mut matches = |query| {
+            find(&mut reader, query, 0)
+                .unwrap()
+                .0
+                .into_iter()
+                .filter_map(|m| match m {
+                    ProgressionMatchView::Subject { node, .. }
+                        if matches!(node.subject, ProgressionSubject::Requirement { .. }) =>
+                    {
+                        Some(node.label)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let slot = "Can cast Summon Undead from a spell slot";
+        assert_eq!(matches("Summon Undead"), ["Can cast Summon Undead", slot]);
+        assert_eq!(matches("animate dead"), [slot]);
+    }
+
+    #[test]
+    fn shared_subjects_retain_every_witness_and_only_admit_verified_old_links() {
+        use atlas_app_model::ProgressionRequirementBody as Body;
+        use atlas_domain::{CastingRequirement, SpellQualification};
+        use atlas_record::progression::legacy_subject_key;
+        let shield = "spells-srd:TVKNbcgTee19PXZR";
+        for reverse in [false, true] {
+            let mut entries = vec![record(
+                "spells-srd",
+                "Item",
+                json!({
+                    "_id":"TVKNbcgTee19PXZR","type":"spell","name":"Shield",
+                    "system":{"traits":{"value":["cantrip"]}}
+                }),
+            )];
+            let mut old_keys = Vec::new();
+            for (index, clause) in [
+                "ability to cast shield",
+                "you can cast the shield cantrip",
+                "exactly one kinetic element",
+                "exactly one kinetic element",
+                "two or more kinetic elements",
+            ]
+            .iter()
+            .enumerate()
+            {
+                let id = format!("feat{:012}", if reverse { 4 - index } else { index });
+                old_keys.push(format!("feats-srd:{id}").parse::<RecordKey>().unwrap());
+                entries.push(record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":id, "type":"feat","name":format!("Example {index}"),
+                        "system":{"category":"class","traits":{"value":["kineticist"]},
+                            "prerequisites":{"value":[{"value":clause}]}}
+                    }),
+                ));
+            }
+            let mut data = input(entries, false);
+            data.context.reference_preparation = Some(super::super::graph_preparation());
+            let hash = data.context.preparation_sha256().unwrap();
+            for entry in &mut data.records {
+                entry.preparation_context_hash.clone_from(&hash);
+            }
+            let (reader, _artifact) = open_input_fixture(data).unwrap();
+            let subjects = requirement_candidates(&reader, None).unwrap();
+            let previous = |i: usize| {
+                let owner = &old_keys[i];
+                let clause = &reader
+                    .read_progression(owner)
+                    .unwrap()
+                    .unwrap()
+                    .requirements[0];
+                legacy_subject_key(owner, &clause.expression).unwrap()
+            };
+            let resolve = |old: &str| resolve_legacy_key(&reader, old).unwrap().unwrap();
+            let old = previous(1);
+            let spell = resolve(&old);
+            assert!(resolve_legacy_key(&reader, &spell).unwrap().is_none());
+            let candidate = &subjects[&spell];
+            assert_eq!(candidate.node.label, "Can cast Shield");
+            assert!(candidate.names.contains("Can cast the Shield cantrip"));
+            assert!(matches!(
+                &candidate.node.fact,
+                Some(Body::Casting {
+                    requirement: CastingRequirement::NamedSpell {
+                        qualification: None,
+                        ..
+                    }
+                })
+            ));
+            let page = |key: &str, direction| {
+                graph::requirement_page(&reader, key, direction, 0, None).unwrap()
+            };
+            let incoming = page(&spell, ProgressionPathDirection::Incoming);
+            assert_eq!(incoming.links.len(), 1);
+            assert_eq!(
+                incoming.links[0].neighbor.subject,
+                ProgressionSubject::Record {
+                    record_key: shield.into()
+                }
+            );
+            let outgoing = page(&spell, ProgressionPathDirection::Outgoing);
+            assert_eq!(outgoing.dependents.len(), 2);
+            let mut qualifiers = Vec::new();
+            for dependent in outgoing.dependents {
+                let leaf = &dependent.requirements[0];
+                assert_eq!(leaf.subject_key.as_ref(), Some(&spell));
+                assert_eq!(leaf.label, "Can cast Shield");
+                assert!(leaf.source_location.is_some());
+                let Body::Casting {
+                    requirement: CastingRequirement::NamedSpell { qualification, .. },
+                } = &leaf.body
+                else {
+                    panic!("expected spell evidence")
+                };
+                qualifiers.push(*qualification);
+            }
+            assert!(qualifiers.contains(&None));
+            assert!(qualifiers.contains(&Some(SpellQualification::Cantrip)));
+            let one = resolve(&previous(2));
+            assert_eq!(one, resolve(&previous(3)));
+            assert_ne!(one, resolve(&previous(4)));
+            assert!(subjects[&one].context_owner.is_none());
+            assert_eq!(
+                page(&one, ProgressionPathDirection::Outgoing)
+                    .dependents
+                    .len(),
+                2
+            );
+            for fabricated in [
+                old.replace("cantrip", "focus"),
+                format!("{old} "),
+                previous(2).replace(&old_keys[2].to_string(), &old_keys[4].to_string()),
+            ] {
+                assert!(resolve_legacy_key(&reader, &fabricated).is_err());
+            }
+        }
+    }
 
     #[test]
     fn only_direct_qualified_companions_link_to_a_general_subject() {

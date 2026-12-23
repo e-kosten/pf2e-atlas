@@ -20,6 +20,12 @@ type VisitFamily = "view" | "expanded" | "graph" | "finder" | "position";
 type VisitGroup = ReturnType<typeof visitGroup>;
 export type ProgressionFeatLevel = "any" | number | null;
 
+export type ContributionFocus = {
+  decision: string;
+  group: string;
+  member?: string;
+};
+
 export type ProgressionViewState = {
   scroll: Partial<Record<ProgressionMode, number>>;
   handoffFocus?: string;

@@ -40,6 +40,7 @@ import {
   expandGraphBranch,
   graphContents,
   retainFocusedGrants,
+  retainContributions,
   graphDirections,
   hideOtherBranches,
   recordId,
@@ -281,6 +282,7 @@ function branchPageSource(
 
 export type BranchInspection = {
   rows: InspectedChoice[];
+  focused?: ReadonlySet<string>;
   outcomePages?: ProgressionGraphPageView[];
   pending: boolean;
   error?: Error;
@@ -298,7 +300,10 @@ export function useOpeningInspection(selected: string, branch?: BranchInspection
   if (!opening || expired) return branch;
   return {
     ...branch,
-    rows: branch.rows.filter(({ connector, via }) => connector || via),
+    rows: branch.rows.filter(
+      ({ connector, via, choice }) =>
+        connector || via || branch.focused?.has(choice.id),
+    ),
     outcomePages: undefined,
   };
 }
@@ -349,7 +354,7 @@ function scanBranch(
       if (
         inspect &&
         page.kind === "graph" &&
-        (page.page.grants || page.page.source_notes)
+        (page.page.grants || page.page.source_notes || page.page.contributions)
       )
         outcomePages.push(page.page);
       for (const choice of branchChoices(item, page, (owner) =>
@@ -599,6 +604,7 @@ export function useProgressionGraph(
   visit: string,
   surface: RefObject<HTMLDivElement | null>,
   staged = false,
+  initialPage?: ProgressionGraphPageView,
 ) {
   const active = useDesktopTab()?.active !== false && !staged;
   const client = useQueryClient();
@@ -724,6 +730,17 @@ export function useProgressionGraph(
     const priority = new Set([selected, ...visible]);
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
       const item = frame.canvas.items.get(id);
+      if (item?.decision && id === selected) {
+        const choices = new Map<string, GraphChoice>();
+        retainContributions(frame.canvas, id, "down", choices);
+        inspection.set("down", {
+          rows: [...choices.values()].map((choice) => ({
+            choice,
+            connector: choiceConnector(painted, choice),
+          })),
+          pending: false,
+        });
+      }
       if (!item || !graphSubject(item)) continue;
       if (root.kind === "record" && !root.recordRoot) {
         if (id === selected)
@@ -736,6 +753,26 @@ export function useProgressionGraph(
       for (const direction of graphDirections) {
         const inspect = id === selected;
         const scan = scanBranch(client, root, item, direction, inspect);
+        const focused = new Set<string>();
+        if (
+          initialPage &&
+          id === rootId &&
+          inspect &&
+          direction === "down" &&
+          (scan.pending || scan.error)
+        ) {
+          for (const choice of branchChoices(item, {
+            kind: "graph",
+            direction: "outgoing",
+            subject: graphSubject(item)!,
+            page: initialPage,
+            offset: 0,
+          })) {
+            focused.add(choice.id);
+            if (!scan.choices.has(choice.id)) scan.choices.set(choice.id, choice);
+          }
+        }
+        if (inspect) retainContributions(frame.canvas, id, direction, scan.choices);
         if (inspect && direction === "down")
           retainFocusedGrants(frame.canvas, id, scan.choices);
         const operation = operations.get(actionKey(id, direction));
@@ -756,6 +793,7 @@ export function useProgressionGraph(
         if (inspect) {
           inspection.set(direction, {
             rows,
+            focused,
             outcomePages: scan.outcomePages,
             pending: scan.pending,
             error: scan.error,
@@ -785,7 +823,18 @@ export function useProgressionGraph(
       }
     }
     return result;
-  }, [cacheVersion, client, frame, operations, root, selected, staleError, visible]);
+  }, [
+    cacheVersion,
+    client,
+    frame,
+    operations,
+    root,
+    selected,
+    staleError,
+    visible,
+    initialPage,
+    rootId,
+  ]);
 
   const { branches, reads, inspection, shortcuts, retries } = branchState;
   const selectedInspection =

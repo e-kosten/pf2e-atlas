@@ -141,6 +141,11 @@ impl AtlasAppService {
             let evidence_filter = filter
                 .filter(|_| result_detail.includes_evidence() && !relationship_summaries.is_empty())
                 .cloned();
+            let award_filter = filter
+                .filter(|filter| {
+                    result_detail.includes_evidence() && atlas_search::has_award_filter(filter)
+                })
+                .cloned();
             let scope = connected
                 .as_ref()
                 .and_then(|scope| scope.keys.as_deref())
@@ -216,6 +221,7 @@ impl AtlasAppService {
                                 exact_journal_pages: None,
                                 similarity: None,
                                 relationship_evidence: vec![],
+                                progression_actions: vec![],
                                 record: localized_summary_view(record, retrieval),
                                 matches: vec![],
                                 matching_sections: None,
@@ -275,7 +281,7 @@ impl AtlasAppService {
                     row.record = record;
                 }
             }
-            if let Some(filter) = &evidence_filter {
+            if evidence_filter.is_some() || award_filter.is_some() {
                 let keys = rows
                     .iter()
                     .map(|row| {
@@ -284,28 +290,57 @@ impl AtlasAppService {
                         })
                     })
                     .collect::<AppServiceResult<Vec<_>>>()?;
-                let proofs = retrieval.relationship_proofs(filter, &keys)?;
-                for (row, key) in rows.iter_mut().zip(keys) {
-                    projection_execution.check()?;
-                    for summary in &relationship_summaries {
-                        if !proofs
-                            .iter()
-                            .any(|(record, id)| record == &key && id == &summary.clause_id)
-                        {
-                            continue;
+                if let Some(filter) = &award_filter {
+                    let mut actions = std::collections::BTreeMap::<_, Vec<_>>::new();
+                    for proof in retrieval.award_proofs(filter, &keys)? {
+                        let result = match proof.direction {
+                            atlas_domain::QueryRelationshipDirection::Incoming => &proof.provider,
+                            atlas_domain::QueryRelationshipDirection::Outgoing => &proof.target,
+                        };
+                        actions.entry(result.clone()).or_default().push(
+                            atlas_app_model::ProgressionSearchAction {
+                                clause_id: proof.clause_id,
+                                direction: proof.direction,
+                                role: proof.role,
+                                decision: proof.decision,
+                                provider: proof.provider,
+                                contributor: proof.contributor,
+                                target: proof.target,
+                                provider_label: proof.provider_label,
+                                contributor_label: proof.contributor_label,
+                                target_label: proof.target_label,
+                            },
+                        );
+                    }
+                    for (row, key) in rows.iter_mut().zip(&keys) {
+                        row.progression_actions = actions.remove(key).unwrap_or_default();
+                    }
+                }
+                if let Some(filter) = &evidence_filter {
+                    let proofs = retrieval.relationship_proofs(filter, &keys)?;
+                    for (row, key) in rows.iter_mut().zip(keys) {
+                        projection_execution.check()?;
+                        for summary in &relationship_summaries {
+                            if !proofs
+                                .iter()
+                                .any(|(record, id)| record == &key && id == &summary.clause_id)
+                            {
+                                continue;
+                            }
+                            let (occurrences, page) = crate::relationship_search::evidence_page(
+                                retrieval,
+                                &summary.relationship,
+                                &key,
+                                SearchPage::new(1, 3)?,
+                            )?;
+                            row.relationship_evidence.push(
+                                atlas_app_model::RelationshipEvidenceView {
+                                    clause_id: summary.clause_id.clone(),
+                                    occurrences,
+                                    page,
+                                },
+                            );
                         }
-                        let (occurrences, page) = crate::relationship_search::evidence_page(
-                            retrieval,
-                            &summary.relationship,
-                            &key,
-                            SearchPage::new(1, 3)?,
-                        )?;
-                        row.relationship_evidence
-                            .push(atlas_app_model::RelationshipEvidenceView {
-                                clause_id: summary.clause_id.clone(),
-                                occurrences,
-                                page,
-                            });
                     }
                 }
             }

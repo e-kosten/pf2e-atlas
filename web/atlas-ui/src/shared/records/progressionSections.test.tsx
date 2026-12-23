@@ -50,6 +50,7 @@ const sections = all<SectionKind>()(
   "outcomes",
   "required_by",
   "referenced_by",
+  "contributes_to",
   "heritage_choice",
   "class_choices",
   "class_archetype_entries",
@@ -85,6 +86,7 @@ const outcomes = all<ProgressionOutcomeSectionKind>()(
   "removed_features",
   "replaced_features",
   "feature_choices",
+  "spell_choices",
 );
 // Both hosts share the same subject views. Only record roots have a
 // family and catalogs. Requirements use their two direction pages instead.
@@ -388,9 +390,14 @@ it("orders every section, pool and outcome by role independently of source and l
   expect(groups.flatMap((g) => g.notes ?? [])).toEqual(outcomes);
   expect(
     orderSections([...groups, section("required_by"), section("class_choices")])
-      .slice(-3)
+      .slice(-4)
       .map((g) => g.key),
-  ).toEqual(["required_by", "class_choices", "outcomes/feature_choices"]);
+  ).toEqual([
+    "required_by",
+    "class_choices",
+    "outcomes/feature_choices",
+    "outcomes/spell_choices",
+  ]);
 });
 it("merges only matching jumps and keeps focus through late insertions and same-title pools", () => {
   const providers: ListPart = {

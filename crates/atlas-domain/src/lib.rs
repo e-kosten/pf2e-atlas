@@ -15,8 +15,8 @@ pub use proficiency::{
 };
 mod decision;
 pub use decision::{
-    BoundRank, Choice, Domain, Effect, EffectAddress, Grant, Literal, OptionTerms, Prompt,
-    RankContext, RankRef, Slot, Step, Training,
+    BoundRank, Choice, ContributionGroup, Domain, Effect, EffectAddress, Grant, Literal,
+    OptionTerms, Prompt, RankContext, RankRef, Slot, Step, Training,
 };
 mod outcomes;
 pub use outcomes::{
@@ -47,7 +47,7 @@ pub use casting::{
     SpellQualification, SpellTradition,
 };
 mod deferred;
-pub use deferred::{DeferredGrantScope, EarlierChoice};
+pub use deferred::{ContributionMember, Contributor, DeferredGrantScope, PriorPrompt};
 mod receipt;
 pub use receipt::{AwardDeclaration, Receipt, ReceiptLane, ReceiptRole};
 mod grant;

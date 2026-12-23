@@ -44,6 +44,7 @@ function GraphCommand({
 // family arrives and a formerly plain list acquires a group header.
 export function ProgressionInspectorGroup({
   title,
+  subject,
   label,
   open,
   grouped,
@@ -56,6 +57,7 @@ export function ProgressionInspectorGroup({
   children,
 }: {
   title: string;
+  subject?: ReactNode;
   label: string;
   grouped: boolean;
   open: boolean;
@@ -68,6 +70,7 @@ export function ProgressionInspectorGroup({
   children: ReactNode;
 }) {
   const bodyId = useId();
+  const Heading = subject ? "div" : "h6";
   const progress = total ? `${shown} of ${total} on graph` : undefined;
   return (
     <>
@@ -82,7 +85,13 @@ export function ProgressionInspectorGroup({
           onFocus={() => highlight(true)}
           onBlur={() => highlight(false)}
         >
-          <h6 aria-label={total ? `${label} (${total})` : label}>
+          <Heading
+            role={subject ? "heading" : undefined}
+            aria-level={subject ? 6 : undefined}
+            className="progression-graph__group-title"
+            aria-label={total ? `${label} (${total})` : label}
+            data-subject={subject ? "" : undefined}
+          >
             <Button
               type="text"
               size="small"
@@ -94,14 +103,18 @@ export function ProgressionInspectorGroup({
               icon={open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
               onClick={toggle}
             >
-              {title}
-              {progress && (
+              {!subject && title}
+              {!subject && progress && (
                 <span className="progression-graph__progress">
                   {shown ? progress : `(${total})`}
                 </span>
               )}
             </Button>
-          </h6>
+            {subject}
+          </Heading>
+          {subject && progress && (
+            <span className="progression-graph__progress">{progress}</span>
+          )}
           {(draw || remove) && (
             <div
               className="progression-graph__commands"

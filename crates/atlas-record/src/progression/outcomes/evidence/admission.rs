@@ -24,6 +24,38 @@ pub struct Selection {
     pub description: String,
 }
 
+/// The reviewed meaning of the description. The rules still have to supply
+/// the scoped selector and the exact pool entries during source preparation.
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Psychic {
+    Dedication {
+        description: String,
+    },
+    Development {
+        description: String,
+        dedication: atlas_domain::RecordKey,
+    },
+    Mind {
+        description: String,
+        roster: Box<PsiRoster>,
+    },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PsiRoster {
+    pub standard: [SpellReference; 2],
+    pub surface: SpellReference,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpellReference {
+    pub name: String,
+    pub target: atlas_domain::RecordKey,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Capability {

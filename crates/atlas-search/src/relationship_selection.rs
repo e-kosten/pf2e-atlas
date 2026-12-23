@@ -74,29 +74,50 @@ impl AtlasRetrievalService {
         &self,
         predicate: &QueryPredicate,
     ) -> Result<atlas_index::SourceSummaryBatch, SearchError> {
-        fn collect(predicate: &QueryPredicate, keys: &mut Vec<RecordKey>) {
-            if keys.len() >= atlas_domain::QueryLimits::default().relationship_leaves {
+        fn collect(predicate: &QueryPredicate, keys: &mut Vec<RecordKey>, remaining: &mut usize) {
+            // Query validation bounds leaves. Each direct contribution can
+            // supply two distinct keys, including in a negated or unused arm.
+            // The editor also asks for labels before a draft passes validation.
+            if *remaining == 0 {
                 return;
             }
+            let mut add = |key: &RecordKey| {
+                if !keys.contains(key) {
+                    keys.push(key.clone());
+                }
+            };
             match &predicate.expression {
                 QueryExpression::ProgressionFrom { record_key, .. } => {
-                    if !keys.contains(record_key) {
-                        keys.push(record_key.clone());
+                    *remaining -= 1;
+                    add(record_key);
+                }
+                QueryExpression::ProgressionWith {
+                    contributor,
+                    provider,
+                    ..
+                } => {
+                    *remaining -= 1;
+                    add(contributor);
+                    if let Some(key) = provider {
+                        add(key);
                     }
                 }
                 QueryExpression::AllOf { children } | QueryExpression::AnyOf { children } => {
                     for child in children {
-                        collect(child, keys);
+                        collect(child, keys, remaining);
                     }
                 }
                 QueryExpression::Not { predicate }
                 | QueryExpression::Exists { predicate, .. }
-                | QueryExpression::RelatedMatch { predicate, .. } => collect(predicate, keys),
+                | QueryExpression::RelatedMatch { predicate, .. } => {
+                    collect(predicate, keys, remaining)
+                }
                 _ => {}
             }
         }
         let mut keys = Vec::new();
-        collect(predicate, &mut keys);
+        let mut remaining = atlas_domain::QueryLimits::default().relationship_leaves;
+        collect(predicate, &mut keys, &mut remaining);
         Ok(self.index.read_summaries(&keys)?)
     }
 
@@ -203,6 +224,15 @@ impl AtlasRetrievalService {
             selected_name,
         })
     }
+    pub fn award_proofs(
+        &self,
+        filter: &QueryPredicate,
+        keys: &[RecordKey],
+    ) -> Result<Vec<atlas_index::query::AwardProof>, SearchError> {
+        let query = self.validate_filter(filter)?;
+        Ok(self.index.award_proofs(&query, keys)?)
+    }
+
     pub fn relationship_proofs(
         &self,
         p: &QueryPredicate,

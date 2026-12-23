@@ -304,8 +304,14 @@ stage. Display titles supply no mechanical evidence. Deep verification rebuilds
 them in its identity pass. Both passes interpret benefits in the context of
 that complete inventory. Retrieval pages distinct neighbors before resolving
 their witnesses. It loads the addressed grants and any shared prompts together.
-An award that depends on an earlier selection records that input on the
-receipt. If a declaration also supports the same occurrence, the receipt
+Each contributed award records its immediate input on the receipt. The
+provider owns the decision and pick count. A contributed slot derives its
+members from the ordered receipt occurrences, keeping separate witnesses
+even when the destination is identical. For Psi Development, the earlier
+prompt is local to the contributing mind. The exclusion on each standard
+cantrip names that prior prompt and value. The surface cantrip has no
+prior-pick exclusion. A source picker alone cannot establish a new choice.
+See the [progression rulings](../development/progression-rulings.md). If a declaration also supports the same occurrence, the receipt
 retains both sources and the step supplies its timing. A spell slot retains its
 tradition, source and rank. Replacement and suppression describe a change to
 an ordinary class schedule without rewriting that schedule.
@@ -338,6 +344,15 @@ Graph opens a focused record header and prerequisite tree.
 Its first incoming Records page uses the ordinary scoped connection read. Each
 paged read carries the same reference generation and an explicit pool or direction. Connection pages accept an optional scope.
 Records, native ancestry and declared grants apply to record subjects.
+The outgoing Outcomes scope pages complete contributed decisions alongside
+proficiency grants. It also returns a separately paged `contributions`
+collection for the current input, with the actual provider and only that
+input's members. Both sources use the same offset. Either can require a
+continuation. A focused contribution read checks the provider, decision
+field, role, input and destination against the same award, then returns the
+matching group. The List and Graph share route identity in all directions.
+A drawn choice joins one provider and one contributing input locally. This
+junction has no record identity and makes no prerequisite assertion.
 The outcomes scope connects providers to proficiency or capability subjects
 and to earlier-dependent awards without declarations. When an earlier choice
 also supports a declaration, the declared-grants scope returns the connection
@@ -447,8 +462,22 @@ present. For record leaves, the qualification describes what the reference
 means, independently of display suffixes. The record interpreter resolves a
 class choice from the authored clause, owner and tagged option. “Ruffian
 racket” and “Ruffian Rogue” share a selection subject. Each keeps its own
-path and verified name span. Possessing the option record alone cannot prove
-a selection. A muse waiver matches the typed selector and option.
+path and verified name span. Druid orders, Inventor innovations and Investigator
+methodologies also use this selection identity when a class feat names a
+verified option by its full title. An explicit record reference or a class
+archetype such as Light Mortar Innovation remains distinct. Possessing the
+option record alone cannot prove a selection. A muse waiver matches the
+typed selector and option.
+
+A spell name resolves against the spell pack and any written cantrip or focus
+trait. Once verified, the spell and required access determine the subject.
+For example, “ability to cast shield” and “you can cast the shield cantrip”
+lead to one condition. Repertoire, slot and specific grant restrictions stay
+distinct. Kineticist context validates a kinetic element count at preparation.
+Only the comparison and number determine that subject. The source clauses
+retain the original typed evidence, owners and paths. For a historical link,
+the service checks the exact old key against an occurrence at the proposed
+destination before returning the current subject key alongside the request key.
 
 The record layer encodes a subject from typed operands, ordering sets and
 preserving ordered arguments. Only context-dependent facts include an owner.
@@ -1308,7 +1337,11 @@ reference and occurrence. For Search, Prerequisites also counts a verified
 concrete class selection as one step from the option record. The index checks
 the subject and referenced key together in the admitted snapshot. The picker
 and all traversal depths use this relation. Other references stay excluded.
-Verified offers and grants point from the provider to
+For a direct offer or conditional grant, `progression_with` can restrict
+the immediate contributor and optionally the provider on one award.
+Reverse effect queries bind the contributor through the same owner, grant
+part, step, effect and member. Traversal never follows that input as a new
+hop. Verified offers and grants point from the provider to
 the option or granted record. Required dedication edges point from the class
 archetype to its required dedication. Class and ancestry pools use indexed membership. Class Family reads distinct
 levels and List and CLI page the same member definitions used by Graph and Search.

@@ -18,8 +18,8 @@ pub use rules::RuleInputs;
 mod identity;
 pub use identity::{
     ProgressionSubject, attribute_minimum, capability, capability_key, companion_capability,
-    companion_subject_key, proficiency_rank, selected_class_option, skill_rank,
-    skill_rank_subject_key,
+    companion_subject_key, legacy_subject_candidate, legacy_subject_key, proficiency_rank,
+    selected_class_option, skill_rank, skill_rank_subject_key,
 };
 mod mappings;
 mod outcomes;

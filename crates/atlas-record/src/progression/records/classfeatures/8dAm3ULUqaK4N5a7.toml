@@ -1,0 +1,13 @@
+# The Tangible Dream
+owner = "classfeatures:8dAm3ULUqaK4N5a7"
+
+[psychic]
+kind = "mind"
+description = "83b4c1dffcdd2db8e01aa8f104b2ad7bfc987a120a35508989efd47de5d3975a"
+
+[psychic.roster]
+standard = [
+    { name = "Figment", target = "spells-srd:0zU8CPejjQFnhZFI" },
+    { name = "Shield", target = "spells-srd:TVKNbcgTee19PXZR" },
+]
+surface = { name = "Imaginary Weapon", target = "spells-srd:sUr5KCpeE6AXfvPp" }

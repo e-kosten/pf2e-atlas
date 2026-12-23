@@ -1069,16 +1069,25 @@
   }
 }
 
-.filter-progression-from {
+.filter-progression-from,
+.filter-progression-from__contributor {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-control);
 }
 
+.filter-progression-from__contributor {
+  flex-basis: 100%;
+}
+
+.filter-progression-from__anchor,
 .filter-progression-from__record {
   flex: 1 1 12rem;
   min-inline-size: 0;
+}
+
+.filter-progression-from__record {
   justify-content: flex-start;
 }
 

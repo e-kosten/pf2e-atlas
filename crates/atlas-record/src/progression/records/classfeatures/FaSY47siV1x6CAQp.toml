@@ -1,0 +1,13 @@
+# The Unbound Step
+owner = "classfeatures:FaSY47siV1x6CAQp"
+
+[psychic]
+kind = "mind"
+description = "67a1a86ac8ba4a1a1444ba26d8917267538c833d70ba2633c6fa76b7cd5b3cd7"
+
+[psychic.roster]
+standard = [
+    { name = "Phase Bolt", target = "spells-srd:5gophZ4AOKW4VW27" },
+    { name = "Warp Step", target = "spells-srd:sX2g6WFSQPNW9jzx" },
+]
+surface = { name = "Distortion Lens", target = "spells-srd:WOM9alxiTdp0HEVD" }

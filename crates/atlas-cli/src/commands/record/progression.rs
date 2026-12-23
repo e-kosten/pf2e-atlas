@@ -10,11 +10,12 @@ use atlas_app_model::{
     AppError, AppErrorCode, ProgressionAccessEntryView, ProgressionAccessMechanismView,
     ProgressionAccessOccurrenceView, ProgressionAccessPageView, ProgressionAccessPoolKind,
     ProgressionAvailableThroughView, ProgressionEntryView, ProgressionGrantView,
-    ProgressionGraphPageView, ProgressionOutcomeSection, ProgressionPageView,
-    ProgressionPathDirection, ProgressionPoolId, ProgressionPoolPageView, ProgressionRead,
-    ProgressionRelatedSubjectView, ProgressionRequirementBody, ProgressionRequirementView,
-    ProgressionResult, ProgressionRouteLevelView, ProgressionRoutePrerequisitePolicy,
-    ProgressionSelectorView, ProgressionSubject, ProgressionView,
+    ProgressionGraphLinkView, ProgressionGraphPageView, ProgressionOutcomeSection,
+    ProgressionPageView, ProgressionPathDirection, ProgressionPoolId, ProgressionPoolPageView,
+    ProgressionRead, ProgressionRelatedSubjectView, ProgressionRequirementBody,
+    ProgressionRequirementView, ProgressionResult, ProgressionRouteLevelView,
+    ProgressionRoutePrerequisitePolicy, ProgressionSelectorView, ProgressionSubject,
+    ProgressionView,
 };
 use atlas_app_service::{ProgressionRecordInput, ReadExecutionContext};
 use atlas_cli_support::{CliPathMode, write_json_data};
@@ -508,6 +509,7 @@ impl Followup<'_> {
 fn has_connections(page: &ProgressionGraphPageView) -> bool {
     !page.source_notes.is_empty()
         || !page.grants.is_empty()
+        || !page.contributions.is_empty()
         || !page.links.is_empty()
         || !page.record_routes.is_empty()
         || !page.dependents.is_empty()
@@ -532,6 +534,7 @@ fn connection_heading(direction: ProgressionPathDirection) -> &'static str {
 // first-seen order and collect later evidence even when the preview is full.
 struct Connections<'a> {
     grants: Vec<&'a ProgressionGrantView>,
+    contributions: Vec<Vec<&'a ProgressionGraphLinkView>>,
     neighbors: Vec<Neighbor<'a>>,
 }
 
@@ -632,7 +635,7 @@ impl<'a> Connections<'a> {
         if let Some(i) = self.neighbors.iter().position(|n| &n.subject == subject) {
             return Some(&mut self.neighbors[i]);
         }
-        if self.grants.len() + self.neighbors.len() >= limit {
+        if self.grants.len() + self.contributions.len() + self.neighbors.len() >= limit {
             return None;
         }
         self.neighbors.push(Neighbor {
@@ -659,8 +662,15 @@ impl<'a> Connections<'a> {
             .collect();
         let mut rows = Self {
             grants,
+            contributions: vec![],
             neighbors: Vec::new(),
         };
+        for group in decision_groups(&page.contributions) {
+            if rows.grants.len() + rows.contributions.len() >= limit {
+                break;
+            }
+            rows.contributions.push(group);
+        }
         for link in &page.links {
             // A grant owns all its rank destinations, including cells in its table.
             if !incoming
@@ -710,6 +720,74 @@ impl<'a> Connections<'a> {
     }
 }
 
+fn decision_groups(links: &[ProgressionGraphLinkView]) -> Vec<Vec<&ProgressionGraphLinkView>> {
+    let mut groups = Vec::<Vec<&ProgressionGraphLinkView>>::new();
+    let mut ids = std::collections::BTreeMap::new();
+    for link in links {
+        let Some(c) = &link.contribution else {
+            continue;
+        };
+        let idx = *ids.entry(&c.decision_id).or_insert_with(|| {
+            groups.push(vec![]);
+            groups.len() - 1
+        });
+        groups[idx].push(link);
+    }
+    groups
+}
+
+fn contributed_rows(links: &[&ProgressionGraphLinkView], source: bool) {
+    let Some(first) = links.first().and_then(|l| l.contribution.as_ref()) else {
+        return;
+    };
+    if source {
+        line(4, &first.provider.label);
+    }
+    let level = match &links[0].route {
+        atlas_app_model::ProgressionPathAccessView::Relation(r) => r.level,
+        _ => None,
+    };
+    let mut heading = title_at_level(first.instruction.trim_end_matches('.'), level);
+    if let Some(rank) = first.rank {
+        heading.push_str(&format!(" · Rank {rank}"));
+    }
+    line(4, &heading);
+    if !first.guidance.is_empty() {
+        line(4, &first.guidance);
+    }
+    for group in links.chunk_by(|a, b| {
+        a.contribution.as_ref().map(|c| &c.group_id) == b.contribution.as_ref().map(|c| &c.group_id)
+    }) {
+        let Some(input) = &group[0].contribution else {
+            continue;
+        };
+        line(6, &input.input.label);
+        for members in group.chunk_by(|a, b| {
+            let (Some(a), Some(b)) = (&a.contribution, &b.contribution) else {
+                return false;
+            };
+            a.member_label == b.member_label && a.restriction == b.restriction
+        }) {
+            let Some(c) = &members[0].contribution else {
+                continue;
+            };
+            let names = members
+                .iter()
+                .map(|l| l.neighbor.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            if let Some(role) = &c.member_label {
+                line(8, &format!("{role} · {names}"));
+            } else {
+                line(8, &names);
+            }
+            if let Some(rule) = &c.restriction {
+                line(10, rule);
+            }
+        }
+    }
+}
+
 fn connection_rows(
     page: &ProgressionGraphPageView,
     direction: ProgressionPathDirection,
@@ -730,6 +808,18 @@ fn connection_rows(
     };
     for grant in rows.grants {
         section(Some(&grant.heading));
+        let members = page
+            .links
+            .iter()
+            .filter(|link| {
+                link.contribution.is_some()
+                    && grant.destinations.iter().any(|id| id == link.route.id())
+            })
+            .collect::<Vec<_>>();
+        if !members.is_empty() && grant.table.is_none() {
+            contributed_rows(&members, false);
+            continue;
+        }
         if let Some(summary) = &grant.summary {
             line(4, summary);
         }
@@ -774,6 +864,13 @@ fn connection_rows(
             )
         {
             line(6, &shell_command(&args));
+        }
+    }
+    if !rows.contributions.is_empty() {
+        section(None);
+        line(2, "Contributes to");
+        for group in &rows.contributions {
+            contributed_rows(group, true);
         }
     }
     let mut seen_notes = std::collections::BTreeSet::new();
@@ -827,6 +924,35 @@ fn connection_rows(
         let covered = !incoming && neighbor.offer_covers_tree();
         print_routes(neighbor.routes.into_iter(), context, followup, &shared);
         for relation in neighbor.relations {
+            if let Some(c) = page
+                .links
+                .iter()
+                .find(|l| l.route.id() == relation.id)
+                .and_then(|l| l.contribution.as_ref())
+            {
+                let action = if c.picks.is_some() {
+                    "Offered by"
+                } else {
+                    "Conditionally granted by"
+                };
+                line(
+                    4,
+                    &title_at_level(
+                        &format!("{action} {} with {}", c.provider.label, c.input.label),
+                        relation.level,
+                    ),
+                );
+                line(4, &c.instruction);
+                if let Some(role) = &c.member_label {
+                    line(4, &format!("{role} · {}", c.input_label));
+                } else {
+                    line(4, &c.input_label);
+                }
+                if let Some(restriction) = &c.restriction {
+                    line(4, restriction);
+                }
+                continue;
+            }
             if let atlas_app_model::ProgressionPathAccessKind::CompanionAccess {
                 companion_provider,
             } = &relation.kind

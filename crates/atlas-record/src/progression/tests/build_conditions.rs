@@ -1,3 +1,5 @@
+mod class_options;
+
 use super::*;
 use crate::progression::{EntryConditionExt, EntryTest};
 use BuildCondition::{Character, Divine, Selection};

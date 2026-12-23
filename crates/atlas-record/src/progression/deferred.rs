@@ -1,5 +1,6 @@
 //! Cross-record choices consumed by a later GrantItem. Keep each possible
 //! producer separate and never select a default when no character is present.
+pub(super) mod psychic;
 use super::awards::Award;
 use super::{access::feat_facts, awards};
 use crate::{
@@ -8,6 +9,7 @@ use crate::{
         ItemSourceView, SourceNodeView, SourceReferenceIndex, class_choices, foundry_slug,
     },
 };
+use atlas_domain::{ActivationCondition, GrantOption, GuardTest, ReceiptRole};
 use atlas_domain::{DeferredGrantScope as Scope, Receipt, ReceiptLane, RecordKey};
 use atlas_foundry_model::{
     RuleSource, SourceObject, SourcePresence, SourceValue,
@@ -26,6 +28,7 @@ const INITIATE: &str = "flags.system.thaumaturge.initiateBenefit";
 
 #[derive(Default)]
 pub struct DeferredGrantPreparation {
+    psychic: psychic::Preparation,
     resolver: SourceReferenceIndex,
     features: BTreeSet<RecordKey>,
     consumers: Vec<Consumer>,
@@ -41,6 +44,7 @@ struct Consumer {
     option: String,
     selector: Option<usize>,
     target: Option<String>,
+    use_as: Option<(Scope, ReceiptRole)>,
 }
 
 struct Producer {
@@ -54,6 +58,7 @@ struct Producer {
 
 impl DeferredGrantPreparation {
     pub fn observe(&mut self, rules: &super::RuleInputs<'_>) {
+        self.psychic.observe(rules);
         let record = rules.record;
         let key = record.key();
         match key.pack().as_str() {
@@ -225,17 +230,36 @@ impl DeferredGrantPreparation {
                 {
                     continue;
                 }
-                let earlier = atlas_domain::EarlierChoice {
+                let (scope, role) = read
+                    .use_as
+                    .unwrap_or((write.scope, ReceiptRole::Conditional));
+                let condition = if scope == Scope::RemainingImplement {
+                    let Some(slug) = &write.excludes else {
+                        continue;
+                    };
+                    Some(ActivationCondition::Not(Box::new(
+                        ActivationCondition::Test(GuardTest::Option {
+                            family: GrantOption::Feature,
+                            value: slug.clone(),
+                            producer: None,
+                            label_token: None,
+                        }),
+                    )))
+                } else {
+                    None
+                };
+                let contributor = atlas_domain::Contributor {
                     producer: write.key.clone(),
                     producer_field: write.field.clone(),
-                    scope: write.scope,
+                    scope,
                     option: read.option.clone(),
                     selector: read.selector,
-                    excludes: write.excludes.clone(),
+                    prior: None,
+                    member: None,
                 };
                 result.entry(read.key.clone()).or_default().push(Award {
                     prompts: vec![],
-                    condition: None,
+                    condition,
                     proof: Default::default(),
                     timing: atlas_domain::OutcomeTiming {
                         trigger: atlas_domain::OutcomeTrigger::Acquisition,
@@ -248,17 +272,26 @@ impl DeferredGrantPreparation {
                         declaration: None,
                         substitution: None,
                         lane: ReceiptLane::Outcome,
-                        role: earlier.role(),
-                        earlier: Some(earlier),
+                        role,
+                        contributor: Some(contributor),
                     },
                 });
             }
         }
+        self.psychic.finish(&mut result);
         for rows in result.values_mut() {
-            fn key(a: &Award) -> (&str, Option<&RecordKey>, &RecordKey) {
+            fn key(
+                a: &Award,
+            ) -> (
+                &str,
+                Option<&RecordKey>,
+                Option<atlas_domain::ContributionMember>,
+                &RecordKey,
+            ) {
                 (
                     &a.receipt.field,
-                    a.receipt.earlier.as_ref().map(|e| &e.producer),
+                    a.receipt.contributor.as_ref().map(|e| &e.producer),
+                    a.receipt.contributor.as_ref().and_then(|e| e.member),
                     &a.receipt.target,
                 )
             }
@@ -287,6 +320,7 @@ fn consumer(
         level,
         option: String::new(),
         selector: None,
+        use_as: None,
         target: None,
     };
     if key.pack().as_str() == "classfeatures"
@@ -321,6 +355,42 @@ fn consumer(
         {
             return None;
         }
+        // The picker is also used to automate two fixed upgrades. The
+        // written rule, bound to the verified reader, decides who picks.
+        let (clause, scope, role) = match (
+            key.pack().as_str(),
+            key.id().as_str(),
+            level,
+            flag,
+            path.as_str(),
+        ) {
+            ("classfeatures", "Obm4ItMIIr0whYeO", 7, "implementAdept", ADEPT) => (
+                "Choose one of your implements and gain the adept benefit for that implement.",
+                Scope::ThaumaturgeImplement,
+                ReceiptRole::Offer,
+            ),
+            // See docs/development/progression-rulings.md#second-adept.
+            ("classfeatures", "ZEUxZ4Ta1kDPHiq5", 11, "secondAdept", ADEPT) => (
+                "You gain the adept benefit of your second implement.",
+                Scope::RemainingImplement,
+                ReceiptRole::Conditional,
+            ),
+            ("classfeatures", "QEtgbY8N2V4wTbsI", 17, "implementParagon", PARAGON) => (
+                "Choose one of your implements that already gained the adept benefit",
+                Scope::AdeptBenefit,
+                ReceiptRole::Offer,
+            ),
+            ("feats-srd", "yRRM1dsY6jakEMaC", 18, "thirdAdept", ADEPT) => (
+                "You gain the adept benefit for your third implement.",
+                Scope::ThirdImplement,
+                ReceiptRole::Conditional,
+            ),
+            _ => return None,
+        };
+        if !super::access::description_text(rules.record)?.contains(clause) {
+            return None;
+        }
+        row.use_as = Some((scope, role));
         row.option = path.clone();
         row.selector = Some(n);
     }

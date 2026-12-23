@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import type { ProgressionView } from "../src/generated/atlas";
+import type {
+  ProgressionView,
+  QueryPredicate,
+  SearchResultsPage,
+} from "../src/generated/atlas";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 const battleMedicine = "feats-srd:wYerMk6F1RZb0Fwt";
@@ -505,4 +509,244 @@ test("a verified class selection is a direct prerequisite after restoring Search
   await verify();
   await page.reload();
   await verify();
+});
+
+async function showMatchingSections(page: Page) {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "atlas.search.preferences.v1",
+      JSON.stringify({ version: 1, matchDisplay: "sections" }),
+    ),
+  );
+}
+
+test("Psi Development and the contributing mind share one editable Search condition", async ({
+  page,
+}) => {
+  await showMatchingSections(page);
+  const provider = "feats-srd:HkbP5zbN2meRiP7w";
+  const contributor = "classfeatures:8dAm3ULUqaK4N5a7";
+  const target = "spells-srd:sUr5KCpeE6AXfvPp";
+  await page.goto(
+    "/search?filter=" +
+      encodeFilterUrl({
+        kind: "progression_from",
+        mode: "direct",
+        record_key: provider,
+        link_types: ["offers"],
+      }),
+  );
+  const results = page.getByRole("region", { name: "Search results" });
+  await expect(page.getByText("18 records", { exact: true })).toBeVisible();
+  const drawer = await openAdvanced(page);
+  await drawer.getByRole("button", { name: "Choose contributor" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a contributor" });
+  const search = picker.getByRole("searchbox", { name: "Search records" });
+  await search.fill("The Tangible Dream");
+  await search.press("Enter");
+  await picker.locator('[data-record-key="' + contributor + '"]').click();
+  await picker.getByRole("button", { name: "Choose record", exact: true }).click();
+  await expect(picker).toBeHidden();
+  await expect(drawer.getByRole("combobox", { name: "Progression depth" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("3 records", { exact: true })).toBeVisible();
+  await page.reload();
+  const restored = await openAdvanced(page);
+  await expect(
+    restored.getByRole("button", { name: "Change starting record Psi Development" }),
+  ).toBeVisible();
+  await expect(
+    restored.getByRole("button", { name: "Change contributor The Tangible Dream" }),
+  ).toBeVisible();
+  await restored.getByRole("button", { name: "Close", exact: true }).click();
+  for (const name of ["Figment", "Shield", "Imaginary Weapon"]) {
+    await expect(
+      results.getByRole("link", { name: new RegExp("^" + name + "\\b") }),
+    ).toBeVisible();
+  }
+  await expect(results.getByRole("link", { name: /^Astral Rain\b/ })).toHaveCount(0);
+  await results.getByRole("link", { name: /^Imaginary Weapon\b/ }).click();
+  const link = page.getByRole("link", {
+    name: "View choice for Psi Development with The Tangible Dream",
+  });
+  await expect(link).toBeVisible();
+  const preview = page.getByRole("region", { name: "Record preview", exact: true });
+  await expect(
+    preview.getByRole("link", { name: "Progression", exact: true }),
+  ).toBeVisible();
+  await expect(preview).not.toContainText("Progression: Progression");
+  const url = new URL((await link.getAttribute("href"))!, page.url());
+  for (const [key, value] of Object.entries({
+    record: provider,
+    contributor,
+    target,
+    role: "offers",
+  }))
+    expect(url.searchParams.get(key)).toBe(value);
+  expect(url.searchParams.get("decision")).toBeTruthy();
+  const origin = page.url();
+  await link.click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Psi Development", exact: true }),
+  ).toBeVisible();
+  const selected = page
+    .locator("[data-contribution-route]")
+    .getByRole("link", { name: "Imaginary Weapon", exact: true });
+  await expect(selected).toBeFocused();
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await link.press("Enter");
+  await expect(selected).toBeFocused();
+  await page.reload();
+  await expect(selected).toBeFocused();
+  await expect(selected).toBeInViewport();
+  await page.goBack();
+  await expect(page).toHaveURL(origin);
+  await expect(link).toBeVisible();
+});
+
+test("clearing either progression filter returns focus to its record picker", async ({
+  page,
+}) => {
+  const filter = encodeFilterUrl({
+    kind: "progression_with",
+    provider: "feats-srd:HkbP5zbN2meRiP7w",
+    contributor: "classfeatures:8dAm3ULUqaK4N5a7",
+    role: "offers",
+  });
+  for (const [button, expected] of [
+    ["Clear starting record", "Any provider"],
+    ["Clear contributor", "Choose contributor"],
+  ]) {
+    await page.goto("/search?filter=" + filter);
+    const drawer = await openAdvanced(page);
+    await drawer.getByRole("button", { name: button, exact: true }).press("Enter");
+    const picker = drawer.getByRole("button", { name: expected, exact: true });
+    await expect(picker).toBeFocused();
+    await expect(picker).toHaveText(expected);
+  }
+});
+
+test("Second Adept grants a conditional benefit and has no direct offer for the same implement", async ({
+  page,
+}) => {
+  await showMatchingSections(page);
+  const direct = (role: "offers" | "conditional_grants") =>
+    encodeFilterUrl({
+      kind: "progression_with",
+      contributor: "classfeatures:DhdLzrcMvB93Rjmt",
+      provider: "classfeatures:ZEUxZ4Ta1kDPHiq5",
+      role,
+    });
+  await page.goto("/search?filter=" + direct("conditional_grants"));
+  const benefit = page
+    .getByRole("region", { name: "Search results" })
+    .getByRole("link", { name: /^Adept Benefit \(Regalia\)/ });
+  await expect(benefit).toBeVisible();
+  await benefit.click();
+  const conditions = page.getByRole("link", {
+    name: "View conditions for Second Adept with Regalia",
+  });
+  await expect(conditions).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await conditions.press("Enter");
+  await expect(
+    page.getByRole("link", { name: "Adept Benefit (Regalia)", exact: true }),
+  ).toBeFocused();
+  await page.goBack();
+  await expect(conditions).toBeFocused();
+  await page.goto("/search?filter=" + direct("offers"));
+  await expect(page.getByText("0 results", { exact: true }).first()).toBeAttached();
+  await expect(benefit).toHaveCount(0);
+});
+
+test("Search progression proofs bind input and outcome on one member in both directions", async ({
+  request,
+}) => {
+  const provider = "feats-srd:HkbP5zbN2meRiP7w";
+  const contributor = "classfeatures:8dAm3ULUqaK4N5a7";
+  const other = "classfeatures:rvpTsj9epRuNH3uB";
+  const target = "spells-srd:sUr5KCpeE6AXfvPp";
+  const search = async (filter: QueryPredicate, result_detail = "evidence") => {
+    const response = await request.post("/api/search/page", {
+      data: {
+        criteria: { kind: "list_records", filter },
+        page: { number: 1, size: 25 },
+        result_detail,
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+    const body: SearchResultsPage = await response.json();
+    return body.rows;
+  };
+  const offers = (input: string, from?: string): QueryPredicate => ({
+    kind: "progression_with",
+    role: "offers",
+    contributor: input,
+    provider: from,
+  });
+  const reverse = (input: string): QueryPredicate => ({
+    kind: "exists",
+    collection: "progression_effects",
+    scope_id: "offer",
+    clause_id: "choice",
+    predicate: {
+      kind: "all_of",
+      children: [
+        { kind: "compare", field: "target", op: "eq", value: target },
+        { kind: "compare", field: "contributor", op: "eq", value: input },
+        { kind: "compare", field: "operation", op: "eq", value: "deferred_grant" },
+        { kind: "compare", field: "selection", op: "eq", value: "named" },
+      ],
+    },
+  });
+  const spell = (await search(offers(contributor))).find(
+    (row) => row.record.record_key === target,
+  );
+  const forward = spell?.progression_actions?.find(
+    (action) => action.provider === provider,
+  );
+  expect(forward).toMatchObject({
+    provider,
+    contributor,
+    target,
+    role: "offers",
+    direction: "outgoing",
+  });
+  const feat = (await search(reverse(contributor))).find(
+    (row) => row.record.record_key === provider,
+  );
+  expect(feat?.progression_actions).toMatchObject([
+    {
+      provider,
+      contributor,
+      target,
+      role: "offers",
+      decision: forward?.decision,
+      direction: "incoming",
+      clause_id: "choice",
+    },
+  ]);
+  expect(
+    (await search(reverse(other))).some((row) => row.record.record_key === provider),
+  ).toBe(false);
+  const alternatives = await search(offers(other, provider));
+  expect(alternatives.map((row) => row.record.title).sort()).toEqual([
+    "Detect Magic",
+    "Glimpse Weakness",
+    "Guidance",
+  ]);
+  expect(
+    (await search(offers(contributor, provider), "records")).every(
+      (row) => row.progression_actions === undefined,
+    ),
+  ).toBe(true);
+  const paragon = "classfeatures:QEtgbY8N2V4wTbsI";
+  expect(await search(offers("classfeatures:DhdLzrcMvB93Rjmt", paragon))).toEqual([]);
+  expect(
+    (await search(offers("classfeatures:EkNT2EhbClDQJUAG", paragon))).map(
+      (row) => row.record.record_key,
+    ),
+  ).toEqual(["classfeatures:zOMYv2nl2gGICErA"]);
 });

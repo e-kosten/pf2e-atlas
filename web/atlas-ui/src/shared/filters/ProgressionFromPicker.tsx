@@ -14,6 +14,7 @@ import { LinkConditionPicker } from "./LinkConditionPicker";
 function ProgressionFromPicker({
   open,
   linkTypes,
+  contributionRole,
   onCancel,
   afterClose,
   onSelect,
@@ -23,8 +24,12 @@ function ProgressionFromPicker({
   const [error, setError] = useState<string | null>(null);
   return (
     <SearchPickerModal
-      title="Choose a starting record"
-      fixedFilter={{ kind: "progression_from_anchor", link_types: linkTypes }}
+      title={contributionRole ? "Choose a contributor" : "Choose a starting record"}
+      fixedFilter={
+        contributionRole
+          ? { kind: "progression_contributor_anchor", role: contributionRole }
+          : { kind: "progression_from_anchor", link_types: linkTypes }
+      }
       open={open}
       form={form}
       onCancel={onCancel}

@@ -6622,6 +6622,62 @@
         ],
         "type": "object"
       },
+      "ContributionMember": {
+        "enum": [
+          "standard",
+          "surface"
+        ],
+        "type": "string"
+      },
+      "ContributionRole": {
+        "description": "Only direct awards can have a contributing input. Walking those inputs\nwould turn contextual evidence into an ordinary progression path.",
+        "enum": [
+          "offers",
+          "conditional_grants"
+        ],
+        "type": "string"
+      },
+      "Contributor": {
+        "description": "Verified immediate input to one receipt. Provider, target, trigger and\noccurrence belong to the enclosing grant.",
+        "properties": {
+          "member": {
+            "$ref": "#/components/schemas/ContributionMember"
+          },
+          "option": {
+            "description": "Authored actor property or exact feature token consumed by this provider.",
+            "type": "string"
+          },
+          "prior": {
+            "$ref": "#/components/schemas/PriorPrompt",
+            "description": "The prior pick is scoped to its host, independently of the local selector."
+          },
+          "producer": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "producer_field": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/DeferredGrantScope"
+          },
+          "selector": {
+            "description": "Local ChoiceSet supplying this grant from a pool of earlier contributions.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "producer",
+          "producer_field",
+          "scope",
+          "option",
+          "selector"
+        ],
+        "type": "object"
+      },
       "CoreFallbackReason": {
         "enum": [
           "unmodelled_kind",
@@ -7315,7 +7371,10 @@
           "gunslinger_way",
           "thaumaturge_dedication",
           "thaumaturge_implement",
-          "adept_benefit"
+          "remaining_implement",
+          "third_implement",
+          "adept_benefit",
+          "psychic_dedication"
         ],
         "type": "string"
       },
@@ -8004,6 +8063,13 @@
             "type": "object"
           },
           {
+            "description": "Membership is the ordered Receive occurrences under this slot.",
+            "enum": [
+              "contributed_records"
+            ],
+            "type": "string"
+          },
+          {
             "description": "A missing entry is an unavailable or unverified source option.",
             "properties": {
               "literals": {
@@ -8050,48 +8116,6 @@
           "artifact_generation",
           "current",
           "projected"
-        ],
-        "type": "object"
-      },
-      "EarlierChoice": {
-        "description": "Exact earlier prompt consumed by a receipt. Provider, target, trigger and\noccurrence belong to the enclosing grant.",
-        "properties": {
-          "excludes": {
-            "description": "An option cannot be selected if this feature is already present.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "option": {
-            "description": "Authored actor property or exact feature token consumed by this provider.",
-            "type": "string"
-          },
-          "producer": {
-            "$ref": "#/components/schemas/RecordKey"
-          },
-          "producer_field": {
-            "type": "string"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/DeferredGrantScope"
-          },
-          "selector": {
-            "description": "Local ChoiceSet supplying this grant from a pool of earlier contributions.",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "producer",
-          "producer_field",
-          "scope",
-          "option",
-          "selector",
-          "excludes"
         ],
         "type": "object"
       },
@@ -18834,6 +18858,25 @@
         ],
         "type": "object"
       },
+      "PriorPrompt": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "flag": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/RecordKey"
+          }
+        },
+        "required": [
+          "owner",
+          "field",
+          "flag"
+        ],
+        "type": "object"
+      },
       "ProficiencyChange": {
         "enum": [
           "grant_minimum",
@@ -19886,6 +19929,69 @@
         ],
         "type": "string"
       },
+      "ProgressionContributionView": {
+        "properties": {
+          "decision_id": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "guidance": {
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/ProgressionSubjectView"
+          },
+          "input_condition": {
+            "type": "string"
+          },
+          "input_label": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "junction": {
+            "type": "string"
+          },
+          "member_label": {
+            "type": "string"
+          },
+          "picks": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProgressionSubjectView"
+          },
+          "rank": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "restriction": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ContributionRole"
+          }
+        },
+        "required": [
+          "role",
+          "decision_id",
+          "group_id",
+          "provider",
+          "input",
+          "instruction",
+          "junction",
+          "input_label",
+          "input_condition",
+          "guidance"
+        ],
+        "type": "object"
+      },
       "ProgressionDepth": {
         "enum": [
           "direct",
@@ -20608,6 +20714,9 @@
       },
       "ProgressionGraphLinkView": {
         "properties": {
+          "contribution": {
+            "$ref": "#/components/schemas/ProgressionContributionView"
+          },
           "neighbor": {
             "$ref": "#/components/schemas/ProgressionSubjectView"
           },
@@ -20623,6 +20732,13 @@
       },
       "ProgressionGraphPageView": {
         "properties": {
+          "contributions": {
+            "description": "Outgoing awards of other providers whose immediate input is this record.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionGraphLinkView"
+            },
+            "type": "array"
+          },
           "dependents": {
             "items": {
               "$ref": "#/components/schemas/ProgressionEntryView"
@@ -20892,6 +21008,7 @@
           "conditional_choices",
           "conditional_grants",
           "feature_choices",
+          "spell_choices",
           "granted_features",
           "proficiencies",
           "spellcasting",
@@ -21322,6 +21439,36 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "contributor": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "decision": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "contribution"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              },
+              "target": {
+                "$ref": "#/components/schemas/RecordKey"
+              }
+            },
+            "required": [
+              "contributor",
+              "decision",
+              "target",
+              "role",
               "kind"
             ],
             "type": "object"
@@ -22559,6 +22706,53 @@
           }
         ]
       },
+      "ProgressionSearchAction": {
+        "properties": {
+          "clause_id": {
+            "type": "string"
+          },
+          "contributor": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "contributor_label": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/QueryRelationshipDirection"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "provider_label": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ContributionRole"
+          },
+          "target": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "target_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clause_id",
+          "direction",
+          "role",
+          "decision",
+          "provider",
+          "contributor",
+          "target",
+          "provider_label",
+          "contributor_label",
+          "target_label"
+        ],
+        "type": "object"
+      },
       "ProgressionSelectorView": {
         "properties": {
           "authored_notes": {
@@ -22799,7 +22993,12 @@
           "artifact_generation": {
             "type": "string"
           },
+          "canonical_key": {
+            "description": "Set only for a historical key verified against an indexed occurrence.",
+            "type": "string"
+          },
           "key": {
+            "description": "Exact request key, including for links published by older releases.",
             "type": "string"
           },
           "result": {
@@ -23322,6 +23521,49 @@
       "QueryExpression": {
         "oneOf": [
           {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "progression_contributor_anchor"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "contributor": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "kind": {
+                "enum": [
+                  "progression_with"
+                ],
+                "type": "string"
+              },
+              "provider": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              }
+            },
+            "required": [
+              "contributor",
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "description": "Fixed eligibility for the record picker.",
             "properties": {
               "kind": {
@@ -23628,6 +23870,49 @@
       },
       "QueryExpressionInputSchema": {
         "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "progression_contributor_anchor"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "contributor": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "kind": {
+                "enum": [
+                  "progression_with"
+                ],
+                "type": "string"
+              },
+              "provider": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              }
+            },
+            "required": [
+              "contributor",
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "description": "Fixed eligibility for the record picker.",
             "properties": {
@@ -24491,11 +24776,11 @@
       },
       "Receipt": {
         "properties": {
+          "contributor": {
+            "$ref": "#/components/schemas/Contributor"
+          },
           "declaration": {
             "$ref": "#/components/schemas/AwardDeclaration"
-          },
-          "earlier": {
-            "$ref": "#/components/schemas/EarlierChoice"
           },
           "field": {
             "type": "string"
@@ -28176,6 +28461,13 @@
             "description": "Display destinations coalesced across retrieval lanes; raw witnesses remain above.",
             "items": {
               "$ref": "#/components/schemas/SearchMatchSectionView"
+            },
+            "type": "array"
+          },
+          "progression_actions": {
+            "description": "Direct awards proved by this page's filter in its reference generation.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionSearchAction"
             },
             "type": "array"
           },

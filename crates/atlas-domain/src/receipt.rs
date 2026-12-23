@@ -1,7 +1,5 @@
 //! A record awarded by a progression step, including the arguments passed to it.
-use crate::{
-    EarlierChoice, FeatSubstitution, GrantChoice, ProgressionGrantTriggerTiming, RecordKey,
-};
+use crate::{Contributor, FeatSubstitution, GrantChoice, ProgressionGrantTriggerTiming, RecordKey};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -36,6 +34,15 @@ pub enum ReceiptRole {
 }
 
 impl ReceiptRole {
+    /// A selector may merely implement an automatic benefit.
+    pub fn contributed_selection(self) -> Option<crate::OutcomeSelection> {
+        match self {
+            Self::Offer => Some(crate::OutcomeSelection::Named),
+            Self::Conditional => Some(crate::OutcomeSelection::Automatic),
+            _ => None,
+        }
+    }
+
     pub fn as_str(self) -> Option<&'static str> {
         match self {
             Self::Automatic => Some("grants"),
@@ -58,7 +65,7 @@ pub struct Receipt {
     pub role: ReceiptRole,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub earlier: Option<EarlierChoice>,
+    pub contributor: Option<Contributor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub substitution: Option<FeatSubstitution>,

@@ -1844,7 +1844,7 @@ function filterFieldGroups(
                       value: PROGRESSION_FROM_CONDITION,
                       label: "Progression from",
                       searchText:
-                        "Progression from prerequisite offers automatic grants conditional grants required dedications direct indirect dependents descendants",
+                        "Progression from prerequisite offers automatic grants conditional grants contributed by contributor required dedications direct indirect dependents descendants",
                     },
                   ]
                 : []),
@@ -2207,7 +2207,10 @@ function countOtherLinkRules(group: RuleGroupType, ruleId: string | undefined): 
     if ("rules" in node) return count + countOtherLinkRules(node, ruleId);
     if (node.id === ruleId) return count;
     if (node.field === LINK_CONDITION && node.value?.selection) return count + 1;
-    if (node.field === PROGRESSION_FROM_CONDITION && node.value?.recordKey)
+    if (
+      node.field === PROGRESSION_FROM_CONDITION &&
+      (node.value?.recordKey || node.value?.contributor)
+    )
       return count + 1;
     if (node.field === RELATED_CONDITION && node.value?.query) return count + 1;
     return count;
@@ -2225,7 +2228,7 @@ function BuilderValueEditor(props: ValueEditorProps) {
   );
   if (editing && props.field === PROGRESSION_FROM_CONDITION) {
     const { rule, replace } = editing;
-    const { recordKey, linkTypes } = rule.value ?? {};
+    const { recordKey, contributor, linkTypes } = rule.value ?? {};
     const key = typeof recordKey === "string" ? recordKey : "";
     const selectedLinkTypes =
       normalizeProgressionLinkTypes(linkTypes) ?? DEFAULT_PROGRESSION_LINK_TYPES;
@@ -2235,11 +2238,12 @@ function BuilderValueEditor(props: ValueEditorProps) {
     return (
       <ProgressionFromInput
         recordKey={key}
+        contributor={contributor ?? ""}
         linkTypes={selectedLinkTypes}
         mode={isProgressionDepth(rule.operator) ? rule.operator : "direct"}
-        presentation={
+        records={
           generation === editor.artifact_generation
-            ? editor.progression_from_records?.find((entry) => entry.record_key === key)
+            ? editor.progression_from_records
             : undefined
         }
         generation={generation}
@@ -2248,17 +2252,24 @@ function BuilderValueEditor(props: ValueEditorProps) {
         disabled={
           props.disabled ||
           (!key &&
+            !contributor &&
             countOtherLinkRules(query, rule.id) >= editor.limits.relationship_leaves)
         }
         excluded={!!rule.meta?.atlasExcluded}
-        onRecordChange={(value) =>
+        onRecordChange={(recordKey, contributor) =>
           replace(
-            { ...rule, value: { recordKey: value, linkTypes: selectedLinkTypes } },
+            {
+              ...rule,
+              value: { recordKey, contributor, linkTypes: selectedLinkTypes },
+            },
             false,
           )
         }
         onLinkTypesChange={(value) =>
-          replace({ ...rule, value: { recordKey: key, linkTypes: value } }, false)
+          replace(
+            { ...rule, value: { recordKey: key, contributor, linkTypes: value } },
+            false,
+          )
         }
         onModeChange={(operator) => replace({ ...rule, operator }, false)}
       />

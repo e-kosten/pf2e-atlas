@@ -47,6 +47,7 @@ impl ProgressionAward {
 }
 
 struct AwardWitness {
+    contributor: Option<RecordKey>,
     target: RecordKey,
     lane: String,
     role: Option<String>,
@@ -69,6 +70,10 @@ fn witness(row: &Row<'_>) -> Result<AwardWitness, IndexError> {
         ),
         edge: row.get(4)?,
         target: indexed_key(row.get(5)?)?,
+        contributor: row
+            .get::<_, Option<String>>(11)?
+            .map(indexed_key)
+            .transpose()?,
         lane: row.get(6)?,
         role: row.get(7)?,
         field: row.get(8)?,
@@ -106,7 +111,7 @@ impl SqliteIndexReader {
             "WITH edges AS MATERIALIZED (
                 SELECT other.key neighbor,e.grant_part,e.step_index,e.effect_index,e.edge_id,
                        other.level,other.name_lookup_key,e.ordinal,
-                       e.lane,e.role,e.field_path,e.occurrence_path,e.member_index
+                       e.lane,e.role,e.field_path,e.occurrence_path,e.member_index,e.contributor_record_id
                 FROM progression_edges e JOIN records other ON other.record_id=e.{far}
                 WHERE e.kind='award' AND e.{near}=(SELECT record_id FROM records WHERE key=?1) AND {lane}
             ), visible AS (
@@ -114,7 +119,7 @@ impl SqliteIndexReader {
                 ORDER BY level IS NULL,level,name_lookup_key,neighbor LIMIT ?2 OFFSET ?3
             )
             SELECT {source},e.grant_part,e.step_index,e.effect_index,e.edge_id,
-                   {target},e.lane,e.role,e.field_path,e.occurrence_path,e.member_index
+                   {target},e.lane,e.role,e.field_path,e.occurrence_path,e.member_index,(SELECT key FROM records WHERE record_id=e.contributor_record_id)
             FROM visible v JOIN edges e ON e.neighbor=v.neighbor
             ORDER BY v.level IS NULL,v.level,v.name_lookup_key,v.neighbor,e.ordinal");
         self.count_statement();
@@ -160,6 +165,7 @@ impl SqliteIndexReader {
                 let award = grant.award(step, effect).ok_or_else(invalid)?;
                 let receipt = &award.receipt;
                 if receipt.target != w.target
+                    || receipt.contributor.as_ref().map(|b| &b.producer) != w.contributor.as_ref()
                     || receipt.lane.as_str() != w.lane
                     || receipt.role.as_str() != w.role.as_deref()
                     || receipt.field != w.field
@@ -377,7 +383,7 @@ impl SqliteIndexReader {
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(
             "SELECT s.key,e.grant_part,e.step_index,e.effect_index,e.edge_id,
-                    t.key,e.lane,e.role,e.field_path,e.occurrence_path,e.member_index
+                    t.key,e.lane,e.role,e.field_path,e.occurrence_path,e.member_index,(SELECT key FROM records WHERE record_id=e.contributor_record_id)
              FROM json_each(?1) ids CROSS JOIN progression_edges e ON e.edge_id=ids.value
              JOIN records s ON s.record_id=e.source_record_id
              JOIN records t ON t.record_id=e.target_record_id

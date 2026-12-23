@@ -11,6 +11,7 @@ import type {
 } from "../../generated/atlas";
 import { BrowseSkillsLink, ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { presentation, grantHasOverview } from "./progressionSections";
+import { ContributionRows, type ContributionOrigin } from "./ProgressionContributions";
 import "./progressionOutcomes.css";
 
 function destination(
@@ -193,14 +194,30 @@ export function ProgressionOutcomes<T extends Link>({
   grants,
   renderRow,
   schedules,
+  origin,
+  qualification,
+  partial,
 }: {
+  partial?: boolean;
   schedules: ScheduleState;
+  qualification?: (link: Link) => ReactNode;
   links: T[];
   grants: ProgressionGrantView[];
   renderRow: (link: T) => ReactNode;
+  origin: ContributionOrigin;
 }) {
-  const shown = new Set(grants.map(({ id }) => id));
-  const simple = links.filter(
+  const contextual = links.filter((link) => link.contribution);
+  const ordinary = links.filter((link) => !link.contribution);
+  const displayed = grants.filter(
+    ({ id, destinations, table }) =>
+      table ||
+      !contextual.some(
+        ({ contribution, route }) =>
+          contribution?.decision_id === id && destinations.includes(route.id),
+      ),
+  );
+  const shown = new Set(displayed.map(({ id }) => id));
+  const simple = ordinary.filter(
     ({ route }) =>
       !(
         route.kind === "effect" &&
@@ -227,8 +244,14 @@ export function ProgressionOutcomes<T extends Link>({
   });
   return (
     <>
-      {grants.length > 0 && (
-        <ProgressionGrants grants={grants} links={links} schedules={schedules} />
+      <ContributionRows
+        links={contextual}
+        partial={partial}
+        origin={origin}
+        qualification={qualification}
+      />
+      {displayed.length > 0 && (
+        <ProgressionGrants grants={displayed} links={ordinary} schedules={schedules} />
       )}
       {simple.length > 0 && (
         <ul className="record-progression__relations">{ordered.map(renderRow)}</ul>

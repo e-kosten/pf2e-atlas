@@ -3,6 +3,7 @@ mod actions;
 pub(crate) mod catalog;
 mod cel;
 pub(crate) mod compiler;
+pub use compiler::{AwardProof, has_award_filter};
 mod labels;
 mod membership;
 mod prerequisites;

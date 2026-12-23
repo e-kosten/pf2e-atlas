@@ -12,6 +12,7 @@ pub(in crate::progression) fn section(kind: Kind) -> Section {
         Kind::SkillChoices => "Available through a skill choice",
         Kind::ConditionalChoices => "Conditional choices from",
         Kind::ConditionalGrants => "Conditional grants from",
+        Kind::SpellChoices => "Spell choices",
         Kind::FeatureChoices => "Feature choices",
         Kind::GrantedFeatures => "Granted features",
         Kind::Proficiencies => "Proficiencies",
@@ -41,9 +42,14 @@ fn headings(effect: &Effect) -> (Kind, Kind) {
     use Kind::*;
 
     match effect {
-        Effect::Receive(g) if g.earlier.as_ref().is_some_and(|e| e.selector.is_some()) => {
-            (FeatureChoices, ConditionalChoices)
-        }
+        Effect::Receive(g) if g.role == atlas_domain::ReceiptRole::Offer => (
+            if g.target.pack().as_str() == "spells-srd" {
+                SpellChoices
+            } else {
+                FeatureChoices
+            },
+            ConditionalChoices,
+        ),
         Effect::Receive(_) => (GrantedFeatures, ConditionalGrants),
         Effect::Proficiency(_) => (Proficiencies, Providers),
         Effect::Advancement(a) => match a.as_ref() {

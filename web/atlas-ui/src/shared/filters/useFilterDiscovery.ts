@@ -435,6 +435,8 @@ function discoveryIdentity(value?: {
     if (!node) return false;
     if (
       node.kind === "relationship" ||
+      node.kind === "progression_with" ||
+      node.kind === "progression_contributor_anchor" ||
       node.kind === "progression_from" ||
       node.kind === "progression_from_anchor"
     )

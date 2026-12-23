@@ -1,0 +1,13 @@
+# The Silent Whisper
+owner = "classfeatures:rdWWlqvxXgfWDaSO"
+
+[psychic]
+kind = "mind"
+description = "0f1765d5d37c293c36deed1d9bb1b3a1e9d90c714c5ac0e000d0beecb79b2c86"
+
+[psychic.roster]
+standard = [
+    { name = "Daze", target = "spells-srd:4gBIw4IDrSfFHik4" },
+    { name = "Message", target = "spells-srd:vLzFcIaSXs7YTIqJ" },
+]
+surface = { name = "Forbidden Thought", target = "spells-srd:lpoWfblSMLcJfxsZ" }

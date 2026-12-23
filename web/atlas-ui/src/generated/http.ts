@@ -3099,7 +3099,7 @@ export type Domain = {
   proficiency: SkillBinding[];
 } | {
   records: RecordKey[];
-} | {
+} | 'contributed_records' | {
   /** A missing entry is an unavailable or unverified source option. */
   literals: (Literal | null)[];
 } | 'kinetic_element';
@@ -3145,6 +3145,18 @@ export const ClassScheduleKind = {
   general_feat: 'general_feat',
   skill_feat: 'skill_feat',
   skill_increase: 'skill_increase',
+} as const;
+
+/**
+ * Only direct awards can have a contributing input. Walking those inputs
+ * would turn contextual evidence into an ordinary progression path.
+ */
+export type ContributionRole = typeof ContributionRole[keyof typeof ContributionRole];
+
+
+export const ContributionRole = {
+  offers: 'offers',
+  conditional_grants: 'conditional_grants',
 } as const;
 
 export type ProgressionLinkType = typeof ProgressionLinkType[keyof typeof ProgressionLinkType];
@@ -3218,6 +3230,14 @@ export const QuerySetMatch = {
 } as const;
 
 export type QueryExpression = {
+  kind: 'progression_contributor_anchor';
+  role: ContributionRole;
+} | {
+  contributor: RecordKey;
+  kind: 'progression_with';
+  provider?: RecordKey;
+  role: ContributionRole;
+} | {
   kind: 'progression_from_anchor';
   /** @minItems 1 */
   link_types: ProgressionLinkType[];
@@ -3983,6 +4003,56 @@ export interface ContentRollResultView {
   damage_total?: ContentRollDamageTotalView;
 }
 
+export type ContributionMember = typeof ContributionMember[keyof typeof ContributionMember];
+
+
+export const ContributionMember = {
+  standard: 'standard',
+  surface: 'surface',
+} as const;
+
+export interface PriorPrompt {
+  field: string;
+  flag: string;
+  owner: RecordKey;
+}
+
+export type DeferredGrantScope = typeof DeferredGrantScope[keyof typeof DeferredGrantScope];
+
+
+export const DeferredGrantScope = {
+  research_field: 'research_field',
+  doctrine: 'doctrine',
+  gunslinger_way: 'gunslinger_way',
+  thaumaturge_dedication: 'thaumaturge_dedication',
+  thaumaturge_implement: 'thaumaturge_implement',
+  remaining_implement: 'remaining_implement',
+  third_implement: 'third_implement',
+  adept_benefit: 'adept_benefit',
+  psychic_dedication: 'psychic_dedication',
+} as const;
+
+/**
+ * Verified immediate input to one receipt. Provider, target, trigger and
+ * occurrence belong to the enclosing grant.
+ */
+export interface Contributor {
+  member?: ContributionMember;
+  /** Authored actor property or exact feature token consumed by this provider. */
+  option: string;
+  /** The prior pick is scoped to its host, independently of the local selector. */
+  prior?: PriorPrompt;
+  producer: RecordKey;
+  producer_field: string;
+  scope: DeferredGrantScope;
+  /**
+     * Local ChoiceSet supplying this grant from a pool of earlier contributions.
+     * @minimum 0
+     * @nullable
+     */
+  selector: number | null;
+}
+
 export type CoreFallbackReason = typeof CoreFallbackReason[keyof typeof CoreFallbackReason];
 
 
@@ -4209,18 +4279,6 @@ export interface CreatureOverrideView {
   use_id: string;
 }
 
-export type DeferredGrantScope = typeof DeferredGrantScope[keyof typeof DeferredGrantScope];
-
-
-export const DeferredGrantScope = {
-  research_field: 'research_field',
-  doctrine: 'doctrine',
-  gunslinger_way: 'gunslinger_way',
-  thaumaturge_dedication: 'thaumaturge_dedication',
-  thaumaturge_implement: 'thaumaturge_implement',
-  adept_benefit: 'adept_benefit',
-} as const;
-
 export interface DefinitionDetailRequest {
   definition_key: string;
   /** @nullable */
@@ -4426,6 +4484,14 @@ export interface QueryRelationshipInputSchema {
 }
 
 export type QueryExpressionInputSchema = {
+  kind: 'progression_contributor_anchor';
+  role: ContributionRole;
+} | {
+  contributor: RecordKey;
+  kind: 'progression_with';
+  provider?: RecordKey;
+  role: ContributionRole;
+} | {
   kind: 'progression_from_anchor';
   /** @minItems 1 */
   link_types: ProgressionLinkType[];
@@ -4692,29 +4758,6 @@ export interface DraftEncounterPreviewView {
   projected: EncounterDifficultyView;
 }
 
-/**
- * Exact earlier prompt consumed by a receipt. Provider, target, trigger and
- * occurrence belong to the enclosing grant.
- */
-export interface EarlierChoice {
-  /**
-     * An option cannot be selected if this feature is already present.
-     * @nullable
-     */
-  excludes: string | null;
-  /** Authored actor property or exact feature token consumed by this provider. */
-  option: string;
-  producer: RecordKey;
-  producer_field: string;
-  scope: DeferredGrantScope;
-  /**
-     * Local ChoiceSet supplying this grant from a pool of earlier contributions.
-     * @minimum 0
-     * @nullable
-     */
-  selector: number | null;
-}
-
 export type ProficiencyChange = typeof ProficiencyChange[keyof typeof ProficiencyChange];
 
 
@@ -4844,8 +4887,8 @@ export const ReceiptRole = {
 } as const;
 
 export interface Receipt {
+  contributor?: Contributor;
   declaration?: AwardDeclaration;
-  earlier?: EarlierChoice;
   field: string;
   lane: ReceiptLane;
   occurrence?: string;
@@ -7769,6 +7812,25 @@ export interface ProgressionSubjectView {
   subject: ProgressionSubject;
 }
 
+export interface ProgressionContributionView {
+  decision_id: string;
+  group_id: string;
+  guidance: string;
+  input: ProgressionSubjectView;
+  input_condition: string;
+  input_label: string;
+  instruction: string;
+  junction: string;
+  member_label?: string;
+  /** @minimum 0 */
+  picks?: number;
+  provider: ProgressionSubjectView;
+  /** @minimum 0 */
+  rank?: number;
+  restriction?: string;
+  role: ContributionRole;
+}
+
 export interface ProgressionDirectoryEntryView {
   /**
      * Class key attributes or a distinct archetype feat title, excluding the ordinary dedication name.
@@ -7945,6 +8007,7 @@ export const ProgressionOutcomeSectionKind = {
   conditional_choices: 'conditional_choices',
   conditional_grants: 'conditional_grants',
   feature_choices: 'feature_choices',
+  spell_choices: 'spell_choices',
   granted_features: 'granted_features',
   proficiencies: 'proficiencies',
   spellcasting: 'spellcasting',
@@ -8081,6 +8144,7 @@ export type ProgressionRelatedSubjectView = ProgressionPathAccessKind & ({
 export type ProgressionPathAccessView = ProgressionAccessOccurrenceView | ProgressionRelatedSubjectView;
 
 export interface ProgressionGraphLinkView {
+  contribution?: ProgressionContributionView;
   neighbor: ProgressionSubjectView;
   route: ProgressionPathAccessView;
 }
@@ -8097,6 +8161,8 @@ export interface ProgressionSourceNoteView {
 }
 
 export interface ProgressionGraphPageView {
+  /** Outgoing awards of other providers whose immediate input is this record. */
+  contributions?: ProgressionGraphLinkView[];
   dependents: ProgressionEntryView[];
   grants?: ProgressionGrantView[];
   links: ProgressionGraphLinkView[];
@@ -8201,6 +8267,12 @@ export type ProgressionRead = {
   kind: 'prerequisites';
 } | {
   kind: 'graph_root';
+} | {
+  contributor: RecordKey;
+  decision: string;
+  kind: 'contribution';
+  role: ContributionRole;
+  target: RecordKey;
 } | {
   exclude_archetype_offers?: boolean;
   kind: 'required_by';
@@ -8309,6 +8381,19 @@ export type ProgressionResult = ProgressionOverviewView & {
   selection: ProgressionFeatGroupSelection;
 };
 
+export interface ProgressionSearchAction {
+  clause_id: string;
+  contributor: RecordKey;
+  contributor_label: string;
+  decision: string;
+  direction: QueryRelationshipDirection;
+  provider: RecordKey;
+  provider_label: string;
+  role: ContributionRole;
+  target: RecordKey;
+  target_label: string;
+}
+
 export type ProgressionSubjectRead = {
   kind: 'overview';
 } | {
@@ -8346,6 +8431,9 @@ export type ProgressionSubjectResult = {
 
 export interface ProgressionSubjectResponse {
   artifact_generation: string;
+  /** Set only for a historical key verified against an indexed occurrence. */
+  canonical_key?: string;
+  /** Exact request key, including for links published by older releases. */
   key: string;
   result: ProgressionSubjectResult;
 }
@@ -9079,6 +9167,8 @@ export interface SearchResultRow {
   matches: SearchWitnessView[];
   /** Display destinations coalesced across retrieval lanes; raw witnesses remain above. */
   matching_sections?: SearchMatchSectionView[];
+  /** Direct awards proved by this page's filter in its reference generation. */
+  progression_actions?: ProgressionSearchAction[];
   record: RecordSummaryView;
   relationship_evidence: RelationshipEvidenceView[];
   similarity?: SimilarityEvidenceView;

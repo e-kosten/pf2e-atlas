@@ -166,3 +166,89 @@ fn mixed_options_and_schedules_share_their_stored_decision() {
         [1, 2, 1]
     );
 }
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn contributed_decisions_are_atomic_in_every_direction() {
+    let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    let key = |s: &str| atlas_domain::RecordKey::parse(s).unwrap();
+    let psi = key("feats-srd:HkbP5zbN2meRiP7w");
+    let dream = key("classfeatures:8dAm3ULUqaK4N5a7");
+    let imaginary = key("spells-srd:sUr5KCpeE6AXfvPp");
+    let adept = key("classfeatures:Obm4ItMIIr0whYeO");
+    let second = key("classfeatures:ZEUxZ4Ta1kDPHiq5");
+    let regalia = key("classfeatures:DhdLzrcMvB93Rjmt");
+    for (owner, n, groups, pick) in [
+        (&psi, 18, 6, true),
+        (&adept, 11, 11, true),
+        (&second, 11, 11, false),
+    ] {
+        let page = reader.read_outcome_paths(Some(owner), None, 0, 1).unwrap();
+        assert_eq!(page.entries.len(), n);
+        assert_eq!(page.grants.len(), 1);
+        let body = page.grants.values().next().unwrap();
+        assert_eq!(body.contributions().len(), groups);
+        assert_eq!(
+            body.choice.as_ref().map(|choice| choice.options[0].picks),
+            pick.then_some(1)
+        );
+        assert!(
+            reader
+                .read_outcome_paths(Some(owner), None, 1, 1)
+                .unwrap()
+                .entries
+                .is_empty()
+        );
+        for member in &page.entries {
+            let incoming = reader
+                .read_outcome_paths(None, Some(&member.subject), 0, 12)
+                .unwrap();
+            let reverse = incoming
+                .entries
+                .iter()
+                .find(|p| p.record == *owner && p.ordinal == member.ordinal)
+                .unwrap();
+            assert_eq!(member.condition, reverse.condition);
+            assert_eq!(member.outcome, reverse.outcome);
+        }
+    }
+    let (focused, more) = reader
+        .contributed_outcomes(
+            &dream,
+            Some((&psi, "/system/rules/1/choices", "offers", &imaginary)),
+            0,
+            1,
+        )
+        .unwrap();
+    assert!(!more);
+    assert_eq!(focused.len(), 3);
+    assert_eq!(focused.iter().filter(|p| p.condition.is_some()).count(), 2);
+    assert!(
+        focused
+            .iter()
+            .any(|p| p.subject == imaginary.to_string() && p.condition.is_none())
+    );
+    assert!(
+        reader
+            .contributed_outcomes(
+                &regalia,
+                Some((&psi, "/system/rules/1/choices", "offers", &imaginary)),
+                0,
+                1
+            )
+            .unwrap()
+            .0
+            .is_empty()
+    );
+    let mut providers = std::collections::BTreeSet::new();
+    for offset in 0..4 {
+        let page = reader
+            .read_outcome_paths(Some(&regalia), None, offset, 1)
+            .unwrap();
+        assert_eq!(page.contributions.len(), 1);
+        providers.insert(page.contributions[0].record.clone());
+    }
+    assert_eq!(providers.len(), 4);
+    assert!(providers.contains(&adept) && providers.contains(&second));
+    assert!(!providers.contains(&key("classfeatures:QEtgbY8N2V4wTbsI")));
+}

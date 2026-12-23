@@ -1309,7 +1309,7 @@ fn skill_lore_and_feat_links_follow_the_selected_option_in_either_order() {
                 occurrence: None,
                 lane: atlas_domain::ReceiptLane::Declared,
                 role: atlas_domain::ReceiptRole::Conditional,
-                earlier: None,
+                contributor: None,
                 substitution: None,
                 declaration: None,
             },

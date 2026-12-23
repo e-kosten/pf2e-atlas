@@ -1,10 +1,11 @@
 import { createContext, createElement, useContext, type ComponentType } from "react";
-import type { ProgressionLinkType } from "../../generated/atlas";
+import type { ContributionRole, ProgressionLinkType } from "../../generated/atlas";
 import type { PickerSelection } from "../ui/pickers/SearchPickerModal";
 
 export type ProgressionFromPickerProps = {
   open: boolean;
   linkTypes: ProgressionLinkType[];
+  contributionRole?: ContributionRole;
   onCancel: () => void;
   afterClose: () => void;
   onSelect: (selection: PickerSelection) => string | null;

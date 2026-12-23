@@ -75,7 +75,12 @@ export function ProgressionPage() {
   const rejected = useRejectedReferenceGeneration(generation);
   const subject = location.invalid ? undefined : location.subject;
   const currentMode = location.invalid ? undefined : location.mode;
-  const { root, active } = useProgressionRoot(generation, subject, currentMode);
+  const { root, active } = useProgressionRoot(
+    generation,
+    subject,
+    currentMode,
+    location.invalid ? undefined : location.focus,
+  );
   const finderOpen = !subject || root.isError;
   const surfaceEntry = finderOpen ? resultsVisit : entry;
   const selectedResults = useRef<ProgressionResults>(undefined);

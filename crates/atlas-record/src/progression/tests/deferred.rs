@@ -68,16 +68,16 @@ fn advanced_vials_resolves_each_earlier_field_and_withholds_ambiguous_or_inactiv
     assert_eq!(rows.len(), 2);
     let grant = rows
         .iter()
-        .find(|r| &r.receipt.earlier.as_ref().unwrap().producer == bomber.key())
+        .find(|r| &r.receipt.contributor.as_ref().unwrap().producer == bomber.key())
         .unwrap();
     assert_eq!(&grant.receipt.target, target.key());
     assert_eq!(grant.receipt.field, "/system/rules/0/uuid");
     assert_eq!(
-        grant.receipt.earlier.as_ref().unwrap().producer_field,
+        grant.receipt.contributor.as_ref().unwrap().producer_field,
         "/system/rules/0/value/advancedVials"
     );
     assert_eq!(
-        grant.receipt.earlier.as_ref().unwrap().scope,
+        grant.receipt.contributor.as_ref().unwrap().scope,
         DeferredGrantScope::ResearchField
     );
     assert_eq!(grant.timing.earliest_level, Some(11));
@@ -243,10 +243,30 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
     assert_eq!(rows.values().map(Vec::len).sum::<usize>(), 101);
     assert_eq!(rows, prep.finish(&slots));
     let grants = |provider: &str| rows.get(&RecordKey::parse(provider).unwrap()).unwrap();
+    for (provider, level, pick) in [
+        ("classfeatures:Obm4ItMIIr0whYeO", 7, true),
+        ("classfeatures:ZEUxZ4Ta1kDPHiq5", 11, false),
+        ("classfeatures:QEtgbY8N2V4wTbsI", 17, true),
+        ("feats-srd:yRRM1dsY6jakEMaC", 18, false),
+    ] {
+        let rows = grants(provider);
+        assert_eq!(rows.len(), 11);
+        let mut parts = vec![];
+        crate::progression::awards::attach_receipts(&mut parts, vec![], rows, &[]).unwrap();
+        assert_eq!(parts.len(), 1);
+        let part = &parts[0];
+        assert!(part.valid());
+        assert_eq!(
+            part.grant.choice.as_ref().map(|c| c.options[0].picks),
+            pick.then_some(1),
+            "{provider}"
+        );
+        assert!(rows.iter().all(|r| r.timing.earliest_level == Some(level)));
+    }
     let vials = grants("classfeatures:X9oHc6wtyJB7gFzK");
     assert_eq!(vials.len(), 4);
     assert!(vials.iter().all(|r| r.timing.earliest_level == Some(11)
-        && r.receipt.earlier.as_ref().unwrap().scope == DeferredGrantScope::ResearchField));
+        && r.receipt.contributor.as_ref().unwrap().scope == DeferredGrantScope::ResearchField));
     assert_eq!(
         vials
             .iter()
@@ -268,24 +288,62 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
     ] {
         assert_eq!(grants(id).len(), count, "{id}")
     }
-    assert!(
-        grants("classfeatures:Obm4ItMIIr0whYeO").iter().all(|r| r
-            .receipt
-            .earlier
-            .as_ref()
-            .unwrap()
-            .selector
-            == Some(1)
-            && r.receipt.earlier.as_ref().unwrap().excludes.is_some())
-    );
-    assert!(
-        grants("classfeatures:QEtgbY8N2V4wTbsI").iter().all(|r| r
-            .receipt
-            .earlier
-            .as_ref()
-            .unwrap()
-            .selector
-            == Some(0)
-            && r.receipt.earlier.as_ref().unwrap().excludes.is_none())
-    );
+    assert!(grants("classfeatures:Obm4ItMIIr0whYeO").iter().all(|r| {
+        r.receipt.contributor.as_ref().unwrap().selector == Some(1)
+            && r.receipt.contributor.as_ref().unwrap().scope
+                == DeferredGrantScope::ThaumaturgeImplement
+    }));
+    assert!(grants("classfeatures:QEtgbY8N2V4wTbsI").iter().all(|r| {
+        r.receipt.contributor.as_ref().unwrap().selector == Some(0)
+            && r.receipt.contributor.as_ref().unwrap().scope == DeferredGrantScope::AdeptBenefit
+    }));
+    // Exhaust both acquisition orders and either upgrade at level seven.
+    let adept = grants("classfeatures:Obm4ItMIIr0whYeO");
+    let second = grants("classfeatures:ZEUxZ4Ta1kDPHiq5");
+    let mut cases = 0;
+    for first in adept {
+        for next in adept
+            .iter()
+            .filter(|a| a.receipt.target != first.receipt.target)
+        {
+            for (upgraded, remaining) in [(first, next), (next, first)] {
+                let available = second
+                    .iter()
+                    .filter(|r| {
+                        use atlas_domain::{ActivationCondition as C, GrantOption, GuardTest};
+                        let Some(C::Not(inner)) = &r.condition else {
+                            panic!("missing exclusion")
+                        };
+                        let C::Test(GuardTest::Option {
+                            family: GrantOption::Feature,
+                            value,
+                            ..
+                        }) = inner.as_ref()
+                        else {
+                            panic!("incorrect exclusion")
+                        };
+                        let excluded = second
+                            .iter()
+                            .find(|a| a.receipt.target == upgraded.receipt.target)
+                            .unwrap();
+                        let C::Not(previous) = excluded.condition.as_ref().unwrap() else {
+                            unreachable!()
+                        };
+                        let C::Test(GuardTest::Option { value: prior, .. }) = previous.as_ref()
+                        else {
+                            unreachable!()
+                        };
+                        [first, next].iter().any(|i| {
+                            i.receipt.contributor.as_ref().unwrap().producer
+                                == r.receipt.contributor.as_ref().unwrap().producer
+                        }) && value != prior
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(available.len(), 1);
+                assert_eq!(available[0].receipt.target, remaining.receipt.target);
+                cases += 1;
+            }
+        }
+    }
+    assert_eq!(cases, 220);
 }

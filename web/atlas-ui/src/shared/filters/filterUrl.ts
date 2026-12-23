@@ -7,6 +7,7 @@ import type {
 } from "../../generated/atlas";
 import {
   isProgressionDepth,
+  isContributionRole,
   normalizeProgressionLinkTypes,
 } from "./progressionFromOptions";
 import { packSelection, unpackSelection } from "./filterUrlSelection";
@@ -47,8 +48,16 @@ function pack(node: QueryPredicate): unknown[] {
       return ["s", node.field, node.op, node.values];
     case "state_match":
       return ["m", node.field, node.state];
+    case "progression_contributor_anchor":
     case "progression_from_anchor":
       throw new Error("The fixed progression picker filter is not shareable.");
+    case "progression_with":
+      return [
+        "w",
+        node.contributor,
+        node.role,
+        ...(node.provider === undefined ? [] : [node.provider]),
+      ];
     case "progression_from": {
       const linkTypes = normalizeProgressionLinkTypes(node.link_types);
       if (!linkTypes) invalidFilterUrl();
@@ -146,6 +155,22 @@ export function decodeFilterUrl(encoded: string): QueryPredicate {
           field: urlString(node[1]),
           state: urlString(node[2]) as QueryFieldState,
         };
+      case "w": {
+        urlTuple(node, 3, 4);
+        if (!isContributionRole(node[2])) invalidFilterUrl();
+        const anchor = (item: unknown) => {
+          const value = urlString(item);
+          if (!/^[^:\s]+:[^:\s]+$/.test(value)) invalidFilterUrl();
+          return value;
+        };
+        return {
+          kind: "progression_with",
+          clause_id,
+          contributor: anchor(node[1]),
+          role: node[2],
+          ...(node.length === 4 && { provider: anchor(node[3]) }),
+        };
+      }
       case "g": {
         urlTuple(node, 4);
         const linkTypes = normalizeProgressionLinkTypes(node[2]);

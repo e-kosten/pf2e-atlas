@@ -1,3 +1,4 @@
+import { canonicalRouteSearch } from "./routeSearch";
 import {
   progressionLocation,
   progressionResults,
@@ -22,4 +23,34 @@ it("keeps conflicting or malformed subject links recoverable in Progression", ()
 it("keeps complete Unicode characters at the Finder URL limit", () => {
   const text = "𐐷".repeat(179) + "é";
   expect(progressionResults({ q: `  ${text}界  ` }).text).toBe(text);
+});
+
+it("preserves one complete provider, contributor and result across canonicalization", () => {
+  const focus = {
+    provider: "feats-srd:HkbP5zbN2meRiP7w",
+    contributor: "classfeatures:8dAm3ULUqaK4N5a7",
+    decision: "/system/rules/1/choices",
+    role: "offers",
+    target: "spells-srd:sUr5KCpeE6AXfvPp",
+  } as const;
+  const subject = { kind: "record", record_key: focus.provider } as const;
+  const search = progressionSearch(subject, "graph", focus);
+  expect(progressionLocation(canonicalRouteSearch("progression", search))).toEqual({
+    subject,
+    mode: "graph",
+    focus,
+  });
+  for (const change of [
+    { decision: undefined },
+    { role: "grants" },
+    { target: focus.contributor },
+    { target: undefined },
+    { contributor: "bad" },
+    { record: undefined, requirement: "e30" },
+  ]) {
+    expect(progressionLocation({ ...search, ...change })).toEqual({ invalid: true });
+  }
+  expect(
+    progressionSearch({ ...subject, record_key: focus.target }, "list", focus),
+  ).toEqual({ record: focus.target, view: "list" });
 });

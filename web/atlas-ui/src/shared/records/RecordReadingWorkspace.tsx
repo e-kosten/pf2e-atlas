@@ -214,7 +214,11 @@ export function RecordReadingWorkspace({
           }}
           icon={mode === "read" ? <Compass size={16} /> : <BookOpen size={16} />}
         />,
-        accessLink,
+        accessLink && detail?.progression?.has_prerequisite_dependents ? (
+          <>Progression: {accessLink}</>
+        ) : (
+          accessLink
+        ),
       )}
       {current?.kind === "pending" && (
         <div className="record-workspace__progression-loading">

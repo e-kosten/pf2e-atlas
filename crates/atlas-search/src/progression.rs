@@ -195,6 +195,29 @@ impl AtlasRetrievalService {
             .read_outcome_paths(record, subject, offset, limit)?)
     }
 
+    pub fn focused_contribution(
+        &self,
+        provider: &RecordKey,
+        input: &RecordKey,
+        decision: &str,
+        role: &str,
+        target: &RecordKey,
+    ) -> Result<Vec<atlas_index::OutcomePath>, SearchError> {
+        let (rows, more) = self.index.contributed_outcomes(
+            input,
+            Some((provider, decision, role, target)),
+            0,
+            1,
+        )?;
+        if more || rows.is_empty() {
+            return Err(atlas_index::IndexError::Invalid(
+                "unavailable progression contribution".into(),
+            )
+            .into());
+        }
+        Ok(rows)
+    }
+
     pub fn read_declared_grant_paths(
         &self,
         record: &RecordKey,

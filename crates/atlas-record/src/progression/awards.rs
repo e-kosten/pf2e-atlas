@@ -691,7 +691,7 @@ pub fn prepare_receipts<'a>(
                 lane,
                 role,
                 declaration,
-                earlier: None,
+                contributor: None,
                 substitution: pair.map(|p| p.pair.clone()),
             },
             timing,

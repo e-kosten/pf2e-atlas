@@ -22,6 +22,7 @@ const orderedMembers = new Map([
     [
       "target",
       "operation",
+      "contributor",
       "selection",
       "duration",
       "timing",
@@ -195,7 +196,7 @@ export function OutcomeInput({
   }
   const optional = members.filter(
     ({ definition: { path, id } }) =>
-      ["selection", "duration", "timing"].includes(path) &&
+      ["selection", "duration", "timing", "contributor"].includes(path) &&
       !(
         path === "timing" &&
         (timingRule || (earliest && added.includes(earliest.definition.id)))
@@ -319,7 +320,7 @@ export function OutcomeInput({
           .map((member) => (member === trigger ? timingControl() : control(member)))}
         {optional.length > 0 && (
           <Flex wrap="wrap">
-            {optional.map(({ definition: { id }, label }) => (
+            {optional.map(({ definition: { id, path }, label }) => (
               <Button
                 type="text"
                 key={id}
@@ -328,7 +329,7 @@ export function OutcomeInput({
                   setAdded([...added, id]);
                 }}
               >
-                Add {label.toLowerCase()}
+                Add {path === "contributor" ? "contributor" : label.toLowerCase()}
               </Button>
             ))}
           </Flex>

@@ -30,6 +30,135 @@
 .progression-grant > a {
   justify-self: start;
 }
+.progression-contribution__roles {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-group);
+  padding-block-start: var(--space-micro);
+}
+.progression-contribution__roles > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+.progression-contribution__options:only-child {
+  grid-column: 1 / -1;
+}
+.progression-contribution__options,
+.progression-contribution__options .progression-grant__links,
+.progression-contribution__option,
+.progression-decision__sources,
+.progression-decision__sources > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: var(--space-control);
+}
+.progression-contribution__options {
+  column-gap: var(--space-group);
+}
+.progression-contribution__option,
+.progression-decision__sources > div {
+  min-inline-size: 0;
+  flex-wrap: nowrap;
+}
+.progression-contribution__option > span,
+.progression-decision__sources > div > span {
+  flex: none;
+}
+.progression-contribution__option [data-contribution-route] {
+  min-inline-size: 0;
+}
+.progression-contribution__options .record-progression__name {
+  font-weight: 400;
+}
+.progression-decision__heading {
+  align-items: baseline;
+}
+.progression-decision__heading > strong {
+  grid-column: 1 / 3;
+  font-weight: 600;
+}
+.progression-decision__heading > strong:only-child {
+  grid-column: 1 / -1;
+}
+.progression-decision__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-micro);
+  padding-block: var(--space-control);
+}
+.progression-decision__group[data-origin="provider"] > .record-progression__identity {
+  padding-inline-start: var(--progression-branch-inset);
+}
+.progression-decision__group > .progression-contribution__roles {
+  margin-inline-start: calc(2 * var(--progression-branch-inset));
+  padding-block-start: 0;
+}
+.progression-decision [data-contribution-route]:focus-within {
+  background: var(--selection-bg);
+  border-radius: 4px;
+}
+@container progression-reading (width >= 40.375rem) {
+  /* Share the role, alternatives and restriction tracks across related groups.
+     A lone implement and its benefit use the normal name and access columns. */
+  .progression-decision > .record-progression__relations {
+    display: grid;
+    grid-template-columns: fit-content(30%) fit-content(55%) minmax(0, 1fr);
+    column-gap: var(--space-group);
+  }
+  .progression-decision__group {
+    grid-column: 1 / -1;
+  }
+  .progression-decision__group[data-origin="provider"]:not([data-singleton]),
+  .progression-decision__group:not([data-singleton])
+    > .progression-contribution__roles {
+    grid-template-columns: subgrid;
+  }
+  .progression-decision__group:not([data-singleton]) > * {
+    grid-column: 1 / -1;
+  }
+  .progression-decision__group:not([data-singleton])
+    .progression-contribution__options {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column-end: -1;
+  }
+  .progression-decision__group:not([data-singleton])
+    .progression-contribution__options:not(:only-child) {
+    grid-column-start: 2;
+  }
+  .progression-decision__group .progression-grant__links:only-child {
+    grid-column: 1 / -1;
+  }
+  .progression-decision__group[data-singleton] {
+    align-items: baseline;
+  }
+  .progression-decision__group[data-singleton] > .progression-contribution__roles {
+    grid-column: 2 / -1;
+    margin-inline-start: 0;
+  }
+}
+@container progression-reading (width < 40.375rem) {
+  .progression-decision__heading .record-progression__timing {
+    display: block;
+  }
+  .progression-decision__heading .record-progression__timing::before {
+    content: none;
+  }
+  .progression-contribution__roles {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block-start: var(--space-control);
+    row-gap: var(--space-control);
+  }
+  .progression-contribution__options {
+    row-gap: var(--space-micro);
+  }
+  .progression-contribution__options > .record-progression__meta {
+    flex-basis: 100%;
+  }
+}
 .progression-grant__table {
   container-type: inline-size;
   overflow-x: auto;

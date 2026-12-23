@@ -803,7 +803,7 @@ pub(super) fn notes(
 }
 
 use atlas_domain::{
-    Advancement, Capability, CapabilityGuard as Guard, ChangeOperation as Operation, EarlierChoice,
+    Advancement, Capability, CapabilityGuard as Guard, ChangeOperation as Operation, Contributor,
     SpellAdvancementEffect as Spell,
 };
 
@@ -820,18 +820,17 @@ pub(super) fn target_label(target: &Capability) -> String {
     label
 }
 
-pub(super) fn deferred_notes(earlier: &EarlierChoice, producer: Option<&str>) -> Vec<String> {
-    let mut notes = vec![match (producer, earlier.selector) {
-        (Some(name), Some(_)) => {
-            format!("You can choose this benefit if you previously gained {name}.")
+pub(super) fn deferred_notes(earlier: &Contributor, producer: Option<&str>) -> Vec<String> {
+    use atlas_domain::DeferredGrantScope::*;
+    let name = producer.unwrap_or("the earlier selection");
+    vec![match earlier.scope {
+        PsychicDedication => format!("With {name} selected at Psychic Dedication."),
+        ThirdImplement => format!("Applies if {name} is your third implement."),
+        RemainingImplement => {
+            format!("Applies if {name} is the implement that doesn't yet have its adept benefit.")
         }
-        (Some(name), None) => format!("Applies if you previously gained {name}."),
-        _ => "Depends on an earlier selection.".to_owned(),
-    }];
-    if earlier.excludes.is_some() {
-        notes.push("You can’t choose a benefit you already have.".into());
-    }
-    notes
+        _ => format!("Applies if you previously gained {name}."),
+    }]
 }
 
 pub(super) fn change_notes(

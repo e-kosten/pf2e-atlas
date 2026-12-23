@@ -6,7 +6,8 @@ use atlas_app_model::{
 };
 use atlas_domain::query::{
     ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, PROFICIENCY_GRANTS,
-    PROGRESSION_EFFECT_TARGET, PROGRESSION_EFFECTS, SKILL_PREREQUISITES,
+    PROGRESSION_EFFECT_CONTRIBUTOR, PROGRESSION_EFFECT_TARGET, PROGRESSION_EFFECTS,
+    SKILL_PREREQUISITES,
 };
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLiteral};
 use std::collections::BTreeMap;
@@ -268,6 +269,7 @@ pub(crate) fn filter_editor_view(
             allow_custom_values: (definition.id == "actions"
                 || definition.id == "proficiency_grants[].subject"
                 || definition.id == PROGRESSION_EFFECT_TARGET
+                || definition.id == PROGRESSION_EFFECT_CONTRIBUTOR
                 || definition.id == "deity.favored_weapons"
                 || definition.id == CASTING_PREREQUISITE_SPELL)
                 .then_some(false),

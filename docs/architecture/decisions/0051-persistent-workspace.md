@@ -41,7 +41,7 @@ transaction.
 ### Release schema and migration admission
 
 Fresh workspaces apply the frozen schema 42 baseline and subsequent migrations
-through schema 59. Schema 42 is the minimum direct upgrade. The schema 42 checksum
+through schema 60. Schema 42 is the minimum direct upgrade. The schema 42 checksum
 still binds the original domain SQL and the retired cutover inputs, including
 the schema 41 ledger fingerprint and bridge identity. Earlier builds can
 upgrade an older workspace to schema 42.
@@ -224,6 +224,22 @@ including for schedules displayed as tables. Indexing each finite
 result separately keeps exact filters and neighbor discovery inexpensive.
 Publication checks the complete projection. A normal page resolves only
 its requested witnesses. Deep validation detects damage outside those pages.
+
+Schema 60 adds the optional immediate contributor to an award. A provider
+can offer one choice whose members come from several other records. For
+example, Psi Development offers a second cantrip, and The Tangible Dream
+supplies Imaginary Weapon as one possibility. The pick belongs to the
+provider. The contributor and member restriction belong to the addressed
+receipt. A selector in the source can implement a conditional award without
+creating a new pick. See the [Second Adept ruling](../../development/progression-rulings.md#second-adept).
+
+A partial index on contributed awards lets Search constrain both records on
+one occurrence and lets Progression page the decisions a record contributes
+to. Matching against grant JSON would require decoding unrelated grants.
+Adding another directed edge would make ordinary traversal imply access
+through the contributor alone. The outcome and its award already share an
+address, so the outcome needs no second copy of the contributor. A tradition
+remains a casting capability. Its spell catalog supplies no award witnesses.
 
 Schema 58 accepts destination ranks 1 through 4 for both floors and
 increases. The operation determines whether a prior state is implied.

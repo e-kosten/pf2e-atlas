@@ -181,7 +181,7 @@ The [runtime migration ledger](../../crates/atlas-runtime/src/release_history.rs
 orders subsequent scope-specific SQL.
 The [local-state release schema](../../crates/atlas-local-state/src/release/schema.sql)
 and its three saved-owner table definitions own saved-domain DDL. The production
-paths are direct creation at schema 59 and authenticated upgrades from schema 42 through 58
+paths are direct creation at schema 60 and authenticated upgrades from schema 42 through 59
 described in [ADR0051](./decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Migrations 1–41 are retained in Git history. Their descriptions here record
 the provenance of retained formats. FTS5, sqlite-vec, dynamic eligibility relations and validation
@@ -387,6 +387,28 @@ Workspace migration 58 rebuilds `progression_edges` under its original name
 and preserves prerequisite and feat-access IDs and witnesses. The released
 migration 56 stays unchanged. Fixed skill rows lack the conditions needed
 for the new `progression_outcomes` table.
+
+Schema 60 adds a nullable contributor foreign key and a partial lookup index
+on generated awards. Existing rows start with no contributor. Run
+`atlas setup --check` and then `atlas setup` with compatible PF2e sources.
+Preparation advances to `record-progression/v16` and query catalog 27 while
+retaining `authored-query/v9`. It resolves the source input and rebuilds
+affected grants, preserving stable record IDs, saved work and compatible
+vectors. The upgrade archives saved work before applying the migration.
+A failed refresh leaves the reference stale until a successful retry.
+An older Atlas binary requires a consistent pre-upgrade backup. Restoring
+that backup also restores the saved state from that point in time.
+
+The same refresh consolidates spell prerequisites by spell and required access.
+A verified cantrip or focus trait stays in the source evidence. Kinetic element
+counts share a subject by comparison and count. Owner-relative requirements
+retain their context. Old requirement links resolve only when the indexed
+evidence supports the exact historical key. No saved identifiers are rewritten.
+
+Saved filter expressions survive. In the pinned source, Second Adept and
+Intense Implement move 22 results from Offers to Conditional grants. Their
+effect selection changes from `named` to `automatic`. Psi Development adds
+18 named possibilities. No results are generated from a tradition alone.
 
 Schema 59 replaces all three generated layouts together. Run
 `atlas setup --check` followed by `atlas setup` with compatible PF2e sources.

@@ -410,6 +410,7 @@ fn publish_schema_42_reference_fixture(
             include_str!("../../atlas-index/src/progression_edges.sql"),
             include_str!("../../atlas-index/src/progression_outcomes.sql"),
             include_str!("../../atlas-index/src/prepared_progression.sql"),
+            include_str!("../../atlas-index/src/progression_contributors.sql"),
         ] {
             write.connection().execute_batch(schema).unwrap();
         }
@@ -484,6 +485,7 @@ fn schema_54_upgrade_rebuilds_cast_actions_from_stored_forms() {
         include_str!("../../atlas-index/src/progression_edges.sql"),
         include_str!("../../atlas-index/src/progression_outcomes.sql"),
         include_str!("../../atlas-index/src/prepared_progression.sql"),
+        include_str!("../../atlas-index/src/progression_contributors.sql"),
     ] {
         write.connection().execute_batch(schema).unwrap();
     }
@@ -1644,5 +1646,54 @@ fn schema_59_replaces_all_lookup_addresses_atomically_and_preserves_saved_work()
         db.execute("UPDATE record_progression SET part=1", [])
             .is_err()
     );
+    assert!(sql_rows(db, "PRAGMA foreign_key_check").is_empty());
+}
+
+#[test]
+fn schema_60_preserves_unbound_awards_and_saved_work_on_rollback_and_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = schema_42(&dir.path().join("workspace.sqlite"));
+    workspace
+        .migrate_history(release_history_through(59), |_| Ok(()))
+        .unwrap();
+    let write = workspace.write(59).unwrap();
+    let db = write.connection();
+    db.execute_batch("INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,ordinal,role,lane,grant_part,step_index,effect_index,member_index)
+        SELECT 'award',min(record_id),min(record_id),max(record_id),'/system/rules/0/uuid',0,'offers','outcome',1,0,0,-1 FROM records;
+        CREATE INDEX progression_awards_contributed_by ON records(name);").unwrap();
+    let saved = sql_rows(db, "SELECT * FROM saved_lists ORDER BY list_key");
+    let ids = sql_rows(db, "SELECT * FROM record_identity ORDER BY id");
+    write.commit().unwrap();
+    let failure = initialize_workspace(workspace.path()).err().unwrap();
+    assert!(
+        failure
+            .to_string()
+            .contains("progression_awards_contributed_by"),
+        "{failure}"
+    );
+    let write = workspace.write(59).unwrap();
+    let db = write.connection();
+    assert!(
+        db.prepare("SELECT contributor_record_id FROM progression_edges")
+            .is_err()
+    );
+    db.execute_batch("DROP INDEX progression_awards_contributed_by")
+        .unwrap();
+    write.commit().unwrap();
+    initialize_workspace(workspace.path()).unwrap();
+    assert!(archive_path(&workspace).is_file());
+    assert!(workspace.read(59).is_err());
+    let write = workspace.write(WORKSPACE_SCHEMA_VERSION).unwrap();
+    let db = write.connection();
+    assert_eq!(
+        sql_rows(db, "SELECT * FROM saved_lists ORDER BY list_key"),
+        saved
+    );
+    assert_eq!(
+        sql_rows(db, "SELECT * FROM record_identity ORDER BY id"),
+        ids
+    );
+    assert_eq!(sql_rows(db,"SELECT ordinal FROM progression_edges WHERE kind='award' AND contributor_record_id IS NULL").len(),1);
+    assert!(db.execute("UPDATE progression_edges SET contributor_record_id=source_record_id WHERE kind='award'",[]).is_err());
     assert!(sql_rows(db, "PRAGMA foreign_key_check").is_empty());
 }

@@ -284,6 +284,14 @@ pub(super) fn evidence_view(
     }
 }
 
+pub(super) fn occurrence_id(provider: &str, target: &str, identity: &str) -> String {
+    format!(
+        "{}:{provider}{}:{target}{identity}",
+        provider.len(),
+        target.len()
+    )
+}
+
 pub(super) fn occurrence(
     provider: &RecordKey,
     target: &RecordKey,
@@ -295,11 +303,7 @@ pub(super) fn occurrence(
 ) -> Occurrence {
     let provider = provider.to_string();
     let target = target.to_string();
-    let id = format!(
-        "{}:{provider}{}:{target}{occurrence_id}",
-        provider.len(),
-        target.len()
-    );
+    let id = self::occurrence_id(&provider, &target, occurrence_id);
     let (kind, label) = match &mechanism {
         Mechanism::ClassFeat {} => (Role::Offer, "Class feat"),
         Mechanism::ArchetypeFeat {

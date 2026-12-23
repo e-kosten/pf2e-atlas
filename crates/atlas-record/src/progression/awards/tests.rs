@@ -599,3 +599,50 @@ fn preselected_arguments_require_a_checked_producer_domain() {
     assert!(check(json!({"config":"skills"})).is_some());
     assert!(check(json!({"config":"skills","predicate":["unknown:guard"]})).is_none());
 }
+
+#[test]
+fn contributed_slots_keep_the_same_destination_under_two_inputs_and_distinct_prompts() {
+    use atlas_domain::{Contributor, DeferredGrantScope, ReceiptLane};
+    let give = |contributor: &str, selector: usize| Award {
+        prompts: vec![],
+        condition: None,
+        proof: Default::default(),
+        timing: atlas_domain::OutcomeTiming {
+            trigger: atlas_domain::OutcomeTrigger::Acquisition,
+            earliest_level: Some(7),
+        },
+        receipt: atlas_domain::Receipt {
+            lane: ReceiptLane::Outcome,
+            field: format!("/system/rules/{}/uuid", selector + 1),
+            target: RecordKey::parse("classfeatures:SameTarget000001").unwrap(),
+            declaration: None,
+            occurrence: None,
+            substitution: None,
+            role: ReceiptRole::Offer,
+            contributor: Some(Contributor {
+                producer: RecordKey::parse(contributor).unwrap(),
+                producer_field: "/system/rules/0/value/value".into(),
+                scope: DeferredGrantScope::ThaumaturgeImplement,
+                selector: Some(selector),
+                option: "flags.system.thaumaturge.adeptChoices".into(),
+                prior: None,
+                member: None,
+            }),
+        },
+    };
+    let a = give("classfeatures:FirstInput000001", 0);
+    let b = give("classfeatures:OtherInput000001", 0);
+    let c = give("classfeatures:FirstInput000001", 2);
+    let mut grants = vec![];
+    attach_receipts(&mut grants, vec![], &[a.clone(), b.clone(), c], &[]).unwrap();
+    assert_eq!(grants.len(), 2);
+    assert!(grants.iter().all(GrantPart::valid));
+    let groups = grants[0].grant.contributions();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].members[0].0, (0, 0));
+    assert_eq!(groups[1].members[0].0, (1, 0));
+    assert_eq!(groups[1].members[0].2.target, groups[0].members[0].2.target);
+    grants[0].grant.steps[0].slot = None;
+    assert!(!grants[0].valid());
+    assert!(attach_receipts(&mut vec![], vec![a.clone()], &[a, b], &[]).is_err());
+}

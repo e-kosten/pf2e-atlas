@@ -14,6 +14,8 @@ export function cardLabel(item: GraphItem) {
 }
 
 export function cardMetadata(item: GraphItem) {
+  if (item.decision) return "With " + item.decision.input.label;
+  if (item.rank != null) return `Rank ${item.rank}`;
   if (item.level != null) return `Level ${item.level}`;
   if (item.kind === "authored_text") return "Source text";
 }

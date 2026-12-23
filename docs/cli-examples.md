@@ -443,6 +443,24 @@ by an earlier decision. Each step can use any of the selected types. The indirec
 under those types takes at least two steps. Prerequisites includes a verified
 class selection as one step from the selected option.
 
+Use `progression_with` to find a direct award from a contributor. For
+example, The Tangible Dream supplies the cantrip options for Psi Development.
+The first command finds offers involving that mind. The second limits the
+offers to Psi Development. The third finds the providers that offer Imaginary
+Weapon with The Tangible Dream.
+
+```bash
+atlas search --where 'progression_with("classfeatures:8dAm3ULUqaK4N5a7", "offers")'
+atlas search --where 'progression_with("classfeatures:8dAm3ULUqaK4N5a7", "offers", "feats-srd:HkbP5zbN2meRiP7w")'
+atlas search --where 'progression_effects.exists(e, e.operation == "deferred_grant" && e.selection == "named" && e.target == "spells-srd:sUr5KCpeE6AXfvPp" && e.contributor == "classfeatures:8dAm3ULUqaK4N5a7")'
+```
+
+The arguments are a contributor key, `offers` or `conditional_grants`, and an
+optional provider key. Both records must participate in the same award.
+Use `conditional_grants` for a benefit that applies without a new pick, such
+as Second Adept. Its effect selection is `automatic`. Effects without a
+contributor have `e.availability["contributor"] == "missing"`.
+
 Use `feat.casting_prerequisites` to find authored casting requirements.
 Match the exact spell key and its access route in one condition. The
 availability checks make absent operands false within that condition, including

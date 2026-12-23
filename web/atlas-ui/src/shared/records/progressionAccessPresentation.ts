@@ -22,6 +22,8 @@ function declarationKey(route: ProgressionAccessOccurrenceView) {
     route.award?.timing,
     route.award?.description,
     route.award?.receipt.occurrence,
+    route.award?.receipt.contributor,
+    route.award?.condition,
     route.evidence?.map(({ kind, navigation, occurrence }) => [
       kind,
       navigation,
@@ -269,7 +271,7 @@ export function qualificationDetails(
   const declared = occurrence.mechanism.kind === "declared_grant";
   const receipt = occurrence.award?.receipt;
   const grant =
-    declared && (receipt?.declaration || receipt?.substitution || receipt?.earlier)
+    declared && (receipt?.declaration || receipt?.substitution || receipt?.contributor)
       ? occurrence.award
       : undefined;
   const unresolved = declared && !grant;

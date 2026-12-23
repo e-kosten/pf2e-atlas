@@ -11,7 +11,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v14";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v16";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -921,7 +921,8 @@ mod tests {
         db.execute_batch(concat!(
             include_str!("progression_edges.sql"),
             include_str!("progression_outcomes.sql"),
-            include_str!("prepared_progression.sql")
+            include_str!("prepared_progression.sql"),
+            include_str!("progression_contributors.sql")
         ))
         .unwrap();
         for id in 1..=12 {

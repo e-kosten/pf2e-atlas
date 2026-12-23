@@ -3,6 +3,7 @@ import type { RuleGroupType, RuleType } from "react-querybuilder";
 import { commonCondition, type CommonCondition } from "./filterControls";
 import {
   isProgressionDepth,
+  isContributionRole,
   normalizeProgressionLinkTypes,
 } from "./progressionFromOptions";
 import { ACTOR_METRIC_CHOOSERS } from "./actorMetricFields";
@@ -325,8 +326,8 @@ export function builderPredicate(
           : predicate,
       );
     if (node.field === PROGRESSION_FROM_CONDITION) {
-      const { recordKey, linkTypes } = node.value ?? {};
-      if (!recordKey) continue;
+      const { recordKey, contributor, linkTypes } = node.value ?? {};
+      if (!recordKey && !contributor) continue;
       const selected = normalizeProgressionLinkTypes(linkTypes);
       if (
         scope !== null ||
@@ -337,6 +338,25 @@ export function builderPredicate(
         throw new Error(
           "Choose a starting record, connection types and progression depth",
         );
+      if (contributor) {
+        if (
+          node.operator !== "direct" ||
+          selected.length !== 1 ||
+          !isContributionRole(selected[0]) ||
+          typeof contributor !== "string"
+        )
+          throw new Error(
+            "Choose direct offers or direct conditional grants for a contributor",
+          );
+        append({
+          kind: "progression_with",
+          clause_id: node.id,
+          contributor,
+          role: selected[0],
+          ...(recordKey && { provider: recordKey }),
+        });
+        continue;
+      }
       append({
         kind: "progression_from",
         clause_id: node.id,
@@ -556,8 +576,22 @@ function predicateNode(
     predicate.kind === "not"
   )
     return predicateBuilder(predicate, fields, scope);
-  if (predicate.kind === "progression_from_anchor")
+  if (
+    predicate.kind === "progression_from_anchor" ||
+    predicate.kind === "progression_contributor_anchor"
+  )
     throw new Error("The progression picker filter is fixed.");
+  if (predicate.kind === "progression_with")
+    return {
+      id: predicate.clause_id,
+      field: PROGRESSION_FROM_CONDITION,
+      operator: "direct",
+      value: {
+        recordKey: predicate.provider ?? "",
+        contributor: predicate.contributor,
+        linkTypes: [predicate.role],
+      },
+    };
   if (predicate.kind === "progression_from")
     return {
       id: predicate.clause_id,

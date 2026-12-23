@@ -2,8 +2,8 @@ use super::prerequisites::PrerequisiteKind;
 use atlas_domain::query::{
     ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, CASTING_PREREQUISITES,
     COMPANION_PREREQUISITE_CATEGORY, COMPANION_PREREQUISITES, PROFICIENCY_GRANTS,
-    PROGRESSION_EFFECT_TARGET, PROGRESSION_EFFECTS, QueryChoiceGroup, QueryValueDiscovery,
-    SKILL_PREREQUISITES,
+    PROGRESSION_EFFECT_CONTRIBUTOR, PROGRESSION_EFFECT_TARGET, PROGRESSION_EFFECTS,
+    QueryChoiceGroup, QueryValueDiscovery, SKILL_PREREQUISITES,
 };
 use atlas_domain::root_kind::{JOURNAL_PACK_PREFIX, ROOT_KINDS};
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLimits};
@@ -11,7 +11,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 26;
+pub const QUERY_CAPABILITY_VERSION: u32 = 27;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -364,7 +364,7 @@ fn field(
                 "background.restricted_attribute_boosts" => "attributes offered by authored fixed or limited-choice boost slots",
                 "background.has_free_attribute_boost" => "a standard authored boost slot listing all six attributes",
                 "background.skill_training" => "starting skills granted directly or available through a verified training choice",
-                PROGRESSION_EFFECTS => "verified non-proficiency changes. Target, operation, selection, duration, timing, earliest level and explicit stage level refer to the same outcome. Negation means no matching indexed outcome",
+                PROGRESSION_EFFECTS => "verified non-proficiency changes. Target, contributor, operation, selection, duration, timing, earliest level and explicit stage level refer to the same outcome. Negation means no matching indexed outcome",
                 PROFICIENCY_GRANTS => "verified possible proficiency outcomes, including choices and temporary benefits. Negation means no matching indexed outcome",
                 SKILL_PREREQUISITES => "modeled named skill and unrestricted skill prerequisites, including alternatives",
                 ATTRIBUTE_PREREQUISITES => "modeled attribute modifier requirements, including alternatives",
@@ -1620,6 +1620,7 @@ fn build() -> Result<Vec<Descriptor>, String> {
         ),
         (PROFICIENCY_GRANTS, "earliest_level", Number, Vec::new()),
         (PROGRESSION_EFFECTS, "target", String, Vec::new()),
+        (PROGRESSION_EFFECTS, "contributor", String, Vec::new()),
         (
             PROGRESSION_EFFECTS,
             "operation",
@@ -1862,6 +1863,7 @@ fn build() -> Result<Vec<Descriptor>, String> {
             .unwrap_or(match d.id.as_str() {
                 "proficiency_grants[].subject" => "deception",
                 PROGRESSION_EFFECT_TARGET => "darkvision",
+                PROGRESSION_EFFECT_CONTRIBUTOR => "classfeatures:8dAm3ULUqaK4N5a7",
                 CASTING_PREREQUISITE_SPELL => "spells-srd:9WGeBwIIbbUuWKq0",
                 _ => "example",
             });

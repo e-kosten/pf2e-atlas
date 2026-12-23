@@ -8,7 +8,9 @@ use crate::{
     IndexError,
     query::{ValidatedQuery, validate_query},
 };
-use atlas_domain::query::{CASTING_PREREQUISITE_SPELL, PROGRESSION_EFFECT_TARGET};
+use atlas_domain::query::{
+    CASTING_PREREQUISITE_SPELL, PROGRESSION_EFFECT_CONTRIBUTOR, PROGRESSION_EFFECT_TARGET,
+};
 use atlas_domain::{
     FacetUnavailableReason, QueryFacetOutcome, QueryVocabulary, QueryVocabularyBasis,
     QueryVocabularyOption, RecordKey,
@@ -869,7 +871,7 @@ fn record_choice_values(
     let mut statement = connection.prepare(
         "SELECT r.key, r.name FROM json_each(?1) keys JOIN records r ON r.key=keys.value
          WHERE r.document_kind='Item' AND r.name_state='value'
-           AND ((?2 AND r.source_type='spell')
+           AND (r.source_type='spell'
                 OR (NOT ?2 AND ((r.pack_id='classfeatures' AND r.source_type='feat')
                              OR (r.pack_id='actionspf2e' AND r.source_type='action'))))",
     )?;
@@ -984,7 +986,7 @@ pub(crate) fn field_values(
     let selected = selected(target.as_ref());
     if matches!(
         request.field.as_str(),
-        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET
+        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
     ) {
         record_choice_values(
             connection,
@@ -1182,7 +1184,7 @@ pub(crate) fn field_vocabulary(
     let mut values = enumerate_values(connection, None, d, &base, &context, None)?;
     if matches!(
         request.field.as_str(),
-        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET
+        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
     ) {
         record_choice_values(
             connection,

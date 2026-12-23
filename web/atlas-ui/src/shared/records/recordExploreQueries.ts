@@ -39,7 +39,10 @@ import type { ProgressionFeatLevel } from "./progressionVisit";
 type ProgressionReadKind = ProgressionRead["kind"];
 
 type ProgressionResponse<Kind extends ProgressionReadKind> = ProgressionView & {
-  result: Extract<ProgressionView["result"], { kind: Kind }>;
+  result: Extract<
+    ProgressionView["result"],
+    { kind: Kind extends "contribution" ? "graph" : Kind }
+  >;
 };
 
 export type ProgressionOverview = ProgressionResponse<"overview">;
@@ -69,6 +72,45 @@ function matchesProgressionRead<Read extends ProgressionRead>(
   view: ProgressionView,
   read: Read,
 ): view is ProgressionResponse<Read["kind"]> {
+  if (read.kind === "contribution") {
+    const result = view.result;
+    const provider = view.record.navigation.record_key;
+    if (
+      result.kind !== "graph" ||
+      result.direction !== "outgoing" ||
+      result.scope !== "outcomes" ||
+      result.offset !== 0 ||
+      result.subject.kind !== "record" ||
+      result.subject.record_key !== provider ||
+      result.page.next_offset != null
+    )
+      return false;
+    const { links } = result.page;
+    const group = links[0]?.contribution?.group_id;
+    return (
+      !!group &&
+      links.some(
+        (l) =>
+          l.neighbor.subject.kind === "record" &&
+          l.neighbor.subject.record_key === read.target,
+      ) &&
+      links.every(
+        ({ contribution: c, route, neighbor }) =>
+          c?.group_id === group &&
+          c.role === read.role &&
+          c.decision_id === provider + ":" + read.decision &&
+          c.provider.subject.kind === "record" &&
+          c.provider.subject.record_key === provider &&
+          c.input.subject.kind === "record" &&
+          c.input.subject.record_key === read.contributor &&
+          route.kind === "effect" &&
+          route.outcome.effect.kind === "receive" &&
+          neighbor.subject.kind === "record" &&
+          route.outcome.effect.value.target === neighbor.subject.record_key &&
+          route.outcome.selection === (read.role === "offers" ? "named" : "automatic"),
+      )
+    );
+  }
   if (view.result.kind !== read.kind) return false;
   const expected =
     "include_entry_requirements" in read && read.include_entry_requirements
@@ -721,7 +763,7 @@ export function requirementOverviewQuery(key: string, generation: string) {
         view.key !== key ||
         view.result.kind !== "overview" ||
         view.result.node.subject.kind !== "requirement" ||
-        view.result.node.subject.key !== key ||
+        view.result.node.subject.key !== (view.canonical_key ?? key) ||
         !validContinuation(view.result.incoming) ||
         !validContinuation(view.result.outgoing)
       )
@@ -763,7 +805,7 @@ export function requirementConnectionsQuery(
       return {
         result: {
           kind: "graph",
-          subject: { kind: "requirement", key },
+          subject: { kind: "requirement", key: view.canonical_key ?? key },
           direction,
           offset,
           page: view.result.page,

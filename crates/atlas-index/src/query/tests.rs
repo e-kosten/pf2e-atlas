@@ -21,6 +21,7 @@ pub(super) fn database() -> Connection {
         include_str!("../progression_edges.sql"),
         include_str!("../progression_outcomes.sql"),
         include_str!("../prepared_progression.sql"),
+        include_str!("../progression_contributors.sql"),
     ))
     .unwrap();
     db.execute("INSERT INTO packs VALUES('test','Test')", [])
@@ -160,6 +161,8 @@ fn serde_request_shape_and_shared_ts_match() {
     assert_eq!(serde_json::to_value(p).unwrap(), input);
     for invalid in [
         json!({"kind":"metric","key":"hp.max","value":3}),
+        json!({"kind":"progression_with","contributor":"test:0000000000000001","role":"offers","provider":null}),
+        json!({"kind":"progression_with","contributor":"test:0000000000000001","role":"offers","mode":"indirect"}),
         json!({"kind":"compare","field":"level","op":"eq","value":3,"old_metric":"x"}),
     ] {
         assert!(serde_json::from_value::<QueryPredicate>(invalid).is_err());
@@ -385,7 +388,9 @@ fn every_catalog_binding_executes_against_actual_schema() {
                         .first()
                         .map(String::as_str)
                         .unwrap_or(match d.id.as_str() {
-                            CASTING_PREREQUISITE_SPELL => "test:0000000000000001",
+                            CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_CONTRIBUTOR => {
+                                "test:0000000000000001"
+                            }
                             _ => "x",
                         })
                         .to_owned(),
@@ -2175,7 +2180,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 26);
+    assert_eq!(catalog.version, 27);
     let kind = catalog
         .fields
         .iter()

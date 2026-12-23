@@ -1,0 +1,13 @@
+# The Oscillating Wave
+owner = "classfeatures:5tSR0WzMPFn5s3Xs"
+
+[psychic]
+kind = "mind"
+description = "56bce745f21f5861c22ed7a5b0891e21668eceebe50ed0f919f113b76e673146"
+
+[psychic.roster]
+standard = [
+    { name = "Frostbite", target = "spells-srd:IxhGEKl63R4QBvkj" },
+    { name = "Ignition", target = "spells-srd:6DfLZBl8wKIV03Iq" },
+]
+surface = { name = "Thermal Stasis", target = "spells-srd:dhpXpzt7TCm8TbHM" }

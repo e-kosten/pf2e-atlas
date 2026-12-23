@@ -11,6 +11,7 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
     let label = match (scope, path) {
         (_, PROGRESSION_EFFECTS) => "Progression effect",
         (Some(PROGRESSION_EFFECTS), "target") => "Target",
+        (Some(PROGRESSION_EFFECTS), "contributor") => "Contributed by",
         (Some(PROGRESSION_EFFECTS), "operation") => "Change",
         (_, PROFICIENCY_GRANTS) => "Grants proficiency",
         (Some(PROFICIENCY_GRANTS), "subject") => "Proficiency",

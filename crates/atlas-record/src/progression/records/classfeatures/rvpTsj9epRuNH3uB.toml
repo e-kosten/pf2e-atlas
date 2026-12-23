@@ -1,0 +1,13 @@
+# The Infinite Eye
+owner = "classfeatures:rvpTsj9epRuNH3uB"
+
+[psychic]
+kind = "mind"
+description = "7a032c0c21aa9eda01bc7f5876cf004e431f24e5695cb6b71e1b9d07a000f1eb"
+
+[psychic.roster]
+standard = [
+    { name = "Detect Magic", target = "spells-srd:gpzpAAAJ1Lza2JVl" },
+    { name = "Guidance", target = "spells-srd:izcxFQFwf3woCnFs" },
+]
+surface = { name = "Glimpse Weakness", target = "spells-srd:cNnHV97gPqxJ3Rrr" }

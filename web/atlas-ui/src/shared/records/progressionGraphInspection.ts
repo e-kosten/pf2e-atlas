@@ -12,9 +12,11 @@ import {
 } from "./progressionSections";
 import type {
   ProgressionFamilyView,
+  ProgressionContributionView,
   ProgressionGraphPageView,
 } from "../../generated/atlas";
 import { qualifiedRecord, requirementChildren } from "./progressionRequirements";
+import { contributionGroupKey } from "./progressionContributionGroups";
 import type {
   ProgressionPathAccessView,
   ProgressionRequirementView,
@@ -87,6 +89,11 @@ export type ConnectionExplanation = {
   label: string;
   accessibleLabel?: string;
   routes: readonly ProgressionPathAccessView[];
+  contributions?: readonly {
+    route: ProgressionPathAccessView;
+    context: ProgressionContributionView;
+    result?: GraphItem;
+  }[];
   requirements?: Requirements;
   prerequisiteSource?: RecordNavigationView;
   targetLevel?: number;
@@ -183,6 +190,12 @@ export function inspectorRowPresentation(
     if (condition) comparison.notes.push(...condition.notes);
   }
   const summaries = routes.map((route) => {
+    if (choice?.kind === "access" && choice.contribution) {
+      // The decision already states when this route becomes available.
+      return item.level != null && item.level !== routeLevel(route)
+        ? [`Printed level ${item.level}`]
+        : [];
+    }
     if (route.kind === "reference") return [];
     if (route.kind === "companion_access" || route.kind === "companion_choice")
       return [accessLabel(route), ...relationshipNotes(route)];
@@ -304,7 +317,9 @@ export function inspectorRowPresentation(
       choice?.kind === "prerequisite" ? choice.clause.navigation : item.navigation,
     // Incoming prerequisite choices carry the dependent record’s level.
     level:
-      choice?.kind === "prerequisite" || (accessRoute && "mechanism" in accessRoute)
+      choice?.kind === "prerequisite" ||
+      (choice?.kind === "access" && choice.contribution) ||
+      (accessRoute && "mechanism" in accessRoute)
         ? undefined
         : item.level,
     facts,
@@ -396,6 +411,13 @@ export function projectConnection(
             ? "Multiple relationships"
             : connectionStyles[treatment].label,
         routes: connector.access ?? [],
+        contributions: connector.contributions?.map(
+          ({ route, contribution, target }) => ({
+            route,
+            context: contribution,
+            result: contents.items.get(target),
+          }),
+        ),
         requirements: connector.optionRequirements,
         targetLevel: target?.level,
         prerequisite:
@@ -431,7 +453,21 @@ export function projectConnection(
     witnesses: choice.kind === "access" ? undefined : [choice.clause],
     explanation: {
       ...describeChoice(item, direction, choice),
-      from,
+      contributions:
+        choice.kind === "access" && choice.contribution
+          ? (occurrences ?? [choice]).map(({ route, contribution }) => ({
+              route,
+              context: contribution!,
+              result: target,
+            }))
+          : undefined,
+      from:
+        choice.kind === "access" && choice.contribution
+          ? {
+              label: choice.contribution.provider.label,
+              navigation: choice.contribution.provider.navigation ?? undefined,
+            }
+          : from,
       to,
       label:
         choice.kind === "access"
@@ -454,6 +490,7 @@ export function projectConnection(
 function matchingOffer(choice: GraphChoice, endpoints: Endpoints): choice is Offer {
   return (
     choice.kind === "access" &&
+    !choice.contribution &&
     choice.route.kind === "offer" &&
     choice.source === endpoints.source &&
     choice.target === endpoints.target
@@ -724,6 +761,13 @@ export function inspectorGroups(
     },
     ...groupedSections(access, ({ choice }) => {
       if (choice.kind !== "access") throw new Error("Expected an access route");
+      if (
+        !incoming &&
+        choice.contribution &&
+        selected !== choice.source &&
+        !selectedItem?.decision
+      )
+        return section("contributes_to");
       return accessSection(choice.route, incoming, family, choice.fromLink);
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
@@ -754,6 +798,7 @@ export type InspectorSection = Section &
   OutcomeSection & {
     rows: InspectorRow[];
     declaredGrants?: boolean;
+    contribution?: ProgressionContributionView;
     selectionLevel?: number;
   };
 
@@ -784,6 +829,48 @@ export function completedInspectorSection(group: InspectorSection): InspectorSec
   return declared
     ? { ...group, title: "Declared grants", declaredGrants: true }
     : group;
+}
+
+export function contributionSections(group: InspectorSection) {
+  const inputs = new Map<string, InspectorSection>();
+  for (const row of group.rows) {
+    const context =
+      "choice" in row && row.choice.kind === "access"
+        ? row.choice.contribution
+        : undefined;
+    if (!context) continue;
+    const key = contributionGroupKey(context);
+    const child: InspectorSection = inputs.get(key) ?? {
+      ...group,
+      key,
+      contribution: context,
+      title:
+        group.kind === "contributes_to" ? context.provider.label : context.input.label,
+      grants: undefined,
+      notes: undefined,
+      rows: [],
+    };
+    child.rows.push(row);
+    inputs.set(key, child);
+  }
+  return [...inputs.values()];
+}
+
+// A parent can have a wider draw scope and the same remove scope, or vice versa.
+// Keep the action next to the input whenever it would affect precisely those rows.
+export function duplicateContributionCommands(
+  rows: readonly InspectorRow[],
+  inputs: readonly InspectorSection[],
+) {
+  function covered(drawn: boolean) {
+    if (!inputs.length) return false;
+    const affected = rows.filter((row) => "choice" in row && !!row.connector === drawn);
+    return (
+      affected.length > 0 &&
+      inputs.some((input) => affected.every((row) => input.rows.includes(row)))
+    );
+  }
+  return { draw: covered(false), remove: covered(true) };
 }
 
 export function levelSections(group: InspectorSection): InspectorSection[] {
@@ -851,6 +938,18 @@ function optionKey(choice: Offer, direction: GraphDirection) {
     mechanism?.kind,
     mechanism?.kind === "ancestry_feat" ? mechanism.trait_key : undefined,
     featLevel(route) ?? routeLevel(route),
+    choice.contribution && [
+      choice.contribution,
+      route.kind === "effect"
+        ? [
+            route.outcome.condition,
+            route.outcome.timing,
+            route.evidence,
+            route.evidence_location,
+          ]
+        : undefined,
+      "mechanism" in route ? [route.award, route.evidence] : undefined,
+    ],
   ]);
 }
 

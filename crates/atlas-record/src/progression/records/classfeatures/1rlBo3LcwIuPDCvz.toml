@@ -1,0 +1,13 @@
+# The Distant Grasp
+owner = "classfeatures:1rlBo3LcwIuPDCvz"
+
+[psychic]
+kind = "mind"
+description = "5686d465f4e8c47d5d00b7e77563f653fc35f98a84bbba167b00ebde9834d16b"
+
+[psychic.roster]
+standard = [
+    { name = "Telekinetic Hand", target = "spells-srd:pwzdSlJgYqN7bs2w" },
+    { name = "Telekinetic Projectile", target = "spells-srd:60sgbuMWN0268dB7" },
+]
+surface = { name = "Telekinetic Rend", target = "spells-srd:yyz029C9eqfY38PT" }

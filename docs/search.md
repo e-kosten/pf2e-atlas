@@ -254,6 +254,26 @@ selected connection types has at least two steps. Other filters apply to the
 end of the path. For example, a level 4 filter still finds Doctor’s Visitation
 downstream of Battle Medicine through the level 2 Medic Dedication.
 
+To find the cantrips **Psi Development** offers with **The Tangible Dream**,
+choose **Offers** alone and **Direct only**. Choose Psi Development as the
+starting record and The Tangible Dream under **Contributed by**. The results
+include Figment, Shield and Imaginary Weapon. Leave the starting record
+empty to find offers from any provider using that mind.
+
+To see why a result matches, open **Search settings** and set **Match
+display** to **Matching sections** or **Detailed**. Select Imaginary Weapon,
+then open **View choice** to see which cantrip your earlier pick rules out.
+
+You can also use **Contributed by** with **Conditional grants** alone.
+For example, Second Adept grants the remaining adept benefit. Choose
+**View conditions** to read when it applies. Saved filters keep their
+connection types. Second Adept and Intense Implement now match conditional
+grants instead of offers.
+
+To work backwards, choose **Progression effect** and set its target to
+Imaginary Weapon. Use **Add contributor** to limit the results to providers
+with a matching mind on that same effect.
+
 The picker shows starting records with at least one outgoing connection of any selected
 type. Open the result’s Progression Graph to see the connections and how each
 route works. Qualified spell and build condition references appear on their
@@ -437,6 +457,13 @@ subject, or use the book beside it to read its rules in a drawer. In Graph,
 **Follow** inspects a connection in the current graph. **Explore from here**
 makes the selected subject the new starting point. Use **Back** to return to
 your previous subject.
+
+On **Shield**, the three feats under **Required by** share **Can cast Shield**.
+Follow that condition to compare their other prerequisites. Search the
+Progression finder for **Summon Undead** to see why a slot matters. A
+requirement to cast it from a spell slot is separate from the general
+ability to cast it. The older name **Animate Dead** also finds the slot
+requirement.
 
 Read from the requirements for a subject to how you can get it, what
 it grants, what depends on it and the choices it opens. For **Natural

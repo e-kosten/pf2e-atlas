@@ -588,12 +588,19 @@ function renderLayout(
 ): GraphLayout {
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
     const { x, y, width, height } = boxes.get(id)!;
+    const metadata = data.decision
+      ? "With " + data.decision.input.label
+      : data.rank != null
+        ? "Rank " + data.rank
+        : data.level != null
+          ? "Level " + data.level
+          : undefined;
     return {
       id,
       data,
       position: { x, y },
       size: { width, height },
-      ariaLabel: data.level != null ? `${data.label}, Level ${data.level}` : data.label,
+      ariaLabel: metadata ? `${data.label}, ${metadata}` : data.label,
     };
   });
   const edges = [...graph.relations.values()].map((relation): ProgressionEdge => {
@@ -603,13 +610,20 @@ function renderLayout(
       ? `${source.label} is an alternative for ${target.label}`
       : `${source.label} is required by ${target.label}`;
     const treatment = connectionTreatment(relation);
+    const context = relation.contributions?.[0]?.contribution;
     const routes =
-      relation.access
-        ?.filter((route) => treatment !== "prerequisite" || route.kind !== "offer")
-        .map(
-          (route) =>
-            `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`,
-        ) ?? [];
+      relation.leg === "input"
+        ? [`${source.label} · ${context?.input_label} · Contributes to ${target.label}`]
+        : relation.leg === "decision"
+          ? [`${source.label} · ${target.label} with ${context?.input.label}`]
+          : (relation.access
+              ?.filter(
+                (route) => treatment !== "prerequisite" || route.kind !== "offer",
+              )
+              .map(
+                (route) =>
+                  `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}${context ? " with " + context.input.label : ""}`,
+              ) ?? []);
     const roles = connectionRoles(relation);
     const types =
       treatment === "multiple"

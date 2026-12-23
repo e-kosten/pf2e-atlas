@@ -35,6 +35,7 @@ struct Declaration {
     paired: Option<types::admission::PairedTraining>,
     capability: Option<types::admission::Capability>,
     selection: Option<types::admission::Selection>,
+    psychic: Option<types::admission::Psychic>,
 }
 
 fn children(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
@@ -64,6 +65,7 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                 lore,
                 capability,
                 selection,
+                psychic,
                 prerequisite,
             } = toml_edit::de::from_str(&fs::read_to_string(&path)?)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -79,7 +81,13 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                 || paired.is_some()
                 || lore.is_some()
                 || capability.is_some()
-                || selection.is_some();
+                || selection.is_some()
+                || psychic.is_some();
+            if let Some(entry) = &psychic
+                && !entry.valid(&owner)
+            {
+                return Err(format!("invalid psychic declaration for {owner}").into());
+            }
             if let Some(binding) = &paired
                 && (owner.pack().as_str() != "backgrounds"
                     || training.is_some()
@@ -166,9 +174,24 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                         lore,
                         capability,
                         selection,
+                        psychic,
                     },
                 );
             }
+        }
+    }
+    for (owner, entry) in &result.evidence {
+        use types::admission::Psychic;
+        if let Some(Psychic::Development { dedication, .. }) = &entry.psychic
+            && !matches!(
+                result
+                    .evidence
+                    .get(dedication)
+                    .and_then(|r| r.psychic.as_ref()),
+                Some(Psychic::Dedication { .. })
+            )
+        {
+            return Err(format!("invalid psychic dedication for {owner}").into());
         }
     }
     Ok(result)
@@ -356,6 +379,37 @@ fn valid_operand(
         }
         Font { phrase, .. } | Companion { phrase, .. } => unique(phrase),
         Tradition { .. } | CompanionStage { .. } => true,
+    }
+}
+
+impl types::admission::Psychic {
+    fn valid(&self, owner: &RecordKey) -> bool {
+        let (pack, digest) = match self {
+            Self::Dedication { description } | Self::Development { description, .. } => {
+                ("feats-srd", description)
+            }
+            Self::Mind {
+                description,
+                roster,
+            } => {
+                let mut keys = BTreeSet::new();
+                let mut names = BTreeSet::new();
+                for spell in roster.standard.iter().chain([&roster.surface]) {
+                    if spell.target.pack().as_str() != "spells-srd"
+                        || spell.name.is_empty()
+                        || spell.name.trim() != spell.name
+                        || !keys.insert(&spell.target)
+                        || !names.insert(&spell.name)
+                    {
+                        return false;
+                    }
+                }
+                ("classfeatures", description)
+            }
+        };
+        owner.pack().as_str() == pack
+            && digest.len() == 64
+            && digest.bytes().all(|c| c.is_ascii_hexdigit())
     }
 }
 

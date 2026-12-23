@@ -11,14 +11,17 @@ pub enum DeferredGrantScope {
     GunslingerWay,
     ThaumaturgeDedication,
     ThaumaturgeImplement,
+    RemainingImplement,
+    ThirdImplement,
     AdeptBenefit,
+    PsychicDedication,
 }
 
-/// Exact earlier prompt consumed by a receipt. Provider, target, trigger and
+/// Verified immediate input to one receipt. Provider, target, trigger and
 /// occurrence belong to the enclosing grant.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EarlierChoice {
+pub struct Contributor {
     pub producer: RecordKey,
     pub producer_field: String,
     pub scope: DeferredGrantScope,
@@ -27,25 +30,27 @@ pub struct EarlierChoice {
     /// Local ChoiceSet supplying this grant from a pool of earlier contributions.
     #[cfg_attr(feature = "openapi", schema(required))]
     pub selector: Option<usize>,
-    /// An option cannot be selected if this feature is already present.
-    #[cfg_attr(feature = "openapi", schema(required))]
-    pub excludes: Option<String>,
+    /// The prior pick is scoped to its host, independently of the local selector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub prior: Option<PriorPrompt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub member: Option<ContributionMember>,
 }
 
-impl EarlierChoice {
-    pub fn role(&self) -> crate::ReceiptRole {
-        if self.selector.is_some() {
-            crate::ReceiptRole::Offer
-        } else {
-            crate::ReceiptRole::Conditional
-        }
-    }
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriorPrompt {
+    pub owner: RecordKey,
+    pub field: String,
+    pub flag: String,
+}
 
-    pub fn selection(&self) -> crate::OutcomeSelection {
-        if self.selector.is_some() {
-            crate::OutcomeSelection::Named
-        } else {
-            crate::OutcomeSelection::Automatic
-        }
-    }
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContributionMember {
+    Standard,
+    Surface,
 }

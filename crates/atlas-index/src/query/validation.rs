@@ -32,12 +32,15 @@ pub(super) fn literal(d: &Descriptor, value: &QueryLiteral) -> Result<(), QueryE
     use QueryFieldType::*;
     match (&d.definition.field_type, value) {
         (String, QueryLiteral::String(value)) => {
-            if d.definition.id == atlas_domain::query::CASTING_PREREQUISITE_SPELL
-                && atlas_domain::RecordKey::parse(value).is_err()
+            if matches!(
+                d.definition.id.as_str(),
+                atlas_domain::query::CASTING_PREREQUISITE_SPELL
+                    | atlas_domain::query::PROGRESSION_EFFECT_CONTRIBUTOR
+            ) && atlas_domain::RecordKey::parse(value).is_err()
             {
                 return Err(error(
                     "invalid_record_key",
-                    "Use an exact spell record key",
+                    "Use an exact record key",
                     Some(&d.definition.id),
                 ));
             }
@@ -127,6 +130,14 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
             }
             QueryExpression::StateMatch { field, .. } => field.len(),
             QueryExpression::ProgressionFrom { record_key, .. } => record_key.to_string().len(),
+            QueryExpression::ProgressionWith {
+                contributor,
+                provider,
+                ..
+            } => {
+                contributor.to_string().len()
+                    + provider.as_ref().map_or(0, |key| key.to_string().len())
+            }
             QueryExpression::Relationship { relationship } => serde_json::to_string(relationship)
                 .map_err(|_| error("relationship", "Invalid link selection", None))?
                 .len(),
@@ -168,8 +179,10 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
             }
         };
         let result = (|| match &p.expression {
-            QueryExpression::ProgressionFrom { link_types, .. }
-            | QueryExpression::ProgressionFromAnchor { link_types } => {
+            QueryExpression::ProgressionWith { .. }
+            | QueryExpression::ProgressionContributorAnchor { .. }
+            | QueryExpression::ProgressionFrom { .. }
+            | QueryExpression::ProgressionFromAnchor { .. } => {
                 if scope.is_some() || inside_related {
                     return Err(error(
                         "mixed_scope",
@@ -177,7 +190,10 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
                         None,
                     ));
                 }
-                if link_types.is_empty() {
+                if let QueryExpression::ProgressionFrom { link_types, .. }
+                | QueryExpression::ProgressionFromAnchor { link_types } = &p.expression
+                    && link_types.is_empty()
+                {
                     return Err(error(
                         "progression_from",
                         "Choose at least one progression connection type",
@@ -369,6 +385,8 @@ pub fn validate_query(predicate: &QueryPredicate) -> Result<ValidatedQuery, Quer
             QueryExpression::Relationship { .. }
             | QueryExpression::RelatedMatch { .. }
             | QueryExpression::ProgressionFrom { .. }
+            | QueryExpression::ProgressionWith { .. }
+            | QueryExpression::ProgressionContributorAnchor { .. }
             | QueryExpression::ProgressionFromAnchor { .. } => 1,
             QueryExpression::AllOf { children } | QueryExpression::AnyOf { children } => {
                 children.iter().map(count_links).sum()
