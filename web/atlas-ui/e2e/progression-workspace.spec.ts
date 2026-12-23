@@ -2823,3 +2823,57 @@ test("Natural Ambition aligns access rows and keeps the same order in the outlin
   await outline.getByRole("button", { name: "Possible choices" }).click();
   await expect(list.getByRole("heading", { name: "Possible choices" })).toBeFocused();
 });
+
+for (const delayed of ["declared_grants", "outcomes"]) {
+  test(`a focused declared grant stays visible with delayed ${delayed} and keeps its Graph focus`, async ({
+    page,
+  }) => {
+    const release = Promise.withResolvers<void>();
+    const waiting = Promise.withResolvers<void>();
+    const settled = Promise.withResolvers<void>();
+    await page.route("**/api/records/progression", async (route) => {
+      const { read } = route.request().postDataJSON();
+      if (read.kind === "graph" && read.direction === "outgoing") {
+        if (read.scope === delayed) {
+          waiting.resolve();
+          await release.promise;
+        } else if (read.scope === "outcomes" || read.scope === "declared_grants") {
+          const response = await route.fetch();
+          await route.fulfill({ response });
+          settled.resolve();
+          return;
+        }
+      }
+      await route.continue();
+    });
+    try {
+      const params = new URLSearchParams({
+        record: "classfeatures:3JLW5vPshsJf3nCY",
+        view: "list",
+        contributor: "classfeatures:a3pSIKkDVTvvNSRO",
+        decision: "/system/rules/0/uuid",
+        role: "conditional_grants",
+        target: "actionspf2e:4IxCKbGaEM9nUhld",
+      });
+      await page.goto("/characters/progression?" + params);
+      await Promise.all([waiting.promise, settled.promise]);
+      if (delayed === "outcomes")
+        await expect(
+          page.getByRole("link", { name: "Vital Shot", exact: true }),
+        ).toBeVisible();
+      const grant = page.getByRole("link", { name: "Finish The Job", exact: true });
+      await expect(grant).toBeFocused();
+      release.resolve();
+      await expect(
+        page.getByRole("link", { name: "Vital Shot", exact: true }),
+      ).toBeVisible();
+      await expect(grant).toHaveCount(1);
+      await page.getByText("Graph", { exact: true }).click();
+      await expect(
+        page.getByRole("button", { name: "Draw Finish The Job in graph" }),
+      ).toBeFocused();
+    } finally {
+      release.resolve();
+    }
+  });
+}

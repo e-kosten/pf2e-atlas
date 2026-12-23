@@ -1305,9 +1305,14 @@ function connectionParts(
 ): ListPart[] {
   const initial =
     direction === "outgoing" &&
-    scope === "outcomes" &&
+    (scope === "outcomes" || scope === "declared_grants") &&
     !isArtifactGenerationChanged(query.error)
-      ? context.initialPage?.links
+      ? context.initialPage?.links.filter(({ route }) => {
+          // Keep a focused member until its own stream catches up, even
+          // when the other outgoing stream has already completed.
+          const declared = accessSection(route, false).kind === "declared_grants";
+          return declared === (scope === "declared_grants");
+        })
       : undefined;
   if (query.isPending && !initial?.length) return [];
   const heading = sectionTitles[sectionKey];
