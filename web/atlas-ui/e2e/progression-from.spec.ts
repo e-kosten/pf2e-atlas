@@ -788,6 +788,7 @@ test("Search progression proofs bind input and outcome on one member in both dir
 });
 
 test("Search progression proofs page all 18 distinct Psi Development choices and restore focus", async ({
+  browserName,
   page,
   request,
 }) => {
@@ -864,7 +865,23 @@ test("Search progression proofs page all 18 distinct Psi Development choices and
   const links = section.getByRole("link", { name: /^View choice/ });
   await expect(links).toHaveCount(3);
   const next = section.getByLabel("Next progression matches page");
-  await next.click();
+  const jump = section.getByRole("textbox", {
+    name: "Current progression matches page",
+  });
+  await jump.focus();
+  // macOS WebKit uses Option-Tab to include buttons in keyboard navigation.
+  const includeButtons = browserName === "webkit" && process.platform === "darwin";
+  await page.keyboard.press(includeButtons ? "Alt+Tab" : "Tab");
+  await expect(next).toBeFocused();
+  for (const number of ["2", "3"]) {
+    await page.keyboard.press("Enter");
+    await expect(jump).toHaveValue(number);
+    await expect(next).toBeFocused();
+  }
+  await jump.fill("2");
+  await jump.press("Enter");
+  await expect(jump).toHaveValue("2");
+  await expect(jump).toBeFocused();
   await expect(links.first()).toHaveAccessibleName(
     "View choice for " + paths[3].target_label + " with " + paths[3].contributor_label,
   );
@@ -902,6 +919,7 @@ test("a stale focused progression path recovers on its provider without a worksp
     "This progression path is no longer available",
   );
   await page
+    .getByRole("alert")
     .getByRole("link", { name: "Open progression without the selected path" })
     .press("Enter");
   await expect(

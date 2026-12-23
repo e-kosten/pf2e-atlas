@@ -7,6 +7,7 @@ import {
   useState,
   type ComponentProps,
 } from "react";
+import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { appError } from "../../shared/feedback/errorMessages";
 import { getReadiness } from "../../api/atlasApi";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
@@ -242,26 +243,26 @@ export function ProgressionPage() {
               reloadLabel="Refresh reference data"
             />
           )}
-          {!rejected && root.isError && (
-            <>
-              <ProgressionError
-                title={
-                  unavailablePath
-                    ? "This progression path is no longer available"
-                    : undefined
-                }
+          {!rejected &&
+            root.isError &&
+            (unavailablePath && subject ? (
+              <ErrorNotice
                 error={root.error}
-                retry={unavailablePath ? undefined : () => void root.refetch()}
+                title="This progression path is no longer available"
+                description={
+                  <AtlasLink {...progressionDestination(subject, currentMode)}>
+                    Open progression without the selected path
+                  </AtlasLink>
+                }
+              />
+            ) : (
+              <ProgressionError
+                error={root.error}
+                retry={() => void root.refetch()}
                 onReload={onReload}
                 reloadLabel="Refresh reference data"
               />
-              {unavailablePath && subject && (
-                <AtlasLink {...progressionDestination(subject, currentMode)}>
-                  Open progression without the selected path
-                </AtlasLink>
-              )}
-            </>
-          )}
+            ))}
           <div className="progression-page__panes">
             {!rejected && finderOpen && (
               <section

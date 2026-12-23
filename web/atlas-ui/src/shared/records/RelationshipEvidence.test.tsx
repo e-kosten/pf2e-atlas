@@ -206,7 +206,7 @@ it("resets evidence paging and retained content when the exact relationship chan
   );
   expect(await screen.findByRole("link", { name: "New exact evidence" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Old evidence page" })).toBeNull();
-  expect(screen.getByRole("textbox", { name: "Go to" })).toHaveValue("1");
+  expect(screen.getByRole("textbox", { name: "Current links page" })).toHaveValue("1");
   expect(api).toHaveBeenCalledOnce();
 });
 

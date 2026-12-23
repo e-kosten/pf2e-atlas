@@ -90,7 +90,7 @@ function PagedMatches({ first, filter, generation, resultKey, onRefresh }: Props
   if (isArtifactGenerationChanged(query.error))
     return <StaleMatches error={query.error} onRefresh={onRefresh} />;
   return (
-    <div aria-busy={query.isFetching}>
+    <Flex vertical gap="small" aria-busy={query.isFetching}>
       {query.error && (
         <ErrorNotice
           title="Unable to update progression matches"
@@ -111,7 +111,7 @@ function PagedMatches({ first, filter, generation, resultKey, onRefresh }: Props
         disabled={query.isError}
         onChange={request}
       />
-    </div>
+    </Flex>
   );
 }
 

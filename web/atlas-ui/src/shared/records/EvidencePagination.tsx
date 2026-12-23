@@ -1,7 +1,7 @@
-import { LoadingStatus } from "../ui/LoadingStatus";
-import { Flex, Pagination } from "antd";
-import { cloneElement, isValidElement, type AriaAttributes } from "react";
+import { Flex } from "antd";
 import type { SearchPageView } from "../../generated/atlas";
+import { PageNavigation } from "../search/PageNavigation";
+import { LoadingStatus } from "../ui/LoadingStatus";
 
 export function EvidencePagination({
   page,
@@ -18,26 +18,11 @@ export function EvidencePagination({
 }) {
   return (
     <Flex align="center" gap="small">
-      {/* Ant's simple input retains the requested number even when current
-          hasn't changed. Reset the disabled control to the visible page. */}
-      <Pagination
-        key={loading || disabled ? "pending" : "active"}
-        size="small"
-        simple
-        current={page.number}
-        pageSize={page.size}
-        total={page.total}
-        showSizeChanger={false}
-        itemRender={(_number, type, element) =>
-          (type === "prev" || type === "next") &&
-          isValidElement<AriaAttributes>(element)
-            ? cloneElement(element, {
-                "aria-label":
-                  type === "prev" ? `Previous ${label} page` : `Next ${label} page`,
-              })
-            : element
-        }
-        disabled={disabled || loading}
+      <PageNavigation
+        label={label}
+        page={page}
+        pending={loading}
+        disabled={disabled}
         onChange={onChange}
       />
       {loading && <LoadingStatus label={`Loading ${label}…`} showLabel={false} />}
