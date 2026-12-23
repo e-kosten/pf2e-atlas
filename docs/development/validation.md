@@ -73,6 +73,14 @@ grant separately. Inspect both acquisition contexts for every changed
 qualification. Check for distinct branch passages and compare award counts
 and evidence in both directions, including repeated grants to the same target.
 
+Check List counts and fact links separately from the existing route comparison.
+The ignored service tests compare member sets against the source packs and
+walk provider, choice and requirement pages. Check candidates as well as
+totals. For example, Makari Lizardfolk offers two cantrips and has three
+later dependents. Verify the spell links back to the heritage. For a shared
+choice, compare the same member under two sources and confirm that switching
+paths preserves the applicable restrictions in both directions.
+
 Pass the prior report path in `ATLAS_AUDIT_BASELINE` for comparison. Check
 the same source pin, seed count and occurrence coverage. Compare default
 and full access pages for identical routes, order, levels, companion

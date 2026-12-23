@@ -2226,6 +2226,17 @@ order and available width. Show the active subject on a pivot, another
 inspector selection or in fullscreen. Avoid repeating the reader title
 when it already identifies the subject.
 
+In List, render the service’s positive `option_count` as **Leads to 1 option**
+or **Leads to 5 options** alongside the level. If the count is absent, keep
+the level and other facts visible. The title opens the full path. A **Required by** disclosure
+shows only direct prerequisite dependents. Keep these actions separate.
+
+Preserve the returned `list_scope` in links, history and pagination. A choice
+can have different candidates or benefits under different sources. Only
+switch to the general visit on an explicit action. Keep a List-only subject
+in List without changing the saved view preference. Test Back and delayed
+source changes in both hosts, including focus on the original link.
+
 Register new relationships in `progressionSections.ts` by semantic role and
 direction. Use a stable destination, including the trait key for a heritage
 pool. Compose sections from the actual results before ordering List and Graph.

@@ -208,6 +208,14 @@ copy; failed readiness never triggers an automatic rebuild. Setup can reuse
 compatible saved embeddings. `--binary` may point to `target/debug-full/atlas` for
 full debugger symbols or a release build for indexing/inference performance.
 
+Progression List uses prepared choice data. When moving to
+`record-progression/v15`, refresh the task copy once with the matching
+backend and load its paired frontend. Setup keeps saved work. If you need
+to compare with an older binary, keep its compatible reference separately.
+An older binary cannot open the refreshed reference. See the
+[artifact contract](../architecture/artifact-contract.md) for the reference
+version and the distinction from a workspace migration.
+
 Each working copy stays pinned to its original seed even after a new default is
 published. Initialization accepts `--baseline ID` to select an older version for
 a new workspace. Existing lists/encounters must be preserved through normal
