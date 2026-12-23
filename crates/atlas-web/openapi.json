@@ -19601,7 +19601,7 @@
                 "type": "string"
               },
               "pool": {
-                "description": "The pool name on opted-in reverse ancestry reads.",
+                "description": "The pool name on browser native ancestry links and opted-in reverse ancestry reads.",
                 "type": "string"
               },
               "trait_key": {
@@ -19897,6 +19897,7 @@
       "ProgressionDirectoryEntryView": {
         "properties": {
           "detail": {
+            "description": "Class key attributes or a distinct archetype feat title, excluding the ordinary dedication name.",
             "type": [
               "string",
               "null"
@@ -21236,6 +21237,24 @@
         ],
         "type": "object"
       },
+      "ProgressionPrerequisiteBranchView": {
+        "properties": {
+          "prerequisites": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionRequirementView"
+            },
+            "type": "array"
+          },
+          "record_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key",
+          "prerequisites"
+        ],
+        "type": "object"
+      },
       "ProgressionRead": {
         "oneOf": [
           {
@@ -21603,6 +21622,10 @@
             "description": "Browse the provider's actual selection before expanding its possible results.",
             "type": "boolean"
           },
+          "include_prerequisite_branches": {
+            "description": "Include one level of prerequisite evidence for an overview, graph root or focused tree.",
+            "type": "boolean"
+          },
           "list_page": {
             "type": "boolean"
           },
@@ -21951,6 +21974,10 @@
           },
           "path": {
             "type": "string"
+          },
+          "shareable": {
+            "description": "This mandatory leaf can be matched by its exact subject and reading destination.",
+            "type": "boolean"
           },
           "source_location": {
             "$ref": "#/components/schemas/ContentLocationView"
@@ -22913,6 +22940,13 @@
           "companion_acquisition": {
             "items": {
               "$ref": "#/components/schemas/CompanionAcquisitionView"
+            },
+            "type": "array"
+          },
+          "prerequisite_branches": {
+            "description": "Immediate comparable trees only. A root List with fewer than two comparable leaves\nreturns an empty list. Omission means the caller did not request evidence.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionPrerequisiteBranchView"
             },
             "type": "array"
           },

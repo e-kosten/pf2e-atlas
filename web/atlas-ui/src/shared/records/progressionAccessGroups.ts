@@ -67,7 +67,9 @@ function category({ route, identity }: AccessItem) {
     case "fixed_grant":
       return { key: "fixed", title: "Fixed grants" };
     case "declared_grant":
-      return { key: "declared", title: "Declared grants" };
+      return route.kind === "offer"
+        ? { key: "choices", title: "Choices" }
+        : { key: "declared", title: "Declared grants" };
   }
 }
 
@@ -144,13 +146,13 @@ export function groupLabel<T>(
   { title, items, dedications, level }: AccessGroup<T>,
   partial: boolean,
 ) {
+  if (partial) return level != null ? `${title} · Offered at level ${level}` : title;
   const count = items.length;
-  if (level != null)
-    return `${title} (${count}${partial ? " loaded" : ""}) · Offered at level ${level}`;
+  if (level != null) return `${title} (${count}) · Offered at level ${level}`;
   const suffix = dedications
     ? ` ${count === 1 ? "option" : "options"} from ${dedications.size} ${dedications.size === 1 ? "dedication" : "dedications"}`
     : "";
-  return `${title} · ${count}${suffix}${partial ? " loaded" : ""}`;
+  return `${title} · ${count}${suffix}`;
 }
 
 export function accessGroupKey(scope: string | undefined, group: string) {
@@ -159,16 +161,27 @@ export function accessGroupKey(scope: string | undefined, group: string) {
 
 // The expanded bookmark is already scoped to the generation, visit and subject.
 // Open the group containing the record the reader just followed from.
-export function providerGroupsForOrigin(
+// The provider may appear on any page. A deliberate fold wins on later
+// appends and when the originating visit is restored.
+export type ProviderDisclosures = {
+  origin?: string;
+  overrides: Record<string, boolean>;
+};
+
+export function expandedProviderGroups(
   links: readonly ProgressionGraphLinkView[],
-  recordKey: string,
+  { origin, overrides }: ProviderDisclosures,
 ) {
   const keys = new Set<string>();
   for (const { neighbor, route } of links) {
-    if (neighbor.subject.kind !== "record" || neighbor.subject.record_key !== recordKey)
+    if (neighbor.subject.kind !== "record" || neighbor.subject.record_key !== origin)
       continue;
     const group = category({ route, identity: neighbor.identity });
     if (group) keys.add(accessGroupKey(accessSection(route, true).key, group.key));
+  }
+  for (const [key, open] of Object.entries(overrides)) {
+    if (open) keys.add(key);
+    else keys.delete(key);
   }
   return [...keys];
 }

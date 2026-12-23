@@ -445,8 +445,8 @@ test("an open skill choice links once to Skills and restores the opener on Back"
   await expect(skills.getByRole("link", { name: /Trained in/ })).toHaveCount(0);
   await destination.press("Enter");
   await expect(
-    page.getByRole("button", { name: "Skills", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+    page.locator(".progression-finder__menus .ant-select").first(),
+  ).toHaveText("Skills");
   await expect(page.getByRole("link", { name: "Expert in Deception" })).toBeVisible();
   await page.goBack();
   await expect(destination).toBeFocused();
@@ -460,6 +460,7 @@ test("a grant-only page stays visible while loading its named Lore continuation"
 }) => {
   const key = "feats-srd:QnB5ArlO4wlRXQ2E";
   const release = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<void>();
   let next: ProgressionView | undefined;
   await page.route("**/api/records/progression", async (route) => {
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
@@ -497,6 +498,7 @@ test("a grant-only page stays visible while loading its named Lore continuation"
       });
     }
     if (read.offset !== 1 || !next) return route.continue();
+    requested.resolve();
     await release.promise;
     return route.fulfill({
       json: next,
@@ -511,13 +513,7 @@ test("a grant-only page stays visible while loading its named Lore continuation"
     const browse = section.getByRole("link", { name: "Browse skills" });
     const lore = section.getByRole("link", { name: /Pathfinder Society Lore/ });
     await expect(browse).toHaveCount(1);
-    const pending = page.waitForRequest((request) => {
-      if (!request.url().endsWith("/api/records/progression")) return false;
-      const { read }: ProgressionRequest = request.postDataJSON();
-      return read.kind === "graph" && read.scope === "outcomes" && read.offset === 1;
-    });
-    await section.getByRole("button", { name: "Show more connections" }).press("Enter");
-    await pending;
+    await requested.promise;
     await expect(browse).toBeVisible();
     await expect(lore).toHaveCount(0);
     release.resolve();
@@ -602,7 +598,7 @@ test("an open grant keeps only the selected skill route in Graph", async ({ page
     .click();
   await entry
     .getByRole("button", {
-      name: "Show Memory of Skill in graph",
+      name: "Draw Memory of Skill in graph",
       exact: true,
     })
     .click();
@@ -616,7 +612,7 @@ test("an open grant keeps only the selected skill route in Graph", async ({ page
   await expect(skills.getByRole("link", { name: "Browse skills" })).toHaveCount(1);
   await expect(skills.getByText("The benefit lasts for 1 minute.")).toHaveCount(1);
   await expect(
-    skills.getByRole("button", { name: /Show .* in Acrobatics/ }),
+    skills.getByRole("button", { name: /Draw .* in Acrobatics/ }),
   ).toHaveCount(0);
   await expect(
     skills.getByRole("button", {
@@ -811,4 +807,58 @@ test("shows a finite Lore choice and both ranks of a conditional grant", async (
   await expect(grants).toContainText(
     "You become an expert in Society if you were already trained",
   );
+});
+
+test("Animist keeps one reading edge across prerequisite, access, grant, schedule and level rows", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3A5hFFM5TmhKYSQwtG");
+  const section = page.getByRole("region", { name: "Proficiencies", exact: true });
+  const table = section.getByRole("table", { name: "Temporary skill ranks" });
+  const list = page.locator(".progression-list-reading");
+  const level = list.getByRole("heading", { name: "Level 4", exact: true });
+  await expect(table).toBeVisible();
+  await expect(level).toBeVisible();
+  await expect(list.locator("[data-list-section]")).toHaveText([
+    "Prerequisites",
+    /^Available through/,
+    "Proficiencies",
+    /^Archetype feats/,
+  ]);
+  for (const width of [1440, 820, 390, 320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const left = await page
+      .getByRole("heading", { name: "Animist Dedication", exact: true })
+      .evaluate((el) => el.getBoundingClientRect().left);
+    for (const row of [
+      list.getByRole("heading", { name: "Prerequisites", exact: true }),
+      list.getByRole("link", { name: "Wisdom +2", exact: true }),
+      list.getByRole("link", { name: "Multitalented", exact: true }),
+      section.getByRole("heading", { name: "Proficiencies", exact: true }),
+      section.getByRole("link", { name: "Trained in spellcasting", exact: true }),
+      section.getByText("Lore skills of your bound apparition.", { exact: true }),
+      table.getByRole("columnheader", { name: "When" }),
+      table.getByRole("rowheader", { name: "Daily preparations" }),
+      section.getByText(/^Choose an apparition/),
+      level,
+    ]) {
+      await expect(row).toBeVisible();
+      expect(
+        Math.abs((await row.evaluate((el) => el.getBoundingClientRect().left)) - left),
+      ).toBeLessThanOrEqual(1);
+    }
+    const first = list
+      .getByRole("link", { name: "Spiritual Awakening", exact: true })
+      .first();
+    const second = list
+      .getByRole("link", { name: "Basic Animist Spellcasting", exact: true })
+      .first();
+    const start = await first.evaluate((el) => el.getBoundingClientRect().left);
+    expect(await second.evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(
+      start,
+      0,
+    );
+    if (width < 500) expect(start).toBeCloseTo(left, 0);
+    else expect(start).toBeGreaterThan(left);
+  }
 });

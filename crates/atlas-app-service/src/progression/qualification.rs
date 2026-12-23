@@ -362,6 +362,7 @@ pub(super) fn show_alternative(
         navigation: None,
         link_suffix: None,
         has_prerequisites: false,
+        shareable: false,
     };
     let skill = new(
         "skill",

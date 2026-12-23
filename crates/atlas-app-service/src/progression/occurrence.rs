@@ -392,6 +392,7 @@ pub(super) fn heritage_feat(
 pub(super) fn native_ancestry(
     feat: &atlas_search::NativeAncestryFeat,
     heritage: &RecordKey,
+    pool: Option<&str>,
 ) -> Occurrence {
     let evidence = [
         (heritage, "/system/ancestry/slug"),
@@ -414,7 +415,7 @@ pub(super) fn native_ancestry(
         "native-ancestry-feat",
         feat.level,
         Mechanism::AncestryFeat {
-            pool: None,
+            pool: pool.map(str::to_owned),
             trait_key: feat.trait_key.clone(),
         },
         Some(Level::Printed {}),

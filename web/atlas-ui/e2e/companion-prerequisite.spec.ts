@@ -107,6 +107,9 @@ test("one companion condition switches categories and restores from its URL", as
     .first()
     .click();
   const progression = page.locator(".record-progression__view");
+  await expect(progression.locator("[data-list-section]").first()).toHaveText(
+    "Prerequisites",
+  );
   await expect(progression.getByText(/mature animal companion/i).first()).toBeVisible();
   await expect(
     progression.getByText(/advanced construct companion/i).first(),

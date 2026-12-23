@@ -1,13 +1,20 @@
+import {
+  expandedProviderGroups,
+  type ProviderDisclosures,
+} from "./progressionAccessGroups";
+import { useCompleteList } from "./progressionListReads";
 import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
 import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
 import { progressionScroller } from "./progressionScroller";
 import {
-  ProgressionListContinuation,
+  ProgressionReadStatus,
   listTarget,
+  rememberModeScroll,
   type ListTarget,
   ProgressionListCount,
   ProgressionListLayout,
-  ProgressionListSection,
+  ProgressionSections,
+  type ListPart,
 } from "./ProgressionListLayout";
 import {
   useQuery,
@@ -20,13 +27,12 @@ import {
   presentation,
   accessSection,
   groupedSections,
-  sectionTitles,
+  section,
 } from "./progressionSections";
 
 import type { ProgressionMode } from "../../app/progressionLocation";
 import { useAtlasRouter } from "../../app/router";
 import type {
-  ProgressionGraphPageView,
   ProgressionGraphLinkView,
   ProgressionPathDirection,
   ProgressionPathAccessView,
@@ -50,8 +56,8 @@ import {
 } from "./ProgressionModeControl";
 import { ProgressionError } from "./ProgressionError";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import { flatPrerequisites } from "./progressionRequirements";
 import {
-  flatPrerequisites,
   attributeAndSkills,
   requirementPhrase,
 } from "./progressionRequirementPresentation";
@@ -102,20 +108,20 @@ export function RequirementProgression({
   const graphVisit = scopeProgressionVisit(router, visit);
   const subject = overview.node.subject;
   const expandedKey = progressionVisitKey(graphVisit, generation, subject, "expanded");
-  const { data: expanded } = useQuery({
+  const { data: disclosures } = useQuery({
     ...progressionVisitQueryOptions,
     queryKey: expandedKey,
-    queryFn: () => [] as string[],
-    initialData: [] as string[],
+    initialData: { overrides: {} } as ProviderDisclosures,
     enabled: false,
   });
   const expansion = {
-    expanded,
+    disclosures,
     setExpanded: (key: string, open: boolean) => {
       transition.cancel();
-      client.setQueryData<string[]>(expandedKey, (prior = []) =>
-        open ? [...new Set([...prior, key])] : prior.filter((x) => x !== key),
-      );
+      client.setQueryData<ProviderDisclosures>(expandedKey, (prior) => ({
+        ...prior,
+        overrides: { ...prior?.overrides, [key]: open },
+      }));
     },
   };
   useLayoutEffect(
@@ -123,9 +129,6 @@ export function RequirementProgression({
     [router, client, graphVisit, generation, subject],
   );
   const surface = useRef<HTMLDivElement>(null);
-  const references = overview.incoming.links.filter(
-    (link) => link.route.kind === "reference",
-  );
   const getScroller = useCallback(() => progressionScroller(surface.current), []);
   const { mode, pending, error, onGraphPrepared } = transition;
   const staging = mode === "list" && Boolean(onGraphPrepared);
@@ -144,18 +147,18 @@ export function RequirementProgression({
     const saved = client.getQueryData<{ frame?: unknown }>(
       progressionVisitKey(graphVisit, generation, subject, "graph"),
     );
-    setTarget(
+    const destination =
       next === "graph" && mode === "list"
         ? listTarget(surface.current, getScroller(), !!saved?.frame)
-        : undefined,
-    );
+        : undefined;
+    setTarget(destination);
     transition.request(
       next,
       () => {
         const scrollTop = getScroller()?.scrollTop;
         client.setQueryData<Partial<Record<ProgressionMode, number>>>(
           progressionVisitKey(graphVisit, generation, subject, "view"),
-          (previous) => ({ ...previous, [mode]: scrollTop }),
+          (previous) => rememberModeScroll(previous, mode, scrollTop, destination),
         );
       },
       undefined,
@@ -187,58 +190,12 @@ export function RequirementProgression({
             subject.kind === "requirement" ? subject.key : "",
           ]}
         >
-          <div className="record-progression record-progression__compact-rows">
-            {references.length > 0 && (
-              <ProgressionListSection
-                title="Referenced records"
-                sectionKey="referenced_record"
-              >
-                <ul className="record-progression__relations">
-                  {references.map(({ neighbor, route }) => (
-                    <ConnectionRecord
-                      key={JSON.stringify([neighbor.subject, route.id])}
-                      node={neighbor}
-                    />
-                  ))}
-                </ul>
-              </ProgressionListSection>
-            )}
-            {(["incoming", "outgoing"] as const).map((direction) => {
-              // Rank steps always lead the first page of each direction.
-              const steps = overview[direction].links.filter(
-                ({ route }) => route.kind === "rank_increase",
-              );
-              if (!steps.length) return null;
-              const { key, title } = accessSection(
-                steps[0].route,
-                direction === "incoming",
-              );
-              return (
-                <ProgressionListSection key={key} title={title} sectionKey={key}>
-                  <ul className="record-progression__relations">
-                    {steps.map(({ neighbor, route }) => (
-                      <ConnectionRecord
-                        key={route.id}
-                        node={neighbor}
-                        routes={[route]}
-                      />
-                    ))}
-                  </ul>
-                </ProgressionListSection>
-              );
-            })}
-            {(["incoming", "outgoing"] as const).map((direction) => (
-              <Connections
-                key={direction}
-                direction={direction}
-                expansion={expansion}
-                first={overview[direction]}
-                overview={overview}
-                generation={generation}
-                onReload={onReload}
-              />
-            ))}
-          </div>
+          <RequirementList
+            overview={overview}
+            expansion={expansion}
+            generation={generation}
+            onReload={onReload}
+          />
         </ProgressionListLayout>
       )}
       {(staging || mode === "graph") && (
@@ -276,21 +233,28 @@ export function RequirementProgression({
   );
 }
 
-function Connections({
-  expansion,
-  direction,
-  first,
-  overview,
-  generation,
-  onReload,
-}: {
-  expansion: Pick<GroupState, "expanded" | "setExpanded">;
-  direction: ProgressionPathDirection;
-  first: ProgressionGraphPageView;
+type RequirementListProps = {
+  expansion: Pick<GroupState, "setExpanded"> & { disclosures: ProviderDisclosures };
   overview: RequirementOverview;
   generation: string;
   onReload: () => void;
-}) {
+};
+
+function RequirementList(props: RequirementListProps) {
+  const incoming = useRequirementParts("incoming", props);
+  const outgoing = useRequirementParts("outgoing", props);
+  return (
+    <div className="record-progression record-progression__compact-rows">
+      <ProgressionSections parts={[...incoming, ...outgoing]} />
+    </div>
+  );
+}
+
+function useRequirementParts(
+  direction: ProgressionPathDirection,
+  { expansion, overview, generation, onReload }: RequirementListProps,
+): ListPart[] {
+  const first = overview[direction];
   const client = useQueryClient();
   const subject = overview.node.subject;
   const key = subject.kind === "requirement" ? subject.key : "";
@@ -313,13 +277,13 @@ function Connections({
           ).result.page,
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
+  useCompleteList(queryKey, query);
   const pages = isArtifactGenerationChanged(query.error) ? [] : query.data.pages;
-  const links = pages.flatMap((page, index) =>
-    page.links.filter(
-      ({ route }) =>
-        route.kind !== "reference" && (index > 0 || route.kind !== "rank_increase"),
-    ),
-  );
+  const links = pages.flatMap((page) => page.links);
+  const expanded =
+    direction === "incoming"
+      ? expandedProviderGroups(links, expansion.disclosures)
+      : [];
   const dependents = pages.flatMap((page) => page.dependents);
   const groups = groupedSections(links, ({ route }) =>
     accessSection(route, direction === "incoming"),
@@ -336,13 +300,13 @@ function Connections({
       overview.outgoing.links.length ||
       overview.outgoing.dependents.length)
   )
-    return null;
+    return [];
   if (
     settledEmpty &&
     direction === "outgoing" &&
     (overview.incoming.links.length || overview.incoming.dependents.length)
   )
-    return null;
+    return [];
   const pagesKey = JSON.stringify(queryKey);
   const captionFor = recordCaptions(
     links.map((link) => link.neighbor),
@@ -353,81 +317,66 @@ function Connections({
     overview.node,
   );
   const partial = query.hasNextPage || !!query.error || query.isFetching;
-  return (
-    <>
-      {settledEmpty && (
-        <ProgressionListSection
-          title={
-            direction === "incoming"
-              ? sectionTitles.providers
-              : sectionTitles.required_by
-          }
-          navigable={false}
-        >
-          <p>
-            {overview.attribute
-              ? "No records require " + overview.node.label + "."
-              : "No known connections."}
-          </p>
-        </ProgressionListSection>
-      )}
-      {groups.map((group) => (
-        <ProgressionListSection
-          key={group.key}
-          sectionKey={group.key}
-          title={group.title}
-          pages={pagesKey}
-        >
-          {direction === "incoming" && (
+  const parts: ListPart[] = groups.map((group) => ({
+    ...group,
+    stream: pagesKey,
+    body: (
+      <>
+        {direction === "incoming" &&
+          group.kind !== "previous_rank" &&
+          group.kind !== "referenced_record" && (
             <ProgressionListCount
               section={group.key}
               count={group.rows.length}
               partial={partial}
             />
           )}
-          <ProgressionAccessRows
-            className="record-progression__relations"
-            items={group.rows}
-            state={
-              direction === "incoming"
-                ? {
-                    ...expansion,
-                    scope: group.key,
-                    partial,
-                  }
-                : undefined
-            }
-            rowKey={({ neighbor, routes }) =>
-              JSON.stringify([neighbor.subject, routes[0].id])
-            }
-            describe={({ neighbor, routes }) => ({
-              identity: neighbor.identity,
-              label: neighbor.label,
-              routes,
-              route: routes[0],
-            })}
-            renderRow={({ neighbor, routes }, onFocus, bucket) => (
-              <ConnectionRecord
-                key={JSON.stringify([neighbor.subject, routes[0].id])}
-                node={neighbor}
-                caption={captionFor(neighbor, bucket?.mixedKinds)}
-                onFocus={onFocus}
-                routes={routes}
-              />
-            )}
-          />
-        </ProgressionListSection>
-      ))}
-      {!!dependents.length && (
-        <ProgressionListSection
-          title={
-            overview.attribute && !query.hasNextPage && !query.error
-              ? dependents.length + (dependents.length === 1 ? " record" : " records")
-              : sectionTitles.required_by
+        <ProgressionAccessRows
+          className="record-progression__relations"
+          items={group.rows}
+          state={
+            direction === "incoming"
+              ? {
+                  expanded,
+                  setExpanded: expansion.setExpanded,
+                  scope: group.key,
+                  partial,
+                }
+              : undefined
           }
-          sectionKey="required_by"
-          pages={pagesKey}
-        >
+          rowKey={({ neighbor, routes }) =>
+            JSON.stringify([neighbor.subject, routes[0].id])
+          }
+          describe={({ neighbor, routes }) => ({
+            identity: neighbor.identity,
+            label: neighbor.label,
+            routes,
+            route: routes[0],
+          })}
+          renderRow={({ neighbor, routes }, onFocus, bucket) => (
+            <ConnectionRecord
+              key={JSON.stringify([neighbor.subject, routes[0].id])}
+              node={neighbor}
+              caption={captionFor(neighbor, bucket?.mixedKinds)}
+              onFocus={onFocus}
+              routes={group.kind === "referenced_record" ? [] : routes}
+            />
+          )}
+        />
+      </>
+    ),
+  }));
+  if (dependents.length)
+    parts.push({
+      ...section(
+        "required_by",
+        overview.attribute && !partial
+          ? dependents.length + (dependents.length === 1 ? " record" : " records")
+          : undefined,
+      ),
+      stream: pagesKey,
+      body: (
+        <>
           {!overview.attribute && (
             <ProgressionListCount
               section="required_by"
@@ -444,34 +393,37 @@ function Connections({
               />
             ))}
           </ul>
-        </ProgressionListSection>
-      )}
-      <ProgressionListContinuation
+        </>
+      ),
+    });
+  if (!parts.length)
+    parts.push({
+      ...section(direction === "incoming" ? "providers" : "required_by"),
+      navigable: false,
+      stream: pagesKey,
+      body: settledEmpty ? (
+        <p>
+          {overview.attribute
+            ? "No records require " + overview.node.label + "."
+            : "No known connections."}
+        </p>
+      ) : null,
+    });
+  const last = parts[parts.length - 1];
+  last.body = (
+    <>
+      {last.body}
+      <ProgressionReadStatus
         error={query.error}
         errorTitle="Progression connections could not load"
         retry={() => void query.fetchNextPage()}
         onReload={onReload}
         reloadLabel="Refresh reference data"
-        more={
-          query.hasNextPage
-            ? {
-                label:
-                  direction === "incoming"
-                    ? groups.every(
-                        (group) =>
-                          group.kind === "providers" || group.kind === "skill_choices",
-                      )
-                      ? "Show more ways to get it"
-                      : "Show more incoming connections"
-                    : "Show more connections",
-                loading: query.isFetchingNextPage,
-                activate: () => void query.fetchNextPage(),
-              }
-            : undefined
-        }
+        pending={query.hasNextPage}
       />
     </>
   );
+  return parts;
 }
 
 function providerRows(links: readonly ProgressionGraphLinkView[]) {

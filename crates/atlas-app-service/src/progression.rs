@@ -7,6 +7,7 @@ mod outcomes;
 mod page;
 #[cfg(test)]
 mod page_metrics;
+mod prerequisite_branches;
 mod qualification;
 #[cfg(test)]
 mod qualification_audit;
@@ -82,8 +83,9 @@ fn progression_page_limit(read: &ProgressionRead, list_page: bool) -> AppService
 #[derive(Default)]
 struct PageOptions {
     list_page: bool,
+    include_prerequisite_branches: bool,
     omit_companion_acquisition: bool,
-    browse_selections: bool,
+    graph: graph::Options,
 }
 
 impl AtlasAppService {
@@ -101,8 +103,12 @@ impl AtlasAppService {
             Some(request.artifact_generation),
             PageOptions {
                 list_page: request.list_page,
+                include_prerequisite_branches: request.include_prerequisite_branches,
                 omit_companion_acquisition: request.omit_companion_acquisition,
-                browse_selections: request.browse_selections,
+                graph: graph::Options {
+                    browse_selections: request.browse_selections,
+                    native_pools: true,
+                },
             },
             execution,
         )
@@ -133,6 +139,19 @@ impl AtlasAppService {
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionView> {
         let limit = progression_page_limit(&read, options.list_page)?;
+        let include_branches = options.include_prerequisite_branches;
+        if include_branches
+            && !matches!(
+                &read,
+                ProgressionRead::Overview { .. }
+                    | ProgressionRead::GraphRoot {}
+                    | ProgressionRead::Prerequisites {}
+            )
+        {
+            return Err(AppServiceError::invalid_request(
+                "Only a prerequisite tree can include prerequisite branches.",
+            ));
+        }
         self.with_retrieval(execution, move |retrieval| {
             let generation = retrieval.artifact_generation()?;
             if let Some(expected) = expected_generation.as_deref()
@@ -160,7 +179,7 @@ impl AtlasAppService {
                 })?;
             let mut access =
                 access::Projection::new(retrieval, read.include_entry_requirements(), options);
-            let result = match read {
+            let mut result = match read {
                 ProgressionRead::Overview {
                     include_first_pool,
                     include_ancestry_evidence,
@@ -245,7 +264,7 @@ impl AtlasAppService {
                             offset,
                             scope,
                             limit,
-                            access.browse_selections,
+                            access.graph,
                         )?,
                         subject,
                         direction,
@@ -275,6 +294,9 @@ impl AtlasAppService {
                     offset,
                 },
             };
+            let prerequisite_branches = include_branches
+                .then(|| prerequisite_branches::project(retrieval, &key, &mut result))
+                .transpose()?;
             let companion_acquisition = match access.capabilities {
                 Some(collected) => {
                     companion_acquisition(retrieval, companion_capabilities(&result, collected))?
@@ -290,6 +312,7 @@ impl AtlasAppService {
                 },
                 artifact_generation: generation,
                 result,
+                prerequisite_branches,
                 companion_acquisition,
             })
         })
@@ -373,7 +396,7 @@ fn overview(
                 0,
                 None,
                 limit,
-                projection.browse_selections,
+                projection.graph,
             )?;
             let outgoing = graph::record_paths(
                 retrieval,
@@ -382,7 +405,7 @@ fn overview(
                 0,
                 None,
                 limit,
-                projection.browse_selections,
+                projection.graph,
             )?;
             (Some(incoming), Some(outgoing))
         } else if include_first_pool
@@ -398,7 +421,7 @@ fn overview(
                 0,
                 Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
                 limit,
-                projection.browse_selections,
+                projection.graph,
             )?;
             (
                 None,
@@ -1169,6 +1192,7 @@ fn group_requirements(
             path: "/requirements".to_owned(),
             navigation: None,
             has_prerequisites: false,
+            shareable: false,
             source_location: None,
         }];
     }
@@ -1269,6 +1293,7 @@ impl<'a> RequirementViews<'a> {
             },
             navigation: destination,
             has_prerequisites,
+            shareable: false,
             body,
             source_location: None,
         }
@@ -1844,6 +1869,16 @@ mod tests {
                         json!([{"value":"Medicine Primer"},{"value":"expert in Medicine"}]),
                     )
                 }));
+                records.push(feat(
+                    146,
+                    "First Aid".into(),
+                    json!([{"value":"Wound Treatment 001"}]),
+                ));
+                records.push(feat(
+                    147,
+                    "Combined Care".into(),
+                    json!([{"value":"Wound Treatment 001"},{"value":"Wound Treatment 002"}]),
+                ));
                 let mut input = input(records, false);
                 input.context.reference_preparation = Some(graph_preparation());
                 let preparation = input.context.preparation_sha256().unwrap();
@@ -1867,6 +1902,7 @@ mod tests {
         };
 
         let focused = read(ProgressionRead::Prerequisites {}, None);
+        assert!(focused.prerequisite_branches.is_none());
         let ProgressionResult::Prerequisites { prerequisites } = focused.result else {
             panic!("expected a prerequisite tree");
         };
@@ -1890,6 +1926,49 @@ mod tests {
         assert_eq!(overview.prerequisites, prerequisites);
         assert_eq!(overview.required_by.next_offset, Some(PAGE_SIZE));
         assert_eq!(overview.required_by.entries.len(), PAGE_SIZE);
+
+        let with_branches = |index: usize, read| {
+            let view = service
+                .record_progression(
+                    ProgressionRequest {
+                        record_key: format!("feats:progression{index:05}"),
+                        artifact_generation: focused.artifact_generation.clone(),
+                        list_page: true,
+                        include_prerequisite_branches: true,
+                        omit_companion_acquisition: true,
+                        browse_selections: false,
+                        read,
+                    },
+                    &ReadExecutionContext::uncancellable(),
+                )
+                .unwrap();
+            let metrics = service.last_read_metrics();
+            assert_eq!(metrics.source_body_decodes, 0);
+            (view.prerequisite_branches.unwrap(), metrics.sql_statements)
+        };
+        let (one, first_cost) = with_branches(146, ProgressionRead::Prerequisites {});
+        let (both, second_cost) = with_branches(147, ProgressionRead::Prerequisites {});
+        let list = ProgressionRead::Overview {
+            include_entry_requirements: false,
+            include_first_pool: false,
+            include_ancestry_evidence: false,
+            include_workspace_header: true,
+        };
+        assert!(with_branches(146, list.clone()).0.is_empty());
+        assert_eq!(with_branches(147, list).0, both);
+        assert_eq!(with_branches(146, ProgressionRead::GraphRoot {}).0, one);
+        assert_eq!(
+            first_cost, second_cost,
+            "one batch for all direct prerequisites"
+        );
+        assert_eq!(one.len(), 1);
+        assert_eq!(both.len(), 2);
+        assert_eq!(both[0], one[0]);
+        assert_eq!(both[1].record_key, "feats:progression00002");
+        let facts = both[1].prerequisites[0].children();
+        assert!(facts[0].has_prerequisites && facts[0].shareable);
+        assert_eq!(facts[1].label, "Expert in Medicine");
+        assert!(facts[1].shareable && facts[1].source_location.is_some());
 
         let paths = read(
             ProgressionRead::Graph {
@@ -1942,6 +2021,7 @@ mod tests {
                     record_key: key.to_string(),
                     artifact_generation: focused.artifact_generation.clone(),
                     list_page: true,
+                    include_prerequisite_branches: false,
                     omit_companion_acquisition: false,
                     browse_selections: false,
                     read,

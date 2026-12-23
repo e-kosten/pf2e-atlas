@@ -267,11 +267,24 @@ Standalone and embedded Progression share the same subject reads. Record List
 requests the generation-bound Overview with header and reverse ancestry
 evidence, the family, and the first grouped pages for the selected levels.
 Use list_page for List reads that support it, including continuations. Respect
-the returned next_offset and keep optional connection failures local. Both
+the returned next_offset and keep optional connection failures local. List
+requests later pages automatically for the active selection. The browser opts
+into `include_prerequisite_branches` on record Overview, Prerequisites and
+GraphRoot reads. A List overview with fewer than two comparable facts needs
+no sibling comparison and returns an empty branch list. Focused trees can
+still match inherited facts. An omitted branch supplies no proof of overlap. Only the
+service marks mandatory leaves as `shareable`. CLI requests default to the
+ordinary reads without this additional evidence. Both
 record graphs use the focused Graph root for the header and prerequisite tree.
 The incoming Records page uses a separate scoped read and can recover
 independently. Opening the reader loads record detail and uses its own
 presentation contract.
+
+Browser native ancestry links carry the pool name in the ancestry mechanism.
+Keep distinct pools and notes visible and retain the full pool name in connection
+details. CLI reads keep the existing pool note. The Finder directory supplies
+a separate archetype feat title only when the ordinary dedication name would
+lose information.
 
 Progression consumers read tagged requirement bodies and complete access
 occurrences. Scoped Graph links also admit relationships such as references

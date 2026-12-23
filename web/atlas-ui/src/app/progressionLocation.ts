@@ -6,7 +6,7 @@ export type ProgressionMode = "list" | "graph";
 export type ProgressionResults = { text: string; category: ProgressionBrowseCategory };
 export type ProgressionResultsOrigin = { visit: string; results: ProgressionResults };
 
-const browseCategories = [
+export const browseCategories = [
   "skills",
   "classes",
   "archetypes",

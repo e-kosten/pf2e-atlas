@@ -1,15 +1,19 @@
+import { useCompleteList, useFirstListPage } from "./progressionListReads";
 import { ProgressionAccessRows } from "./ProgressionAccessRows";
 import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
 import type { AccessGroup } from "./progressionAccessGroups";
 import { ProgressionEntryEvidence } from "./ProgressionEntryEvidence";
-import { progressionScroller } from "./progressionScroller";
+import { progressionScrollBounds, progressionScroller } from "./progressionScroller";
 import {
-  ProgressionListContinuation,
+  ProgressionReadStatus,
   listTarget,
   markListTarget,
+  rememberModeScroll,
   type ListTarget,
   ProgressionListHeading,
   ProgressionListCount,
+  ProgressionSections,
+  type ListPart,
   ProgressionListLayout,
   ProgressionListSection,
 } from "./ProgressionListLayout";
@@ -20,7 +24,8 @@ import {
   groupedSections,
   featLevelLabel,
   sectionTitles,
-  type SectionKind,
+  section as describeSection,
+  featDestination,
 } from "./progressionSections";
 import { ProgressionOutcomes } from "./ProgressionOutcomes";
 import { Select } from "antd";
@@ -48,18 +53,17 @@ import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { useAtlasRouter } from "../../app/router";
 import type {
+  ProgressionPrerequisiteBranchView,
   ProgressionAccessEntryView,
   ProgressionEntryView,
   ProgressionAccessPageView,
   ProgressionFeatGroupPool,
   ProgressionFeatGroupSelection,
   ProgressionAccessOccurrenceView,
-  ProgressionConnectionScope,
   ProgressionPoolId,
   ProgressionPageView,
   ProgressionGraphLinkView,
   ProgressionSubjectView,
-  ProgressionPathDirection,
   ProgressionFamilyDetails,
   ProgressionRequirementView,
   RecordNavigationView,
@@ -85,14 +89,18 @@ import {
 } from "./ProgressionRelationship";
 import {
   accessSelector,
+  providerComparison,
+  levelGroupFacts,
   distinctPrintedLevel,
   routeLevelFact,
   progressionLevelFacts,
   routeLevel,
   accessRouteNotes,
+  declarationRows,
   relationshipNotes,
   qualificationDetails,
   selectorSummary,
+  sharedSelectionLevel,
   selectionDetails,
 } from "./progressionAccessPresentation";
 import { ClassAdvancement } from "./ReferenceProfiles";
@@ -103,6 +111,10 @@ import {
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import {
   conditionRows,
+  establishedFacts,
+  nestedRequirements,
+  flatPrerequisites,
+  sharedPrerequisite,
   qualifiedRecord,
   requirementChildren,
   walkProgressionRequirements,
@@ -127,12 +139,13 @@ import {
   progressionListQueries,
   progressionConnectionsQuery,
   progressionListSelection,
+  type ConnectionRead,
+  type RecordListSection,
   archetypeAdditionalDependentsQuery,
   progressionQuery,
 } from "./recordExploreQueries";
 
 import {
-  flatPrerequisites,
   attributeAndSkills,
   requirementPhrase,
 } from "./progressionRequirementPresentation";
@@ -140,11 +153,12 @@ import {
 const ProgressionGraph = lazy(() => import("./ProgressionGraph"));
 type ProgressionMode = "list" | "graph";
 interface ProgressionContext {
-  parent?: Parameters<typeof recordCaptions>[1];
+  parent?: Parameters<typeof recordCaptions>[1] & { level?: number | null };
   generation: string;
   ancestors: readonly string[];
   path: readonly string[];
   shownPrerequisiteKeys: ReadonlySet<string>;
+  prerequisiteBranches?: readonly ProgressionPrerequisiteBranchView[];
   expandedBranches: readonly string[];
   setBranchExpanded: (key: string, open: boolean) => void;
   rememberHandoff: (key: string) => void;
@@ -382,7 +396,7 @@ function RecordProgressionContent({
     },
     [client, viewKey],
   );
-  const rememberMode = useCallback(() => {
+  function rememberMode(destination?: ListTarget) {
     const pending = pendingReaderRestore.current;
     const pendingOffset =
       pending?.key === viewKey && pending.mode === mode ? pending.offset : undefined;
@@ -394,10 +408,10 @@ function RecordProgressionContent({
       (previous) =>
         previous && {
           ...previous,
-          scroll: { ...previous.scroll, [mode]: scrollTop },
+          scroll: rememberModeScroll(previous.scroll, mode, scrollTop, destination),
         },
     );
-  }, [client, mode, viewKey]);
+  }
 
   // Only the graph staged for this switch should consume the List jump.
   if (mode === "graph" && target) setTarget(undefined);
@@ -439,21 +453,21 @@ function RecordProgressionContent({
   }
 
   function changeMode(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
+    let destination: ListTarget | undefined;
     if (next === "graph" && mode === "list") {
       const saved = client.getQueryData<GraphVisitSnapshot>(
         progressionVisitKey(visit, generation, selection, "graph"),
       );
-      setTarget(
-        listTarget(
-          surface.current,
-          progressionScroller(surface.current),
-          !!saved?.frame,
-        ),
+      destination = listTarget(
+        surface.current,
+        progressionScroller(surface.current),
+        !!saved?.frame,
       );
-    } else setTarget(undefined);
+    }
+    setTarget(destination);
     transition.request(
       next,
-      rememberMode,
+      () => rememberMode(destination),
       () =>
         prepareProgressionList(
           client,
@@ -484,38 +498,46 @@ function RecordProgressionContent({
         />
       )}
       {mode === "list" && (
-        <ProgressionList
-          selection={detail.selected}
-          featLevel={view.featLevel}
-          onFeatLevel={(level) =>
-            client.setQueryData<ProgressionViewState>(
-              viewKey,
-              (current) => current && { ...current, featLevel: level },
-            )
+        <ProgressionListLayout
+          queryKey={["progression", generation, detail.selected.record_key]}
+          initialQuery={
+            progressionListQueries(detail.selected.record_key, generation).family
+              .queryKey
           }
-          heritageLevels={view.heritageLevels}
-          onHeritageLevel={(trait, level) =>
-            client.setQueryData<ProgressionViewState>(
-              viewKey,
-              (current) =>
-                current && {
-                  ...current,
-                  heritageLevels: { ...current.heritageLevels, [trait]: level },
-                },
-            )
-          }
-          generation={generation}
-          ancestors={[]}
-          path={[]}
-          shownPrerequisiteKeys={NO_SHOWN_PREREQUISITES}
-          expandedBranches={expandedBranches}
-          setBranchExpanded={setBranchExpanded}
-          rememberHandoff={rememberHandoff}
-          restoreHandoff={restoreHandoff}
-          onReference={onReference}
-          onReload={onReload}
-          reloadLabel={reloadLabel}
-        />
+        >
+          <ProgressionList
+            selection={detail.selected}
+            featLevel={view.featLevel}
+            onFeatLevel={(level) =>
+              client.setQueryData<ProgressionViewState>(
+                viewKey,
+                (current) => current && { ...current, featLevel: level },
+              )
+            }
+            heritageLevels={view.heritageLevels}
+            onHeritageLevel={(trait, level) =>
+              client.setQueryData<ProgressionViewState>(
+                viewKey,
+                (current) =>
+                  current && {
+                    ...current,
+                    heritageLevels: { ...current.heritageLevels, [trait]: level },
+                  },
+              )
+            }
+            generation={generation}
+            ancestors={[]}
+            path={[]}
+            shownPrerequisiteKeys={NO_SHOWN_PREREQUISITES}
+            expandedBranches={expandedBranches}
+            setBranchExpanded={setBranchExpanded}
+            rememberHandoff={rememberHandoff}
+            restoreHandoff={restoreHandoff}
+            onReference={onReference}
+            onReload={onReload}
+            reloadLabel={reloadLabel}
+          />
+        </ProgressionListLayout>
       )}
       {(mode === "graph" || stagingGraph) && (
         <Suspense
@@ -588,9 +610,21 @@ function ProgressionList({
     ...archetypeAdditionalDependentsQuery(selection.record_key, context.generation),
     enabled: additionalDependents,
   });
+  const root = {
+    ...context,
+    ancestors: [selection.record_key],
+    parent: overview.data && {
+      ...overview.data.record,
+      label: overview.data.record.title,
+    },
+  };
+  const connections = useRecordConnections(layout.connections, selection, root);
   const queries = [overview, family];
   const unavailable = queries.find(
     (query) => !query.data || isArtifactGenerationChanged(query.error),
+  );
+  useFirstListPage(
+    (!!unavailable && !unavailable.error) || (additionalDependents && extra.isPending),
   );
   const data = overview.data;
   if (unavailable || !data) {
@@ -606,11 +640,6 @@ function ProgressionList({
     );
   }
 
-  const root = {
-    ...context,
-    ancestors: [selection.record_key],
-    parent: { ...data.record, label: data.record.title },
-  };
   const {
     prerequisites,
     required_by: dependents,
@@ -625,171 +654,165 @@ function ProgressionList({
   const bothAccessRoutes = showAccessProviders && showAncestryRoutes;
   const showDependents =
     Boolean(shownDependents?.entries.length || shownDependents?.next_offset != null) ||
-    (additionalDependents && !shownDependents);
-  const list = (
-    <div className="record-progression">
-      {layout.sections.map((section) => {
-        switch (section.kind) {
-          case "class":
-            return (
-              <ClassProgression key="class" value={section.family} context={root} />
-            );
-          case "ancestry":
-            return (
-              <HeritageChoices
-                key="ancestry"
-                choices={section.family.choices}
-                context={root}
-              />
-            );
-          case "heritage":
-            return (
-              <HeritageProgression
-                key="heritage"
-                value={section.family}
-                context={root}
-              />
-            );
-          case "feats": {
-            const { pool } = section;
-            return (
-              <FeatLevelSection
-                key={JSON.stringify([root.generation, selection.record_key, pool])}
-                title={section.title}
-                pickerLabel={section.pickerLabel}
-                pool={pool}
-                selections={section.selections}
-                selected={section.selection}
+    (additionalDependents && !!extra.error);
+  const branches = data.prerequisite_branches;
+  function fixedSection(section: RecordListSection): ListPart | undefined {
+    const standalone = (
+      kind: "parent" | "class_features" | "heritage_choice",
+      body: ReactNode,
+    ): ListPart => ({ ...describeSection(kind), standalone: true, body });
+    switch (section.kind) {
+      case "class":
+        return standalone(
+          "class_features",
+          <ClassProgression value={section.family} context={root} />,
+        );
+      case "ancestry":
+        return standalone(
+          "heritage_choice",
+          <HeritageChoices choices={section.family.choices} context={root} />,
+        );
+      case "heritage":
+        return standalone(
+          "parent",
+          <HeritageProgression value={section.family} context={root} />,
+        );
+      case "feats": {
+        const { pool } = section;
+        return {
+          ...featDestination(pool),
+          title: section.title,
+          standalone: true,
+          body: (
+            <FeatLevelSection
+              key={JSON.stringify([root.generation, selection.record_key, pool])}
+              title={section.title}
+              pickerLabel={section.pickerLabel}
+              pool={pool}
+              selections={section.selections}
+              selected={section.selection}
+              selection={selection}
+              context={root}
+              onLevelChange={(level) =>
+                pool.kind === "heritage"
+                  ? onHeritageLevel(pool.trait_key, level)
+                  : onFeatLevel(level)
+              }
+            />
+          ),
+        };
+      }
+      case "prerequisites":
+        return {
+          ...describeSection("prerequisites"),
+          body: (
+            <RequirementList
+              entries={prerequisites}
+              context={{
+                ...root,
+                prerequisiteBranches: branches,
+              }}
+            />
+          ),
+        };
+      case "required-by":
+        if (!showDependents) return;
+        return {
+          ...describeSection("required_by"),
+          body: (
+            <ProgressionResults
+              selection={selection}
+              context={withPrerequisites(root, selection, prerequisites)}
+              excludeArchetypeOffers={additionalDependents}
+              initialPage={shownDependents}
+            />
+          ),
+        };
+      case "available-through":
+        return {
+          ...describeSection("providers"),
+          body: (
+            <>
+              {showAccessProviders && (
+                <>
+                  {bothAccessRoutes && <h3>Access routes</h3>}
+                  <AccessResults
+                    selection={selection}
+                    context={root}
+                    initialPage={routes}
+                  />
+                </>
+              )}
+              {showAncestryRoutes && (
+                <>
+                  {bothAccessRoutes && <h3>Ancestry routes</h3>}
+                  <AccessResults
+                    selection={selection}
+                    context={root}
+                    ancestryRoutes
+                    initialPage={access}
+                  />
+                </>
+              )}
+            </>
+          ),
+        };
+      case "ancestry-access":
+        return {
+          ...describeSection("selectable", "Ancestry feat access"),
+          body: (
+            <ul className="record-progression__pools">
+              {ancestryPools.map((pool) => (
+                <li key={pool.trait_key}>
+                  <AncestryFeatPool
+                    label={pool.label}
+                    traitKey={pool.trait_key}
+                    selection={selection}
+                    context={root}
+                  />
+                </li>
+              ))}
+            </ul>
+          ),
+        };
+      case "access-pool":
+        return {
+          ...describeSection(section.pool.kind, section.title),
+          body: (
+            <>
+              {(section.pool.selector
+                ? selectorSummary(section.pool.selector)
+                : section.pool.notes
+              ).map((note) => (
+                <p key={note}>{note}</p>
+              ))}
+              <AccessResults
                 selection={selection}
                 context={root}
-                onLevelChange={(level) =>
-                  pool.kind === "heritage"
-                    ? onHeritageLevel(pool.trait_key, level)
-                    : onFeatLevel(level)
+                pool={{ kind: "access", access_pool: section.pool.kind }}
+                selectionNotes={
+                  section.pool.kind === "selectable" ? section.pool.notes : undefined
                 }
               />
-            );
-          }
-          case "prerequisites":
-            return (
-              <ProgressionListSection
-                key={section.kind}
-                title={sectionTitles.prerequisites}
-                sectionKey="prerequisites"
-              >
-                <RequirementList entries={prerequisites} context={root} />
-              </ProgressionListSection>
-            );
-          case "required-by":
-            return (
-              showDependents && (
-                <ProgressionListSection
-                  key={section.kind}
-                  title={sectionTitles.required_by}
-                  sectionKey="required_by"
-                >
-                  <ProgressionResults
-                    selection={selection}
-                    context={withPrerequisites(root, selection, prerequisites)}
-                    excludeArchetypeOffers={additionalDependents}
-                    initialPage={shownDependents}
-                  />
-                </ProgressionListSection>
-              )
-            );
-          case "available-through":
-            return (
-              <ProgressionListSection
-                key={section.kind}
-                title={sectionTitles.providers}
-                sectionKey="providers"
-              >
-                {showAccessProviders && (
-                  <>
-                    {bothAccessRoutes && <h3>Access routes</h3>}
-                    <AccessResults
-                      selection={selection}
-                      context={root}
-                      initialPage={routes}
-                      moreLabel={bothAccessRoutes ? "More access routes" : undefined}
-                    />
-                  </>
-                )}
-                {showAncestryRoutes && (
-                  <>
-                    {bothAccessRoutes && <h3>Ancestry routes</h3>}
-                    <AccessResults
-                      selection={selection}
-                      context={root}
-                      ancestryRoutes
-                      initialPage={access}
-                      moreLabel={bothAccessRoutes ? "More ancestry routes" : undefined}
-                    />
-                  </>
-                )}
-              </ProgressionListSection>
-            );
-          case "ancestry-access":
-            return (
-              <ProgressionListSection key={section.kind} title="Ancestry feat access">
-                <ul className="record-progression__pools">
-                  {ancestryPools.map((pool) => (
-                    <li key={pool.trait_key}>
-                      <AncestryFeatPool
-                        label={pool.label}
-                        traitKey={pool.trait_key}
-                        selection={selection}
-                        context={root}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </ProgressionListSection>
-            );
-          case "access-pool":
-            return (
-              <ProgressionListSection
-                key={`access-pool:${section.pool.kind}`}
-                title={section.title}
-                sectionKey={section.pool.kind}
-              >
-                {(section.pool.selector
-                  ? selectorSummary(section.pool.selector)
-                  : section.pool.notes
-                ).map((note) => (
-                  <p key={note}>{note}</p>
-                ))}
-                <AccessResults
-                  selection={selection}
-                  context={root}
-                  pool={{ kind: "access", access_pool: section.pool.kind }}
-                  selectionNotes={
-                    section.pool.kind === "selectable" ? section.pool.notes : undefined
-                  }
-                />
-              </ProgressionListSection>
-            );
-          case "connection":
-            return (
-              <RecordConnections
-                key={`connection:${section.direction}:${section.scope}`}
-                direction={section.direction}
-                scope={section.scope}
-                sectionKey={section.sectionKey}
-                selection={selection}
-                context={root}
-              />
-            );
-        }
-      })}
-    </div>
-  );
+            </>
+          ),
+        };
+    }
+  }
+  const fixed = layout.sections.map(fixedSection).filter((part) => part !== undefined);
   return (
-    <ProgressionListLayout
-      queryKey={["progression", context.generation, selection.record_key]}
-    >
-      {list}
-    </ProgressionListLayout>
+    <div className="record-progression">
+      {connections.providersPending && (
+        <ProgressionListCount section="providers" count={0} partial />
+      )}
+      <ProgressionSections parts={[...fixed, ...connections.parts]} />
+      {(connections.pending || (additionalDependents && extra.isPending)) && (
+        <LoadingStatus
+          label="Loading relationships…"
+          className="progression-list-status"
+        />
+      )}
+    </div>
   );
 }
 
@@ -843,7 +866,8 @@ function useFeatLevelReveal() {
       const section = target?.closest("section");
       const first = section?.querySelector(".record-progression__relations > li");
       if (!target?.isConnected || !section || !first) return;
-      const bounds = progressionScroller(section)?.getBoundingClientRect();
+      const pane = progressionScroller(section);
+      const bounds = pane && progressionScrollBounds(pane);
       if (
         bounds &&
         target.getBoundingClientRect().top >= bounds.top &&
@@ -927,15 +951,14 @@ function FeatLevelSection({
   const choice = requested ?? selected;
   const level = selectionLevel(choice);
   const value = String(level ?? "unlisted");
-  const query = useInfiniteQuery({
-    ...progressionFeatGroupsQuery(
-      selection.record_key,
-      context.generation,
-      pool,
-      choice,
-    ),
-    placeholderData: keepPreviousData,
-  });
+  const options = progressionFeatGroupsQuery(
+    selection.record_key,
+    context.generation,
+    pool,
+    choice,
+  );
+  const query = useInfiniteQuery({ ...options, placeholderData: keepPreviousData });
+  useCompleteList(options.queryKey, query);
   const settled = query.isPlaceholderData ? undefined : query.data?.pages;
   const [lastPages, setLastPages] = useState(settled);
   if (settled && settled !== lastPages) setLastPages(settled);
@@ -971,11 +994,7 @@ function FeatLevelSection({
     <ProgressionListSection
       title={title}
       headingRef={heading}
-      sectionKey={
-        pool.kind === "heritage"
-          ? JSON.stringify(["heritage_feats", pool.trait_key])
-          : `${pool.kind}_feats`
-      }
+      sectionKey={featDestination(pool).key}
       className="record-progression__compact-rows"
       controls={
         <ProgressionFeatLevelPicker
@@ -1007,6 +1026,12 @@ function FeatLevelSection({
         />
       }
     >
+      <ProgressionListCount
+        section={featDestination(pool).key}
+        filtered
+        count={[...groups.values()].reduce((n, entries) => n + entries.length, 0)}
+        partial={!settled || !!query.error || query.isFetching || query.hasNextPage}
+      />
       {committed &&
         [...groups].map(([groupLevel, entries]) => (
           <div
@@ -1037,24 +1062,18 @@ function FeatLevelSection({
             </ul>
           </div>
         ))}
-      {pages && !groups.size && <p>No linked feats at this level.</p>}
+      {pages && !query.hasNextPage && !query.error && !groups.size && (
+        <p>No linked feats at this level.</p>
+      )}
       {query.isPending && <LoadingStatus label="Loading feats…" />}
-      <ProgressionListContinuation
+      <ProgressionReadStatus
         error={query.error}
         retry={() =>
           void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
         }
         onReload={context.onReload}
         reloadLabel={context.reloadLabel}
-        more={
-          query.hasNextPage && !query.isPlaceholderData
-            ? {
-                label: level === "any" ? "More feats" : "More feats at this level",
-                loading: query.isFetchingNextPage,
-                activate: () => void query.fetchNextPage(),
-              }
-            : undefined
-        }
+        pending={query.hasNextPage && !query.isPlaceholderData}
       />
     </ProgressionListSection>
   );
@@ -1104,6 +1123,11 @@ function HeritageChoices({
       sectionKey="heritage_choice"
       className="record-progression__compact-rows"
     >
+      <ProgressionListCount
+        section="heritage_choice"
+        count={choices.length}
+        partial={false}
+      />
       <ul className="record-progression__relations">
         {choices.map((node) => (
           <HeritageRelationship
@@ -1138,29 +1162,59 @@ function HeritageProgression({
   );
 }
 
-function RecordConnections({
-  direction,
-  selection,
-  context,
-  scope,
-  sectionKey,
-}: {
-  direction: ProgressionPathDirection;
-  selection: RecordNavigationView;
-  context: ProgressionContext;
-  scope: ProgressionConnectionScope;
-  sectionKey: SectionKind;
-}) {
-  const heading = sectionTitles[sectionKey];
-  const client = useQueryClient();
+function useRecordConnections(
+  reads: ReturnType<typeof progressionListSelection>["connections"],
+  selection: RecordNavigationView,
+  context: ProgressionContext,
+) {
+  const streams = [
+    useConnectionRead(reads.native, selection, context),
+    useConnectionRead(reads.sources, selection, context),
+    useConnectionRead(reads.companions, selection, context),
+    useConnectionRead(reads.received, selection, context),
+    useConnectionRead(reads.grants, selection, context),
+    useConnectionRead(reads.influences, selection, context),
+    useConnectionRead(reads.effects, selection, context),
+  ].filter(({ read }) => read.enabled);
+  return {
+    pending: streams.some(({ query }) => query.isPending),
+    providersPending: streams.some(
+      ({ read, query }) =>
+        read.direction === "incoming" &&
+        read.scope !== "native_ancestry" &&
+        (query.isPending || query.isFetching || query.hasNextPage || query.isError),
+    ),
+    parts: streams.flatMap((stream) => connectionParts(stream, context)),
+  };
+}
+
+function useConnectionRead(
+  read: ConnectionRead,
+  selection: RecordNavigationView,
+  context: ProgressionContext,
+) {
   const options = progressionConnectionsQuery(
-    client,
+    useQueryClient(),
     selection.record_key,
     context.generation,
-    direction,
-    scope,
+    read.direction,
+    read.scope,
   );
-  const query = useInfiniteQuery(options);
+  const query = useInfiniteQuery({ ...options, enabled: read.enabled });
+  useCompleteList(options.queryKey, query, read.enabled);
+  return { read, options, query };
+}
+
+function connectionParts(
+  {
+    read: { direction, scope, sectionKey },
+    query,
+    options,
+  }: ReturnType<typeof useConnectionRead>,
+  context: ProgressionContext,
+): ListPart[] {
+  if (query.isPending) return [];
+  const heading = sectionTitles[sectionKey];
   const pages = isArtifactGenerationChanged(query.error)
     ? undefined
     : query.data?.pages;
@@ -1184,194 +1238,204 @@ function RecordConnections({
       }
       return [...page.links, ...supplemental];
     }) ?? [];
-  if (query.isPending) return null;
+
   const groups = withOutcomes(
-    scope === "outcomes" || scope === "companion_access"
-      ? groupedSections(links, ({ route }) =>
-          accessSection(route, direction === "incoming"),
-        )
-      : links.length
-        ? [{ key: sectionKey, title: heading, kind: sectionKey, rows: links }]
-        : [],
+    groupedSections(links, ({ route }) =>
+      accessSection(
+        route,
+        direction === "incoming",
+        undefined,
+        scope === "native_ancestry",
+      ),
+    ),
     pages ?? [],
   );
-  if (!groups.length && !query.hasNextPage && !query.error) return null;
+  if (!groups.length && !query.hasNextPage && !query.error) return [];
   if (!groups.length)
     groups.push({ key: sectionKey, title: heading, kind: sectionKey, rows: [] });
-  return (
-    <>
-      {groups.map(({ key, title, rows, notes, grants }, index) => {
-        const captionFor = recordCaptions(
-          rows.map((row) => row.neighbor),
-          context.parent,
-        );
-        // Keep each declaration as an occurrence, including unresolved choices.
-        // Only its neighbor heading and ordinary reading action are shared.
-        const declarations = new Map<string, ProgressionAccessOccurrenceView[]>();
-        const entries = rows.filter(({ neighbor, route }) => {
-          if (
-            scope !== "declared_grants" ||
-            neighbor.subject.kind !== "record" ||
-            !("mechanism" in route) ||
-            route.mechanism.kind !== "declared_grant"
-          )
-            return true;
-          const key = neighbor.subject.record_key;
-          const siblings = declarations.get(key) ?? [];
-          siblings.push(route);
-          declarations.set(key, siblings);
-          return siblings.length === 1;
-        });
-        return (
-          <ProgressionListSection
-            key={key}
-            title={title}
-            sectionKey={key}
-            pages={JSON.stringify(options.queryKey)}
-            className="record-progression__compact-rows"
-          >
-            {notes?.map((text) => (
-              <p key={text}>{text}</p>
-            ))}
-            <ProgressionOutcomes
-              schedules={{
-                isOpen: (id) => context.expandedBranches.includes(id),
-                setOpen: context.setBranchExpanded,
-              }}
-              grants={grants ?? []}
-              links={entries}
-              renderRow={({ neighbor, route }) => {
-                const caption = captionFor(neighbor);
-                const siblings =
-                  neighbor.subject.kind === "record" &&
-                  "mechanism" in route &&
-                  route.mechanism.kind === "declared_grant"
-                    ? declarations.get(neighbor.subject.record_key)
+  return groups.map((group, index) => {
+    const { key, title, rows, notes, grants } = group;
+    const captionFor = recordCaptions(
+      rows.map((row) => row.neighbor),
+      context.parent,
+    );
+    // Counts describe neighbors. Keep every source route for the row details.
+    const declarations = new Map<string, ProgressionAccessOccurrenceView[]>();
+    const entries = rows.filter(({ neighbor, route }) => {
+      if (
+        scope !== "declared_grants" ||
+        neighbor.subject.kind !== "record" ||
+        !("mechanism" in route) ||
+        route.mechanism.kind !== "declared_grant"
+      )
+        return true;
+      const key = neighbor.subject.record_key;
+      const siblings = declarations.get(key) ?? [];
+      siblings.push(route);
+      declarations.set(key, siblings);
+      return siblings.length === 1;
+    });
+    const incomingDeclarations =
+      group.kind === "granted_by" &&
+      entries.length > 0 &&
+      rows.every(({ route }) => route.kind === "declared_grant");
+    const partial = query.hasNextPage || query.isFetching || Boolean(query.error);
+    const populated = !!(entries.length || notes?.length || grants?.length);
+    return {
+      ...group,
+      title: incomingDeclarations && !partial ? "Declared grants" : title,
+      stream: JSON.stringify(options.queryKey),
+      compact: true,
+      navigable: populated,
+      body: (
+        <>
+          {(incomingDeclarations ||
+            sectionKey === "native_ancestry" ||
+            group.kind === "providers" ||
+            group.kind === "companion_sources" ||
+            group.kind === "skill_choices") && (
+            <ProgressionListCount
+              section={key}
+              count={entries.length}
+              partial={partial}
+            />
+          )}
+          {notes?.map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+          <ProgressionOutcomes
+            schedules={{
+              isOpen: (id) => context.expandedBranches.includes(id),
+              setOpen: context.setBranchExpanded,
+            }}
+            grants={grants ?? []}
+            links={entries}
+            renderRow={({ neighbor, route }) => {
+              const caption = captionFor(neighbor);
+              const siblings =
+                neighbor.subject.kind === "record" &&
+                "mechanism" in route &&
+                route.mechanism.kind === "declared_grant"
+                  ? declarations.get(neighbor.subject.record_key)
+                  : undefined;
+              const multiple = siblings && siblings.length > 1;
+              const comparison =
+                group.kind === "native_ancestry"
+                  ? providerComparison([route], context.parent?.level, neighbor.label)
+                  : group.kind === "providers" && siblings
+                    ? providerComparison(siblings, context.parent?.level)
                     : undefined;
-                const multiple = siblings && siblings.length > 1;
-                const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
-                const routeFact =
-                  "mechanism" in route ? routeLevelFact(route) : undefined;
-                const targetIsNeighbor =
-                  direction === "outgoing" && "mechanism" in route;
-                const neighborLevel =
-                  targetIsNeighbor && routeFact ? undefined : neighbor.level;
-                const facts = progressionLevelFacts(route, {
-                  printed:
-                    targetIsNeighbor && neighborLevel === route.printed_level
-                      ? null
-                      : undefined,
-                });
-                const layout = presentation(route)?.layout;
-                if (layout?.kind === "schedule") facts.unshift(layout.stage);
-                else if (routeFact) facts.unshift(routeFact);
-                else if (
-                  "level" in route &&
-                  route.level != null &&
-                  route.level !== neighborLevel
+              const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
+              const routeFact =
+                "mechanism" in route ? routeLevelFact(route) : undefined;
+              const targetIsNeighbor = direction === "outgoing" && "mechanism" in route;
+              const neighborLevel =
+                targetIsNeighbor && routeFact ? undefined : neighbor.level;
+              const facts = progressionLevelFacts(route, {
+                printed:
+                  targetIsNeighbor && neighborLevel === route.printed_level
+                    ? null
+                    : undefined,
+              });
+              const layout = presentation(route)?.layout;
+              if (layout?.kind === "schedule") facts.unshift(layout.stage);
+              else if (routeFact) facts.unshift(routeFact);
+              else if (
+                "level" in route &&
+                route.level != null &&
+                route.level !== neighborLevel
+              )
+                facts.unshift(`Level ${route.level}`);
+              facts.push(...relationshipNotes(route));
+              const rowContext = {
+                ...context,
+                path: [...context.path, direction, rowKey],
+              };
+              const read = neighbor.navigation;
+              const metadata =
+                scope !== "outcomes" &&
+                route.label !== title &&
+                route.kind !== "declared_grant" &&
+                route.kind !== "companion_choice" &&
+                !(
+                  route.kind === "effect" && route.outcome.effect.kind === "proficiency"
                 )
-                  facts.unshift(`Level ${route.level}`);
-                facts.push(...relationshipNotes(route));
-                const rowContext = {
-                  ...context,
-                  path: [...context.path, direction, rowKey],
-                };
-                const read = neighbor.navigation;
-                const metadata =
-                  scope !== "outcomes" &&
-                  route.label !== title &&
-                  route.kind !== "declared_grant" &&
-                  route.kind !== "companion_choice" &&
-                  !(
-                    route.kind === "effect" &&
-                    route.outcome.effect.kind === "proficiency"
-                  )
-                    ? route.label
-                    : undefined;
-                return (
-                  <li key={rowKey} className="record-progression__relation">
-                    <ProgressionRelationshipIdentity
-                      title={
-                        <ProgressionSubjectLink
-                          subject={neighbor.subject}
-                          label={neighbor.label}
-                          accessibleLabel={
-                            caption?.disambiguates
-                              ? neighbor.label + " · " + caption.text
-                              : undefined
-                          }
-                        >
-                          {neighbor.label}
-                        </ProgressionSubjectLink>
-                      }
-                      level={neighborLevel}
-                      facts={[
-                        ...(caption ? [caption.text] : []),
-                        ...(multiple ? [] : facts),
-                      ]}
-                      metadata={multiple ? undefined : metadata}
-                      actions={
-                        read && (
-                          <ProgressionRecordLink
-                            navigation={read}
-                            context={rowContext}
-                            iconLabel={`Read ${neighbor.label}${caption?.disambiguates ? " · " + caption.text : ""}`}
-                          />
-                        )
-                      }
-                    />
+                  ? route.label
+                  : undefined;
+              return (
+                <li key={rowKey} className="record-progression__relation">
+                  <ProgressionRelationshipIdentity
+                    title={
+                      <ProgressionSubjectLink
+                        subject={neighbor.subject}
+                        label={neighbor.label}
+                        accessibleLabel={
+                          caption?.disambiguates
+                            ? neighbor.label + " · " + caption.text
+                            : undefined
+                        }
+                      >
+                        {neighbor.label}
+                      </ProgressionSubjectLink>
+                    }
+                    comparison={comparison}
+                    level={neighborLevel}
+                    facts={[
+                      ...(caption ? [caption.text] : []),
+                      ...(multiple || comparison ? [] : facts),
+                    ]}
+                    metadata={multiple ? undefined : metadata}
+                    actions={
+                      read && (
+                        <ProgressionRecordLink
+                          navigation={read}
+                          context={rowContext}
+                          iconLabel={`Read ${neighbor.label}${caption?.disambiguates ? " · " + caption.text : ""}`}
+                        />
+                      )
+                    }
+                  >
                     <AccessQualifications
                       occurrences={siblings ?? ("mechanism" in route ? [route] : [])}
                       ordinaryRead={read}
                       incoming={direction === "incoming"}
                       context={rowContext}
                     />
-                  </li>
-                );
-              }}
+                  </ProgressionRelationshipIdentity>
+                </li>
+              );
+            }}
+          />
+          {index === groups.length - 1 && (
+            <ProgressionReadStatus
+              error={query.error}
+              retry={() =>
+                void (query.isFetchNextPageError
+                  ? query.fetchNextPage()
+                  : query.refetch())
+              }
+              onReload={context.onReload}
+              reloadLabel={context.reloadLabel}
+              pending={query.hasNextPage && !query.isPlaceholderData}
             />
-            {index === groups.length - 1 && (
-              <ProgressionListContinuation
-                error={query.error}
-                retry={() =>
-                  void (query.isFetchNextPageError
-                    ? query.fetchNextPage()
-                    : query.refetch())
-                }
-                onReload={context.onReload}
-                reloadLabel={context.reloadLabel}
-                more={
-                  query.hasNextPage
-                    ? {
-                        label:
-                          scope === "outcomes"
-                            ? "Show more connections"
-                            : "More " + title.toLowerCase(),
-                        loading: query.isFetchingNextPage,
-                        activate: () => void query.fetchNextPage(),
-                      }
-                    : undefined
-                }
-              />
-            )}
-          </ProgressionListSection>
-        );
-      })}
-    </>
-  );
+          )}
+        </>
+      ),
+    };
+  });
 }
 
 function PrerequisiteBranch({
-  selection,
   context,
+  recordKey,
+  additional,
 }: {
-  selection: RecordNavigationView;
   context: ProgressionContext;
+  recordKey: string;
+  additional: boolean;
 }) {
   const query = useQuery(
-    progressionQuery(selection.record_key, context.generation, {
-      kind: "prerequisites",
-    }),
+    progressionQuery(recordKey, context.generation, { kind: "prerequisites" }, true),
   );
   if (query.error)
     return (
@@ -1383,12 +1447,58 @@ function PrerequisiteBranch({
       />
     );
   if (!query.data) return <LoadingStatus label="Loading prerequisites…" />;
+  const original = query.data.result.prerequisites;
+  const visible = additional
+    ? nestedRequirements(original, context.shownPrerequisiteKeys)
+    : undefined;
   return (
-    <RequirementList
-      entries={query.data.result.prerequisites}
-      context={{
-        ...context,
-      }}
+    <>
+      <h4>{visible?.additional ? "Also requires" : "Requires"}</h4>
+      <RequirementList
+        entries={visible?.entries ?? original}
+        original={original}
+        context={{
+          ...context,
+          prerequisiteBranches: query.data.prerequisite_branches,
+          ancestors: [...context.ancestors, recordKey],
+        }}
+      />
+    </>
+  );
+}
+
+function PrerequisiteReference({
+  item,
+  context,
+  ...props
+}: ReferenceProps & { item: ProgressionRequirementView }) {
+  const key = props.navigation.record_key;
+  const branches = context.prerequisiteBranches;
+  const eligible = item.has_prerequisites && !context.ancestors.includes(key);
+  const branch =
+    eligible && item.shareable
+      ? branches?.find((b) => b.record_key === key)
+      : undefined;
+  // An ancestor or the record itself cannot be its own proof.
+  const inherited = new Set(context.shownPrerequisiteKeys);
+  const self = sharedPrerequisite(item);
+  if (self) inherited.delete(self);
+  const visible = branch && nestedRequirements(branch.prerequisites, inherited);
+  const expand = eligible && !(visible?.additional && !visible.entries.length);
+  return (
+    <ProgressionReference
+      {...props}
+      context={context}
+      direction={expand ? "up" : undefined}
+      upstream={
+        expand && (
+          <PrerequisiteBranch
+            recordKey={key}
+            context={{ ...context, shownPrerequisiteKeys: inherited }}
+            additional={!!visible?.additional}
+          />
+        )
+      }
     />
   );
 }
@@ -1430,7 +1540,9 @@ function AccessQualifications({
   context,
   incoming,
   selectionNotes,
+  paired,
 }: {
+  paired?: boolean;
   selectionNotes?: readonly string[];
   occurrences: readonly ProgressionAccessOccurrenceView[];
   ordinaryRead?: RecordNavigationView | null;
@@ -1489,14 +1601,16 @@ function AccessQualifications({
           </div>
         ))}
         {source && (
-          <ProgressionRecordLink
-            navigation={source}
-            context={context}
-            occurrence={occurrence.id}
-            secondary
-          >
-            Read rule
-          </ProgressionRecordLink>
+          <div className="record-progression__meta">
+            <ProgressionRecordLink
+              navigation={source}
+              context={context}
+              occurrence={occurrence.id}
+              secondary
+            >
+              Read rule
+            </ProgressionRecordLink>
+          </div>
         )}
       </>
     );
@@ -1504,16 +1618,21 @@ function AccessQualifications({
   if (!grouped) return occurrences.length ? qualificationFor(occurrences[0]) : null;
   return (
     <ul className="record-progression__access-offerings">
-      {occurrences.map((route) => {
+      {declarationRows(occurrences).map(({ route, count }) => {
         const level = routeLevelFact(route);
         const listing = connectionRuleLink(route)?.navigation;
         const details = selectionDetails(route, selectionNotes);
         const notes = details?.notes ?? accessRouteNotes(route);
         return (
           <li key={route.id}>
-            {details?.pick ?? route.label}
-            {level && ` · ${level}`}
-            {!!notes.length && ` · ${notes.join(" · ")}`}
+            {!paired && (
+              <>
+                {details?.pick ?? route.label}
+                {count > 1 && ` (${count} declarations)`}
+                {level && ` · ${level}`}
+              </>
+            )}
+            {!!notes.length && (paired ? notes.join(" · ") : ` · ${notes.join(" · ")}`)}
             {listing && (
               <>
                 {" · "}
@@ -1544,7 +1663,9 @@ function AccessEntry({
   onFocus,
   caption,
   selectionNotes,
+  selectionLevelInHeading,
 }: {
+  selectionLevelInHeading?: number;
   selectionNotes?: readonly string[];
   group?: AccessGroup<ProgressionAccessEntryView>;
   caption?: RecordCaption;
@@ -1573,7 +1694,18 @@ function AccessEntry({
         ]
       : [];
   const decision = route && selectionDetails(route, selectionNotes);
-  const detailsNotes = [...(decision?.notes ?? route?.notes ?? [])];
+  const provider =
+    kind === "access_providers" && !group?.dedications && !ancestryPools.length
+      ? providerComparison(entry.routes, context.parent?.level)
+      : undefined;
+  const sharedLevel = group?.level != null;
+  const comparison = sharedLevel ? undefined : provider;
+  const detailsNotes = comparison
+    ? []
+    : (decision?.notes ??
+      (sharedLevel ? levelGroupFacts(route, provider) : undefined) ??
+      route?.notes ??
+      []);
   const rowContext = { ...context, path: [...context.path, kind, entry.id] };
   const dedication = selector && group?.dedications?.get(selector.dedication);
   const owner =
@@ -1581,8 +1713,13 @@ function AccessEntry({
     entry.context.find(
       (record) => record.navigation.record_key === selector?.dedication,
     );
-  const contexts = entry.context.filter((record) => record !== owner);
-  const sharedLevel = group?.level != null;
+  const via =
+    comparison &&
+    selector &&
+    entry.context.find(
+      (record) => record.navigation.record_key === selector.dedication,
+    );
+  const contexts = entry.context.filter((record) => record !== owner && record !== via);
   const incoming =
     sharedLevel && route
       ? qualificationDetails(route, "incoming", entry.navigation)
@@ -1613,10 +1750,33 @@ function AccessEntry({
         context={rowContext}
         label={entry.title}
         navigation={entry.navigation}
+        comparison={
+          comparison && {
+            ...comparison,
+            notes: comparison.paired ? [] : comparison.notes,
+            role: via ? (
+              <>
+                {comparison.role} through{" "}
+                <ProgressionRecordLink
+                  navigation={via.navigation}
+                  context={rowContext}
+                  secondary
+                >
+                  {via.title}
+                </ProgressionRecordLink>
+              </>
+            ) : (
+              comparison.role
+            ),
+          }
+        }
         level={
           dedication && selector
             ? selector.selector_level
-            : sharedLevel || kind === "feat" || levelFact
+            : sharedLevel ||
+                selectionLevelInHeading != null ||
+                kind === "feat" ||
+                levelFact
               ? undefined
               : multiclass ||
                   ancestryPools.length ||
@@ -1624,25 +1784,27 @@ function AccessEntry({
                 ? entry.level
                 : route && routeLevel(route)
         }
-        facts={[
-          ...ancestryPools,
-          ...(!sharedLevel && levelFact ? [levelFact] : []),
-          ...progressionLevelFacts(multiclass || dedication ? undefined : route, {
-            printed:
-              sharedLevel || dedication
-                ? null
-                : !route && entry.routes.length > 1
-                  ? entry.routes[0].printed_level
-                  : undefined,
-            selector: dedication ? undefined : selector,
-          }),
-          ...(selector?.facts ?? []),
-          ...(selector?.authored_notes ?? []),
-        ]}
+        facts={
+          comparison
+            ? []
+            : [
+                ...ancestryPools,
+                ...(!sharedLevel && levelFact ? [levelFact] : []),
+                ...progressionLevelFacts(multiclass || dedication ? undefined : route, {
+                  printed:
+                    sharedLevel || dedication
+                      ? null
+                      : !route && entry.routes.length > 1
+                        ? entry.routes[0].printed_level
+                        : undefined,
+                  selector: dedication ? undefined : selector,
+                }),
+                ...(selector?.facts ?? []),
+                ...(selector?.authored_notes ?? []),
+              ]
+        }
         metadata={
-          (!sharedLevel ||
-            (route?.mechanism.kind === "archetype_feat" &&
-              route.mechanism.skill_feat)) &&
+          !sharedLevel &&
           !group?.dedications &&
           (kind === "access_pool" || kind === "access_providers") &&
           !ancestryPools.length &&
@@ -1655,6 +1817,7 @@ function AccessEntry({
         details={
           <>
             <AccessQualifications
+              paired={comparison?.paired}
               occurrences={entry.routes}
               ordinaryRead={entry.navigation}
               incoming={kind === "access_providers"}
@@ -1694,7 +1857,6 @@ function AccessResults({
   ancestryRoutes,
   selectionNotes,
   initialPage,
-  moreLabel = "Show more",
 }: {
   selection: RecordNavigationView;
   context: ProgressionContext;
@@ -1702,7 +1864,6 @@ function AccessResults({
   selectionNotes?: readonly string[];
   ancestryRoutes?: boolean;
   initialPage?: ProgressionAccessPageView;
-  moreLabel?: string;
 }) {
   let kind: "fixed_grant" | "access_pool" | "access_providers";
   if (pool?.kind === "access" && pool.access_pool === "fixed_grants")
@@ -1727,6 +1888,7 @@ function AccessResults({
         }
       : undefined,
   });
+  useCompleteList(options.queryKey, query);
   const pages = isArtifactGenerationChanged(query.error)
     ? undefined
     : query.data?.pages;
@@ -1738,15 +1900,37 @@ function AccessResults({
   );
   const pagesKey = JSON.stringify(options.queryKey);
   const partial = !!(query.hasNextPage || query.error || query.isFetching);
+  const commonLevel =
+    !partial && selectionNotes
+      ? sharedSelectionLevel(
+          entries.map((entry) =>
+            entry.routes.length === 1 && entry.level === entry.routes[0].printed_level
+              ? entry.routes[0]
+              : undefined,
+          ),
+        )
+      : undefined;
   return (
     <>
-      {kind === "access_providers" && (
+      {commonLevel != null && <h4>Level {commonLevel}</h4>}
+      {(kind === "access_providers" || pool?.kind === "access") && (
         <ProgressionListCount
-          section="providers"
+          section={pool?.kind === "access" ? pool.access_pool : "providers"}
           count={entries.length}
           partial={partial}
         />
       )}
+      {kind === "access_providers" &&
+        !partial &&
+        entries.length >= 3 &&
+        entries.length <= 8 &&
+        entries.every((e) => providerComparison(e.routes)?.timing) && (
+          <div className="record-progression__columns" aria-hidden="true">
+            <span>Provider</span>
+            <span>Access</span>
+            <span>Level</span>
+          </div>
+        )}
       {hasEntries && (
         <ProgressionAccessRows
           className="record-progression__relations"
@@ -1778,6 +1962,7 @@ function AccessResults({
               onFocus={onFocus}
               group={group}
               selectionNotes={selectionNotes}
+              selectionLevelInHeading={commonLevel}
               multiclass={
                 pool?.kind === "access" && pool.access_pool === "multiclass_feats"
               }
@@ -1785,24 +1970,18 @@ function AccessResults({
           )}
         />
       )}
-      {pool && pages && !hasEntries && <p>No linked options in this pool.</p>}
+      {pool && pages && !partial && !hasEntries && (
+        <p>No linked options in this pool.</p>
+      )}
       {query.isPending && <LoadingStatus label="Loading progression…" />}
-      <ProgressionListContinuation
+      <ProgressionReadStatus
         error={query.error}
         retry={() =>
           void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
         }
         onReload={context.onReload}
         reloadLabel={context.reloadLabel}
-        more={
-          query.hasNextPage
-            ? {
-                label: moreLabel,
-                loading: query.isFetchingNextPage,
-                activate: () => void query.fetchNextPage(),
-              }
-            : undefined
-        }
+        pending={query.hasNextPage && !query.isPlaceholderData}
       />
     </>
   );
@@ -1835,7 +2014,6 @@ function referencedCondition(entry: ProgressionEntryView, recordKey: string) {
 function ProgressionResults({
   selection,
   context,
-  moreLabel = "Show more",
   excludeArchetypeOffers,
   initialPage,
 }: {
@@ -1843,7 +2021,6 @@ function ProgressionResults({
   context: ProgressionContext;
   initialPage?: ProgressionPageView;
   excludeArchetypeOffers?: boolean;
-  moreLabel?: string;
 }) {
   const { generation } = context;
   const read = {
@@ -1866,6 +2043,7 @@ function ProgressionResults({
     staleTime: Infinity,
     retry: false,
   });
+  useCompleteList(options.queryKey, query);
   const pages = isArtifactGenerationChanged(query.error)
     ? undefined
     : query.data?.pages;
@@ -1929,22 +2107,14 @@ function ProgressionResults({
         </ul>
       )}
       {query.isPending && <LoadingStatus label="Loading progression…" />}
-      <ProgressionListContinuation
+      <ProgressionReadStatus
         error={query.error}
         retry={() =>
           void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
         }
         onReload={context.onReload}
         reloadLabel={context.reloadLabel}
-        more={
-          !!pages && query.hasNextPage && !query.error
-            ? {
-                label: moreLabel,
-                loading: query.isFetchingNextPage,
-                activate: () => void query.fetchNextPage(),
-              }
-            : undefined
-        }
+        pending={query.hasNextPage && !query.isPlaceholderData}
       />
     </>
   );
@@ -1973,11 +2143,19 @@ function alsoRequires(
 
 function RequirementList({
   entries,
+  original = entries,
   context,
 }: {
   entries: ProgressionRequirementView[];
+  original?: ProgressionRequirementView[];
   context: ProgressionContext;
 }) {
+  // A filtered list may have several remaining siblings. Only the original
+  // expression proves that those siblings are all mandatory.
+  const shownPrerequisiteKeys = establishedFacts(
+    context.shownPrerequisiteKeys,
+    original,
+  );
   const captionFor = recordCaptions(entries, context.parent);
   const compact = attributeAndSkills(entries);
   if (compact && compact.attribute.subject_key)
@@ -2011,15 +2189,16 @@ function RequirementList({
             }
           >
             {item.navigation ? (
-              <ProgressionReference
+              <PrerequisiteReference
+                item={item}
                 label={item.label}
                 caption={captionFor(item)}
                 linkSuffix={item.link_suffix}
                 navigation={item.navigation}
                 subjectKey={item.subject_key}
-                direction={item.has_prerequisites ? "up" : undefined}
                 context={{
                   ...context,
+                  shownPrerequisiteKeys,
                   path: [...context.path, "requirement", item.path],
                 }}
               />
@@ -2036,7 +2215,10 @@ function RequirementList({
               <span>{item.label}</span>
             )}
             {children.length > 0 && (
-              <RequirementList entries={children} context={context} />
+              <RequirementList
+                entries={children}
+                context={{ ...context, shownPrerequisiteKeys }}
+              />
             )}
           </li>
         );
@@ -2153,6 +2335,25 @@ function ProgressionRecordLink({
   );
 }
 
+type ReferenceProps = {
+  context: ProgressionContext;
+  label: string;
+  caption?: RecordCaption;
+  linkSuffix?: string;
+  navigation: RecordNavigationView;
+  subjectKey?: string;
+  requirements?: ProgressionRequirementView[];
+  witnesses?: ProgressionWitness[];
+  condensableMatch?: string;
+  level?: number | null;
+  facts?: readonly string[];
+  metadata?: ReactNode;
+  comparison?: Parameters<typeof ProgressionRelationshipIdentity>[0]["comparison"];
+  details?: ReactNode;
+  direction?: "up" | "down";
+  upstream?: ReactNode;
+};
+
 function ProgressionReference({
   caption,
   context,
@@ -2166,24 +2367,11 @@ function ProgressionReference({
   level,
   facts,
   metadata,
+  comparison,
   details,
   direction,
-}: {
-  context: ProgressionContext;
-  label: string;
-  caption?: RecordCaption;
-  linkSuffix?: string;
-  navigation: RecordNavigationView;
-  subjectKey?: string;
-  requirements?: ProgressionRequirementView[];
-  witnesses?: ProgressionWitness[];
-  condensableMatch?: string;
-  level?: number | null;
-  facts?: readonly string[];
-  metadata?: ReactNode;
-  details?: ReactNode;
-  direction?: "up" | "down";
-}) {
+  upstream,
+}: ReferenceProps) {
   const branchId = useId();
   const key = JSON.stringify([...context.path, direction]);
   const canExpand = Boolean(
@@ -2205,6 +2393,15 @@ function ProgressionReference({
   return (
     <div className="record-progression__branch">
       <div className="record-progression__relation">
+        {canExpand && (
+          <PaneIconButton
+            label={expanded ? "Collapse " + label : "Expand " + label}
+            aria-expanded={expanded}
+            aria-controls={expanded ? branchId : undefined}
+            onClick={() => context.setBranchExpanded(key, !expanded)}
+            icon={expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          />
+        )}
         <ProgressionRelationshipIdentity
           title={
             <ProgressionSubjectLink
@@ -2230,9 +2427,11 @@ function ProgressionReference({
             />
           }
           level={level}
+          comparison={comparison}
           facts={caption ? [caption.text, ...(facts ?? [])] : facts}
           metadata={metadata}
         >
+          {comparison && details}
           {visibleRequirements.length > 0 && (
             <RequirementProse
               entries={visibleRequirements}
@@ -2243,21 +2442,12 @@ function ProgressionReference({
             <div className="record-progression__meta">Alternative prerequisite</div>
           )}
         </ProgressionRelationshipIdentity>
-        {canExpand && (
-          <PaneIconButton
-            label={expanded ? "Collapse " + label : "Expand " + label}
-            aria-expanded={expanded}
-            aria-controls={expanded ? branchId : undefined}
-            onClick={() => context.setBranchExpanded(key, !expanded)}
-            icon={expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          />
-        )}
       </div>
-      {details}
+      {!comparison && details}
       {expanded && (
         <div className="record-progression__branches" id={branchId}>
           {direction === "up" ? (
-            <PrerequisiteBranch context={branch} selection={navigation} />
+            upstream
           ) : (
             <section>
               <h4>Leads to</h4>

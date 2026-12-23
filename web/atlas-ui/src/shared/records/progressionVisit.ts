@@ -33,6 +33,7 @@ export type ProgressionOpener = (
   full?: boolean;
   entry: string;
   scroll?: number;
+  offset?: number;
   featSelection?: {
     level: ProgressionFeatLevel;
     heritageTrait?: string;

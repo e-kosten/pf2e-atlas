@@ -7,6 +7,51 @@ import type {
 } from "../../generated/atlas";
 import { recordNavigationIdentity } from "./recordNavigationIdentity";
 
+// The same fallback can describe several opaque conditions. Count identical
+// presentations without interpreting the predicates or combining source data.
+// Distinct wording, timing, qualifications and reading targets stay separate.
+function declarationKey(route: ProgressionAccessOccurrenceView) {
+  return JSON.stringify([
+    route.provider,
+    route.target,
+    route.label,
+    route.mechanism,
+    route.route_level,
+    route.printed_level,
+    route.notes,
+    route.award?.timing,
+    route.award?.description,
+    route.award?.receipt.occurrence,
+    route.evidence?.map(({ kind, navigation, occurrence }) => [
+      kind,
+      navigation,
+      occurrence,
+    ]),
+    qualificationDetails(route, "outgoing"),
+  ]);
+}
+
+export function declarationRows<T extends ProgressionPathAccessView>(
+  routes: readonly T[],
+) {
+  const rows: { route: T; count: number }[] = [];
+  const seen = new Map<string, (typeof rows)[number]>();
+  for (const route of routes) {
+    const row = { route, count: 1 };
+    if (routes.length > 1 && route.kind === "declared_grant" && route.award) {
+      const key = declarationKey(route);
+      const same = seen.get(key);
+      if (same) {
+        same.count++;
+        continue;
+      }
+      seen.set(key, row);
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
 // Use the provider's attainable timing, not the inherited feat's threshold.
 export function inheritedTiming(route: ProgressionPathAccessView) {
   if (route.kind !== "effect" || !route.outcome.inherited_from) return;
@@ -72,6 +117,73 @@ export function progressionLevelFacts(
   return facts;
 }
 
+// A provider level is not necessarily a level at which it offers the target.
+// Keep route timing and the printed subject context independent.
+export function providerComparison(
+  routes: readonly ProgressionPathAccessView[],
+  targetLevel?: number | null,
+  nativeLabel?: string,
+) {
+  const first = routes[0];
+  if (!first || !("mechanism" in first) || first.kind !== "offer") return;
+  const mechanism = first.mechanism;
+  const daily =
+    mechanism.kind === "selectable" &&
+    mechanism.selection.kind === "daily_fighter_feat";
+  const paired =
+    daily &&
+    routes.length === 2 &&
+    routes.every(
+      (r, i) =>
+        r.kind === "offer" &&
+        r.provider === first.provider &&
+        r.target === first.target &&
+        r.mechanism.kind === "selectable" &&
+        r.mechanism.selection.kind === "daily_fighter_feat" &&
+        r.mechanism.selection.pick === i + 1 &&
+        r.route_level?.kind === "offered" &&
+        routeLevel(r) === routeLevel(first) &&
+        r.printed_level === first.printed_level,
+    );
+  if (routes.length > 1 && !paired) return;
+  const role = paired ? "Two daily choices" : daily ? "Daily choice" : first.label;
+  const selector = accessSelector(first);
+  const level = routeLevel(first);
+  const timing = selector
+    ? "Selector level " + selector.selector_level
+    : level == null
+      ? undefined
+      : mechanism.kind === "ancestry_feat" && first.route_level?.kind === "printed"
+        ? "at level " + level
+        : "Offered at level " + level;
+  const printed = distinctPrintedLevel(first);
+  const notes = routes.flatMap((r) => accessRouteNotes(r));
+  if (nativeLabel) notes.push(...ancestryPoolNotes(first, nativeLabel));
+  if (printed != null && printed !== targetLevel)
+    notes.unshift("Printed level " + printed);
+  if (mechanism.kind === "ancestry_feat" && timing)
+    return { role: role + " " + timing, timing: undefined, notes, paired };
+  return { role, timing, notes, paired };
+}
+
+// Native access already names the ancestry. Connection details have no such heading.
+export function ancestryPoolNotes(route: ProgressionPathAccessView, named?: string) {
+  if (!("mechanism" in route) || route.mechanism.kind !== "ancestry_feat") return [];
+  const pool = route.mechanism.pool;
+  return pool && pool !== named ? [pool + " ancestry feat pool"] : [];
+}
+
+// Level groups already supply the pool role and timing. Keep the individual
+// skill designation, printed-level exception and every provider-specific note.
+export function levelGroupFacts(
+  route: ProgressionPathAccessView | undefined,
+  comparison: ReturnType<typeof providerComparison>,
+) {
+  if (!comparison || route?.kind !== "offer") return;
+  const skill = route.mechanism.kind === "archetype_feat" && route.mechanism.skill_feat;
+  return skill ? [comparison.role, ...comparison.notes] : comparison.notes;
+}
+
 export function selectorSummary(selector: ProgressionSelectorView): string[] {
   return [
     `Selector level ${selector.selector_level}`,
@@ -93,6 +205,29 @@ export function accessRouteNotes(route: ProgressionPathAccessView): readonly str
   if (selector)
     return [...selector.facts, ...selector.authored_notes, ...(route.notes ?? [])];
   return route.notes ?? [];
+}
+
+// A single printed level can head a complete pool only if it also
+// describes the timing of every offer.
+export function sharedSelectionLevel(
+  routes: readonly (ProgressionPathAccessView | undefined)[],
+) {
+  if (routes.length < 2) return;
+  const first = routes[0];
+  if (!first || !("mechanism" in first) || first.printed_level == null) return;
+  const level = first.printed_level;
+  if (
+    routes.every(
+      (route) =>
+        route?.kind === "offer" &&
+        route.mechanism.kind === "selectable" &&
+        route.provider === first.provider &&
+        route.route_level?.kind === "offered" &&
+        route.route_level.level === level &&
+        route.printed_level === level,
+    )
+  )
+    return level;
 }
 
 // Only a selectable offer in the current pool can refer to the pool's

@@ -1,8 +1,16 @@
-import { progressionScroller } from "./progressionScroller";
+import { orderSections, type Section } from "./progressionSections";
 import {
+  trackProgressionReading,
+  progressionScrollBounds,
+  progressionScrollTarget,
+  progressionScroller,
+} from "./progressionScroller";
+import {
+  Fragment,
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -16,9 +24,26 @@ import { Button, Popover } from "antd";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { progressionNeedsReload } from "./recordExploreQueries";
+import { LoadingStatus, loadingFeedbackDelay } from "../ui/LoadingStatus";
+import { FirstListPage, ListReads, createListReads } from "./progressionListReads";
 import { ProgressionError } from "./ProgressionError";
+import type { ProgressionViewState } from "./progressionVisit";
+import type { ProgressionMode } from "../../app/progressionLocation";
 
-export type ListTarget = { section: string; level?: string };
+export type ListTarget = { section: string; level?: string; explicit: boolean };
+
+// A new destination replaces the old Graph position only once the switch
+// commits. A cancelled switch must preserve both modes' reading positions.
+export function rememberModeScroll(
+  saved: ProgressionViewState["scroll"] | undefined,
+  mode: ProgressionMode,
+  scrollTop: number | undefined,
+  target?: ListTarget,
+): ProgressionViewState["scroll"] {
+  const scroll = { ...saved, [mode]: scrollTop };
+  if (target?.explicit) delete scroll.graph;
+  return scroll;
+}
 
 // Only a deliberate jump or a committed selection supersedes an existing visit.
 export function markListTarget(heading: HTMLElement | null) {
@@ -35,7 +60,7 @@ export function listTarget(
   restoring: boolean,
 ): ListTarget | undefined {
   const explicit = view?.querySelector<HTMLElement>("[data-explicit-section]");
-  const top = scroller?.getBoundingClientRect().top ?? 0;
+  const top = scroller ? progressionScrollBounds(scroller).top : 0;
   const heading =
     explicit ??
     (!restoring
@@ -51,6 +76,7 @@ export function listTarget(
     ?.dataset.progressionFeatLevel;
   return {
     section,
+    explicit: !!explicit,
     level:
       value && value !== "any"
         ? JSON.stringify([section, value === "unlisted" ? null : Number(value)])
@@ -64,17 +90,29 @@ type SectionTarget = { node: HTMLHeadingElement; title: string };
 type RegisterSection = (target: SectionTarget) => () => void;
 const SectionNavigation = createContext<RegisterSection | undefined>(undefined);
 
-type Count = { section: string; count: number; partial: boolean };
+type Count = { section: string; count: number; partial: boolean; filtered?: boolean };
 const RegisterCount = createContext<((value: Count) => () => void) | undefined>(
   undefined,
 );
-// Each pager reports only its visible section. In particular, rank steps and
+const HeadingCounts = createContext<ReadonlyMap<string, number> | undefined>(undefined);
+function completedCounts(counts: Count[]) {
+  const totals = new Map<string, number>();
+  for (const { section, count } of counts) {
+    if (count) totals.set(section, (totals.get(section) ?? 0) + count);
+  }
+  for (const { section, partial } of counts) {
+    if (partial) totals.delete(section);
+  }
+  return totals;
+}
+
+// Each stream reports only its visible section. In particular, rank steps and
 // excluded archetype offers never contribute to the dependent count.
-export function ProgressionListCount({ section, count, partial }: Count) {
+export function ProgressionListCount({ section, count, partial, filtered }: Count) {
   const register = useContext(RegisterCount);
   useLayoutEffect(
-    () => register?.({ section, count, partial }),
-    [register, section, count, partial],
+    () => register?.({ section, count, partial, filtered }),
+    [register, section, count, partial, filtered],
   );
   return null;
 }
@@ -109,14 +147,19 @@ export function ProgressionListHeading({
     [headingRef, navigable, register, title],
   );
   const Heading = heading;
+  const counts = useContext(HeadingCounts);
+  const total = sectionKey && counts?.get(sectionKey);
   return (
     <Heading
+      aria-label={total ? title : undefined}
+      aria-description={total ? String(total) : undefined}
       data-list-section={sectionKey}
       id={id ?? fallbackId}
       ref={captureHeading}
       tabIndex={-1}
     >
       {title}
+      {total && <span className="progression-section-count">&nbsp;({total})</span>}
     </Heading>
   );
 }
@@ -168,20 +211,67 @@ export function ProgressionListSection({
   );
 }
 
-export function ProgressionListContinuation({
+// A read can supply several sections and several reads can supply a single
+// destination. Keep the read's body keyed independently from the heading.
+export type ListPart = Section & {
+  body: ReactNode;
+  stream?: string;
+  compact?: boolean;
+  standalone?: boolean;
+  navigable?: boolean;
+};
+
+export function ProgressionSections({ parts }: { parts: readonly ListPart[] }) {
+  const sections = new Map<string, ListPart[]>();
+  for (const part of orderSections(parts)) {
+    const peers = sections.get(part.key) ?? [];
+    peers.push(part);
+    sections.set(part.key, peers);
+  }
+  return [...sections].map(([key, peers]) => {
+    const first = peers[0];
+    if (peers.every((p) => p.navigable === false && p.body == null)) return null;
+    if (first.standalone) return <Fragment key={key}>{first.body}</Fragment>;
+    return (
+      <ProgressionListSection
+        key={key}
+        title={first.title}
+        sectionKey={key}
+        navigable={peers.some((p) => p.navigable !== false)}
+        className={first.compact ? "record-progression__compact-rows" : undefined}
+      >
+        {peers.map(({ body, stream }) =>
+          stream ? (
+            <div
+              key={stream}
+              data-progression-pages={stream}
+              className="record-progression__contribution"
+            >
+              {body}
+            </div>
+          ) : (
+            <Fragment key={stream ?? key}>{body}</Fragment>
+          ),
+        )}
+      </ProgressionListSection>
+    );
+  });
+}
+
+export function ProgressionReadStatus({
   error,
   errorTitle,
   retry,
   onReload,
   reloadLabel,
-  more,
+  pending,
 }: {
   error: unknown;
   errorTitle?: string;
   retry: () => void;
   onReload?: () => void;
   reloadLabel?: string;
-  more?: { label: string; loading: boolean; activate: () => void };
+  pending: boolean;
 }) {
   return (
     <>
@@ -194,29 +284,53 @@ export function ProgressionListContinuation({
           reloadLabel={reloadLabel}
         />
       )}
-      {error == null && more && (
-        <Button
-          className="record-progression__more"
-          aria-label={more.label}
-          aria-busy={more.loading}
-          size="small"
-          loading={more.loading}
-          onClick={more.activate}
-        >
-          {more.label}
-        </Button>
+      {error == null && pending && (
+        <LoadingStatus
+          label="Loading relationships…"
+          className="progression-list-status"
+        />
       )}
     </>
   );
 }
 
+// Measure the opening sections and their outline together. Release as soon as
+// the first pages settle, with a short upper bound for slow optional reads.
+// Once released, never block interaction again during this visit to List.
+function useListOpening(initialQuery?: QueryKey) {
+  const client = useQueryClient();
+  // A staged switch or a return already has content. Never blank the new
+  // view on account of a background read that outlives its preparation.
+  // undefined before registration, a count during the first batch, then
+  // null once released. Mounts and unmounts in one commit settle together.
+  const [waiting, setWaiting] = useState<number | null | undefined>(() =>
+    initialQuery && !client.getQueryData(initialQuery) ? undefined : null,
+  );
+  const register = useCallback(() => {
+    setWaiting((n) => (n === null ? null : (n ?? 0) + 1));
+    return () => setWaiting((n) => (n == null ? n : n - 1));
+  }, []);
+  if (waiting === 0) setWaiting(null);
+  const opening = !!waiting;
+  useEffect(() => {
+    if (!opening) return;
+    const limit = setTimeout(() => setWaiting(null), loadingFeedbackDelay);
+    return () => clearTimeout(limit);
+  }, [opening]);
+  return { opening, register: waiting === null ? null : register };
+}
+
 export function ProgressionListLayout({
   children,
   queryKey,
+  initialQuery,
 }: {
   children: ReactNode;
   queryKey: QueryKey;
+  initialQuery?: QueryKey;
 }) {
+  const [enqueue] = useState(createListReads);
+  const initial = useListOpening(initialQuery);
   const cache = useQueryClient().getQueryCache();
   const isRetaining = () =>
     cache
@@ -230,6 +344,9 @@ export function ProgressionListLayout({
   const compactSlot = useContext(ProgressionListControls);
   const layout = useRef<HTMLDivElement>(null);
   const reading = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (reading.current) return trackProgressionReading(reading.current, "list");
+  }, []);
   const navigation = useRef<HTMLElement>(null);
   const focusKey = useRef<string | undefined>(undefined);
   const popoverId = useId();
@@ -239,6 +356,12 @@ export function ProgressionListLayout({
     return () => setCounts((current) => current.filter((item) => item !== value));
   }, []);
   const [targets, setTargets] = useState<SectionTarget[]>([]);
+  const totals = completedCounts(counts);
+  // An incomplete group can already be long enough to need navigation.
+  // Reserve the outline now, while withholding the final number.
+  const hasShortcut =
+    counts.some(({ count }) => count > 8) ||
+    targets.some(({ node }) => (totals.get(node.dataset.listSection ?? "") ?? 0) > 8);
   const [wide, setWide] = useState(false);
   const [admitted, setAdmitted] = useState<boolean>();
   const [open, setOpen] = useState(false);
@@ -253,6 +376,8 @@ export function ProgressionListLayout({
     const pane = progressionScroller(body);
     if (!body || !pane) return;
     const measure = () => {
+      const pane = progressionScroller(body);
+      if (!pane) return;
       // Only a sibling toolbar reduces the standalone scroll pane's height.
       // Explore's toolbar scrolls with its content. Counting it here can make
       // the outline repeatedly appear and disappear near the threshold.
@@ -263,8 +388,10 @@ export function ProgressionListLayout({
           : 0);
       const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const nextWide =
+        getComputedStyle(pane).containerName !== "progression-detail" &&
         (layout.current?.parentElement?.clientWidth ?? pane.clientWidth) >=
-          64 * rootSize && space >= 22 * rootSize;
+          64 * rootSize &&
+        space >= 22 * rootSize;
       setWide(nextWide);
       if (nextWide) setOpen(false);
       const bottomInset = parseFloat(getComputedStyle(pane).paddingBlockEnd);
@@ -272,13 +399,14 @@ export function ProgressionListLayout({
         "--progression-outline-space",
         `${Math.max(0, pane.clientHeight - bottomInset)}px`,
       );
-      if (!retaining || admitted === undefined) {
+      if (!retaining || !admitted) {
         // A long collapsed section still needs navigation. Reserve the same
         // outline before opening it so neither the header nor the text shifts.
         const nextAdmitted =
-          targets.length > 1 &&
-          (body.offsetHeight > space + 24 ||
-            !!body.querySelector("[data-access-fold]"));
+          hasShortcut ||
+          (targets.length > 1 &&
+            (body.offsetHeight > space + 24 ||
+              !!body.querySelector("[data-access-fold]")));
         // Remember settled admission. Initial pending sections can still contribute targets.
         if (nextAdmitted || !retaining) setAdmitted(nextAdmitted);
         if (!nextAdmitted) setOpen(false);
@@ -289,9 +417,11 @@ export function ProgressionListLayout({
     const observer = new ResizeObserver(measure);
     observer.observe(body);
     observer.observe(pane);
+    const frame = body.closest(".progression-page__detail");
+    if (frame) observer.observe(frame);
     if (layout.current?.parentElement) observer.observe(layout.current.parentElement);
     return () => observer.disconnect();
-  }, [admitted, compactSlot, retaining, targets.length]);
+  }, [admitted, compactSlot, retaining, targets.length, hasShortcut, initial.opening]);
 
   const ordered = [...targets].sort((a, b) =>
     a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
@@ -326,46 +456,94 @@ export function ProgressionListLayout({
     markListTarget(target.node);
     target.node.scrollIntoView({ block: "start" });
     target.node.focus({ preventScroll: true });
+    setActive(target.node.id);
   }
 
-  const summary = ordered.flatMap((target) => {
-    const parts = counts.filter(
-      ({ section }) => section === target.node.dataset.listSection,
-    );
-    const total = parts.reduce((sum, item) => sum + item.count, 0);
-    return total
-      ? [{ target, total, partial: parts.some((item) => item.partial) }]
-      : [];
-  });
   const show = admitted && ordered.length > 0;
+  const [active, setActive] = useState<string>();
+  useLayoutEffect(() => {
+    const body = reading.current;
+    if (!show || !body) return;
+    const update = (event?: Event) => {
+      if (event && !progressionScrollTarget(event)?.contains(body)) return;
+      const pane = progressionScroller(body);
+      if (!pane) return;
+      const bounds = progressionScrollBounds(pane);
+      const explicit = targets.find(({ node }) =>
+        node.matches("[data-explicit-section]:focus"),
+      );
+      if (explicit) {
+        const rect = explicit.node.getBoundingClientRect();
+        if (rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1) {
+          setActive(explicit.node.id);
+          return;
+        }
+      }
+      const top = bounds.top + 25;
+      let nearest = -Infinity;
+      let current: string | undefined;
+      for (const { node } of targets) {
+        const y = node.getBoundingClientRect().top;
+        if (y <= top && y > nearest) {
+          nearest = y;
+          current = node.id;
+        }
+      }
+      setActive(current);
+    };
+    update();
+    body.ownerDocument.addEventListener("scroll", update, true);
+    return () => body.ownerDocument.removeEventListener("scroll", update, true);
+  }, [show, targets, wide]);
+  // A filtered total describes the displayed level. Keep it with its picker
+  // even when the outline has room for the other section counts.
+  const filteredSections = new Set(
+    counts.filter((c) => c.filtered).map((c) => c.section),
+  );
+  const headingTotals =
+    show && wide
+      ? new Map([...totals].filter(([key]) => filteredSections.has(key)))
+      : totals;
   const links = show && (
     <ul>
-      {ordered.map((target) => (
-        <li key={target.node.id}>
-          <Button
-            type="link"
-            data-section-target={target.node.id}
-            onFocus={() => {
-              focusKey.current = target.node.id;
-            }}
-            onBlur={(event) => {
-              if (
-                event.relatedTarget instanceof HTMLElement &&
-                event.relatedTarget.isConnected
-              )
-                focusKey.current = undefined;
-            }}
-            onClick={() => jump(target)}
-            onKeyDown={(event) => {
-              if (wide || event.key !== "Escape") return;
-              setOpen(false);
-              navigation.current?.querySelector("button")?.focus();
-            }}
-          >
-            {target.title}
-          </Button>
-        </li>
-      ))}
+      {ordered.map((target) => {
+        const section = target.node.dataset.listSection ?? "";
+        const total = wide && !headingTotals.has(section) && totals.get(section);
+        return (
+          <li key={target.node.id}>
+            <Button
+              type="link"
+              aria-label={target.title}
+              aria-description={total ? String(total) : undefined}
+              aria-current={
+                (active ?? ordered[0]?.node.id) === target.node.id
+                  ? "location"
+                  : undefined
+              }
+              data-section-target={target.node.id}
+              onFocus={() => {
+                focusKey.current = target.node.id;
+              }}
+              onBlur={(event) => {
+                if (
+                  event.relatedTarget instanceof HTMLElement &&
+                  event.relatedTarget.isConnected
+                )
+                  focusKey.current = undefined;
+              }}
+              onClick={() => jump(target)}
+              onKeyDown={(event) => {
+                if (wide || event.key !== "Escape") return;
+                setOpen(false);
+                navigation.current?.querySelector("button")?.focus();
+              }}
+            >
+              {target.title}
+              {total && <span className="progression-section-count">{total}</span>}
+            </Button>
+          </li>
+        );
+      })}
     </ul>
   );
 
@@ -373,6 +551,7 @@ export function ProgressionListLayout({
     <SectionNavigation value={register}>
       <div
         className="progression-list-layout"
+        aria-busy={initial.opening || undefined}
         data-outline={Boolean(show && wide)}
         ref={layout}
       >
@@ -387,6 +566,7 @@ export function ProgressionListLayout({
               {links}
             </nav>
           ) : (
+            !initial.opening &&
             compactSlot &&
             createPortal(
               <nav
@@ -437,17 +617,13 @@ export function ProgressionListLayout({
             )
           ))}
         <div className="progression-list-reading" ref={reading}>
-          {summary.some(({ total, partial }) => total > 8 || partial) && (
-            <nav className="progression-counts" aria-label="Progression summary">
-              {summary.map(({ target, total, partial }) => (
-                <Button key={target.node.id} type="link" onClick={() => jump(target)}>
-                  {target.title} {total}
-                  {partial ? " loaded" : ""}
-                </Button>
-              ))}
-            </nav>
-          )}
-          <RegisterCount value={registerCount}>{children}</RegisterCount>
+          <FirstListPage value={initial.register}>
+            <ListReads value={enqueue}>
+              <RegisterCount value={registerCount}>
+                <HeadingCounts value={headingTotals}>{children}</HeadingCounts>
+              </RegisterCount>
+            </ListReads>
+          </FirstListPage>
         </div>
       </div>
     </SectionNavigation>

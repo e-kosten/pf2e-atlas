@@ -1,5 +1,6 @@
 import type {
   ProgressionEntryView,
+  ProgressionPrerequisiteBranchView,
   ProgressionRecordIdentityView,
   ProgressionSubject,
   ProgressionSubjectView,
@@ -8,8 +9,11 @@ import type {
   ProgressionView,
   RecordNavigationView,
 } from "../../generated/atlas";
+import { recordNavigationIdentity } from "./recordNavigationIdentity";
 import {
   qualifiedRecord,
+  sharedPrerequisite,
+  flatPrerequisites,
   requirementChildren,
   walkProgressionRequirements,
 } from "./progressionRequirements";
@@ -39,6 +43,8 @@ export type GraphRelation = {
 };
 
 export type GraphContents = {
+  /** Also reachable through a mandatory path. Keyed by the direct occurrence. */
+  indirect?: ReadonlyMap<string, string>;
   items: Map<string, GraphItem>;
   relations: Map<string, GraphRelation>;
   drawnWitnesses?: ReadonlySet<string>;
@@ -128,6 +134,59 @@ export function startGraph(
     { kind: "record", label, navigation, level, identity },
     prerequisites,
   );
+}
+
+// Seed once, before the first layout. Only an entire direct child clause
+// between two already-present prerequisites can add a connection here.
+// Removing it later is an ordinary graph edit, never undone by a probe.
+export function seedPrerequisiteChains(
+  graph: GraphModel,
+  tree: ProgressionRequirementView[],
+  branches: readonly ProgressionPrerequisiteBranchView[] | undefined,
+) {
+  const leaves = flatPrerequisites(tree);
+  if (!branches?.length || !leaves || leaves.length < 2) return graph;
+  const present = new Map<string, ProgressionRequirementView>();
+  const records = new Map<string, string>();
+  for (const leaf of leaves) {
+    const key = sharedPrerequisite(leaf);
+    if (!key) continue;
+    present.set(key, leaf);
+    if (leaf.navigation) records.set(leaf.navigation.record_key, key);
+  }
+  const links = new Map<
+    string,
+    { fact: string; prerequisites: ProgressionRequirementView[] }
+  >();
+  for (const { record_key, prerequisites } of branches) {
+    if (prerequisites.length !== 1) continue;
+    const key = records.get(record_key);
+    const fact = sharedPrerequisite(prerequisites[0]);
+    if (key && fact && present.has(fact) && key !== fact)
+      links.set(key, { fact, prerequisites });
+  }
+  const nodes = new Map(graph.nodes);
+  const requirements = new Map(graph.requirements);
+  for (const [key, { fact, prerequisites }] of links) {
+    const visited = new Set([key]);
+    let target = fact;
+    while (links.has(target) && !visited.has(target)) {
+      visited.add(target);
+      target = links.get(target)!.fact;
+    }
+    if (visited.has(target)) continue;
+    const leaf = present.get(key)!;
+    const id = recordId(leaf.navigation!);
+    if (id === graph.anchor) continue;
+    nodes.set(id, {
+      kind: "record",
+      label: leaf.label,
+      navigation: leaf.navigation,
+      identity: leaf.identity,
+    });
+    requirements.set(id, prerequisites);
+  }
+  return { ...graph, nodes, requirements };
 }
 
 export function graphNodeItem(node: ProgressionSubjectView): GraphItem {
@@ -303,12 +362,48 @@ function prerequisiteChoice(
   };
 }
 
-function* dependentChoices(source: string, entry: ProgressionEntryView) {
+type PrerequisiteLookup = (owner: string) => ProgressionRequirementView[] | undefined;
+
+// Reverse pages carry the authored witnesses without the root's overlap proof.
+// Reuse that proof only for the identical occurrence in this generation.
+function dependentRequirements(
+  entry: ProgressionEntryView,
+  lookup?: PrerequisiteLookup,
+) {
+  const known = lookup?.(entry.navigation.record_key);
+  if (!known || entry.witnesses.some((w) => w.alternative)) return entry.requirements;
+  const evidence = flatPrerequisites(known);
+  const actual = flatPrerequisites(entry.requirements);
+  if (!evidence || !actual || evidence.length !== actual.length)
+    return entry.requirements;
+  const same = actual.every((leaf, i) => {
+    const proof = evidence[i];
+    return (
+      leaf.path === proof.path &&
+      leaf.body.kind === proof.body.kind &&
+      leaf.link_suffix === proof.link_suffix &&
+      leaf.subject_key === proof.subject_key &&
+      (leaf.body.kind !== "record" ||
+        (proof.body.kind === "record" &&
+          leaf.body.record_key === proof.body.record_key &&
+          leaf.body.qualification === proof.body.qualification)) &&
+      recordNavigationIdentity(leaf.navigation?.record_key ?? null, leaf.navigation) ===
+        recordNavigationIdentity(proof.navigation?.record_key ?? null, proof.navigation)
+    );
+  });
+  return same ? known : entry.requirements;
+}
+
+function* dependentChoices(
+  source: string,
+  entry: ProgressionEntryView,
+  lookup?: PrerequisiteLookup,
+) {
   const item = entryItem(entry);
   const owner = graphItemId(item)!;
   if (owner === source) return;
   const paths = new Map(entry.witnesses.map((witness) => [witness.path, witness]));
-  const { group, clauses } = independentClauses(entry.requirements);
+  const { group, clauses } = independentClauses(dependentRequirements(entry, lookup));
   function* visit(
     node: ProgressionRequirementView,
     clause: ProgressionRequirementView,
@@ -343,6 +438,7 @@ function* dependentChoices(source: string, entry: ProgressionEntryView) {
 export function* branchChoices(
   item: GraphItem,
   view: GraphBranchPage,
+  lookup?: PrerequisiteLookup,
 ): Generator<GraphChoice> {
   const id = graphItemId(item);
   if (!id) return;
@@ -368,7 +464,7 @@ export function* branchChoices(
   function* routes(entries: ProgressionEntryView[], incoming: boolean) {
     for (const record of entries) {
       if (recordId(record.navigation) === id) continue;
-      if (!incoming) yield* dependentChoices(id!, record);
+      if (!incoming) yield* dependentChoices(id!, record, lookup);
       for (const route of record.routes ?? [])
         yield access(
           entryItem(record),
@@ -389,11 +485,13 @@ export function* branchChoices(
         );
         yield { ...link, fromLink: true };
       }
-      for (const record of view.page.dependents) yield* dependentChoices(id, record);
+      for (const record of view.page.dependents)
+        yield* dependentChoices(id, record, lookup);
       yield* routes(view.page.record_routes ?? [], view.direction === "incoming");
       break;
     case "required_by":
-      for (const record of view.page.entries) yield* dependentChoices(id, record);
+      for (const record of view.page.entries)
+        yield* dependentChoices(id, record, lookup);
       break;
     case "prerequisites": {
       const { group, clauses } = independentClauses(view.prerequisites);
@@ -710,6 +808,22 @@ export function isJoin(item: GraphItem) {
   return item.kind === "all_of" || item.kind === "any_of";
 }
 
+// Existing manually drawn record paths also come from ordinary probes, which
+// carry record qualification and navigation without one-step branch evidence.
+function connectionFact(edge: GraphRelation) {
+  if (edge.witnesses?.length !== 1) return;
+  const { clause } = edge.witnesses[0];
+  const { body, navigation } = clause;
+  if (body.kind !== "record") return sharedPrerequisite(clause);
+  if (
+    body.qualification === "plain" &&
+    clause.link_suffix == null &&
+    navigation?.record_key === body.record_key &&
+    !clause.subject_key
+  )
+    return recordNavigationIdentity(body.record_key, navigation);
+}
+
 /** Simplify the canvas while retaining the source expression for the inspector. */
 export function canvasProgression({ items, relations, drawnWitnesses }: GraphContents) {
   const incoming = new Map<string, GraphRelation[]>();
@@ -722,7 +836,12 @@ export function canvasProgression({ items, relations, drawnWitnesses }: GraphCon
     if (isJoin(items.get(edge.source)!)) owners.set(edge.source, edge.target);
   }
 
-  function requires(node: string, prerequisite: string, excluded?: Set<string>) {
+  function requires(
+    node: string,
+    prerequisite: string,
+    excluded?: Set<string>,
+    fact?: string,
+  ) {
     const visited = new Set(excluded);
     const remaining = [node];
     while (remaining.length) {
@@ -731,14 +850,18 @@ export function canvasProgression({ items, relations, drawnWitnesses }: GraphCon
       if (next === prerequisite) return true;
       visited.add(next);
       for (const input of incoming.get(next) ?? []) {
-        if (!input.alternative && !input.qualified) remaining.push(input.source);
+        if (input.alternative || input.qualified) continue;
+        if (fact && input.source === prerequisite && connectionFact(input) !== fact)
+          continue;
+        remaining.push(input.source);
       }
     }
     return false;
   }
 
   const redundant = new Set<string>();
-  const collapsed = new Map<string, string>();
+  const indirect = new Map<string, string>();
+  const collapsed = new Map<string, GraphRelation>();
   for (const [target, inputs] of incoming) {
     const kind = items.get(target)!.kind;
     if (inputs.length < 2 || (kind !== "all_of" && kind !== "record")) continue;
@@ -754,42 +877,56 @@ export function canvasProgression({ items, relations, drawnWitnesses }: GraphCon
       excluded.add(parent);
     }
     const retained = inputs.filter((input) => {
+      const fact = connectionFact(input);
       if (
         input.access ||
         input.qualified ||
-        input.witnesses?.some(({ id }) => drawnWitnesses?.has(id)) ||
-        items.get(input.source)!.kind !== "record"
+        !fact ||
+        inputs.some((other) => other !== input && other.source === input.source)
       )
         return true;
-      if (
-        !inputs.some(
-          ({ source }) =>
-            source !== input.source &&
-            requires(source, input.source, excluded) &&
-            !requires(input.source, source, excluded) &&
-            // Cyclic dependents cannot act as each other's reason to drop a shared prerequisite.
-            !requires(source, owner),
-        )
-      )
-        return true;
+      const via = inputs.find(
+        ({ source, qualified, alternative }) =>
+          source !== input.source &&
+          !qualified &&
+          !alternative &&
+          requires(source, input.source, excluded, fact) &&
+          !requires(input.source, source, excluded) &&
+          // Cyclic dependents cannot act as each other's reason to drop a shared prerequisite.
+          !requires(source, owner),
+      );
+      if (!via) return true;
+      const label = items.get(via.source)?.label;
+      if (label && !isJoin(items.get(via.source)!))
+        indirect.set(input.witnesses![0].id, label);
+      if (input.witnesses?.some(({ id }) => drawnWitnesses?.has(id))) return true;
       redundant.add(input.id);
       return false;
     });
-    if (kind === "all_of" && retained.length === 1)
-      collapsed.set(target, retained[0].source);
+    if (kind === "all_of" && retained.length === 1) collapsed.set(target, retained[0]);
   }
-  if (!redundant.size) return { items, relations };
+  if (!redundant.size) return { items, relations, indirect };
 
   const canvasItems = new Map([...items].filter(([id]) => !collapsed.has(id)));
   const canvasRelations = new Map<string, GraphRelation>();
   for (const edge of relations.values()) {
     if (redundant.has(edge.id) || collapsed.has(edge.target)) continue;
     let source = edge.source;
-    while (collapsed.has(source)) source = collapsed.get(source)!;
-    const id = source === edge.source ? edge.id : JSON.stringify([edge.id, source]);
-    canvasRelations.set(id, { ...edge, id, source });
+    const surviving = collapsed.get(source);
+    while (collapsed.has(source)) source = collapsed.get(source)!.source;
+    // Independent clauses have their own action IDs. The synthetic ALL
+    // container has no reading destination or separately drawable action.
+    if (
+      surviving &&
+      edge.witnesses?.some(({ clause }) => clause.path === independentPrerequisitePath)
+    ) {
+      canvasRelations.set(surviving.id, { ...surviving, source, target: edge.target });
+    } else {
+      const id = source === edge.source ? edge.id : JSON.stringify([edge.id, source]);
+      canvasRelations.set(id, { ...edge, id, source });
+    }
   }
-  return { items: canvasItems, relations: canvasRelations };
+  return { items: canvasItems, relations: canvasRelations, indirect };
 }
 
 /** Follow occurrence joins to each visible record that names the starting card. */

@@ -166,9 +166,16 @@ impl Audit {
     ) {
         let surface = format!("{direction:?}/{scope:?}");
         self.check_pages(&surface, |offset, limit| {
-            let page =
-                graph::record_paths(reader, key, direction, offset, Some(scope), limit, false)
-                    .unwrap();
+            let page = graph::record_paths(
+                reader,
+                key,
+                direction,
+                offset,
+                Some(scope),
+                limit,
+                Default::default(),
+            )
+            .unwrap();
             let routes = page
                 .record_routes
                 .into_iter()
@@ -943,9 +950,16 @@ fn audit_earlier_awards() {
         for key in anchors {
             let mut offset = 0;
             loop {
-                let page =
-                    graph::record_paths(&reader, key, direction, offset, scope, limit, false)
-                        .unwrap();
+                let page = graph::record_paths(
+                    &reader,
+                    key,
+                    direction,
+                    offset,
+                    scope,
+                    limit,
+                    Default::default(),
+                )
+                .unwrap();
                 for link in page.links {
                     let route = &link.route;
                     let (receipt, timing, declared) = match route {
@@ -1082,7 +1096,10 @@ fn audit_companion_navigation() {
                 0,
                 Some(Scope::CompanionAccess),
                 100,
-                true,
+                graph::Options {
+                    browse_selections: true,
+                    native_pools: true,
+                },
             )
             .unwrap();
             let metrics = reader.read_metrics();
@@ -1116,7 +1133,16 @@ fn audit_companion_navigation() {
                         let mut found = BTreeSet::new();
                         loop {
                             let page = graph::record_paths(
-                                &reader, anchor, direction, offset, None, 50, true,
+                                &reader,
+                                anchor,
+                                direction,
+                                offset,
+                                None,
+                                50,
+                                graph::Options {
+                                    browse_selections: true,
+                                    native_pools: true,
+                                },
                             )
                             .unwrap();
                             for row in &page.record_routes {

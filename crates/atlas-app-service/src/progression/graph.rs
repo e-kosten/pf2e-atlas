@@ -123,6 +123,12 @@ fn has_other_rank(
     Ok(false)
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct Options {
+    pub browse_selections: bool,
+    pub native_pools: bool,
+}
+
 pub(super) fn record_paths(
     retrieval: &AtlasRetrievalService,
     key: &RecordKey,
@@ -130,7 +136,7 @@ pub(super) fn record_paths(
     offset: usize,
     scope: Option<Scope>,
     limit: usize,
-    browse_selections: bool,
+    options: Options,
 ) -> AppServiceResult<ProgressionGraphPageView> {
     if !retrieval.is_pf2e_record(key) {
         return Ok(ProgressionGraphPageView::default());
@@ -144,7 +150,14 @@ pub(super) fn record_paths(
         return Ok(response);
     }
     if scope.is_none_or(|scope| scope == Scope::Records) {
-        let paths = path_page(retrieval, key, direction, offset, limit, browse_selections)?;
+        let paths = path_page(
+            retrieval,
+            key,
+            direction,
+            offset,
+            limit,
+            options.browse_selections,
+        )?;
         response.next_offset = paths.next_offset;
         response.prompts = paths.prompts;
         response.record_routes = paths.entries;
@@ -166,8 +179,15 @@ pub(super) fn record_paths(
             let neighbor = record_node(retrieval, record);
             let connection = match entry.feat {
                 Some(feat) => {
-                    let mut route = occurrence::native_ancestry(&feat, &entry.heritage);
-                    if let Some(label) = retrieval.trait_label(&feat.trait_key) {
+                    let label = retrieval.trait_label(&feat.trait_key);
+                    let mut route = occurrence::native_ancestry(
+                        &feat,
+                        &entry.heritage,
+                        label.filter(|_| options.native_pools),
+                    );
+                    if !options.native_pools
+                        && let Some(label) = label
+                    {
                         route.notes.push(format!("{label} ancestry feat pool"));
                     }
                     ProgressionGraphLinkView {
@@ -1044,7 +1064,7 @@ mod tests {
                 offset,
                 Some(Scope::DeclaredGrants),
                 1,
-                false,
+                Default::default(),
             )
             .unwrap()
         };
@@ -1108,7 +1128,7 @@ mod tests {
             0,
             Some(Scope::Outcomes),
             10,
-            false,
+            Default::default(),
         )
         .unwrap();
         assert_eq!(page.links.len(), 1);
@@ -1361,7 +1381,7 @@ mod tests {
             0,
             None,
             super::super::PAGE_SIZE,
-            false,
+            Default::default(),
         )
         .unwrap();
         for (paths, neighbor) in [
@@ -1521,7 +1541,7 @@ mod tests {
             0,
             None,
             super::super::PAGE_SIZE,
-            false,
+            Default::default(),
         )
         .unwrap();
         assert_eq!(
@@ -1604,7 +1624,7 @@ mod tests {
                 0,
                 None,
                 super::super::PAGE_SIZE,
-                false,
+                Default::default(),
             )
             .unwrap();
             let grant = paths

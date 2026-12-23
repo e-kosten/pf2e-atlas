@@ -26,6 +26,7 @@ fn requirement(path: &str, body: Fact) -> Requirement {
         path: path.into(),
         navigation: None,
         has_prerequisites: false,
+        shareable: false,
         source_location: None,
     }
 }
@@ -309,7 +310,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             0,
             Some(ProgressionConnectionScope::DeclaredGrants),
             PAGE_SIZE,
-            false,
+            Default::default(),
         )
         .unwrap()
     };

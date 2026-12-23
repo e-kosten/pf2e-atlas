@@ -94,15 +94,8 @@
   .record-workspace[data-reading-mode="explore"]
     .progression-page__detail[data-embedded="true"]
 ) {
+  /* Restore List anchors and the Graph camera at the final pane width. */
   --progression-frame-width: 86rem;
-}
-@media (min-width: 601px) and (prefers-reduced-motion: no-preference) {
-  :is(
-    .record-view__pane--document,
-    .reference-reader--document .reference-reader__scroll > .detail-panel
-  ):has(.record-workspace[data-reading-mode="explore"]) {
-    transition: max-width 220ms ease-in-out;
-  }
 }
 
 .record-workspace {
@@ -123,6 +116,60 @@
 .record-explore {
   margin-block-start: var(--space-control);
   min-width: 0;
+}
+.record-workspace:has(> .record-explore .record-explore__tools:not(:empty))
+  > .record-reference__header {
+  border-block-end: 0;
+  padding-block-end: 0;
+  margin-block-end: var(--space-control);
+}
+.record-explore__tools:empty {
+  display: none;
+}
+.record-explore__tab-row:has(> .record-explore__tools:not(:empty)) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-control) var(--space-group);
+  margin-block-end: var(--space-group);
+  padding-block-end: var(--space-control);
+  border-block-end: 1px solid var(--line);
+}
+.record-explore
+  .record-explore__tab-row:has(> .record-explore__tools:not(:empty))
+  > .ant-tabs-nav {
+  flex: 1 1 max-content;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+}
+.record-explore
+  .record-explore__tab-row:has(> .record-explore__tools:not(:empty))
+  > .ant-tabs-nav::before {
+  border: 0;
+}
+.record-explore__tools {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.record-explore__tools:has([data-pivot]) {
+  flex: 1 1 100%;
+}
+.record-explore__tools .progression-page__subject {
+  border: 0;
+  padding: 0;
+}
+.record-explore__tools .progression-page__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-control);
+}
+.record-explore__tools .progression-page__subject h2 {
+  font-size: 1.125rem;
+}
+.record-explore__tools .progression-page__subject-actions {
+  column-gap: var(--space-control);
 }
 .record-explore__other {
   margin-block-start: var(--space-group);

@@ -7422,6 +7422,8 @@ export interface ProgressionRequirementView {
   link_suffix?: string;
   navigation?: RecordNavigationView;
   path: string;
+  /** This mandatory leaf can be matched by its exact subject and reading destination. */
+  shareable?: boolean;
   source_location?: ContentLocationView;
   /** Stable typed identity for graph traversal, separate from the authored path. */
   subject_key?: string;
@@ -7526,7 +7528,7 @@ export type ProgressionAccessMechanismView = {
   selector: ProgressionSelectorView;
 } | {
   kind: 'ancestry_feat';
-  /** The pool name on opted-in reverse ancestry reads. */
+  /** The pool name on browser native ancestry links and opted-in reverse ancestry reads. */
   pool?: string;
   trait_key: string;
 } | {
@@ -7768,7 +7770,10 @@ export interface ProgressionSubjectView {
 }
 
 export interface ProgressionDirectoryEntryView {
-  /** @nullable */
+  /**
+     * Class key attributes or a distinct archetype feat title, excluding the ordinary dedication name.
+     * @nullable
+     */
   detail?: string | null;
   explorable: boolean;
   /** @minimum 0 */
@@ -8178,6 +8183,11 @@ export const ProgressionPathDirection = {
   outgoing: 'outgoing',
 } as const;
 
+export interface ProgressionPrerequisiteBranchView {
+  prerequisites: ProgressionRequirementView[];
+  record_key: string;
+}
+
 export type ProgressionRead = {
   include_ancestry_evidence?: boolean;
   /** Include the displayed access records' ordinary prerequisites and matching evidence. */
@@ -8249,6 +8259,8 @@ export interface ProgressionRequest {
   artifact_generation: string;
   /** Browse the provider's actual selection before expanding its possible results. */
   browse_selections?: boolean;
+  /** Include one level of prerequisite evidence for an overview, graph root or focused tree. */
+  include_prerequisite_branches?: boolean;
   list_page?: boolean;
   /** Skip the separate provider directory when the caller follows typed subjects. */
   omit_companion_acquisition?: boolean;
@@ -8341,6 +8353,11 @@ export interface ProgressionSubjectResponse {
 export interface ProgressionView {
   artifact_generation: string;
   companion_acquisition?: CompanionAcquisitionView[];
+  /**
+     * Immediate comparable trees only. A root List with fewer than two comparable leaves
+     * returns an empty list. Omission means the caller did not request evidence.
+     */
+  prerequisite_branches?: ProgressionPrerequisiteBranchView[];
   record: ProgressionRecordView;
   result: ProgressionResult;
 }

@@ -44,8 +44,12 @@ import {
 } from "./progressionGraphPresentation";
 import {
   progressionLevelFacts,
+  providerComparison,
+  qualificationDetails,
   relationshipNotes,
   inheritedTiming,
+  selectorSummary,
+  sharedSelectionLevel,
   selectionDetails,
   selectionInstructions,
   accessSelector,
@@ -55,6 +59,7 @@ import {
 
 export type InspectedChoice = {
   choice: GraphChoice;
+  via?: string;
   connector?: string;
   direct?: Endpoints;
   relatedOffers?: Offer[];
@@ -83,6 +88,7 @@ export type ConnectionExplanation = {
   accessibleLabel?: string;
   routes: readonly ProgressionPathAccessView[];
   requirements?: Requirements;
+  prerequisiteSource?: RecordNavigationView;
   targetLevel?: number;
   prerequisite?: boolean;
   qualifier?: string;
@@ -158,6 +164,24 @@ export function inspectorRowPresentation(
   const routes = accessRoute
     ? (occurrences?.map(({ route }) => route) ?? [accessRoute])
     : (relatedOffers ?? []).map((offer) => offer.route);
+  const comparison =
+    direction === "up" &&
+    accessRoute &&
+    (groupKind === "providers" || groupKind === "native_ancestry")
+      ? providerComparison(
+          routes,
+          subject.level,
+          groupKind === "native_ancestry" ? item.label : undefined,
+        )
+      : undefined;
+  if (
+    comparison &&
+    accessRoute?.kind === "offer" &&
+    accessRoute.mechanism.kind === "declared_grant"
+  ) {
+    const condition = qualificationDetails(accessRoute, "incoming");
+    if (condition) comparison.notes.push(...condition.notes);
+  }
   const summaries = routes.map((route) => {
     if (route.kind === "reference") return [];
     if (route.kind === "companion_access" || route.kind === "companion_choice")
@@ -218,12 +242,7 @@ export function inspectorRowPresentation(
     }
     const selector = accessSelector(route);
     if (selector && direction === "up") {
-      return [
-        "Level " + selector.selector_level,
-        ...selector.facts,
-        ...selector.authored_notes,
-        ...(route.notes ?? []),
-      ];
+      return [...selectorSummary(selector), ...(route.notes ?? [])];
     }
     const decision = selectionDetails(
       route,
@@ -231,8 +250,18 @@ export function inspectorRowPresentation(
     );
     if (decision) {
       return [
-        ...(item.level == null ? [] : ["Level " + item.level]),
+        ...(item.level == null || item.level === group?.selectionLevel
+          ? []
+          : ["Level " + item.level]),
         ...decision.notes,
+      ];
+    }
+    if (group?.declaredGrants && route.kind === "declared_grant") {
+      const level = routeLevel(route);
+      return [
+        ...(level != null ? ["At level " + level] : []),
+        ...progressionLevelFacts(route),
+        ...relationshipNotes(route),
       ];
     }
     const labelInHeading =
@@ -267,6 +296,7 @@ export function inspectorRowPresentation(
     facts.push(occurrences.length + " paths");
   }
   return {
+    comparison,
     id: inspectorRowKey(row),
     identity: choice?.kind === "prerequisite" ? choice.clause.identity : item.identity,
     label: choice?.label ?? item.label,
@@ -296,8 +326,8 @@ export function resolveChoices(
   inspected: readonly InspectedChoice[],
 ): InspectedChoice[] {
   const byPeer = new Map<string, InspectedChoice | null>();
-  const rows = inspected.map(({ choice, connector }): InspectedChoice => {
-    const row: InspectedChoice = { choice, connector };
+  const rows = inspected.map(({ choice, connector, via }): InspectedChoice => {
+    const row: InspectedChoice = { choice, connector, via };
     if (choice.kind === "access" || choice.group) return row;
     const source = directRecord(choice.clause);
     if (!source) return row;
@@ -486,7 +516,24 @@ export function explainConnection(
   const requirements = additional?.length
     ? [...additional, ...(printed ?? [])]
     : printed;
-  return { ...explanation, routes: [...routes.values()], requirements };
+  // The field identifies the authored witness. The supported reading
+  // destination is its verified owner, never a fabricated field anchor.
+  const destination = explanation.to.navigation;
+  const location = witnesses?.length === 1 ? witnesses[0].source_location : undefined;
+  const prerequisiteSource =
+    explanation.prerequisite &&
+    destination &&
+    location &&
+    location.record === destination.record_key &&
+    JSON.stringify(location.embedded_path) === JSON.stringify(destination.embedded_path)
+      ? destination
+      : undefined;
+  return {
+    ...explanation,
+    routes: [...routes.values()],
+    requirements,
+    prerequisiteSource,
+  };
 }
 
 export function inspectorRowNode(row: InspectorRow, direction: GraphDirection) {
@@ -506,6 +553,48 @@ export function inspectorRowKey(row: InspectorRow) {
   if (row.choice.kind === "access" && row.choice.route.kind === "reference")
     return connectorKey(row.choice.source, row.choice.target, true);
   return row.choice.id;
+}
+
+// Reconstruct the reverse record list's display order from typed fields only.
+// Leave requirement pages, ancestry witnesses and canvas operations untouched.
+export function orderProviderRows(rows: readonly InspectorRow[]) {
+  const standard: { row: InspectorRow; level: number; provider: string; id: string }[] =
+    [];
+  const other: InspectorRow[] = [];
+  for (const row of rows) {
+    if (
+      !("choice" in row) ||
+      row.choice.kind !== "access" ||
+      !("mechanism" in row.choice.route) ||
+      row.choice.route.mechanism.kind === "ancestry_feat" ||
+      row.choice.route.mechanism.kind === "declared_grant"
+    ) {
+      other.push(row);
+      continue;
+    }
+    const { route, item } = row.choice;
+    const mechanism = route.mechanism;
+    const level =
+      mechanism.kind === "multiclass_feat"
+        ? Infinity
+        : mechanism.kind === "selectable" &&
+            mechanism.selection.kind === "adopted_ancestry_feat"
+          ? item.level
+          : (routeLevel(route) ?? route.award?.timing.earliest_level);
+    if (level == null && route.kind === "offer") return rows;
+    standard.push({
+      row,
+      level: level ?? Infinity,
+      provider: route.provider,
+      id: route.id,
+    });
+  }
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  standard.sort(
+    (a, b) =>
+      a.level - b.level || compare(a.provider, b.provider) || compare(a.id, b.id),
+  );
+  return [...standard.map((v) => v.row), ...other];
 }
 
 export function inspectorGroups(
@@ -557,26 +646,6 @@ export function inspectorGroups(
             contents.items.get(source)?.kind === "all_of",
         )
       : undefined;
-  const conjunctionEdge = conjunction
-    ? painted.find(({ witnesses }) =>
-        witnesses?.some(({ id }) => id === independentWitness),
-      )
-    : undefined;
-  const simplifiedInputs =
-    conjunctionEdge && conjunction && conjunctionEdge.source !== conjunction.source
-      ? [...contents.relations.values()].filter(
-          ({ source, target }) =>
-            source === conjunctionEdge.source && target === conjunction.source,
-        )
-      : [];
-  const simplifiedInput =
-    simplifiedInputs.length === 1 ? simplifiedInputs[0] : undefined;
-  if (simplifiedInput) {
-    const row = relationships.find((row) =>
-      simplifiedInput.witnesses?.some(({ id }) => inspectorRowKey(row) === id),
-    );
-    if (row) row.connector = conjunctionEdge?.id;
-  }
   const represented = new Set(relationships.map(inspectorRowKey));
   const paintedIds = new Set(painted.map(({ id }) => id));
   const known =
@@ -632,12 +701,7 @@ export function inspectorGroups(
       id: witness ?? edge.id,
       item,
       node,
-      connector:
-        edge.id === simplifiedInput?.id
-          ? conjunctionEdge?.id
-          : paintedIds.has(edge.id)
-            ? edge.id
-            : undefined,
+      connector: paintedIds.has(edge.id) ? edge.id : undefined,
       alternative: edge.alternative,
       inputs,
     };
@@ -664,6 +728,14 @@ export function inspectorGroups(
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
   ];
+  const providers = groups.find((group) => group.kind === "providers");
+  if (
+    incoming &&
+    providers &&
+    selectedItem &&
+    graphSubject(selectedItem)?.kind === "record"
+  )
+    providers.rows = [...orderProviderRows(providers.rows)];
   const selectable = groups.find((group) => group.kind === "selectable");
   if (selectable) {
     selectable.notes = selectionInstructions(
@@ -678,7 +750,41 @@ export function inspectorGroups(
   );
 }
 
-export type InspectorSection = Section & OutcomeSection & { rows: InspectorRow[] };
+export type InspectorSection = Section &
+  OutcomeSection & {
+    rows: InspectorRow[];
+    declaredGrants?: boolean;
+    selectionLevel?: number;
+  };
+
+export function completedInspectorSection(group: InspectorSection): InspectorSection {
+  if (group.kind === "selectable") {
+    const level = sharedSelectionLevel(
+      group.rows.map((row) =>
+        "choice" in row &&
+        row.choice.kind === "access" &&
+        (row.occurrences?.length ?? 1) === 1 &&
+        "mechanism" in row.choice.route &&
+        row.choice.item.level === row.choice.route.printed_level
+          ? row.choice.route
+          : undefined,
+      ),
+    );
+    return level != null ? { ...group, selectionLevel: level } : group;
+  }
+  if (group.kind !== "granted_by" || !group.rows.length) return group;
+  const declared = group.rows.every(
+    (row) =>
+      "choice" in row &&
+      row.choice.kind === "access" &&
+      row.choice.route.kind === "declared_grant" &&
+      (!row.occurrences ||
+        row.occurrences.every(({ route }) => route.kind === "declared_grant")),
+  );
+  return declared
+    ? { ...group, title: "Declared grants", declaredGrants: true }
+    : group;
+}
 
 export function levelSections(group: InspectorSection): InspectorSection[] {
   if (

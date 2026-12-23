@@ -39,6 +39,7 @@ export function ProgressionRelationshipIdentity({
   level,
   facts,
   metadata,
+  comparison,
   children,
 }: {
   title: ReactNode;
@@ -47,25 +48,48 @@ export function ProgressionRelationshipIdentity({
   level?: number | null;
   facts?: readonly string[];
   metadata?: ReactNode;
+  comparison?: { role: ReactNode; timing?: string; notes: readonly string[] };
   children?: ReactNode;
 }) {
   return (
     <div
+      data-peer={comparison ? "" : undefined}
       className={["record-progression__identity", className].filter(Boolean).join(" ")}
     >
       <div className="record-progression__name">
         <InlineContext actions={actions}>{title}</InlineContext>
-      </div>
-      {(level != null || Boolean(facts?.length) || metadata) && (
-        <div className="record-progression__meta record-progression__facts">
-          {level != null && <span>Level {level}</span>}
-          {facts?.map((fact, index) => (
-            <span key={index}>{fact}</span>
+        {comparison &&
+          facts?.map((fact, index) => (
+            <div className="record-progression__meta" key={index}>
+              {fact}
+            </div>
           ))}
-          {metadata && <span>{metadata}</span>}
+      </div>
+      {comparison ? (
+        <div className="record-progression__comparison">
+          <div className="record-progression__role">{comparison.role}</div>
+          {comparison.timing && (
+            <span className="record-progression__timing">{comparison.timing}</span>
+          )}
+          {comparison.notes.map((note, i) => (
+            <div className="record-progression__note" key={i}>
+              {note}
+            </div>
+          ))}
+          {children}
         </div>
+      ) : (
+        (level != null || Boolean(facts?.length) || metadata) && (
+          <div className="record-progression__meta record-progression__facts">
+            {level != null && <span>Level {level}</span>}
+            {facts?.map((fact, index) => (
+              <span key={index}>{fact}</span>
+            ))}
+            {metadata && <span>{metadata}</span>}
+          </div>
+        )
       )}
-      {children}
+      {!comparison && children}
     </div>
   );
 }

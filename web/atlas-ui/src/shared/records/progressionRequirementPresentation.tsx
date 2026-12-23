@@ -6,17 +6,6 @@ import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { Fragment, type ReactNode } from "react";
 import type { ProgressionRequirementView } from "../../generated/atlas";
 
-export function flatPrerequisites(entries: ProgressionRequirementView[]) {
-  const [first] = entries;
-  if (entries.length !== 1) return;
-  if (first.body.kind === "all_of") {
-    if (first.body.children.every((entry) => requirementChildren(entry).length === 0))
-      return first.body.children;
-  } else if (requirementChildren(first).length === 0) {
-    return entries;
-  }
-}
-
 export function requirementPhrase(
   nodes: ProgressionRequirementView[],
   renderLeaf: (item: ProgressionRequirementView) => ReactNode,

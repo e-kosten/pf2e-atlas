@@ -1,7 +1,56 @@
+import { recordNavigationIdentity } from "./recordNavigationIdentity";
 import type { ProgressionRequirementView } from "../../generated/atlas";
 
 export function requirementChildren({ body }: ProgressionRequirementView) {
   return body.kind === "all_of" || body.kind === "any_of" ? body.children : [];
+}
+
+export function flatPrerequisites(entries: ProgressionRequirementView[]) {
+  const [first] = entries;
+  if (entries.length !== 1) return;
+  if (first.body.kind === "all_of") {
+    if (first.body.children.every((entry) => requirementChildren(entry).length === 0))
+      return first.body.children;
+  } else if (requirementChildren(first).length === 0) {
+    return entries;
+  }
+}
+
+// Rust admits the leaves. Their canonical subject and exact read destination
+// identify the same fact across independent authored occurrences.
+export function sharedPrerequisite(item: ProgressionRequirementView) {
+  if (!item.shareable) return;
+  if (item.navigation)
+    return recordNavigationIdentity(item.navigation.record_key, item.navigation);
+  if (item.subject_key) return "requirement:" + item.subject_key;
+}
+
+export function establishedFacts(
+  inherited: ReadonlySet<string>,
+  entries: ProgressionRequirementView[],
+) {
+  const facts = new Set(inherited);
+  for (const item of flatPrerequisites(entries) ?? []) {
+    const key = sharedPrerequisite(item);
+    if (key) facts.add(key);
+  }
+  return facts;
+}
+
+export function nestedRequirements(
+  entries: ProgressionRequirementView[],
+  established: ReadonlySet<string>,
+) {
+  const simple = flatPrerequisites(entries);
+  if (simple) {
+    const remaining = simple.filter((item) => {
+      const key = sharedPrerequisite(item);
+      return !key || !established.has(key);
+    });
+    if (remaining.length !== simple.length)
+      return { entries: remaining, additional: true };
+  }
+  return { entries, additional: false };
 }
 
 export function qualifiedRecord({ body }: ProgressionRequirementView) {

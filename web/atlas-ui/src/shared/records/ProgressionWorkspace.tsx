@@ -1,4 +1,5 @@
-import { providerGroupsForOrigin } from "./progressionAccessGroups";
+import { createPortal } from "react-dom";
+import type { ProviderDisclosures } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
 import { progressionScroller } from "./progressionScroller";
@@ -366,7 +367,9 @@ export function ProgressionWorkspace({
       committingMode.current = undefined;
       return;
     }
-    if (tab?.active === false || !active) return;
+    // On a reader remount, wait for the real toolbar host before consuming
+    // this entry's focus restoration. The tab bar registers it during commit.
+    if (tab?.active === false || !active || embedded?.toolbar === null) return;
     const target = requestedFocus.current;
     const followed = Boolean(route.state.atlasProgressionFollow);
     const lastGraph = lastGraphEntry.current;
@@ -458,14 +461,20 @@ export function ProgressionWorkspace({
           ? []
           : matchingOpenerLinks(pane, origin.href, origin.featSelection);
         const link = origin.modifier
-          ? pane.parentElement?.querySelector<HTMLInputElement>(
+          ? (embedded?.toolbar ?? pane.parentElement)?.querySelector<HTMLInputElement>(
               ".progression-modifier input",
             )
-          : (links[origin.occurrence] ?? links[0]);
+          : links[origin.occurrence];
         if (!link) return false;
         const scroller = progressionScroller(pane.firstElementChild ?? pane);
-        if (scroller && origin.scroll != null) scroller.scrollTop = origin.scroll;
+        if (scroller && origin.offset != null) {
+          const position =
+            link.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          scroller.scrollTop += position - origin.offset;
+        } else if (scroller && origin.scroll != null)
+          scroller.scrollTop = origin.scroll;
         link.focus({ preventScroll: true });
+        link.scrollIntoView?.({ block: "nearest" });
         return true;
       };
       if (restore()) return;
@@ -687,6 +696,9 @@ export function ProgressionWorkspace({
             heritageTrait: sectionDataset?.progressionHeritageTrait,
             pageKey: sectionDataset?.progressionPages,
           };
+    const scroller = progressionScroller(
+      content.current?.firstElementChild ?? content.current,
+    );
     return trigger instanceof HTMLAnchorElement ||
       trigger.closest(".progression-modifier")
       ? {
@@ -701,9 +713,12 @@ export function ProgressionWorkspace({
                 ).indexOf(trigger),
               }
             : { modifier: true as const }),
-          scroll: progressionScroller(
-            content.current?.firstElementChild ?? content.current,
-          )?.scrollTop,
+          scroll: scroller?.scrollTop,
+          offset:
+            scroller && trigger instanceof HTMLAnchorElement
+              ? trigger.getBoundingClientRect().top -
+                scroller.getBoundingClientRect().top
+              : undefined,
           featSelection,
           section:
             key && section && (section.pages.length > 1 || level !== undefined)
@@ -780,15 +795,10 @@ export function ProgressionWorkspace({
         active?.kind === "record" &&
         !intent.fromResults
       ) {
-        const groups = providerGroupsForOrigin(
-          next.overview.incoming.links,
-          active.detail.selected.record_key,
+        client.setQueryData<ProviderDisclosures>(
+          progressionVisitKey(scopedVisit, generation, next.subject, "expanded"),
+          { origin: active.detail.selected.record_key, overrides: {} },
         );
-        if (groups.length)
-          client.setQueryData(
-            progressionVisitKey(scopedVisit, generation, next.subject, "expanded"),
-            groups,
-          );
       }
       requestedFocus.current = identity(next.subject);
       setPending(undefined);
@@ -1068,17 +1078,34 @@ function ProgressionSubjectFrame({
   viewSwitch: React.RefObject<HTMLDivElement | null>;
 }) {
   const [listControls, setListControls] = useState<HTMLDivElement | null>(null);
+  const slot = header.embedded?.toolbar;
+  const controls = (
+    <ProgressionSubjectHeader
+      {...header}
+      viewControl={
+        <>
+          <div ref={viewSwitch}>{viewControl}</div>
+          {slot && (
+            <div className="progression-page__list-controls" ref={setListControls} />
+          )}
+        </>
+      }
+    />
+  );
   return (
     <div
       className="progression-page__detail"
       data-embedded={!!header.embedded}
       data-mode={header.mode ?? "list"}
     >
-      <ProgressionSubjectHeader
-        {...header}
-        viewControl={<div ref={viewSwitch}>{viewControl}</div>}
-      />
-      <div className="progression-page__list-controls" ref={setListControls} />
+      {slot === null ? null : slot ? (
+        createPortal(controls, slot)
+      ) : (
+        <>
+          {controls}
+          <div className="progression-page__list-controls" ref={setListControls} />
+        </>
+      )}
       <div className="progression-page__main" ref={content}>
         <ProgressionListControls value={listControls}>{body}</ProgressionListControls>
       </div>
@@ -1203,7 +1230,11 @@ function ProgressionSubjectHeader({
     }
   }
   return (
-    <header className="progression-page__subject">
+    <header
+      className="progression-page__subject"
+      aria-busy={preparing || undefined}
+      data-pivot={(!!embedded && (!embedded.outer || !!embedded.back)) || undefined}
+    >
       <div
         className={
           embedded?.outer && !embedded.back && !attribute
@@ -1246,7 +1277,7 @@ function ProgressionSubjectHeader({
           ref={heading}
           tabIndex={-1}
         >
-          {name}
+          {preparing ? <span className="sr-only">{name}</span> : name}
         </Heading>
         {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}

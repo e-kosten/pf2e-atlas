@@ -1,8 +1,18 @@
+import { orderProviderRows, type InspectedChoice } from "./progressionGraphInspection";
 import {
   selectionInstructions,
+  providerComparison,
+  levelGroupFacts,
+  ancestryPoolNotes,
+  sharedSelectionLevel,
   selectionDetails,
 } from "./progressionAccessPresentation";
-import { accessGroups, groupLabel, type AccessItem } from "./progressionAccessGroups";
+import {
+  accessGroups,
+  expandedProviderGroups,
+  groupLabel,
+  type AccessItem,
+} from "./progressionAccessGroups";
 import type { ProgressionAccessOccurrenceView as Occurrence } from "../../generated/atlas";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { useState } from "react";
@@ -25,6 +35,46 @@ function item(
   };
   return { route };
 }
+it("opens a provider arriving on a later page and preserves a deliberate fold", () => {
+  const first = { origin: "late", overrides: {} };
+  const neighbor = {
+    subject: { kind: "record", record_key: "late" },
+    label: "Late",
+  } as const;
+  const link = {
+    neighbor,
+    ...item("late", { kind: "class_feat" }, { kind: "printed" }),
+  };
+  expect(expandedProviderGroups([], first)).toEqual([]);
+  const [key] = expandedProviderGroups([link], first);
+  expect(key).toBeTruthy();
+  expect(
+    expandedProviderGroups([link], {
+      ...first,
+      overrides: { [key]: false, other: true },
+    }),
+  ).toEqual(["other"]);
+});
+it("shares the level only when all selectable offers agree on provider, timing and printed level", () => {
+  const route = item(
+    "same",
+    { kind: "selectable", selection: { kind: "own_class_feat", level: 1 } },
+    { kind: "offered", level: 1 },
+  ).route;
+  const first = { ...route, printed_level: 1 };
+  const next = { ...first, target: "another" };
+  expect(sharedSelectionLevel([first, next])).toBe(1);
+  expect(sharedSelectionLevel([first, route])).toBeUndefined();
+  expect(sharedSelectionLevel([first, undefined])).toBeUndefined();
+  expect(sharedSelectionLevel([first, { ...next, provider: "other" }])).toBeUndefined();
+  expect(
+    sharedSelectionLevel([
+      first,
+      { ...next, route_level: { kind: "offered", level: 4 } },
+    ]),
+  ).toBeUndefined();
+});
+
 it("keeps level roles and exact dedication keys separate even with identical captions", () => {
   const native = Array.from({ length: 7 }, (_, i) =>
     item(String(i), { kind: "class_feat" }, { kind: "printed" }),
@@ -120,7 +170,7 @@ it("keeps the focused occurrence mounted when the next page crosses the threshol
   fireEvent.focus(button);
   rerender(<Training count={10} partial />);
   expect(screen.getByRole("button", { name: "Item 2" })).toBe(button);
-  const group = screen.getByRole("button", { name: "Backgrounds · 10 loaded" });
+  const group = screen.getByRole("button", { name: "Backgrounds" });
   expect(group).toHaveAttribute("aria-expanded", "true");
   fireEvent.click(group);
   expect(screen.queryByText("Item 2")).toBeNull();
@@ -170,4 +220,136 @@ it("keeps daily picks, individual exceptions and reverse instructions distinct",
     notes: ["One exception"],
   });
   expect(selectionDetails(first)).toBeUndefined();
+});
+
+it("orders the reverse record display before grouping, retaining conditional and separate ancestry paths", () => {
+  function provider(route: Occurrence, level?: number): InspectedChoice {
+    return {
+      choice: {
+        kind: "access",
+        id: route.id,
+        route,
+        source: route.provider,
+        target: "feat",
+        label: route.provider,
+        item: { kind: "record", label: route.provider, level },
+      },
+    };
+  }
+  const adopt = provider(
+    item("conditional", {
+      kind: "selectable",
+      selection: { kind: "adopted_ancestry_feat", requires_gm_ruling: true },
+    }).route,
+    1,
+  );
+  const paragon = provider(
+    item(
+      "paragon",
+      { kind: "selectable", selection: { kind: "applicable_ancestry_feat", level: 1 } },
+      { kind: "offered", level: 3 },
+    ).route,
+    3,
+  );
+  const ancestry = provider(
+    item("ancestry", { kind: "ancestry_feat", trait_key: "elf" }, { kind: "printed" })
+      .route,
+  );
+  const native = Array.from({ length: 6 }, (_, i) =>
+    provider(item("class" + i, { kind: "class_feat" }, { kind: "printed" }).route),
+  );
+  const mixed = [paragon, ancestry, ...native.slice(3), adopt, ...native.slice(0, 3)];
+  const ordered = orderProviderRows(mixed);
+  expect(ordered).toEqual([adopt, ...native, paragon, ancestry]);
+  const grouped = accessGroups(ordered, (row) => ({
+    route:
+      "choice" in row && row.choice.kind === "access" ? row.choice.route : undefined,
+  }));
+  expect(grouped.flatMap((g) => g.items)).toEqual([
+    adopt,
+    paragon,
+    ancestry,
+    ...native,
+  ]);
+  expect(mixed[0]).toBe(paragon);
+  if (adopt.choice.kind !== "access") throw new Error();
+  expect(providerComparison([adopt.choice.route])?.timing).toBeUndefined();
+  expect(
+    orderProviderRows([
+      paragon,
+      {
+        ...adopt,
+        choice: { ...adopt.choice, item: { kind: "record", label: "unspecified" } },
+      },
+    ])[0],
+  ).toBe(paragon);
+});
+it("keeps every pick qualification and only combines timing for the same proven pair", () => {
+  const pick = (n: number) => ({
+    ...item(
+      "provider",
+      {
+        kind: "selectable",
+        selection: {
+          kind: "daily_fighter_feat",
+          pick: n,
+          maximum_level: n === 1 ? 8 : 14,
+          may_use_first_pick: n === 2,
+          expires_at_next_daily_preparations: true,
+        },
+      },
+      { kind: "offered", level: 15 },
+    ).route,
+    id: "pick" + n,
+    notes: ["Limitation " + n],
+  });
+  const one = pick(1),
+    two = pick(2);
+  expect(providerComparison([one, two], 2)).toMatchObject({
+    role: "Two daily choices",
+    timing: "Offered at level 15",
+    notes: ["Limitation 1", "Limitation 2"],
+  });
+  expect(providerComparison([one, { ...two, provider: "another" }])).toBeUndefined();
+  expect(providerComparison([one, { ...two, route_level: undefined }])).toBeUndefined();
+  expect(providerComparison([one], 4)?.notes).toContain("Printed level 2");
+});
+
+it("keeps exceptions when the ninth provider moves timing to a heading", () => {
+  const rows = Array.from({ length: 9 }, (_, i) =>
+    item(
+      String(i),
+      { kind: "archetype_feat", skill_feat: i === 0 },
+      { kind: "offered", level: 4 },
+    ),
+  );
+  const first = rows[0].route;
+  first.label = "Archetype skill feat";
+  first.notes = ["Only in this region"];
+  const flat = providerComparison([first], 1);
+  expect(accessGroups(rows.slice(0, 8), (row) => row)).toEqual([]);
+  expect(flat?.timing).toBe("Offered at level 4");
+  const [group] = accessGroups(rows, (row) => row);
+  expect(groupLabel(group, false)).toBe("Archetypes (9) · Offered at level 4");
+  expect(levelGroupFacts(first, flat)).toEqual([
+    "Archetype skill feat",
+    "Printed level 2",
+    "Only in this region",
+  ]);
+});
+
+it("only elides the typed pool in the matching native row and preserves authored notes", () => {
+  const { route } = item(
+    "A",
+    { kind: "ancestry_feat", trait_key: "a", pool: "A" },
+    { kind: "printed" },
+  );
+  route.notes = ["A ancestry feat pool"];
+  expect(providerComparison([route], 2, "A")?.notes).toEqual(route.notes);
+  expect(ancestryPoolNotes(route)).toEqual(["A ancestry feat pool"]);
+  route.notes = ["Additional restriction"];
+  expect(providerComparison([route], 2, "B")?.notes).toEqual([
+    "Additional restriction",
+    "A ancestry feat pool",
+  ]);
 });

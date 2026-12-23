@@ -60,6 +60,11 @@ export function progressionNeedsReload(error: unknown) {
   );
 }
 
+function validContinuation(page: { next_offset?: number | null }, offset = 0) {
+  const next = page.next_offset;
+  return next == null || (Number.isSafeInteger(next) && next > offset);
+}
+
 function matchesProgressionRead<Read extends ProgressionRead>(
   view: ProgressionView,
   read: Read,
@@ -72,16 +77,28 @@ function matchesProgressionRead<Read extends ProgressionRead>(
   const matches = (page: { entries: ProgressionAccessEntryView[] }) =>
     page.entries.every(({ requirements }) => requirements?.kind === expected);
   const result = view.result;
+  if (
+    "page" in result &&
+    !validContinuation(result.page, "offset" in read ? read.offset : 0)
+  )
+    return false;
   switch (result.kind) {
     case "overview":
     case "available_through": {
       const available = result.kind === "overview" ? result.available_through : result;
+      if (
+        !validContinuation(available.access_providers) ||
+        !validContinuation(available.ancestry_routes) ||
+        (result.kind === "overview" && !validContinuation(result.required_by))
+      )
+        return false;
       if (!matches(available.access_providers) || !matches(available.ancestry_routes))
         return false;
       return (
         result.kind !== "overview" ||
         !result.pool_preview ||
-        matches(result.pool_preview.page)
+        (validContinuation(result.pool_preview.page) &&
+          matches(result.pool_preview.page))
       );
     }
     case "access_providers":
@@ -150,6 +167,13 @@ function samePool(request: ProgressionPoolId, response: ProgressionPoolId) {
   }
 }
 
+function includePrerequisiteBranches(read: ProgressionRead, listPage: boolean) {
+  return (
+    read.kind === "graph_root" ||
+    (listPage && (read.kind === "overview" || read.kind === "prerequisites"))
+  );
+}
+
 export async function loadProgression<Read extends ProgressionRead>(
   recordKey: string,
   generation: string,
@@ -163,6 +187,9 @@ export async function loadProgression<Read extends ProgressionRead>(
       artifact_generation: generation,
       read,
       ...(listPage ? { list_page: true } : {}),
+      ...(includePrerequisiteBranches(read, listPage)
+        ? { include_prerequisite_branches: true }
+        : {}),
     },
     signal,
   );
@@ -190,6 +217,7 @@ export function progressionQuery<Read extends ProgressionRead>(
       recordKey,
       read,
       ...(listPage ? ["list"] : []),
+      ...(includePrerequisiteBranches(read, listPage) ? ["branches"] : []),
     ],
     queryFn: ({ signal }) =>
       loadProgression(recordKey, generation, read, signal, listPage),
@@ -315,42 +343,40 @@ export function progressionConnectionsQuery(
   });
 }
 
-const recordConnectionSections = [
-  {
-    direction: "incoming",
-    scope: "companion_access",
-    sectionKey: "companion_sources",
-  },
-  {
-    direction: "incoming",
-    scope: "declared_grants",
-    sectionKey: "granted_by",
-  },
-  {
-    direction: "outgoing",
-    scope: "companion_access",
-    sectionKey: "companion_access",
-  },
-  {
-    direction: "outgoing",
-    scope: "declared_grants",
-    sectionKey: "declared_grants",
-  },
-  { direction: "incoming", scope: "outcomes", sectionKey: "conditional_grants" },
-  { direction: "outgoing", scope: "outcomes", sectionKey: "outcomes" },
-] as const;
+// Fixed slots let the mounted List observe exactly the same reads as preparation.
+export type ConnectionRead = {
+  direction: ProgressionPathDirection;
+  scope: ProgressionConnectionScope;
+  sectionKey: SectionKind;
+  enabled: boolean;
+};
 
-function progressionConnectionSections(family: ProgressionFamilyDetails) {
-  return family.kind === "other" || family.kind === "archetype"
-    ? ([
-        {
-          direction: "incoming",
-          scope: "native_ancestry",
-          sectionKey: "native_ancestry",
-        },
-        ...recordConnectionSections,
-      ] as const)
-    : recordConnectionSections;
+function progressionConnectionSections(family?: ProgressionFamilyDetails) {
+  const read = (
+    direction: ProgressionPathDirection,
+    scope: ProgressionConnectionScope,
+    sectionKey: SectionKind,
+    eligible = true,
+  ): ConnectionRead => ({
+    direction,
+    scope,
+    sectionKey,
+    enabled: !!family && eligible,
+  });
+  return {
+    native: read(
+      "incoming",
+      "native_ancestry",
+      "native_ancestry",
+      family?.kind === "other" || family?.kind === "archetype",
+    ),
+    sources: read("incoming", "companion_access", "companion_sources"),
+    companions: read("outgoing", "companion_access", "companion_access"),
+    received: read("incoming", "declared_grants", "granted_by"),
+    grants: read("outgoing", "declared_grants", "declared_grants"),
+    influences: read("incoming", "outcomes", "conditional_grants"),
+    effects: read("outgoing", "outcomes", "outcomes"),
+  };
 }
 
 export function progressionListQueries(
@@ -427,7 +453,7 @@ type FeatSection = {
   selection: ProgressionFeatGroupSelection;
 };
 
-type RecordListSection =
+export type RecordListSection =
   | { kind: "class"; family: Extract<ProgressionFamilyDetails, { kind: "class" }> }
   | {
       kind: "ancestry";
@@ -439,12 +465,6 @@ type RecordListSection =
     }
   | FeatSection
   | { kind: "access-pool"; pool: ProgressionAccessPoolView; title: string }
-  | {
-      kind: "connection";
-      direction: ProgressionPathDirection;
-      scope: ProgressionConnectionScope;
-      sectionKey: SectionKind;
-    }
   | {
       kind: "prerequisites" | "available-through" | "required-by" | "ancestry-access";
     };
@@ -474,7 +494,8 @@ export function progressionListSelection(
     });
   }
   const additionalDependents = feats.some(({ pool }) => pool.kind === "archetype");
-  if (!overview || !family) return { sections, additionalDependents };
+  const connections = progressionConnectionSections(overview && family);
+  if (!overview || !family) return { sections, additionalDependents, connections };
 
   const {
     access_pools,
@@ -497,8 +518,6 @@ export function progressionListSelection(
   ].some((page) => page.entries.length > 0 || page.next_offset != null);
   if (available) sections.push({ kind: "available-through" });
 
-  const isEntryPool = ({ kind }: ProgressionAccessPoolView) =>
-    kind === "class_archetype_entries" || kind === "class_archetype_dedication";
   const addAccessPool = (pool: ProgressionAccessPoolView) =>
     sections.push({
       kind: "access-pool",
@@ -508,9 +527,6 @@ export function progressionListSelection(
           ? "Granted by the dedication"
           : pool.label,
     });
-  if (family.kind === "archetype") {
-    access_pools.filter(isEntryPool).forEach(addAccessPool);
-  }
   if (
     additionalDependents ||
     required_by.entries.length ||
@@ -527,20 +543,10 @@ export function progressionListSelection(
       (pool.kind === "class_feats" || pool.kind === "class_features")
     )
       continue;
-    if (
-      family.kind === "archetype" &&
-      (pool.kind === "archetype_feats" || isEntryPool(pool))
-    )
-      continue;
+    if (family.kind === "archetype" && pool.kind === "archetype_feats") continue;
     addAccessPool(pool);
   }
-  sections.push(
-    ...progressionConnectionSections(family).map((connection): RecordListSection => ({
-      kind: "connection",
-      ...connection,
-    })),
-  );
-  return { sections: [...sections, ...feats], additionalDependents };
+  return { sections: [...sections, ...feats], additionalDependents, connections };
 }
 
 export function progressionFeatGroupsQuery(
@@ -677,8 +683,8 @@ export async function prepareProgressionList(
     required.push(client.fetchInfiniteQuery(options));
     track(options.queryKey);
   }
-  for (const section of selection.sections) {
-    if (section.kind !== "connection") continue;
+  for (const section of Object.values(selection.connections)) {
+    if (!section.enabled) continue;
     void client.prefetchInfiniteQuery(
       progressionConnectionsQuery(
         client,
@@ -715,7 +721,9 @@ export function requirementOverviewQuery(key: string, generation: string) {
         view.key !== key ||
         view.result.kind !== "overview" ||
         view.result.node.subject.kind !== "requirement" ||
-        view.result.node.subject.key !== key
+        view.result.node.subject.key !== key ||
+        !validContinuation(view.result.incoming) ||
+        !validContinuation(view.result.outgoing)
       )
         throw invalidProgressionResponse();
       return view.result;
@@ -749,7 +757,7 @@ export function requirementConnectionsQuery(
         view.result.kind !== "connections" ||
         view.result.direction !== direction ||
         view.result.offset !== offset ||
-        (view.result.page.next_offset != null && view.result.page.next_offset <= offset)
+        !validContinuation(view.result.page, offset)
       )
         throw invalidProgressionResponse();
       return {
