@@ -7,9 +7,30 @@ import type {
 } from "../../generated/atlas";
 import { recordNavigationIdentity } from "./recordNavigationIdentity";
 
-// Repeated declarations may differ only by the source field that recorded
-// each occurrence. Count those for display, keeping all routes for graph
-// operations and any distinct condition, qualification or read destination.
+// The same fallback can describe several opaque conditions. Count identical
+// presentations without interpreting the predicates or combining source data.
+// Distinct wording, timing, qualifications and reading targets stay separate.
+function declarationKey(route: ProgressionAccessOccurrenceView) {
+  return JSON.stringify([
+    route.provider,
+    route.target,
+    route.label,
+    route.mechanism,
+    route.route_level,
+    route.printed_level,
+    route.notes,
+    route.award?.timing,
+    route.award?.description,
+    route.award?.receipt.occurrence,
+    route.evidence?.map(({ kind, navigation, occurrence }) => [
+      kind,
+      navigation,
+      occurrence,
+    ]),
+    qualificationDetails(route, "outgoing"),
+  ]);
+}
+
 export function declarationRows<T extends ProgressionPathAccessView>(
   routes: readonly T[],
 ) {
@@ -18,17 +39,7 @@ export function declarationRows<T extends ProgressionPathAccessView>(
   for (const route of routes) {
     const row = { route, count: 1 };
     if (routes.length > 1 && route.kind === "declared_grant" && route.award) {
-      const { award, evidence } = route;
-      const key = JSON.stringify({
-        ...route,
-        id: undefined,
-        award: { ...award, receipt: { ...award.receipt, field: undefined } },
-        evidence: evidence?.map((item) =>
-          item.kind === "grant" && item.location.field === award.receipt.field
-            ? { ...item, location: { ...item.location, field: undefined } }
-            : item,
-        ),
-      });
+      const key = declarationKey(route);
       const same = seen.get(key);
       if (same) {
         same.count++;

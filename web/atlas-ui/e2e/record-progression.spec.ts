@@ -5609,6 +5609,30 @@ test("counts identical declarations once per source without duplicating the rule
   ).toHaveCount(1);
 });
 
+test("shows one fallback reading for different unresolved declarations with the same source", async ({
+  page,
+}) => {
+  const path = "/characters/progression?record=feat-effects:VTJ8D23sOIfApEt3&view=";
+  await page.goto(path + "list");
+  const list = page.locator(".progression-list-reading");
+  for (const label of ["Enfeebled", "Stupefied"]) {
+    const row = list.locator(".record-progression__relation").filter({
+      has: page.getByRole("link", { name: label, exact: true }),
+    });
+    await expect(row.getByRole("link", { name: "Read rule", exact: true })).toHaveCount(
+      1,
+    );
+    await expect(row).toContainText("2 declarations");
+  }
+  await page.goto(path + "graph");
+  await graphEntry(page).getByRole("button", { name: "Details for Enfeebled" }).click();
+  const details = page.locator(".progression-graph__connection-layer");
+  await expect(details.getByText("2 declarations", { exact: true })).toBeVisible();
+  await expect(
+    details.getByRole("link", { name: "Read requirements rule" }),
+  ).toHaveCount(1);
+});
+
 test("waits for later declared choices before counting providers and keeps true grants separate", async ({
   page,
 }) => {
