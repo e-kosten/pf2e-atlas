@@ -1,0 +1,2499 @@
+{
+  "classfeatures:P3rO6yeGY7YbccRG": {
+    "title": "Animistic Practice",
+    "digest": "4726241869223275e67ea023dfaa69525fef30078322d42068ccdbbbb87ebb77",
+    "routes": [
+      {
+        "choice": "animistic-practice",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:7nbKDBGvwSx9T27G": {
+    "title": "Arcane School",
+    "digest": "0c721c741b8d192c67609bc2ae5f162d7d88e2022712348a64aeb6a8754ec662",
+    "routes": [
+      {
+        "choice": "wizard-arcane-school",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:M89l9FOnjHe63wD7": {
+    "title": "Arcane Thesis",
+    "digest": "596dd67c144544eddfab01b3839cd18572c5e2601b58054e7c2fb532a6f766e7",
+    "routes": [
+      {
+        "choice": "wizard-arcane-thesis",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:ONKUKCdsbGwhVoUb": {
+    "title": "Avenger",
+    "digest": "3938af5c6337d0a37bb5a59449faf35fd4b1266c84e8a8aedb617f1fd7ae6053",
+    "routes": [
+      {
+        "choice": "deity",
+        "mode": "patron",
+        "positions": [
+          3
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:ERwuazupczhUSZ73": {
+    "title": "Blessing of the Devoted",
+    "digest": "c50f93e0f4525a8869ee89b407f0323da9fa23d9da4b66c0641c7c9610e46e94",
+    "routes": [
+      {
+        "choice": "blessing-of-the-devoted",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:2goYo6VNbwC6aKF1": {
+    "title": "Bloodline",
+    "digest": "15e52c8e52c434b8d056cbaeb56c8172435242ff7f0008c63fb4eaaa11c99f88",
+    "routes": [
+      {
+        "choice": "sorcerer-bloodline",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:D4k8wuq1ncHFCBZz": {
+    "title": "Cause",
+    "digest": "67c7e341268ba1cd38a04b8503f149086fef15e71e263729dd813557d580932f",
+    "routes": [
+      {
+        "choice": "champion-cause",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:0fv6NVMZZ0peGL9e": {
+    "title": "Conscious Mind",
+    "digest": "e53e3d66c251a1bd9d7175d3d9a2c58bff3d06d561ce23e38da9fb7b33f805e0",
+    "routes": [
+      {
+        "choice": "psychic-conscious-mind",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:ehL7mnkqxN5wIkgu": {
+    "title": "Deity (Champion)",
+    "digest": "45ab002e649a60b08b441829b95f67546743c4b275016fe723c72b39b113b658",
+    "routes": [
+      {
+        "choice": "deity",
+        "mode": "champion",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:DutW12WMFPHBoLTH": {
+    "title": "Deity (Cleric)",
+    "digest": "4e7f572684b7db9689343b43afac68a00673fe73bd0beef9f6c0ea98688d5786",
+    "routes": [
+      {
+        "choice": "deity",
+        "mode": "devotion",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:GtxSH6TudkQoKToW": {
+    "title": "Divine Spark and Ikons",
+    "digest": "33d1340e87e1a0549177b09d481df7c93a34447111ca28365f6b36abe91dc127",
+    "routes": [
+      {
+        "choice": "exemplar-ikon",
+        "mode": "standard",
+        "positions": [
+          1,
+          3,
+          5
+        ],
+        "picks": 3
+      }
+    ]
+  },
+  "classfeatures:tyrBwBTzo5t9Zho7": {
+    "title": "Doctrine",
+    "digest": "6e36dfa4790f9a9a9dc5c916b45564675a6b448b5824873618587c61c33a2bf2",
+    "routes": [
+      {
+        "choice": "cleric-doctrine",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:yQY2griL1Sykw25V": {
+    "title": "Dominion Epithet",
+    "digest": "c77a880c664d2cb71e59a4813834d71808a374933147eb77dcb8dc29df05b145",
+    "routes": [
+      {
+        "choice": "exemplar-dominion-epithet",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:8STJEFVJISujgpMR": {
+    "title": "Druidic Order",
+    "digest": "3431ac91d5ee1829e563703c2cf11c6c6e529a4a1f6cdd4d7eaa46894ea90d1a",
+    "routes": [
+      {
+        "choice": "druid-order",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:qOEpe596B0UjhcG0": {
+    "title": "Eidolon",
+    "digest": "d72268e440aa5217582fa20c18a4db23c577f42d7335b5af1cc1ec85cecf4d83",
+    "routes": [
+      {
+        "choice": "summoner-eidolon",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:D8qtAo2w4jsqjBrM": {
+    "title": "Eldritch Trickster",
+    "digest": "f4629c59cec6035c786ed8faf385aef1994e5dcddd70b958783e342ac1db52b2",
+    "routes": [
+      {
+        "choice": "spellcasting-multiclass-archetype",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:pUkUC8HHom2DmYzz": {
+    "title": "Elemental Magic",
+    "digest": "993a6b75ddf7d6ca79acb368a1496cd1fa1c57ac8a29b071998102f348653a89",
+    "routes": [
+      {
+        "choice": "wizard-elemental-school",
+        "mode": "standard",
+        "positions": [
+          2
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:IPcdQAwJk0aZe5mg": {
+    "title": "Evolution Feat",
+    "digest": "d4fd9e8ee9eedcf31bb2b0feb05556f627b5ff96ba529ce4f18047eacdc85d9f",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "evolution",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:89zWKD2CN7nRu2xp": {
+    "title": "Experimental Spellshaping",
+    "digest": "9168e2df29357caf50470899edcdfbb93267463d96aaed799c3cb22cf4419c35",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "spellshape",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:VSQJtzQE6ikKdsnP": {
+    "title": "First Implement and Esoterica",
+    "digest": "6393a072fa197e4cbb1516070be32bc8f519a349e4db32febf9e767582a7e049",
+    "routes": [
+      {
+        "choice": "thaumaturge-implement",
+        "mode": "standard",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:o8QHrhc9MsWIoKUv": {
+    "title": "Fourth Gate's Threshold",
+    "digest": "b8d604d211782f09085c947677033047dc75a1a4e5d5bef640d991c1bf37751a",
+    "routes": [
+      {
+        "choice": "kineticist-kinetic-gate",
+        "mode": "standard",
+        "positions": [
+          3
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:vEiENk0IzuzRQesp": {
+    "title": "Gate's Threshold",
+    "digest": "344854c5c6ba77648712f529800a6ae63dab2279ec4c32233a6fdfb96a4e20d2",
+    "routes": [
+      {
+        "choice": "kineticist-kinetic-gate",
+        "mode": "standard",
+        "positions": [
+          3
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:LDqVxLKrwEqSegiu": {
+    "title": "Gunslinger's Way",
+    "digest": "c94df7073033465b0b09d0edb00784403bd5083d2831d6d670b8bd25b4b1fe24",
+    "routes": [
+      {
+        "choice": "gunslinger-way",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:mzkkj9LEWjJPBhaq": {
+    "title": "Hunter's Edge",
+    "digest": "dcb660ead489485019de13d12a9537c0d73bb0383bc39764b5060bdc760b651a",
+    "routes": [
+      {
+        "choice": "ranger-hunters-edge",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:FTeIs1Z1Qeli4BIF": {
+    "title": "Hybrid Study",
+    "digest": "87fd12a696112138facb74ac03359b96f26c047cbab444816048bb909def44f2",
+    "routes": [
+      {
+        "choice": "magus-hybrid-study",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:jIAgXe2FetAKBwt7": {
+    "title": "Innovation",
+    "digest": "c23f25400c28e09de900f7a40db69c8353f3d16481bccfefc489d99f69a616f6",
+    "routes": [
+      {
+        "choice": "inventor-innovation",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:dU7xRpg4kFd01hwZ": {
+    "title": "Instinct",
+    "digest": "c0477679737b9347472165fc3eb28245f774fc7eda85ddbca912e0e145f1c0ef",
+    "routes": [
+      {
+        "choice": "barbarian-instinct",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:IDBB44egwiQ4qZNh": {
+    "title": "Kinetic Gate",
+    "digest": "202ded4ac408330dfe2b5c3ebc7937e21a2995b6f76ede39c1da6bde1edb17b0",
+    "routes": [
+      {
+        "choice": "kineticist-kinetic-gate",
+        "mode": "standard",
+        "positions": [
+          3,
+          5
+        ],
+        "picks": 2
+      }
+    ]
+  },
+  "classfeatures:uhHg9BXBiHpL5ndS": {
+    "title": "Methodology",
+    "digest": "070e2700b6199158c2b630ba7bd6124f126f50eb307d9f65c7549b0deae2a62a",
+    "routes": [
+      {
+        "choice": "investigator-methodology",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:AIOBWGOS4nkfH3kW": {
+    "title": "Muses",
+    "digest": "a151689f3c14c553f24b95e1d48e5f438f660674c14c07665d122dd845e96f0a",
+    "routes": [
+      {
+        "choice": "bard-muse",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:PRJYLksQEwT39bTl": {
+    "title": "Mystery",
+    "digest": "1e70b9426a6f6584736596f6af0a4ced4e08daf9a40a4988cce194534f8efb5d",
+    "routes": [
+      {
+        "choice": "oracle-mystery",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:KPtF29AaeX2sJW0K": {
+    "title": "Patron",
+    "digest": "076f36494c09880144b78efa5e91e8b7ef2f99205e87e3ce8017f16e34705945",
+    "routes": [
+      {
+        "choice": "witch-patron",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:cU2ofQLj7pg6wTSi": {
+    "title": "Research Field",
+    "digest": "f8bdcde7866f7e256c779086e3f6c075625e83f03e7fcce0d3ad5c04dbeaae18",
+    "routes": [
+      {
+        "choice": "alchemist-research-field",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:uGuCGQvUmioFV2Bd": {
+    "title": "Rogue's Racket",
+    "digest": "6d5ec4c4c44175e36e3a83601b0cec042e59409207e029cf10b5a07a827e6d40",
+    "routes": [
+      {
+        "choice": "rogue-racket",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:Mlane2mQ7gCFQrfw": {
+    "title": "Root Epithet",
+    "digest": "6e19dd98f75bbbed11c7df84706ec5d7044f288c817791af6110d0e7afa9e24a",
+    "routes": [
+      {
+        "choice": "exemplar-root-epithet",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:aYWPtW5T4Lx07Occ": {
+    "title": "School of Thassilonian Rune Magic",
+    "digest": "05cd8abbf571cf2984fd487967732fb539e700e754a222de97c7efd44cabe4e5",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "specialization",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:xYYhJtGhFSWNifcO": {
+    "title": "School of Unified Magical Theory",
+    "digest": "a05e926f40b770a3d70bf9ece4d9f775e0eaae0ac72d12ea2fb9a96b9bb6e507",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "wizard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:N5Gnf73TvuO6Reoj": {
+    "title": "Second Gate's Threshold",
+    "digest": "36d2c014b66c06c4dc03512e57b3ffd47085225e585c66006ae69d4026b05c8e",
+    "routes": [
+      {
+        "choice": "kineticist-kinetic-gate",
+        "mode": "standard",
+        "positions": [
+          3
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:Z8WpDAdAXyefLB7Q": {
+    "title": "Second Implement",
+    "digest": "89cea3f3a256ffa277621670a14c17bc103f28043236d86c1cd067fa8cabde78",
+    "routes": [
+      {
+        "choice": "thaumaturge-implement",
+        "mode": "another",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:8AdMvVrcx40iaMwT": {
+    "title": "Sovereignty Epithet",
+    "digest": "9777a97fac4e40cd12201b2f4e043f63ee4a35a36a1aee1ac3794966c2125f1d",
+    "routes": [
+      {
+        "choice": "exemplar-sovereignty-epithet",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:79ZetrRF6S01P4Vf": {
+    "title": "Subconscious Mind",
+    "digest": "da1eecdc9e6c6e2b55fadfcd5a3b58125ed837ffbbc4bde1ed68ecdcb9b088b7",
+    "routes": [
+      {
+        "choice": "psychic-subconscious-mind",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:beW1OqibVQ3fBvRw": {
+    "title": "Swashbuckler's Style",
+    "digest": "ff4ebd86ca9d210982900bc9a6171efe47e22681bcf4979cf3d552f9538b4ca1",
+    "routes": [
+      {
+        "choice": "swashbuckler-style",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:GfQ5MngIn74OYhQL": {
+    "title": "Third Gate's Threshold",
+    "digest": "b64f95d36ebe187f3b76f9dd155d057d9a1cab041513d5092e8e5af82d2f5eb3",
+    "routes": [
+      {
+        "choice": "kineticist-kinetic-gate",
+        "mode": "standard",
+        "positions": [
+          3
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:zxZzjN2T53wnH4vU": {
+    "title": "Third Implement",
+    "digest": "628c50dc61fb2882ed6978dcdc491b128cfe864ce697b89a37fd6faa9468d4c4",
+    "routes": [
+      {
+        "choice": "thaumaturge-implement",
+        "mode": "another",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:QOOwC3S41CKGkxlN": {
+    "title": "Vindicator",
+    "digest": "03c92104b3ac8694686e975c5fe4df64fa8d70ed797c4b89e52e3f619d19e11f",
+    "routes": [
+      {
+        "choice": "deity",
+        "mode": "patron",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:RDObXSPRehPF09cm": {
+    "title": "Late Awakener",
+    "digest": "7d8843a42995acce1e3aa99066d1d8ba8757f1998cbe81fc164bf760f08d7c25",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "animal_heritage",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:eVn6hBjNjTB4liKw": {
+    "title": "Chosen of Lamashtu",
+    "digest": "75681cce7ccd2abb01deb16f5b2cd755b448e9841a706f332a95d0b762dd5b5f",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "goblin_heritage",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:Z56DtGBd3AcZOCeG": {
+    "title": "Cultural Adaptability",
+    "digest": "261b89d762d59676c00978d497ccb8b8fffc9e0d0620022527b2b41891c30c28",
+    "routes": [
+      {
+        "choice": "adopted-ancestry",
+        "mode": "cultural",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "feats-srd:ihN8gkHSdPG9Trte"
+      }
+    ]
+  },
+  "feats-srd:qUZnrueC2a0zf95N": {
+    "title": "Runtsage",
+    "digest": "fc52cf5f18de07600831a5b046e49593c6ff59d632d17d3376398fa5208ebe48",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "goblin",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "feats-srd:ihN8gkHSdPG9Trte"
+      }
+    ]
+  },
+  "feats-srd:Ht6b8H9DpA9lWzAg": {
+    "title": "Advanced General Training",
+    "digest": "d75f1c327d2cd27b91af41077ee8b9e4d348bf353b2eafce7203923725421db6",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "advanced_general",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:XphnZlPp7jEqeyeo": {
+    "title": "Remnants of the Past",
+    "digest": "2098d48e51accd76c9daf6cf573309b7c2bc247c0f0e60c5624e66c6c121c5ea",
+    "routes": [
+      {
+        "choice": "adopted-ancestry",
+        "mode": "remnants",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "feats-srd:ihN8gkHSdPG9Trte"
+      }
+    ]
+  },
+  "feats-srd:HTy9bQsVkKnS8bLT": {
+    "title": "As in Life, So in Death",
+    "digest": "672ecab59c16d00a5f23361dbe3a4b37e9dc10f7e3dfa0cd9cefa24cfdcabf9c",
+    "routes": [
+      {
+        "choice": "adopted-ancestry",
+        "mode": "previous",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "feats-srd:ihN8gkHSdPG9Trte"
+      }
+    ]
+  },
+  "feats-srd:oM5TORDkpchJF0R2": {
+    "title": "Scion of Many Planes",
+    "digest": "aac73afd5bb7d758174c34762d7e44eeef503c6796bfa6ce280d70b02f20b3b4",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "lineage",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:WVU0c8rgcpGSRqSi": {
+    "title": "Barbarian Dedication",
+    "digest": "dd9432aa25c530b08fb9ee68a8d7d02a8438b480a9d9b5c4cdcc327864562cd3",
+    "routes": [
+      {
+        "choice": "barbarian-instinct",
+        "mode": "reduced",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:dIH771mt4PcVTyAs": {
+    "title": "Bard Dedication",
+    "digest": "6d8fd465c32ddfdcf96a7589a655cf673a186ada5e5536b449140b056c285f26",
+    "routes": [
+      {
+        "choice": "bard-muse",
+        "mode": "reduced",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:0YjetnLVIUz9zQt5": {
+    "title": "Champion Dedication",
+    "digest": "3bec0d1d66a5899100b8232dfadb478b0e4d9feed40ed0ee96519c3c967f9f77",
+    "routes": [
+      {
+        "choice": "champion-cause",
+        "mode": "existing_deity",
+        "positions": [
+          5
+        ],
+        "picks": 1
+      },
+      {
+        "choice": "deity",
+        "mode": "champion",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:ehL7mnkqxN5wIkgu"
+      }
+    ]
+  },
+  "feats-srd:lix0Utu4g8mQ0ZtI": {
+    "title": "Devout Blessing",
+    "digest": "0e05e4613fadad402c363648b3f61f41e88f170089f01cc8cdfd268480f38a7b",
+    "routes": [
+      {
+        "choice": "blessing-of-the-devoted",
+        "mode": "devout",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:smCDaPlpRDA47xjK": {
+    "title": "Cleric Dedication",
+    "digest": "82f9cafde8362fe26dd61b0d761fd8fc6088f5d26f37c6d929b9cb6be1773349",
+    "routes": [
+      {
+        "choice": "deity",
+        "mode": "devotion",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:DutW12WMFPHBoLTH"
+      }
+    ]
+  },
+  "feats-srd:vhw3n86TEs6laopA": {
+    "title": "Druid Dedication",
+    "digest": "a929abc9c1d06e9af1be7f9ccd52c529026af457cb69cc31e805e9ed0188f1c6",
+    "routes": [
+      {
+        "choice": "druid-order",
+        "mode": "reduced",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:qvWmW5JWpVBDyGqe": {
+    "title": "Exemplar Dedication",
+    "digest": "5ba3a9d5bb6247aeebeff8b15f737d2ff1cf2e623aa7078c4d573379b547e483",
+    "routes": [
+      {
+        "choice": "exemplar-ikon",
+        "mode": "reduced",
+        "positions": [
+          1
+        ],
+        "picks": 1,
+        "via": "classfeatures:GtxSH6TudkQoKToW"
+      }
+    ]
+  },
+  "feats-srd:mE1MF5CvZUS1b0lq": {
+    "title": "Second Ikon",
+    "digest": "1c93d11642434953b41ca9e0ebebc4ed8f99e8fc77ea321ad31892750e91bb76",
+    "routes": [
+      {
+        "choice": "exemplar-ikon",
+        "mode": "another",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:USt0jwK8XI5loG4E": {
+    "title": "Gunslinger Dedication",
+    "digest": "88a0acd0f3712e68fac2268d5adc9e28c2ff40164c2342f57d44a4559ae1b21a",
+    "routes": [
+      {
+        "choice": "gunslinger-way",
+        "mode": "reduced",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:JIpjpZ8VneQomkZw": {
+    "title": "Inventor Dedication",
+    "digest": "28465a28c96ea538929f5a8bcbceca408a5fffd019de4f717ece031a2005a40e",
+    "routes": [
+      {
+        "choice": "inventor-innovation",
+        "mode": "reduced",
+        "positions": [
+          2
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:s1eEtrNBBHpXJlEz": {
+    "title": "Add Element",
+    "digest": "9199da0e6d5912eee821e6c44f342091a629178d63a6631b88f2756ba1e53701",
+    "routes": [
+      {
+        "choice": "kineticist-kinetic-gate",
+        "mode": "another",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:CbfszeYw3cf99kdv": {
+    "title": "Kineticist Dedication",
+    "digest": "b24bb560d285dec2ed646ea35050b1849080f880cb662435353eef7587eaf94b",
+    "routes": [
+      {
+        "choice": "kineticist-kinetic-gate",
+        "mode": "reduced",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:XmvIQ4iJ2euOgLYb": {
+    "title": "Mortal Herald Dedication",
+    "digest": "6555bc62c3779855e2cd48454b414e6caa7b64de1d6de62a4f4aeec5c50c8b94",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "individual",
+        "positions": [],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:OUNj8nXTHwGcEdlh": {
+    "title": "Oracle Dedication",
+    "digest": "0be78b70fc8eb8357c9bb2e482b9130506cac0ce6fc09a3d02b0adc74ae3d910",
+    "routes": [
+      {
+        "choice": "oracle-mystery",
+        "mode": "reduced",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:OW3W2vMARiojda7e": {
+    "title": "Psychic Dedication",
+    "digest": "11d28f3ad5c494ad769c1aa4285f97bf363479713814243f148142e1a01bf2c7",
+    "routes": [
+      {
+        "choice": "psychic-conscious-mind",
+        "mode": "reduced",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:bCWieNDC1CD35tin": {
+    "title": "Rogue Dedication",
+    "digest": "96a355d1b7ca77ae5fe48a6ce05fa12728a9bb2d5d085869b4034f3b05e309a0",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "skill",
+        "positions": [
+          3
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:c9rhGmKft1BVT4JO": {
+    "title": "Skill Mastery",
+    "digest": "bcd9933b4caf30157c4e683cde8ab90dcab1f5abe2982fd963f2e8dd2c4256e7",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "skill",
+        "positions": [
+          4
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:5UQagWB13Z8xR5Z6": {
+    "title": "Sorcerer Dedication",
+    "digest": "53df560eeb0e42e100fdf41d8fd73f54bfa1c3e40aa0d1d6977eb993210b4715",
+    "routes": [
+      {
+        "choice": "sorcerer-bloodline",
+        "mode": "reduced",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:IUQPZnHQYQbnxFzo": {
+    "title": "Elemental Existence",
+    "digest": "e49759194f25262499044cfb734faad4010b987020c33f48c8300444d5ca5f44",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "oread",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "feats-srd:ihN8gkHSdPG9Trte"
+      }
+    ]
+  },
+  "feats-srd:SwzPqEsLzZpNufvm": {
+    "title": "Summoner Dedication",
+    "digest": "1ba4ecd5a5d8be734ecf5a22b3322fa708823a6e1ad8e094557d88deeda75a88",
+    "routes": [
+      {
+        "choice": "summoner-eidolon",
+        "mode": "reduced",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:qOEpe596B0UjhcG0"
+      }
+    ]
+  },
+  "feats-srd:eAlrvPVb8qt8Lruw": {
+    "title": "Swashbuckler Dedication",
+    "digest": "1e81e2d6ba92243fe9688fdd04bbec87f56a91c4d209bd0ad2a1a31cd56ad352",
+    "routes": [
+      {
+        "choice": "swashbuckler-style",
+        "mode": "reduced",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:gQAQRHxpFKEkNQFs": {
+    "title": "Thaumaturge Dedication",
+    "digest": "275b2838cce46337a79f925b849dd7467eea7aafea0e605a31b554ed6050fd77",
+    "routes": [
+      {
+        "choice": "thaumaturge-implement",
+        "mode": "reduced",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:rNPeOwFZE5Ma18JJ": {
+    "title": "Social Purview",
+    "digest": "4e0b12db55c8e9d8be0f853ab56b0d83792f8b61c7c865be33ce7a4d944c1368",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "dedication",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:y0vdu6DGhKKElmE6": {
+    "title": "Witch Dedication",
+    "digest": "88aa4531cb404a2332275dbeb0cd8bbe1a55bf774b18a381242fe4d86b901c8d",
+    "routes": [
+      {
+        "choice": "witch-patron",
+        "mode": "reduced",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:a898miJnjgD93ZsX": {
+    "title": "Multifarious Muse",
+    "digest": "4f5844194150a6a2bfb0940661702b683ad5443cae3a56fd8864b1dd92a94061",
+    "routes": [
+      {
+        "choice": "bard-muse",
+        "mode": "additional_muse",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:VZczZNj3ozCj1Lzk": {
+    "title": "Second Blessing",
+    "digest": "090f98f6a0f7c4c596a8544a586145f3093637dcef3b3a7a6d569183cb124f90",
+    "routes": [
+      {
+        "choice": "blessing-of-the-devoted",
+        "mode": "another",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:yVC5pVZaWczYWGTa": {
+    "title": "Syncretism",
+    "digest": "7fe392a1aff06437b7e7b98a406191e9695ec31e492ea37ab3194a16be4bac1d",
+    "routes": [
+      {
+        "choice": "deity",
+        "mode": "secondary",
+        "positions": [],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:9onf3uGvZRnNLPR6": {
+    "title": "Order Explorer",
+    "digest": "006cf25615672387a39259da4244a00ee21ceda5569ba1767d7da9f7579695a9",
+    "routes": [
+      {
+        "choice": "druid-order",
+        "mode": "additional_order",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:z8ZtBvlXQ4VGCpJr": {
+    "title": "Additional Ikon",
+    "digest": "f8afbb18ee8f0f364fbf9684a3fda55fffa8d026220065c6cbb5d1d10e8d0203",
+    "routes": [
+      {
+        "choice": "exemplar-ikon",
+        "mode": "another",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:CN7tu5H6wTe9ENmO": {
+    "title": "Crossblooded Evolution",
+    "digest": "4423a2940244a631b470c8aba5a5d9df1f09a857330e3d501c0c1fed21c52d0c",
+    "routes": [
+      {
+        "choice": "sorcerer-bloodline",
+        "mode": "borrowed",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:wsq8nncD25Q1fRn2": {
+    "title": "Basic Lesson",
+    "digest": "b5a8e8aabef0a8c993999cfd053a6d4ede1e949bae45aea7066c042f20913280",
+    "routes": [
+      {
+        "choice": "witch-lesson",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "level": 2
+      }
+    ]
+  },
+  "feats-srd:qDfTqetM9UEpp8ty": {
+    "title": "Greater Lesson",
+    "digest": "4785b3e048fb7c77a108746587cbb8646ea994ca025dcfad57488562d7e66f4c",
+    "routes": [
+      {
+        "choice": "witch-lesson",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "level": 6
+      }
+    ]
+  },
+  "feats-srd:ZFkCMl63ogK55Otq": {
+    "title": "Major Lesson",
+    "digest": "394f2e7ae471d4f2f3ea06db84aaa84e59308aa33803b8531008201817fe2e6c",
+    "routes": [
+      {
+        "choice": "witch-lesson",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "level": 10
+      }
+    ]
+  },
+  "feats-srd:ihN8gkHSdPG9Trte": {
+    "title": "Adopted Ancestry",
+    "digest": "85fae6787d371a54af6f36a08736389843969d57329751a9663afa8fb1b37f95",
+    "routes": [
+      {
+        "choice": "adopted-ancestry",
+        "mode": "adopted",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:P9HCz0uR6xPHuw72": {
+    "title": "Multilingual",
+    "digest": "81836117ee763247dbfb3957da8201642c69393bc98a881751a2e3291b346f03",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "languages",
+        "positions": [],
+        "picks": 2
+      }
+    ]
+  },
+  "heritages:7gGcpQMqnZhBDZLI": {
+    "title": "Adaptive Anadi",
+    "digest": "b0a36ebbd6dafcdd99265581b21cc1e6198a1e75ed8bcfdf633f66f6519de299",
+    "routes": [
+      {
+        "choice": "adopted-ancestry",
+        "mode": "adaptive",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "feats-srd:ihN8gkHSdPG9Trte"
+      }
+    ]
+  },
+  "heritages:Nd9hdX8rdYyRozw8": {
+    "title": "Ancient Elf",
+    "digest": "de622d390c151a873c744bef31f40028e9b93afdd58ab670b1d231b363b86217",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "multiclass",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "heritages:hFBwsVcSnNCJoimo": {
+    "title": "Versatile Human",
+    "digest": "95af89067194996f2fea439c8187d308850e19d05639fca7cf4d6ad0fde33fba",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "general",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "heritages:pJ395g22dKNoufIK": {
+    "title": "Nascent",
+    "digest": "544eab084e2a54b25f87b68c8e4e57dae1fd609ff288bad42dc8cc8f3329d250",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "kashrishi",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:2IysodKQuf62jmd7": {
+    "title": "Tactics",
+    "digest": "66aa4c5585205759a3c3c51c0356177488fffcb92d08bc3eb4d91bf4f833ee5a",
+    "routes": [
+      {
+        "choice": "tactics",
+        "mode": "tactical",
+        "positions": [
+          0,
+          2,
+          4,
+          6,
+          8
+        ],
+        "picks": 5
+      }
+    ]
+  },
+  "feats-srd:e9iVLfL7KIfUG3NV": {
+    "title": "Commander Dedication",
+    "digest": "97d45aff0f3074ee5159dd11dff62c6b341ccb917e0de099991ae1b810b64ca9",
+    "routes": [
+      {
+        "choice": "tactics",
+        "mode": "two_tactics",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 2,
+        "via": "classfeatures:2IysodKQuf62jmd7"
+      }
+    ]
+  },
+  "feats-srd:ciI4pld6HFRUjFB6": {
+    "title": "Officer's Education",
+    "digest": "f64bee2f4912af2947bbb9470cd46c8c1aba929a3e2b50343f7bee95f41d1ebe",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "officer",
+        "positions": [
+          6
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:HYTaibaCGE85rhbZ": {
+    "title": "Runelord",
+    "digest": "d165728ed724d9c07340b64f920a4ac4a8276b34b77673b6e9aa51ae54f85907",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "specialization",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:aYWPtW5T4Lx07Occ"
+      }
+    ]
+  },
+  "classes:EizrWvUPMS67Pahd": {
+    "title": "Cleric",
+    "digest": "352075f15f436dd82f35e9a94072018452ae2bb97e45381799b12196ee4666dd",
+    "routes": [
+      {
+        "choice": "deity",
+        "mode": "devotion",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:DutW12WMFPHBoLTH"
+      },
+      {
+        "choice": "cleric-doctrine",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:tyrBwBTzo5t9Zho7"
+      }
+    ]
+  },
+  "classes:x8iwnpdLbfcoZkHA": {
+    "title": "Champion",
+    "digest": "f43db88876264bc10dbae406c819b5f40518be64fba295bc664bdecf85f64e19",
+    "routes": [
+      {
+        "choice": "champion-cause",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:D4k8wuq1ncHFCBZz"
+      },
+      {
+        "choice": "deity",
+        "mode": "champion",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:ehL7mnkqxN5wIkgu"
+      }
+    ]
+  },
+  "classes:3gweRQ5gn7szIWAv": {
+    "title": "Bard",
+    "digest": "3ecc76d9ea64f4504142e1517aa84d37ea1412234188ea9532924e44971d2fbf",
+    "routes": [
+      {
+        "choice": "bard-muse",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:AIOBWGOS4nkfH3kW"
+      }
+    ]
+  },
+  "classes:15Yc1r6s9CEhSTMe": {
+    "title": "Sorcerer",
+    "digest": "2cc1c50a4c55dc7616bb67b10875736ef74a2dd8e86bcc4ae62dba145b46dccc",
+    "routes": [
+      {
+        "choice": "sorcerer-bloodline",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:2goYo6VNbwC6aKF1"
+      }
+    ]
+  },
+  "classes:30qVs46dVNflgQNx": {
+    "title": "Inventor",
+    "digest": "93a440fbc6fdf8add837ab5f720047c4946f393d13e4144ba8ad628c15f609e5",
+    "routes": [
+      {
+        "choice": "inventor-innovation",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:jIAgXe2FetAKBwt7"
+      }
+    ]
+  },
+  "classes:bYDXk9HUMKOuym9h": {
+    "title": "Witch",
+    "digest": "c493bfb6a535f189882532bcd85fdb838faaf558c34082422f406d6903d2c7cd",
+    "routes": [
+      {
+        "choice": "witch-patron",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:KPtF29AaeX2sJW0K"
+      }
+    ]
+  },
+  "classes:YtOm245r8GFSFYeD": {
+    "title": "Summoner",
+    "digest": "53391b43b62bae4eb7aeabc099ac49884e1dcb1b2e3f0be7a940369644b2b8e6",
+    "routes": [
+      {
+        "choice": "summoner-eidolon",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:qOEpe596B0UjhcG0"
+      }
+    ]
+  },
+  "classes:vZ0jL7pwthV2pm4A": {
+    "title": "Exemplar",
+    "digest": "938272b05bc6b7ee04cc4df4b4945b00dc46e1813a0a9c0523bc557305881387",
+    "routes": [
+      {
+        "choice": "exemplar-ikon",
+        "mode": "standard",
+        "positions": [
+          1,
+          3,
+          5
+        ],
+        "picks": 3,
+        "via": "classfeatures:GtxSH6TudkQoKToW"
+      }
+    ]
+  },
+  "classes:Y5GsHqzCzJlKka6x": {
+    "title": "Thaumaturge",
+    "digest": "9facd8de0ff602298f5f26f9fd51caed6582460251c4fe1369f56d10fcc900c5",
+    "routes": [
+      {
+        "choice": "thaumaturge-implement",
+        "mode": "standard",
+        "positions": [
+          1
+        ],
+        "picks": 1,
+        "via": "classfeatures:VSQJtzQE6ikKdsnP"
+      }
+    ]
+  },
+  "classes:7s57JDCaiYYCAdFx": {
+    "title": "Druid",
+    "digest": "0e5fb740eeb1b96b6f979b4c57381232b16df651f89705346ad5fad4a2d5315a",
+    "routes": [
+      {
+        "choice": "druid-order",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:8STJEFVJISujgpMR"
+      }
+    ]
+  },
+  "classes:Oyee5Ds9uwYLEkD0": {
+    "title": "Commander",
+    "digest": "999489d76c2e6daad2570d7085dd9959aedcba583eb40688e0bcebae60736b7d",
+    "routes": [
+      {
+        "choice": "tactics",
+        "mode": "tactical",
+        "positions": [
+          0,
+          2,
+          4,
+          6,
+          8
+        ],
+        "picks": 5,
+        "via": "classfeatures:2IysodKQuf62jmd7"
+      }
+    ]
+  },
+  "classes:Z9li154CPNmun29Q": {
+    "title": "Gunslinger",
+    "digest": "3189a8ddb1915747a2820724f2483aa0cb7334bbdc60f81cd18544c60f1aa348",
+    "routes": [
+      {
+        "choice": "gunslinger-way",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:LDqVxLKrwEqSegiu"
+      }
+    ]
+  },
+  "classes:pWHx4SXcft9O2udP": {
+    "title": "Oracle",
+    "digest": "414f5ddd35a548fb4754b025e7cc88dc9c2a7e56a33f26ee6570fd97995db11a",
+    "routes": [
+      {
+        "choice": "oracle-mystery",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:PRJYLksQEwT39bTl"
+      }
+    ]
+  },
+  "classes:Inq4gH3P5PYjSQbD": {
+    "title": "Psychic",
+    "digest": "a46087c7347a27525c863b8250722d988e087050433e5df33da3fec492c4bacc",
+    "routes": [
+      {
+        "choice": "psychic-conscious-mind",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:0fv6NVMZZ0peGL9e"
+      },
+      {
+        "choice": "psychic-subconscious-mind",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:79ZetrRF6S01P4Vf"
+      }
+    ]
+  },
+  "classes:RggQN3bX5SEcsffR": {
+    "title": "Kineticist",
+    "digest": "f53697b917ebbe1019279a96f98255ab4192583a49ed46d205e4d57fc7094e4b",
+    "routes": [
+      {
+        "choice": "kineticist-kinetic-gate",
+        "mode": "standard",
+        "positions": [
+          3,
+          5
+        ],
+        "picks": 2,
+        "via": "classfeatures:IDBB44egwiQ4qZNh"
+      }
+    ]
+  },
+  "classes:XwfcJuskrhI9GIjX": {
+    "title": "Alchemist",
+    "digest": "79813584ae23f943a8f9c42bdbdb681449c52772bf7399f9d3c8d40b3c2e0305",
+    "routes": [
+      {
+        "choice": "alchemist-research-field",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:cU2ofQLj7pg6wTSi"
+      }
+    ]
+  },
+  "classes:HQBA9Yx2s8ycvz3C": {
+    "title": "Magus",
+    "digest": "ac6a519759a2082a638f273b6db666ad948270ffd6cfc6b45fb127c28943697c",
+    "routes": [
+      {
+        "choice": "magus-hybrid-study",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:FTeIs1Z1Qeli4BIF"
+      }
+    ]
+  },
+  "classes:LO9STvskJemPkiAI": {
+    "title": "Rogue",
+    "digest": "9e38bc18c5ca8b652b4c280b1e99085cd8925c70f41084318d816373aa3eb2a4",
+    "routes": [
+      {
+        "choice": "rogue-racket",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:uGuCGQvUmioFV2Bd"
+      }
+    ]
+  },
+  "classes:4wrSCyX6akmyo7Wj": {
+    "title": "Investigator",
+    "digest": "78172c67538d4cb21018be875e48f503e8bbb149e5d93b78e311e117b27cbf79",
+    "routes": [
+      {
+        "choice": "investigator-methodology",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:uhHg9BXBiHpL5ndS"
+      }
+    ]
+  },
+  "classes:RwjIZzIxzPpUglnK": {
+    "title": "Wizard",
+    "digest": "e3aa77c2325950e9a9325abdb2f16bb6795afe36074017b1e26e08500124c273",
+    "routes": [
+      {
+        "choice": "wizard-arcane-school",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:7nbKDBGvwSx9T27G"
+      },
+      {
+        "choice": "wizard-arcane-thesis",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:M89l9FOnjHe63wD7"
+      }
+    ]
+  },
+  "classes:YDRiP7uVvr9WRhOI": {
+    "title": "Barbarian",
+    "digest": "0b2b1561c9676da8a4858cbc8b18c527b2f9ef7c24ec083b1cf189d54e3df2e6",
+    "routes": [
+      {
+        "choice": "barbarian-instinct",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:dU7xRpg4kFd01hwZ"
+      }
+    ]
+  },
+  "classes:uJ5aCzlw34GGdWjp": {
+    "title": "Swashbuckler",
+    "digest": "f772503326e2ef43f00cbe9e64d7c5d3d51581a8bcdbb2f271849fe38cc7c7f1",
+    "routes": [
+      {
+        "choice": "swashbuckler-style",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:beW1OqibVQ3fBvRw"
+      }
+    ]
+  },
+  "classes:Yix76sfxrIlltSTJ": {
+    "title": "Ranger",
+    "digest": "ca75cf84872f5402ee46479b0093369ebf4562ec274de36672776cd7d7a75c9c",
+    "routes": [
+      {
+        "choice": "ranger-hunters-edge",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:mzkkj9LEWjJPBhaq"
+      }
+    ]
+  },
+  "classes:9KiqZVG9r5g8mC4V": {
+    "title": "Animist",
+    "digest": "519a8f950106a27567b83a0bf5de763cde431cf9146769436270f840095ae190",
+    "routes": [
+      {
+        "choice": "animistic-practice",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:P3rO6yeGY7YbccRG"
+      }
+    ]
+  },
+  "backgrounds:KLWxwhCOdqrbepbu": {
+    "title": "Child Of Notoriety",
+    "digest": "8c67c602d7b9e6f08f292ab5a9aa593757918ea79cbcc5ec79b1aa4f650eb1b9",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:KpFetnUqTiweypZk": "79d4577d925d192e2534eb31e08cb1c34b2f8ebb951135be1c64b9c94882c9d0",
+      "feats-srd:xQMz6eDgX75WX2ce": "4b35e07579090f444b44fb1bdda4fc79e653d49f67c536ae793f771577b966f2"
+    }
+  },
+  "backgrounds:Ods1qOZ8CTCru8XQ": {
+    "title": "Conservator",
+    "digest": "9d29172ea0914764558996e5bfae930db329d5c2bb3fa2a84cdbcc97e5fbc871",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:ASy9AKEIRxPYUi5o": "6c875aa10c50500ea185177fa94eac89eaebfc250daa56a472d7814ba94ab36e",
+      "feats-srd:W6Gl9ePmItfDHji0": "ba7d9914296c3eb58d2d2d2b8db4a7036755e26c6a85d5819df1dddd84c852b1"
+    }
+  },
+  "backgrounds:a57iBUZBQtXWZc36": {
+    "title": "Dedicated Delver",
+    "digest": "a3d359efd61ca5626ff71ae1cc1782c6919dbd39ac0602b7aaa55de6c3c60b2e",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:09PurtIanNUPfNRq": "9310a32222feddfd1b21f4eea348744dc3bc8ae4e4458fc92a5463ec644d153c",
+      "feats-srd:4tTkRyOQ0VuRBac3": "56dc484f09909d5ed2f1059aa85a9b9a5cd06ac1199007defd2acdc00b7e6a71"
+    }
+  },
+  "backgrounds:2zYdTia5t7w6J2ey": {
+    "title": "Historical Reenactor",
+    "digest": "7b9148736e44326e70f744a697a7348b3ed64333d5c425c58f17a5db69ac71b5",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:xqAdXRd2gSQcqp5E": "debdc097516df901def309696eaf125e77e6c2cc59d53e7a835155dd64d9d885",
+      "feats-srd:1Bt7uCW2WI4sM84P": "ffe03c13562cf7c136692050101789d4674f225ae6a33ed8b27f420675252377"
+    }
+  },
+  "backgrounds:rAvoo4cwdkWiGNe0": {
+    "title": "Professional Letter Writer",
+    "digest": "6db8c8c7b50dd71b6902c06a9f3cc733c90720a03ca9a141220cfbe6b41be8a1",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:QLeMH5mQgh28sa5o": "ac2e3a510f8e38a0c94194a193099e174b45558aad8a1e9e4a25bd445daeff49",
+      "feats-srd:P9HCz0uR6xPHuw72": "81836117ee763247dbfb3957da8201642c69393bc98a881751a2e3291b346f03"
+    }
+  },
+  "classfeatures:X11Y3T1IzmtNqGMV": {
+    "title": "Air Gate",
+    "digest": "190b10ddac39f02455121561f80175bf0731b3a6d62375ceecc1495617814af3",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "air_impulse",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:fpwtpm8pdwO1I6MO": {
+    "title": "Armor Innovation",
+    "digest": "2d458e5a2ad7551dc877a10d9c05435e824c5cd7660511c30619ca8d148f9b93",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "armor",
+        "positions": [
+          3
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:78HIjRbGoONMpF31": {
+    "title": "Breakthrough Innovation",
+    "digest": "daa904c4fda1e97facd8bbd6966cb8e0cb2bacb019538b6305d488a6454a5fab",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "classfeatures:svGLZdD4PF7miAKA": "f0447357fc17782a120dcd3ce9a8cfc10ae027bdad0c9529dedffea196e17f2c",
+      "classfeatures:dsy2w4LfjMIWgy5D": "8384014bcbdeb40cc704bfddd3f583358e22e697506ff6650f8bd5847702e745",
+      "classfeatures:xndlv9T3JgYYUtf8": "dc51f4d1cbc7b89fa5c6439dab99b8930bc580876cb28facb95d4b4ff8b1331f",
+      "classfeatures:OkxoJWrOXhM25mhi": "1070f20dcb0c7e0105fb999cfe73d85013af15ac93d5ab1e11a2fbfbc8473620",
+      "classfeatures:jHE4fPwU0sSIAjMo": "02c23e24895690d1f0b354b3c724026255cd146890b61b6099b9c68a55933215",
+      "classfeatures:5Xj38QeMKcFdrzqH": "f8b4edddc64fcb2a654f61e9e390ef8e4282c41b80b33d907a1daba07f5f9f19",
+      "classfeatures:sTWY6PLqr1X7icgZ": "0e2b9a766d977a291a92ed59580c112c4e9f97ab09637cac25ef7f0c138fa2fb",
+      "classfeatures:X3TtVdNhrydeQ3SX": "3258bd2182223a08a1247f0f726e4239b808d0c1ab7d4841e380794af3066f7a",
+      "classfeatures:ySkTxnoNuDluk6Cb": "0d0c64812607e046e8e45b158ed9f1d7e56d059525ebf709333af5589ff0b8de",
+      "classfeatures:hxjdHBJHaB47mBUT": "23f1e7990b20d3654bc0463214da01771e744ad1129ea813e7175d34111a7a21",
+      "classfeatures:T3742fu7oIM3W6Gz": "81f2153a194d782cebc09588c352ea1e4be462267ebc76309e92b4d03b5222a8",
+      "classfeatures:yEfHCwsbsbP6K13Q": "f7921e25d74c404e22e5a7bce6e7773a5269913c7995b928bc7b8fb596f8aeab",
+      "classfeatures:V5qmKLmI3RL68RGb": "9d0fa2b4db30f84fbb197ce7f059116399d0a4d15813c62675a0f83a4088d901",
+      "classfeatures:hwqaS9m2RwGe0kJk": "b78527268f8be4ce99034aeead08a0d48e0f56932da0758c1f6649de438c7a1a",
+      "classfeatures:SRS8102DGTzJ4NmC": "1de905ffe2bb5a645ff7b06c672fc963156a61dbda7d9cc77a8cf9aa7828f4ad",
+      "classfeatures:P1GbGEePC8zDi8K4": "2a23c7093bbf2ebf7092ef461332bc22953d9ae64235b8f3d10aedd3db1063d8",
+      "classfeatures:7Zw83ysONrNhJMr8": "52938d1aef1601c0970d47bf74f74a81642f1344755716e9144f941b7becd75a",
+      "classfeatures:h1hNr4jABip2ERDd": "2f2d67f3bcbc5c8960af7e0a2623136d275fd25b4a54a880fd10d8c74b6e73c6",
+      "classfeatures:tPL4lrGLCB5XbgeV": "3e9651d3e0559fad4f396489805a387d08fe1f6d2b8df2058ba2943b456b1fde",
+      "classfeatures:y62b9R6RUBbkZECA": "4ca043eaa76f2ba74ec51bed732d7677b7162e11cb60439e1776dd67842f875a",
+      "classfeatures:ptBLVvRqn1fA3A4l": "b9596728920c356f8095f5fc6aaa9147ffa39d3e3e765d798f6d4740cb291b4a",
+      "classfeatures:WxkZMlETXo165XnC": "7c8345caf0c010fc0298874094e6642a5b31a15c064e1b2ad2b6e5fc34281083",
+      "classfeatures:O3r84Uv6HytaSIbX": "94b57a32bd81d2985c7e4186dcd9cf5cfe89e689d359e7d15c8bd3e760f84de6",
+      "classfeatures:qIOKqT93h6CX6V4k": "8bafdeae6aedd5ecbad22f68cf7c0a819cb4102279262ce4f6cd8d87f1ef045b",
+      "classfeatures:O9wpXEKtKYJOMIlK": "1d2a969ed0876f43c6ea701999ba1c6bd02c3b33f97dbc099e999c06918e32d6",
+      "classfeatures:Z1au5zxYcjZvdQpd": "2de8077dac19df981d60e7eb75d8a3b34661558793c5db0d750fbec8b5f94109",
+      "classfeatures:R8cfRNPdaCkd2bud": "d09d0dfa195de3f63ffe1ded212c919197e1dc11db5694b6442713a6b096cc44",
+      "classfeatures:Nbg4ZllDI9uCowZL": "f73d4e8312f75229f50e03e692585ade5f21236a8cb32368e8e688859919570b",
+      "classfeatures:qwhfPgE2tTW0hvPe": "d76d98f73e3a107608da6c278807bda417af8086f127e16a6bb1927ac243d542",
+      "classfeatures:pSXlZggdCCbkQqNr": "10a674edc3721df9c18b22cdfd4a56845f5a11ee8e94086765c92eefaffc6cd8",
+      "classfeatures:fOulT6iKVqIK4jJX": "cd7c839bbb2125c55c172b6e2354f4502624323eb095e2c6c8bf7916f70b15ee",
+      "classfeatures:ZCfPjOn6JJ8Zrgvg": "a163957fdf2a7e3d0982d132eea8a8af1903fa2bc3b8d7c857a8e8bed82505eb"
+    }
+  },
+  "classfeatures:dEm00L1XFXFCH2wS": {
+    "title": "Earth Gate",
+    "digest": "4a3c1bad19837a3d6034edc33f4f27e097bb9d4a188dbc14e3483dc3245ecc3d",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "earth_impulse",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:PfeDtJBJdUun0THS": {
+    "title": "Fire Gate",
+    "digest": "a849f96c74c393e35da57b2a730e94706ed7f06bf00e2374371909eb6022812d",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "fire_impulse",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:k7M9jedvt31AJ5ZR": {
+    "title": "Fury Instinct",
+    "digest": "8b1eac967fa49243d28470cdaa12ddfd689300858556e8d3bd3e752f0d4497b3",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "fury",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:21JjdNW0RQ2LfaH3": {
+    "title": "Metal Gate",
+    "digest": "8f381933a0a3bac7a2bbdf1d82c23e22352d5aa508f7b3e4f1cc900d544b6155",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "metal_impulse",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:tXbadIT3LzwuSR19": {
+    "title": "Revolutionary Innovation",
+    "digest": "e6015606d8b4a6c7ac08441e5aeb580728df9ca38f32d9b15a17ec98dec94742",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "classfeatures:svGLZdD4PF7miAKA": "f0447357fc17782a120dcd3ce9a8cfc10ae027bdad0c9529dedffea196e17f2c",
+      "classfeatures:dsy2w4LfjMIWgy5D": "8384014bcbdeb40cc704bfddd3f583358e22e697506ff6650f8bd5847702e745",
+      "classfeatures:xndlv9T3JgYYUtf8": "dc51f4d1cbc7b89fa5c6439dab99b8930bc580876cb28facb95d4b4ff8b1331f",
+      "classfeatures:OkxoJWrOXhM25mhi": "1070f20dcb0c7e0105fb999cfe73d85013af15ac93d5ab1e11a2fbfbc8473620",
+      "classfeatures:jHE4fPwU0sSIAjMo": "02c23e24895690d1f0b354b3c724026255cd146890b61b6099b9c68a55933215",
+      "classfeatures:5Xj38QeMKcFdrzqH": "f8b4edddc64fcb2a654f61e9e390ef8e4282c41b80b33d907a1daba07f5f9f19",
+      "classfeatures:sTWY6PLqr1X7icgZ": "0e2b9a766d977a291a92ed59580c112c4e9f97ab09637cac25ef7f0c138fa2fb",
+      "classfeatures:X3TtVdNhrydeQ3SX": "3258bd2182223a08a1247f0f726e4239b808d0c1ab7d4841e380794af3066f7a",
+      "classfeatures:ySkTxnoNuDluk6Cb": "0d0c64812607e046e8e45b158ed9f1d7e56d059525ebf709333af5589ff0b8de",
+      "classfeatures:hxjdHBJHaB47mBUT": "23f1e7990b20d3654bc0463214da01771e744ad1129ea813e7175d34111a7a21",
+      "classfeatures:T3742fu7oIM3W6Gz": "81f2153a194d782cebc09588c352ea1e4be462267ebc76309e92b4d03b5222a8",
+      "classfeatures:yEfHCwsbsbP6K13Q": "f7921e25d74c404e22e5a7bce6e7773a5269913c7995b928bc7b8fb596f8aeab",
+      "classfeatures:hwqaS9m2RwGe0kJk": "b78527268f8be4ce99034aeead08a0d48e0f56932da0758c1f6649de438c7a1a",
+      "classfeatures:SRS8102DGTzJ4NmC": "1de905ffe2bb5a645ff7b06c672fc963156a61dbda7d9cc77a8cf9aa7828f4ad",
+      "classfeatures:vUt71oX9QNLAUmZn": "9f53541f72259534b907e0378d934d4b48fea527f5da5443879c8f96ca746bb5",
+      "classfeatures:HC99e4WoM36W3lrL": "7ea79968967401cd23ebe8eb09208a83bb30fa7fa6f0954a328795e54b880c98",
+      "classfeatures:82rxCGBb5qf9fwbp": "77f8b5db95df47f3657770020ce768cf8bfe940afc3b72671d9e5dee889e423c",
+      "classfeatures:ZrkyPG41iFicYsdX": "4e0cd6a2cdeda41e1d3710358e5fc2e363e52e4072d6fe7c5bb8fad1683c7f52",
+      "classfeatures:Q172fARBaNDR8Gqx": "3ea0aaff86b633669ce3c64ed1dc2032f795c09da75dbe6c1d066b4f2939813e",
+      "classfeatures:8jELNQUBMAXUj3zR": "02f7fb9a0f6dcc09997603a03d64a2fc8cf7f5fcb0e0b6b8c3b4f7e9da204ccf",
+      "classfeatures:rYfmpMBy7wd1VHeO": "ff23fd08aad05c11abdc66ee8e5f2bddffc953e16e6b4675f2fe1b00a83de4c0",
+      "classfeatures:P1GbGEePC8zDi8K4": "2a23c7093bbf2ebf7092ef461332bc22953d9ae64235b8f3d10aedd3db1063d8",
+      "classfeatures:7Zw83ysONrNhJMr8": "52938d1aef1601c0970d47bf74f74a81642f1344755716e9144f941b7becd75a",
+      "classfeatures:h1hNr4jABip2ERDd": "2f2d67f3bcbc5c8960af7e0a2623136d275fd25b4a54a880fd10d8c74b6e73c6",
+      "classfeatures:tPL4lrGLCB5XbgeV": "3e9651d3e0559fad4f396489805a387d08fe1f6d2b8df2058ba2943b456b1fde",
+      "classfeatures:y62b9R6RUBbkZECA": "4ca043eaa76f2ba74ec51bed732d7677b7162e11cb60439e1776dd67842f875a",
+      "classfeatures:ptBLVvRqn1fA3A4l": "b9596728920c356f8095f5fc6aaa9147ffa39d3e3e765d798f6d4740cb291b4a",
+      "classfeatures:WxkZMlETXo165XnC": "7c8345caf0c010fc0298874094e6642a5b31a15c064e1b2ad2b6e5fc34281083",
+      "classfeatures:O3r84Uv6HytaSIbX": "94b57a32bd81d2985c7e4186dcd9cf5cfe89e689d359e7d15c8bd3e760f84de6",
+      "classfeatures:qIOKqT93h6CX6V4k": "8bafdeae6aedd5ecbad22f68cf7c0a819cb4102279262ce4f6cd8d87f1ef045b",
+      "classfeatures:O9wpXEKtKYJOMIlK": "1d2a969ed0876f43c6ea701999ba1c6bd02c3b33f97dbc099e999c06918e32d6",
+      "classfeatures:Z1au5zxYcjZvdQpd": "2de8077dac19df981d60e7eb75d8a3b34661558793c5db0d750fbec8b5f94109",
+      "classfeatures:R8cfRNPdaCkd2bud": "d09d0dfa195de3f63ffe1ded212c919197e1dc11db5694b6442713a6b096cc44",
+      "classfeatures:Nbg4ZllDI9uCowZL": "f73d4e8312f75229f50e03e692585ade5f21236a8cb32368e8e688859919570b",
+      "classfeatures:qwhfPgE2tTW0hvPe": "d76d98f73e3a107608da6c278807bda417af8086f127e16a6bb1927ac243d542",
+      "classfeatures:pSXlZggdCCbkQqNr": "10a674edc3721df9c18b22cdfd4a56845f5a11ee8e94086765c92eefaffc6cd8",
+      "classfeatures:fOulT6iKVqIK4jJX": "cd7c839bbb2125c55c172b6e2354f4502624323eb095e2c6c8bf7916f70b15ee",
+      "classfeatures:ZCfPjOn6JJ8Zrgvg": "a163957fdf2a7e3d0982d132eea8a8af1903fa2bc3b8d7c857a8e8bed82505eb",
+      "classfeatures:ZcoOMwEY8FX7UzMo": "d88c63a522c43c6abbc9473cb8c0136ca2f2002ddcaa4226e37e575c46d7d245",
+      "classfeatures:KcK3d8zw0bCEoaEG": "930eccf740d712ab63ef5da781be6a2d8013b0b7a1f41ec02c3ad0725d451061",
+      "classfeatures:KmFz27FVNXYWwgIc": "d9ff4114e206e3f78155c377c8aab65235ab82c298dd0ae4afadef1f60c04371",
+      "classfeatures:YQs4G9YK3VskY2F6": "3edc03c30a3e455a9a02ac6f32b01328eed3898d9d142aa5f4bb34c8d734ae15",
+      "classfeatures:2xVLO3JDe4gYlqv4": "28651b8b36ee1f6b86afa27fb4623dad881235dcb96153decba18a33add13d77",
+      "classfeatures:g9UMdKV1TxNdhpDO": "2c7cd860eea0353b09fdee225dd948b5ea4bb10cdd8da186513c96c3dda3a398",
+      "classfeatures:GoMoEtTu9uP7nxkg": "670a7f331d05fad72f9ebcf6a1cd0179193afed120ef0122137b10a31102af64"
+    }
+  },
+  "classfeatures:MvunDFH8Karxee0t": {
+    "title": "Water Gate",
+    "digest": "0daf00192c4290466343f813c4697dad51b4c9271d3c2c29b59807a74024cf44",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "water_impulse",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:bok3P78CMchFibxC": {
+    "title": "Weapon Innovation",
+    "digest": "8d42635d0f987a022f8a54bade8c985b089ed7ccc764df1d0476ea4266c2c0e3",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          3
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "classfeatures:U7CBdITws4Sg3e5C": "bac6c2af65aebc1d8edee234592179b98bb1e4ec333ad7ea4286dd042a5adbbc",
+      "classfeatures:O3r84Uv6HytaSIbX": "94b57a32bd81d2985c7e4186dcd9cf5cfe89e689d359e7d15c8bd3e760f84de6",
+      "classfeatures:qIOKqT93h6CX6V4k": "8bafdeae6aedd5ecbad22f68cf7c0a819cb4102279262ce4f6cd8d87f1ef045b",
+      "classfeatures:O9wpXEKtKYJOMIlK": "1d2a969ed0876f43c6ea701999ba1c6bd02c3b33f97dbc099e999c06918e32d6",
+      "classfeatures:Z1au5zxYcjZvdQpd": "2de8077dac19df981d60e7eb75d8a3b34661558793c5db0d750fbec8b5f94109",
+      "classfeatures:R8cfRNPdaCkd2bud": "d09d0dfa195de3f63ffe1ded212c919197e1dc11db5694b6442713a6b096cc44",
+      "classfeatures:Nbg4ZllDI9uCowZL": "f73d4e8312f75229f50e03e692585ade5f21236a8cb32368e8e688859919570b",
+      "classfeatures:qwhfPgE2tTW0hvPe": "d76d98f73e3a107608da6c278807bda417af8086f127e16a6bb1927ac243d542",
+      "classfeatures:pSXlZggdCCbkQqNr": "10a674edc3721df9c18b22cdfd4a56845f5a11ee8e94086765c92eefaffc6cd8",
+      "classfeatures:fOulT6iKVqIK4jJX": "cd7c839bbb2125c55c172b6e2354f4502624323eb095e2c6c8bf7916f70b15ee",
+      "classfeatures:ZCfPjOn6JJ8Zrgvg": "a163957fdf2a7e3d0982d132eea8a8af1903fa2bc3b8d7c857a8e8bed82505eb"
+    }
+  },
+  "classfeatures:8X8db58vKx21L0Dr": {
+    "title": "Wood Gate",
+    "digest": "b04ee4b9f8eaca6537304de62e2b3a9dbb981209eb382c65245adcf5ba5d611d",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "wood_impulse",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:gyHAVCNjESPbc5ei": {
+    "title": "Secondary Adaptation",
+    "digest": "3a287d266187ceeda13d68f96b1b78d91be901dfc56fd1ed2e6fbf35b7c64612",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "surki",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:OqGNcUTqaZTp2YND": {
+    "title": "Molten Wit",
+    "digest": "c982a119c8e570e0549a87a889981111eded2d645e3c3dd6323146a06843df9c",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          2
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:B6HbYsLBWb1RR6Fx": "6576c2e6063770aa0d56147d43b336e2c0843fb6c4688a2593e4004a1fd2f1e2",
+      "feats-srd:KpFetnUqTiweypZk": "79d4577d925d192e2534eb31e08cb1c34b2f8ebb951135be1c64b9c94882c9d0"
+    }
+  },
+  "feats-srd:gxQheZ4xuDWwyzy4": {
+    "title": "Pitborn",
+    "digest": "b5e4d86e699c0cad274d1595246438d1a25c0cab4c37b4bd289a44fb4a31043c",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:Lc4dJZivRwU3QEmT": "022b3b369001cb617868073d589fd0e087d42ddac79ec10a116f26ebc60c3fe4",
+      "feats-srd:09PurtIanNUPfNRq": "9310a32222feddfd1b21f4eea348744dc3bc8ae4e4458fc92a5463ec644d153c",
+      "feats-srd:C0Tcelg3BAPhML6J": "580754c4ac34177e175a5d121d2fd2fd995fc267003c4a2ba13789ce499a527f",
+      "feats-srd:ZBhvJ9O8MvBFAlhq": "aead8e8f2290e0f09f663f683efeb2cfa4a95dee322d6623a181fb1be419ea34",
+      "feats-srd:KxaYlC50zzHysJj8": "1170ff6a0e65c4d5c8232219d3bbedfc10023c9682ea9e766456c93f23c853d6",
+      "feats-srd:iOY6YfGBaOvMNAor": "9ba1b11f9f77f2782b73b9c0750d97e8da244c0f414b4fabf1789391328a9d27"
+    }
+  },
+  "feats-srd:4T9HHOdTk3yVbeoO": {
+    "title": "Instinct Ability",
+    "digest": "e4dae1903818c667cc434a910d2128186f73c9af87c5a6d633264bcf4e045e46",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "instinct_ability",
+        "positions": [
+          1
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:Ze9vb0wlRmWWqnXC": {
+    "title": "Jalmeri Heavenseeker Dedication",
+    "digest": "274a1e2c99cca96f97c13a7ac4aaea95b2c7ad2bd477438b29c5ffa865d82acb",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "monk",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:6tDIVv2gafdO6GV4": {
+    "title": "Through the Gate",
+    "digest": "3cba315187eabd326a8802724889744d60dcc7e7863b9856ced7b184de6b32ca",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "kinetic",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:4osf0dNeZ19KBoTb": {
+    "title": "Manifold Modifications",
+    "digest": "eda021426a836f11404058321e05564bb420e09192804a2e723d814d4e8047e6",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "classfeatures:dsy2w4LfjMIWgy5D": "8384014bcbdeb40cc704bfddd3f583358e22e697506ff6650f8bd5847702e745",
+      "classfeatures:xndlv9T3JgYYUtf8": "dc51f4d1cbc7b89fa5c6439dab99b8930bc580876cb28facb95d4b4ff8b1331f",
+      "classfeatures:OkxoJWrOXhM25mhi": "1070f20dcb0c7e0105fb999cfe73d85013af15ac93d5ab1e11a2fbfbc8473620",
+      "classfeatures:jHE4fPwU0sSIAjMo": "02c23e24895690d1f0b354b3c724026255cd146890b61b6099b9c68a55933215",
+      "classfeatures:5Xj38QeMKcFdrzqH": "f8b4edddc64fcb2a654f61e9e390ef8e4282c41b80b33d907a1daba07f5f9f19",
+      "classfeatures:sTWY6PLqr1X7icgZ": "0e2b9a766d977a291a92ed59580c112c4e9f97ab09637cac25ef7f0c138fa2fb",
+      "classfeatures:X3TtVdNhrydeQ3SX": "3258bd2182223a08a1247f0f726e4239b808d0c1ab7d4841e380794af3066f7a",
+      "classfeatures:O3r84Uv6HytaSIbX": "94b57a32bd81d2985c7e4186dcd9cf5cfe89e689d359e7d15c8bd3e760f84de6",
+      "classfeatures:qIOKqT93h6CX6V4k": "8bafdeae6aedd5ecbad22f68cf7c0a819cb4102279262ce4f6cd8d87f1ef045b",
+      "classfeatures:O9wpXEKtKYJOMIlK": "1d2a969ed0876f43c6ea701999ba1c6bd02c3b33f97dbc099e999c06918e32d6",
+      "classfeatures:Z1au5zxYcjZvdQpd": "2de8077dac19df981d60e7eb75d8a3b34661558793c5db0d750fbec8b5f94109",
+      "classfeatures:R8cfRNPdaCkd2bud": "d09d0dfa195de3f63ffe1ded212c919197e1dc11db5694b6442713a6b096cc44",
+      "classfeatures:Nbg4ZllDI9uCowZL": "f73d4e8312f75229f50e03e692585ade5f21236a8cb32368e8e688859919570b",
+      "classfeatures:qwhfPgE2tTW0hvPe": "d76d98f73e3a107608da6c278807bda417af8086f127e16a6bb1927ac243d542",
+      "classfeatures:pSXlZggdCCbkQqNr": "10a674edc3721df9c18b22cdfd4a56845f5a11ee8e94086765c92eefaffc6cd8",
+      "classfeatures:fOulT6iKVqIK4jJX": "cd7c839bbb2125c55c172b6e2354f4502624323eb095e2c6c8bf7916f70b15ee",
+      "classfeatures:ZCfPjOn6JJ8Zrgvg": "a163957fdf2a7e3d0982d132eea8a8af1903fa2bc3b8d7c857a8e8bed82505eb"
+    }
+  },
+  "backgrounds:0tVUXurNRQEyXKfs": {
+    "title": "Anti-Thrune Saboteur",
+    "digest": "f0625750381c7d60c7b94b5fb92c20a4fb6906d4862dc7171cf052748b6ad5cc",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:HEBXaS656MZTiWFu": "678108a4924b0b56cebd52bb68990ea431558cd673df053632c4a433cd197e74",
+      "feats-srd:5eNKs6738aykAhK2": "017fd4f42019361b9bc7604a28da628bd3889b0d696401c858425ee55aef4f0e"
+    }
+  },
+  "backgrounds:J0SCT6yZgdf0DTTD": {
+    "title": "Beast Seeker",
+    "digest": "d3eeb6597d0910dc07531c3866e75a8a0243dd87ea2c392dece7141b00078c07",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:KxaYlC50zzHysJj8": "1170ff6a0e65c4d5c8232219d3bbedfc10023c9682ea9e766456c93f23c853d6",
+      "feats-srd:5eNKs6738aykAhK2": "017fd4f42019361b9bc7604a28da628bd3889b0d696401c858425ee55aef4f0e"
+    }
+  },
+  "backgrounds:ovDOXEuRumNhMU5T": {
+    "title": "Child of the Polis",
+    "digest": "b30c718bfaf27393f8d78cdd912cfb67a0f6ac37b5a7f78ec4cc29c58a2a2bda",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:5nc5ridFBfYpn2Om": "749dd924e3a52cd2fb818851bcde71369f6c11196735f37e914efb78b0fd543e",
+      "feats-srd:X2jGFfLU5qI5XVot": "ed05b157c0efffc6153a1672a6c44fa59e7fcb50fc03ac221bd5ebebdcd3b20c"
+    }
+  },
+  "backgrounds:Lue29rc3ZDt64iyL": {
+    "title": "Glory Hound",
+    "digest": "7530046121230d7bd224ef5fd5ac683f9c744a1bca1aede695ec061bcf9c3f53",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:xQMz6eDgX75WX2ce": "4b35e07579090f444b44fb1bdda4fc79e653d49f67c536ae793f771577b966f2",
+      "feats-srd:xqAdXRd2gSQcqp5E": "debdc097516df901def309696eaf125e77e6c2cc59d53e7a835155dd64d9d885"
+    }
+  },
+  "backgrounds:KrlSyOoVcND109iT": {
+    "title": "Obari Wanderer",
+    "digest": "b652a42821f7bb3f78d463047b12989cc9bc273177226fc670233dfe537231c7",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:LQw0yIMDUJJkq1nD": "22c1292645319c1226850cfd459ebd104b021361ed9250ba763340d5f3e27fb3",
+      "feats-srd:4tTkRyOQ0VuRBac3": "56dc484f09909d5ed2f1059aa85a9b9a5cd06ac1199007defd2acdc00b7e6a71"
+    }
+  },
+  "classfeatures:ZvsiPWL9mVZk5Tz1": {
+    "title": "Expert Tactician",
+    "digest": "84ce7712a9a1948d8e66469a276f9e1b171993a7b44942b176f466c7884f96a0",
+    "routes": [
+      {
+        "choice": "tactics",
+        "mode": "higher_tactics",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 2,
+        "level": 1
+      }
+    ]
+  },
+  "classfeatures:jMxFu2vsw9ZOw61O": {
+    "title": "Legendary Tactician",
+    "digest": "3ad422d46cf0b0872c4180ddc6b46753b85fdd99932cdcb2871eb2434ba8ef16",
+    "routes": [
+      {
+        "choice": "tactics",
+        "mode": "higher_tactics",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 2,
+        "level": 3
+      }
+    ]
+  },
+  "classfeatures:wHVfwjs6LJOgDERO": {
+    "title": "Master Tactician",
+    "digest": "f212b1f7ae64246b0b2f0fec3d2f29851a03aa34371774fad73da170d468d256",
+    "routes": [
+      {
+        "choice": "tactics",
+        "mode": "higher_tactics",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 2,
+        "level": 2
+      }
+    ]
+  },
+  "classfeatures:lM2qUPIKrxDGp5HQ": {
+    "title": "Fatal Method",
+    "digest": "e097631353865103c695c3f4bccdea9b20e102d0635fcacb262420782190ee56",
+    "routes": [
+      {
+        "choice": "necromancer-fatal-method",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:PGUiN4995rreH3aU": {
+    "title": "Grim Fascination",
+    "digest": "159934c1aa5929ae6c4698701d022e57254da2979d5ce9e7e366906a1f847cdb",
+    "routes": [
+      {
+        "choice": "necromancer-grim-fascination",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ]
+  },
+  "feats-srd:a7sCZ2ehfsLQutvO": {
+    "title": "Tactical Excellence",
+    "digest": "07c83e1ff5d55355ec1cef1e4156b830070eaf3d4d4f1d055b71baa2710b852f",
+    "routes": [
+      {
+        "choice": "tactics",
+        "mode": "expanded_tactics",
+        "positions": [
+          1,
+          3
+        ],
+        "picks": 2,
+        "level": 1
+      }
+    ]
+  },
+  "feats-srd:7CbjQCIEiGRp9Q2n": {
+    "title": "Tactical Expansion",
+    "digest": "cf3636cda88b50d505a284f8cc601f275c181b11b6b60c4fa022fbc7d5b635c0",
+    "routes": [
+      {
+        "choice": "tactics",
+        "mode": "expanded_tactics",
+        "positions": [
+          0,
+          2
+        ],
+        "picks": 2,
+        "level": 3
+      }
+    ]
+  },
+  "backgrounds:HwtR519w8GDmuk8K": {
+    "title": "The Hunted",
+    "digest": "64822a377cfe21c565088239f9dd738072ad038bd5024b82947d6c47a1f9785d",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [
+          0
+        ],
+        "picks": 1
+      }
+    ],
+    "targets": {
+      "feats-srd:4tTkRyOQ0VuRBac3": "56dc484f09909d5ed2f1059aa85a9b9a5cd06ac1199007defd2acdc00b7e6a71",
+      "feats-srd:beyw5bdA5hkQbmaG": "1ecf4c86dee24ee704585f94b26b2e341367115d4af1563c9a9e9178f9c4bb55"
+    }
+  },
+  "feats-srd:oQ6EZRFXbHWCx08C": {
+    "title": "Wizard Dedication",
+    "digest": "efe489fe33c156fbc04f48365de66e6a8e7969852d9a0a516f4ec306968e184e",
+    "routes": [
+      {
+        "choice": "wizard-arcane-school",
+        "mode": "school_membership",
+        "positions": [],
+        "picks": 1
+      }
+    ]
+  },
+  "classes:x0vpqoK830wozKMH": {
+    "title": "Necromancer",
+    "digest": "3f72c84eff7512352d6bdb58a5dbb336b1f72b0eb8d37d22f77df98d2e251588",
+    "routes": [
+      {
+        "choice": "necromancer-fatal-method",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:lM2qUPIKrxDGp5HQ"
+      },
+      {
+        "choice": "necromancer-grim-fascination",
+        "mode": "standard",
+        "positions": [
+          0
+        ],
+        "picks": 1,
+        "via": "classfeatures:PGUiN4995rreH3aU"
+      }
+    ]
+  }
+}

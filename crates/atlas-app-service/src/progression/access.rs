@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn pools(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
+    catalog: Option<&atlas_search::BuildCatalog>,
 ) -> AppServiceResult<Vec<ProgressionAccessPoolView>> {
     let mut result = Vec::new();
     if !retrieval.is_pf2e_record(&record.key) {
@@ -45,7 +46,13 @@ pub(super) fn pools(
         result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
     }
     let selections = retrieval.selection_pool_page(&record.key, 0, 1, true)?;
-    if let Some(group) = selections.entries.first() {
+    if let Some(group) = selections.entries.first()
+        && !catalog.is_some_and(|catalog| {
+            catalog
+                .from_provider(&record.key)
+                .any(|r| r.decision.choice == Some(atlas_domain::BuildChoice::Ancestry))
+        })
+    {
         let adopted = matches!(
             &group[0].fact.mechanism,
             AccessMechanism::Selectable {
@@ -79,7 +86,7 @@ pub(super) fn pools(
     ] {
         if explicit
             .iter()
-            .any(|route| pool_kind(&route.fact.mechanism) == kind)
+            .any(|route| pool_kind(&route.fact.mechanism) == kind && !represented(catalog, route))
         {
             result.push(pool(kind, label, Vec::new()));
         }
@@ -129,7 +136,7 @@ fn pool(kind: Pool, label: &str, notes: Vec<String>) -> ProgressionAccessPoolVie
 pub(super) struct Projection<'a> {
     pub retrieval: &'a AtlasRetrievalService,
     include_entry_requirements: bool,
-    pub graph: super::graph::Options,
+    pub graph: super::graph::Options<'a>,
     pub capabilities: Option<BTreeSet<CompanionCapability>>,
 }
 
@@ -275,12 +282,24 @@ pub(super) fn from_pool(
     }
     let routes = explicit
         .into_iter()
-        .filter(|route| pool_kind(&route.fact.mechanism) == kind)
+        .filter(|route| {
+            pool_kind(&route.fact.mechanism) == kind
+                && !represented(projection.graph.choices, route)
+        })
         .collect::<Vec<_>>();
     if routes.is_empty() {
         return Err(unavailable());
     }
     forward(projection, record, routes, kind, offset, limit, false)
+}
+
+fn represented(catalog: Option<&atlas_search::BuildCatalog>, route: &IndexedFeatAccess) -> bool {
+    matches!(route.fact.mechanism, AccessMechanism::ClassOption { .. })
+        && catalog.is_some_and(|catalog| {
+            catalog
+                .from_provider(&route.fact.source.record)
+                .any(|r| r.decision.choice.is_some() && r.candidates.contains(&route.fact.target))
+        })
 }
 
 fn multiclass_pool(explicit: &[IndexedFeatAccess]) -> Option<&IndexedFeatAccess> {
@@ -784,6 +803,7 @@ pub(super) fn reverse(
     );
     for route in exact
         .iter()
+        .filter(|route| !represented(projection.graph.choices, route))
         .filter(|route| !matches!(route.fact.mechanism, AccessMechanism::MulticlassPool { .. }))
         .chain(&providers.multiclass)
     {
@@ -1074,6 +1094,10 @@ impl<'a> AccessRow<'a> {
     ) -> ProgressionAccessEntryView {
         let context = context(retrieval, record);
         ProgressionAccessEntryView {
+            list_scope: None,
+            option_count: None,
+            qualifications: Vec::new(),
+            facts: Vec::new(),
             identity: Some(super::record_identity(record)),
             id: self.id,
             navigation: context.navigation,

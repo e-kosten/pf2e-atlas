@@ -206,6 +206,7 @@ fn table_results_preserve_collection_states_and_have_one_authoritative_list() {
             let selected = f
                 .worker
                 .record_detail_at(RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
                     spell_rank: None,
@@ -412,6 +413,7 @@ fn spell_physical_and_roll_table_details_display_authored_facts() {
         let detail = f
             .worker
             .record_detail_at(RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: None,
@@ -443,6 +445,7 @@ fn spell_physical_and_roll_table_details_display_authored_facts() {
     let detail = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -469,6 +472,7 @@ fn spell_physical_and_roll_table_details_display_authored_facts() {
     let detail = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -512,6 +516,7 @@ fn default_detail_batches_only_root_content_and_owned_navigation_loads_exact_fie
     let owned = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: true,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -549,6 +554,7 @@ fn default_detail_batches_only_root_content_and_owned_navigation_loads_exact_fie
         },
     };
     let mut request = RecordDetailRequest {
+        include_build_choices: false,
         include_section_rendering: true,
         expected_artifact_generation: None,
         spell_rank: None,
@@ -606,6 +612,7 @@ fn default_detail_batches_only_root_content_and_owned_navigation_loads_exact_fie
     assert!(
         f.worker
             .record_detail_at(RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: None,
@@ -657,6 +664,7 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
         assert!(
             f.worker
                 .record_detail_at(RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
                     spell_rank: None,
@@ -674,6 +682,7 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
     let selected = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -725,6 +734,7 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
     assert!(
         f.worker
             .record_detail_at(RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: None,
@@ -1110,6 +1120,7 @@ fn explicitly_selected_empty_and_null_prose_keep_distinct_availability() {
     let d = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -1184,6 +1195,7 @@ fn rebuilt_snapshot_rejects_navigation_to_a_reordered_unstable_child() {
         .clone();
     let after = fixture_worker_with_executor(make(true, 'b'));
     let request = RecordDetailRequest {
+        include_build_choices: false,
         include_section_rendering: false,
         expected_artifact_generation: None,
         spell_rank: None,
@@ -1799,6 +1811,7 @@ fn multi_field_projection_reopens_without_record_wide_edges_or_duplicate_fields(
         ),
     ] {
         let mut request = RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             record_key: key.into(),
             owners,
@@ -1871,6 +1884,7 @@ fn defenses_only_skips_unrelated_activities_and_edges_and_retains_defense_facts(
         },
     ));
     let request = RecordDetailRequest {
+        include_build_choices: false,
         include_section_rendering: false,
         record_key: "actors:defender00000001".into(),
         owners: vec![],

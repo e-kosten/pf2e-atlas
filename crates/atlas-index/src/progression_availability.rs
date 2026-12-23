@@ -30,7 +30,7 @@ pub(crate) fn compile_has_progression(
             admitted("peer")
         )
     };
-    let selections = reader.selection_sql(&packs, None, parameters, false)?.map_or(String::new(), |rows| format!(
+    let selections = reader.selection_sql(&packs, None, parameters, false, false)?.map_or(String::new(), |rows| format!(
         "OR r.record_id IN (WITH choices AS MATERIALIZED (SELECT source,target FROM ({rows})) SELECT source FROM choices UNION ALL SELECT target FROM choices)"
     ));
     let native_ancestry = native_ancestry_definitions(&packs);

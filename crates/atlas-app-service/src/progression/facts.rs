@@ -1,0 +1,611 @@
+//! List-only facts use the existing requirement identity. Restrictions on a
+//! particular occurrence or selected value travel separately and are checked
+//! against the current reference on every read.
+use super::{
+    AppServiceError, AppServiceResult,
+    choices::{self, ChoiceScope, ListProjection},
+    graph, project_matched_page, record_summaries, record_title, workspace,
+};
+use atlas_app_model::*;
+use atlas_domain::{
+    BuildChoice, BuildCondition, BuildFact, CharacterRequirement as Character, DivineFont,
+    DivineRequirement as Divine, RecordKey, Sanctification, SelectionRequirement as Selection,
+    SpellTradition, TraditionSelector,
+};
+use atlas_record::progression::{
+    decisions::Terms,
+    facts::{INDIVIDUAL_FIELD, INDIVIDUAL_LEAF, INDIVIDUAL_OWNER, Target, consequences, supports},
+};
+use atlas_search::{
+    BuildCatalog, BuildRoute,
+    facts::{Contribution, Following, OperandFamily, Source, has_individual_requirement},
+};
+use serde::{Deserialize, Serialize};
+
+mod requirements;
+mod visits;
+use requirements::{access, annotate, available, entries, page};
+pub(super) use visits::subject;
+#[cfg(test)]
+mod tests;
+
+fn invalid() -> AppServiceError {
+    AppServiceError::invalid_request("This requirement or path is unavailable.")
+}
+
+#[derive(Default, Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    individual: bool,
+    member: Option<RecordKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    skill: Option<String>,
+}
+
+impl Binding {
+    fn encode(&self) -> Option<String> {
+        (self.individual || self.member.is_some() || self.skill.is_some()).then(|| {
+            format!(
+                "fact-v1:{}",
+                serde_json::to_string(self).expect("serializable requirement binding")
+            )
+        })
+    }
+    fn parse(value: Option<&str>) -> AppServiceResult<Self> {
+        let Some(value) = value else {
+            return Ok(Self::default());
+        };
+        if value.len() > 4096 {
+            return Err(invalid());
+        }
+        let result: Self =
+            serde_json::from_str(value.strip_prefix("fact-v1:").ok_or_else(invalid)?)
+                .map_err(|_| invalid())?;
+        if result.encode().as_deref() != Some(value) {
+            return Err(invalid());
+        }
+        Ok(result)
+    }
+}
+
+fn follows() -> Target {
+    Target::Condition(BuildCondition::Divine(Divine::FollowsADeity))
+}
+
+fn key(target: &Target) -> AppServiceResult<String> {
+    Ok(target.key().map_err(graph::invalid_artifact)?)
+}
+
+fn language_name(language: &str) -> String {
+    language
+        .split('-')
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |c| {
+                format!("{}{}", c.to_uppercase(), chars.as_str())
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn title(target: &Target, member: Option<&str>) -> AppServiceResult<String> {
+    use BuildCondition::{Character as Actor, Divine as Faith, Selection as Selected};
+    Ok(match target {
+        Target::Condition(Faith(test)) => match test {
+            Divine::Worships { .. } => format!("Worship {}", member.ok_or_else(invalid)?),
+            Divine::SelectedDeity { .. } => {
+                format!("{} as your deity", member.ok_or_else(invalid)?)
+            }
+            Divine::FollowsADeity => "Follow a deity".into(),
+            Divine::DeityOffersFont {
+                font: DivineFont::Heal,
+            } => "Deity offers a healing font".into(),
+            Divine::DeityOffersFont {
+                font: DivineFont::Harm,
+            } => "Deity offers a harmful font".into(),
+            Divine::DeityOffersBothFonts => "Deity offers both fonts".into(),
+            Divine::DeityListsSanctification => "Deity lists sanctification".into(),
+            Divine::IsSanctified {
+                sanctification: Sanctification::Holy,
+            } => "Holy sanctification".into(),
+            Divine::IsSanctified {
+                sanctification: Sanctification::Unholy,
+            } => "Unholy sanctification".into(),
+            Divine::HasFont {
+                font: DivineFont::Heal,
+            } => "Healing font".into(),
+            Divine::HasFont {
+                font: DivineFont::Harm,
+            } => "Harmful font".into(),
+            _ => return Err(invalid()),
+        },
+        Target::Condition(Selected(test)) => match test {
+            Selection::ClassOption { .. } | Selection::NecromancerOption { .. } => {
+                format!("{} selected", member.ok_or_else(invalid)?)
+            }
+            Selection::AnyOracleMystery => "An oracle mystery".into(),
+            Selection::Tradition { selector, any_of } => {
+                let source = match selector {
+                    TraditionSelector::SorcererBloodline => "bloodline",
+                    TraditionSelector::WitchPatron => "patron",
+                };
+                let names = any_of
+                    .iter()
+                    .map(|t| match t {
+                        SpellTradition::Arcane => "arcane",
+                        SpellTradition::Divine => "divine",
+                        SpellTradition::Occult => "occult",
+                        SpellTradition::Primal => "primal",
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" or ");
+                format!("A {source} with the {names} tradition")
+            }
+            _ => return Err(invalid()),
+        },
+        Target::Condition(Actor(Character::Language { language })) => {
+            format!("Speak {}", language_name(language))
+        }
+        Target::Condition(Actor(Character::LanguageCount { minimum })) => {
+            format!("Speak at least {minimum} languages")
+        }
+        Target::Condition(BuildCondition::Fact(BuildFact::AssuranceInRecallKnowledgeSkill {
+            minimum,
+            ..
+        })) => format!(
+            "Assurance and {} proficiency in the same Recall Knowledge skill",
+            super::proficiency_rank_label(*minimum)
+        ),
+        Target::Individual => "Worship an individual deity".into(),
+        Target::Trained(name) => format!("Trained in {name}"),
+        _ => return Err(invalid()),
+    })
+}
+
+fn requirement_link(
+    target: &Target,
+    member: Option<&RecordKey>,
+    name: Option<&str>,
+) -> AppServiceResult<ProgressionListLinkView> {
+    let individual = *target == Target::Individual;
+    let subject = if individual {
+        key(&follows())?
+    } else {
+        key(target)?
+    };
+    Ok(ProgressionListLinkView {
+        subject: ProgressionSubject::Requirement { key: subject },
+        list_scope: Binding {
+            individual,
+            member: member.cloned(),
+            skill: None,
+        }
+        .encode(),
+        title: title(target, name)?,
+        qualifications: vec![],
+        option_count: None,
+    })
+}
+
+fn member_title(retrieval: &ListProjection<'_>, member: &RecordKey) -> AppServiceResult<String> {
+    Ok(record_title(
+        record_summaries(retrieval, [member])?
+            .get(member)
+            .ok_or_else(invalid)?,
+    ))
+}
+
+fn additional_targets(
+    retrieval: &ListProjection<'_>,
+    route: &BuildRoute,
+) -> AppServiceResult<Vec<Target>> {
+    if route.decision.mode == Terms::Devotion
+        && route.provider.pack().as_str() == "classes"
+        && retrieval.verified_divine_font(&route.provider)?
+    {
+        return Ok([DivineFont::Heal, DivineFont::Harm]
+            .map(|font| Target::Condition(BuildCondition::Divine(Divine::HasFont { font })))
+            .into());
+    }
+    let Some(choice) = route.decision.choice else {
+        return Ok(vec![]);
+    };
+    if !matches!(choice, BuildChoice::Bloodline | BuildChoice::Patron) {
+        return Ok(vec![]);
+    }
+    Ok(retrieval
+        .fact_operands(OperandFamily::Tradition)?
+        .iter()
+        .filter_map(|v| Target::from_key(v))
+        .collect())
+}
+
+fn member_facts(
+    catalog: &BuildCatalog,
+    route: &BuildRoute,
+    member: &RecordKey,
+    name: &str,
+    alternatives: &[Target],
+    detail: bool,
+) -> AppServiceResult<Vec<ProgressionListLinkView>> {
+    let mut links = vec![];
+    if !route.candidates.contains(member) {
+        return Ok(links);
+    }
+    let Some(data) = catalog.members.get(member) else {
+        return Ok(links);
+    };
+    for target in consequences(&route.provider, &route.decision, member, data, alternatives) {
+        if !detail
+            && (target == follows()
+                || matches!(
+                    target,
+                    Target::Condition(BuildCondition::Selection(Selection::AnyOracleMystery))
+                ))
+        {
+            continue;
+        }
+        let binding = target.member().is_none().then_some(member);
+        let mut link = requirement_link(&target, binding, Some(name))?;
+        if matches!(
+            route.decision.mode,
+            Terms::AdditionalOrder | Terms::AdditionalMuse | Terms::Borrowed | Terms::Reduced
+        ) {
+            link.qualifications
+                .push("For feat prerequisites, subject to this option’s restrictions.".into());
+        }
+        if matches!(target, Target::Trained(_)) {
+            if data.faith.as_ref().is_some_and(|f| f.skills.len() > 1) {
+                link.qualifications
+                    .push("If you choose this divine skill.".into());
+            }
+            if route.decision.mode == Terms::Champion
+                || route.provider.pack().as_str() == "feats-srd"
+            {
+                link.qualifications
+                    .push("If already trained, choose another skill instead.".into());
+            }
+        }
+        if let Some(faith) = &data.faith {
+            match target {
+                Target::Condition(BuildCondition::Divine(Divine::HasFont { .. }))
+                    if faith.heal && faith.harm =>
+                {
+                    link.qualifications
+                        .push("Choose one font with the Divine Font class feature.".into())
+                }
+                Target::Condition(BuildCondition::Divine(Divine::IsSanctified { .. }))
+                    if !faith.mandatory || (faith.holy && faith.unholy) =>
+                {
+                    link.qualifications
+                        .push("Only if you choose this sanctification.".into())
+                }
+                _ => {}
+            }
+        }
+        links.push(link);
+    }
+    Ok(links)
+}
+
+pub(super) fn candidates(
+    retrieval: &ListProjection<'_>,
+    scope: &ChoiceScope,
+    page: &mut ProgressionAccessPageView,
+) -> AppServiceResult<()> {
+    let catalog = &retrieval.catalog;
+    let route = scope.active(catalog)?;
+    let alternatives = additional_targets(retrieval, route)?;
+    for entry in &mut page.entries {
+        let member = entry
+            .navigation
+            .record_key
+            .parse()
+            .map_err(graph::invalid_artifact)?;
+        entry.facts = member_facts(catalog, route, &member, &entry.title, &alternatives, false)?;
+    }
+    access(catalog, &mut page.entries)?;
+    Ok(())
+}
+
+pub(super) fn choice(
+    retrieval: &ListProjection<'_>,
+    scope: &ChoiceScope,
+    node: &mut ProgressionSubjectView,
+) -> AppServiceResult<()> {
+    if let Some(fact) = scope.fact.as_deref() {
+        let target = Target::from_key(fact).ok_or_else(invalid)?;
+        let name = target
+            .member()
+            .map(|k| member_title(retrieval, k))
+            .transpose()?;
+        node.qualifications.push(format!(
+            "Showing choices for “{}”.",
+            title(&target, name.as_deref())?
+        ));
+    }
+    if scope.provider.is_some() {
+        let catalog = &retrieval.catalog;
+        let route = scope.active(catalog)?;
+        let target = match scope.choice {
+            BuildChoice::Deity => {
+                if scope.fact.as_deref() == Some(atlas_search::facts::INDIVIDUAL) {
+                    Target::Individual
+                } else {
+                    follows()
+                }
+            }
+            BuildChoice::Mystery => {
+                Target::Condition(BuildCondition::Selection(Selection::AnyOracleMystery))
+            }
+            _ => return Ok(()),
+        };
+        if route.candidates.iter().any(|k| {
+            supports(
+                &target,
+                &route.provider,
+                &route.decision,
+                k,
+                catalog.members.get(k),
+            )
+        }) {
+            node.facts
+                .push(requirement_link(&target, scope.member.as_ref(), None)?);
+        }
+    }
+    Ok(())
+}
+
+fn note(source: &Source, target: &Target) -> String {
+    let named = matches!(
+        target,
+        Target::Condition(BuildCondition::Character(Character::Language { .. }))
+    );
+    let eligible = "Choose this language if it’s common, uncommon or you have access to it.";
+    match source {
+        Source::OpenLanguages if named => eligible.into(),
+        Source::OpenLanguages => {
+            "Contributes two new languages, plus one each at master and legendary in Society. Count only distinct languages.".into()
+        }
+        Source::CommonLanguage => {
+            "Contributes one common language you don’t already know. You can take this feat twice.".into()
+        }
+        Source::MultilingualAward { conditional, awards } => {
+            let award = if *conditional {
+                "This path can grant Multilingual if you meet its conditions."
+            } else if *awards == 2 {
+                "You gain Multilingual twice after you qualify."
+            } else {
+                "You gain Multilingual on this path."
+            };
+            if named {
+                format!("{award} {eligible}")
+            } else {
+                format!("{award} Each selection contributes two distinct languages, with additional languages at master and legendary in Society.")
+            }
+        }
+        Source::Language { language } => format!(
+            "Contributes toward this total if you learn {}. Count it only once.",
+            language_name(language)
+        ),
+        Source::Assurance { skills, conditional } => {
+            let prefix = if *conditional { "Can contribute" } else { "Contributes" };
+            format!("{prefix} Assurance in {}. You also need expert proficiency in the same skill.", skills.join(" or "))
+        }
+    }
+}
+
+fn contributions(
+    retrieval: &ListProjection<'_>,
+    links: Vec<Contribution>,
+    reverse: bool,
+) -> AppServiceResult<Vec<ProgressionListLinkView>> {
+    let records = if reverse {
+        record_summaries(retrieval, links.iter().map(|c| &c.record))?
+    } else {
+        Default::default()
+    };
+    let mut result = vec![];
+    for link in links {
+        let target = Target::from_key(&link.subject).ok_or_else(invalid)?;
+        if !reverse
+            && let Source::Assurance {
+                skills,
+                conditional,
+            } = &link.source
+        {
+            for skill in skills {
+                let mut pick = requirement_link(&target, None, None)?;
+                pick.title = format!("Assurance in {skill}");
+                pick.list_scope = Binding {
+                    skill: Some(skill.clone()),
+                    ..Default::default()
+                }
+                .encode();
+                let note = if *conditional {
+                    "If granted, this contributes toward the requirement."
+                } else {
+                    "Contributes toward the requirement."
+                };
+                pick.qualifications.push(format!(
+                    "{note} You also need expert proficiency in {skill}."
+                ));
+                if !result.contains(&pick) {
+                    result.push(pick)
+                }
+            }
+            continue;
+        }
+        let mut view = if reverse {
+            ProgressionListLinkView {
+                subject: ProgressionSubject::Record {
+                    record_key: link.record.to_string(),
+                },
+                title: record_title(records.get(&link.record).ok_or_else(invalid)?),
+                qualifications: vec![],
+                option_count: None,
+                list_scope: None,
+            }
+        } else {
+            requirement_link(&target, None, None)?
+        };
+        view.qualifications.push(note(&link.source, &target));
+        if !result.contains(&view) {
+            result.push(view)
+        }
+    }
+    Ok(result)
+}
+
+pub(super) fn record(
+    retrieval: &ListProjection<'_>,
+    key: &RecordKey,
+    scope: Option<&ChoiceScope>,
+    result: &mut ProgressionResult,
+) -> AppServiceResult<()> {
+    let catalog = &retrieval.catalog;
+    match result {
+        ProgressionResult::Overview(view) => {
+            annotate(catalog, &key.to_string(), &mut view.prerequisites, None)?;
+            entries(catalog, &mut view.required_by.entries, None)?;
+            available(catalog, &mut view.available_through)?;
+            for p in view.incoming.iter_mut().chain(&mut view.outgoing) {
+                page(catalog, p, None)?
+            }
+            if let Some(pool) = &mut view.pool_preview {
+                access(catalog, &mut pool.page.entries)?
+            }
+            if let Some(options) = &mut view.direct_options {
+                access(catalog, &mut options.entries)?
+            }
+            if let Some(scope) = scope {
+                let route = scope.active(catalog)?;
+                let name = member_title(retrieval, key)?;
+                view.facts.extend(member_facts(
+                    catalog,
+                    route,
+                    key,
+                    &name,
+                    &additional_targets(retrieval, route)?,
+                    true,
+                )?);
+            } else if catalog.members.contains_key(key) {
+                let name = member_title(retrieval, key)?;
+                let mut offered = std::collections::BTreeSet::new();
+                for route in catalog.routes.iter().filter(|r| r.candidates.contains(key)) {
+                    let Some(choice) = route.decision.choice else {
+                        continue;
+                    };
+                    if !matches!(
+                        route.decision.mode,
+                        Terms::Standard | Terms::Patron | Terms::Devotion | Terms::Champion
+                    ) || !offered.insert(choice)
+                    {
+                        continue;
+                    }
+                    for mut link in member_facts(
+                        catalog,
+                        route,
+                        key,
+                        &name,
+                        &additional_targets(retrieval, route)?,
+                        true,
+                    )? {
+                        let ProgressionSubject::Requirement { key: fact } = &link.subject else {
+                            continue;
+                        };
+                        if matches!(
+                            Target::from_key(fact),
+                            Some(
+                                Target::Trained(_)
+                                    | Target::Condition(BuildCondition::Divine(
+                                        Divine::IsSanctified { .. } | Divine::HasFont { .. }
+                                    ))
+                            )
+                        ) {
+                            continue;
+                        }
+                        link.qualifications.push("When chosen.".into());
+                        view.facts.push(link);
+                    }
+                }
+            }
+            if !choices::restricted(
+                catalog,
+                key,
+                scope
+                    .map(|s| s.active(catalog))
+                    .transpose()?
+                    .map(|r| r.decision.mode),
+            ) {
+                view.facts.extend(contributions(
+                    retrieval,
+                    retrieval.local_facts(&retrieval.catalog, key)?,
+                    false,
+                )?);
+            }
+        }
+        ProgressionResult::Prerequisites { prerequisites } => {
+            annotate(catalog, &key.to_string(), prerequisites, None)?;
+        }
+        ProgressionResult::RequiredBy { page } => entries(catalog, &mut page.entries, None)?,
+        ProgressionResult::AvailableThrough(view) => available(catalog, view)?,
+        ProgressionResult::Pool(pool) => access(catalog, &mut pool.page.entries)?,
+        ProgressionResult::AccessProviders { page }
+        | ProgressionResult::AncestryRoutes { page }
+        | ProgressionResult::DirectOptions { page, .. } => access(catalog, &mut page.entries)?,
+        ProgressionResult::FeatGroups { page, .. } => {
+            for group in &mut page.groups {
+                access(catalog, &mut group.entries)?
+            }
+        }
+        ProgressionResult::Graph { page: p, .. } => page(catalog, p, None)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+pub(super) fn validate_choice(
+    retrieval: &ListProjection<'_>,
+    scope: &ChoiceScope,
+) -> AppServiceResult<()> {
+    let Some(fact) = scope.fact.as_deref() else {
+        return Ok(());
+    };
+    let target = Target::from_key(fact).ok_or_else(invalid)?;
+    if matches!(
+        target,
+        Target::Condition(BuildCondition::Divine(Divine::HasFont { .. }))
+    ) && !font_available(retrieval, scope)?
+    {
+        return Err(invalid());
+    }
+    if target.choice() != Some(scope.choice)
+        || matches!(&target,Target::Condition(BuildCondition::Selection(Selection::Tradition{any_of,..})) if any_of.len()!=1)
+            && !retrieval.has_progression_subject(fact)?
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn font_available(retrieval: &ListProjection<'_>, scope: &ChoiceScope) -> AppServiceResult<bool> {
+    let providers = choices::providers(retrieval, scope)?;
+    for key in &providers {
+        if !retrieval.verified_divine_font(key)? {
+            return Ok(false);
+        }
+    }
+    Ok(!providers.is_empty())
+}
+
+pub(super) fn branches(
+    catalog: &BuildCatalog,
+    branches: &mut [ProgressionPrerequisiteBranchView],
+) -> AppServiceResult<()> {
+    for branch in branches {
+        annotate(catalog, &branch.record_key, &mut branch.prerequisites, None)?;
+    }
+    Ok(())
+}

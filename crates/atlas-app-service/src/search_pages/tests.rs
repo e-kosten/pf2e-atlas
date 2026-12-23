@@ -180,6 +180,7 @@ fn exact_journal_page_links_are_scoped_bounded_and_independent_of_passage_eviden
             assert!(link.navigation.field.is_none() && link.navigation.passage.is_none());
             if detail == SearchResultDetail::Records {
                 let mut open = atlas_app_model::RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: Some(page.artifact_generation.clone()),
                     spell_rank: None,
@@ -981,6 +982,7 @@ fn relationship_source_navigation_opens_structured_owner_and_precise_prose_field
         let opened = f
             .worker
             .record_detail_at(RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: navigation.spell_rank,
@@ -1299,6 +1301,7 @@ fn core_source_acknowledges_identity_and_prose_and_identity_navigation_opens_the
     let detail = fixture
         .worker
         .record_detail_at(atlas_app_model::RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -1524,6 +1527,7 @@ fn similarity_section_labels_preserve_authored_headings_and_navigate_checked_sou
             let detail = fixture
                 .worker
                 .record_detail_at(atlas_app_model::RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
                     spell_rank: None,

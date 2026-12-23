@@ -181,6 +181,7 @@ impl AtlasAppService {
     }
     pub fn record_detail(&self, key: &str) -> AppServiceResult<RecordDetailView> {
         self.record_detail_at(RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -214,8 +215,49 @@ impl AtlasAppService {
                 && request.fields.is_empty()
                 && request.passage.is_none()
                 && request.spell_rank.is_none();
+            let choices = request.include_build_choices
+                && request.owners.is_empty()
+                && request.fields.is_empty()
+                && request.passage.is_none();
             let (detail, mut view) =
                 read_record_detail(r, request.into_selection(), include_section_rendering)?;
+            if choices
+                && view.progression.is_none()
+                && detail.summary.source_type.as_value().is_some_and(|kind| {
+                    matches!(
+                        kind.as_str(),
+                        "feat"
+                            | "action"
+                            | "class"
+                            | "ancestry"
+                            | "heritage"
+                            | "deity"
+                            | "background"
+                    )
+                })
+                && crate::progression::choices::available(
+                    &r.build_catalog(
+                        Some(&std::collections::BTreeSet::from([detail
+                            .source
+                            .key()
+                            .clone()])),
+                        Some(detail.source.key()),
+                        detail
+                            .summary
+                            .source_type
+                            .as_value()
+                            .is_some_and(|s| s == "ancestry"),
+                    )?,
+                    detail.source.key(),
+                )
+            {
+                view.progression = Some(atlas_app_model::RecordProgressionHintView {
+                    list_only: true,
+                    inline_links: vec![],
+                    archetype_rules: None,
+                    has_prerequisite_dependents: false,
+                });
+            }
             if include_character_sheet {
                 view.character_sheet = crate::character_sheet::published_pregen(&detail, r, &view)?;
             }

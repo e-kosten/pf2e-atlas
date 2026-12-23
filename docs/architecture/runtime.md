@@ -607,6 +607,24 @@ pools retain their own trait identity and source evidence. The browser owns
 section order, selected level and navigation. The embedded reader and CLI
 can discover access through the overview without fetching family details.
 
+List counts distinct next decisions. The index reads the requested record
+keys as a set, combines direct and qualified prerequisite references, removes
+mandatory awards for that pair, then includes independent offers. A selector
+contributes its immediate candidates. A shared decision alongside other
+destinations contributes one link. A sole shared decision shows the distinct
+candidates on that path. Displayed levels, pick limits and independent
+qualifications stay on the corresponding route. A member's own count can
+change with its provider.
+
+`atlas-record` checks provider declarations and prepares typed membership
+properties. The reader resolves them under its reference generation and pack
+policy. `atlas-app-service` projects List links in both directions. A shared
+decision has a stable family key. A character fact uses its canonical
+requirement key. Each can have a separately checked provider, selected member
+or requirement restriction. Matching a fact enables navigation only. A partial
+contribution retains the missing test and a related fact's dependents never
+enter the decision total. Graph, Search and CLI retain their own edge sets.
+
 Record Progression List opts into a 72-entry page budget for its
 ordinary bounded reads. Exact class feat levels retain their larger 96-entry
 budget and typed requirement directions retain their 100-entry budget. A read

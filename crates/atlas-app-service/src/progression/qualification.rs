@@ -368,6 +368,7 @@ pub(super) fn show_alternative(
     let alternative = &terms.skill;
     let class = terms.class.as_str();
     let new = |suffix: &str, label: String, body| Requirement {
+        destination: None,
         identity: None,
         label_is_summary: matches!(body, Fact::AnyOf { .. } | Fact::AllOf { .. }),
         path: format!("{}/alternative/{suffix}", node.path),

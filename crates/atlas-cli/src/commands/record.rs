@@ -48,6 +48,7 @@ pub(crate) fn run_record_get(o: RecordGetOptions) -> Result<ExitCode, String> {
         let mut request = match &o.navigation {
             Some(locator) => locator.request(),
             None => RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: o.rank,
@@ -449,6 +450,7 @@ fn render_selected_record(
             }
             let child = service
                 .record_detail_at(RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: Some(record.artifact_generation.clone()),
                     spell_rank: navigation.spell_rank,

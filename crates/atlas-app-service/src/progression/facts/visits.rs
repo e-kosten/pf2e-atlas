@@ -1,0 +1,404 @@
+//! Resolve opted-in fact visits and page their evidence together with ordinary routes.
+use super::*;
+
+fn reverse_choice(
+    retrieval: &ListProjection<'_>,
+    target: &Target,
+    binding: &Binding,
+) -> AppServiceResult<Option<ProgressionListLinkView>> {
+    let Some(choice) = target.choice() else {
+        return Ok(None);
+    };
+    let scope = ChoiceScope {
+        route: None,
+        choice,
+        provider: None,
+        prior: None,
+        member: binding.member.as_ref().or_else(|| target.member()).cloned(),
+        fact: Some(key(target)?),
+    };
+    if choices::providers(retrieval, &scope)?.is_empty() {
+        return Ok(None);
+    }
+    if matches!(
+        target,
+        Target::Condition(BuildCondition::Divine(Divine::HasFont { .. }))
+    ) {
+        if !font_available(retrieval, &scope)? {
+            return Ok(None);
+        }
+    } else {
+        validate_choice(retrieval, &scope)?;
+    }
+    Ok(Some(ProgressionListLinkView {
+        subject: ProgressionSubject::Choice {
+            key: choice.id().into(),
+        },
+        title: choices::title(choice),
+        list_scope: Some(scope.encode()),
+        qualifications: vec![],
+        option_count: None,
+    }))
+}
+
+fn source_only(
+    request: &ProgressionSubjectRequest,
+    target: &Target,
+    name: Option<&str>,
+) -> AppServiceResult<ProgressionSubjectResult> {
+    // Admission has already required an exact provider and checked member.
+    let Target::Condition(condition) = target else {
+        return Err(invalid());
+    };
+    match request.read {
+        ProgressionSubjectRead::Overview {} => Ok(ProgressionSubjectResult::Overview {
+            node: Box::new(ProgressionSubjectView {
+                spell_search: None,
+                subject: ProgressionSubject::Requirement {
+                    key: request.key.clone(),
+                },
+                label: title(target, name)?,
+                level: None,
+                identity: None,
+                navigation: None,
+                fact: Some(ProgressionRequirementBody::Condition {
+                    condition: condition.clone(),
+                }),
+                list_only: true,
+                list_scope: None,
+                qualifications: vec![],
+                facts: vec![],
+                option_count: None,
+            }),
+            attribute: None,
+            context: None,
+            general_companion: None,
+            incoming: Default::default(),
+            outgoing: Default::default(),
+        }),
+        ProgressionSubjectRead::Connections {
+            direction,
+            offset,
+            scope: None,
+        } => Ok(ProgressionSubjectResult::Connections {
+            direction,
+            offset,
+            scope: None,
+            page: Default::default(),
+        }),
+        _ => Err(invalid()),
+    }
+}
+
+fn worship_related(
+    retrieval: &ListProjection<'_>,
+    target: &Target,
+    binding: &Binding,
+    node: &mut ProgressionSubjectView,
+) -> AppServiceResult<()> {
+    let member = target.member().or(binding.member.as_ref());
+    let individual = Binding {
+        individual: true,
+        member: member.cloned(),
+        skill: None,
+    };
+    let supports_individual = has_individual_requirement(&retrieval.catalog)
+        && (member.is_none()
+            || reverse_choice(retrieval, &Target::Individual, &individual)?.is_some());
+    if *target == Target::Individual {
+        node.label = title(target, None)?;
+        node.facts.push(requirement_link(&follows(), None, None)?);
+    } else if supports_individual {
+        node.facts
+            .push(requirement_link(&Target::Individual, member, None)?);
+    } else if matches!(
+        target,
+        Target::Condition(BuildCondition::Divine(Divine::Worships { .. }))
+    ) && reverse_choice(
+        retrieval,
+        &follows(),
+        &Binding {
+            individual: false,
+            member: member.cloned(),
+            skill: None,
+        },
+    )?
+    .is_some()
+    {
+        node.facts.push(requirement_link(&follows(), member, None)?);
+    }
+    node.qualifications
+        .push("You can also worship voluntarily, without gaining class benefits.".into());
+    Ok(())
+}
+
+fn describe(
+    retrieval: &ListProjection<'_>,
+    target: &Target,
+    binding: &Binding,
+    node: &mut ProgressionSubjectView,
+) -> AppServiceResult<()> {
+    node.list_scope = binding.encode();
+    if let Some(skill) = &binding.skill {
+        node.qualifications.push(format!(
+            "You need Assurance and expert proficiency in {skill}."
+        ));
+        node.facts.push(requirement_link(target, None, None)?);
+    }
+    if let Some(member) = &binding.member {
+        node.qualifications.push(format!(
+            "With {} selected.",
+            member_title(retrieval, member)?
+        ));
+    }
+    match target {
+        Target::Individual
+        | Target::Condition(BuildCondition::Divine(
+            Divine::Worships { .. } | Divine::FollowsADeity,
+        )) => worship_related(retrieval, target, binding, node)?,
+        Target::Condition(BuildCondition::Divine(
+            Divine::DeityOffersFont { .. } | Divine::DeityOffersBothFonts,
+        )) => node
+            .qualifications
+            .push("A deity can offer a font without granting it to you.".into()),
+        Target::Condition(BuildCondition::Divine(Divine::DeityListsSanctification)) => node
+            .qualifications
+            .push("You still need to become sanctified.".into()),
+        _ => {}
+    }
+    if node.list_only
+        && let Some(member) = target.member()
+    {
+        node.facts.push(ProgressionListLinkView {
+            subject: ProgressionSubject::Record {
+                record_key: member.to_string(),
+            },
+            title: member_title(retrieval, member)?,
+            list_scope: None,
+            option_count: None,
+            qualifications: vec!["Referenced record".into()],
+        });
+    }
+    Ok(())
+}
+
+/// The additional groups sort first. Reserve their places *before* asking for
+/// the ordinary page so that an outcome and all its prompts move together.
+pub(super) fn incoming(
+    visit: Option<&graph::SubjectVisit<'_>>,
+    extra: Vec<ProgressionListLinkView>,
+    offset: usize,
+    page: &mut ProgressionGraphPageView,
+) -> AppServiceResult<()> {
+    if extra.is_empty() {
+        return Ok(());
+    }
+    let n = extra.len();
+    let limit = graph::REQUIREMENT_PAGE_SIZE;
+    let visible = extra
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .collect::<Vec<_>>();
+    let available = limit - visible.len();
+    *page = match visit {
+        Some(visit) if available > 0 => graph::subject_paths_limit(
+            visit,
+            ProgressionPathDirection::Incoming,
+            offset.saturating_sub(n),
+            available,
+        )?,
+        _ => ProgressionGraphPageView::default(),
+    };
+    page.facts = visible;
+    let more = if n == offset + limit
+        && let Some(visit) = visit
+    {
+        !graph::subject_paths_limit(visit, ProgressionPathDirection::Incoming, 0, 2)?
+            .links
+            .is_empty()
+    } else {
+        n > offset + limit || page.next_offset.is_some()
+    };
+    page.next_offset = more.then_some(offset + limit);
+    Ok(())
+}
+
+fn outgoing(
+    retrieval: &ListProjection<'_>,
+    subject: &str,
+    target: &Target,
+    binding: &Binding,
+    offset: usize,
+    view: &mut ProgressionGraphPageView,
+) -> AppServiceResult<()> {
+    if *target == Target::Individual || *target == follows() {
+        let filter = if binding.individual {
+            Following::Individual
+        } else if binding.member.is_some()
+            && reverse_choice(retrieval, &Target::Individual, binding)?.is_none()
+        {
+            Following::GeneralOnly
+        } else {
+            Following::Both
+        };
+        let dependents = retrieval.following_dependents(
+            &retrieval.catalog,
+            subject,
+            filter,
+            offset,
+            graph::REQUIREMENT_PAGE_SIZE,
+        )?;
+        let projected = project_matched_page(
+            retrieval,
+            dependents
+                .entries
+                .into_iter()
+                .map(|e| (e.record_key, e.leaf_paths))
+                .collect(),
+            offset,
+            dependents.has_more,
+            Some(subject),
+        )?;
+        view.dependents = projected.entries;
+        view.next_offset = projected.next_offset;
+    }
+    page(&retrieval.catalog, view, Some(binding))
+}
+
+fn sources(
+    retrieval: &ListProjection<'_>,
+    subject: &str,
+    shared: Option<ProgressionListLinkView>,
+    binding: &Binding,
+) -> AppServiceResult<Vec<ProgressionListLinkView>> {
+    let mut extra = Vec::from_iter(shared);
+    let mut local = retrieval.fact_contributions(&retrieval.catalog, subject)?;
+    if let Some(skill) = &binding.skill {
+        local.retain_mut(|link| {
+            let Source::Assurance { skills, .. } = &mut link.source else {
+                return false;
+            };
+            skills.retain(|s| s == skill);
+            !skills.is_empty()
+        });
+        if local.is_empty() {
+            return Err(invalid());
+        }
+    }
+    extra.extend(contributions(retrieval, local, true)?);
+    Ok(extra)
+}
+
+pub(in crate::progression) fn subject(
+    retrieval: &ListProjection<'_>,
+    request: &ProgressionSubjectRequest,
+) -> AppServiceResult<Option<ProgressionSubjectResult>> {
+    if request.key.len() > 4096
+        || matches!(
+            request.read,
+            ProgressionSubjectRead::Connections { scope: Some(_), .. }
+        )
+    {
+        return Ok(None);
+    }
+    let Some(mut target) = Target::from_key(&request.key) else {
+        if request.list_scope.is_some() {
+            return Err(invalid());
+        }
+        // An unrelated rank can still have a dependent whose other leaf
+        // needs a restricted destination.
+        let mut ordinary = workspace::subject_result(retrieval, request)?;
+        match &mut ordinary {
+            ProgressionSubjectResult::Overview {
+                incoming, outgoing, ..
+            } => {
+                page(&retrieval.catalog, incoming, None)?;
+                page(&retrieval.catalog, outgoing, None)?;
+            }
+            ProgressionSubjectResult::Connections { page: view, .. } => {
+                page(&retrieval.catalog, view, None)?
+            }
+            _ => return Err(invalid()),
+        }
+        return Ok(Some(ordinary));
+    };
+    let binding = Binding::parse(request.list_scope.as_deref())?;
+    if target == Target::Individual || binding.member.is_some() && target.member().is_some() {
+        return Err(invalid());
+    }
+    if binding.skill.is_some()
+        && !matches!(
+            target,
+            Target::Condition(BuildCondition::Fact(
+                BuildFact::AssuranceInRecallKnowledgeSkill { .. }
+            ))
+        )
+    {
+        return Err(invalid());
+    }
+    let visit = graph::subject_visit(retrieval, &request.key, None)?;
+    if binding.skill.is_some() && visit.is_none() {
+        return Err(invalid());
+    }
+    if binding.individual {
+        if target != follows() || visit.is_none() || !has_individual_requirement(&retrieval.catalog)
+        {
+            return Err(invalid());
+        }
+        target = Target::Individual;
+    }
+    let shared = reverse_choice(retrieval, &target, &binding)?;
+    if binding.member.is_some() && shared.is_none() {
+        return Err(invalid());
+    }
+    let mut result = if visit.is_some() {
+        workspace::subject_result(retrieval, request)?
+    } else if shared.is_some() {
+        let name = target
+            .member()
+            .map(|m| member_title(retrieval, m))
+            .transpose()?;
+        source_only(request, &target, name.as_deref())?
+    } else {
+        return Ok(None);
+    };
+    match &mut result {
+        ProgressionSubjectResult::Overview {
+            node,
+            incoming: in_page,
+            outgoing: out_page,
+            ..
+        } => {
+            describe(retrieval, &target, &binding, node)?;
+            incoming(
+                visit.as_ref(),
+                sources(retrieval, &request.key, shared, &binding)?,
+                0,
+                in_page,
+            )?;
+            outgoing(retrieval, &request.key, &target, &binding, 0, out_page)?;
+        }
+        ProgressionSubjectResult::Connections {
+            direction,
+            offset,
+            page,
+            ..
+        } => match direction {
+            ProgressionPathDirection::Incoming => incoming(
+                visit.as_ref(),
+                sources(retrieval, &request.key, shared, &binding)?,
+                *offset,
+                page,
+            )?,
+            ProgressionPathDirection::Outgoing => {
+                if binding.skill.is_some() {
+                    sources(retrieval, &request.key, shared, &binding)?;
+                }
+                outgoing(retrieval, &request.key, &target, &binding, *offset, page)?
+            }
+        },
+        _ => return Err(invalid()),
+    }
+    Ok(Some(result))
+}

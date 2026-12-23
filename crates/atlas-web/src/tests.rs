@@ -3339,6 +3339,35 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         alternatives["body"]["children"][0]["path"]
     );
     assert!(dependent.get("condensable_match").is_none());
+    assert!(dependent.get("option_count").is_none());
+    let request = json!({
+        "record_key":"feats:prerequisite0001","artifact_generation": generation,
+        "include_build_choices":true,"include_option_counts":true,"list_page":true,
+        "read":{"kind":"required_by","offset":0}
+    });
+    let (status, counted) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{counted}");
+    assert_eq!(counted["result"]["page"]["entries"][0]["option_count"], 1);
+    for (field, value) in [
+        ("include_build_choices", json!(false)),
+        ("list_scope", json!("v1:{}")),
+        ("read", json!({"kind":"graph_root"})),
+        ("read", json!({"kind":"direct_options","offset":1})),
+        ("artifact_generation", json!("outdated")),
+    ] {
+        let mut rejected = request.clone();
+        rejected[field] = value;
+        let (status, response) = fixture
+            .json(Method::POST, "/api/records/progression", Some(rejected))
+            .await;
+        assert!(status.is_client_error(), "{field}: {response}");
+    }
 }
 
 #[tokio::test]

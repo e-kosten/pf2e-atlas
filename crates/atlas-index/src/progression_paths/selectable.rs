@@ -1,6 +1,7 @@
 //! Prepare the small set of reviewed selectors once. Evaluate their bounded
 //! domains against indexed candidates in either direction, including paging.
 use super::*;
+use atlas_record::progression::decisions::{self, Decision, Decisions, Member};
 use atlas_record::{
     progression::RuleInputs,
     progression::access::selectable::{self, Pool},
@@ -9,23 +10,49 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct SelectorTerms {
-    source: SourceContentLocator,
+    pub(super) source: SourceContentLocator,
     slots: Vec<AccessMechanism>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) decisions: Vec<Decision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) member: Option<Member>,
 }
 
 #[derive(Default)]
 pub(crate) struct SelectorPreparation {
+    decisions: Decisions,
     checked: BTreeMap<RecordKey, (Pool, u8)>,
 }
 
 impl SelectorPreparation {
-    pub(crate) fn observe(&mut self, rules: &RuleInputs<'_>) {
+    pub(crate) fn observe(&mut self, rules: &RuleInputs<'_>, hash: &str) {
+        self.decisions.observe(rules, hash);
         if let Some(checked) = selectable::checked(rules) {
             self.checked.insert(rules.record().key().clone(), checked);
         }
     }
 
-    pub(crate) fn selectors(&self, key: &RecordKey) -> Option<SelectorTerms> {
+    pub(crate) fn selectors(&self, rules: &RuleInputs<'_>) -> Option<SelectorTerms> {
+        let key = rules.record().key();
+        let decisions = self.decisions.routes(key);
+        let member = decisions::member(rules);
+        let checked = self.checked_slots(key);
+        if checked.is_none() && decisions.is_empty() && member.is_none() {
+            return None;
+        }
+        let (field, slots) = checked.unwrap_or(("system.rules", vec![]));
+        Some(SelectorTerms {
+            source: SourceContentLocator {
+                record: key.clone(),
+                owners: Vec::new(),
+                field: field.into(),
+            },
+            slots,
+            decisions,
+            member,
+        })
+    }
+    fn checked_slots(&self, key: &RecordKey) -> Option<(&'static str, Vec<AccessMechanism>)> {
         let &(pool, level) = self.checked.get(key)?;
         let mut slots = vec![pool.mechanism(level)];
         if pool == Pool::ImprovedFlexibilityFirst {
@@ -40,14 +67,7 @@ impl SelectorPreparation {
             }
             slots.push(Pool::ImprovedFlexibilitySecond.mechanism(level));
         }
-        Some(SelectorTerms {
-            source: SourceContentLocator {
-                record: key.clone(),
-                owners: Vec::new(),
-                field: pool.field().into(),
-            },
-            slots,
-        })
+        Some((pool.field(), slots))
     }
 }
 
@@ -58,7 +78,7 @@ impl SqliteIndexReader {
     ) -> Result<Vec<SelectorTerms>, IndexError> {
         let mut sql = "SELECT p.selectors_json, r.key FROM record_progression p
             JOIN records r ON r.record_id=p.record_id
-            WHERE p.part=0 AND p.selectors_json IS NOT NULL"
+            WHERE p.part=0 AND p.selectors_json IS NOT NULL AND json_array_length(p.selectors_json,'$.slots')<>0"
             .to_string();
         if provider.is_some() {
             sql.push_str(" AND r.key=?1");
@@ -103,6 +123,7 @@ impl SqliteIndexReader {
         packs: &str,
         endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
         parameters: &mut Vec<Value>,
+        batch: bool,
         browse_selections: bool,
     ) -> Result<Option<String>, IndexError> {
         let outgoing = endpoint.and_then(|(key, direction)| {
@@ -110,6 +131,11 @@ impl SqliteIndexReader {
         });
         let mut branches = Vec::new();
         let mut ancestry = String::new();
+        let requested = if batch {
+            "AND p.record_id IN (SELECT id FROM wanted)"
+        } else {
+            ""
+        };
         for terms in self.selector_terms(outgoing)? {
             let source = parameter(parameters, terms.source.record.to_string().into());
             let locator = parameter(parameters, serde_json::to_string(&terms.source)?.into());
@@ -123,7 +149,7 @@ impl SqliteIndexReader {
                     ));
                 };
                 let mechanism = parameter(parameters, serde_json::to_string(&fact)?.into());
-                if browse_selections && outgoing.is_some() && pool == Pool::AdoptedAncestry {
+                if browse_selections && pool == Pool::AdoptedAncestry {
                     // The choice is an ancestry, not an award of each matching feat.
                     // Its normal level browser uses the same checked memberships.
                     // Search and reverse feat discovery keep the expanded relation.
@@ -137,7 +163,7 @@ impl SqliteIndexReader {
                             SELECT DISTINCT source FROM native_ancestry_feats
                             JOIN records f ON f.record_id=target
                             WHERE f.document_kind='Item') a
-                         WHERE p.key={source}"
+                         WHERE p.key={source} {requested}"
                     ));
                     continue;
                 }
@@ -170,7 +196,7 @@ impl SqliteIndexReader {
                   {locator} AS evidence,NULL AS occurrence_path,
                   {mechanism} AS mechanism,NULL AS ancestry_trait,f.record_id AS authored_target
                FROM records p JOIN records f ON f.record_id<>p.record_id
-               WHERE p.key={source} AND f.document_kind='Item' AND f.source_type='{kind}'
+               WHERE p.key={source} {requested} AND f.document_kind='Item' AND f.source_type='{kind}'
                  AND {admitted} {limit} AND ({condition})"
                 ));
             }
@@ -199,6 +225,7 @@ impl SqliteIndexReader {
             &packs,
             Some((key, SourceRelationshipDirection::Outgoing)),
             &mut parameters,
+            false,
             browse_selections,
         )?
         else {
@@ -326,7 +353,7 @@ mod tests {
                 .selection_pool_page(&adoption, offset, 12, true)
                 .unwrap();
             let graph = reader
-                .read_progression_paths(&adoption, Outgoing, offset, 12, true)
+                .read_progression_paths(&adoption, Outgoing, offset, 12, true, None)
                 .unwrap();
             assert_eq!(direct.has_more, graph.has_more);
             assert!(
@@ -377,7 +404,7 @@ mod tests {
             }
         }
         let reverse = reader
-            .read_progression_paths(&lore, Incoming, 0, 72, true)
+            .read_progression_paths(&lore, Incoming, 0, 72, true, None)
             .unwrap();
         assert!(reverse.entries.iter().any(|e| e.record_key == adoption));
         eprintln!(

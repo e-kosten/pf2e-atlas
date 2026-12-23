@@ -126,7 +126,9 @@ fn has_other_rank(
 }
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct Options {
+pub(super) struct Options<'a> {
+    pub choices: Option<&'a atlas_search::BuildCatalog>,
+    pub membership_only: bool,
     pub browse_selections: bool,
     pub native_pools: bool,
 }
@@ -138,7 +140,7 @@ pub(super) fn record_paths(
     offset: usize,
     scope: Option<Scope>,
     limit: usize,
-    options: Options,
+    options: Options<'_>,
 ) -> AppServiceResult<ProgressionGraphPageView> {
     if !retrieval.is_pf2e_record(key) {
         return Ok(ProgressionGraphPageView::default());
@@ -159,12 +161,14 @@ pub(super) fn record_paths(
             offset,
             limit,
             options.browse_selections,
+            options.choices,
         )?;
         response.next_offset = paths.next_offset;
         response.prompts = paths.prompts;
         response.record_routes = paths.entries;
     }
     let source_direction = directions(direction);
+    let benefits = direction == ProgressionPathDirection::Incoming || !options.membership_only;
     if scope.is_none_or(|scope| scope == Scope::NativeAncestry) {
         let native = retrieval.native_ancestry_connections(key, source_direction, offset, limit)?;
         if native.has_more {
@@ -216,7 +220,7 @@ pub(super) fn record_paths(
         }
         selection.summaries.extend(records);
     }
-    if scope.is_none_or(|scope| scope == Scope::DeclaredGrants) {
+    if benefits && scope.is_none_or(|scope| scope == Scope::DeclaredGrants) {
         let declared = retrieval.read_declared_grant_paths(key, source_direction, offset, limit)?;
         if declared.has_more {
             response.next_offset = Some(offset + limit);
@@ -324,7 +328,7 @@ pub(super) fn record_paths(
             selection.summaries.extend(records);
         }
     }
-    if scope.is_none_or(|scope| scope == Scope::Outcomes) {
+    if benefits && scope.is_none_or(|scope| scope == Scope::Outcomes) {
         let incoming = direction == ProgressionPathDirection::Incoming;
         // The scoped class List already receives its totals via ClassAdvancement.
         // Unscoped Graph and CLI visits use this page, as do casting features.
@@ -493,7 +497,7 @@ pub(super) fn record_paths(
                 .push(outcome_link(neighbor, path, &records, retrieval, &covered)?);
         }
     }
-    if scope.is_none_or(|s| s == Scope::CompanionAccess) {
+    if benefits && scope.is_none_or(|s| s == Scope::CompanionAccess) {
         let choices = retrieval.companion_choices(key, source_direction, offset, limit)?;
         if choices.has_more {
             response.next_offset = Some(offset + limit);
@@ -563,6 +567,17 @@ pub(super) fn subject_paths(
     direction: ProgressionPathDirection,
     offset: usize,
 ) -> AppServiceResult<ProgressionGraphPageView> {
+    subject_paths_limit(visit, direction, offset, REQUIREMENT_PAGE_SIZE)
+}
+
+/// A List page can reserve places for additional, verified fact providers.
+/// Here both the limit and the offset refer only to the ordinary stream.
+pub(super) fn subject_paths_limit(
+    visit: &SubjectVisit<'_>,
+    direction: ProgressionPathDirection,
+    offset: usize,
+    limit: usize,
+) -> AppServiceResult<ProgressionGraphPageView> {
     let mut response = ProgressionGraphPageView::default();
     let retrieval = visit.retrieval;
     let key = visit.key;
@@ -574,7 +589,7 @@ pub(super) fn subject_paths(
     // Reserve a place for the rank change in the first page's row budget.
     let rank_rows = usize::from(rank_change.is_some());
     let first_rank_row = if offset == 0 { rank_rows } else { 0 };
-    let page_size = REQUIREMENT_PAGE_SIZE - first_rank_row;
+    let page_size = limit - first_rank_row;
     let record_offset = offset.saturating_sub(rank_rows);
     if direction == ProgressionPathDirection::Outgoing
         && scope.is_none_or(|scope| scope == Scope::Requirements)
@@ -624,9 +639,16 @@ pub(super) fn subject_paths(
             || atlas_record::progression::capability(key).is_some())
             && scope.is_none_or(|scope| scope == Scope::Outcomes)
         {
-            let paths = retrieval.read_outcome_paths(None, Some(key), record_offset, page_size)?;
+            let mut paths =
+                retrieval.read_outcome_paths(None, Some(key), record_offset, page_size.max(1))?;
+            // The rank transition can consume the last remaining List slot.
+            // Probe for continuation without advancing the outcome stream.
+            if page_size == 0 {
+                paths.has_more = !paths.entries.is_empty();
+                paths.entries.clear();
+            }
             if paths.has_more {
-                response.next_offset = Some(offset + REQUIREMENT_PAGE_SIZE);
+                response.next_offset = Some(offset + limit);
             }
             let mut keys = outcome_keys(&paths.entries)?;
             keys.extend(paths.entries.iter().map(|p| p.record.clone()));
@@ -694,6 +716,11 @@ pub(super) fn rank_node(
     let name = super::proficiency_subject_label(subject);
     ProgressionSubjectView {
         spell_search: None,
+        list_scope: None,
+        option_count: None,
+        qualifications: Vec::new(),
+        facts: Vec::new(),
+        list_only: false,
         identity: None,
         subject: Requirement { key: key.into() },
         label: format!("{} in {name}", proficiency_rank_label(rank)),
@@ -706,6 +733,11 @@ pub(super) fn rank_node(
 pub(super) fn capability_node(key: &str, target: &Capability) -> ProgressionSubjectView {
     ProgressionSubjectView {
         spell_search: crate::presentation::class_reader::spell_search::browse(target),
+        list_scope: None,
+        option_count: None,
+        qualifications: Vec::new(),
+        facts: Vec::new(),
+        list_only: false,
         identity: None,
         subject: Requirement { key: key.into() },
         label: super::outcomes::target_label(target),
@@ -922,6 +954,11 @@ pub(super) fn companion_node(
     let key = companion_subject_key(capability).map_err(invalid_artifact)?;
     Ok(ProgressionSubjectView {
         spell_search: None,
+        list_scope: None,
+        option_count: None,
+        qualifications: Vec::new(),
+        facts: Vec::new(),
+        list_only: false,
         identity: None,
         subject: Requirement { key },
         label: label.into(),
@@ -985,6 +1022,11 @@ pub(super) fn record_node(
 ) -> ProgressionSubjectView {
     ProgressionSubjectView {
         spell_search: None,
+        list_scope: None,
+        option_count: None,
+        qualifications: Vec::new(),
+        facts: Vec::new(),
+        list_only: false,
         identity: Some(super::record_identity(record)),
         subject: Record {
             record_key: record.key.to_string(),
@@ -1030,7 +1072,9 @@ fn link(
         Origin::Pair(anchor) => {
             let other = match &neighbor.subject {
                 Record { record_key } => record_key.as_str(),
-                Requirement { key } => key.as_str(),
+                Requirement { key } | atlas_app_model::ProgressionSubject::Choice { key } => {
+                    key.as_str()
+                }
             };
             let mut pair = [anchor, other];
             pair.sort_unstable();
