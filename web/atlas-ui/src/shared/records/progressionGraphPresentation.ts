@@ -3,11 +3,14 @@ import type { ProgressionRoute } from "./progressionRoute";
 import { routeLevel } from "./progressionAccessPresentation";
 import type { GraphRelation, GraphItem } from "./progressionGraphModel";
 
+export function cardContext(item: GraphItem) {
+  return [cardType(item), item.visitLabel].filter(Boolean).join(" · ");
+}
+
 export function cardMetadata(item: GraphItem) {
   return (
-    [cardType(item), item.visitLabel, optionSummary(item.optionCount)]
-      .filter(Boolean)
-      .join(" · ") || undefined
+    [cardContext(item), optionSummary(item.optionCount)].filter(Boolean).join(" · ") ||
+    undefined
   );
 }
 

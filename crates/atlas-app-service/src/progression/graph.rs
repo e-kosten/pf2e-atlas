@@ -166,15 +166,7 @@ pub(super) fn record_paths(
         return Ok(response);
     }
     if scope.is_none_or(|scope| scope == Scope::Records) {
-        let paths = path_page(
-            retrieval,
-            key,
-            direction,
-            offset,
-            limit,
-            options.browse_selections,
-            options.choices,
-        )?;
+        let paths = path_page(retrieval, key, direction, offset, limit, options)?;
         response.next_offset = paths.next_offset;
         response.prompts = paths.prompts;
         response.record_routes = paths.entries;

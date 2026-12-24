@@ -436,9 +436,10 @@ test("Graph compares destinations before drawing, follows a decision and switche
   );
   const cards = page.locator(".progression-graph__card");
   const panel = page.locator(".progression-graph__inspector");
-  await expect(cards.filter({ hasText: "Cleric Dedication" })).toContainText(
-    "Leads to 7 options",
-  );
+  const root = cards.filter({ hasText: "Cleric Dedication" });
+  await expect(root).toContainText("Leads to 7 options");
+  await expect(root).toHaveAccessibleName("Cleric Dedication, Level 2");
+  await expect(root).toHaveAccessibleDescription("Leads to 7 options");
   const decision = panel.getByRole("link", { name: "Choose a deity", exact: true });
   await expect(decision.locator("xpath=ancestor::li[1]")).toContainText(
     "Leads to 476 options",

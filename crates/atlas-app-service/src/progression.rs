@@ -469,7 +469,7 @@ fn overview(
                 .to_owned(),
         })
         .collect::<Vec<_>>();
-    let access_pools = access::pools(retrieval, record, projection.graph.choices)?;
+    let access_pools = access::pools(retrieval, record, projection.graph)?;
     let pool_preview = if include_first_pool {
         ancestry_feat_pools
             .first()
@@ -564,8 +564,7 @@ fn path_page(
     direction: ProgressionPathDirection,
     offset: usize,
     limit: usize,
-    browse_selections: bool,
-    choices: Option<&atlas_search::BuildCatalog>,
+    options: graph::Options<'_>,
 ) -> AppServiceResult<ProgressionPageView> {
     let source_direction = match direction {
         ProgressionPathDirection::Incoming => SourceRelationshipDirection::Incoming,
@@ -576,9 +575,10 @@ fn path_page(
         source_direction,
         offset,
         limit,
-        browse_selections,
-        choices,
+        options.browse_selections,
+        options.choices,
     )?;
+    let hide_grants = options.membership_only && direction == ProgressionPathDirection::Outgoing;
     let mut fields = Vec::new();
     let mut terms = BTreeMap::new();
     let mut members = Vec::with_capacity(page.entries.len());
@@ -603,6 +603,9 @@ fn path_page(
                     receipt,
                     ..
                 } => {
+                    if hide_grants && kind.is_grant() {
+                        continue;
+                    }
                     let (provider, target) = match direction {
                         ProgressionPathDirection::Incoming => (&entry.record_key, key),
                         ProgressionPathDirection::Outgoing => (key, &entry.record_key),
@@ -653,6 +656,10 @@ fn path_page(
                     access.push(route);
                 }
             }
+        }
+        // A granted neighbor can independently require this member.
+        if hide_grants && witnesses.is_empty() && access.is_empty() {
+            continue;
         }
         members.push(EntryInput {
             key: entry.record_key,

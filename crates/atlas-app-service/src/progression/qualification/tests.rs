@@ -299,8 +299,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         ProgressionPathDirection::Outgoing,
         0,
         PAGE_SIZE,
-        false,
-        None,
+        Default::default(),
     )
     .unwrap();
     assert_eq!(&graph.entries[0].routes[0], occurrence);

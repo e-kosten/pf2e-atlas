@@ -328,7 +328,7 @@ impl Audit {
     }
 
     fn check_lists(&mut self, reader: &AtlasRetrievalService, record: &SourceRecordSummary) {
-        for pool in access::pools(reader, record, None).unwrap() {
+        for pool in access::pools(reader, record, Default::default()).unwrap() {
             self.check_access_pages(reader, &record.key, "Pool", |projection, offset, limit| {
                 access::from_pool(projection, record, pool.kind, offset, limit)
             });

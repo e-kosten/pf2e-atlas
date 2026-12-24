@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import {
   useEffectEvent,
-  useId,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -27,6 +26,7 @@ import {
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
+import { optionSummary } from "./ProgressionRelationship";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import {
@@ -1217,7 +1217,6 @@ function ProgressionCard({
   onFocus: React.FocusEventHandler<HTMLButtonElement>;
 }) {
   const metadata = cardMetadata(data);
-  const descriptionId = useId();
   const hasDirections = graphSubject(data) !== undefined;
   const Prerequisites = orientation === "left-to-right" ? ChevronLeft : ChevronUp;
   const Dependents = orientation === "left-to-right" ? ChevronRight : ChevronDown;
@@ -1239,7 +1238,7 @@ function ProgressionCard({
         className="progression-graph__card"
         data-graph-node={id}
         aria-label={ariaLabel}
-        aria-describedby={metadata ? descriptionId : undefined}
+        aria-description={optionSummary(data.optionCount)}
         aria-pressed={selected}
         onClick={onSelect}
         onFocus={onFocus}
@@ -1247,11 +1246,7 @@ function ProgressionCard({
         <span className="progression-graph__label" title={data.label}>
           {cardLabel(data)}
         </span>
-        {metadata && (
-          <span id={descriptionId} className="progression-graph__meta">
-            {metadata}
-          </span>
-        )}
+        {metadata && <span className="progression-graph__meta">{metadata}</span>}
       </button>
       {hasDirections && (
         <div className="progression-graph__directions">

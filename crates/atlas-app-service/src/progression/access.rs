@@ -26,8 +26,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn pools(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
-    catalog: Option<&atlas_search::BuildCatalog>,
+    options: super::graph::Options<'_>,
 ) -> AppServiceResult<Vec<ProgressionAccessPoolView>> {
+    let catalog = options.choices;
     let mut result = Vec::new();
     if !retrieval.is_pf2e_record(&record.key) {
         return Ok(result);
@@ -42,7 +43,7 @@ pub(super) fn pools(
             class_schedule(retrieval, &record.key)?,
         ));
     }
-    if grants.contains(&ProgressionAccessKind::ScheduledGrant) {
+    if !options.membership_only && grants.contains(&ProgressionAccessKind::ScheduledGrant) {
         result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
     }
     let selections = retrieval.selection_pool_page(&record.key, 0, 1, true)?;
@@ -110,7 +111,7 @@ pub(super) fn pools(
         entry.selector = occurrence::indexed_selector(route);
         result.push(entry);
     }
-    if grants.contains(&ProgressionAccessKind::FixedGrant) {
+    if !options.membership_only && grants.contains(&ProgressionAccessKind::FixedGrant) {
         let title = super::qualification::spell_class(&record.key)
             .map(|class| format!("{class} class spells"));
         result.push(pool(
@@ -257,6 +258,9 @@ pub(super) fn from_pool(
         );
     }
     if matches!(kind, Pool::FixedGrants | Pool::ClassFeatures) {
+        if projection.graph.membership_only {
+            return Err(unavailable());
+        }
         let direction = SourceRelationshipDirection::Outgoing;
         let grants = retrieval.checked_progression_grants(&record.key, direction)?;
         let grants = grants.iter().filter(|grant| match kind {

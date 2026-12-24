@@ -191,6 +191,27 @@ fn audit_progression_view_parity() {
             .encode()
             .unwrap()
         });
+        if choice == ConsciousMind {
+            let ProgressionResult::Overview(list) = read(
+                member,
+                visit.as_deref(),
+                ProgressionRead::Overview {
+                    include_ancestry_evidence: true,
+                    include_workspace_header: true,
+                    include_entry_requirements: true,
+                    include_first_pool: false,
+                },
+            ) else {
+                unreachable!()
+            };
+            assert_eq!(
+                list.access_pools.iter().any(
+                    |pool| pool.kind == atlas_app_model::ProgressionAccessPoolKind::FixedGrants
+                ),
+                source != Some(dedication),
+                "{source:?}"
+            );
+        }
         for scope in [None, Some(ProgressionConnectionScope::Outcomes)] {
             let ProgressionResult::Graph { page, .. } = read(
                 member,
@@ -203,6 +224,16 @@ fn audit_progression_view_parity() {
             ) else {
                 unreachable!()
             };
+            if choice == ConsciousMind && scope.is_none() {
+                assert_eq!(
+                    page.record_routes
+                        .iter()
+                        .flat_map(|entry| &entry.routes)
+                        .any(|route| route.award.is_some()),
+                    source != Some(dedication),
+                    "{source:?}"
+                );
+            }
             let mut providers = BTreeMap::new();
             for link in &page.contributions {
                 let context = link.contribution.as_ref().unwrap();
@@ -361,11 +392,12 @@ fn verify_records(
     id: &RecordKey,
     direction: ProgressionPathDirection,
     offset: usize,
+    membership_only: bool,
     page: &ProgressionGraphPageView,
 ) {
     use atlas_search::{ProgressionPathRoute, SourceRelationshipDirection as Direction};
     let outgoing = direction == Outgoing;
-    let evidence = projection
+    let mut evidence = projection
         .read_progression_paths(
             id,
             if outgoing {
@@ -379,6 +411,20 @@ fn verify_records(
             Some(&projection.catalog),
         )
         .unwrap();
+    if outgoing && membership_only {
+        for peer in &mut evidence.entries {
+            peer.routes.retain(|route| {
+                !matches!(
+                    route,
+                    ProgressionPathRoute::Access {
+                        receipt: Some(_),
+                        ..
+                    }
+                )
+            });
+        }
+        evidence.entries.retain(|peer| !peer.routes.is_empty());
+    }
     assert_eq!(
         page.record_routes.len(),
         evidence.entries.len(),
@@ -534,7 +580,14 @@ fn compare_views(
                     );
                 }
             } else {
-                verify_records(projection, id, direction, offset, &page);
+                verify_records(
+                    projection,
+                    id,
+                    direction,
+                    offset,
+                    access.graph.membership_only,
+                    &page,
+                );
             }
             if offset == 0 {
                 result = page.decisions;
