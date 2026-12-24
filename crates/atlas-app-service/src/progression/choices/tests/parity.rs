@@ -212,6 +212,26 @@ fn audit_progression_view_parity() {
                 "{source:?}"
             );
         }
+        if choice == ConsciousMind && source == Some(dedication) {
+            for (offset, next) in [
+                (0, Some(progression::PAGE_SIZE)),
+                (progression::PAGE_SIZE, None),
+            ] {
+                let ProgressionResult::Graph { page, .. } = read(
+                    member,
+                    visit.as_deref(),
+                    ProgressionRead::Graph {
+                        direction: Outgoing,
+                        offset,
+                        scope: Some(ProgressionConnectionScope::Records),
+                    },
+                ) else {
+                    unreachable!()
+                };
+                assert!(page.record_routes.is_empty());
+                assert_eq!(page.next_offset, next);
+            }
+        }
         for scope in [None, Some(ProgressionConnectionScope::Outcomes)] {
             let ProgressionResult::Graph { page, .. } = read(
                 member,

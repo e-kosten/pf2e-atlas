@@ -578,6 +578,8 @@ fn path_page(
         options.browse_selections,
         options.choices,
     )?;
+    // Continue after the raw slice, even when every grant on it is excluded.
+    let next_offset = page.has_more.then_some(offset + page.entries.len());
     let hide_grants = options.membership_only && direction == ProgressionPathDirection::Outgoing;
     let mut fields = Vec::new();
     let mut terms = BTreeMap::new();
@@ -670,8 +672,7 @@ fn path_page(
     render_page(
         retrieval,
         members,
-        offset,
-        page.has_more,
+        next_offset,
         None,
         page::Selection {
             offers: fields,
@@ -1066,6 +1067,7 @@ fn project_matched_page(
     if members.is_empty() {
         return Ok(ProgressionPageView::default());
     }
+    let next_offset = has_more.then_some(offset + members.len());
     let members = members
         .into_iter()
         .map(|(key, witnesses)| EntryInput {
@@ -1074,21 +1076,13 @@ fn project_matched_page(
             routes: Vec::new(),
         })
         .collect();
-    render_page(
-        retrieval,
-        members,
-        offset,
-        has_more,
-        subject,
-        Default::default(),
-    )
+    render_page(retrieval, members, next_offset, subject, Default::default())
 }
 
 fn render_page(
     retrieval: &AtlasRetrievalService,
     mut members: Vec<EntryInput>,
-    offset: usize,
-    has_more: bool,
+    next_offset: Option<usize>,
     subject: Option<&str>,
     mut selection: page::Selection,
 ) -> AppServiceResult<ProgressionPageView> {
@@ -1098,7 +1092,6 @@ fn render_page(
         members.iter_mut().flat_map(|row| &mut row.routes),
         selection,
     )?;
-    let next_offset = has_more.then_some(offset + members.len());
     let mut entries = Vec::with_capacity(members.len());
     for EntryInput {
         key,
