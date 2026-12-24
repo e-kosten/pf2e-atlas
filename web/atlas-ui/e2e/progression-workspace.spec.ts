@@ -2686,6 +2686,10 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   const outline = page.getByRole("navigation", { name: "On this page", exact: true });
   const trigger = outline.getByRole("button", { name: "On this page", exact: true });
   await trigger.press("Enter");
+  // Proficiencies arrives with the outcome page, after the class outline.
+  await expect(
+    outline.getByRole("button", { name: "Proficiencies", exact: true }),
+  ).toBeVisible();
   for (const name of [
     "Advancement by level",
     "Proficiencies",

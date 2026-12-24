@@ -266,7 +266,12 @@ test("a dedication mind keeps both cantrip decisions without the class spell gra
   await page.goto(progression("feats-srd:OW3W2vMARiojda7e"));
   const link = (name: string) => page.getByRole("link", { name, exact: true });
   await link("Choose a conscious mind").click();
-  await link("The Tangible Dream").click();
+  await expect(page.getByText("Current path", { exact: true })).toBeVisible();
+  const member = page
+    .getByRole("region", { name: "Options", exact: true })
+    .getByRole("link", { name: "The Tangible Dream", exact: true });
+  await expect(member).toHaveAttribute("href", /scope=/);
+  await member.click();
   const check = async (area: Locator) => {
     await expect(area).toContainText("Through Psychic Dedication");
     await expect(area).toContainText("Psi Development");
