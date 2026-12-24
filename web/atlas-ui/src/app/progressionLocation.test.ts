@@ -56,17 +56,17 @@ it("preserves one complete provider, contributor and result across canonicalizat
 });
 
 it("round-trips an opaque path separately from its record, fact or choice", () => {
-  const list_scope = 'v1:{"member":"deities:Tórag","fact":"individual"}';
+  const visit_scope = 'v1:{"member":"deities:Tórag","fact":"individual"}';
   for (const subject of [
-    { kind: "record", record_key: "deities:torag", list_scope },
-    { kind: "requirement", key: "specific worship", list_scope },
-    { kind: "choice", key: "deity", list_scope },
+    { kind: "record", record_key: "deities:torag", visit_scope },
+    { kind: "requirement", key: "specific worship", visit_scope },
+    { kind: "choice", key: "deity", visit_scope },
   ] as const) {
     const search = progressionSearch(subject, "graph");
     expect(search.scope).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(progressionLocation(search)).toEqual({
       subject,
-      mode: subject.kind === "choice" ? "list" : "graph",
+      mode: "graph",
     });
   }
 });

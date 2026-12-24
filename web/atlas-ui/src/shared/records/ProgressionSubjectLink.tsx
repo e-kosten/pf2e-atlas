@@ -53,8 +53,7 @@ export function BrowseSkillsLink() {
 
 export function ProgressionSubjectLink({
   subject: original,
-  listScope,
-  listOnly,
+  visitScope,
   children,
   label,
   accessibleLabel,
@@ -65,8 +64,7 @@ export function ProgressionSubjectLink({
   onActivate,
 }: {
   subject: ProgressionTarget;
-  listScope?: string;
-  listOnly?: boolean;
+  visitScope?: string;
   children: ReactNode;
   label: string;
   accessibleLabel?: string;
@@ -77,11 +75,8 @@ export function ProgressionSubjectLink({
   focus?: ProgressionFocus;
 }) {
   const context = useContext(ProgressionActivation);
-  const subject = listScope ? { ...original, list_scope: listScope } : original;
-  const effectiveMode =
-    listOnly || subject.kind === "choice" || subject.list_scope
-      ? "list"
-      : (mode ?? context?.mode);
+  const subject = visitScope ? { ...original, visit_scope: visitScope } : original;
+  const effectiveMode = mode ?? context?.mode;
   const link = progressionDestination(subject, effectiveMode, focus);
   const sourceId = useId();
   const pending = context?.pending;

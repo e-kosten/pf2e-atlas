@@ -1,8 +1,8 @@
+import type { ProgressionRoute } from "./progressionRoute";
 import type { ComponentProps, ReactNode } from "react";
 import type {
   ProgressionContributionView as Contribution,
   ProgressionGraphLinkView as Link,
-  ProgressionPathAccessView,
   ProgressionSubjectView,
 } from "../../generated/atlas";
 import {
@@ -61,7 +61,7 @@ export function DecisionHeading({
 }: {
   guidance?: string | null;
   context: Contribution;
-  route: ProgressionPathAccessView;
+  route: ProgressionRoute;
 }) {
   const level = routeLevel(route);
   const timing = [

@@ -12,14 +12,14 @@ async function simulateLaterMedicinePage(page: Page) {
       key,
       read,
       artifact_generation,
-      list_scope,
+      visit_scope,
       include_build_choices,
       include_option_counts,
     } = route.request().postDataJSON();
     const visit = JSON.stringify([
       key,
       artifact_generation,
-      list_scope,
+      visit_scope,
       include_build_choices,
       include_option_counts,
     ]);
@@ -50,7 +50,7 @@ async function simulateLaterMedicinePage(page: Page) {
       return route.fulfill({
         json: {
           artifact_generation,
-          list_scope,
+          visit_scope,
           key,
           result: { ...read, page: continuation },
         },
@@ -166,7 +166,7 @@ test("stacks skill directions with outline jumps and one link per read destinati
     ])
       await expect(available.getByRole("link", { name, exact: true })).toHaveAttribute(
         "href",
-        /[?&]choice=.+&scope=.+&view=list/,
+        /[?&]choice=[^&]+&scope=[^&]+$/,
       );
     await expect(natureRows).toHaveCount(276);
     await expect(
@@ -292,7 +292,7 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
   const resume = Promise.withResolvers<void>();
   let laterProvider: ProgressionGraphPageView["links"][number] | undefined;
   await page.route("**/api/progression/subject", async (route) => {
-    const { artifact_generation, key, read, list_scope } = route
+    const { artifact_generation, key, read, visit_scope } = route
       .request()
       .postDataJSON();
     if (!key.includes('"name":"Medicine"') || !key.includes('"minimum":"trained"'))
@@ -336,7 +336,7 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
         json: {
           artifact_generation,
           key,
-          list_scope,
+          visit_scope,
           result: { ...read, page: { links: [laterProvider], dependents: [] } },
         },
         headers: {
@@ -1134,7 +1134,7 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   await expect(
     optionsList.getByRole("link", { name: "Elf", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Graph", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Graph" })).toBeEnabled();
   await page.reload();
   await expect(
     optionsList.getByRole("link", { name: "Elf", exact: true }),
@@ -1174,10 +1174,13 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   await page.getByText("Graph", { exact: true }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
   const options = inspector.getByRole("region", {
-    name: "Ancestry feat access",
+    name: "Options",
     exact: true,
   });
   await expect(options).toBeVisible();
+  await expect(
+    options.getByRole("link", { name: "Choose an ancestry", exact: true }),
+  ).toBeVisible();
   await expect(options.getByText(/The GM decides/)).toHaveCount(1);
   await expect(options).not.toContainText("Adapted Cantrip");
 });

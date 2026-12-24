@@ -48,7 +48,6 @@ import "./progressionPage.css";
 
 import {
   ProgressionWorkspace,
-  listOnly,
   useProgressionRoot,
 } from "../../shared/records/ProgressionWorkspace";
 const defaultResults: ProgressionResults = { text: "", category: "skills" };
@@ -88,22 +87,7 @@ export function ProgressionPage() {
     requestedMode,
     location.invalid ? undefined : location.focus,
   );
-  const currentMode = listOnly(active) ? "list" : requestedMode;
-  useLayoutEffect(() => {
-    if (
-      !active ||
-      route.search.view !== "graph" ||
-      currentMode !== "list" ||
-      tab?.active === false
-    )
-      return;
-    void router.navigate({
-      ...progressionDestination(active.subject, "list"),
-      replace: true,
-      resetScroll: false,
-      state: (state) => ({ ...state, atlasProgressionVisit: visit }),
-    });
-  }, [active, currentMode, route.search.view, router, tab?.active, visit]);
+  const currentMode = requestedMode;
   const finderOpen = !subject || root.isError;
   const unavailablePath =
     !location.invalid &&

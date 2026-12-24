@@ -39,7 +39,7 @@ vi.mock("./ProgressionGraphCanvas", () => ({
 
 const generation = "test";
 const subject = { kind: "choice" as const, key: "deity" };
-const node = { subject, label: "Choose a deity", list_only: true };
+const node = { subject, label: "Choose a deity" };
 function source(label: string, scope: string): ProgressionChoiceSourceView {
   const record_key = "classes:" + label;
   return {
@@ -49,9 +49,11 @@ function source(label: string, scope: string): ProgressionChoiceSourceView {
       navigation: rootNavigation(record_key),
     },
     choice: {
+      witness: "test:decision",
+      role: "decision",
       subject,
       title: node.label,
-      list_scope: scope,
+      visit_scope: scope,
       qualifications: ["Choose through " + label + "."],
     },
   };
@@ -80,12 +82,14 @@ function candidate(
     ],
     requirements: { kind: "included", tree: [], witnesses: [] },
     option_count: 1,
-    list_scope: "member:" + title,
+    visit_scope: "member:" + title,
     facts: [
       {
+        witness: "test:fact",
+        role: "fact",
         title: "Worship " + title,
         subject: { kind: "requirement", key: "worship" },
-        list_scope: "fact:" + title,
+        visit_scope: "fact:" + title,
       },
     ],
   };
@@ -93,7 +97,7 @@ function candidate(
 function overview(active?: ProgressionChoiceSourceView): ProgressionSubjectResponse {
   const result: ProgressionSubjectResult = {
     kind: "choice_overview",
-    node: { ...node, list_scope: active?.choice.list_scope },
+    node: { ...node, visit_scope: active?.choice.visit_scope },
     sources: { entries: [cleric, avenger], next_offset: null },
     ...(active
       ? {
@@ -108,7 +112,7 @@ function overview(active?: ProgressionChoiceSourceView): ProgressionSubjectRespo
   return {
     artifact_generation: generation,
     key: subject.key,
-    list_scope: active?.choice.list_scope,
+    visit_scope: active?.choice.visit_scope,
     result,
   };
 }
@@ -117,7 +121,10 @@ function setup(
   target: ProgressionSubject = subject,
   view: "list" | "graph" = "list",
 ) {
-  const params = { ...progressionSearch({ ...target, list_scope: scope }, view), view };
+  const params = {
+    ...progressionSearch({ ...target, visit_scope: scope }, view),
+    view,
+  };
   const url =
     "/characters/progression?" +
     new URLSearchParams(
@@ -125,6 +132,7 @@ function setup(
     ).toString();
   const router = createAtlasRouter(createMemoryHistory({ initialEntries: [url] }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["rejected-reference-generations"], []);
   client.setQueryData(["readiness"], { artifact_generation: generation });
   render(
     <QueryClientProvider client={client}>
@@ -139,7 +147,7 @@ beforeEach(() => {
   vi.mocked(getProgressionSubject).mockReset();
   vi.mocked(getProgression).mockReset();
 });
-it("offers routes on a direct visit without inventing a selected path, a rules document or a Graph", async () => {
+it("offers routes on a direct visit without inventing a selected path, or a rules document", async () => {
   vi.mocked(getProgressionSubject).mockResolvedValue(overview());
   setup();
   const paths = await screen.findByRole("region", { name: "Available through" });
@@ -148,7 +156,7 @@ it("offers routes on a direct visit without inventing a selected path, a rules d
   ).toHaveLength(2);
   expect(screen.queryByRole("region", { name: "Options" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Read record" })).toBeNull();
-  expect(screen.queryByText("Graph")).toBeNull();
+  expect(screen.getByRole("radio", { name: "Graph" })).toBeEnabled();
   expect(getProgressionSubject).toHaveBeenCalledTimes(1);
 });
 
@@ -201,7 +209,7 @@ it("rejects a mismatched or partially counted choice page before it can replace 
   const read = () =>
     client.fetchQuery(choiceOverviewQuery(subject.key, generation, "one"));
   vi.mocked(getProgressionSubject)
-    .mockResolvedValueOnce({ ...view, list_scope: "two" })
+    .mockResolvedValueOnce({ ...view, visit_scope: "two" })
     .mockResolvedValueOnce({
       ...view,
       result: { ...view.result, options: { ...view.result.options, next_offset: 5 } },
@@ -211,14 +219,14 @@ it("rejects a mismatched or partially counted choice page before it can replace 
     await expect(read()).rejects.toThrow("Invalid progression response");
 });
 
-it("isolates requirement reads across modes and keeps the typed continuation offset", async () => {
+it("isolates requirement reads across scopes and keeps the typed continuation offset", async () => {
   const client = new QueryClient();
   const page = { links: [], dependents: [] };
   const key = "rank";
   vi.mocked(getProgressionSubject).mockImplementation(async (request) => ({
     artifact_generation: generation,
     key,
-    list_scope: request.list_scope,
+    visit_scope: request.visit_scope,
     result:
       request.read.kind === "connections"
         ? { ...request.read, page }
@@ -227,7 +235,7 @@ it("isolates requirement reads across modes and keeps the typed continuation off
             node: {
               subject: { kind: "requirement", key },
               label: "Master",
-              list_scope: request.list_scope,
+              visit_scope: request.visit_scope,
             },
             incoming: page,
             outgoing: page,
@@ -250,20 +258,26 @@ it("isolates requirement reads across modes and keeps the typed continuation off
     expect(calls[i]).toMatchObject({
       include_build_choices: true,
       include_option_counts: true,
-      list_scope: "one",
+      visit_scope: "one",
     });
   for (const i of [1, 3])
     expect(calls[i]).toEqual({
       artifact_generation: generation,
       key,
       read: calls[i].read,
+      include_build_choices: true,
+      include_option_counts: true,
     });
   expect(calls[2].read).toEqual({
     kind: "connections",
     offset: 100,
     direction: "outgoing",
   });
-  expect(calls[4]).not.toHaveProperty("include_option_counts");
+  expect(calls[4]).toMatchObject({
+    visit_scope: "one",
+    include_option_counts: true,
+    include_build_choices: true,
+  });
 });
 
 it("keeps a later active source available once and pages candidates only for that source", async () => {
@@ -280,21 +294,21 @@ it("keeps a later active source available once and pages candidates only for tha
     resume = resolve;
   });
   vi.mocked(getProgressionSubject).mockImplementation(
-    async ({ read, list_scope, key }) => {
+    async ({ read, visit_scope, key }) => {
       if (read.kind === "choice_overview") return view;
       await pending;
       if (read.kind === "choice_sources")
         return {
           key,
           artifact_generation: generation,
-          list_scope,
+          visit_scope,
           result: { ...read, page: { entries: [cleric], next_offset: null } },
         };
       if (read.kind === "choice_options")
         return {
           key,
           artifact_generation: generation,
-          list_scope,
+          visit_scope,
           result: {
             ...read,
             page: { entries: [candidate("Torag", cleric)], next_offset: null },
@@ -316,9 +330,9 @@ it("keeps a later active source available once and pages candidates only for tha
       ["choice_options", "choice_sources"].map((kind) => ({
         key: subject.key,
         artifact_generation: generation,
-        list_scope: "one",
+        visit_scope: "one",
         include_build_choices: true,
-        ...(kind === "choice_options" ? { include_option_counts: true } : {}),
+        include_option_counts: true,
         read: { kind, offset: 72 },
       })),
     ),
@@ -346,7 +360,7 @@ it("opens only the candidate’s own scoped Required by branch in the shared Lis
   vi.mocked(getProgressionSubject).mockResolvedValueOnce(view);
   vi.mocked(getProgression).mockResolvedValueOnce({
     artifact_generation: generation,
-    list_scope: "member:Torag",
+    visit_scope: "member:Torag",
     record: { title: "Torag", navigation: rootNavigation("deities:Torag") },
     result: {
       kind: "required_by",
@@ -371,45 +385,46 @@ it("opens only the candidate’s own scoped Required by branch in the shared Lis
   expect(getProgression).toHaveBeenCalledTimes(1);
   expect(vi.mocked(getProgression).mock.calls[0][0]).toMatchObject({
     record_key: "deities:Torag",
-    list_scope: "member:Torag",
+    visit_scope: "member:Torag",
     read: { kind: "required_by", offset: 0 },
     include_option_counts: true,
   });
 });
 
-it("stages a fact’s original Graph independently and restores the same qualified List", async () => {
+it("keeps the scoped fact overview across Graph and List", async () => {
   const fact = { kind: "requirement" as const, key: "worship" };
   const page = { links: [], dependents: [] };
-  let resume!: () => void;
-  const pending = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
-  vi.mocked(getProgressionSubject).mockImplementation(
-    async ({ key, list_scope, include_build_choices }) => {
-      if (!include_build_choices) await pending;
-      return {
-        key,
-        list_scope,
-        artifact_generation: generation,
-        result: {
-          kind: "overview",
-          node: {
-            subject: fact,
-            label: "Worship",
-            list_scope,
-            qualifications: list_scope ? ["With Torag selected."] : [],
-          },
-          incoming: {
-            ...page,
-            facts: list_scope
-              ? [{ subject, title: "Choose a deity", list_scope: "worship:Torag" }]
-              : [],
-          },
-          outgoing: page,
+  vi.mocked(getProgressionSubject).mockImplementation(async ({ key, visit_scope }) => {
+    return {
+      key,
+      visit_scope,
+      artifact_generation: generation,
+      result: {
+        kind: "overview",
+        node: {
+          subject: fact,
+          label: "Worship",
+          visit_scope,
+          qualifications: visit_scope ? ["With Torag selected."] : [],
         },
-      };
-    },
-  );
+        incoming: {
+          ...page,
+          facts: visit_scope
+            ? [
+                {
+                  witness: "test:decision",
+                  role: "decision" as const,
+                  subject,
+                  title: "Choose a deity",
+                  visit_scope: "worship:Torag",
+                },
+              ]
+            : [],
+        },
+        outgoing: page,
+      },
+    };
+  });
   const router = setup("Torag", fact);
   const link = await screen.findByRole("link", { name: "Choose a deity" });
   const original = router.state.location.href;
@@ -418,33 +433,33 @@ it("stages a fact’s original Graph independently and restores the same qualifi
     expect.stringMatching(/choice=.+&scope=.+&view=list/),
   );
   fireEvent.click(screen.getByRole("radio", { name: "Graph" }));
-  await waitFor(() => expect(getProgressionSubject).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(getProgressionSubject).mock.calls[1][0]).toEqual({
-    key: fact.key,
-    artifact_generation: generation,
-    read: { kind: "overview" },
-  });
-  expect(screen.getByText("With Torag selected.")).toBeVisible();
-  expect(link).toBeVisible();
-  resume();
   expect(
     await screen.findByTestId("painted-graph", {}, { timeout: 5000 }),
   ).toBeVisible();
-  expect(screen.queryByText("With Torag selected.")).toBeNull();
+  expect(
+    vi.mocked(getProgressionSubject).mock.calls.map(([request]) => request),
+  ).toMatchObject([
+    {
+      key: fact.key,
+      visit_scope: "Torag",
+      include_build_choices: true,
+      include_option_counts: true,
+    },
+  ]);
   expect(router.state.location.href).toEqual(
     original.replace("view=list", "view=graph"),
   );
   fireEvent.click(screen.getByRole("radio", { name: "List" }));
   expect(await screen.findByText("With Torag selected.")).toBeVisible();
   expect(router.state.location.href).toEqual(original);
-  expect(getProgressionSubject).toHaveBeenCalledTimes(2);
+  expect(getProgressionSubject).toHaveBeenCalledTimes(1);
 });
 
-it("replaces a direct Graph URL for a verified List-only record, keeping its scope", async () => {
+it("opens a scoped record directly in Graph without redirecting to List", async () => {
   const record_key = "deities:Torag";
   const record = { navigation: rootNavigation(record_key), title: "Torag" };
-  vi.mocked(getProgression).mockImplementation(async ({ read, list_scope }) => {
-    const base = { record, list_scope, artifact_generation: generation };
+  vi.mocked(getProgression).mockImplementation(async ({ read, visit_scope }) => {
+    const base = { record, visit_scope, artifact_generation: generation };
     switch (read.kind) {
       case "graph_root":
         return {
@@ -452,7 +467,7 @@ it("replaces a direct Graph URL for a verified List-only record, keeping its sco
           result: {
             kind: "graph_root",
             prerequisites: [],
-            workspace_header: { has_progression: false },
+            workspace_header: { has_progression: true },
           },
         };
       case "overview":
@@ -468,7 +483,7 @@ it("replaces a direct Graph URL for a verified List-only record, keeping its sco
               access_providers: { entries: [] },
               ancestry_routes: { entries: [] },
             },
-            workspace_header: { has_progression: false, list_only: true },
+            workspace_header: { has_progression: true },
             qualifications: ["Through Cleric"],
           },
         };
@@ -491,13 +506,15 @@ it("replaces a direct Graph URL for a verified List-only record, keeping its sco
     }
   });
   const router = setup("member:Torag", { kind: "record", record_key }, "graph");
-  expect(await screen.findByText("Through Cleric")).toBeVisible();
-  await waitFor(() =>
-    expect(router.state.location.href).toMatch(/record=.+&scope=.+&view=list/),
-  );
+  expect(await screen.findByTestId("painted-graph")).toBeVisible();
+  expect(router.state.location.href).toMatch(/record=.+&scope=.+&view=graph/);
   expect(router.history.canGoBack()).toBe(false);
-  expect(screen.queryByRole("radio", { name: "Graph" })).toBeNull();
-  expect(screen.getByRole("link", { name: "Read record" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: "Graph" })).toBeChecked();
+  expect(vi.mocked(getProgression).mock.calls[0][0]).toMatchObject({
+    visit_scope: "member:Torag",
+    read: { kind: "graph_root" },
+  });
+  expect(screen.getAllByRole("link", { name: "Read record" })[0]).toBeVisible();
   expect(
     vi
       .mocked(getProgression)

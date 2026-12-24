@@ -1,4 +1,4 @@
-import type { ProgressionPathAccessView } from "../../generated/atlas";
+import type { ProgressionRoute } from "./progressionRoute";
 import {
   isJoin,
   type GraphItem,
@@ -606,7 +606,7 @@ function renderLayout(
       ? `${source.label} is an alternative for ${target.label}`
       : `${source.label} is required by ${target.label}`;
     const treatment = connectionTreatment(relation);
-    const describe = (route: ProgressionPathAccessView) =>
+    const describe = (route: ProgressionRoute) =>
       `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`;
     const routes = relation.contributions
       ? relation.contributions.map(({ route, contribution }) => {

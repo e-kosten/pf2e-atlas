@@ -126,16 +126,16 @@ export function isProgressionBackEntry(router: AtlasRouter, entry: string) {
 // unfiltered Graph. The record reader continues to use the real selection.
 export function recordVisitSubject({
   selected,
-  listScope,
+  visitScope,
 }: {
   selected: RecordNavigationView;
-  listScope?: string;
+  visitScope?: string;
 }) {
-  return listScope
+  return visitScope
     ? {
         kind: "record" as const,
         record_key: selected.record_key,
-        list_scope: listScope,
+        visit_scope: visitScope,
       }
     : selected;
 }

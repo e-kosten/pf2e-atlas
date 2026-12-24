@@ -1,3 +1,5 @@
+import { comparesOptions } from "./progressionRoute";
+import type { ProgressionRoute } from "./progressionRoute";
 import {
   accessSection,
   grantHasOverview,
@@ -21,7 +23,6 @@ import {
   contributionHeadingKey,
 } from "./progressionContributionGroups";
 import type {
-  ProgressionPathAccessView,
   ProgressionRequirementView,
   RecordNavigationView,
 } from "../../generated/atlas";
@@ -91,9 +92,9 @@ export type ConnectionExplanation = {
   to: Endpoint;
   label: string;
   accessibleLabel?: string;
-  routes: readonly ProgressionPathAccessView[];
+  routes: readonly ProgressionRoute[];
   contributions?: readonly {
-    route: ProgressionPathAccessView;
+    route: ProgressionRoute;
     context: ProgressionContributionView;
     result?: GraphItem;
   }[];
@@ -130,7 +131,9 @@ export type InspectorRow = InspectedChoice | KnownRelationship;
 function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
   if (choice.kind !== "access")
     return Boolean(
-      qualifiedRecord(choice.clause) || requirementChildren(choice.clause).length,
+      (choice.kind === "dependent" && choice.item.qualifications?.length) ||
+      qualifiedRecord(choice.clause) ||
+      requirementChildren(choice.clause).length,
     );
   const { route } = choice;
   return Boolean(
@@ -150,8 +153,13 @@ function describeChoice(
   return {
     targetLevel: incoming ? subject.level : choice.item.level,
     qualifier:
-      choice.kind === "dependent" && choice.qualified
-        ? choice.requirementLabel
+      choice.kind === "dependent"
+        ? [
+            choice.qualified ? choice.requirementLabel : undefined,
+            ...(choice.item.qualifications ?? []),
+          ]
+            .filter(Boolean)
+            .join(" · ") || undefined
         : undefined,
   };
 }
@@ -203,6 +211,9 @@ export function inspectorRowPresentation(
         : [];
     }
     if (route.kind === "reference") return [];
+    if (route.kind === "build_link") return route.notes ?? [];
+    if ("mechanism" in route && route.mechanism.kind === "build_choice")
+      return route.notes ?? [];
     if (route.kind === "companion_access" || route.kind === "companion_choice")
       return [accessLabel(route), ...relationshipNotes(route)];
     const outcome = "outcome" in route ? route.outcome : undefined;
@@ -320,6 +331,15 @@ export function inspectorRowPresentation(
   }
   return {
     comparison,
+    target:
+      choice?.kind === "prerequisite"
+        ? undefined
+        : (item.linkTarget ?? graphSubject(item)),
+    branchOnly: item.branchOnly,
+    optionCount:
+      direction === "down" && (!accessRoute || routes.some(comparesOptions))
+        ? item.optionCount
+        : undefined,
     id: inspectorRowKey(row),
     identity: choice?.kind === "prerequisite" ? choice.clause.identity : item.identity,
     label: choice?.label ?? item.label,
@@ -329,7 +349,9 @@ export function inspectorRowPresentation(
     level:
       choice?.kind === "prerequisite" ||
       (choice?.kind === "access" && choice.contribution) ||
-      (accessRoute && "mechanism" in accessRoute)
+      (accessRoute &&
+        "mechanism" in accessRoute &&
+        accessRoute.mechanism.kind !== "build_choice")
         ? undefined
         : item.level,
     facts,
@@ -844,7 +866,7 @@ export function completedInspectorSection(group: InspectorSection): InspectorSec
 export function contributionSections(group: InspectorSection) {
   type Input = InspectorSection & {
     contribution: ProgressionContributionView;
-    route: ProgressionPathAccessView;
+    route: ProgressionRoute;
     headingKey: string;
   };
   const inputs = new Map<string, Input>();

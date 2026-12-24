@@ -114,7 +114,7 @@ it("labels rare directory groups and only reports linked heritage counts on ance
   expect(screen.getByRole("button", { name: "Other heritages" })).toBeVisible();
 });
 
-it("shows the supplied count for a List-only heritage without changing its title", async () => {
+it("shows the supplied count for an explorable heritage without changing its title", async () => {
   vi.mocked(findProgressionSubjects).mockResolvedValue({
     artifact_generation: "generation",
     matches: [],
@@ -128,10 +128,9 @@ it("shows the supplied count for a List-only heritage without changing its title
             node: {
               subject: { kind: "record", record_key: "heritages:example" },
               label: "Example heritage",
-              list_only: true,
               option_count: 2,
             },
-            explorable: false,
+            explorable: true,
             heritage_count: 0,
           },
         ],
@@ -157,7 +156,10 @@ it("shows the supplied count for a List-only heritage without changing its title
     </QueryClientProvider>,
   );
   const link = await screen.findByRole("link", { name: "Example heritage" });
-  expect(link).toHaveAttribute("href", expect.stringContaining("view=list"));
+  expect(link).toHaveAttribute(
+    "href",
+    "/characters/progression?record=heritages%3Aexample",
+  );
   expect(link.closest("li")).toHaveTextContent("Leads to 2 options");
   expect(vi.mocked(findProgressionSubjects).mock.lastCall?.[0]).toMatchObject({
     include_option_counts: true,

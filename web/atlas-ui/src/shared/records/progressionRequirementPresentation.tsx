@@ -86,7 +86,7 @@ export function attributeAndSkills(entries: ProgressionRequirementView[]) {
         subject={
           item.destination?.subject ?? { kind: "requirement", key: item.subject_key }
         }
-        listScope={item.destination?.list_scope}
+        visitScope={item.destination?.visit_scope}
         label={item.label}
         accessibleLabel={item.label}
       >

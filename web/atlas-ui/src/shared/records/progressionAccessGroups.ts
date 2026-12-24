@@ -1,6 +1,6 @@
+import type { ProgressionRoute as Route } from "./progressionRoute";
 import type {
   ProgressionGraphLinkView,
-  ProgressionPathAccessView as Route,
   ProgressionRecordIdentityView as Identity,
 } from "../../generated/atlas";
 import { accessSection } from "./progressionSections";

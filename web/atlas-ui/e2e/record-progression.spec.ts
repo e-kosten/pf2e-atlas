@@ -737,7 +737,10 @@ test("keeps Champion Resiliency's offer and extra requirement when drawing a sin
   ).toBeVisible();
   await checkOffer("Available through", "Champion Dedication");
   await entry
-    .getByRole("button", { name: "Remove prerequisites from graph", exact: true })
+    .getByRole("button", {
+      name: "Remove incoming connections from graph",
+      exact: true,
+    })
     .press("Enter");
   await checkOffer("Available through", "Champion Dedication");
 });
@@ -1026,10 +1029,10 @@ test("keeps the prerequisite toggle in place after inspecting a connection", asy
   );
   const entry = graphEntry(page);
   const prerequisites = entry.getByRole("region", {
-    name: "Prerequisites",
+    name: "Incoming connections",
     exact: true,
   });
-  const heading = prerequisites.getByRole("heading", { name: "Prerequisites (2)" });
+  const heading = prerequisites.getByRole("heading", { name: "Incoming connections" });
   const inspect = graphConnection(
     page,
     /Battle Medicine is required by Medic Dedication/,
@@ -1045,11 +1048,11 @@ test("keeps the prerequisite toggle in place after inspecting a connection", asy
   await expect(inspect).toBeFocused();
 
   const collapse = prerequisites.getByRole("button", {
-    name: "Remove prerequisites from graph",
+    name: "Remove incoming connections from graph",
     exact: true,
   });
   const expand = prerequisites.getByRole("button", {
-    name: "Draw prerequisites on graph",
+    name: "Draw incoming connections on graph",
     exact: true,
   });
   const position = async (control: Locator) => {
@@ -1062,9 +1065,19 @@ test("keeps the prerequisite toggle in place after inspecting a connection", asy
     ];
   };
   await expect(heading).toBeVisible();
+  // The two prerequisites are already drawn. The remaining incoming connection
+  // is a provider. Finish that group before comparing the two single actions.
+  const provider = page
+    .locator(".progression-graph__viewport [data-graph-node]")
+    .filter({ hasText: "Social Purview" });
+  await expect(provider).toHaveCount(0);
+  await expand.press("Enter");
+  await expect(provider).toHaveCount(1);
+  await expect(expand).toHaveCount(0);
   const expandedPosition = await position(collapse);
   await collapse.press("Enter");
   await expect(expand).toBeFocused();
+  await expect(provider).toHaveCount(0);
   expect(await position(expand)).toEqual(expandedPosition);
   await expand.press("Enter");
   await expect(collapse).toBeVisible();
@@ -1589,9 +1602,7 @@ test("keeps focus on a referenced record’s Follow button while its details loa
     const { key, read }: import("../src/generated/atlas").ProgressionSubjectRequest =
       route.request().postDataJSON();
     if (
-      read.kind === "connections" &&
-      read.direction === "incoming" &&
-      read.offset === 0 &&
+      read.kind === "overview" &&
       key.includes(DISPEL_MAGIC) &&
       key.includes('"kind":"in_repertoire"')
     ) {
@@ -2050,7 +2061,7 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   await expandProviderGroup(broad, /^Heritages ·/);
   await expect(broad).toContainText("Natural Skill");
   for (const [section, total] of [
-    [providers, 37],
+    [providers, 42],
     [broad, 192],
   ] as const) {
     const rows = section.getByRole("listitem").filter({ has: page.getByRole("link") });
@@ -2135,38 +2146,41 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
 test("keeps the first grant page visible and retries a failed continuation", async ({
   page,
 }) => {
-  const firstPageSize = 12;
+  // Five validated decision sources precede the first twelve record sources.
+  const firstPageSize = 17;
   let fail = true;
   let continuation: ProgressionSubjectResponse | undefined;
   await page.route("**/api/progression/subject", async (route) => {
     const { key, read }: ProgressionSubjectRequest = route.request().postDataJSON();
     if (
-      read.kind !== "connections" ||
-      read.direction !== "incoming" ||
+      (read.kind !== "overview" &&
+        (read.kind !== "connections" || read.direction !== "incoming")) ||
       !key.includes('"minimum":"trained"') ||
       !key.includes('"name":"Medicine"')
     ) {
       return route.continue();
     }
-    if (read.offset === 0) {
+    if (read.kind === "overview") {
       const response = await route.fetch();
       const view: ProgressionSubjectResponse = await response.json();
-      if (view.result.kind !== "connections")
+      if (view.result.kind !== "overview")
         throw new Error("Expected a page of Medicine providers");
-      const { links } = view.result.page;
+      const { links, facts = [] } = view.result.incoming;
+      expect(facts).toHaveLength(5);
       // A provider can have multiple grants. Keep all its witnesses together
       // just as the production cursor does when it pages distinct neighbors.
       const keys = links.map((link) => link.neighbor.navigation?.record_key);
-      const next = [...new Set(keys)][firstPageSize];
+      const next = [...new Set(keys)][firstPageSize - facts.length];
       if (!next) throw new Error("Expected another page of Medicine providers");
       const split = keys.indexOf(next);
       continuation = {
         ...view,
         result: {
-          ...view.result,
+          kind: "connections",
+          direction: "incoming",
           offset: firstPageSize,
           // Preserve the real cursor. Open skill choices can extend past this page.
-          page: { ...view.result.page, links: links.slice(split) },
+          page: { ...view.result.incoming, facts: [], links: links.slice(split) },
         },
       };
       return route.fulfill({
@@ -2175,8 +2189,8 @@ test("keeps the first grant page visible and retries a failed continuation", asy
           ...view,
           result: {
             ...view.result,
-            page: {
-              ...view.result.page,
+            incoming: {
+              ...view.result.incoming,
               links: links.slice(0, split),
               next_offset: firstPageSize,
             },
@@ -2232,7 +2246,7 @@ test("keeps the first grant page visible and retries a failed continuation", asy
     "true",
   );
   await expandProviderGroup(providers, /^Backgrounds ·/);
-  await expect(rows).toHaveCount(37);
+  await expect(rows).toHaveCount(42);
   await expect(bulk).toBeVisible();
   await expect(edges).toHaveCount(2);
 });
@@ -2339,7 +2353,9 @@ for (const orientation of ["left-to-right", "top-down"] as const) {
       await expect(canvas).toHaveAttribute("data-orientation", orientation);
       if (orientation === "left-to-right") {
         const zoomOut = page.getByRole("button", { name: "Zoom Out" });
-        for (let press = 0; press < 4; press++) await zoomOut.tap();
+        // Leave room for the spell card’s forward count. This test covers
+        // panning a branch that fits at the user's existing zoom.
+        for (let press = 0; press < 5; press++) await zoomOut.tap();
       }
       const before = await graphCamera(canvas);
       await expand.tap();
@@ -2892,17 +2908,18 @@ test("switches at 320 px in short fullscreen and returns with the same selection
       "touch",
     );
     const zoom = (await graphCamera(canvas)).zoom;
+    // SVG zoom can round a fully visible card to 0.9999997 in Chromium.
     const selected = canvas.getByRole("button", {
       name: "Werecreature Dedication, Level 2",
     });
     const layout = dialog.getByRole("radiogroup", { name: "Graph layout" });
     await layout.getByRole("radio", { name: "Top down" }).locator("..").tap();
     await expect(canvas).toHaveAttribute("data-orientation", "top-down");
-    await expect(selected).toBeInViewport({ ratio: 1 });
+    await expect(selected).toBeInViewport({ ratio: 0.999999 });
     expect((await graphCamera(canvas)).zoom).toBe(zoom);
     await layout.getByRole("radio", { name: "Left to right" }).locator("..").tap();
     await expect(canvas).toHaveAttribute("data-orientation", "left-to-right");
-    await expect(selected).toBeInViewport({ ratio: 1 });
+    await expect(selected).toBeInViewport({ ratio: 0.999999 });
     await dialog.getByRole("button", { name: "Close" }).tap();
     const inline = page.locator(".progression-graph__viewport");
     await expect(inline).toHaveAttribute("data-orientation", "left-to-right");
@@ -4723,7 +4740,7 @@ test("anchors War Mage and keeps the reframed camera through Hide and both colla
   await expect(cameraTransform).toHaveAttribute("transform", camera);
   expect(await selectedPosition()).toBe(anchor);
 
-  await action("Remove prerequisites from graph").click();
+  await action("Remove incoming connections from graph").click();
   await expect(spellcasting).toHaveCount(0);
   await expect(card("War Magic, Level 1")).toHaveCount(0);
   await expect(card("Mage's Field Dressing, Level 4")).toBeAttached();

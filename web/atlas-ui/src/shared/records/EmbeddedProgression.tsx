@@ -16,7 +16,6 @@ import { ReferenceHelpProvider } from "./ReferenceHelp";
 import {
   ProgressionWorkspace,
   useProgressionRoot,
-  listOnly,
   workspaceRoot,
 } from "./ProgressionWorkspace";
 import { ProgressionError } from "./ProgressionError";
@@ -128,13 +127,13 @@ export function useProgressionTab(
       if (!current()) return;
       const record =
         root.kind === "record"
-          ? !root.detail.listScope &&
+          ? !root.detail.visitScope &&
             root.detail.selected.record_key === selected.record_key
             ? detail
             : root.detail
           : undefined;
       const identity = record ? recordVisitSubject(record) : subject;
-      if (mode === "graph" && root.kind !== "choice" && !listOnly(root)) {
+      if (mode === "graph") {
         const graphKey = progressionVisitKey(scoped, generation, identity, "graph");
         if (!client.getQueryData<GraphVisitSnapshot>(graphKey)?.frame) {
           const [{ prepareProgressionGraph }, graph] = await Promise.all([
@@ -158,7 +157,7 @@ export function useProgressionTab(
           generation,
           view?.featLevel,
           view?.heritageLevels,
-          record.listScope,
+          record.visitScope,
         );
       }
       if (!current()) return;
@@ -249,7 +248,7 @@ function ReaderSubject({
     );
   const initial: Position = {
     subject: { kind: "record", record_key: selected.record_key },
-    mode: progressionGraph && !detail.listOnly ? "graph" : "list",
+    mode: progressionGraph ? "graph" : "list",
   };
   const { data: position } = useQuery({
     ...progressionVisitQueryOptions,
@@ -264,9 +263,9 @@ function ReaderSubject({
   );
   const { subject } = position;
   const { active, root } = useProgressionRoot(generation, subject, position.mode);
-  const mode = listOnly(active) ? "list" : position.mode;
+  const mode = position.mode;
   const outer =
-    !subject.list_scope &&
+    !subject.visit_scope &&
     subject.kind === "record" &&
     subject.record_key === selected.record_key;
   const current = outer && active?.kind === "record" ? { ...active, detail } : active;

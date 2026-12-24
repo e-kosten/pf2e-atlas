@@ -11,9 +11,8 @@ export type ProgressionFocus = {
 
 export type ProgressionMode = "list" | "graph";
 
-// Context belongs to the visit. The backend subject and ordinary Graph keep
-// their canonical identity even while List shows a particular way to reach it.
-export type ProgressionTarget = ProgressionSubject & { list_scope?: string };
+// The same scoped target is used by both views and both hosts.
+export type ProgressionTarget = ProgressionSubject & { visit_scope?: string };
 
 export type ProgressionResults = { text: string; category: ProgressionBrowseCategory };
 export type ProgressionResultsOrigin = { visit: string; results: ProgressionResults };
@@ -99,8 +98,8 @@ export function progressionSearch(
     ...(subject.kind === "record"
       ? { record: subject.record_key }
       : { [subject.kind]: encodeKey(subject.key) }),
-    ...(subject.list_scope ? { scope: encodeKey(subject.list_scope) } : {}),
-    ...(mode ? { view: subject.kind === "choice" ? "list" : mode } : {}),
+    ...(subject.visit_scope ? { scope: encodeKey(subject.visit_scope) } : {}),
+    ...(mode ? { view: mode } : {}),
     ...(focus && subject.kind === "record" && subject.record_key === focus.provider
       ? {
           contributor: focus.contributor,
@@ -151,7 +150,7 @@ export function progressionLocation(search: AtlasSearchParams): ProgressionLocat
   if (subjects.length !== 1) return { invalid: true };
   const context = scope === undefined ? undefined : decodeKey(scope);
   if (scope !== undefined && !context) return { invalid: true };
-  const binding = context ? { list_scope: context } : {};
+  const binding = context ? { visit_scope: context } : {};
   if (record !== undefined) {
     if (
       typeof record !== "string" ||
@@ -168,6 +167,6 @@ export function progressionLocation(search: AtlasSearchParams): ProgressionLocat
   const key = decodeKey(subjects[0]);
   if (!key) return { invalid: true };
   if (choice !== undefined)
-    return { subject: { kind: "choice", key, ...binding }, mode: "list" };
+    return { subject: { kind: "choice", key, ...binding }, mode: view };
   return { subject: { kind: "requirement", key, ...binding }, mode: view };
 }

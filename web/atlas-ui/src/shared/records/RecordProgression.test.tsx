@@ -122,7 +122,7 @@ function response(
   return {
     record: { navigation: rootNavigation(request.record_key), title: "Record" },
     artifact_generation: request.artifact_generation,
-    list_scope: request.list_scope,
+    visit_scope: request.visit_scope,
     result,
     ...fields,
   };
@@ -1671,9 +1671,11 @@ it("shows direct counts in Explore, keeping the disclosure specific to prerequis
 
 it("shows scoped choices and facts even if no legacy providers exist", async () => {
   const choice = {
+    witness: "test:decision",
+    role: "decision" as const,
     subject: { kind: "choice" as const, key: "deity" },
     title: "Choose a deity",
-    list_scope: "deity:via-cleric",
+    visit_scope: "deity:via-cleric",
   };
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     overview(request, {
@@ -1687,8 +1689,10 @@ it("shows scoped choices and facts even if no legacy providers exist", async () 
       available_through: {
         ...emptyAccess,
         choices: [
-          { ...choice, list_scope: "deity:member" },
+          { ...choice, visit_scope: "deity:member" },
           {
+            witness: "test:provider",
+            role: "provider",
             subject: { kind: "record", record_key: heritage.record_key },
             title: "Budding Speaker",
             qualifications: ["Choose one of the listed feats."],
@@ -1697,9 +1701,11 @@ it("shows scoped choices and facts even if no legacy providers exist", async () 
       },
       facts: [
         {
+          witness: "test:fact",
+          role: "fact",
           title: "Worship",
           subject: { kind: "requirement", key: "worship" },
-          list_scope: "individual",
+          visit_scope: "individual",
         },
       ],
     }),
@@ -1731,7 +1737,7 @@ it("shows scoped choices and facts even if no legacy providers exist", async () 
   ).not.toBeInTheDocument();
 });
 
-it("keeps an embedded candidate's scope on full links and List return without sending it to Graph", async () => {
+it("keeps an embedded candidate's scope on full links, Graph reads and List return", async () => {
   const route = "v1:via-speaker";
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     switch (request.read.kind) {
@@ -1739,9 +1745,9 @@ it("keeps an embedded candidate's scope on full links and List return without se
         if (request.record_key === training.record_key)
           return overview(request, {
             qualifications: [
-              request.list_scope === route ? "Through Speaker" : "Ordinary training",
+              request.visit_scope === route ? "Through Speaker" : "Ordinary training",
             ],
-            direct_options: request.list_scope
+            direct_options: request.visit_scope
               ? {
                   entries: [
                     {
@@ -1770,8 +1776,10 @@ it("keeps an embedded candidate's scope on full links and List return without se
           choices: [
             {
               subject: { kind: "choice", key: "training" },
+              witness: "test:decision",
+              role: "decision",
               title: "Choose training",
-              list_scope: "training-path",
+              visit_scope: "training-path",
             },
           ],
           direct_choice: "training",
@@ -1784,7 +1792,7 @@ it("keeps an embedded candidate's scope on full links and List return without se
                 level: 1,
                 option_count: 8,
                 has_prerequisite_dependents: true,
-                list_scope: route,
+                visit_scope: route,
                 context: [],
                 requirements: {
                   kind: "included",
@@ -1792,9 +1800,11 @@ it("keeps an embedded candidate's scope on full links and List return without se
                     {
                       ...buddingSpeaker,
                       destination: {
+                        witness: "test:fact",
+                        role: "fact",
                         title: buddingSpeaker.label,
                         subject: { kind: "requirement", key: "speaker" },
-                        list_scope: "speaker-path",
+                        visit_scope: "speaker-path",
                       },
                     },
                   ],
@@ -1871,7 +1881,7 @@ it("keeps an embedded candidate's scope on full links and List return without se
   ).toBeVisible();
   expect(getProgression.mock.lastCall?.[0]).toMatchObject({
     record_key: training.record_key,
-    list_scope: route,
+    visit_scope: route,
     read: { kind: "required_by", offset: 0 },
   });
   fireEvent.click(candidate);
@@ -1900,9 +1910,12 @@ it("keeps an embedded candidate's scope on full links and List return without se
   );
   expect(graph.length).toBeGreaterThan(0);
   for (const request of graph) {
-    expect(request).not.toHaveProperty("list_scope");
-    expect(request).not.toHaveProperty("include_build_choices");
-    expect(request).not.toHaveProperty("include_option_counts");
+    expect(request).toMatchObject({
+      include_build_choices: true,
+      include_option_counts: true,
+    });
+    if (request.record_key === training.record_key)
+      expect(request.visit_scope).toBe(route);
   }
   fireEvent.click(screen.getByRole("radio", { name: "List" }));
   expect(await screen.findByText("Through Speaker")).toBeVisible();
@@ -1917,7 +1930,12 @@ it("keeps an embedded candidate's scope on full links and List return without se
 
 it("rejects a reverse choice without its traced route and a mismatched linked options heading", async () => {
   const choices = [
-    { subject: { kind: "choice" as const, key: "muse" }, title: "Choose a muse" },
+    {
+      witness: "test:decision",
+      role: "decision" as const,
+      subject: { kind: "choice" as const, key: "muse" },
+      title: "Choose a muse",
+    },
   ];
   const read = () =>
     loadProgression(
@@ -1935,7 +1953,7 @@ it("rejects a reverse choice without its traced route and a mismatched linked op
   await expect(read()).rejects.toThrow("Invalid progression response");
   getProgression.mockImplementationOnce((request: ProgressionRequest) =>
     overview(request, {
-      choices: [{ ...choices[0], list_scope: "one" }],
+      choices: [{ ...choices[0], visit_scope: "one" }],
       direct_choice: "bloodline",
       direct_options: { entries: [], next_offset: null },
     }),

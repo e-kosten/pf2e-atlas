@@ -416,8 +416,8 @@ export function ProgressionFinder({
     return (
       <ProgressionSubjectLink
         subject={node.subject}
-        listOnly={node.list_only}
-        listScope={node.list_scope}
+
+        visitScope={node.visit_scope}
         finderResult={finderResult}
         fromResults
         label={node.label}
@@ -871,7 +871,7 @@ function DirectoryEntries({
       >
         {entries.map(
           ({ node, explorable, source, detail, journal, heritage_count }) => {
-            const available = explorable || node.list_only;
+            const available = explorable;
             const record = available ? undefined : node.navigation;
             const actions = (record || journal) && (
               <>

@@ -1,11 +1,16 @@
+import { rootNavigation } from "./useReferenceReading";
+import type { ProgressionTarget } from "../../app/progressionLocation";
+import type {
+  ProgressionLinkView,
+  ProgressionAccessEntryView,
+} from "../../generated/atlas";
+import type { ProgressionRoute } from "./progressionRoute";
 import type {
   ProgressionEntryView,
   ProgressionContributionView,
   ProgressionPrerequisiteBranchView,
   ProgressionRecordIdentityView,
-  ProgressionSubject,
   ProgressionSubjectView,
-  ProgressionPathAccessView,
   ProgressionRequirementView,
   ProgressionView,
   RecordNavigationView,
@@ -30,6 +35,15 @@ export type GraphItem = {
   navigation?: RecordNavigationView;
   level?: number;
   subjectKey?: string;
+  target?: ProgressionTarget;
+  linkTarget?: ProgressionTarget;
+  optionCount?: number;
+  qualifications?: string[];
+  branchOnly?: boolean;
+  visitLabel?: string;
+  // A member's source-comparison link retains the member filter. If we
+  // arrived on this canvas via its owning decision, follow that exact edge.
+  origin?: { witness: string; decision: ProgressionTarget };
 };
 
 export type GraphRelation = {
@@ -42,7 +56,7 @@ export type GraphRelation = {
   witnesses?: readonly { id: string; clause: ProgressionRequirementView }[];
   reference?: true;
   accessOnly?: true;
-  access?: readonly ProgressionPathAccessView[];
+  access?: readonly ProgressionRoute[];
   /** A drawn occurrence may supply several segments, shared across outcomes. */
   contributions?: readonly DrawnContribution[];
   leg?: "decision" | "input" | "result";
@@ -63,14 +77,14 @@ export type DrawnContribution = {
   source: string;
   target: string;
   contribution: ProgressionContributionView;
-  route: ProgressionPathAccessView;
+  route: ProgressionRoute;
 };
 
 type GraphAccess = {
   draw?: DrawnContribution;
   source: string;
   target: string;
-  routes: readonly ProgressionPathAccessView[];
+  routes: readonly ProgressionRoute[];
   optionRequirements?: Requirements;
 };
 export type GraphChoice = {
@@ -85,15 +99,17 @@ export type GraphChoice = {
       requirementLabel: string;
       qualified?: boolean;
       conditionKey?: string;
+      reference?: string;
       alternative?: boolean;
     }
   | {
       kind: "access";
       source: string;
       target: string;
-      route: ProgressionPathAccessView;
+      route: ProgressionRoute;
       fromLink?: boolean;
       contribution?: ProgressionContributionView;
+      inlineDecision?: boolean;
       optionRequirements?: Requirements;
     }
 );
@@ -117,18 +133,23 @@ export function recordId(navigation: RecordNavigationView) {
   return `record:${navigation.record_key}`;
 }
 
-export function graphSubject(
-  item: GraphItem,
-): Exclude<ProgressionSubject, { kind: "choice" }> | undefined {
+export function graphSubject(item: GraphItem): ProgressionTarget | undefined {
+  if (item.target) return item.target;
   if (item.subjectKey) return { kind: "requirement", key: item.subjectKey };
   if (item.kind === "record" && item.navigation)
     return { kind: "record", record_key: item.navigation.record_key };
 }
 
-export function subjectId(subject: ProgressionSubject) {
-  return subject.kind === "record"
-    ? "record:" + subject.record_key
-    : subject.kind + ":" + subject.key;
+export function subjectId(subject: ProgressionTarget) {
+  const key =
+    subject.kind === "record"
+      ? "record:" + subject.record_key
+      : subject.kind + ":" + subject.key;
+  return subject.visit_scope ? JSON.stringify([key, subject.visit_scope]) : key;
+}
+
+function linkedTarget(link: ProgressionLinkView): ProgressionTarget {
+  return { ...link.subject, visit_scope: link.visit_scope };
 }
 
 export function graphItemId(item: GraphItem): string | undefined {
@@ -136,7 +157,73 @@ export function graphItemId(item: GraphItem): string | undefined {
   if (subject) return subjectId(subject);
 }
 
-function requirementSubject(entry: ProgressionRequirementView) {
+// A proved witness can refer to a record without being that record.
+// Carry its exact occurrence through projection and selective collapse.
+type GraphRequirement = ProgressionRequirementView & {
+  boundSubject?: ProgressionTarget;
+  referenceId?: string;
+  otherInputs?: Input[];
+};
+type Input = Pick<GraphRequirement, "boundSubject" | "referenceId">;
+
+// Each leaf is still one authored condition. Its input can be visible through
+// several paths, including the ordinary record and one or more scoped visits.
+function inputs(entry: GraphRequirement): Input[] {
+  const { boundSubject, referenceId, otherInputs = [] } = entry;
+  return [{ boundSubject, referenceId }, ...otherInputs];
+}
+
+function inputId(entry: GraphRequirement, binding: Input) {
+  const occurrence = { ...entry, ...binding };
+  return referencedRecord(occurrence) ?? requirementSubject(occurrence);
+}
+
+function retainInputs(entry: GraphRequirement, bindings: Input[]) {
+  const [first, ...otherInputs] = bindings;
+  Object.assign(entry, first, { otherInputs });
+}
+
+// A newly drawn witness can add an input to a previously drawn clause.
+// Clone only on change, so the source proof and earlier graph frames stay intact.
+function mergeInputs(clause: GraphRequirement, addition: GraphRequirement) {
+  const incoming = new Map(
+    [...walkProgressionRequirements([addition])].map((entry) => [entry.path, entry]),
+  );
+  const changes = new Map<string, Input[]>();
+  for (const leaf of walkProgressionRequirements([clause])) {
+    const next = incoming.get(leaf.path);
+    if (!next) continue;
+    if (!(
+      "boundSubject" in next ||
+      "referenceId" in next ||
+      "boundSubject" in leaf ||
+      "referenceId" in leaf
+    ))
+      continue;
+    const [input] = inputs(next);
+    const id = inputId(next, input);
+    if (!id) continue;
+    const previous = inputs(leaf);
+    if (!previous.some((value) => inputId(leaf, value) === id))
+      changes.set(leaf.path, [...previous, input]);
+  }
+  if (!changes.size) return;
+  const merged = structuredClone(clause);
+  for (const leaf of walkProgressionRequirements([merged])) {
+    const change = changes.get(leaf.path);
+    if (change) retainInputs(leaf, change);
+  }
+  return merged;
+}
+
+function referencedRecord(entry: GraphRequirement) {
+  if (entry.body.kind !== "record" && entry.navigation)
+    return entry.referenceId ?? recordId(entry.navigation);
+}
+
+function requirementSubject(entry: GraphRequirement) {
+  if (entry.boundSubject) return subjectId(entry.boundSubject);
+  if (entry.destination) return subjectId(linkedTarget(entry.destination));
   if (entry.subject_key) return "requirement:" + entry.subject_key;
   if (entry.body.kind === "record" && entry.navigation)
     return recordId(entry.navigation);
@@ -148,9 +235,21 @@ export function startGraph(
   label: string,
   level?: number,
   identity?: ProgressionRecordIdentityView,
+  metadata?: Pick<
+    GraphItem,
+    "visitLabel" | "target" | "optionCount" | "qualifications"
+  >,
 ): GraphModel {
   return startGraphForItem(
-    { kind: "record", label, navigation, level, identity, rank: identity?.spell_rank },
+    {
+      kind: "record",
+      label,
+      navigation,
+      level,
+      identity,
+      rank: identity?.spell_rank,
+      ...metadata,
+    },
     prerequisites,
   );
 }
@@ -200,6 +299,7 @@ export function seedPrerequisiteChains(
     nodes.set(id, {
       kind: "record",
       label: leaf.label,
+      optionCount: leaf.option_count,
       navigation: leaf.navigation,
       identity: leaf.identity,
     });
@@ -211,9 +311,16 @@ export function seedPrerequisiteChains(
 export function graphNodeItem(node: ProgressionSubjectView): GraphItem {
   return {
     kind:
-      node.subject.kind === "record" ? "record" : (node.fact?.kind ?? "unavailable"),
+      node.subject.kind === "record"
+        ? "record"
+        : node.subject.kind === "choice"
+          ? "condition"
+          : (node.fact?.kind ?? "unavailable"),
     label: node.label,
     spellSearch: node.spell_search,
+    target: { ...node.subject, visit_scope: node.visit_scope },
+    qualifications: node.qualifications,
+    optionCount: node.option_count,
     identity: node.identity,
     rank: node.identity?.spell_rank,
     level: node.level ?? undefined,
@@ -309,16 +416,30 @@ export function graphContents(graph: GraphModel): GraphContents {
     for (const entry of entries) addRequirement(entry, owner, false);
 
     function addRequirement(
-      entry: ProgressionRequirementView,
+      entry: GraphRequirement,
       target: string,
       alternative: boolean,
     ) {
+      if (entry.otherInputs?.length && !referencedRecord(entry)) {
+        for (const input of inputs(entry))
+          addRequirement(
+            { ...entry, ...input, otherInputs: undefined },
+            target,
+            alternative,
+          );
+        return;
+      }
       const id = requirementItemId(owner, entry);
       if (!items.has(id)) {
         items.set(
           id,
           graph.nodes.get(id) ?? {
             kind: requirementCardKind(entry),
+            target:
+              entry.boundSubject ??
+              (entry.destination && linkedTarget(entry.destination)),
+            optionCount: entry.option_count,
+            qualifications: entry.destination?.qualifications,
             identity: entry.identity,
             label: entry.label + (entry.link_suffix ?? ""),
             linkLabel: entry.link_suffix ? entry.label : undefined,
@@ -327,14 +448,17 @@ export function graphContents(graph: GraphModel): GraphContents {
           },
         );
       }
-      if (entry.body.kind !== "record" && entry.navigation) {
-        const source = recordId(entry.navigation);
-        if (source !== owner) references.push({ source, target: id });
+      // Several records can reference the same condition-to-dependent edge.
+      if (referencedRecord(entry)) {
+        for (const input of inputs(entry)) {
+          const source = referencedRecord({ ...entry, ...input });
+          if (source && source !== owner) references.push({ source, target: id });
+        }
       }
       if (id !== target) {
         // Only direct record prerequisites share a connector with routes. Keep
         // every other occurrence at its own exact position in the expression.
-        const witness = witnessId(owner, entry.path);
+        const witness = occurrenceWitness(owner, entry);
         const qualified = qualifiedRecord(entry);
         const direct = target === owner && directRecord(entry) === id;
         const edge = direct ? connectorKey(id, target) : witness;
@@ -387,6 +511,10 @@ export function graphContents(graph: GraphModel): GraphContents {
   // qualified occurrence without turning the record into proof of that condition.
   for (const { source, target } of references) {
     const id = connectorKey(source, target, true);
+    // After collapsing a branch the old anchor may survive solely as a
+    // referenced record. Only remount a card that survived pruning.
+    const retained = graph.nodes.get(source);
+    if (retained && !items.has(source)) items.set(source, retained);
     if (!items.has(source) || relations.has(id)) continue;
     relations.set(id, { id, source, target, alternative: false, reference: true });
   }
@@ -397,10 +525,21 @@ export function connectorKey(source: string, target: string, reference = false) 
   return JSON.stringify([reference ? "reference" : "direct", source, target]);
 }
 
-function entryItem(entry: ProgressionEntryView): GraphItem {
+function entryItem(
+  entry: ProgressionEntryView | ProgressionAccessEntryView,
+): GraphItem {
+  const branchScope = "branch_scope" in entry ? entry.branch_scope : undefined;
   return {
     kind: "record",
     label: entry.title,
+    target: {
+      kind: "record",
+      record_key: entry.navigation.record_key,
+      visit_scope: branchScope ?? entry.visit_scope,
+    },
+    optionCount: entry.option_count,
+    qualifications: entry.qualifications,
+    branchOnly: !!branchScope,
     identity: entry.identity,
     rank: entry.identity?.spell_rank,
     navigation: entry.navigation,
@@ -414,6 +553,12 @@ export function requirementItemId(owner: string, entry: ProgressionRequirementVi
 
 export function witnessId(owner: string, path: string) {
   return JSON.stringify(["requirement", owner, path]);
+}
+
+function occurrenceWitness(owner: string, entry: GraphRequirement) {
+  return entry.boundSubject?.visit_scope
+    ? JSON.stringify(["requirement", owner, entry.path, subjectId(entry.boundSubject)])
+    : witnessId(owner, entry.path);
 }
 
 // The service wraps independent authored clauses in this presentation-only group.
@@ -437,7 +582,7 @@ function prerequisiteChoice(
   qualified?: boolean,
 ): GraphChoice {
   const owner = graphItemId(item)!;
-  const witness = witnessId(owner, entry.path);
+  const witness = occurrenceWitness(owner, entry);
   return {
     id: witness,
     kind,
@@ -484,25 +629,46 @@ function dependentRequirements(
 }
 
 function* dependentChoices(
-  source: string,
+  parent: GraphItem,
   entry: ProgressionEntryView,
   lookup?: PrerequisiteLookup,
 ) {
+  const source = graphItemId(parent)!;
   const item = entryItem(entry);
   const owner = graphItemId(item)!;
   if (owner === source) return;
+  // A reverse page proves a particular occurrence of the requirement. Keep
+  // the exact source binding on that leaf, including inside an alternative.
+  const selected = graphSubject(parent);
   const paths = new Map(entry.witnesses.map((witness) => [witness.path, witness]));
-  const { group, clauses } = independentClauses(dependentRequirements(entry, lookup));
+  let tree = dependentRequirements(entry, lookup);
+  if (selected?.visit_scope) {
+    tree = structuredClone(tree);
+    for (const leaf of walkProgressionRequirements(tree)) {
+      if (!paths.has(leaf.path)) continue;
+      if (
+        (selected.kind === "record" &&
+          leaf.body.kind === "record" &&
+          selected.record_key === leaf.navigation?.record_key) ||
+        (selected.kind === "requirement" && selected.key === leaf.subject_key)
+      ) {
+        Object.assign(leaf, { boundSubject: selected });
+      } else if (
+        selected.kind === "record" &&
+        leaf.navigation?.record_key === selected.record_key
+      ) {
+        Object.assign(leaf, { referenceId: source });
+      }
+    }
+  }
+  const { group, clauses } = independentClauses(tree);
   function* visit(
     node: ProgressionRequirementView,
     clause: ProgressionRequirementView,
   ): Generator<GraphChoice> {
     if (
       paths.has(node.path) &&
-      (requirementSubject(node) === source ||
-        (node.body.kind !== "record" &&
-          node.navigation &&
-          recordId(node.navigation) === source))
+      (requirementSubject(node) === source || referencedRecord(node) === source)
     ) {
       const qualified = requirementSubject(node) !== source || qualifiedRecord(node);
       const choice = prerequisiteChoice(
@@ -515,6 +681,8 @@ function* dependentChoices(
       );
       if (choice.kind === "dependent" && qualified) {
         choice.conditionKey = node.subject_key;
+        if (referencedRecord(node) === source)
+          choice.reference = connectorKey(source, requirementItemId(owner, node), true);
         choice.alternative = paths.get(node.path)?.alternative;
       }
       yield choice;
@@ -533,7 +701,7 @@ export function* branchChoices(
   if (!id) return;
   const access = (
     neighbor: GraphItem,
-    route: ProgressionPathAccessView,
+    route: ProgressionRoute,
     incoming: boolean,
     optionRequirements?: Requirements,
     contribution?: ProgressionContributionView,
@@ -567,8 +735,8 @@ export function* branchChoices(
   };
   function* routes(entries: ProgressionEntryView[], incoming: boolean) {
     for (const record of entries) {
-      if (recordId(record.navigation) === id) continue;
-      if (!incoming) yield* dependentChoices(id!, record, lookup);
+      if (graphItemId(entryItem(record)) === id) continue;
+      if (!incoming) yield* dependentChoices(item, record, lookup);
       for (const route of record.routes ?? [])
         yield access(
           entryItem(record),
@@ -579,12 +747,80 @@ export function* branchChoices(
     }
   }
   switch (view.kind) {
-    case "graph":
+    case "graph": {
+      const incoming = view.direction === "incoming";
+      const decisions = view.page.decisions;
+      for (const link of [
+        ...(view.page.facts ?? []),
+        ...(decisions?.facts ?? []),
+        ...(decisions?.choices ?? []),
+      ]) {
+        const target =
+          incoming &&
+          item.origin?.witness === link.witness &&
+          link.subject.kind === "choice"
+            ? item.origin.decision
+            : linkedTarget(link);
+        if (subjectId(target) === id) continue;
+        const role = link.role;
+        const label = {
+          decision: "Choice",
+          provider: "Available through",
+          fact: "Character fact",
+          contribution: "Contributes toward",
+          reference: "Referenced record",
+        }[role];
+        const next: GraphItem = {
+          kind: target.kind === "record" ? "record" : "condition",
+          target,
+          label: link.title,
+          linkTarget: linkedTarget(link),
+          navigation:
+            target.kind === "record" ? rootNavigation(target.record_key) : undefined,
+          optionCount: link.option_count,
+          qualifications: link.qualifications,
+        };
+        const route: ProgressionRoute = {
+          kind: role === "reference" ? "reference" : "build_link",
+          role,
+          id: link.witness,
+          label,
+          notes: link.qualifications,
+          level: null,
+          evidence: null,
+        };
+        if (target.visit_scope)
+          next.visitLabel = incoming ? item.visitLabel : "Through " + item.label;
+        const inlineDecision =
+          target.kind === "choice" && target.key === decisions?.direct_choice;
+        yield { ...access(next, route, incoming), inlineDecision };
+      }
+      for (const entry of decisions?.direct_options?.entries ?? []) {
+        const next = entryItem(entry);
+        const parent = graphSubject(item);
+        if (parent?.kind === "choice" && entry.routes.length === 1)
+          next.origin = { witness: entry.routes[0].id, decision: parent };
+        if (next.target?.visit_scope)
+          next.visitLabel = item.visitLabel ?? "Through " + item.label;
+        if (graphItemId(next) === id) continue;
+        for (const route of entry.routes)
+          yield access(
+            next,
+            {
+              ...route,
+              notes: [...(route.notes ?? []), ...(entry.qualifications ?? [])],
+            },
+            false,
+            entry.requirements.kind === "included"
+              ? entry.requirements.tree
+              : undefined,
+          );
+      }
       for (const { neighbor, route, contribution } of [
         ...view.page.links,
         ...(view.page.contributions ?? []),
       ]) {
-        if (subjectId(neighbor.subject) === id) continue;
+        if (graphItemId(graphNodeItem(neighbor)) === id) continue;
         const link = access(
           graphNodeItem(neighbor),
           route,
@@ -595,12 +831,13 @@ export function* branchChoices(
         yield { ...link, fromLink: true };
       }
       for (const record of view.page.dependents)
-        yield* dependentChoices(id, record, lookup);
+        yield* dependentChoices(item, record, lookup);
       yield* routes(view.page.record_routes ?? [], view.direction === "incoming");
       break;
+    }
     case "required_by":
       for (const record of view.page.entries)
-        yield* dependentChoices(id, record, lookup);
+        yield* dependentChoices(item, record, lookup);
       break;
     case "prerequisites": {
       const { group, clauses } = independentClauses(view.prerequisites);
@@ -674,6 +911,32 @@ export function retainContributions(
   }
 }
 
+function referenceWitnesses(id: string, clause: GraphRequirement, target: string) {
+  if (!referencedRecord(clause)) return [];
+  return inputs(clause).map((input) => {
+    const source = referencedRecord({ ...clause, ...input })!;
+    return JSON.stringify([id, connectorKey(source, target, true)]);
+  });
+}
+
+// A dependent's own prerequisites page names the authored condition. The
+// reverse read that drew it may have proved that condition for a specific
+// path. Follow the drawn occurrence and keep the page's full qualifications.
+export function placedPrerequisite(
+  graph: GraphModel,
+  choice: GraphChoice,
+): GraphChoice {
+  if (choice.kind !== "prerequisite") return choice;
+  const owner = graphItemId(choice.item)!;
+  const { clauses } = independentClauses(graph.requirements.get(owner) ?? []);
+  const drawn: GraphRequirement | undefined = clauses.find(
+    (entry) => entry.path === choice.clause.path,
+  );
+  if (!drawn?.boundSubject) return choice;
+  const clause = { ...choice.clause, boundSubject: drawn.boundSubject };
+  return { ...choice, clause, id: occurrenceWitness(owner, clause) };
+}
+
 export function choiceConnectors(graph: GraphContents) {
   const connectors = new Map<string, string>();
   for (const edge of graph.relations.values()) {
@@ -682,7 +945,13 @@ export function choiceConnectors(graph: GraphContents) {
         for (const draw of edge.contributions) connectors.set(draw.id, edge.id);
       continue;
     }
-    for (const witness of edge.witnesses ?? []) connectors.set(witness.id, edge.id);
+    for (const { id, clause } of edge.witnesses ?? []) {
+      connectors.set(id, edge.id);
+      // Two dependents can share the same condition card. A reference
+      // drawn for one is evidence only for its own authored witness.
+      for (const key of referenceWitnesses(id, clause, edge.source))
+        connectors.set(key, edge.id);
+    }
     if (edge.reference && !edge.access) connectors.set(edge.id, edge.id);
     for (const route of edge.access ?? [])
       connectors.set(JSON.stringify([edge.source, edge.target, route.id]), edge.id);
@@ -694,6 +963,10 @@ export function choiceConnector(
   connectors: ReadonlyMap<string, string>,
   choice: GraphChoice,
 ) {
+  if (choice.kind === "dependent" && choice.reference)
+    return connectors.has(choice.reference)
+      ? connectors.get(JSON.stringify([choice.id, choice.reference]))
+      : undefined;
   return (
     connectors.get(choice.id) ??
     (choice.kind === "access" && choice.route.kind === "reference"
@@ -717,27 +990,43 @@ export function addGraphChoices(
   let changed = false;
   for (const choice of choices) {
     const id = graphItemId(choice.item)!;
-    nodes.set(id, choice.item);
+    const existingNode = nodes.get(id);
+    nodes.set(
+      id,
+      existingNode
+        ? {
+            ...choice.item,
+            ...existingNode,
+            navigation: existingNode.navigation ?? choice.item.navigation,
+            optionCount: existingNode.optionCount ?? choice.item.optionCount,
+          }
+        : choice.item,
+    );
     if (choice.kind !== "access") {
       const { group, clauses } = independentClauses(requirements.get(id) ?? []);
-      if (!clauses.some(({ path }) => path === choice.clause.path)) {
-        const entries = [...clauses, choice.clause];
+      const existing = clauses.find(({ path }) => path === choice.clause.path);
+      const added = existing
+        ? choice.kind === "dependent" && mergeInputs(existing, choice.clause)
+        : choice.clause;
+      if (added) {
+        const entries = new Map(clauses.map((entry) => [entry.path, entry]));
+        entries.set(added.path, added);
         const wrapper = choice.group ?? group;
         requirements.set(
           id,
-          wrapper && entries.length > 1
+          wrapper && entries.size > 1
             ? [
                 {
                   ...wrapper,
                   body: {
                     kind: "all_of",
-                    children: requirementChildren(wrapper).filter(({ path }) =>
-                      entries.some((entry) => entry.path === path),
+                    children: requirementChildren(wrapper).flatMap(
+                      ({ path }) => entries.get(path) ?? [],
                     ),
                   },
                 },
               ]
-            : entries,
+            : [...entries.values()],
         );
         changed = true;
       }
@@ -804,8 +1093,15 @@ export function expandGraphBranch(
 
 function losesVisibleRelationships(before: GraphContents, after: GraphContents) {
   if ([...before.items.keys()].some((id) => !after.items.has(id))) return true;
-  const key = ({ id, access, witnesses }: GraphRelation) =>
-    JSON.stringify([id, witnesses?.map(({ id }) => id), access?.map(({ id }) => id)]);
+  const key = ({ id, access, witnesses, source }: GraphRelation) =>
+    JSON.stringify([
+      id,
+      witnesses?.flatMap(({ id, clause }) => [
+        id,
+        ...referenceWitnesses(id, clause, source),
+      ]),
+      access?.map(({ id }) => id),
+    ]);
   const remaining = new Set([...after.relations.values()].map(key));
   return [...before.relations.values()].some((edge) => !remaining.has(key(edge)));
 }
@@ -841,6 +1137,7 @@ export function collapseGraphBranch(
       ),
     );
   let cutsDependent = false;
+  const retainedRequirements = new Map(graph.requirements);
   const removePrerequisites =
     direction === "up" && graph.requirements.has(id) && (!clauses || clauses.size > 0);
   // Cut only the matching input for reachability. Restore complete authored
@@ -853,11 +1150,25 @@ export function collapseGraphBranch(
         owner !== id &&
         (!clauses || clauses.has(witnessId(owner, clause.path)));
       for (const node of walkProgressionRequirements([clause])) {
-        const reference =
-          node.body.kind !== "record" && node.navigation
-            ? recordId(node.navigation)
-            : undefined;
-        for (const input of [requirementSubject(node), reference]) {
+        const bindings = inputs(node);
+        const remaining = cut
+          ? bindings.filter((value) => inputId(node, value) !== id)
+          : bindings;
+        if (remaining.length && remaining.length !== bindings.length) {
+          let kept = retainedRequirements.get(owner)!;
+          if (kept === requirements) {
+            kept = structuredClone(requirements);
+            retainedRequirements.set(owner, kept);
+          }
+          const leaf = [...walkProgressionRequirements(kept)].find(
+            (entry) => entry.path === node.path,
+          )!;
+          retainInputs(leaf, remaining);
+        }
+        for (const input of [
+          requirementSubject(node),
+          ...bindings.map((binding) => inputId(node, binding)),
+        ]) {
           if (!input || !contents.items.has(input)) continue;
           if (cut && input === id) {
             cutsDependent = true;
@@ -908,7 +1219,7 @@ export function collapseGraphBranch(
     for (const neighbor of adjacency.get(owner) ?? []) reachable.add(neighbor);
   }
   return pruneGraph(
-    graph,
+    { ...graph, requirements: retainedRequirements },
     contents,
     canvas,
     anchor,
@@ -972,9 +1283,13 @@ function pruneGraph(
   keepNode(anchor);
   for (const [owner, entries] of requirements) {
     keepNode(owner);
-    for (const { navigation } of walkProgressionRequirements(entries)) {
-      if (navigation && contents.items.has(recordId(navigation)))
-        keepNode(recordId(navigation));
+    for (const node of walkProgressionRequirements(entries)) {
+      for (const input of [
+        requirementSubject(node),
+        ...inputs(node).map((binding) => inputId(node, binding)),
+      ]) {
+        if (input && contents.items.has(input)) keepNode(input);
+      }
     }
   }
   for (const { source, target, draw } of access.values()) {
@@ -992,7 +1307,7 @@ function pruneGraph(
 
 export function directRecord(clause: ProgressionRequirementView) {
   if (clause.body.kind === "record" && clause.navigation && !qualifiedRecord(clause))
-    return recordId(clause.navigation);
+    return requirementSubject(clause);
 }
 
 export function isJoin(item: GraphItem) {

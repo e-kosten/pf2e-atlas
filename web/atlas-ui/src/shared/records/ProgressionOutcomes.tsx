@@ -1,5 +1,6 @@
 import { useContext, type ReactNode } from "react";
 import { ClassBrowseLink } from "./ReferenceProfiles";
+import { comparesOptions } from "./progressionRoute";
 import { ListLinks, Qualifications } from "./ProgressionListLinks";
 import { InlineContext } from "../ui/actions/InlineAction";
 import {
@@ -64,8 +65,7 @@ function destination(
     <ProgressionSubjectLink
       key={route.id}
       subject={neighbor.subject}
-      listScope={neighbor.list_scope}
-      listOnly={neighbor.list_only}
+      visitScope={neighbor.visit_scope}
       label={neighbor.label}
       accessibleLabel={accessibleLabel ?? neighbor.label}
     >
@@ -110,8 +110,7 @@ export function ProgressionGrants({
                     Through{" "}
                     <ProgressionSubjectLink
                       subject={inheritance.source.subject}
-                      listScope={inheritance.source.list_scope}
-                      listOnly={inheritance.source.list_only}
+                      visitScope={inheritance.source.visit_scope}
                       label={inheritance.source.label}
                     >
                       {inheritance.source.label}
@@ -136,7 +135,11 @@ export function ProgressionGrants({
                           <ProgressionRelationshipIdentity
                             key={route}
                             title={destination(link)}
-                            optionCount={link.neighbor.option_count}
+                            optionCount={
+                              comparesOptions(link.route)
+                                ? link.neighbor.option_count
+                                : undefined
+                            }
                             actions={
                               link.neighbor.navigation && (
                                 <ReadRecord

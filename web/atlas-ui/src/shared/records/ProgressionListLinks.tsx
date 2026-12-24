@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type {
-  ProgressionListLinkView,
+  ProgressionLinkView,
   ProgressionRequirementView,
 } from "../../generated/atlas";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
@@ -13,7 +13,7 @@ export function ListLink({
   children,
   accessibleLabel,
 }: {
-  link: ProgressionListLinkView;
+  link: ProgressionLinkView;
   children?: ReactNode;
   accessibleLabel?: string;
 }) {
@@ -21,8 +21,7 @@ export function ListLink({
     <ProgressionSubjectLink
       subject={link.subject}
       label={link.title}
-      listScope={link.list_scope}
-      mode="list"
+      visitScope={link.visit_scope}
       accessibleLabel={accessibleLabel}
     >
       {children ?? link.title}
@@ -70,7 +69,7 @@ export function ListLinks({
   section,
   partial = false,
 }: {
-  links?: readonly ProgressionListLinkView[];
+  links?: readonly ProgressionLinkView[];
   section?: string;
   partial?: boolean;
 }) {
@@ -87,12 +86,16 @@ export function ListLinks({
       <ul className="record-progression__relations">
         {links.map((link, i) => (
           <li
-            key={JSON.stringify([link.subject, link.list_scope, i])}
+            key={JSON.stringify([link.subject, link.visit_scope, i])}
             className="record-progression__relation"
           >
             <ProgressionRelationshipIdentity
               title={<ListLink link={link} />}
-              optionCount={link.option_count}
+              optionCount={
+                section !== "providers" && link.role === "decision"
+                  ? link.option_count
+                  : undefined
+              }
               actions={
                 link.subject.kind === "record" && (
                   <ReadRecord
