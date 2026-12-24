@@ -63,7 +63,7 @@ import {
   graphSubject,
   contributionSegments,
   contributionEdgeId,
-  subjectId,
+  graphNodeId,
   type GraphChoice,
   type GraphDirection,
   type GraphItem,
@@ -1381,7 +1381,7 @@ function GraphWorkspace({
               type="link"
               size="small"
               onClick={(event) =>
-                follow(subjectId(item.decision!.provider.subject), event.currentTarget)
+                follow(graphNodeId(item.decision!.provider), event.currentTarget)
               }
             >
               Follow {item.decision.provider.label}

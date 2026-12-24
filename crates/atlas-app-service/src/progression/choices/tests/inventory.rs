@@ -124,11 +124,18 @@ fn audit_independent_choice_sets() {
     ] {
         assert!(catalog.from_provider(&key(k)).next().is_none());
     }
+    // Parallel Breakthrough's authored award supplies the whole choice and
+    // its required mind. It must not also have an unqualified literal path.
+    assert!(
+        catalog
+            .from_provider(&key("feats-srd:KgD26HpSrKyciB8f"))
+            .next()
+            .is_none()
+    );
     let spell_routes = [
         ("heritages:e6ykfotynKPzR2PT", 2, 1),
         ("heritages:RXn2y7QVHVB0XHr8", 8, 1),
         ("feats-srd:2HeRmbcHcsRMccir", 22, 1),
-        ("feats-srd:KgD26HpSrKyciB8f", 18, 1),
         ("feats-srd:Ekk2iEYMAXYT3EK2", 6, 1),
         ("feats-srd:Dq4JSejEdCzGNeTc", 7, 1),
         ("feats-srd:UsJtnrqWOs7puRZa", 4, 1),

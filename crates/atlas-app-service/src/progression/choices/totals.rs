@@ -141,6 +141,10 @@ impl<'a> Rows<'a> {
         }
         for link in page.links.iter_mut().chain(&mut page.contributions) {
             self.node(&mut link.neighbor);
+            if let Some(context) = &mut link.contribution {
+                self.node(&mut context.provider);
+                self.node(&mut context.input);
+            }
         }
     }
     fn sources(&mut self, sources: &'a mut ProgressionChoiceSourcesView) {

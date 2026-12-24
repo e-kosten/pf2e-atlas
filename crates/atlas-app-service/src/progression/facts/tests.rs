@@ -39,7 +39,7 @@ fn overview(
     else {
         unreachable!()
     };
-    (node, *incoming, outgoing)
+    (node, *incoming, *outgoing)
 }
 
 fn prepare(
@@ -218,7 +218,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
         religion.read = read;
         let result = subject(&projection, &religion).unwrap().unwrap();
         let outgoing = match result {
-            ProgressionSubjectResult::Overview { outgoing, .. } => outgoing,
+            ProgressionSubjectResult::Overview { outgoing, .. } => *outgoing,
             ProgressionSubjectResult::Connections { page, .. } => page,
             _ => unreachable!(),
         };

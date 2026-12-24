@@ -273,7 +273,7 @@ impl Walk {
         };
         let mut evidence = dependents(p, link, key);
         let mut reverse = false;
-        for (direction, mut page) in [(Incoming, *incoming), (Outgoing, outgoing)] {
+        for (direction, mut page) in [(Incoming, *incoming), (Outgoing, *outgoing)] {
             loop {
                 for item in page.facts {
                     if let ProgressionSubject::Choice { .. } = item.subject {

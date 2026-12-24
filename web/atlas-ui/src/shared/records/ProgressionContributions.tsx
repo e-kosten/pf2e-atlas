@@ -25,11 +25,13 @@ type Qualification = (link: Link) => ReactNode;
 
 export function ContributionSubject({
   record,
+  optionCount,
   comparison,
   facts,
   children,
 }: {
   record: ProgressionSubjectView;
+  optionCount?: number;
   facts?: readonly string[];
   comparison?: ComponentProps<typeof ProgressionRelationshipIdentity>["comparison"];
   children?: ReactNode;
@@ -46,6 +48,7 @@ export function ContributionSubject({
           <ReadRecord navigation={record.navigation} label={"Read " + record.label} />
         )
       }
+      optionCount={optionCount}
       comparison={comparison}
       facts={facts}
     >
@@ -106,7 +109,14 @@ function MemberOptions({ group, qualification }: GroupProps) {
                   <div className="progression-contribution__option" key={link.route.id}>
                     {index > 0 && contribution.picks === 1 && <span>or</span>}
                     <div data-contribution-route={link.route.id}>
-                      <ContributionSubject record={link.neighbor} />
+                      <ContributionSubject
+                        record={link.neighbor}
+                        optionCount={
+                          contribution.role === "offers"
+                            ? link.neighbor.option_count
+                            : undefined
+                        }
+                      />
                       {qualification?.(link)}
                     </div>
                   </div>

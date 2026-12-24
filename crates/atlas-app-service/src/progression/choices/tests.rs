@@ -65,6 +65,27 @@ fn audit_build_choices() {
         std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
     );
     let catalog = &retrieval.build_catalog(None, None, true).unwrap();
+    // Search offers include additions to a spell list, even though these
+    // never ask the player to choose a spell. Named cantrip choices do.
+    let spells = [
+        ("deities:BNycwu3I21dTh4D9", 0),       // Sarenrae
+        ("feats-srd:OW3W2vMARiojda7e", 12),    // Psychic Dedication
+        ("feats-srd:HkbP5zbN2meRiP7w", 18),    // Psi Development
+        ("feats-srd:KgD26HpSrKyciB8f", 18),    // Parallel Breakthrough
+        ("classfeatures:8dAm3ULUqaK4N5a7", 0), // The Tangible Dream's fixed class awards
+    ];
+    let selected = retrieval
+        .build_options(&spells.iter().map(|(id, _)| key(id)).collect())
+        .unwrap();
+    for (id, expected) in spells {
+        let offers = selected
+            .get(&key(id))
+            .into_iter()
+            .flat_map(|row| &row.elective)
+            .filter(|target| target.pack().as_str() == "spells-srd")
+            .count();
+        assert_eq!(offers, expected, "{id}");
+    }
     let examples = [
         ("Cackle", "feats-srd:0BR61rW4JFOfO7T7", 0),
         ("Reach Spell", "feats-srd:BWomK7EVY0WXxWgh", 1),

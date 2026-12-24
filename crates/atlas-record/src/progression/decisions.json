@@ -2693,40 +2693,6 @@
       "spells-srd:LbqunTurwXB3u9Vp": "a96dc78e22ea50397a08245560dfd2f8754bf388806e29a0eaf457e110e7dac6"
     }
   },
-  "feats-srd:KgD26HpSrKyciB8f": {
-    "title": "Parallel Breakthrough",
-    "digest": "80e25b6c74b48f258c4bac3748570c16bf23957d4e66c50d8b5247f9a0052293",
-    "routes": [
-      {
-        "choice": null,
-        "mode": "literal",
-        "positions": [
-          0
-        ],
-        "picks": 1
-      }
-    ],
-    "targets": {
-      "spells-srd:pwzdSlJgYqN7bs2w": "936f76a53bcefd87f17e8ea5d38934a9c6fefa2a8935bcd1ebcdcc6b6a3735bc",
-      "spells-srd:60sgbuMWN0268dB7": "b6cc1baae35011dcf173b620be53fe854d2637ec8993b28b1efe035b25dc4f8a",
-      "spells-srd:yyz029C9eqfY38PT": "b61cd410020310d57c38cddee45b11c3a1a5635a0b63e1a41c65bce93416f9d9",
-      "spells-srd:gpzpAAAJ1Lza2JVl": "ceb61ecbe5ed323d6db4d42dbd3dd0cba27d21797709ac757d5e1cff71daf42f",
-      "spells-srd:izcxFQFwf3woCnFs": "6932b883e83d8053d5fa11edae10b0c98ec3bf49e96e1fc0807c302446e5c6b8",
-      "spells-srd:cNnHV97gPqxJ3Rrr": "74de2c0768a51e1cdabc2e41411720f826cc75457afaee9abce3b7e9d1c61d71",
-      "spells-srd:IxhGEKl63R4QBvkj": "29189dc0a0618d7b3b77d74a84ee3f150ed08d3aae50dce6afd83f7d13bccada",
-      "spells-srd:6DfLZBl8wKIV03Iq": "26d4f6b29329650e61da029a68682aa278ffd23bb6ef32099e6b91bf4648314d",
-      "spells-srd:dhpXpzt7TCm8TbHM": "ab83db3f2db516c00a11fdab3b9f538f713607cf63a5320603e92e9c01a084f2",
-      "spells-srd:4gBIw4IDrSfFHik4": "14632636dae12efb811e7577a69ab8f7a3b470225e7cf5040ff69f33b4fda92a",
-      "spells-srd:vLzFcIaSXs7YTIqJ": "162ad49731ff04d87fde0d7bb615f567004ac3f26b98e8605fe65747702b590d",
-      "spells-srd:lpoWfblSMLcJfxsZ": "976dc645aa2902ac59ec78af7ffb9d0e0c4a7ba31b04673bcd20d788bf275e54",
-      "spells-srd:0zU8CPejjQFnhZFI": "cbe38758e310ca4b3831e0cde03ad3c4cea4d9467e6a6a2d263c78b71a79bfb5",
-      "spells-srd:TVKNbcgTee19PXZR": "eafa19a7e1e61038c45000d1a7864e470476333400b29e17f95594ba473b33fb",
-      "spells-srd:sUr5KCpeE6AXfvPp": "2871e937a6715546d3b002bdb6517d8e34cfd595e1460df78cf8b8c09cc0cbab",
-      "spells-srd:5gophZ4AOKW4VW27": "2e5bacccdeb410f0ddfe0d4cc7e7b22686406ccf65c6f3d7d5a18f7881d9c9bf",
-      "spells-srd:sX2g6WFSQPNW9jzx": "3dcfd6a5fb77500c38b56f615000223f77a938b31661fcb8b56dacc713b57165",
-      "spells-srd:WOM9alxiTdp0HEVD": "2f5c6c89bdbf4e32c24d9b6b84a1e1caf80aa457e7122680ea0387308a2287db"
-    }
-  },
   "heritages:e6ykfotynKPzR2PT": {
     "title": "Makari Lizardfolk",
     "digest": "8d93e9000698b3f21d2507f3f51647d58fed16205270ab4a067635aa51c9e763",

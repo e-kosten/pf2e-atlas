@@ -2173,6 +2173,73 @@ describe("qualified graph visits", () => {
     },
   );
 
+  it("uses the drawn mind as a joint input and keeps the other path when removed", () => {
+    const node = (record_key: string) => ({
+      subject: { kind: "record" as const, record_key },
+      label: record_key,
+      navigation: navigation(record_key),
+    });
+    const graph = startGraph(navigation("mind"), [], "Mind", 1, undefined, {
+      target: { ...node("mind").subject, visit_scope: "psychic" },
+      optionCount: 3,
+    });
+    const scoped = graph.nodes.get(graph.anchor)!;
+    const general = { ...scoped, target: undefined };
+    const response: GraphBranchPage = {
+      kind: "graph",
+      subject: node("mind").subject,
+      direction: "outgoing",
+      offset: 0,
+      page: {
+        links: [],
+        dependents: [],
+        contributions: [
+          {
+            neighbor: node("spell"),
+            route: offer("spell", "feat", "spell"),
+            contribution: {
+              decision_id: "psi",
+              group_id: "dream",
+              input: node("mind"),
+              provider: { ...node("feat"), option_count: 18 },
+              picks: 1,
+              role: "offers",
+              instruction: "Choose one",
+              junction: "Cantrip",
+              input_label: "Mind",
+              input_condition: "Selected mind",
+              guidance: "Other cantrip",
+            },
+          },
+        ],
+      },
+    };
+    const [throughClass] = branchChoices(scoped, response);
+    const [ordinary] = branchChoices(general, response);
+    const one = addGraphChoices(graph, scoped, [throughClass])!;
+    const drawn = graphContents(one);
+    expect(drawn.items.has("record:mind")).toBe(false);
+    expect(drawn.items.get(graph.anchor)?.optionCount).toBe(3);
+    expect(drawn.items.get("record:feat")?.optionCount).toBe(18);
+    expect(choiceConnector(choiceConnectors(drawn), throughClass)).toBeTruthy();
+    expect(choiceConnector(choiceConnectors(drawn), ordinary)).toBeUndefined();
+    const both = addGraphChoices(one, general, [ordinary])!;
+    const contents = graphContents(both);
+    const decisions = [...contents.items.values()].filter((item) => item.decision);
+    expect(decisions).toHaveLength(2);
+    const remaining = collapseGraphBranch(
+      both,
+      "record:spell",
+      "up",
+      contents,
+      canvasProgression(contents),
+      [throughClass],
+    )!;
+    const shown = choiceConnectors(graphContents(remaining));
+    expect(choiceConnector(shown, ordinary)).toBeTruthy();
+    expect(choiceConnector(shown, throughClass)).toBeUndefined();
+  });
+
   it("keeps a scoped record reference separate from the witnessed condition", () => {
     const root = startGraph(navigation("muse"), [], "Enigma", 1, undefined, {
       target: { kind: "record", record_key: "muse", visit_scope: "dedication" },
@@ -2196,7 +2263,31 @@ describe("qualified graph visits", () => {
         ],
       },
     });
-    const contents = graphContents(addGraphChoices(root, enigma, [choice])!);
+    const reference: GraphChoice = {
+      id: "reference",
+      kind: "access",
+      source: root.anchor,
+      target: "requirement:selected-muse",
+      label: "Selected muse",
+      item: {
+        kind: "authored_text",
+        label: "Selected muse",
+        subjectKey: "selected-muse",
+      },
+      route: {
+        kind: "reference",
+        id: "reference",
+        label: "References",
+        level: null,
+        evidence: null,
+      },
+    };
+    const referenced = addGraphChoices(root, enigma, [reference])!;
+    expect(
+      choiceConnector(choiceConnectors(graphContents(referenced)), choice),
+    ).toBeUndefined();
+    const contents = graphContents(addGraphChoices(referenced, enigma, [choice])!);
+    expect(choiceConnector(choiceConnectors(contents), choice)).toBeTruthy();
     const edges = [...contents.relations.values()];
     expect(edges).toContainEqual(
       expect.objectContaining({

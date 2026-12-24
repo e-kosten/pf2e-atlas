@@ -70,26 +70,6 @@ pub(super) fn qualifications(
             | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:LFSwMtQVP05EzlZe") => "Tempest mystery",
             ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:UbHK19RYbxRXWgWX")
             | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:LbqunTurwXB3u9Vp") => "Time mystery",
-            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:pwzdSlJgYqN7bs2w")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:60sgbuMWN0268dB7")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:yyz029C9eqfY38PT") => "The Distant Grasp",
-            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:gpzpAAAJ1Lza2JVl")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:izcxFQFwf3woCnFs")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:cNnHV97gPqxJ3Rrr") => "The Infinite Eye",
-            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:IxhGEKl63R4QBvkj")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:6DfLZBl8wKIV03Iq")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:dhpXpzt7TCm8TbHM") => {
-                "The Oscillating Wave"
-            }
-            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:4gBIw4IDrSfFHik4")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:vLzFcIaSXs7YTIqJ")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:lpoWfblSMLcJfxsZ") => "The Silent Whisper",
-            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:0zU8CPejjQFnhZFI")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:TVKNbcgTee19PXZR")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:sUr5KCpeE6AXfvPp") => "The Tangible Dream",
-            ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:5gophZ4AOKW4VW27")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:sX2g6WFSQPNW9jzx")
-            | ("feats-srd:KgD26HpSrKyciB8f", "spells-srd:WOM9alxiTdp0HEVD") => "The Unbound Step",
             ("classfeatures:78HIjRbGoONMpF31", "classfeatures:svGLZdD4PF7miAKA")
             | ("classfeatures:78HIjRbGoONMpF31", "classfeatures:dsy2w4LfjMIWgy5D")
             | ("classfeatures:78HIjRbGoONMpF31", "classfeatures:xndlv9T3JgYYUtf8")
@@ -317,9 +297,6 @@ pub(super) fn local_instruction(provider: &RecordKey) -> &'static str {
         }
         "feats-srd:2HeRmbcHcsRMccir" => {
             "Choose an initial or advanced revelation spell from a mystery other than your own."
-        }
-        "feats-srd:KgD26HpSrKyciB8f" => {
-            "Choose a standard or surface 1st-rank psi cantrip from a conscious mind other than your own."
         }
         "heritages:e6ykfotynKPzR2PT" => "Choose one innate divine cantrip to cast at will.",
         "heritages:RXn2y7QVHVB0XHr8" => {

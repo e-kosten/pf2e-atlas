@@ -129,7 +129,7 @@ fn has_other_rank(
 pub(super) struct Options<'a> {
     pub choices: Option<&'a atlas_search::BuildCatalog>,
     pub membership_only: bool,
-    pub ancestry_only: bool,
+    pub member_of: Option<atlas_domain::BuildChoice>,
     pub browse_selections: bool,
     pub native_pools: bool,
 }
@@ -148,7 +148,8 @@ pub(super) fn record_paths(
     }
     let mut response = ProgressionGraphPageView::default();
     let outgoing = direction == ProgressionPathDirection::Outgoing;
-    let scope = if options.ancestry_only && outgoing {
+    let ancestry_only = options.member_of == Some(atlas_domain::BuildChoice::Ancestry);
+    let scope = if ancestry_only && outgoing {
         if scope.is_some_and(|s| s != Scope::NativeAncestry) {
             return Ok(response);
         }
@@ -192,7 +193,7 @@ pub(super) fn record_paths(
             let Some(record) = records.get(&entry.neighbor) else {
                 continue;
             };
-            if options.ancestry_only && outgoing && entry.feat.is_none() {
+            if ancestry_only && outgoing && entry.feat.is_none() {
                 continue;
             }
             let neighbor = record_node(retrieval, record);
@@ -341,11 +342,17 @@ pub(super) fn record_paths(
             selection.summaries.extend(records);
         }
     }
-    if benefits && scope.is_none_or(|scope| scope == Scope::Outcomes) {
+    // A reduced member supplies inputs to other providers even when the
+    // ordinary benefits of that member do not apply on this path.
+    let joint_input = matches!(
+        options.member_of,
+        Some(atlas_domain::BuildChoice::ConsciousMind | atlas_domain::BuildChoice::Implement)
+    );
+    if (benefits || joint_input) && scope.is_none_or(|scope| scope == Scope::Outcomes) {
         let incoming = direction == ProgressionPathDirection::Incoming;
         // The scoped class List already receives its totals via ClassAdvancement.
         // Unscoped Graph and CLI visits use this page, as do casting features.
-        if !incoming && offset == 0 {
+        if benefits && !incoming && offset == 0 {
             response.casting = crate::presentation::class_reader::casting::for_record(
                 retrieval,
                 key,
@@ -353,7 +360,7 @@ pub(super) fn record_paths(
             )?;
         }
         let anchor = key.to_string();
-        let page = retrieval.read_outcome_paths(
+        let mut page = retrieval.read_outcome_paths(
             (!incoming).then_some(key),
             incoming.then_some(anchor.as_str()),
             offset,
@@ -361,6 +368,18 @@ pub(super) fn record_paths(
         )?;
         if page.has_more {
             response.next_offset = Some(offset + limit);
+        }
+        if joint_input && !incoming {
+            page.contributions
+                .retain(|path| contributions::matches_input(path, options.membership_only));
+        }
+        response.contributions = contribution_links(
+            retrieval,
+            std::mem::take(&mut page.contributions),
+            &mut response.prompts,
+        )?;
+        if !benefits {
+            page = Default::default();
         }
         for diagnostic in page.diagnostics {
             let Some(text) = super::outcomes::diagnostic(diagnostic.reason) else {
@@ -384,8 +403,6 @@ pub(super) fn record_paths(
                 atlas_app_model::ProgressionOutcomeSectionKind::Spellcasting,
             ));
         }
-        response.contributions =
-            contribution_links(retrieval, page.contributions, &mut response.prompts)?;
         let mut keys = outcome_keys(&page.entries)?;
         let mut blocks = Vec::with_capacity(page.grants.len());
         for (part, mut grant) in page.grants {

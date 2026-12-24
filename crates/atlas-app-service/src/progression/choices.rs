@@ -801,9 +801,9 @@ pub(super) fn restrictions(
     retrieval: &ChoiceProjection<'_>,
     key: &RecordKey,
     scope: Option<&str>,
-) -> AppServiceResult<(bool, bool)> {
+) -> AppServiceResult<(bool, Option<BuildChoice>)> {
     let Some(text) = scope else {
-        return Ok((false, false));
+        return Ok((false, None));
     };
     let scope = ChoiceScope::parse(text)?;
     if scope.member.as_ref() != Some(key) {
@@ -813,7 +813,7 @@ pub(super) fn restrictions(
     super::facts::validate_choice(retrieval, &scope)?;
     Ok((
         restricted(&retrieval.catalog, key, Some(route.decision.mode)),
-        scope.choice == BuildChoice::Ancestry,
+        Some(scope.choice),
     ))
 }
 pub(super) fn record(

@@ -17,6 +17,9 @@ test("Parallel Breakthrough uses a different mind and excludes the deeper cantri
     choices.getByRole("link", { name: "Read Imaginary Weapon" }),
   ).toBeVisible();
   await expect(choices).not.toContainText("Astral Rain");
+  await expect(
+    page.getByRole("link", { name: "Read Imaginary Weapon", exact: true }),
+  ).toHaveCount(1);
 
   for (const [provider, spells] of [
     [parallel, ["Figment", "Shield", "Imaginary Weapon"]],
@@ -270,7 +273,9 @@ test("the two feat choices and the class grant to Imaginary Weapon stay independ
   await expect(mind).toHaveCount(1);
   for (const provider of providers) {
     await button("Draw " + provider + " in graph").click();
-    await expect(nodes.filter({ hasText: provider })).toHaveCount(1);
+    await expect(nodes.filter({ hasText: provider })).toContainText(
+      "Leads to 18 options",
+    );
     await spell.click();
     await expect(button("Follow " + provider + " in graph")).toBeVisible();
   }

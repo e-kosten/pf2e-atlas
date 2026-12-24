@@ -347,8 +347,30 @@ function requirementCardKind(entry: ProgressionRequirementView): GraphItem["kind
   return entry.body.kind;
 }
 
+export function graphNodeId(node: ProgressionSubjectView) {
+  return subjectId({ ...node.subject, visit_scope: node.visit_scope });
+}
+
 export function junctionId(context: ProgressionContributionView) {
-  return JSON.stringify(["decision", context.decision_id, context.group_id]);
+  return JSON.stringify([
+    "decision",
+    context.decision_id,
+    context.group_id,
+    graphNodeId(context.provider),
+    graphNodeId(context.input),
+  ]);
+}
+
+// Bind only the endpoint this branch was drawn from. A contributed award
+// can also be reached through the same record on a different path.
+function bindContribution(item: GraphItem, context: ProgressionContributionView) {
+  const current = graphSubject(item);
+  if (!current?.visit_scope || current.kind !== "record") return context;
+  const bind = (node: ProgressionSubjectView) =>
+    node.subject.kind === "record" && node.subject.record_key === current.record_key
+      ? { ...node, visit_scope: current.visit_scope, option_count: item.optionCount }
+      : node;
+  return { ...context, provider: bind(context.provider), input: bind(context.input) };
 }
 
 export function contributionSegments(
@@ -356,7 +378,7 @@ export function contributionSegments(
   target: string,
   context: ProgressionContributionView,
 ) {
-  const input = subjectId(context.input.subject);
+  const input = graphNodeId(context.input);
   const segments: Array<[string, string, NonNullable<GraphRelation["leg"]>]> = [];
   if (context.picks) {
     const decision = junctionId(context);
@@ -377,7 +399,7 @@ function addContribution(
   relations: Map<string, GraphRelation>,
 ) {
   const { source, target, contribution: context, route } = draw;
-  const input = subjectId(context.input.subject);
+  const input = graphNodeId(context.input);
   if (!items.has(input)) items.set(input, graphNodeItem(context.input));
   if (context.picks)
     items.set(junctionId(context), {
@@ -708,20 +730,14 @@ export function* branchChoices(
   ): Extract<GraphChoice, { kind: "access" }> => {
     const other = graphItemId(neighbor)!;
     const source = contribution
-      ? subjectId(contribution.provider.subject)
+      ? graphNodeId(contribution.provider)
       : incoming
         ? other
         : id;
     const target = incoming ? id : other;
     return {
       id: contribution
-        ? JSON.stringify([
-            source,
-            contribution.decision_id,
-            contribution.group_id,
-            target,
-            route.id,
-          ])
+        ? JSON.stringify([source, junctionId(contribution), target, route.id])
         : JSON.stringify([source, target, route.id]),
       contribution,
       kind: "access",
@@ -826,7 +842,7 @@ export function* branchChoices(
           route,
           view.direction === "incoming",
           undefined,
-          contribution,
+          contribution && bindContribution(item, contribution),
         );
         yield { ...link, fromLink: true };
       }
@@ -895,7 +911,7 @@ export function retainContributions(
         direction === "up"
           ? target !== subject
           : source !== subject &&
-            subjectId(contribution.input.subject) !== subject &&
+            graphNodeId(contribution.input) !== subject &&
             edge.source !== subject
       )
         continue;
@@ -952,7 +968,7 @@ export function choiceConnectors(graph: GraphContents) {
       for (const key of referenceWitnesses(id, clause, edge.source))
         connectors.set(key, edge.id);
     }
-    if (edge.reference && !edge.access) connectors.set(edge.id, edge.id);
+    if (edge.reference) connectors.set(edge.id, edge.id);
     for (const route of edge.access ?? [])
       connectors.set(JSON.stringify([edge.source, edge.target, route.id]), edge.id);
   }
@@ -982,6 +998,20 @@ export function addGraphChoices(
   revealWitnesses = true,
 ): GraphModel | undefined {
   const nodes = new Map(graph.nodes);
+  function addNode(id: string, node: GraphItem) {
+    const existingNode = nodes.get(id);
+    nodes.set(
+      id,
+      existingNode
+        ? {
+            ...node,
+            ...existingNode,
+            navigation: existingNode.navigation ?? node.navigation,
+            optionCount: existingNode.optionCount ?? node.optionCount,
+          }
+        : node,
+    );
+  }
   const startingId = graphItemId(item);
   if (startingId) nodes.set(startingId, item);
   const requirements = new Map(graph.requirements);
@@ -990,18 +1020,7 @@ export function addGraphChoices(
   let changed = false;
   for (const choice of choices) {
     const id = graphItemId(choice.item)!;
-    const existingNode = nodes.get(id);
-    nodes.set(
-      id,
-      existingNode
-        ? {
-            ...choice.item,
-            ...existingNode,
-            navigation: existingNode.navigation ?? choice.item.navigation,
-            optionCount: existingNode.optionCount ?? choice.item.optionCount,
-          }
-        : choice.item,
-    );
+    addNode(id, choice.item);
     if (choice.kind !== "access") {
       const { group, clauses } = independentClauses(requirements.get(id) ?? []);
       const existing = clauses.find(({ path }) => path === choice.clause.path);
@@ -1039,11 +1058,8 @@ export function addGraphChoices(
     const { source, target, route, optionRequirements, contribution } = choice;
     if (contribution) {
       if (access.has(choice.id)) continue;
-      nodes.set(source, graphNodeItem(contribution.provider));
-      nodes.set(
-        subjectId(contribution.input.subject),
-        graphNodeItem(contribution.input),
-      );
+      addNode(source, graphNodeItem(contribution.provider));
+      addNode(graphNodeId(contribution.input), graphNodeItem(contribution.input));
       access.set(choice.id, {
         source,
         target,
@@ -1186,7 +1202,7 @@ export function collapseGraphBranch(
     const { source, target, routes } = bundle;
     const { draw } = bundle;
     if (draw) {
-      const input = subjectId(draw.contribution.input.subject);
+      const input = graphNodeId(draw.contribution.input);
       const cut =
         direction === "up"
           ? target === id
@@ -1213,7 +1229,7 @@ export function collapseGraphBranch(
     link(target, source);
   }
   if (!removePrerequisites && !cutsDependent && !cutsAccess) return;
-  const anchor = selected.decision ? subjectId(selected.decision.provider.subject) : id;
+  const anchor = selected.decision ? graphNodeId(selected.decision.provider) : id;
   const reachable = new Set([anchor]);
   for (const owner of reachable) {
     for (const neighbor of adjacency.get(owner) ?? []) reachable.add(neighbor);
@@ -1240,7 +1256,7 @@ export function hideOtherBranches(
 ) {
   const item = contents.items.get(selected);
   if (item?.decision) {
-    const anchor = subjectId(item.decision.provider.subject);
+    const anchor = graphNodeId(item.decision.provider);
     const access = new Map(
       [...graph.access].filter(
         ([, { draw }]) => draw && junctionId(draw.contribution) === selected,
@@ -1258,7 +1274,7 @@ export function hideOtherBranches(
       ([, { source, target, draw }]) =>
         source === anchor ||
         target === anchor ||
-        (draw && subjectId(draw.contribution.input.subject) === anchor),
+        (draw && graphNodeId(draw.contribution.input) === anchor),
     ),
   );
   return pruneGraph(graph, contents, canvas, anchor, retained, access);
@@ -1293,7 +1309,7 @@ function pruneGraph(
     }
   }
   for (const { source, target, draw } of access.values()) {
-    if (draw) keepNode(subjectId(draw.contribution.input.subject));
+    if (draw) keepNode(graphNodeId(draw.contribution.input));
     keepNode(source);
     keepNode(target);
   }

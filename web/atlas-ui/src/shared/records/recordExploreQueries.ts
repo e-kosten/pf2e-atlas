@@ -968,7 +968,7 @@ async function requirementPage(
   signal: AbortSignal,
   context?: SubjectContext,
 ) {
-  const { result } = await readSubject(
+  const { result, canonical_key } = await readSubject(
     key,
     generation,
     { kind: "connections", direction, offset },
@@ -983,7 +983,7 @@ async function requirementPage(
     !validContinuation(result.page, offset)
   )
     throw invalidProgressionResponse();
-  return result.page;
+  return { page: result.page, key: canonical_key ?? key };
 }
 
 export function requirementListConnectionsQuery(
@@ -1006,8 +1006,9 @@ export function requirementListConnectionsQuery(
     meta: boundReferenceMeta(generation),
     staleTime: Infinity,
     retry: false,
-    queryFn: ({ signal }) =>
-      requirementPage(key, generation, direction, offset, signal, { scope }),
+    queryFn: async ({ signal }) =>
+      (await requirementPage(key, generation, direction, offset, signal, { scope }))
+        .page,
   });
 }
 
@@ -1023,17 +1024,25 @@ export function requirementConnectionsQuery(
     meta: boundReferenceMeta(generation),
     staleTime: Infinity,
     retry: false,
-    queryFn: async ({ signal }) => ({
-      result: {
-        kind: "graph",
-        subject: { kind: "requirement", key },
+    queryFn: async ({ signal }) => {
+      const current = await requirementPage(
+        key,
+        generation,
         direction,
         offset,
-        page: await requirementPage(key, generation, direction, offset, signal, {
-          scope,
-        }),
-      } satisfies Extract<ProgressionView["result"], { kind: "graph" }>,
-    }),
+        signal,
+        { scope },
+      );
+      return {
+        result: {
+          kind: "graph",
+          subject: { kind: "requirement", key: current.key },
+          direction,
+          offset,
+          page: current.page,
+        } satisfies Extract<ProgressionView["result"], { kind: "graph" }>,
+      };
+    },
   });
 }
 

@@ -3,6 +3,23 @@ use super::*;
 use atlas_app_model::{ProgressionContributionView, ProgressionGrantView};
 use atlas_domain::{ContributionMember, DeferredGrantScope as Scope, Receipt};
 
+/// A selected mind or implement is evidence only for the path that chose
+/// it. The ordinary record retains all conditional uses, including the
+/// different-mind rule. Individual prerequisites still apply.
+pub(super) fn matches_input(path: &atlas_search::OutcomePath, reduced: bool) -> bool {
+    let Effect::Receive(receipt) = &path.outcome else {
+        return true; // Let contribution_links surface malformed evidence.
+    };
+    match receipt.contributor.as_ref().map(|input| input.scope) {
+        Some(Scope::DifferentMind) => false,
+        Some(
+            Scope::PsychicFirstCantrip | Scope::PsychicDedication | Scope::ThaumaturgeDedication,
+        ) => reduced,
+        Some(_) => !reduced,
+        None => true,
+    }
+}
+
 struct Labels {
     instruction: &'static str,
     junction: &'static str,

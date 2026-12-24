@@ -104,6 +104,57 @@ fn audit_progression_view_parity() {
     ] {
         check(id, None, count);
     }
+    // The general mind lists all conditional inputs. A dedication mind
+    // can supply its first and second pick, never the different-mind pick.
+    let mind = "classfeatures:8dAm3ULUqaK4N5a7";
+    let dedication = "feats-srd:OW3W2vMARiojda7e";
+    let second = "feats-srd:HkbP5zbN2meRiP7w";
+    let parallel = "feats-srd:KgD26HpSrKyciB8f";
+    for (source, expected) in [
+        (None, vec![(dedication, 2), (second, 3), (parallel, 3)]),
+        (Some(dedication), vec![(dedication, 2), (second, 3)]),
+        (Some("classes:Inq4gH3P5PYjSQbD"), vec![]),
+    ] {
+        let visit = source.map(|owner| {
+            ChoiceScope {
+                choice: BuildChoice::ConsciousMind,
+                provider: Some(key(owner)),
+                member: Some(key(mind)),
+                route: None,
+                prior: None,
+                fact: None,
+            }
+            .encode()
+            .unwrap()
+        });
+        for scope in [None, Some(ProgressionConnectionScope::Outcomes)] {
+            let ProgressionResult::Graph { page, .. } = read(
+                mind,
+                visit.as_deref(),
+                ProgressionRead::Graph {
+                    direction: Outgoing,
+                    offset: 0,
+                    scope,
+                },
+            ) else {
+                unreachable!()
+            };
+            let mut providers = BTreeMap::new();
+            for link in &page.contributions {
+                let context = link.contribution.as_ref().unwrap();
+                let ProgressionSubject::Record { record_key } = &context.provider.subject else {
+                    unreachable!()
+                };
+                *providers.entry(record_key.as_str()).or_insert(0) += 1;
+                assert!(context.provider.option_count.is_some());
+            }
+            assert_eq!(
+                providers,
+                expected.iter().copied().collect(),
+                "{source:?} {scope:?}"
+            );
+        }
+    }
     for (id, count, choice, expected, member, member_count) in [
         (
             "feats-srd:smCDaPlpRDA47xjK",
@@ -288,7 +339,7 @@ fn verify_records(
                     } else {
                         (&peer, &owner)
                     };
-                    routes.insert(progression::occurrence::identity(
+                    routes.insert(progression::occurrence::occurrence_id(
                         provider, target, &address,
                     ));
                 }
@@ -319,7 +370,8 @@ fn compare_views(
     scope: Option<&str>,
     expected: Option<&ProgressionAccessEntryView>,
 ) -> ProgressionDecisionsView {
-    let (membership_only, ancestry_only) = restrictions(projection, id, scope).unwrap();
+    let (membership_only, member_of) = restrictions(projection, id, scope).unwrap();
+    let ancestry_only = member_of == Some(BuildChoice::Ancestry);
     let mut access = progression::access::Projection::new(
         projection,
         true,
@@ -335,7 +387,7 @@ fn compare_views(
     access.graph = graph::Options {
         choices: Some(&projection.catalog),
         membership_only,
-        ancestry_only,
+        member_of,
         browse_selections: true,
         ..Default::default()
     };
