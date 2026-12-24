@@ -127,6 +127,7 @@
   display: none;
 }
 .record-explore__tab-row:has(> .record-explore__tools:not(:empty)) {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -156,8 +157,13 @@
   flex: 1 1 100%;
 }
 .record-explore__tools .progression-page__subject {
+  /* Anchor the pending message below the full tab row, including wrapped tabs. */
+  position: static;
   border: 0;
   padding: 0;
+}
+.record-explore__tools .progression-preparation-status {
+  inset-block-start: calc(100% + 1px);
 }
 .record-explore__tools .progression-page__identity {
   display: flex;

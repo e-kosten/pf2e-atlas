@@ -1,6 +1,6 @@
+import type { ProgressionRoute } from "./progressionRoute";
 import type {
   ProgressionAccessOccurrenceView,
-  ProgressionPathAccessView,
   ProgressionResidualView,
   ProgressionSelectorView,
   RecordNavigationView,
@@ -36,9 +36,7 @@ function declarationKey(route: ProgressionAccessOccurrenceView) {
   ]);
 }
 
-export function declarationRows<T extends ProgressionPathAccessView>(
-  routes: readonly T[],
-) {
+export function declarationRows<T extends ProgressionRoute>(routes: readonly T[]) {
   const rows: { route: T; count: number }[] = [];
   const seen = new Map<string, (typeof rows)[number]>();
   for (const route of routes) {
@@ -58,7 +56,7 @@ export function declarationRows<T extends ProgressionPathAccessView>(
 }
 
 // Use the provider's attainable timing, not the inherited feat's threshold.
-export function inheritedTiming(route: ProgressionPathAccessView) {
+export function inheritedTiming(route: ProgressionRoute) {
   if (route.kind !== "effect" || !route.outcome.inherited_from) return;
   const { timing, inherited_from, effect } = route.outcome;
   const source = "Through " + inherited_from.label;
@@ -71,13 +69,13 @@ export function inheritedTiming(route: ProgressionPathAccessView) {
   return source;
 }
 
-export function accessSelector(route: ProgressionPathAccessView | undefined) {
+export function accessSelector(route: ProgressionRoute | undefined) {
   return route && "mechanism" in route && route.mechanism.kind === "multiclass_feat"
     ? route.mechanism.selector
     : undefined;
 }
 
-export function routeLevel(route: ProgressionPathAccessView) {
+export function routeLevel(route: ProgressionRoute) {
   if (!("mechanism" in route)) return route.level;
   return route.route_level?.kind === "printed"
     ? route.printed_level
@@ -101,13 +99,13 @@ export function routeLevelFact(route: ProgressionAccessOccurrenceView) {
   }
 }
 
-export function distinctPrintedLevel(route: ProgressionPathAccessView) {
+export function distinctPrintedLevel(route: ProgressionRoute) {
   if ("mechanism" in route && route.printed_level !== routeLevel(route))
     return route.printed_level;
 }
 
 export function progressionLevelFacts(
-  route: ProgressionPathAccessView | undefined,
+  route: ProgressionRoute | undefined,
   {
     printed = route && distinctPrintedLevel(route),
     selector = accessSelector(route),
@@ -125,7 +123,7 @@ export function progressionLevelFacts(
 // A provider level is not necessarily a level at which it offers the target.
 // Keep route timing and the printed subject context independent.
 export function providerComparison(
-  routes: readonly ProgressionPathAccessView[],
+  routes: readonly ProgressionRoute[],
   targetLevel?: number | null,
   nativeLabel?: string,
 ) {
@@ -192,7 +190,7 @@ export function providerComparison(
 }
 
 // Native access already names the ancestry. Connection details have no such heading.
-export function ancestryPoolNotes(route: ProgressionPathAccessView, named?: string) {
+export function ancestryPoolNotes(route: ProgressionRoute, named?: string) {
   if (!("mechanism" in route) || route.mechanism.kind !== "ancestry_feat") return [];
   const pool = route.mechanism.pool;
   return pool && pool !== named ? [pool + " ancestry feat pool"] : [];
@@ -201,7 +199,7 @@ export function ancestryPoolNotes(route: ProgressionPathAccessView, named?: stri
 // Level groups already supply the pool role and timing. Keep the individual
 // skill designation, printed-level exception and every provider-specific note.
 export function levelGroupFacts(
-  route: ProgressionPathAccessView | undefined,
+  route: ProgressionRoute | undefined,
   comparison: ReturnType<typeof providerComparison>,
 ) {
   if (!comparison || route?.kind !== "offer") return;
@@ -219,13 +217,13 @@ export function selectorSummary(selector: ProgressionSelectorView): string[] {
 
 // Companion details already render the label with its class context.
 // Summaries need the same restriction beside the link in either direction.
-export function relationshipNotes(route: ProgressionPathAccessView): readonly string[] {
+export function relationshipNotes(route: ProgressionRoute): readonly string[] {
   const label = route.kind === "companion_access" && route.companion_provider.label;
   const notes = accessRouteNotes(route);
   return label ? [label, ...notes] : notes;
 }
 
-export function accessRouteNotes(route: ProgressionPathAccessView): readonly string[] {
+export function accessRouteNotes(route: ProgressionRoute): readonly string[] {
   const selector = accessSelector(route);
   if (selector)
     return [...selector.facts, ...selector.authored_notes, ...(route.notes ?? [])];
@@ -235,7 +233,7 @@ export function accessRouteNotes(route: ProgressionPathAccessView): readonly str
 // A single printed level can head a complete pool only if it also
 // describes the timing of every offer.
 export function sharedSelectionLevel(
-  routes: readonly (ProgressionPathAccessView | undefined)[],
+  routes: readonly (ProgressionRoute | undefined)[],
 ) {
   if (routes.length < 2) return;
   const first = routes[0];
@@ -257,10 +255,7 @@ export function sharedSelectionLevel(
 
 // Only a selectable offer in the current pool can refer to the pool's
 // instructions. Reverse lookups and other mechanisms own their notes.
-export function selectionDetails(
-  route: ProgressionPathAccessView,
-  shared?: readonly string[],
-) {
+export function selectionDetails(route: ProgressionRoute, shared?: readonly string[]) {
   if (!shared || !("mechanism" in route) || route.mechanism.kind !== "selectable")
     return;
   const { selection } = route.mechanism;
@@ -273,7 +268,7 @@ export function selectionDetails(
 
 // Graph pages arrive as individual occurrences. Share only facts common
 // to the same prepared decision. Keep pick-specific exceptions on the row.
-export function selectionInstructions(routes: readonly ProgressionPathAccessView[]) {
+export function selectionInstructions(routes: readonly ProgressionRoute[]) {
   const decisions = new Map<string, readonly string[]>();
   for (const route of routes) {
     if (!("mechanism" in route) || route.mechanism.kind !== "selectable") continue;

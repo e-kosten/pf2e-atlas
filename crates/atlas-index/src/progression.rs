@@ -11,7 +11,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v18";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v19";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -1558,7 +1558,8 @@ mod tests {
                     SourceRelationshipDirection::Outgoing,
                     0,
                     12,
-                    false
+                    false,
+                    None
                 )
                 .unwrap()
                 .entries
@@ -1729,7 +1730,8 @@ mod tests {
                         SourceRelationshipDirection::Outgoing,
                         0,
                         10,
-                        false
+                        false,
+                        None
                     )
                     .unwrap()
                     .entries
@@ -2429,7 +2431,7 @@ mod tests {
             for (start, dir, end) in [(&paragon, Outgoing, &target), (&target, Incoming, &paragon)]
             {
                 let page = reader
-                    .read_progression_paths(start, dir, 0, 20, false)
+                    .read_progression_paths(start, dir, 0, 20, false, None)
                     .unwrap();
                 assert_eq!(page.entries.iter().any(|e| &e.record_key == end), valid);
             }
@@ -2441,7 +2443,7 @@ mod tests {
             (&slayer, Incoming, &adoption),
         ] {
             let page = reader
-                .read_progression_paths(start, dir, 0, 20, false)
+                .read_progression_paths(start, dir, 0, 20, false, None)
                 .unwrap();
             let found = page.entries.iter().find(|e| &e.record_key == end).unwrap();
             assert!(
@@ -2512,7 +2514,7 @@ mod tests {
         // Exercise each focused read before materializing the complete pool.
         for (key, allowed) in membership {
             let reverse = reader
-                .read_progression_paths(&key, Incoming, 0, 10, false)
+                .read_progression_paths(&key, Incoming, 0, 10, false, None)
                 .unwrap();
             assert_eq!(
                 reverse.entries.iter().any(|row| row.record_key == provider),
@@ -2520,7 +2522,7 @@ mod tests {
             );
         }
         let outgoing = reader
-            .read_progression_paths(&provider, Outgoing, 0, 10, false)
+            .read_progression_paths(&provider, Outgoing, 0, 10, false, None)
             .unwrap();
         assert_eq!(
             outgoing
@@ -2898,7 +2900,14 @@ mod tests {
             assert!(reader.record_has_progression(&key(n)).unwrap());
         }
         let display = reader
-            .read_progression_paths(&key(0), SourceRelationshipDirection::Outgoing, 0, 10, false)
+            .read_progression_paths(
+                &key(0),
+                SourceRelationshipDirection::Outgoing,
+                0,
+                10,
+                false,
+                None,
+            )
             .unwrap();
         // Declared awards are rendered by their dedicated reader. The generic
         // Graph path cannot repeat them just because they became searchable.
@@ -3046,7 +3055,14 @@ mod tests {
         assert_eq!(reader.read_metrics().source_body_decodes, 0);
 
         let graph = reader
-            .read_progression_paths(&anchor, SourceRelationshipDirection::Outgoing, 0, 10, false)
+            .read_progression_paths(
+                &anchor,
+                SourceRelationshipDirection::Outgoing,
+                0,
+                10,
+                false,
+                None,
+            )
             .unwrap();
         assert_eq!(graph.entries.len(), 1);
         assert_eq!(graph.entries[0].record_key, target);

@@ -1,4 +1,4 @@
-import type { ProgressionPathAccessView } from "../../generated/atlas";
+import type { ProgressionRoute } from "./progressionRoute";
 import {
   isJoin,
   type GraphItem,
@@ -7,7 +7,7 @@ import {
 } from "./progressionGraphModel";
 import {
   accessLabel,
-  cardMetadata,
+  cardContext,
   connectionRoles,
   connectionTreatment,
   connectionStyles,
@@ -590,13 +590,13 @@ function renderLayout(
 ): GraphLayout {
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
     const { x, y, width, height } = boxes.get(id)!;
-    const metadata = cardMetadata(data);
+    const context = cardContext(data);
     return {
       id,
       data,
       position: { x, y },
       size: { width, height },
-      ariaLabel: metadata ? `${data.label}, ${metadata}` : data.label,
+      ariaLabel: context ? `${data.label}, ${context}` : data.label,
     };
   });
   const edges = [...graph.relations.values()].map((relation): ProgressionEdge => {
@@ -606,7 +606,7 @@ function renderLayout(
       ? `${source.label} is an alternative for ${target.label}`
       : `${source.label} is required by ${target.label}`;
     const treatment = connectionTreatment(relation);
-    const describe = (route: ProgressionPathAccessView) =>
+    const describe = (route: ProgressionRoute) =>
       `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`;
     const routes = relation.contributions
       ? relation.contributions.map(({ route, contribution }) => {

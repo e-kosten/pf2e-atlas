@@ -29,7 +29,22 @@ describe("record detail query identity", () => {
 
   it("shares a root request and distinguishes every selected address component", () => {
     const root = recordDetailQueryOptions("actors:ghoul");
-    expect(root.queryKey).toEqual(["record-detail", "actors:ghoul", null]);
+    expect(root.queryKey).toEqual([
+      "record-detail",
+      "actors:ghoul",
+      {
+        record_key: "actors:ghoul",
+        embedded_path: [],
+        passage: null,
+        fields: [],
+        source_fingerprint: null,
+        include_build_choices: true,
+      },
+    ]);
+    expect(
+      recordDetailQueryOptions("actors:ghoul", undefined, undefined, ["system"])
+        .queryKey[2],
+    ).not.toHaveProperty("include_build_choices");
     const selection: RecordNavigationView = {
       record_key: "actors:ghoul",
       embedded_path: [],

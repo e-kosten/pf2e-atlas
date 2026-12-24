@@ -80,13 +80,14 @@ export function ProgressionPage() {
   const finderKey = useFinderVisitKey(resultsVisit, generation);
   const rejected = useRejectedReferenceGeneration(generation);
   const subject = location.invalid ? undefined : location.subject;
-  const currentMode = location.invalid ? undefined : location.mode;
+  const requestedMode = location.invalid ? undefined : location.mode;
   const { root, active } = useProgressionRoot(
     generation,
     subject,
-    currentMode,
+    requestedMode,
     location.invalid ? undefined : location.focus,
   );
+  const currentMode = requestedMode;
   const finderOpen = !subject || root.isError;
   const unavailablePath =
     !location.invalid &&

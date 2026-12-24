@@ -191,6 +191,7 @@ mod service_tests {
         let mut request = RollTableRequest {
             artifact_generation: detail.artifact_generation,
             selection: RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: None,
@@ -228,6 +229,7 @@ mod service_tests {
             let ordinary = fixture
                 .worker
                 .record_detail_at(RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
                     spell_rank: None,
@@ -302,6 +304,7 @@ mod service_tests {
         RollTableRequest {
             artifact_generation: detail.artifact_generation,
             selection: RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: None,
@@ -349,6 +352,7 @@ mod service_tests {
                 let ordinary = fixture
                     .worker
                     .record_detail_at(RecordDetailRequest {
+                        include_build_choices: false,
                         include_section_rendering: false,
                         expected_artifact_generation: None,
                         record_key: result.selected.record_key.clone(),
@@ -458,6 +462,7 @@ mod service_tests {
             let expected = fixture
                 .worker
                 .record_detail_at(RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
                     record_key: selection.address.record_key.clone(),

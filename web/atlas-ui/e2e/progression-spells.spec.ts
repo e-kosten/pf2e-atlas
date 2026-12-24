@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 import { decodeSearchStateFromParams } from "../src/shared/filters/searchState";
 
@@ -17,6 +17,9 @@ test("Parallel Breakthrough uses a different mind and excludes the deeper cantri
     choices.getByRole("link", { name: "Read Imaginary Weapon" }),
   ).toBeVisible();
   await expect(choices).not.toContainText("Astral Rain");
+  await expect(
+    page.getByRole("link", { name: "Read Imaginary Weapon", exact: true }),
+  ).toHaveCount(1);
 
   for (const [provider, spells] of [
     [parallel, ["Figment", "Shield", "Imaginary Weapon"]],
@@ -257,6 +260,38 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
   }
 });
 
+test("a dedication mind keeps both cantrip decisions without the class spell grants", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:OW3W2vMARiojda7e"));
+  const link = (name: string) => page.getByRole("link", { name, exact: true });
+  await link("Choose a conscious mind").click();
+  await expect(page.getByText("Current path", { exact: true })).toBeVisible();
+  const member = page
+    .getByRole("region", { name: "Options", exact: true })
+    .getByRole("link", { name: "The Tangible Dream", exact: true });
+  await expect(member).toHaveAttribute("href", /scope=/);
+  await member.click();
+  const check = async (area: Locator) => {
+    await expect(area).toContainText("Through Psychic Dedication");
+    await expect(area).toContainText("Psi Development");
+    await expect(area).toContainText("Imaginary Weapon");
+    await expect(area).toContainText("Figment");
+    await expect(area).toContainText("Shield");
+    await expect(area).not.toContainText("Parallel Breakthrough");
+    await expect(area).not.toContainText("Psychic class spells");
+    await expect(area).not.toContainText("Astral Rain");
+  };
+  await check(page.locator("body"));
+  await page.getByText("Graph", { exact: true }).click();
+  const inspector = page.locator(".progression-graph__inspector");
+  await check(inspector);
+  await link("View general progression").click();
+  await expect(inspector).toContainText("Psychic class spells");
+  await expect(inspector).toContainText("Astral Rain");
+  await expect(inspector).toContainText("Parallel Breakthrough");
+});
+
 test("the two feat choices and the class grant to Imaginary Weapon stay independent", async ({
   page,
 }) => {
@@ -270,7 +305,9 @@ test("the two feat choices and the class grant to Imaginary Weapon stay independ
   await expect(mind).toHaveCount(1);
   for (const provider of providers) {
     await button("Draw " + provider + " in graph").click();
-    await expect(nodes.filter({ hasText: provider })).toHaveCount(1);
+    await expect(nodes.filter({ hasText: provider })).toContainText(
+      "Leads to 18 options",
+    );
     await spell.click();
     await expect(button("Follow " + provider + " in graph")).toBeVisible();
   }

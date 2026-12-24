@@ -2226,6 +2226,23 @@ order and available width. Show the active subject on a pivot, another
 inspector selection or in fullscreen. Avoid repeating the reader title
 when it already identifies the subject.
 
+On List comparison rows and Graph inspector rows, show the service’s positive
+`option_count` alongside the level as **Leads to 1 option** or **Leads to 5
+options**. Keep it visible before and after drawing. A card shows its own
+forward count, even if it was drawn from an upstream relationship. Keep
+section progress separate. Measure card metadata in the same layout used on
+the live canvas. Keep the count in the accessible description and the title
+in the accessible name.
+
+Preserve `visit_scope` across links, view switches, history, loading and
+pagination in both hosts. A choice can have different candidates or benefits
+under different sources. **View options** opens that source’s decision
+before drawing its provider. Test Back and delayed changes, including focus
+on the original link. Only an explicit action clears a restriction. When
+`branch_scope` accompanies a general title, give the restricted feat pool
+its own link and use it for Graph drawing. Keep the List **Required by**
+disclosure and the reader action separate from progression navigation.
+
 Register new relationships in `progressionSections.ts` by semantic role and
 direction. Use a stable destination, including the trait key for a heritage
 pool. Compose sections from the actual results before ordering List and Graph.

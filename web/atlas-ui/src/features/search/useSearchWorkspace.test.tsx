@@ -1914,7 +1914,14 @@ describe("useSearchWorkspace", () => {
     for (const focus of visitedFocus) expect(focus).toEqual(landing);
     for (const [key, selection] of apiMocks.getRecordDetail.mock.calls) {
       expect(key).toBe(recordKey);
-      expect(selection).toBeUndefined();
+      expect(selection).toEqual({
+        record_key: recordKey,
+        embedded_path: [],
+        fields: [],
+        passage: null,
+        source_fingerprint: null,
+        include_build_choices: true,
+      });
     }
     const otherLanding = {
       ...landing,

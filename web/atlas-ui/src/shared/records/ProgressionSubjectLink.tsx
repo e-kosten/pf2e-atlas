@@ -1,3 +1,4 @@
+import type { ProgressionTarget } from "../../app/progressionLocation";
 import { Button } from "antd";
 import { createContext, useContext, useId, type ReactNode } from "react";
 import { AtlasLink } from "../../app/AtlasLink";
@@ -7,11 +8,11 @@ import {
 } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode, ProgressionFocus } from "../../app/progressionLocation";
-import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
+import type { RecordNavigationView } from "../../generated/atlas";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 
 export type SubjectActivation = {
-  destination: ProgressionSubject;
+  destination: ProgressionTarget;
   label: string;
   mode?: ProgressionMode;
   link: ReturnType<typeof progressionDestination>;
@@ -51,7 +52,8 @@ export function BrowseSkillsLink() {
 }
 
 export function ProgressionSubjectLink({
-  subject,
+  subject: original,
+  visitScope,
   children,
   label,
   accessibleLabel,
@@ -61,7 +63,8 @@ export function ProgressionSubjectLink({
   focus,
   onActivate,
 }: {
-  subject: ProgressionSubject;
+  subject: ProgressionTarget;
+  visitScope?: string;
   children: ReactNode;
   label: string;
   accessibleLabel?: string;
@@ -72,6 +75,7 @@ export function ProgressionSubjectLink({
   focus?: ProgressionFocus;
 }) {
   const context = useContext(ProgressionActivation);
+  const subject = visitScope ? { ...original, visit_scope: visitScope } : original;
   const effectiveMode = mode ?? context?.mode;
   const link = progressionDestination(subject, effectiveMode, focus);
   const sourceId = useId();

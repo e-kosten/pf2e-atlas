@@ -52,6 +52,7 @@ impl Locator {
 
     pub(super) fn request(&self) -> RecordDetailRequest {
         RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: Some(self.artifact_generation.clone()),
             spell_rank: self.address.spell_rank,

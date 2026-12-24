@@ -54,3 +54,30 @@ it("preserves one complete provider, contributor and result across canonicalizat
     progressionSearch({ ...subject, record_key: focus.target }, "list", focus),
   ).toEqual({ record: focus.target, view: "list" });
 });
+
+it("round-trips an opaque path separately from its record, fact or choice", () => {
+  const visit_scope = 'v1:{"member":"deities:Tórag","fact":"individual"}';
+  for (const subject of [
+    { kind: "record", record_key: "deities:torag", visit_scope },
+    { kind: "requirement", key: "specific worship", visit_scope },
+    { kind: "choice", key: "deity", visit_scope },
+  ] as const) {
+    const search = progressionSearch(subject, "graph");
+    expect(search.scope).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(progressionLocation(search)).toEqual({
+      subject,
+      mode: "graph",
+    });
+  }
+});
+it.each([
+  { choice: "YQ", requirement: "Yg" },
+  { choice: "YQ", record: "a:b" },
+  { choice: ["YQ", "Yg"] },
+  { scope: "YQ" },
+  { record: "a:b", scope: "_" },
+  { choice: "YQ", scope: ["YQ", "YQ"] },
+  { choice: "YQ", scope: "a".repeat(6000) },
+])("rejects conflicting or damaged paths %j", (search) => {
+  expect(progressionLocation(search)).toEqual({ invalid: true });
+});

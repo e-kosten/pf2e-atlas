@@ -328,7 +328,7 @@ impl Audit {
     }
 
     fn check_lists(&mut self, reader: &AtlasRetrievalService, record: &SourceRecordSummary) {
-        for pool in access::pools(reader, record).unwrap() {
+        for pool in access::pools(reader, record, Default::default()).unwrap() {
             self.check_access_pages(reader, &record.key, "Pool", |projection, offset, limit| {
                 access::from_pool(projection, record, pool.kind, offset, limit)
             });
@@ -854,7 +854,7 @@ fn audit_route_qualification() {
     assert!(audit.issues.is_empty());
 }
 
-fn audit_reader(path: PathBuf) -> AtlasRetrievalService {
+pub(super) fn audit_reader(path: PathBuf) -> AtlasRetrievalService {
     let runtime = atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
         overrides: atlas_runtime::AtlasPathOverrides {
             index_path: Some(path),
@@ -1180,6 +1180,7 @@ fn audit_companion_navigation() {
                 graph::Options {
                     browse_selections: true,
                     native_pools: true,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -1223,6 +1224,7 @@ fn audit_companion_navigation() {
                                 graph::Options {
                                     browse_selections: true,
                                     native_pools: true,
+                                    ..Default::default()
                                 },
                             )
                             .unwrap();

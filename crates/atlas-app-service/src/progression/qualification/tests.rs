@@ -17,6 +17,8 @@ fn any(path: &str, children: Vec<Requirement>) -> Requirement {
 }
 fn requirement(path: &str, body: Fact) -> Requirement {
     Requirement {
+        option_count: None,
+        destination: None,
         identity: None,
         label_is_summary: false,
         body,
@@ -297,7 +299,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
         ProgressionPathDirection::Outgoing,
         0,
         PAGE_SIZE,
-        false,
+        Default::default(),
     )
     .unwrap();
     assert_eq!(&graph.entries[0].routes[0], occurrence);

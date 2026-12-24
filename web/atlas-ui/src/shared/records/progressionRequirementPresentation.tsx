@@ -17,7 +17,7 @@ export function requirementPhrase(
     const children =
       item.label_is_summary &&
       !Array.from(walkProgressionRequirements(members)).some(
-        (child) => child.subject_key || child.navigation,
+        (child) => child.subject_key || child.navigation || child.destination,
       )
         ? []
         : members;
@@ -83,7 +83,10 @@ export function attributeAndSkills(entries: ProgressionRequirementView[]) {
     skills.push(
       <ProgressionSubjectLink
         key={item.path}
-        subject={{ kind: "requirement", key: item.subject_key }}
+        subject={
+          item.destination?.subject ?? { kind: "requirement", key: item.subject_key }
+        }
+        visitScope={item.destination?.visit_scope}
         label={item.label}
         accessibleLabel={item.label}
       >

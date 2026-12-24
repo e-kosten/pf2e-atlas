@@ -200,6 +200,8 @@ pub struct RecordSelection {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecordDetailRequest {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_build_choices: bool,
     /// Include section-annotated HTML for selecting Similar source passages.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "openapi", schema(default = false))]

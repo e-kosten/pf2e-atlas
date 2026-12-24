@@ -1,0 +1,440 @@
+//! Decision membership is prepared once per reference reader. Only explicit
+//! route declarations can introduce a shared choice. Ordinary progression
+//! edges remain authoritative for direct offers and requirements.
+use super::*;
+use atlas_domain::BuildChoice;
+use atlas_record::progression::decisions::{Decision, FaithKind, Member, Terms};
+use std::collections::BTreeMap;
+
+pub struct BuildRoute {
+    pub provider: RecordKey,
+    pub decision: Decision,
+    pub candidates: BTreeSet<RecordKey>,
+}
+
+#[derive(Default)]
+pub struct BuildCatalog {
+    pub training: BTreeMap<RecordKey, Vec<atlas_record::progression::facts::training::Training>>,
+    pub routes: Vec<BuildRoute>,
+    /// Skill and receipt from the very same checked grant step.
+    pub paired: BTreeMap<RecordKey, BTreeMap<RecordKey, String>>,
+    /// Providers whose wide domains were not requested by the anchor.
+    /// Finish only those present in an actual displayed batch.
+    pub deferred: BTreeSet<RecordKey>,
+    pub members: BTreeMap<RecordKey, Member>,
+    pub native: BTreeMap<RecordKey, BTreeSet<RecordKey>>,
+    pub first_level: BTreeMap<RecordKey, usize>,
+    order: BTreeMap<RecordKey, (Option<u8>, String)>,
+}
+
+impl BuildCatalog {
+    pub(crate) fn represented(
+        &self,
+        key: &RecordKey,
+        direction: SourceRelationshipDirection,
+    ) -> (BTreeSet<&RecordKey>, bool) {
+        let mut keys = BTreeSet::new();
+        let mut adopted = false;
+        for r in &self.routes {
+            let Some(family) = r.decision.choice else {
+                continue;
+            };
+            match direction {
+                SourceRelationshipDirection::Outgoing if r.provider == *key => {
+                    adopted |= family == atlas_domain::BuildChoice::Ancestry;
+                    keys.extend(&r.candidates);
+                }
+                SourceRelationshipDirection::Incoming if r.candidates.contains(key) => {
+                    keys.insert(&r.provider);
+                }
+                _ => {}
+            }
+        }
+
+        (keys, adopted)
+    }
+    pub fn level(&self, key: &RecordKey) -> Option<u8> {
+        self.order.get(key).and_then(|v| v.0)
+    }
+    pub fn ordered(&self, keys: &BTreeSet<RecordKey>) -> Vec<RecordKey> {
+        let mut result: Vec<_> = keys.iter().cloned().collect();
+        result.sort_by_key(|k| {
+            self.order
+                .get(k)
+                .map(|(level, name)| (level.unwrap_or(u8::MAX), name))
+        });
+        result
+    }
+    pub fn from_provider<'a>(&'a self, key: &'a RecordKey) -> impl Iterator<Item = &'a BuildRoute> {
+        self.routes.iter().filter(move |r| &r.provider == key)
+    }
+}
+
+#[derive(Default)]
+pub struct BuildOptions {
+    pub elective: BTreeSet<RecordKey>,
+    /// Dependents suppressed solely by the source's starting award.
+    pub automatic: BTreeSet<RecordKey>,
+    /// First-level prerequisite targets, also when normally granted.
+    pub starting: BTreeSet<RecordKey>,
+    pub dependents: BTreeSet<RecordKey>,
+}
+
+impl SqliteIndexReader {
+    pub fn build_catalog(
+        &self,
+        providers: Option<&BTreeSet<RecordKey>>,
+        reverse: Option<&RecordKey>,
+        ancestry: bool,
+    ) -> Result<BuildCatalog, IndexError> {
+        let mut catalog = BuildCatalog::default();
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(catalog);
+        };
+        let mut decisions = Vec::new();
+        let admitted = admitted_pack("r", "?1");
+        let sql=format!("SELECT r.key,p.selectors_json,r.level,r.name_lookup_key
+          FROM record_progression p JOIN records r ON r.record_id=p.record_id
+          WHERE p.part=0 AND p.selectors_json IS NOT NULL AND {admitted} ORDER BY r.name_lookup_key,r.key");
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&sql)?;
+        let mut rows = stmt.query([&packs])?;
+        while let Some(row) = rows.next()? {
+            let key = indexed_key(row.get(0)?)?;
+            let terms: selectable::SelectorTerms = serde_json::from_str(&row.get::<_, String>(1)?)?;
+            if terms.source.record != key {
+                return Err(IndexError::Invalid("mismatched decision provider".into()));
+            }
+            if let Some(member) = terms.member {
+                catalog.members.insert(key.clone(), member);
+                catalog
+                    .order
+                    .insert(key.clone(), (row.get(2)?, row.get(3)?));
+            }
+            if !terms.decisions.is_empty() {
+                catalog
+                    .order
+                    .insert(key.clone(), (row.get(2)?, row.get(3)?));
+            }
+            for route in terms.decisions {
+                decisions.push((key.clone(), route))
+            }
+        }
+        if decisions.is_empty() {
+            return Ok(catalog);
+        }
+        let mut ancestries = BTreeMap::new();
+        let requested = |key: &RecordKey| providers.is_none_or(|keys| keys.contains(key));
+        let ancestry = ancestry
+            || decisions
+                .iter()
+                .any(|(k, d)| requested(k) && d.choice == Some(BuildChoice::Ancestry));
+        if ancestry {
+            let definitions = native_ancestry_definitions("?1");
+            let sql=format!("WITH {definitions}
+            SELECT n.ancestry_key,t.key,t.level,r.name_lookup_key,r.rarity,r.size,
+               EXISTS(SELECT 1 FROM trait_members m WHERE m.record_key=r.key AND m.value='humanoid' AND m.owners_json='[]' AND m.lookup_member=1)
+            FROM native_ancestry_feats n JOIN records t ON t.record_id=n.target JOIN records r ON r.record_id=n.source");
+            self.count_statement();
+            let mut stmt = self.native()?.prepare_cached(&sql)?;
+            let mut rows = stmt.query([&packs])?;
+            while let Some(row) = rows.next()? {
+                let key = indexed_key(row.get(0)?)?;
+                let target = indexed_key(row.get(1)?)?;
+                catalog.order.insert(key.clone(), (None, row.get(3)?));
+                ancestries.insert(
+                    key.clone(),
+                    (
+                        row.get::<_, Option<String>>(4)?,
+                        row.get::<_, Option<String>>(5)?,
+                        row.get::<_, bool>(6)?,
+                    ),
+                );
+                if catalog
+                    .native
+                    .entry(key.clone())
+                    .or_default()
+                    .insert(target)
+                    && row.get::<_, Option<u8>>(2)? == Some(1)
+                {
+                    *catalog.first_level.entry(key).or_default() += 1;
+                }
+            }
+        }
+        // Only expand trait-defined feat lists for participating providers.
+        // A reverse lookup probes the one candidate's traits. Other local
+        // selections (literal references and heritage keys) use small joins.
+        let wide = |d: &Decision| {
+            d.choice.is_none()
+                && !matches!(
+                    d.mode,
+                    Terms::Armor
+                        | Terms::Individual
+                        | Terms::Languages
+                        | Terms::Specialization
+                        | Terms::Literal
+                        | Terms::Surki
+                        | Terms::GoblinHeritage
+                )
+        };
+        let expand = decisions.iter().any(|(key, d)| requested(key) && wide(d));
+        let local = self.local_candidates(&packs, &mut catalog, &decisions, expand, reverse)?;
+        for (key, d) in &decisions {
+            if (!expand && wide(d)) || (!ancestry && d.choice == Some(BuildChoice::Ancestry)) {
+                catalog.deferred.insert(key.clone());
+            }
+        }
+        for (provider, decision) in decisions {
+            let mut candidates = match decision.choice {
+                Some(BuildChoice::Ancestry) => ancestries
+                    .iter()
+                    .filter(|(_, (rarity, size, humanoid))| match decision.mode {
+                        Terms::Adaptive => {
+                            *humanoid
+                                && rarity.as_deref() == Some("common")
+                                && size.as_deref() == Some("med")
+                        }
+                        Terms::Remnants => {
+                            *humanoid && matches!(rarity.as_deref(), Some("common" | "uncommon"))
+                        }
+                        _ => true,
+                    })
+                    .map(|(k, _)| k.clone())
+                    .collect(),
+                Some(family) => catalog
+                    .members
+                    .iter()
+                    .filter(|(key, m)| {
+                        m.families.contains(&family)
+                            && if family == BuildChoice::Tactics {
+                                m.tactic_tier
+                                    .is_some_and(|tier| tier <= decision.level.unwrap_or(0))
+                            } else {
+                                decision.level.is_none_or(|limit| {
+                                    catalog.order[*key].0.is_some_and(|level| level <= limit)
+                                })
+                            }
+                            && !(decision.mode == Terms::Patron
+                                && m.faith
+                                    .as_ref()
+                                    .is_some_and(|f| f.kind == FaithKind::Covenant))
+                    })
+                    .map(|(k, _)| k.clone())
+                    .collect(),
+                None if decision.mode == Terms::Armor => catalog
+                    .members
+                    .iter()
+                    .filter(|(k, m)| m.armor_modification && catalog.order[*k].0 == Some(1))
+                    .map(|(k, _)| k.clone())
+                    .collect(),
+                None if matches!(decision.mode, Terms::Specialization | Terms::Literal) => {
+                    let key = decision.via.as_ref().unwrap_or(&provider);
+                    local.get(&key.to_string()).cloned().unwrap_or_default()
+                }
+                None => local
+                    .get(
+                        serde_json::to_value(decision.mode)?
+                            .as_str()
+                            .unwrap_or_default(),
+                    )
+                    .cloned()
+                    .unwrap_or_default(),
+            };
+            candidates.remove(&provider);
+            catalog.routes.push(BuildRoute {
+                provider,
+                decision,
+                candidates,
+            });
+        }
+        catalog.training = self.member_training(&catalog, providers)?;
+        Ok(catalog)
+    }
+
+    fn local_candidates(
+        &self,
+        packs: &str,
+        catalog: &mut BuildCatalog,
+        decisions: &[(RecordKey, Decision)],
+        expand: bool,
+        reverse: Option<&RecordKey>,
+    ) -> Result<BTreeMap<String, BTreeSet<RecordKey>>, IndexError> {
+        let mut result: BTreeMap<String, BTreeSet<_>> = BTreeMap::new();
+        let policy = admitted_pack("r", "?1");
+        let references: BTreeMap<_, _> = decisions
+            .iter()
+            .filter_map(|(k, _)| {
+                atlas_record::progression::decisions::literal_candidates(k).map(|v| (k, v))
+            })
+            .collect();
+        self.count_statement();
+        let query=format!("SELECT d.key,r.key,r.level,r.name_lookup_key,(
+            SELECT min(json_extract(f.value,'$.value.subject.name'))
+            FROM progression_edges e
+            JOIN record_progression g ON g.record_id=e.source_record_id AND g.part=e.grant_part
+            CROSS JOIN json_each(g.grant_json,'$.steps['||e.step_index||'].effects') f
+            WHERE e.kind='award' AND e.source_record_id=(SELECT record_id FROM records WHERE key=d.key)
+              AND e.target_record_id=r.record_id AND json_extract(f.value,'$.kind')='proficiency'
+              AND json_extract(f.value,'$.value.subject.kind')='skill'
+              AND json_extract(f.value,'$.value.rank')='trained'
+              AND json_extract(f.value,'$.value.selection')='named'
+              AND json_extract(f.value,'$.value.change')='grant_minimum'
+            HAVING count(DISTINCT json_extract(f.value,'$.value.subject.name'))=1
+        ) FROM json_each(?2) d CROSS JOIN json_each(d.value) ref
+            JOIN records r ON r.key=ref.key AND r.content_hash=ref.value WHERE {policy}");
+        let mut stmt = self.native()?.prepare_cached(&query)?;
+        let mut rows = stmt.query([packs, &serde_json::to_string(&references)?])?;
+        while let Some(row) = rows.next()? {
+            let key = indexed_key(row.get(1)?)?;
+            catalog
+                .order
+                .insert(key.clone(), (row.get(2)?, row.get(3)?));
+            if let Some(skill) = row.get::<_, Option<String>>(4)? {
+                catalog
+                    .paired
+                    .entry(indexed_key(row.get(0)?)?)
+                    .or_default()
+                    .insert(key.clone(), skill);
+            }
+            result.entry(row.get(0)?).or_default().insert(key);
+        }
+        // Both Fury Instinct and Instinct Ability explicitly exclude
+        // Draconic Arrogance. The pinned source audit binds its record key.
+        let focus = if expand {
+            ""
+        } else if reverse.is_some() {
+            "AND t.record_key=?2"
+        } else {
+            "AND 0"
+        };
+        let sql=format!("WITH {native}, traits AS (
+            SELECT t.record_key,json_group_object(t.value,1) tags FROM trait_members t
+            WHERE t.owners_json='[]' AND t.lookup_member=1 {focus} AND t.value IN
+             ('dedication','multiclass','general','skill','lineage','nephilim','kashrishi','wizard','spellshape','evolution','goblin','oread','impulse','kineticist','summoner','tandem','barbarian','monk','composite','wood','air','earth','water','fire','metal')
+            GROUP BY t.record_key
+        ), feats AS (
+           SELECT r.record_id id,r.key,r.level,a.category c,t.tags t FROM traits t JOIN records r ON r.key=t.record_key
+           JOIN ability_projection a ON a.root_record_id=r.record_id WHERE r.source_type='feat'
+        ), candidates AS (
+          SELECT feats.id,mode.value family FROM feats JOIN json_each(json_array(
+            iif(c='class' AND t->>'dedication' AND t->>'multiclass','multiclass',NULL),
+            iif(c='class' AND t->>'dedication','dedication',NULL),
+            iif(c IN ('general','skill') AND t->>'general' AND level=1,'general',NULL),
+            iif(c IN ('general','skill') AND t->>'general' AND level BETWEEN 1 AND 7,'advanced_general',NULL),
+            iif(c='skill' AND t->>'skill','skill',NULL), iif(c IN ('general','skill') AND t->>'general','officer',NULL),
+            iif(t->>'lineage' AND t->>'nephilim','lineage',NULL),
+            iif(c='ancestry' AND t->>'kashrishi' AND level=1,'kashrishi',NULL),
+            iif(c='class' AND t->>'wizard' AND t->>'spellshape' AND level=1,'spellshape',NULL),
+            iif(c='class' AND t->>'wizard' AND level=1,'wizard',NULL),
+            iif(c='class' AND t->>'summoner' AND t->>'tandem' IS NULL AND level IN (1,2),'synergy',NULL),
+            iif(c='class' AND t->>'evolution' AND level=1,'evolution',NULL),
+            iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','fury',NULL),
+            iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','instinct_ability',NULL),
+            iif(c='class' AND t->>'monk' AND level=1,'monk',NULL),
+            iif(c='class' AND t->>'kineticist' AND level<=2,'kinetic',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'wood' AND t->>'composite' IS NULL,'wood_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'earth' AND t->>'composite' IS NULL,'earth_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'air' AND t->>'composite' IS NULL,'air_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'water' AND t->>'composite' IS NULL,'water_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'metal' AND t->>'composite' IS NULL,'metal_impulse',NULL),
+            iif(c='class' AND t->>'impulse' AND t->>'fire' AND t->>'composite' IS NULL,'fire_impulse',NULL),
+            iif(c='ancestry' AND t->>'goblin','goblin',NULL),
+            iif(c='ancestry' AND t->>'oread','oread',NULL)
+          )) mode WHERE mode.value IS NOT NULL
+          UNION ALL SELECT target,'surki' FROM heritage_choices WHERE slug='surki'
+          UNION ALL SELECT target,'goblin_heritage' FROM heritage_choices WHERE slug='goblin'
+          UNION ALL SELECT e.target_record_id,s.key FROM progression_edges e JOIN records s ON e.source_record_id=s.record_id
+          JOIN record_progression p ON p.record_id=s.record_id AND p.part=0
+          WHERE e.kind='award' AND e.role='offers' AND json_extract(p.selectors_json,'$.decisions[0].mode')='specialization'
+        ) SELECT r.key,r.name_lookup_key,r.level,a.family FROM candidates a JOIN records r ON r.record_id=a.id WHERE {policy}",native=native_ancestry_definitions("?1"));
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&sql)?;
+        let target = reverse.filter(|_| !expand).map(ToString::to_string);
+        let mut rows = stmt.query(params_from_iter(
+            std::iter::once(packs).chain(target.as_deref()),
+        ))?;
+        while let Some(row) = rows.next()? {
+            let key = indexed_key(row.get(0)?)?;
+            catalog
+                .order
+                .insert(key.clone(), (row.get(2)?, row.get(1)?));
+            result.entry(row.get(3)?).or_default().insert(key);
+        }
+        Ok(result)
+    }
+}
+
+// Pair precedence applies only to prerequisites. A second, independent
+// elective offer remains visible even when an award supplies the same item.
+// A list addition is an offer for search, but has no choice to count here.
+impl SqliteIndexReader {
+    pub fn build_options(
+        &self,
+        keys: &BTreeSet<RecordKey>,
+    ) -> Result<BTreeMap<RecordKey, BuildOptions>, IndexError> {
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let mut args = vec![Value::Text(serde_json::to_string(keys)?)];
+        let connections = connection_sql(Some(self), Traversal::Selections, None, &mut args)?;
+        self.count_statement();
+        let ancestry = self.native()?.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM json_each(?1) k CROSS JOIN records r ON r.key=k.value WHERE r.source_type='ancestry')"
+        )?.query_row([&args[0]],|row|row.get::<_,bool>(0))?;
+        let native=self.family_pack_policy()?.filter(|_| ancestry).map(|packs|{
+            let packs=parameter(&mut args,packs.into());
+            let native=native_ancestry_definitions(&packs);
+            format!("UNION ALL SELECT source,target,1 FROM (WITH {native} SELECT source,target FROM heritage_choices UNION ALL SELECT source,target FROM native_ancestry_feats)")
+        }).unwrap_or_default();
+        let sql=format!("WITH wanted AS MATERIALIZED (
+            SELECT r.record_id id,r.key FROM json_each(?1) k JOIN records r ON r.key=k.value
+          ), connections AS ({connections}),
+          pairs AS (
+            SELECT source,target,CASE kind WHEN 'prerequisite' THEN 0 WHEN 'class_archetype_dedication' THEN -2
+             WHEN 'fixed_grant' THEN -1 WHEN 'scheduled_grant' THEN -1 ELSE 1 END role
+            FROM connections
+            UNION ALL SELECT e.referenced_record_id,e.target_record_id,0 FROM wanted w
+                JOIN progression_edges e ON e.referenced_record_id=w.id WHERE e.kind='prerequisite'
+            UNION ALL SELECT e.source_record_id,e.target_record_id,iif(e.role='offers',1,-1)
+                FROM wanted w JOIN progression_edges e ON e.source_record_id=w.id
+                WHERE e.kind='award' AND (e.role IN ('grants','conditional_grants') OR
+                  (e.role='offers' AND EXISTS (
+                    SELECT 1 FROM record_progression g
+                    WHERE g.record_id=e.owner_record_id AND g.part=e.grant_part
+                      AND json_type(g.grant_json,'$.choice')='object'
+                  )))
+            UNION ALL SELECT w.id,t.record_id,1
+             FROM record_progression p, json_each(p.companions_json) c,
+                json_each(c.value,'$[1].paths') path,json_each(path.value) step
+                JOIN wanted w ON w.key=json_extract(step.value,'$.source')
+                JOIN records t ON t.key=json_extract(step.value,'$.target')
+             WHERE p.part=0 AND p.companions_json IS NOT NULL
+              AND json_extract(step.value,'$.kind') IN ('Choice','SpecialChoice')
+            {native}
+          )
+          SELECT s.key,t.key,max(p.role),min(p.role),max(p.role=0),t.level=1 FROM wanted s JOIN pairs p ON p.source=s.id
+            JOIN records t ON t.record_id=p.target WHERE p.source<>p.target GROUP BY s.id,t.record_id
+            HAVING max(p.role)=1 OR (max(p.role)=0 AND min(p.role)>-2)");
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&sql)?;
+        let mut rows = stmt.query(params_from_iter(args))?;
+        let mut map: BTreeMap<RecordKey, BuildOptions> = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let entry = map.entry(indexed_key(row.get(0)?)?).or_default();
+            let target = indexed_key(row.get(1)?)?;
+            if row.get::<_, bool>(4)? {
+                entry.dependents.insert(target.clone());
+                if row.get::<_, Option<bool>>(5)? == Some(true) {
+                    entry.starting.insert(target.clone());
+                }
+            }
+            let set = if row.get::<_, i8>(2)? == 0 && row.get::<_, i8>(3)? < 0 {
+                &mut entry.automatic
+            } else {
+                &mut entry.elective
+            };
+            set.insert(target);
+        }
+        Ok(map)
+    }
+}

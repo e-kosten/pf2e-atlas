@@ -363,6 +363,11 @@
   font-weight: 640;
   overflow-wrap: anywhere;
 }
+.progression-graph__card .progression-graph__meta {
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  line-height: 1.25;
+}
 .progression-graph__meta {
   color: var(--muted);
   font-size: 0.75rem;

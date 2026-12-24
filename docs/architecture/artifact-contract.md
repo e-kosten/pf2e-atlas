@@ -428,6 +428,12 @@ The source refresh advances `record-progression/v13` to
 the query catalog from 25 to 26. Setup preserves saved records, their stable
 IDs and compatible embeddings. A stale reference cannot serve reads.
 
+`record-progression/v19` adds reviewed decision routes and candidate
+properties to the existing selector header. The declaration catalog participates
+in reference freshness. Run `atlas setup --check` and `atlas setup` for the
+reference refresh. The workspace schema and saved data stay unchanged.
+Older binaries reject the refreshed reference.
+
 Migration retains populated legacy header sections and compatible record
 edges until preparation. An empty array becomes an absent section. Old
 outcome ordinals cannot identify a new effect, so migration discards all

@@ -51,6 +51,14 @@ impl AtlasAppService {
                             .collect(),
                         _ => {
                             groups = directory::build(retrieval, category)?;
+                            if request.include_option_counts && category == Category::Ancestries {
+                                super::choices::totals::directory(
+                                    &super::choices::ChoiceProjection::focused(
+                                        retrieval, None, false,
+                                    )?,
+                                    &mut groups,
+                                )?;
+                            }
                             Vec::new()
                         }
                     };
@@ -78,50 +86,102 @@ impl AtlasAppService {
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
             let canonical_key = resolve_legacy_key(retrieval, &request.key)?;
-            let key = canonical_key.as_deref().unwrap_or(&request.key);
-            let result = match request.read {
-                ProgressionSubjectRead::Overview {} => {
-                    let visit =
-                        graph::subject_visit(retrieval, key, None)?.ok_or_else(not_found)?;
-                    let candidate = resolve_requirement(retrieval, &visit)?;
-                    let titles = super::record_summaries(retrieval, &candidate.context_owner)?;
-                    let context = candidate.context(&titles);
-                    ProgressionSubjectResult::Overview {
-                        attribute: attribute_context(retrieval, key)?.map(Box::new),
-                        general_companion: general_companion(candidate.node.fact.as_ref())?,
-                        node: Box::new(candidate.into_node(retrieval)),
-                        context,
-                        incoming: Box::new(graph::subject_paths(
-                            &visit,
-                            ProgressionPathDirection::Incoming,
-                            0,
-                        )?),
-                        outgoing: Box::new(graph::subject_paths(
-                            &visit,
-                            ProgressionPathDirection::Outgoing,
-                            0,
-                        )?),
-                    }
+            let mut request = request;
+            let original = canonical_key
+                .as_ref()
+                .map(|key| std::mem::replace(&mut request.key, key.clone()));
+            let choice = matches!(
+                request.read,
+                ProgressionSubjectRead::ChoiceOverview {}
+                    | ProgressionSubjectRead::ChoiceSources { .. }
+                    | ProgressionSubjectRead::ChoiceOptions { .. }
+            );
+            if request.include_option_counts && !request.include_build_choices {
+                return Err(AppServiceError::invalid_request(
+                    "The choice view is required.",
+                ));
+            }
+            let projection = request
+                .include_build_choices
+                .then(|| {
+                    super::choices::ChoiceProjection::focused(
+                        retrieval,
+                        None,
+                        choice && request.key == atlas_domain::BuildChoice::Ancestry.id(),
+                    )
+                })
+                .transpose()?;
+            let mut result = if choice {
+                super::choices::subject(projection.as_ref().ok_or_else(not_found)?, &request)?
+            } else if let Some(current) = &projection
+                && let Some(result) = super::facts::subject(current, &request)?
+            {
+                result
+            } else {
+                if request.visit_scope.is_some() {
+                    return Err(AppServiceError::invalid_request(
+                        "Invalid requirement context.",
+                    ));
                 }
-                ProgressionSubjectRead::Connections {
-                    direction,
-                    offset,
-                    scope,
-                } => ProgressionSubjectResult::Connections {
-                    direction,
-                    offset,
-                    scope,
-                    page: graph::requirement_page(retrieval, key, direction, offset, scope)?,
-                },
+                subject_result(retrieval, &request)?
             };
+            if request.include_option_counts
+                && let Some(current) = &projection
+            {
+                super::choices::totals::subject(current, &mut result)?;
+            }
             Ok(ProgressionSubjectResponse {
+                visit_scope: request.visit_scope,
                 artifact_generation: generation,
                 canonical_key,
-                key: request.key,
+                key: original.unwrap_or(request.key),
                 result,
             })
         })
     }
+}
+
+pub(super) fn subject_result(
+    retrieval: &AtlasRetrievalService,
+    request: &ProgressionSubjectRequest,
+) -> AppServiceResult<ProgressionSubjectResult> {
+    let key = &request.key;
+    let result = match request.read.clone() {
+        ProgressionSubjectRead::Overview {} => {
+            let visit = graph::subject_visit(retrieval, key, None)?.ok_or_else(not_found)?;
+            let candidate = resolve_requirement(retrieval, &visit)?;
+            let titles = super::record_summaries(retrieval, &candidate.context_owner)?;
+            let context = candidate.context(&titles);
+            ProgressionSubjectResult::Overview {
+                attribute: attribute_context(retrieval, key)?.map(Box::new),
+                general_companion: general_companion(candidate.node.fact.as_ref())?,
+                node: Box::new(candidate.into_node(retrieval)),
+                context,
+                incoming: Box::new(graph::subject_paths(
+                    &visit,
+                    ProgressionPathDirection::Incoming,
+                    0,
+                )?),
+                outgoing: Box::new(graph::subject_paths(
+                    &visit,
+                    ProgressionPathDirection::Outgoing,
+                    0,
+                )?),
+            }
+        }
+        ProgressionSubjectRead::Connections {
+            direction,
+            offset,
+            scope,
+        } => ProgressionSubjectResult::Connections {
+            direction,
+            offset,
+            scope,
+            page: graph::requirement_page(retrieval, key, direction, offset, scope)?,
+        },
+        _ => return Err(AppServiceError::invalid_request("Expected a requirement.")),
+    };
+    Ok(result)
 }
 
 fn check_generation(retrieval: &AtlasRetrievalService, expected: &str) -> AppServiceResult<String> {
@@ -525,6 +585,10 @@ fn resolve_requirement(
             });
         return Ok(RequirementCandidate::new(ProgressionSubjectView {
             spell_search: None,
+            visit_scope: None,
+            option_count: None,
+            qualifications: Vec::new(),
+            facts: Vec::new(),
             subject: ProgressionSubject::Requirement { key: key.into() },
             identity: None,
             label: format!("{} {minimum:+}", super::attribute_name(attribute)),
@@ -624,6 +688,10 @@ fn accumulate_requirement<'a>(
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
         let mut candidate = RequirementCandidate::new(ProgressionSubjectView {
             spell_search: None,
+            visit_scope: None,
+            option_count: None,
+            qualifications: Vec::new(),
+            facts: Vec::new(),
             identity: None,
             subject: ProgressionSubject::Requirement {
                 key: key.to_owned(),

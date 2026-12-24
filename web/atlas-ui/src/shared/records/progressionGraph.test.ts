@@ -13,6 +13,7 @@ import { accessSection, withOutcomes } from "./progressionSections";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import {
   inspectorGroups,
+  contributionSections,
   levelSections,
   sectionOptions,
   needsOfferRequirements,
@@ -35,12 +36,15 @@ import {
   collapseGraphBranch,
   expandGraphBranch,
   graphContents,
+  graphItemId,
+  subjectId,
   hideOtherBranches,
   shownDependents,
   startGraph,
   seedPrerequisiteChains,
   witnessId,
   startGraphForItem,
+  retainContributions,
   retainFocusedGrants,
   type GraphChoice,
   type GraphContents,
@@ -585,7 +589,7 @@ describe("Progression graph relationships", () => {
             presentation: {
               ...route.outcome.presentation,
               reverse_heading: {
-                kind: "providers",
+                kind: "providers" as const,
                 label: "Available through a skill choice",
               },
             },
@@ -1939,5 +1943,406 @@ describe("Progression graph layout", () => {
     const before = await layoutProgression(graph, sizes);
     const after = await layoutProgression(graph, sizes, before, "record:root");
     expect(coordinates(after)).toEqual(coordinates(before));
+  });
+});
+
+describe("qualified graph visits", () => {
+  const muse = { kind: "choice" as const, key: "muse" };
+  function candidates(scope: string, count: number): GraphBranchPage {
+    const to = "classfeatures:Enigma";
+    return {
+      kind: "graph",
+      subject: muse,
+      offset: 0,
+      direction: "outgoing",
+      page: {
+        links: [],
+        dependents: [],
+        decisions: {
+          direct_options: {
+            entries: [
+              {
+                id: scope,
+                title: "Enigma",
+                context: [],
+                navigation: navigation(to),
+                visit_scope: scope,
+                option_count: count,
+                requirements: { kind: "included", tree: [], witnesses: [] },
+                routes: [
+                  {
+                    ...offer("pick:" + scope, scope, to),
+                    mechanism: { kind: "build_choice", choice: "muse", picks: 1 },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+  }
+  it.each([true, false])(
+    "retains both Enigma occurrences, collapses one and restores its own count (reduced first %s)",
+    (reducedFirst) => {
+      const root = startGraph(navigation("root"), [], "Source");
+      const item = root.nodes.get(root.anchor)!;
+      const sources: GraphBranchPage = {
+        kind: "graph",
+        subject: { kind: "record", record_key: "root" },
+        direction: "outgoing",
+        offset: 0,
+        page: {
+          links: [],
+          dependents: [],
+          decisions: {
+            choices: ["Bard", "Bard Dedication"].map((scope) => ({
+              subject: muse,
+              visit_scope: scope,
+              role: "decision",
+              title: "Choose a muse",
+              witness: "muse",
+              option_count: 6,
+            })),
+          },
+        },
+      };
+      const choices = [...branchChoices(item, sources)];
+      if (reducedFirst) choices.reverse();
+      let graph = addGraphChoices(root, item, choices)!;
+      const draws = choices.map(({ item }) => {
+        const source = item.target?.visit_scope;
+        if (!source) throw new Error("Missing source scope");
+        const count = source === "Bard" ? 7 : 8;
+        const [choice] = branchChoices(item, candidates(source, count));
+        graph = addGraphChoices(graph, item, [choice])!;
+        return { item, choice, count };
+      });
+      const [left, right] = draws;
+      const first = graphItemId(left.choice.item)!;
+      const second = graphItemId(right.choice.item)!;
+      expect(first).not.toBe(second);
+      const contents = graphContents(graph);
+      expect(contents.items.get(first)?.optionCount).toBe(left.count);
+      expect(contents.items.get(second)?.optionCount).toBe(right.count);
+      expect(contents.relations.size).toBe(4);
+      const smaller = collapseGraphBranch(
+        graph,
+        graphItemId(left.item)!,
+        "down",
+        contents,
+        canvasProgression(contents),
+        [left.choice],
+      )!;
+      expect(graphContents(smaller).items.has(first)).toBe(false);
+      expect(graphContents(smaller).items.get(second)?.optionCount).toBe(right.count);
+      expect(
+        graphContents(addGraphChoices(smaller, left.item, [left.choice])!).items.get(
+          first,
+        )?.optionCount,
+      ).toBe(left.count);
+    },
+  );
+
+  it("follows a drawn source while retaining the reverse link's member constraint", () => {
+    const target = { ...muse, visit_scope: "Bard" };
+    const graph = startGraphForItem({
+      kind: "condition",
+      label: "Choose a muse",
+      target,
+    });
+    const choice = graph.nodes.get(graph.anchor)!;
+    const [member] = branchChoices(choice, candidates("Bard", 7));
+    const drawn = graphContents(addGraphChoices(graph, choice, [member])!);
+    const [reverse] = branchChoices(member.item, {
+      kind: "graph",
+      direction: "incoming",
+      offset: 0,
+      subject: { kind: "record", record_key: "classfeatures:Enigma" },
+      page: {
+        links: [],
+        dependents: [],
+        decisions: {
+          choices: [
+            {
+              role: "decision",
+              witness: "pick:Bard",
+              title: "Choose a muse",
+              subject: muse,
+              visit_scope: "Bard with Enigma",
+              qualifications: ["Select Enigma."],
+            },
+          ],
+        },
+      },
+    });
+    expect(graphItemId(reverse.item)).toBe(subjectId(target));
+    expect(reverse.item.linkTarget?.visit_scope).toBe("Bard with Enigma");
+    expect(choiceConnector(choiceConnectors(drawn), reverse)).toBeTruthy();
+  });
+
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ])(
+    "draws a shared dependent independently (general first %s, reference %s)",
+    (generalFirst, reference) => {
+      const root = startGraph(navigation("muse"), [], "Enigma", 1, undefined, {
+        target: { kind: "record", record_key: "muse", visit_scope: "dedication" },
+      });
+      const scoped = root.nodes.get(root.anchor)!;
+      const general = { ...scoped, target: undefined };
+      const loreRequirement: ProgressionRequirementView = {
+        ...requirement("muse", "/lore-muse"),
+        body: { kind: "authored_text" },
+        subject_key: "selected-muse",
+      };
+      const [lore] = branchChoices(scoped, {
+        kind: "required_by",
+        page: {
+          entries: [
+            {
+              navigation: navigation("lore"),
+              title: "Bardic Lore",
+              requirements: [loreRequirement],
+              witnesses: [{ path: loreRequirement.path, alternative: false }],
+            },
+          ],
+        },
+      });
+      const grant: GraphChoice = {
+        kind: "access",
+        id: "grant",
+        label: "Enigma",
+        item: general,
+        source: graphItemId(general)!,
+        target: graphItemId(lore.item)!,
+        route: offer("grant", "muse", "lore"),
+      };
+      const graph = addGraphChoices(addGraphChoices(root, scoped, [lore])!, lore.item, [
+        grant,
+      ])!;
+      const leaf = requirement("muse", "/muse");
+      if (reference) {
+        leaf.body = { kind: "authored_text" };
+        leaf.subject_key = "selected-muse";
+      }
+      const response: GraphBranchPage = {
+        kind: "required_by",
+        page: {
+          entries: [
+            {
+              navigation: navigation("later"),
+              title: "Ritual Researcher",
+              requirements: [leaf],
+              witnesses: [{ path: leaf.path, alternative: false }],
+            },
+          ],
+        },
+      };
+      const [a, b] = generalFirst ? [general, scoped] : [scoped, general];
+      const [first] = branchChoices(a, response);
+      const [second] = branchChoices(b, response);
+      const drawn = (model: GraphModel) => {
+        const connectors = choiceConnectors(graphContents(model));
+        return [first, second].map((choice) => !!choiceConnector(connectors, choice));
+      };
+      const one = addGraphChoices(graph, a, [first])!;
+      expect(drawn(one)).toEqual([true, false]);
+      const both = addGraphChoices(one, b, [second])!;
+      expect(drawn(both)).toEqual([true, true]);
+      expect(drawn(one)).toEqual([true, false]);
+      const contents = graphContents(both);
+      for (const [item, choice, other] of [
+        [a, first, second],
+        [b, second, first],
+      ] as const) {
+        const pruned = collapseGraphBranch(
+          both,
+          graphItemId(item)!,
+          "down",
+          contents,
+          canvasProgression(contents),
+          [choice],
+        )!;
+        const connectors = choiceConnectors(graphContents(pruned));
+        expect(choiceConnector(connectors, choice)).toBeUndefined();
+        expect(choiceConnector(connectors, other)).toBeTruthy();
+        expect(drawn(addGraphChoices(pruned, item, [choice])!)).toEqual([true, true]);
+      }
+    },
+  );
+
+  it("uses the drawn mind as a joint input and keeps the other path when removed", () => {
+    const node = (record_key: string) => ({
+      subject: { kind: "record" as const, record_key },
+      label: record_key,
+      navigation: navigation(record_key),
+    });
+    const graph = startGraph(navigation("mind"), [], "Mind", 1, undefined, {
+      target: { ...node("mind").subject, visit_scope: "psychic" },
+      optionCount: 3,
+    });
+    const scoped = graph.nodes.get(graph.anchor)!;
+    const general = { ...scoped, target: undefined };
+    const response: GraphBranchPage = {
+      kind: "graph",
+      subject: node("mind").subject,
+      direction: "outgoing",
+      offset: 0,
+      page: {
+        links: [],
+        dependents: [],
+        contributions: [
+          {
+            neighbor: node("spell"),
+            route: offer("spell", "feat", "spell"),
+            contribution: {
+              decision_id: "psi",
+              group_id: "dream",
+              input: node("mind"),
+              provider: { ...node("feat"), option_count: 18 },
+              picks: 1,
+              role: "offers",
+              instruction: "Choose one",
+              junction: "Cantrip",
+              input_label: "Mind",
+              input_condition: "Selected mind",
+              guidance: "Other cantrip",
+            },
+          },
+        ],
+      },
+    };
+    const [throughClass] = branchChoices(scoped, response);
+    const [ordinary] = branchChoices(general, response);
+    const one = addGraphChoices(graph, scoped, [throughClass])!;
+    const drawn = graphContents(one);
+    expect(drawn.items.has("record:mind")).toBe(false);
+    expect(drawn.items.get(graph.anchor)?.optionCount).toBe(3);
+    expect(drawn.items.get("record:feat")?.optionCount).toBe(18);
+    expect(choiceConnector(choiceConnectors(drawn), throughClass)).toBeTruthy();
+    expect(choiceConnector(choiceConnectors(drawn), ordinary)).toBeUndefined();
+    const reverse = (contents: GraphContents) => {
+      const links = response.page.contributions!.map((link) => ({
+        ...link,
+        neighbor: node("feat"),
+      }));
+      const spell = contents.items.get("record:spell")!;
+      const candidates = [
+        ...branchChoices(spell, {
+          ...response,
+          subject: node("spell").subject,
+          direction: "incoming",
+          page: { links, dependents: [] },
+        }),
+      ];
+      const choices = new Map(candidates.map((choice) => [choice.id, choice]));
+      retainContributions(contents, "record:spell", "up", choices);
+      const connectors = choiceConnectors(contents);
+      return sectionOptions(
+        [...choices.values()].map((choice) => ({
+          choice,
+          connector: choiceConnector(connectors, choice),
+        })),
+        "up",
+      );
+    };
+    expect(reverse(drawn)).toMatchObject({
+      total: 1,
+      shown: 1,
+      choices: [{ id: throughClass.id }],
+    });
+    const both = addGraphChoices(one, general, [ordinary])!;
+    const contents = graphContents(both);
+    const decisions = [...contents.items.values()].filter((item) => item.decision);
+    expect(decisions).toHaveLength(2);
+    const comparison = reverse(contents);
+    expect(comparison).toMatchObject({ total: 2, shown: 2 });
+    const inputs = contributionSections({
+      kind: "contributes_to",
+      title: "Contributes to",
+      key: "awards",
+      rows: comparison.display,
+    });
+    expect(inputs.map(({ rows }) => rows.length)).toEqual([1, 1]);
+    const remaining = collapseGraphBranch(
+      both,
+      "record:spell",
+      "up",
+      contents,
+      canvasProgression(contents),
+      [throughClass],
+    )!;
+    const shown = choiceConnectors(graphContents(remaining));
+    expect(choiceConnector(shown, ordinary)).toBeTruthy();
+    expect(choiceConnector(shown, throughClass)).toBeUndefined();
+  });
+
+  it("keeps a scoped record reference separate from the witnessed condition", () => {
+    const root = startGraph(navigation("muse"), [], "Enigma", 1, undefined, {
+      target: { kind: "record", record_key: "muse", visit_scope: "dedication" },
+    });
+    const enigma = root.nodes.get(root.anchor)!;
+    const condition: ProgressionRequirementView = {
+      ...requirement("muse", "/muse"),
+      body: { kind: "authored_text" },
+      subject_key: "selected-muse",
+    };
+    const [choice] = branchChoices(enigma, {
+      kind: "required_by",
+      page: {
+        entries: [
+          {
+            navigation: navigation("later"),
+            title: "Later",
+            requirements: [condition],
+            witnesses: [{ path: condition.path, alternative: false }],
+          },
+        ],
+      },
+    });
+    const reference: GraphChoice = {
+      id: "reference",
+      kind: "access",
+      source: root.anchor,
+      target: "requirement:selected-muse",
+      label: "Selected muse",
+      item: {
+        kind: "authored_text",
+        label: "Selected muse",
+        subjectKey: "selected-muse",
+      },
+      route: {
+        kind: "reference",
+        id: "reference",
+        label: "References",
+        level: null,
+        evidence: null,
+      },
+    };
+    const referenced = addGraphChoices(root, enigma, [reference])!;
+    expect(
+      choiceConnector(choiceConnectors(graphContents(referenced)), choice),
+    ).toBeUndefined();
+    const contents = graphContents(addGraphChoices(referenced, enigma, [choice])!);
+    expect(choiceConnector(choiceConnectors(contents), choice)).toBeTruthy();
+    const edges = [...contents.relations.values()];
+    expect(edges).toContainEqual(
+      expect.objectContaining({
+        source: root.anchor,
+        target: "requirement:selected-muse",
+        reference: true,
+      }),
+    );
+    expect(edges).toContainEqual(
+      expect.objectContaining({
+        source: "requirement:selected-muse",
+        target: "record:later",
+      }),
+    );
+    expect(contents.items.has("record:muse")).toBe(false);
   });
 });

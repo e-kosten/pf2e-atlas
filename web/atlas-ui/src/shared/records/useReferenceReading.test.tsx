@@ -119,6 +119,7 @@ it("requests the specified generation for retained roots, and selector markup on
           undefined,
           detail.artifact_generation,
         ),
+        include_build_choices: true,
         include_section_rendering: true,
       },
       expect.any(AbortSignal),
@@ -128,11 +129,14 @@ it("requests the specified generation for retained roots, and selector markup on
   await waitFor(() =>
     expect(api).toHaveBeenLastCalledWith(
       "items:linked",
-      recordDetailRequest(
-        rootNavigation("items:linked"),
-        undefined,
-        detail.artifact_generation,
-      ),
+      {
+        ...recordDetailRequest(
+          rootNavigation("items:linked"),
+          undefined,
+          detail.artifact_generation,
+        ),
+        include_build_choices: true,
+      },
       expect.any(AbortSignal),
     ),
   );
@@ -160,7 +164,10 @@ it.each([null, "/system/description/value"])(
     expect(result.current.detail).toBeUndefined();
     expect(api).toHaveBeenLastCalledWith(
       navigation.record_key,
-      recordDetailRequest(navigation, undefined, published.artifact_generation),
+      {
+        ...recordDetailRequest(navigation, undefined, published.artifact_generation),
+        ...(field === null ? { include_build_choices: true } : {}),
+      },
       expect.any(AbortSignal),
     );
   },

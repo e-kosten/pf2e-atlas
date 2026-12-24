@@ -307,6 +307,7 @@ fn selected_activity_detail(
     fixture
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             record_key: navigation.record_key,
             owners: navigation.owners,

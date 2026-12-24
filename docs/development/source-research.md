@@ -369,6 +369,14 @@ For reviewed action mappings, verify the exact title and root action in
 name with a class feature or feat. A source record that grants the action can
 be a separate character option. Check it independently from the prerequisite.
 
+For [shared decision routes](../../crates/atlas-record/src/progression/decisions.json),
+compare the exact provider, receiver and indexed source digest with the
+pinned record. Check the rule positions, grant handoff, selection count,
+benefits withheld by the provider, and written exceptions before updating
+a digest. Verify candidate membership and both directions of each changed
+fact on a private refreshed reference. A prompt label or common result set
+alone cannot establish that two decisions are the same.
+
 For [class-choice qualifiers](../../crates/atlas-record/src/progression/class_choice.rs),
 check that each class feature's `ChoiceSet` still filters on the expected
 `item:tag:` and that the paired `GrantItem` still uses that selection's UUID.
