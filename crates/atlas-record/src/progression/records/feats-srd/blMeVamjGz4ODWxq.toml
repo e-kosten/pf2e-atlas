@@ -1,0 +1,8 @@
+# Arcane Sense
+owner = "feats-srd:blMeVamjGz4ODWxq"
+
+[spells]
+kind = "arcane_sense"
+level = 1
+description = "91246e0d5be3aed1668f9f7ac1fb8f84bcdef101b34a57faacdfd93279cf3623"
+targets = ["spells-srd:gpzpAAAJ1Lza2JVl"]

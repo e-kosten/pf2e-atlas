@@ -116,6 +116,38 @@ impl SpellAdvancementPreparation {
             return Default::default();
         }
         let id = record.key().id().as_str();
+        if let Some(review) = super::awards::spells::reviewed(record)
+            && review.kind == super::outcomes::admission::SpellRule::PsychicExpansion
+        {
+            // This shared feat has separate prepared and spontaneous branches.
+            // Only the psychic branch is verified as an occult repertoire pool.
+            let crate::source_record::SourceNodeView::Item(item) =
+                crate::source_record::SourceNodeView::from(record.source())
+            else {
+                return Default::default();
+            };
+            if !item
+                .traits()
+                .value()
+                .is_some_and(|tags| tags.iter().any(|t| t == "psychic"))
+            {
+                return Default::default();
+            }
+            let spell = SpellAdvancement {
+                field: description().into(),
+                archetype: None,
+                level: None,
+                tradition: SpellTradition::Occult,
+                mode: Some(CastingMode::Repertoire),
+                effect: Effect::RepertoireCantrips { count: 2 },
+                journal: None,
+                written: "Add two additional cantrips from your spell list to your repertoire."
+                    .into(),
+            };
+            let mut grant = schedule(Some(review.level), vec![(Advancement::Spell(spell), None)]);
+            grant.steps[0].condition = Some(super::awards::spells::psychic_class());
+            return (vec![grant], vec![]);
+        }
         let (origin, level) = match id {
             WIZARD => (Source::Wizard, 2),
             BARD => (Source::Bard, 2),
@@ -172,7 +204,7 @@ impl SpellAdvancementPreparation {
                     count: 1,
                     at_will: true,
                 },
-                "Choose one cantrip from the arcane spell list. You can cast this cantrip as an arcane innate spell at will.",
+                "Choose one cantrip from the arcane spell list. You can cast this cantrip as an arcane innate spell at will. A cantrip is heightened to a spell rank equal to half your level rounded up.",
             ),
             _ => {
                 if level == 4 {

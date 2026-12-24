@@ -190,9 +190,7 @@ impl super::EntryConditionExt for EntryCondition {
         matches!(
             self,
             Self::Test(EntryTest::BuildCondition {
-                condition: BuildCondition::Selection(
-                    SelectionRequirement::KineticElementCount { .. }
-                ) | BuildCondition::Fact(BuildFact::Count {
+                condition: BuildCondition::Fact(BuildFact::Count {
                     subjects: CountedBuildFacts::OtherArchetypeClassFeats { .. },
                     ..
                 }),
@@ -245,10 +243,84 @@ impl super::EntryConditionExt for EntryCondition {
     }
 }
 
+/// A lookup hint for links published before record-progression/v16. The
+/// candidate is never sufficient for admission. Verify the original key
+/// against a real occurrence on that candidate before following the link.
+pub fn legacy_subject_candidate(key: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    enum Historical {
+        Casting {
+            requirement: CastingRequirement,
+        },
+        BuildCondition {
+            condition: BuildCondition,
+            context_owner: RecordKey,
+        },
+    }
+    let subject = match serde_json::from_str(key).ok()? {
+        Historical::Casting {
+            requirement:
+                requirement @ CastingRequirement::NamedSpell {
+                    qualification: Some(_),
+                    ..
+                },
+        } => Identity::Casting {
+            requirement: casting_key(requirement).ok()?,
+        },
+        Historical::BuildCondition {
+            condition:
+                condition @ BuildCondition::Selection(SelectionRequirement::KineticElementCount {
+                    ..
+                }),
+            context_owner: _owner,
+        } => Identity::BuildCondition {
+            condition,
+            context_owner: None,
+        },
+        _ => return None,
+    };
+    subject.encode().ok()
+}
+
+/// Reproduce only the two historical identities that changed, using the
+/// original typed evidence rather than trusting an owner or trait in a URL.
+pub fn legacy_subject_key(owner: &RecordKey, expression: &EntryCondition) -> Option<String> {
+    let subject = match expression {
+        EntryCondition::Test(EntryTest::Casting {
+            requirement:
+                requirement @ CastingRequirement::NamedSpell {
+                    qualification: Some(_),
+                    ..
+                },
+            ..
+        }) => Identity::Casting {
+            requirement: requirement.clone(),
+        },
+        EntryCondition::Test(EntryTest::BuildCondition {
+            condition:
+                condition @ BuildCondition::Selection(SelectionRequirement::KineticElementCount {
+                    ..
+                }),
+            ..
+        }) => Identity::BuildCondition {
+            condition: condition.clone(),
+            context_owner: Some(owner.clone()),
+        },
+        _ => return None,
+    };
+    subject.encode().ok()
+}
+
 fn casting_key(
     mut requirement: CastingRequirement,
 ) -> Result<CastingRequirement, serde_json::Error> {
     use CastingCriterion as C;
+    // resolve_spell already checked the intrinsic trait on this exact spell.
+    // The way the character has access to it is still a separate condition.
+    if let CastingRequirement::NamedSpell { qualification, .. } = &mut requirement {
+        *qualification = None;
+    }
     if let CastingRequirement::Qualified { criterion } = &mut requirement {
         match criterion {
             C::ClassSpellList { traditions } | C::ClassCastingTradition { traditions } => {
@@ -347,6 +419,110 @@ mod tests {
             panic!("expected a requirement")
         };
         key
+    }
+
+    #[test]
+    fn named_subjects_ignore_verified_traits_but_retain_the_spell_and_access() {
+        use atlas_domain::{NamedSpellAccess as Access, SpellGrant, SpellQualification};
+        let spell = |id: &str, qualification, access| {
+            EntryCondition::Test(EntryTest::Casting {
+                requirement: CastingRequirement::NamedSpell {
+                    record_key: id.parse().unwrap(),
+                    qualification,
+                    access,
+                },
+                evidence: CastingEvidence::NamedSpell {
+                    name: "Shield".into(),
+                    operand_range: TextRange { start: 0, end: 15 },
+                    text_range: TextRange { start: 9, end: 15 },
+                    label: None,
+                },
+            })
+        };
+        let owner = "feats-srd:MappedRank000001".parse().unwrap();
+        let id = "spells-srd:TVKNbcgTee19PXZR";
+        let plain = spell(id, None, None);
+        let cantrip = spell(id, Some(SpellQualification::Cantrip), None);
+        let old = legacy_subject_key(&owner, &cantrip).unwrap();
+        assert_eq!(legacy_subject_key(&owner, &plain), None);
+        assert_eq!(legacy_subject_candidate(&old), Some(subject(plain.clone())));
+        assert_eq!(subject(plain.clone()), subject(cantrip));
+        assert_ne!(
+            subject(plain),
+            subject(spell("spells-srd:tVKNbcgTee19PXZR", None, None))
+        );
+
+        let mut keys = std::collections::BTreeSet::new();
+        for access in [
+            None,
+            Some(Access::InRepertoire),
+            Some(Access::FromSpellSlot),
+            Some(Access::Granted {
+                grant: SpellGrant::Devotion,
+            }),
+            Some(Access::Granted {
+                grant: SpellGrant::Order,
+            }),
+        ] {
+            let qualified = spell(
+                "spells-srd:zNN9212H2FGfM7VS",
+                Some(SpellQualification::Focus),
+                access,
+            );
+            let key = subject(spell("spells-srd:zNN9212H2FGfM7VS", None, access));
+            let old = legacy_subject_key(&owner, &qualified).unwrap();
+            assert_eq!(legacy_subject_candidate(&old).as_ref(), Some(&key));
+            assert_eq!(legacy_subject_candidate(&key), None);
+            assert_eq!(subject(qualified), key);
+            assert!(keys.insert(key));
+        }
+    }
+
+    #[test]
+    fn element_counts_are_shared_but_counts_of_other_feats_are_relative() {
+        use atlas_domain::CountRequirement::{AtLeast, Exactly};
+        let one = "feats-srd:MappedRank000001".parse().unwrap();
+        let two = "feats-srd:MappedRank000002".parse().unwrap();
+        let test = |condition| {
+            EntryCondition::Test(EntryTest::BuildCondition {
+                condition,
+                label: "count".into(),
+                name_range: None,
+            })
+        };
+        let elements = |count| {
+            test(BuildCondition::Selection(
+                SelectionRequirement::KineticElementCount { count },
+            ))
+        };
+        let exact = elements(Exactly { count: 1 });
+        assert_eq!(
+            exact.progression_subject(&one).unwrap(),
+            exact.progression_subject(&two).unwrap()
+        );
+        assert_ne!(
+            subject(exact.clone()),
+            subject(elements(AtLeast { count: 1 }))
+        );
+        assert_ne!(
+            subject(exact.clone()),
+            subject(elements(Exactly { count: 2 }))
+        );
+        let old_one = legacy_subject_key(&one, &exact).unwrap();
+        let old_two = legacy_subject_key(&two, &exact).unwrap();
+        assert_ne!(old_one, old_two);
+        for old in [old_one, old_two] {
+            assert_eq!(legacy_subject_candidate(&old), Some(subject(exact.clone())));
+        }
+        let other = test(BuildCondition::Fact(BuildFact::Count {
+            subjects: CountedBuildFacts::OtherArchetypeClassFeats {
+                dedication: "feats-srd:Dedication000001".parse().unwrap(),
+                candidate: one.clone(),
+            },
+            count: AtLeast { count: 2 },
+        }));
+        assert_eq!(other.subject_context(&one), Some(&one));
+        assert_eq!(legacy_subject_key(&one, &other), None);
     }
 
     #[test]

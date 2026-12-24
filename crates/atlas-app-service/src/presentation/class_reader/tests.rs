@@ -312,6 +312,8 @@ fn class_spell_searches_apply_the_projected_filters_and_verify_feature_provenanc
         else {
             panic!("expected class");
         };
+        // Even a verified spell list on its own cannot supply a base table.
+        assert!(view.advancement.casting.is_none());
         view.spell_search
     };
     let matching = |action: &atlas_app_model::ReferenceFilterActionView| {

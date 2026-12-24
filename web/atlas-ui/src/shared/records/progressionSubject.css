@@ -270,6 +270,11 @@
 .progression-list-layout[aria-busy="true"] {
   visibility: hidden;
 }
+/* A subject link must become focusable as soon as List releases its layout.
+   The default typography transition also animates inherited visibility. */
+.progression-list-layout a[data-progression-subject].ant-typography {
+  transition-property: color, background-color, border-color;
+}
 .record-progression__contribution {
   display: contents;
 }
@@ -655,7 +660,9 @@
     inline-size: calc(var(--name-column) + var(--space-group));
   }
   .record-progression__identity[data-peer],
-  .record-progression__columns {
+  .record-progression__columns,
+  .record-progression .progression-decision__heading,
+  .record-progression .progression-decision__group[data-singleton] {
     display: grid;
     grid-template-columns: var(--name-column) var(--access-column) var(--level-column);
     column-gap: var(--space-group);

@@ -11,7 +11,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v14";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v18";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -899,6 +899,7 @@ pub(crate) fn validate(
 
 #[cfg(test)]
 mod tests {
+    mod spells;
     use super::*;
     use crate::foundation_tests::{build, fixture, record, synchronize_fixture_terms};
     use crate::{SourceRelationshipDirection, SourceRelationshipRequest};
@@ -921,7 +922,8 @@ mod tests {
         db.execute_batch(concat!(
             include_str!("progression_edges.sql"),
             include_str!("progression_outcomes.sql"),
-            include_str!("prepared_progression.sql")
+            include_str!("prepared_progression.sql"),
+            include_str!("progression_contributors.sql")
         ))
         .unwrap();
         for id in 1..=12 {
@@ -1797,8 +1799,8 @@ mod tests {
                 source["system"]["description"]["value"] = json!("<p>Changed action.</p>");
             }
             let mut prepared = record(pack, kind, source);
-            // Class pool verification binds the hash of the original source bytes.
-            if pack == "classes" {
+            // Class slots and casting features bind the original source bytes.
+            if pack == "classes" || (pack == "classfeatures" && !drift) {
                 prepared.content_hash = crate::codec::sha256(&bytes);
             }
             prepared.preparation_context_hash.clone_from(&hash);

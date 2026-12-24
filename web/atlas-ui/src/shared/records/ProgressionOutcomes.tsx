@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { ClassBrowseLink } from "./ReferenceProfiles";
 import { InlineContext } from "../ui/actions/InlineAction";
 import {
   ProgressionDisclosure,
@@ -6,12 +7,52 @@ import {
   ProgressionRelationshipIdentity,
 } from "./ProgressionRelationship";
 import type {
+  ProgressionSubjectView,
   ProgressionGrantView,
   ProgressionGraphLinkView as Link,
 } from "../../generated/atlas";
-import { BrowseSkillsLink, ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import {
+  BrowseSkillsLink,
+  ProgressionActivation,
+  ProgressionSubjectLink,
+} from "./ProgressionSubjectLink";
 import { presentation, grantHasOverview } from "./progressionSections";
+import { ContributionRows, type ContributionOrigin } from "./ProgressionContributions";
 import "./progressionOutcomes.css";
+
+export function SpellListBrowse({
+  action,
+}: {
+  action: ProgressionSubjectView["spell_search"];
+}) {
+  const activation = useContext(ProgressionActivation);
+  return (
+    action && (
+      <ClassBrowseLink predicate={action.predicate} onBrowse={activation?.browse}>
+        {action.label}
+      </ClassBrowseLink>
+    )
+  );
+}
+
+// The same editable Search action as the class reader. Keep the source
+// next to the pool, including when there are no named spell destinations.
+export function SpellPoolLink({ route }: { route: Link["route"] }) {
+  if (route.kind !== "effect" || !route.outcome.spell_search) return null;
+  return (
+    <div className="record-progression__meta">
+      <InlineContext
+        actions={
+          route.evidence && (
+            <ReadRecord navigation={route.evidence} label="Read cantrip rule" />
+          )
+        }
+      >
+        <SpellListBrowse action={route.outcome.spell_search} />
+      </InlineContext>
+    </div>
+  );
+}
 
 function destination(
   { neighbor, route }: Link,
@@ -30,7 +71,7 @@ function destination(
   );
 }
 
-type ScheduleState = {
+export type ScheduleState = {
   isOpen: (id: string) => boolean;
   setOpen: (id: string, open: boolean) => void;
 };
@@ -117,19 +158,26 @@ export function ProgressionGrants({
   );
 }
 
-function GrantTable({
+export function GrantTable({
   table,
   routes,
   disclosure,
   schedules,
+  scrollable,
 }: {
+  scrollable?: boolean;
   table: NonNullable<ProgressionGrantView["table"]>;
   routes: ReadonlyMap<string, Link>;
   disclosure?: string;
   schedules: ScheduleState;
 }) {
   const content = (
-    <div className="progression-grant__table">
+    <div
+      className="progression-grant__table"
+      role={scrollable ? "region" : undefined}
+      aria-label={scrollable ? table.label : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+    >
       <table className="progression-comparison" aria-label={table.label}>
         <thead>
           <tr>
@@ -147,7 +195,11 @@ function GrantTable({
                 const Cell = column === 0 ? "th" : "td";
                 const link = route_id && routes.get(route_id);
                 return (
-                  <Cell key={column} scope={column === 0 ? "row" : undefined}>
+                  <Cell
+                    key={column}
+                    scope={column === 0 ? "row" : undefined}
+                    aria-label={!feature && !link ? accessible_label : undefined}
+                  >
                     <InlineContext
                       actions={
                         feature && (
@@ -193,14 +245,30 @@ export function ProgressionOutcomes<T extends Link>({
   grants,
   renderRow,
   schedules,
+  origin,
+  qualification,
+  partial,
 }: {
+  partial?: boolean;
   schedules: ScheduleState;
+  qualification?: (link: Link) => ReactNode;
   links: T[];
   grants: ProgressionGrantView[];
   renderRow: (link: T) => ReactNode;
+  origin: ContributionOrigin;
 }) {
-  const shown = new Set(grants.map(({ id }) => id));
-  const simple = links.filter(
+  const contextual = links.filter((link) => link.contribution);
+  const ordinary = links.filter((link) => !link.contribution);
+  const displayed = grants.filter(
+    ({ id, destinations, table }) =>
+      table ||
+      !contextual.some(
+        ({ contribution, route }) =>
+          contribution?.decision_id === id && destinations.includes(route.id),
+      ),
+  );
+  const shown = new Set(displayed.map(({ id }) => id));
+  const simple = ordinary.filter(
     ({ route }) =>
       !(
         route.kind === "effect" &&
@@ -227,8 +295,14 @@ export function ProgressionOutcomes<T extends Link>({
   });
   return (
     <>
-      {grants.length > 0 && (
-        <ProgressionGrants grants={grants} links={links} schedules={schedules} />
+      <ContributionRows
+        links={contextual}
+        partial={partial}
+        origin={origin}
+        qualification={qualification}
+      />
+      {displayed.length > 0 && (
+        <ProgressionGrants grants={displayed} links={ordinary} schedules={schedules} />
       )}
       {simple.length > 0 && (
         <ul className="record-progression__relations">{ordered.map(renderRow)}</ul>

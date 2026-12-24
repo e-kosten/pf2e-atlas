@@ -56,6 +56,8 @@ pub struct Slot {
 pub enum Domain {
     Proficiency(Vec<SkillBinding>),
     Records(Vec<RecordKey>),
+    /// Membership is the ordered Receive occurrences under this slot.
+    ContributedRecords,
     /// A missing entry is an unavailable or unverified source option.
     Literals(Vec<Option<Literal>>),
     KineticElement,
@@ -80,8 +82,21 @@ impl Slot {
 }
 
 impl Choice {
+    pub fn record_slot(producer: Option<usize>, domain: Domain) -> Self {
+        Self::one(producer, domain, None, false)
+    }
+
     pub fn single(
         producer: usize,
+        domain: Domain,
+        availability: Option<ActivationCondition>,
+        optional: bool,
+    ) -> Self {
+        Self::one(Some(producer), domain, availability, optional)
+    }
+
+    fn one(
+        producer: Option<usize>,
         domain: Domain,
         availability: Option<ActivationCondition>,
         optional: bool,
@@ -92,7 +107,7 @@ impl Choice {
                 distinct: false,
                 replacement: None,
                 slots: vec![Slot {
-                    producer: Some(producer),
+                    producer,
                     position: None,
                     optional,
                     availability,
@@ -261,7 +276,45 @@ impl RankRef<'_> {
     }
 }
 
+/// Ordered receipt witnesses for one scoped input. Identical targets can
+/// occur at different addresses, even within a single decision.
+pub struct ContributionGroup<'a> {
+    pub input: &'a crate::Contributor,
+    pub members: Vec<((usize, usize), &'a Step, &'a Receipt)>,
+}
+
 impl Grant {
+    pub fn contributions(&self) -> Vec<ContributionGroup<'_>> {
+        let mut groups = Vec::<ContributionGroup>::new();
+        for (s, step) in self.steps.iter().enumerate() {
+            for (e, effect) in step.effects.iter().enumerate() {
+                let Effect::Receive(receipt) = effect else {
+                    continue;
+                };
+                let Some(input) = &receipt.contributor else {
+                    continue;
+                };
+                let index = groups
+                    .iter()
+                    .position(|g| {
+                        g.input.producer == input.producer
+                            && g.input.scope == input.scope
+                            && g.input.option == input.option
+                            && g.input.selector == input.selector
+                    })
+                    .unwrap_or_else(|| {
+                        groups.push(ContributionGroup {
+                            input,
+                            members: vec![],
+                        });
+                        groups.len() - 1
+                    });
+                groups[index].members.push(((s, e), step, receipt));
+            }
+        }
+        groups
+    }
+
     pub fn has_proficiency(&self) -> bool {
         self.steps
             .iter()

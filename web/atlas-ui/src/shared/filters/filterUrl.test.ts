@@ -1,6 +1,8 @@
 import { compressToEncodedURIComponent } from "lz-string";
 import type { QueryPredicate, QueryRecordSelection } from "../../generated/atlas";
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
+import { builderPredicate, predicateBuilder } from "./queryBuilder";
+import { countLinkConditions } from "./linkPredicates";
 import {
   DEFAULT_PROGRESSION_LINK_TYPES,
   progressionDepthOptions,
@@ -392,6 +394,45 @@ it.each(
 );
 
 const progressionRecord = "feats-srd:wYerMk6F1RZb0Fwt";
+
+it.each(["offers", "conditional_grants"] as const)(
+  "keeps both inputs in one direct %s condition across URL and builder",
+  (role) => {
+    const contributor = "classfeatures:8dAm3ULUqaK4N5a7";
+    for (const provider of [undefined, "feats-srd:HkbP5zbN2meRiP7w"]) {
+      const filter: QueryPredicate = {
+        kind: "not",
+        predicate: {
+          kind: "progression_with",
+          role,
+          contributor,
+          ...(provider && { provider }),
+        },
+      };
+      const restored = decodeFilterUrl(encodeFilterUrl(filter));
+      expect(restored).toMatchObject(filter);
+      expect(countLinkConditions(restored)).toBe(1);
+      const builder = predicateBuilder(restored, []);
+      expect(builderPredicate(builder, [])).toEqual(restored);
+      builder.rules[0] = { ...builder.rules[0], operator: "indirect" };
+      expect(() => builderPredicate(builder, [])).toThrow(/direct/);
+    }
+  },
+);
+
+it.each([
+  ["w", progressionRecord, "grants"],
+  ["w", progressionRecord, "offers", progressionRecord, "indirect"],
+  ["w", progressionRecord, "offers", null],
+  ["w", progressionRecord, "offers", ""],
+  ["w", "bad", "offers"],
+])("rejects an invalid contribution URL %j", (...tuple) => {
+  expect(() =>
+    decodeFilterUrl(
+      "4." + compressToEncodedURIComponent(JSON.stringify(tuple)).replace(/\+/g, "_"),
+    ),
+  ).toThrow();
+});
 
 it("starts with automatic grants and keeps previously saved link sets explicit", () => {
   expect(DEFAULT_PROGRESSION_LINK_TYPES).toEqual(["grants"]);

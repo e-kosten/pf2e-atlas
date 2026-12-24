@@ -516,6 +516,47 @@ fn progression_from_admission_preserves_available_zero_match_roots() {
 }
 
 #[test]
+fn progression_with_admits_both_inputs_at_the_relationship_limit() {
+    let records = (1..=30)
+        .map(|i| effect(&format!("{i:016}"), &format!("Input {i}"), ""))
+        .collect();
+    let (mut service, _artifact) = open_input_fixture(input(records, false)).unwrap();
+    let mut terms =
+        vec!["progression_from('items:0000000000000001', ['prerequisites'], 'direct')".to_owned()];
+    for i in 1..=14 {
+        terms.push(format!(
+            "progression_with('items:{:016}', 'offers', 'items:{:016}')",
+            2 * i,
+            2 * i + 1
+        ));
+    }
+    let matching = "progression_with('items:0000000000000030', 'offers', 'items:0000000000000001')";
+    let available = atlas_index::parse_where(matching).unwrap();
+    assert_eq!(
+        service
+            .list_records(ListRecordsRequest::new(
+                Some(available.predicate()),
+                SearchPage::default()
+            ))
+            .unwrap()
+            .total,
+        0
+    );
+    let last = "progression_with('items:0000000000000030', 'offers', 'items:missing000000000')";
+    for arm in [format!("!{last}"), format!("(true || {last})")] {
+        let source = format!("{} && {arm}", terms.join(" && "));
+        let missing = atlas_index::parse_where(&source).unwrap();
+        let labels = service
+            .progression_from_records(missing.predicate())
+            .unwrap();
+        assert_eq!(labels.records.len(), 30);
+        assert_eq!(labels.missing, vec![key("items", "missing000000000")]);
+        assert!(service.prepare_page_filter(missing.predicate()).is_err());
+        assert!(atlas_index::parse_where(&format!("{source} && {matching}")).is_err());
+    }
+}
+
+#[test]
 fn connected_candidate_roots_obey_direction_and_main_whole_owner_scopes() {
     use atlas_domain::QueryRelationshipDirection::{Incoming, Outgoing};
     let root = "source0000000000";

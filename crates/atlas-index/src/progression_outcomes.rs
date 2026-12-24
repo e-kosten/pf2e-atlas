@@ -170,6 +170,7 @@ fn duration(term: OutcomeDuration) -> String {
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Award {
+    contributor: Option<RecordKey>,
     target: String,
     field: String,
     occurrence: Option<String>,
@@ -251,6 +252,10 @@ impl Projection {
                         }
                         Effect::Receive(award) => {
                             awards.push(Award {
+                                contributor: award
+                                    .contributor
+                                    .as_ref()
+                                    .map(|input| input.producer.clone()),
                                 target: award.target.to_string(),
                                 field: award.field.clone(),
                                 occurrence: award.occurrence.clone(),
@@ -258,7 +263,7 @@ impl Projection {
                                 lane: award.lane.as_str().into(),
                                 address,
                             });
-                            if let Some(b) = &award.earlier {
+                            if let Some(b) = &award.contributor {
                                 rows.push(Row {
                                     ordinal: rows.len(),
                                     field: award.field.clone(),
@@ -268,7 +273,10 @@ impl Projection {
                                     operation: DEFERRED_GRANT.into(),
                                     level: None,
                                     timing,
-                                    selection: selection_name(b.selection()).into(),
+                                    selection: selection_name(
+                                        award.role.contributed_selection().ok_or_else(stale)?,
+                                    )
+                                    .into(),
                                     duration: "permanent".into(),
                                     subject: award.target.to_string(),
                                     target: award.target.to_string(),
@@ -315,14 +323,18 @@ impl Projection {
         if rows.next()?.is_some() {
             return Ok(false);
         }
-        let mut stmt = c.prepare_cached("SELECT t.key,e.field_path,e.occurrence_path,e.role,e.lane,e.ordinal,e.grant_part,e.step_index,e.effect_index,e.member_index
-            FROM progression_edges e JOIN record_identity t ON t.id=e.target_record_id WHERE e.kind='award' AND e.owner_record_id=? ORDER BY e.ordinal")?;
+        let mut stmt = c.prepare_cached("SELECT t.key,e.field_path,e.occurrence_path,e.role,e.lane,e.ordinal,e.grant_part,e.step_index,e.effect_index,e.member_index,c.key
+            FROM progression_edges e JOIN record_identity t ON t.id=e.target_record_id LEFT JOIN record_identity c ON c.id=e.contributor_record_id WHERE e.kind='award' AND e.owner_record_id=? ORDER BY e.ordinal")?;
         let mut rows = stmt.query([id])?;
         for (ordinal, expected) in self.awards.iter().enumerate() {
             let Some(r) = rows.next()? else {
                 return Ok(false);
             };
             let actual = Award {
+                contributor: r
+                    .get::<_, Option<String>>(10)?
+                    .map(crate::progression::indexed_key)
+                    .transpose()?,
                 target: r.get(0)?,
                 field: r.get(1)?,
                 occurrence: r.get(2)?,
@@ -385,8 +397,8 @@ impl Projection {
             "INSERT INTO progression_edges(
                 kind,owner_record_id,source_record_id,target_record_id,field_path,occurrence_path,
                 role,lane,ordinal,grant_part,step_index,effect_index,
-                member_index)
-            VALUES('award',?1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                member_index,contributor_record_id)
+            VALUES('award',?1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
         )?;
         for (i, r) in self.awards.iter().enumerate() {
             let target = crate::writer::product_id(
@@ -405,7 +417,11 @@ impl Projection {
                 a.effect.0,
                 a.effect.1,
                 a.effect.2,
-                a.member.map_or(-1, |m| m as i64)
+                a.member.map_or(-1, |m| m as i64),
+                r.contributor
+                    .as_ref()
+                    .map(|input| crate::writer::product_id(ids, input))
+                    .transpose()?
             ])?;
         }
         Ok(())

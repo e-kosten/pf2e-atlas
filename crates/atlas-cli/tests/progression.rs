@@ -468,3 +468,57 @@ fn text_counts_each_neighbor_once_across_grants_and_named_prerequisites() {
         "{incoming}"
     );
 }
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS with pinned progression records"]
+fn progression_search_proofs_continue_in_the_original_workspace() {
+    let index = std::env::var("ATLAS_PROGRESSION_CORPUS").unwrap();
+    let filter = r#"progression_effects.exists(e, e.target in ["spells-srd:sUr5KCpeE6AXfvPp","spells-srd:TVKNbcgTee19PXZR","spells-srd:0zU8CPejjQFnhZFI","spells-srd:pwzdSlJgYqN7bs2w"])"#;
+    let search = |detail: &str| {
+        let mut cmd = command();
+        cmd.args([
+            "search", "--where", filter, "--index", &index, "--detail", detail,
+        ]);
+        cmd
+    };
+    for detail in ["preview", "full"] {
+        let output = search(detail).arg("--json").output().unwrap();
+        let data = successful_data(&output);
+        let result = data["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["record"]["record_key"] == "feats-srd:HkbP5zbN2meRiP7w")
+            .unwrap();
+        let paths = &result["progression_matches"];
+        assert_eq!(paths["page"]["total"], 4);
+        assert_eq!(paths["actions"].as_array().unwrap().len(), 3);
+        let mut args = paths["next_args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .skip(1)
+            .map(|arg| arg.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        let next = successful_data(&command().args(&args).output().unwrap());
+        assert_eq!(next["artifact_generation"], data["artifact_generation"]);
+        assert_eq!(next["page"]["number"], 2);
+        assert_eq!(next["actions"].as_array().unwrap().len(), 1);
+        assert!(next["next_args"].is_null());
+        assert!(
+            !paths["actions"]
+                .as_array()
+                .unwrap()
+                .contains(&next["actions"][0])
+        );
+        *args
+            .iter_mut()
+            .find(|arg| arg.starts_with("--artifact-generation="))
+            .unwrap() = "--artifact-generation=stale".into();
+        assert!(!command().args(&args).output().unwrap().status.success());
+    }
+    let output = search("preview").output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Psi Development with The Tangible Dream offers"));
+    assert!(text.contains("--progression"));
+}

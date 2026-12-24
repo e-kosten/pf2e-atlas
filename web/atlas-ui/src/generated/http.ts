@@ -1261,6 +1261,9 @@ export type Capability = {
 } | {
   kind: 'spellcasting';
   tradition: SpellTradition;
+} | {
+  kind: 'spell_list';
+  tradition: SpellTradition;
 };
 
 export interface CapabilityChange {
@@ -2463,6 +2466,15 @@ export type BuildCondition = {
   requirement: BuildFact;
 };
 
+export type ClassTraditionSource = typeof ClassTraditionSource[keyof typeof ClassTraditionSource];
+
+
+export const ClassTraditionSource = {
+  bloodline: 'bloodline',
+  patron: 'patron',
+  eidolon: 'eidolon',
+} as const;
+
 export type DarkvisionExclusion = typeof DarkvisionExclusion[keyof typeof DarkvisionExclusion];
 
 
@@ -2472,6 +2484,11 @@ export const DarkvisionExclusion = {
 } as const;
 
 export type CapabilityGuard = {
+  class_tradition: {
+  source: ClassTraditionSource;
+  tradition: SpellTradition;
+};
+} | {
   /**
      * The enabled alternatives are disjunctive. Otherwise selects the
      * complementary benefit when none of the alternatives applies.
@@ -3099,7 +3116,7 @@ export type Domain = {
   proficiency: SkillBinding[];
 } | {
   records: RecordKey[];
-} | {
+} | 'contributed_records' | {
   /** A missing entry is an unavailable or unverified source option. */
   literals: (Literal | null)[];
 } | 'kinetic_element';
@@ -3136,6 +3153,44 @@ export interface Choice {
   options: OptionTerms[];
 }
 
+export interface RecordTitleLinkView {
+  record_key: string;
+  title: string;
+}
+
+export interface ClassCastingNoteView {
+  rule: RecordTitleLinkView;
+  text: string;
+}
+
+export interface ProgressionGrantCellView {
+  accessible_label?: string;
+  feature?: RecordNavigationView;
+  route_id?: string;
+  text: string;
+}
+
+export interface ProgressionGrantRowView {
+  cells: ProgressionGrantCellView[];
+}
+
+export interface ProgressionGrantTableView {
+  columns: string[];
+  label: string;
+  rows: ProgressionGrantRowView[];
+}
+
+/**
+ * Daily totals from the class journal, shared by class and feature visits.
+ * They are not additive grants and have no drawable destinations.
+ */
+export interface ClassCastingView {
+  feature: RecordTitleLinkView;
+  notes: ClassCastingNoteView[];
+  source: RecordNavigationView;
+  tables: ProgressionGrantTableView[];
+}
+
 export type ClassScheduleKind = typeof ClassScheduleKind[keyof typeof ClassScheduleKind];
 
 
@@ -3145,6 +3200,18 @@ export const ClassScheduleKind = {
   general_feat: 'general_feat',
   skill_feat: 'skill_feat',
   skill_increase: 'skill_increase',
+} as const;
+
+/**
+ * Only direct awards can have a contributing input. Walking those inputs
+ * would turn contextual evidence into an ordinary progression path.
+ */
+export type ContributionRole = typeof ContributionRole[keyof typeof ContributionRole];
+
+
+export const ContributionRole = {
+  offers: 'offers',
+  conditional_grants: 'conditional_grants',
 } as const;
 
 export type ProgressionLinkType = typeof ProgressionLinkType[keyof typeof ProgressionLinkType];
@@ -3218,6 +3285,14 @@ export const QuerySetMatch = {
 } as const;
 
 export type QueryExpression = {
+  kind: 'progression_contributor_anchor';
+  role: ContributionRole;
+} | {
+  contributor: RecordKey;
+  kind: 'progression_with';
+  provider?: RecordKey;
+  role: ContributionRole;
+} | {
   kind: 'progression_from_anchor';
   /** @minItems 1 */
   link_types: ProgressionLinkType[];
@@ -3322,6 +3397,7 @@ export interface ClassUnavailableScheduleView {
 }
 
 export interface ClassAdvancementView {
+  casting?: ClassCastingView;
   features_state: QueryFieldState;
   levels: ClassLevelView[];
   unavailable_schedules: ClassUnavailableScheduleView[];
@@ -3426,6 +3502,11 @@ export interface ProgressionRecordIdentityView {
   category: ProgressionSourceCategory;
   kind: string;
   source: string;
+  /**
+     * Base rank of the record, independent of acquisition level and list rank.
+     * @minimum 0
+     */
+  spell_rank?: number;
 }
 
 export type CompanionEdgeView = {
@@ -3983,6 +4064,61 @@ export interface ContentRollResultView {
   damage_total?: ContentRollDamageTotalView;
 }
 
+export type ContributionMember = typeof ContributionMember[keyof typeof ContributionMember];
+
+
+export const ContributionMember = {
+  standard: 'standard',
+  surface: 'surface',
+} as const;
+
+export interface PriorPrompt {
+  field: string;
+  flag: string;
+  owner: RecordKey;
+}
+
+export type DeferredGrantScope = typeof DeferredGrantScope[keyof typeof DeferredGrantScope];
+
+
+export const DeferredGrantScope = {
+  research_field: 'research_field',
+  doctrine: 'doctrine',
+  gunslinger_way: 'gunslinger_way',
+  thaumaturge_dedication: 'thaumaturge_dedication',
+  thaumaturge_implement: 'thaumaturge_implement',
+  remaining_implement: 'remaining_implement',
+  third_implement: 'third_implement',
+  adept_benefit: 'adept_benefit',
+  psychic_first_cantrip: 'psychic_first_cantrip',
+  psychic_dedication: 'psychic_dedication',
+  different_mind: 'different_mind',
+} as const;
+
+/**
+ * Verified immediate input to one receipt. Provider, target, trigger and
+ * occurrence belong to the enclosing grant.
+ */
+export interface Contributor {
+  member?: ContributionMember;
+  /** Authored actor property or exact feature token consumed by this provider. */
+  option: string;
+  /**
+     * The mind-hosted prompt is independent of the provider's local selector.
+     * It supplies the first pick at dedication and restricts a later pick.
+     */
+  prior?: PriorPrompt;
+  producer: RecordKey;
+  producer_field: string;
+  scope: DeferredGrantScope;
+  /**
+     * Local ChoiceSet supplying this grant from a pool of earlier contributions.
+     * @minimum 0
+     * @nullable
+     */
+  selector: number | null;
+}
+
 export type CoreFallbackReason = typeof CoreFallbackReason[keyof typeof CoreFallbackReason];
 
 
@@ -4209,18 +4345,6 @@ export interface CreatureOverrideView {
   use_id: string;
 }
 
-export type DeferredGrantScope = typeof DeferredGrantScope[keyof typeof DeferredGrantScope];
-
-
-export const DeferredGrantScope = {
-  research_field: 'research_field',
-  doctrine: 'doctrine',
-  gunslinger_way: 'gunslinger_way',
-  thaumaturge_dedication: 'thaumaturge_dedication',
-  thaumaturge_implement: 'thaumaturge_implement',
-  adept_benefit: 'adept_benefit',
-} as const;
-
 export interface DefinitionDetailRequest {
   definition_key: string;
   /** @nullable */
@@ -4426,6 +4550,14 @@ export interface QueryRelationshipInputSchema {
 }
 
 export type QueryExpressionInputSchema = {
+  kind: 'progression_contributor_anchor';
+  role: ContributionRole;
+} | {
+  contributor: RecordKey;
+  kind: 'progression_with';
+  provider?: RecordKey;
+  role: ContributionRole;
+} | {
   kind: 'progression_from_anchor';
   /** @minItems 1 */
   link_types: ProgressionLinkType[];
@@ -4692,29 +4824,6 @@ export interface DraftEncounterPreviewView {
   projected: EncounterDifficultyView;
 }
 
-/**
- * Exact earlier prompt consumed by a receipt. Provider, target, trigger and
- * occurrence belong to the enclosing grant.
- */
-export interface EarlierChoice {
-  /**
-     * An option cannot be selected if this feature is already present.
-     * @nullable
-     */
-  excludes: string | null;
-  /** Authored actor property or exact feature token consumed by this provider. */
-  option: string;
-  producer: RecordKey;
-  producer_field: string;
-  scope: DeferredGrantScope;
-  /**
-     * Local ChoiceSet supplying this grant from a pool of earlier contributions.
-     * @minimum 0
-     * @nullable
-     */
-  selector: number | null;
-}
-
 export type ProficiencyChange = typeof ProficiencyChange[keyof typeof ProficiencyChange];
 
 
@@ -4843,13 +4952,55 @@ export const ReceiptRole = {
   display_only: 'display_only',
 } as const;
 
+export type PsiCantripRole = typeof PsiCantripRole[keyof typeof PsiCantripRole];
+
+
+export const PsiCantripRole = {
+  standard: 'standard',
+  surface: 'surface',
+  deeper: 'deeper',
+  deepest: 'deepest',
+} as const;
+
+/**
+ * What this particular route supplies. List access is neither an extra
+ * spell slot nor a choice of one item from the deity's list.
+ */
+export type SpellBenefit = {
+  kind: 'psi_cantrip';
+  role: PsiCantripRole;
+} | {
+  kind: 'repertoire';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'devotion';
+  requires_font: DivineFont | null;
+} | {
+  kind: 'arcane_innate_at_will';
+  /** @minimum 0 */
+  legendary_arcana: number;
+  /** @minimum 0 */
+  master_arcana: number;
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'ritual';
+} | {
+  kind: 'cleric_list';
+  /** @minimum 0 */
+  rank: number;
+};
+
 export interface Receipt {
+  contributor?: Contributor;
   declaration?: AwardDeclaration;
-  earlier?: EarlierChoice;
   field: string;
   lane: ReceiptLane;
   occurrence?: string;
   role: ReceiptRole;
+  /** The spell's printed rank and traditions remain properties of the target. */
+  spell?: SpellBenefit;
   substitution?: FeatSubstitution;
   target: RecordKey;
 }
@@ -5817,11 +5968,6 @@ export type RecordBodyView = {
 } | {
   kind: 'content';
 };
-
-export interface RecordTitleLinkView {
-  record_key: string;
-  title: string;
-}
 
 export interface RecordGrantLinkView {
   navigation: RecordNavigationView;
@@ -7449,6 +7595,8 @@ export interface ProgressionAwardView {
   condition?: Condition;
   description?: string;
   receipt: Receipt;
+  /** The class whose levels govern this spell award, when applicable. */
+  spell_class?: string;
   timing: OutcomeTiming;
 }
 
@@ -7766,7 +7914,28 @@ export interface ProgressionSubjectView {
      */
   level?: number | null;
   navigation?: RecordNavigationView | null;
+  /** Optional editable browse action for a spell list. Its members are not neighbors. */
+  spell_search?: ReferenceFilterActionView;
   subject: ProgressionSubject;
+}
+
+export interface ProgressionContributionView {
+  decision_id: string;
+  group_id: string;
+  guidance: string;
+  input: ProgressionSubjectView;
+  input_condition: string;
+  input_label: string;
+  instruction: string;
+  junction: string;
+  member_label?: string;
+  /** @minimum 0 */
+  picks?: number;
+  provider: ProgressionSubjectView;
+  /** @minimum 0 */
+  rank?: number;
+  restriction?: string;
+  role: ContributionRole;
 }
 
 export interface ProgressionDirectoryEntryView {
@@ -7916,23 +8085,6 @@ export interface ProgressionFinderView {
   next_offset?: number | null;
 }
 
-export interface ProgressionGrantCellView {
-  accessible_label?: string;
-  feature?: RecordNavigationView;
-  route_id?: string;
-  text: string;
-}
-
-export interface ProgressionGrantRowView {
-  cells: ProgressionGrantCellView[];
-}
-
-export interface ProgressionGrantTableView {
-  columns: string[];
-  label: string;
-  rows: ProgressionGrantRowView[];
-}
-
 /**
  * Stable grouping identity, independent of the labels rendered to readers.
  */
@@ -7945,6 +8097,7 @@ export const ProgressionOutcomeSectionKind = {
   conditional_choices: 'conditional_choices',
   conditional_grants: 'conditional_grants',
   feature_choices: 'feature_choices',
+  spell_choices: 'spell_choices',
   granted_features: 'granted_features',
   proficiencies: 'proficiencies',
   spellcasting: 'spellcasting',
@@ -8045,6 +8198,8 @@ export interface ProgressionOutcomeView {
   presentation: ProgressionOutcomePresentation;
   rank_context?: RankContext;
   selection: OutcomeSelection;
+  /** Editable browsing only. The spells matched by this predicate are not destinations. */
+  spell_search?: ReferenceFilterActionView;
   timing: OutcomeTiming;
 }
 
@@ -8081,6 +8236,7 @@ export type ProgressionRelatedSubjectView = ProgressionPathAccessKind & ({
 export type ProgressionPathAccessView = ProgressionAccessOccurrenceView | ProgressionRelatedSubjectView;
 
 export interface ProgressionGraphLinkView {
+  contribution?: ProgressionContributionView;
   neighbor: ProgressionSubjectView;
   route: ProgressionPathAccessView;
 }
@@ -8097,6 +8253,9 @@ export interface ProgressionSourceNoteView {
 }
 
 export interface ProgressionGraphPageView {
+  casting?: ClassCastingView;
+  /** Outgoing awards of other providers whose immediate input is this record. */
+  contributions?: ProgressionGraphLinkView[];
   dependents: ProgressionEntryView[];
   grants?: ProgressionGrantView[];
   links: ProgressionGraphLinkView[];
@@ -8117,6 +8276,41 @@ export interface ProgressionInlineLinkView {
   label?: string;
   navigation: RecordNavigationView;
   text: string;
+}
+
+export interface ProgressionSearchAction {
+  clause_id: string;
+  contributor: RecordKey;
+  contributor_label: string;
+  decision: string;
+  direction: QueryRelationshipDirection;
+  provider: RecordKey;
+  provider_label: string;
+  role: ContributionRole;
+  target: RecordKey;
+  target_label: string;
+}
+
+export interface SearchPageView {
+  /** @minimum 0 */
+  count: number;
+  has_more: boolean;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  next_page: number | null;
+  /** @minimum 0 */
+  number: number;
+  /** @minimum 0 */
+  size: number;
+  /** @minimum 0 */
+  total: number;
+}
+
+export interface ProgressionMatchesView {
+  actions: ProgressionSearchAction[];
+  page: SearchPageView;
 }
 
 export interface ProgressionPoolView {
@@ -8202,6 +8396,17 @@ export type ProgressionRead = {
 } | {
   kind: 'graph_root';
 } | {
+  filter: QueryPredicateInputSchema;
+  kind: 'search_matches';
+  /** @minimum 0 */
+  number: number;
+} | {
+  contributor: RecordKey;
+  decision: string;
+  kind: 'contribution';
+  role: ContributionRole;
+  target: RecordKey;
+} | {
   exclude_archetype_offers?: boolean;
   kind: 'required_by';
   /** @minimum 0 */
@@ -8268,7 +8473,9 @@ export interface ProgressionRequest {
   record_key: string;
 }
 
-export type ProgressionResult = ProgressionOverviewView & {
+export type ProgressionResult = ProgressionMatchesView & {
+  kind: 'search_matches';
+} | ProgressionOverviewView & {
   kind: 'overview';
 } | ProgressionFamilyView & {
   kind: 'family';
@@ -8346,6 +8553,9 @@ export type ProgressionSubjectResult = {
 
 export interface ProgressionSubjectResponse {
   artifact_generation: string;
+  /** Set only for a historical key verified against an indexed occurrence. */
+  canonical_key?: string;
+  /** Exact request key, including for links published by older releases. */
   key: string;
   result: ProgressionSubjectResult;
 }
@@ -8560,23 +8770,6 @@ export interface RelationshipClauseSummaryView {
   record: RecordSummaryView;
   relationship: QueryRelationship;
   title: string;
-}
-
-export interface SearchPageView {
-  /** @minimum 0 */
-  count: number;
-  has_more: boolean;
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  next_page: number | null;
-  /** @minimum 0 */
-  number: number;
-  /** @minimum 0 */
-  size: number;
-  /** @minimum 0 */
-  total: number;
 }
 
 export interface RelationshipEvidenceView {
@@ -9079,6 +9272,8 @@ export interface SearchResultRow {
   matches: SearchWitnessView[];
   /** Display destinations coalesced across retrieval lanes; raw witnesses remain above. */
   matching_sections?: SearchMatchSectionView[];
+  /** First page of distinct focused routes proved by the result filter. */
+  progression_matches?: ProgressionMatchesView;
   record: RecordSummaryView;
   relationship_evidence: RelationshipEvidenceView[];
   similarity?: SimilarityEvidenceView;

@@ -1,8 +1,15 @@
 //! Pinned chapter and class-option evidence is resolved during publication.
 use super::{ClassFeatureRole, ClassSchedule, ClassSource};
+use crate::progression::{access, capabilities, timing};
 use crate::source_content::{ContentReferenceResolution, ContentReferenceTarget};
+use crate::source_record::SourceBackedRecord;
 use crate::source_record::{
     SourceContentOutcome, SourceContentStatus, SourceNodeView, class_option_key_attributes,
+};
+pub use atlas_domain::ClassTraditionSource as TraditionSource;
+use atlas_domain::{
+    Advancement, Capability, CapabilityChange, CapabilityGuard, ChangeOperation, Grant,
+    GrantLifetime, SpellTradition,
 };
 use atlas_domain::{OwnedContentIdentity, OwnedContentLocator, RecordKey};
 use serde::{Deserialize, Serialize};
@@ -30,13 +37,6 @@ pub enum ClassChoiceKind {
     SubconsciousMind,
     Racket,
 }
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TraditionSource {
-    Patron,
-    Bloodline,
-    Eidolon,
-}
 
 #[derive(Serialize, Deserialize)]
 pub struct ClassChoice {
@@ -62,16 +62,40 @@ pub enum Tradition {
 }
 use Tradition::*;
 
+impl From<Tradition> for SpellTradition {
+    fn from(list: Tradition) -> Self {
+        match list {
+            Arcane => Self::Arcane,
+            Divine => Self::Divine,
+            Occult => Self::Occult,
+            Primal => Self::Primal,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum SpellLists {
     Fixed(Tradition),
     Choice(TraditionSource),
 }
 
+impl SpellLists {
+    /// The possible base lists, paired with the prior choice that determines
+    /// which single list applies. Class browsing and Grants use the same set.
+    pub fn alternatives(&self) -> impl Iterator<Item = (SpellTradition, Option<TraditionSource>)> {
+        let (lists, source): (&[Tradition], _) = match self {
+            Self::Fixed(list) => (std::slice::from_ref(list), None),
+            Self::Choice(choice) => (&[Arcane, Divine, Occult, Primal], Some(*choice)),
+        };
+        lists.iter().map(move |&list| (list.into(), source))
+    }
+}
+
 #[derive(Default)]
 pub struct ClassPreparation {
     pub(super) slots: BTreeMap<RecordKey, Vec<super::reading::ClassSlot>>,
     journal: bool,
+    casting: super::casting::CastingPreparation,
     casters: BTreeSet<String>,
     choosers: BTreeSet<String>,
     options: BTreeMap<String, Vec<String>>,
@@ -82,6 +106,12 @@ impl ClassPreparation {
         let key = record.key().to_string();
         if key == JOURNAL_KEY {
             self.journal = hash == JOURNAL_SHA256;
+            if self.journal {
+                self.casting.observe_journal(record);
+            }
+        }
+        if matches!(record.key().pack().as_str(), "classfeatures" | "feats-srd") {
+            self.casting.observe_rule(&key, hash);
         }
         if record.key().pack().as_str() != "classfeatures" {
             return;
@@ -114,6 +144,62 @@ impl ClassPreparation {
                 self.options.insert(key.clone(), options);
             }
         }
+    }
+
+    fn verified_casting(
+        &self,
+        class: &ClassSource,
+        slots: &[super::reading::ClassSlot],
+    ) -> Option<&'static Spellcasting> {
+        let caster = SPELLCASTING
+            .iter()
+            .find(|caster| caster.class == class.slug)?;
+        if !self.casters.contains(caster.feature) {
+            return None;
+        }
+        let mut matches = slots
+            .iter()
+            .filter(|slot| slot.target.to_string() == caster.feature);
+        let slot = matches.next()?;
+        (slot.level == Some(1) && matches.next().is_none()).then_some(caster)
+    }
+
+    /// The feature grants access at acquisition. The class roster and the
+    /// checked feature supply that fact independently of slots per day.
+    pub fn spell_list_grant(&self, feature: &SourceBackedRecord) -> Option<Grant> {
+        if feature.key().pack().as_str() != "classfeatures" {
+            return None;
+        }
+        let owner = casting_class(feature.key())?;
+        let class = super::CLASSES
+            .iter()
+            .find(|c| c.id == owner.id().as_str())?;
+        let caster = self.verified_casting(class, self.slots.get(&owner)?)?;
+        let level = timing::provider_level(feature)?;
+        if level != 1 || caster.feature != feature.key().to_string() {
+            return None;
+        }
+        let step = |tradition, source: Option<TraditionSource>| {
+            let change = CapabilityChange {
+                target: Capability::SpellList { tradition },
+                operation: ChangeOperation::Grant,
+                field: access::description().to_owned(),
+                level: None,
+                lifetime: GrantLifetime::Permanent,
+                imprecise_range_feet: None,
+                written: None,
+            };
+            (
+                Advancement::Capability(change),
+                source.map(|source| CapabilityGuard::ClassTradition { source, tradition }),
+            )
+        };
+        let entries = caster
+            .lists
+            .alternatives()
+            .map(|(list, source)| step(list, source))
+            .collect();
+        Some(capabilities::schedule(Some(level), entries))
     }
 
     pub(super) fn annotate(
@@ -166,16 +252,10 @@ impl ClassPreparation {
         if !verified {
             return;
         }
-        if let Some(caster) = SPELLCASTING.iter().find(|caster| {
-            caster.class == slug
-                && self.casters.contains(caster.feature)
-                && schedule
-                    .slots
-                    .iter()
-                    .any(|slot| slot.target.to_string() == caster.feature)
-        }) {
-            schedule.spell_lists = Some(caster.lists);
-        }
+        schedule.spell_lists = self
+            .verified_casting(origin, &schedule.slots)
+            .map(|caster| caster.lists);
+        schedule.casting = self.casting.evidence(origin, schedule);
         if let Some(choice) = key_choice(slug)
             && self.choosers.contains(choice.feature)
             && let Some(sets) = choice
@@ -337,6 +417,24 @@ fn key_choice(slug: &str) -> Option<KeyChoice> {
         },
         _ => return None,
     })
+}
+
+pub(super) fn casting_feature(slug: &str) -> Option<&'static str> {
+    SPELLCASTING
+        .iter()
+        .find(|entry| entry.class == slug)
+        .map(|entry| entry.feature)
+}
+
+/// A lookup hint only. A feature visit still needs the matching scheduled
+/// receipt and the prepared table from this exact class.
+pub fn casting_class(feature: &RecordKey) -> Option<RecordKey> {
+    let key = feature.to_string();
+    let entry = SPELLCASTING.iter().find(|entry| entry.feature == key)?;
+    let class = super::CLASSES
+        .iter()
+        .find(|class| class.slug == entry.class)?;
+    RecordKey::parse(&format!("classes:{}", class.id)).ok()
 }
 
 struct Spellcasting {

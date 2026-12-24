@@ -81,7 +81,10 @@ fn accepted(
                 None
             }
         }
-        QueryExpression::ProgressionFrom { .. } | QueryExpression::ProgressionFromAnchor { .. } => {
+        QueryExpression::ProgressionWith { .. }
+        | QueryExpression::ProgressionContributorAnchor { .. }
+        | QueryExpression::ProgressionFrom { .. }
+        | QueryExpression::ProgressionFromAnchor { .. } => {
             Some(compile_node(predicate, None, reader, parameters)?)
         }
         QueryExpression::AllOf { children } => Some(format!(

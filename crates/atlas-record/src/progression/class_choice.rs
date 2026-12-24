@@ -112,7 +112,7 @@ const CLASS_CHOICES: &[ClassChoice] = &[
     ClassChoice {
         selector: Selector::Class(SelectedClassOption::DruidOrder),
         tag: "druid-order",
-        phrase: None,
+        phrase: Some(("druid", "order")),
         shared_alternatives: false,
     },
     ClassChoice {
@@ -124,6 +124,16 @@ const CLASS_CHOICES: &[ClassChoice] = &[
 ];
 
 impl ClassChoice {
+    /// In these families the complete title is also the ordinary way to
+    /// name the selection. Keep exact-record precedence for other families.
+    pub(super) fn selects_by_title(&self) -> bool {
+        use SelectedClassOption::{DruidOrder, InventorInnovation, InvestigatorMethodology};
+        matches!(
+            self.selector,
+            Selector::Class(DruidOrder | InventorInnovation | InvestigatorMethodology)
+        )
+    }
+
     pub(super) fn for_requirement(title: &str, owner_traits: &[String]) -> Option<&'static Self> {
         CLASS_CHOICES.iter().find(|choice| {
             choice.bare_title(title).is_some()
@@ -156,9 +166,11 @@ impl ClassChoice {
         CLASS_CHOICES
             .iter()
             .filter(|choice| {
-                choice.phrase.is_none_or(|(class, _)| {
-                    class_traits.is_some_and(|values| values.iter().any(|t| t == class))
-                }) && tags.iter().any(|tag| tag == choice.tag)
+                !(choice.selects_by_title() && tags.iter().any(|t| t == "class-archetype"))
+                    && choice.phrase.is_none_or(|(class, _)| {
+                        class_traits.is_some_and(|values| values.iter().any(|t| t == class))
+                    })
+                    && tags.iter().any(|tag| tag == choice.tag)
             })
             .map(|choice| choice.selector)
             .collect()

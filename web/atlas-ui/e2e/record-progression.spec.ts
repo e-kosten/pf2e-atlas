@@ -475,7 +475,7 @@ test("shows a source-text card's known dependent without empty inspector section
   const canvas = page.locator(".progression-graph__viewport");
   const node = canvas.locator('[data-kind="authored_text"]');
   const card = node.getByRole("button", {
-    name: "member of the Pure Legion",
+    name: "member of the Pure Legion, Source text",
     exact: true,
   });
   await expect(card).toContainText("Source text");
@@ -1664,7 +1664,7 @@ test("draws the qualified prerequisite beside its spell in the reverse graph", a
     exact: true,
   });
   await expect(
-    canvas.getByRole("button", { name: /^Dispel Magic(?:, Level \d+)?$/ }),
+    canvas.getByRole("button", { name: "Dispel Magic, Rank 2", exact: true }),
   ).toBeVisible();
   await qualification.press("Enter");
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
@@ -1871,7 +1871,10 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
   await details
     .getByRole("button", { name: "Locate Dispel Magic in graph", exact: true })
     .click();
-  const spell = canvas.getByRole("button", { name: /^Dispel Magic(?:, Level \d+)?$/ });
+  const spell = canvas.getByRole("button", {
+    name: "Dispel Magic, Rank 2",
+    exact: true,
+  });
   await expect(spell).toBeFocused();
   await expect(spell.locator("..")).toHaveCSS("outline-style", "solid");
   expect(await graphCamera(canvas)).not.toEqual(qualifiedView);
@@ -2781,7 +2784,10 @@ test("keeps the live camera when an expansion queues during a layout switch", as
   const expand = canvas.getByRole("button", {
     name: "Expand downstream connections for Fireball",
   });
-  const selected = canvas.getByRole("button", { name: "Fireball, Level 3" });
+  const selected = canvas.getByRole("button", {
+    name: "Fireball, Rank 3",
+    exact: true,
+  });
   await expect(expand).toBeVisible();
   const originalFrame = await canvas.boundingBox();
   const releaseFonts = await page.evaluateHandle(() => {
@@ -2928,7 +2934,7 @@ test("keeps fullscreen framing steady when expansion adds a connector style", as
     name: "Expand downstream connections for Fireball",
   });
   await expect(expand).toBeInViewport({ ratio: 1 });
-  const anchor = canvas.getByRole("button", { name: "Fireball, Level 3" });
+  const anchor = canvas.getByRole("button", { name: "Fireball, Rank 3", exact: true });
   const before = (await anchor.boundingBox())!;
   const camera = await graphCamera(canvas);
   await expand.click();
@@ -3522,14 +3528,14 @@ test("opens the casting prerequisite in a spell drawer and follows its reverse e
   const explore = page.getByRole("region", { name: "Explore record", exact: true });
   await expect(
     explore.getByRole("link", {
-      name: "Read Can cast the Detect Magic cantrip",
+      name: "Read Can cast Detect Magic",
       exact: true,
     }),
   ).toHaveAttribute("href", recordHref(DETECT_MAGIC));
   await openProgressionFor(
     page,
     explore.getByRole("link", {
-      name: "Can cast the Detect Magic cantrip",
+      name: "Can cast Detect Magic",
       exact: true,
     }),
   );

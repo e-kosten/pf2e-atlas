@@ -27,15 +27,32 @@ impl Movement {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Capability {
-    WeaponProficiency { weapon: String },
-    Sense { sense: String },
-    Language { language: String },
+    WeaponProficiency {
+        weapon: String,
+    },
+    Sense {
+        sense: String,
+    },
+    Language {
+        language: String,
+    },
     LanguageChoice,
-    Speed { movement: Movement },
+    Speed {
+        movement: Movement,
+    },
     FamiliarAbilities,
     InvestedItems,
-    ClassFeature { reference: String },
-    Spellcasting { tradition: SpellTradition },
+    ClassFeature {
+        reference: String,
+    },
+    Spellcasting {
+        tradition: SpellTradition,
+    },
+    /// Access to a class spell list, independent of spell slots, cantrips,
+    /// and individual spells learned or prepared from that list.
+    SpellList {
+        tradition: SpellTradition,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -47,9 +64,22 @@ pub enum DarkvisionExclusion {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClassTraditionSource {
+    Bloodline,
+    Patron,
+    Eidolon,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CapabilityGuard {
+    ClassTradition {
+        source: ClassTraditionSource,
+        tradition: SpellTradition,
+    },
     /// The enabled alternatives are disjunctive. Otherwise selects the
     /// complementary benefit when none of the alternatives applies.
     PriorVision {
@@ -151,15 +181,8 @@ impl Capability {
             Self::ClassFeature { reference } => reference
                 .trim_start_matches("Compendium.pf2e.classfeatures.Item.")
                 .to_lowercase(),
-            Self::Spellcasting { tradition } => format!(
-                "{} spellcasting",
-                match tradition {
-                    SpellTradition::Arcane => "arcane",
-                    SpellTradition::Primal => "primal",
-                    SpellTradition::Occult => "occult",
-                    SpellTradition::Divine => "divine",
-                }
-            ),
+            Self::Spellcasting { tradition } => format!("{} spellcasting", tradition.as_str()),
+            Self::SpellList { tradition } => format!("{} spells", tradition.as_str()),
         }
     }
 }
@@ -177,7 +200,8 @@ impl Advancement {
                 (
                     _,
                     Some(crate::Condition::Test(crate::GuardTest::Capability {
-                        test: PriorVision { .. } | Heritage { .. } | Feat { .. },
+                        test:
+                            PriorVision { .. } | Heritage { .. } | Feat { .. } | ClassTradition { .. },
                     })),
                 ) => Automatic,
                 _ => Fixed,

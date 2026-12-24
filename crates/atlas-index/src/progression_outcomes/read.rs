@@ -9,6 +9,9 @@ use rusqlite::OptionalExtension;
 
 pub(crate) struct Witness {
     broad_only: bool,
+    contributor: Option<String>,
+    role: Option<String>,
+    selection: String,
     timing: OutcomeTiming,
     pub owner: RecordKey,
     ordinal: usize,
@@ -26,6 +29,9 @@ impl Witness {
         Ok(Self {
             owner: RecordKey::parse(&key).map_err(|_| rusqlite::Error::InvalidQuery)?,
             ordinal: row.get(1)?,
+            selection: row.get(14)?,
+            contributor: row.get(15)?,
+            role: row.get(16)?,
             target: row.get(2)?,
             operation: row.get(3)?,
             broad_only: row.get(4)?,
@@ -88,9 +94,14 @@ impl Witness {
                     if self.address.member.is_some()
                         || self.field != receipt.field
                         || self.option.is_some()
-                        || self.producer != receipt.earlier.as_ref().and_then(|b| b.selector)
+                        || self.producer != receipt.contributor.as_ref().and_then(|b| b.selector)
                         || self.operation != DEFERRED_GRANT
-                        || receipt.earlier.is_none()
+                        || self.contributor.is_none()
+                        || self.contributor
+                            != receipt.contributor.as_ref().map(|b| b.producer.to_string())
+                        || receipt.role.as_str() != self.role.as_deref()
+                        || selection_name(receipt.role.contributed_selection().ok_or_else(stale)?)
+                            != self.selection
                         || receipt.target.to_string() != self.target
                     {
                         return Err(stale());
@@ -103,6 +114,11 @@ impl Witness {
                 }
             };
         Ok(OutcomePath {
+            declaration_support: vec![],
+            picks: step
+                .option
+                .and_then(|i| grant.choice.as_ref()?.options.get(i))
+                .map(|o| o.picks),
             inherited_from: grant.inherited_from.clone(),
             prompts: grant.prompts.clone(),
             record: self.owner,
@@ -129,7 +145,9 @@ impl SqliteIndexReader {
         let header = self.native()?.prepare_cached(
             "SELECT p.record_id,p.choices_json,CASE WHEN ?2=0 THEN p.diagnostics_json END,
               CASE WHEN ?2=0 THEN p.unresolved_json END,
-              (SELECT count(*) FROM record_progression g WHERE g.record_id=p.record_id AND g.part>0 AND g.has_proficiency=1)
+              (SELECT count(*) FROM record_progression g WHERE g.record_id=p.record_id AND g.part>0 AND (g.has_proficiency=1 OR EXISTS(
+                  SELECT 1 FROM progression_edges a WHERE a.kind='award' AND a.owner_record_id=g.record_id
+                  AND a.grant_part=g.part AND a.lane='outcome' AND a.contributor_record_id IS NOT NULL)))
              FROM records r JOIN record_progression p ON p.record_id=r.record_id AND p.part=0 WHERE r.key=?1")?
             .query_row(params![key.to_string(), offset], |r| {
                 Ok((
@@ -150,7 +168,9 @@ impl SqliteIndexReader {
             let mut choices: Option<String> = choices;
             self.count_statement();
             let mut grants = self.native()?.prepare_cached(
-                "SELECT part,grant_json FROM record_progression WHERE record_id=? AND part>0 AND has_proficiency=1 ORDER BY part LIMIT ? OFFSET ?")?;
+                "SELECT part,grant_json FROM record_progression g WHERE g.record_id=? AND g.part>0 AND (g.has_proficiency=1 OR EXISTS(
+                  SELECT 1 FROM progression_edges a WHERE a.kind='award' AND a.owner_record_id=g.record_id
+                  AND a.grant_part=g.part AND a.lane='outcome' AND a.contributor_record_id IS NOT NULL)) ORDER BY part LIMIT ? OFFSET ?")?;
             let mut rows = grants.query(params![id, limit, offset])?;
             while let Some(row) = rows.next()? {
                 let mut part = decode_part(row.get_ref(1)?.as_str().map_err(|_| stale())?)?;
@@ -164,9 +184,14 @@ impl SqliteIndexReader {
             }
             self.count_statement();
             let mut stmt = self.native()?.prepare_cached(
-                "SELECT ?1,ordinal,target_subject,operation,0,timing,earliest_level,grant_part,step_index,effect_index,member_index,field_path,producer,option_index
-                 FROM progression_outcomes WHERE owner_record_id=?2 AND rank IS NOT NULL AND member_index=-1
-                    AND grant_part IN (SELECT value FROM json_each(?3)) ORDER BY ordinal")?;
+                "SELECT ?1,o.ordinal,o.target_subject,o.operation,0,o.timing,o.earliest_level,o.grant_part,o.step_index,
+                     o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,c.key,a.role
+                 FROM progression_outcomes o
+                 LEFT JOIN progression_edges a ON a.kind='award' AND a.owner_record_id=o.owner_record_id AND a.grant_part=o.grant_part
+                    AND a.step_index=o.step_index AND a.effect_index=o.effect_index AND a.member_index=o.member_index
+                 LEFT JOIN records c ON c.record_id=a.contributor_record_id
+                 WHERE o.owner_record_id=?2 AND (o.rank IS NOT NULL OR (a.lane='outcome' AND a.contributor_record_id IS NOT NULL))
+                    AND o.member_index=-1 AND o.grant_part IN (SELECT value FROM json_each(?3)) ORDER BY o.ordinal")?;
             let parts = page.grants.keys().collect::<Vec<_>>();
             for witness in stmt.query_map(
                 params![key.to_string(), id, serde_json::to_string(&parts)?],
@@ -195,6 +220,65 @@ impl SqliteIndexReader {
         Ok(page)
     }
 
+    /// Page scoped decisions first. No contributor is an additional graph edge.
+    /// A focused read binds the provider, decision, role and result together.
+    pub fn contributed_outcomes(
+        &self,
+        input: &RecordKey,
+        focus: Option<(
+            &RecordKey,
+            &str,
+            atlas_domain::query::ContributionRole,
+            &RecordKey,
+        )>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<OutcomePath>, bool), IndexError> {
+        crate::progression::query_limit(limit)?;
+        self.count_statement();
+        let mut stmt=self.native()?.prepare_cached(
+            "WITH eligible AS MATERIALIZED (
+                SELECT a.owner_record_id,a.grant_part,a.step_index,a.effect_index,a.member_index,a.role,r.key,r.name_lookup_key,r.level,
+                       t.key target
+                FROM progression_edges a JOIN records r ON r.record_id=a.source_record_id
+                JOIN records t ON t.record_id=a.target_record_id
+                WHERE a.contributor_record_id=(SELECT record_id FROM records WHERE key=?1)
+                AND a.kind='award' AND (?4 IS NULL OR (r.key=?4 AND a.field_path=?5 AND a.role=?6))
+             ), groups AS (
+                SELECT owner_record_id,grant_part FROM eligible GROUP BY owner_record_id,grant_part
+                HAVING ?7 IS NULL OR MAX(target=?7)
+                ORDER BY level IS NULL,level,name_lookup_key,key,grant_part LIMIT ?2 OFFSET ?3
+             )
+             SELECT a.key,o.ordinal,o.target_subject,o.operation,0,o.timing,o.earliest_level,
+                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,?1,a.role
+             FROM groups g JOIN eligible a USING(owner_record_id,grant_part)
+             JOIN progression_outcomes o USING(owner_record_id,grant_part,step_index,effect_index,member_index)
+             WHERE a.target=o.target_subject
+             ORDER BY a.level IS NULL,a.level,a.name_lookup_key,a.key,o.grant_part,o.ordinal")?;
+        let mut rows = stmt
+            .query_map(
+                params![
+                    input.to_string(),
+                    limit + 1,
+                    offset,
+                    focus.map(|f| f.0.to_string()),
+                    focus.map(|f| f.1),
+                    focus.map(|f| f.2.as_str()),
+                    focus.map(|f| f.3.to_string())
+                ],
+                Witness::read,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        let shown = rows
+            .chunk_by(|a, b| a.owner == b.owner && a.address.effect.0 == b.address.effect.0)
+            .take(limit)
+            .map(<[_]>::len)
+            .sum();
+        let more = rows.len() > shown;
+        rows.truncate(shown);
+        Ok((self.resolve_outcomes(rows)?, more))
+    }
+
     pub(crate) fn resolve_outcomes(
         &self,
         witnesses: Vec<Witness>,
@@ -214,7 +298,12 @@ impl SqliteIndexReader {
                 let grant = grants
                     .get(&(w.owner.clone(), w.address.effect.0))
                     .ok_or_else(stale)?;
-                w.resolve(&grant.grant)
+                let address = w.address.effect;
+                let mut path = w.resolve(&grant.grant)?;
+                if matches!(&path.outcome, Effect::Receive(r) if r.lane == atlas_domain::ReceiptLane::Declared) {
+                    path.declaration_support = grant.award(address.1, address.2).ok_or_else(stale)?.proof.supporting;
+                }
+                Ok(path)
             })
             .collect()
     }
@@ -230,7 +319,7 @@ fn selected_member_must_still_match_its_pick_option_and_domain() {
         .unwrap()
         .prepare(
             "SELECT r.key,o.ordinal,o.target_subject,o.operation,1,o.timing,o.earliest_level,
-                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,g.grant_json
+                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,NULL,NULL,g.grant_json
          FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
          JOIN record_progression g ON g.record_id=r.record_id AND g.part=o.grant_part
          WHERE r.key='classfeatures:oADE2kM43wpF7MT5' AND o.rank=4 AND o.member_index=0 ORDER BY o.ordinal LIMIT 1",
@@ -239,7 +328,7 @@ fn selected_member_must_still_match_its_pick_option_and_domain() {
     let mut rows = sql.query([]).unwrap();
     let row = rows.next().unwrap().unwrap();
     let witness = || Witness::read(row).unwrap();
-    let mut grant: Grant = serde_json::from_str(&row.get::<_, String>(14).unwrap()).unwrap();
+    let mut grant: Grant = serde_json::from_str(&row.get::<_, String>(17).unwrap()).unwrap();
     witness().resolve(&grant).unwrap();
     // Both picks can confer Legendary in the same skill at the same time.
     // A stale address must not silently select the other source occurrence.

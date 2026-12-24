@@ -363,7 +363,7 @@ fn class_family(
     let Some(schedule) = retrieval.class_schedule(key)? else {
         return Ok(other_family());
     };
-    let advancement = class_reader::advancement(&schedule, retrieval)?;
+    let advancement = class_reader::advancement(&schedule, retrieval, None)?;
     let journal = schedule
         .chapter
         .as_ref()

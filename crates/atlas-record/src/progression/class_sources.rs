@@ -1,12 +1,16 @@
 //! Exact class source identities and reviewed chapter links.
 mod annotations;
+mod casting;
 mod reading;
+#[cfg(test)]
+mod spell_list_tests;
 pub(crate) use reading::checked_slots;
 
 pub use annotations::{
     Chapter, ClassChoice, ClassChoiceKind, ClassPreparation, JOURNAL_KEY, JOURNAL_SHA256,
-    SpellLists, Tradition, TraditionSource,
+    SpellLists, Tradition, TraditionSource, casting_class,
 };
+pub use casting::{CastingRule, ClassCasting, ClassCastingEvidence, DailyCasting, DailyTotal};
 pub use reading::{ClassFeature, ClassFeatureRole, ClassField, ClassSchedule};
 
 pub struct ClassSource {

@@ -1,5 +1,6 @@
 //! Cross-record choices consumed by a later GrantItem. Keep each possible
 //! producer separate and never select a default when no character is present.
+pub(super) mod psychic;
 use super::awards::Award;
 use super::{access::feat_facts, awards};
 use crate::{
@@ -8,6 +9,7 @@ use crate::{
         ItemSourceView, SourceNodeView, SourceReferenceIndex, class_choices, foundry_slug,
     },
 };
+use atlas_domain::{ActivationCondition, GrantOption, GuardTest, ReceiptRole};
 use atlas_domain::{DeferredGrantScope as Scope, Receipt, ReceiptLane, RecordKey};
 use atlas_foundry_model::{
     RuleSource, SourceObject, SourcePresence, SourceValue,
@@ -26,8 +28,11 @@ const INITIATE: &str = "flags.system.thaumaturge.initiateBenefit";
 
 #[derive(Default)]
 pub struct DeferredGrantPreparation {
+    psychic: psychic::Preparation,
+    deity_lists: awards::spells::DeityLists,
     resolver: SourceReferenceIndex,
-    features: BTreeSet<RecordKey>,
+    features: BTreeMap<RecordKey, String>,
+    spells: BTreeMap<RecordKey, awards::spells::SpellTarget>,
     consumers: Vec<Consumer>,
     producers: BTreeMap<String, Vec<Producer>>,
     duplicates: BTreeSet<RecordKey>,
@@ -41,6 +46,7 @@ struct Consumer {
     option: String,
     selector: Option<usize>,
     target: Option<String>,
+    use_as: Option<(Scope, ReceiptRole)>,
 }
 
 struct Producer {
@@ -49,14 +55,26 @@ struct Producer {
     level: u8,
     scope: Scope,
     target: Option<String>,
-    excludes: Option<String>,
+    target_slug: Option<String>,
 }
 
 impl DeferredGrantPreparation {
     pub fn observe(&mut self, rules: &super::RuleInputs<'_>) {
+        self.psychic.observe(rules);
         let record = rules.record;
         let key = record.key();
         match key.pack().as_str() {
+            "deities" => {
+                self.deity_lists.observe(record);
+                return;
+            }
+            "spells-srd" => {
+                if let Some(spell) = awards::spells::SpellTarget::read(record) {
+                    self.spells.insert(key.clone(), spell);
+                }
+                self.resolver.insert_source(key, record.source());
+                return;
+            }
             "classfeatures" => self.resolver.insert_source(key, record.source()),
             "actionspf2e" => {
                 self.resolver.insert_source(key, record.source());
@@ -85,11 +103,8 @@ impl DeferredGrantPreparation {
             return;
         };
         let feature = key.pack().as_str() == "classfeatures";
-        if feature {
-            if system.category.as_value() != Some(&FeatSystemSourceCategory::Classfeature) {
-                return;
-            }
-            self.features.insert(key.clone());
+        if feature && system.category.as_value() != Some(&FeatSystemSourceCategory::Classfeature) {
+            return;
         }
         let Some((level, _, _, _)) = feat_facts(record) else {
             return;
@@ -110,13 +125,14 @@ impl DeferredGrantPreparation {
             .and_then(|t| t.other_tags.as_value())
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let (field, slug) = if let Some(slug) = system.slug.as_value() {
-            ("/system/slug", slug.clone())
-        } else if let Some(name) = feat.name.as_value() {
-            ("/name", foundry_slug(name))
-        } else {
-            return;
+        let (field, slug) = match (&system.slug, feat.name.as_value()) {
+            (SourcePresence::Value(slug), _) if !slug.is_empty() => ("/system/slug", slug.clone()),
+            (SourcePresence::Missing | SourcePresence::Null, Some(name)) => {
+                ("/name", foundry_slug(name))
+            }
+            _ => return,
         };
+        self.features.insert(key.clone(), slug.clone());
         if tags.iter().any(|t| t == "gunslinger-way") && slug.starts_with("way-of-the-") {
             self.producers
                 .entry(format!("feature:{slug}"))
@@ -127,7 +143,7 @@ impl DeferredGrantPreparation {
                     level,
                     scope: Scope::GunslingerWay,
                     target: None,
-                    excludes: None,
+                    target_slug: None,
                 });
         }
         for (i, rule) in rules.indexed() {
@@ -145,7 +161,7 @@ impl DeferredGrantPreparation {
                 target,
                 scope,
                 member,
-                excludes,
+                target_slug,
             } in bindings(effect, path, tags, &slug)
             {
                 if rules.conflicting_write(i, &option) {
@@ -157,7 +173,7 @@ impl DeferredGrantPreparation {
                     level,
                     scope,
                     target: Some(target),
-                    excludes,
+                    target_slug,
                 });
             }
         }
@@ -177,7 +193,7 @@ impl DeferredGrantPreparation {
             }
             // A class feature's printed level does not prove the character
             // receives it there. Feats have a standalone acquisition floor.
-            let opportunity = if self.features.contains(&read.key) {
+            let opportunity = if read.key.pack().as_str() == "classfeatures" {
                 slots.get(&read.key).copied().flatten()
             } else {
                 Some(read.level)
@@ -211,31 +227,47 @@ impl DeferredGrantPreparation {
                     {
                         continue;
                     }
-                } else if !self.features.contains(&target) {
+                } else if !self.features.contains_key(&target) {
                     continue;
                 }
                 if target == read.key || target == write.key {
                     continue;
                 }
-                if let Some(excluded) = &write.excludes
-                    && !resolved
-                        .display_name
-                        .as_deref()
-                        .is_some_and(|name| &foundry_slug(name) == excluded)
+                if let Some(expected) = &write.target_slug
+                    && self.features.get(&target) != Some(expected)
                 {
                     continue;
                 }
-                let earlier = atlas_domain::EarlierChoice {
+                let (scope, role) = read
+                    .use_as
+                    .unwrap_or((write.scope, ReceiptRole::Conditional));
+                let condition = if scope == Scope::RemainingImplement {
+                    let Some(slug) = &write.target_slug else {
+                        continue;
+                    };
+                    Some(ActivationCondition::Not(Box::new(
+                        ActivationCondition::Test(GuardTest::Option {
+                            family: GrantOption::Feature,
+                            value: slug.clone(),
+                            producer: None,
+                            label_token: None,
+                        }),
+                    )))
+                } else {
+                    None
+                };
+                let contributor = atlas_domain::Contributor {
                     producer: write.key.clone(),
                     producer_field: write.field.clone(),
-                    scope: write.scope,
+                    scope,
                     option: read.option.clone(),
                     selector: read.selector,
-                    excludes: write.excludes.clone(),
+                    prior: None,
+                    member: None,
                 };
                 result.entry(read.key.clone()).or_default().push(Award {
                     prompts: vec![],
-                    condition: None,
+                    condition,
                     proof: Default::default(),
                     timing: atlas_domain::OutcomeTiming {
                         trigger: atlas_domain::OutcomeTrigger::Acquisition,
@@ -248,17 +280,32 @@ impl DeferredGrantPreparation {
                         declaration: None,
                         substitution: None,
                         lane: ReceiptLane::Outcome,
-                        role: earlier.role(),
-                        earlier: Some(earlier),
+                        role,
+                        spell: None,
+                        contributor: Some(contributor),
                     },
                 });
             }
         }
+        self.psychic
+            .finish(&mut result, slots, &self.resolver, &self.spells);
+        self.deity_lists
+            .finish(&self.resolver, &self.spells, &mut result);
         for rows in result.values_mut() {
-            fn key(a: &Award) -> (&str, Option<&RecordKey>, &RecordKey) {
+            fn key(
+                a: &Award,
+            ) -> (
+                &str,
+                Option<&RecordKey>,
+                Option<atlas_domain::ContributionMember>,
+                Option<u8>,
+                &RecordKey,
+            ) {
                 (
                     &a.receipt.field,
-                    a.receipt.earlier.as_ref().map(|e| &e.producer),
+                    a.receipt.contributor.as_ref().map(|e| &e.producer),
+                    a.receipt.contributor.as_ref().and_then(|e| e.member),
+                    a.timing.earliest_level,
                     &a.receipt.target,
                 )
             }
@@ -287,6 +334,7 @@ fn consumer(
         level,
         option: String::new(),
         selector: None,
+        use_as: None,
         target: None,
     };
     if key.pack().as_str() == "classfeatures"
@@ -308,6 +356,11 @@ fn consumer(
         .strip_prefix("{actor|")
         .and_then(|p| p.strip_suffix('}'))
     {
+        // These flags contain candidate pools. Only the reviewed selector
+        // below can turn one of their members into a receipt.
+        if matches!(option, ADEPT | PARAGON) {
+            return None;
+        }
         row.option = option.into();
     } else {
         let flag = awards::binding_flag(uuid)?;
@@ -321,6 +374,42 @@ fn consumer(
         {
             return None;
         }
+        // The picker is also used to automate two fixed upgrades. The
+        // written rule, bound to the verified reader, decides who picks.
+        let (clause, scope, role) = match (
+            key.pack().as_str(),
+            key.id().as_str(),
+            level,
+            flag,
+            path.as_str(),
+        ) {
+            ("classfeatures", "Obm4ItMIIr0whYeO", 7, "implementAdept", ADEPT) => (
+                "Choose one of your implements and gain the adept benefit for that implement.",
+                Scope::ThaumaturgeImplement,
+                ReceiptRole::Offer,
+            ),
+            // See docs/development/progression-rulings.md#second-adept.
+            ("classfeatures", "ZEUxZ4Ta1kDPHiq5", 11, "secondAdept", ADEPT) => (
+                "You gain the adept benefit of your second implement.",
+                Scope::RemainingImplement,
+                ReceiptRole::Conditional,
+            ),
+            ("classfeatures", "QEtgbY8N2V4wTbsI", 17, "implementParagon", PARAGON) => (
+                "Choose one of your implements that already gained the adept benefit",
+                Scope::AdeptBenefit,
+                ReceiptRole::Offer,
+            ),
+            ("feats-srd", "yRRM1dsY6jakEMaC", 18, "thirdAdept", ADEPT) => (
+                "You gain the adept benefit for your third implement.",
+                Scope::ThirdImplement,
+                ReceiptRole::Conditional,
+            ),
+            _ => return None,
+        };
+        if !super::access::description_text(rules.record)?.contains(clause) {
+            return None;
+        }
+        row.use_as = Some((scope, role));
         row.option = path.clone();
         row.selector = Some(n);
     }
@@ -332,7 +421,7 @@ struct Binding {
     target: String,
     scope: Scope,
     member: String,
-    excludes: Option<String>,
+    target_slug: Option<String>,
 }
 
 fn bindings(
@@ -398,7 +487,7 @@ fn bindings(
                         scope,
                         target: uuid.clone(),
                         member: format!("/{name}"),
-                        excludes: None,
+                        target_slug: None,
                     })
                 })
                 .collect()
@@ -422,7 +511,7 @@ fn bindings(
                 scope,
                 target: uuid.clone(),
                 member: String::new(),
-                excludes: None,
+                target_slug: None,
             }]
         }
         (Some(Mode::Add), Some(JSONValue::Object(SourceValue::Object(values))), _, _)
@@ -431,7 +520,7 @@ fn bindings(
             let Some(SourceValue::String(uuid)) = single(values, "value") else {
                 return vec![];
             };
-            let (scope, excludes) = match (guard, path) {
+            let (scope, target_slug) = match (guard, path) {
                 (Some("class:thaumaturge"), ADEPT) if tagged("thaumaturge-implement") => {
                     let Some(SourceValue::Array(terms)) = single(values, "predicate") else {
                         return vec![];
@@ -451,7 +540,10 @@ fn bindings(
                     if slug.starts_with("adept-benefit-")
                         && !values.fields().iter().any(|(k, _)| k == "predicate") =>
                 {
-                    (AdeptBenefit, None)
+                    (
+                        AdeptBenefit,
+                        Some(slug.replacen("adept-benefit-", "paragon-benefit-", 1)),
+                    )
                 }
                 _ => return vec![],
             };
@@ -460,7 +552,7 @@ fn bindings(
                 scope,
                 target: uuid.clone(),
                 member: "/value".into(),
-                excludes,
+                target_slug,
             }]
         }
         _ => vec![],

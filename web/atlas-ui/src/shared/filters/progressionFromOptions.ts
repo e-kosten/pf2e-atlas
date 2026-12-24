@@ -1,4 +1,12 @@
-import type { ProgressionDepth, ProgressionLinkType } from "../../generated/atlas";
+import type {
+  ContributionRole,
+  ProgressionDepth,
+  ProgressionLinkType,
+} from "../../generated/atlas";
+
+export function isContributionRole(value: unknown): value is ContributionRole {
+  return value === "offers" || value === "conditional_grants";
+}
 
 export const progressionLinkTypeOptions = [
   { value: "prerequisites", label: "Prerequisites" },

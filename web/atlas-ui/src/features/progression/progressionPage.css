@@ -11,6 +11,7 @@
 .progression-page {
   container: progression-workspace / inline-size;
   display: flex;
+  gap: var(--space-group);
   flex-direction: column;
   block-size: 100%;
 }

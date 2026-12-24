@@ -134,7 +134,7 @@ fn indexed_requirements_preserve_storage_and_subject_keys() {
         ),
         (
             r#"{"kind":"build_condition","condition":{"kind":"selection","requirement":{"kind":"kinetic_element_count","count":{"kind":"at_least","count":2}}},"label":"Two elements"}"#,
-            r#"{"condition":{"kind":"selection","requirement":{"count":{"count":2,"kind":"at_least"},"kind":"kinetic_element_count"}},"context_owner":"feats-srd:MappedRank000001","kind":"build_condition"}"#,
+            r#"{"condition":{"kind":"selection","requirement":{"count":{"count":2,"kind":"at_least"},"kind":"kinetic_element_count"}},"kind":"build_condition"}"#,
         ),
     ] {
         let stored = format!(r#"{{"kind":"test","value":{stored}}}"#);

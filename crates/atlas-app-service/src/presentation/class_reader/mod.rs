@@ -1,5 +1,8 @@
 //! Class Read and Family share a roster with the exact checked grant addresses.
-mod spell_search;
+pub(crate) mod casting;
+#[cfg(test)]
+mod casting_tests;
+pub(crate) mod spell_search;
 use super::reference_profiles::attribute_label;
 use crate::{AppServiceError, AppServiceResult};
 use atlas_app_model::*;
@@ -90,13 +93,13 @@ pub(crate) fn profile(
     let Some(mut schedule) = retrieval.class_schedule(key)? else {
         return Ok(None);
     };
-    let advancement = advancement(&schedule, retrieval)?;
     let journal = schedule
         .chapter
         .as_ref()
         .map(|chapter| journal(retrieval, chapter))
         .transpose()?
         .flatten();
+    let advancement = advancement(&schedule, retrieval, journal.as_ref())?;
     let spell_search = match schedule.slug.as_deref() {
         Some(slug) => spell_search::project(schedule.spell_lists, slug, retrieval)?,
         None => None,
@@ -166,6 +169,7 @@ pub(crate) fn profile(
 pub(crate) fn advancement(
     schedule: &ClassSchedule,
     retrieval: &AtlasRetrievalService,
+    source: Option<&ClassJournalView>,
 ) -> AppServiceResult<ClassAdvancementView> {
     let mut rows = std::collections::BTreeMap::new();
     let mut unplaced_features = vec![];
@@ -265,6 +269,7 @@ pub(crate) fn advancement(
         }
     }
     Ok(ClassAdvancementView {
+        casting: casting::project(schedule, retrieval, source)?,
         levels: rows.into_values().collect(),
         unplaced_features,
         features_state: schedule.features.state,

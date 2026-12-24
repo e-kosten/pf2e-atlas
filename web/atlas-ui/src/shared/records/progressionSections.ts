@@ -35,8 +35,13 @@ function outcomeSection({ kind, label }: ProgressionOutcomeSection): Section {
   }
 }
 
-type OutcomePage = Pick<ProgressionGraphPageView, "grants" | "source_notes">;
-export type OutcomeSection = Pick<OutcomePage, "grants"> & { notes?: string[] };
+type OutcomePage = Pick<
+  ProgressionGraphPageView,
+  "grants" | "source_notes" | "casting"
+>;
+export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
+  notes?: string[];
+};
 
 // A grant can have zero concrete destinations. Start with those grants in
 // page order, then keep all remaining sections and any source-only notes.
@@ -48,6 +53,11 @@ export function withOutcomes<T>(
   const notes = pages.flatMap((page) => page.source_notes ?? []);
   type Result = Section & OutcomeSection & { rows: T[] };
   const map = new Map<string, Result>();
+  const casting = pages.find((page) => page.casting)?.casting;
+  if (casting) {
+    const descriptor = outcomeSection({ kind: "spellcasting", label: "Spellcasting" });
+    map.set(descriptor.key, { ...descriptor, casting, rows: [] });
+  }
   for (const grant of grants) {
     const descriptor = outcomeSection(grant.heading);
     const group: Result = map.get(descriptor.key) ?? { ...descriptor, rows: [] };
@@ -83,7 +93,8 @@ export const sectionTitles = {
   class_archetype_entries: "Class archetypes",
   class_archetype_dedication: "Required dedication",
   required_by: "Required by",
-  fixed_grants: "Granted feats and features",
+  contributes_to: "Contributes to",
+  fixed_grants: "Fixed grants",
   multiclass_feats: "Multiclass feat options",
   selectable: "Possible choices",
   declared_grants: "Grants",
@@ -144,6 +155,11 @@ export function accessSection(
     case "rank_increase":
       return section(incoming ? "previous_rank" : "rank_increase");
     case "effect": {
+      // A focused read carries the receipt as an effect. Keep its section
+      // stable when the ordinary declared occurrence arrives or is cached.
+      const { effect } = route.outcome;
+      if (effect.kind === "receive" && effect.value.lane === "declared")
+        return section(incoming ? "granted_by" : "declared_grants");
       const { heading, reverse_heading } = route.outcome.presentation;
       return outcomeSection(incoming ? reverse_heading : heading);
     }
@@ -195,10 +211,21 @@ export function accessSection(
     case "fixed_grant":
       return section(
         "fixed_grants",
-        family?.details.kind === "archetype" ? "Granted by the dedication" : undefined,
+        route.award?.spell_class
+          ? route.award.spell_class + " class spells"
+          : family?.details.kind === "archetype"
+            ? "Granted by the dedication"
+            : undefined,
       );
     case "declared_grant":
-      return section("declared_grants");
+      switch (route.award?.receipt.spell?.kind) {
+        case "cleric_list":
+          return section("declared_grants", "Cleric spell list");
+        case "devotion":
+          return section("declared_grants", "Choose one devotion spell");
+        default:
+          return section("declared_grants");
+      }
   }
 }
 
@@ -265,10 +292,12 @@ const priority = {
   replaced_features: 63,
   required_by: 70,
   referenced_by: 71,
+  contributes_to: 72,
   heritage_choice: 80,
   class_choices: 81,
   class_archetype_entries: 82,
   feature_choices: 83,
+  spell_choices: 83.5,
   companion_access: 84,
   companion_choice: 85,
   selectable: 86,

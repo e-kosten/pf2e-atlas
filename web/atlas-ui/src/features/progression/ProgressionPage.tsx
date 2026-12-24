@@ -7,9 +7,15 @@ import {
   useState,
   type ComponentProps,
 } from "react";
+import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
+import { appError } from "../../shared/feedback/errorMessages";
 import { getReadiness } from "../../api/atlasApi";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
-import { progressionResultsDestination } from "../../app/destinations";
+import { AtlasLink } from "../../app/AtlasLink";
+import {
+  progressionDestination,
+  progressionResultsDestination,
+} from "../../app/destinations";
 import { destinationHref } from "../../app/navigation";
 import {
   progressionLocation,
@@ -75,8 +81,17 @@ export function ProgressionPage() {
   const rejected = useRejectedReferenceGeneration(generation);
   const subject = location.invalid ? undefined : location.subject;
   const currentMode = location.invalid ? undefined : location.mode;
-  const { root, active } = useProgressionRoot(generation, subject, currentMode);
+  const { root, active } = useProgressionRoot(
+    generation,
+    subject,
+    currentMode,
+    location.invalid ? undefined : location.focus,
+  );
   const finderOpen = !subject || root.isError;
+  const unavailablePath =
+    !location.invalid &&
+    location.focus &&
+    appError(root.error)?.code === "invalid_request";
   const surfaceEntry = finderOpen ? resultsVisit : entry;
   const selectedResults = useRef<ProgressionResults>(undefined);
   const bookmarkKey = (visit: string) =>
@@ -134,6 +149,7 @@ export function ProgressionPage() {
     if (!active) return;
     client.setQueryData(["progression-return", tabId], {
       subject: active.subject,
+      focus: active.focus,
       mode: currentMode,
       visit,
       resultsOrigin,
@@ -227,14 +243,26 @@ export function ProgressionPage() {
               reloadLabel="Refresh reference data"
             />
           )}
-          {!rejected && root.isError && (
-            <ProgressionError
-              error={root.error}
-              retry={() => void root.refetch()}
-              onReload={onReload}
-              reloadLabel="Refresh reference data"
-            />
-          )}
+          {!rejected &&
+            root.isError &&
+            (unavailablePath && subject ? (
+              <ErrorNotice
+                error={root.error}
+                title="This progression path is no longer available"
+                description={
+                  <AtlasLink {...progressionDestination(subject, currentMode)}>
+                    Open progression without the selected path
+                  </AtlasLink>
+                }
+              />
+            ) : (
+              <ProgressionError
+                error={root.error}
+                retry={() => void root.refetch()}
+                onReload={onReload}
+                reloadLabel="Refresh reference data"
+              />
+            ))}
           <div className="progression-page__panes">
             {!rejected && finderOpen && (
               <section

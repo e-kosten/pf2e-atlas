@@ -1,3 +1,4 @@
+import { SpellListBrowse } from "./ProgressionOutcomes";
 import { createPortal } from "react-dom";
 import type { ProviderDisclosures } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
@@ -38,6 +39,7 @@ import {
 } from "../../app/destinations";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import {
+  type ProgressionFocus,
   type ProgressionMode,
   type ProgressionResultsOrigin,
 } from "../../app/progressionLocation";
@@ -74,6 +76,7 @@ import {
   prepareRecordProgressionGraph,
   progressionGraphIncomingQuery,
   progressionGraphRootQuery,
+  progressionQuery,
   type ProgressionGraphRootRead,
   type ProgressionOverview,
   progressionOverviewQuery,
@@ -115,7 +118,14 @@ function identity(subject: ProgressionSubject) {
     : `requirement:${subject.key}`;
 }
 
+type FocusedGroup = {
+  initialPage: import("../../generated/atlas").ProgressionGraphPageView;
+  initialFocus: import("./progressionVisit").ContributionFocus;
+};
+
 type WorkspaceRoot = {
+  focus?: ProgressionFocus;
+  group?: FocusedGroup;
   subject: ProgressionSubject;
   generation: string;
 } & (
@@ -158,20 +168,24 @@ export function workspaceRoot(
   generation?: string,
   subject?: ProgressionSubject,
   mode: ProgressionMode = "list",
+  focus?: ProgressionFocus,
 ) {
   return queryOptions({
     queryKey: [
       "progression-workspace",
       generation,
       subject,
-      subject?.kind === "record" ? mode : undefined,
+      // A focused root owns only the common header and verified group.
+      // Staging prepares each view independently. Keep that root mounted
+      // across a switch even if the original contribution query has expired.
+      subject?.kind === "record" ? (focus ?? mode) : undefined,
     ],
     meta: boundReferenceMeta(generation),
     enabled: Boolean(generation && subject),
     staleTime: Infinity,
     retry: false,
     initialData: () => {
-      if (!generation || subject?.kind !== "record") return;
+      if (!generation || subject?.kind !== "record" || focus) return;
       const view =
         mode === "graph"
           ? client.getQueryData(
@@ -204,6 +218,38 @@ export function workspaceRoot(
       const record = recordWorkspaceRoot(view, subject);
       if (!record)
         throw new AtlasApiError(404, "This record has no progression to explore.");
+      if (focus) {
+        const { provider, contributor, decision, target, role } = focus;
+        if (provider !== subject.record_key)
+          throw new AtlasApiError(400, "Invalid choice provider");
+        const focused = await client.fetchQuery(
+          progressionQuery(provider, generation, {
+            kind: "contribution",
+            contributor,
+            decision,
+            target,
+            role,
+          }),
+        );
+        signal.throwIfAborted();
+        const initialPage = focused.result.page;
+        const link = initialPage.links.find(
+          (l) =>
+            l.neighbor.subject.kind === "record" &&
+            l.neighbor.subject.record_key === target,
+        );
+        if (!link?.contribution)
+          throw new AtlasApiError(404, "This progression route is unavailable.");
+        record.focus = focus;
+        record.group = {
+          initialPage,
+          initialFocus: {
+            decision: link.contribution.decision_id,
+            group: link.contribution.group_id,
+            member: link.route.id,
+          },
+        };
+      }
       return record;
     },
   });
@@ -239,11 +285,12 @@ export function useProgressionRoot(
   generation?: string,
   subject?: ProgressionSubject,
   mode?: ProgressionMode,
+  focus?: ProgressionFocus,
 ) {
   const client = useQueryClient();
   const rejected = useRejectedReferenceGeneration(generation);
   const root = useQuery(
-    workspaceRoot(client, rejected ? undefined : generation, subject, mode),
+    workspaceRoot(client, rejected ? undefined : generation, subject, mode, focus),
   );
   const active =
     subject && root.data && identity(root.data.subject) === identity(subject)
@@ -459,7 +506,11 @@ export function ProgressionWorkspace({
       const restore = () => {
         const links = origin.modifier
           ? []
-          : matchingOpenerLinks(pane, origin.href, origin.featSelection);
+          : matchingOpenerLinks(
+              origin.header ? (embedded?.toolbar ?? pane.parentElement) : pane,
+              origin.href,
+              origin.featSelection,
+            );
         const link = origin.modifier
           ? (embedded?.toolbar ?? pane.parentElement)?.querySelector<HTMLInputElement>(
               ".progression-modifier input",
@@ -546,7 +597,11 @@ export function ProgressionWorkspace({
         embedded.changeMode(request.mode);
         return;
       }
-      const destination = progressionDestination(active.subject, request.mode);
+      const destination = progressionDestination(
+        active.subject,
+        request.mode,
+        active.focus,
+      );
       const expectedHref = destinationHref(destination);
       // Focus restoration can consume the view transition before navigation resolves.
       rememberingMode.current = request.intent;
@@ -706,8 +761,11 @@ export function ProgressionWorkspace({
           ...(trigger instanceof HTMLAnchorElement
             ? {
                 href: trigger.href,
+                header: !content.current?.contains(trigger),
                 occurrence: matchingOpenerLinks(
-                  content.current,
+                  content.current?.contains(trigger)
+                    ? content.current
+                    : (embedded?.toolbar ?? content.current?.parentElement ?? null),
                   trigger.href,
                   featSelection,
                 ).indexOf(trigger),
@@ -715,7 +773,9 @@ export function ProgressionWorkspace({
             : { modifier: true as const }),
           scroll: scroller?.scrollTop,
           offset:
-            scroller && trigger instanceof HTMLAnchorElement
+            scroller &&
+            trigger instanceof HTMLAnchorElement &&
+            content.current?.contains(trigger)
               ? trigger.getBoundingClientRect().top -
                 scroller.getBoundingClientRect().top
               : undefined,
@@ -749,7 +809,9 @@ export function ProgressionWorkspace({
     try {
       const { mode, destination } = intent;
       const [next] = await Promise.all([
-        client.fetchQuery(workspaceRoot(client, generation, destination, mode)),
+        client.fetchQuery(
+          workspaceRoot(client, generation, destination, mode, intent.focus),
+        ),
         mode === "graph" && intent.fromResults && destination.kind === "record"
           ? client.fetchQuery(
               progressionGraphIncomingQuery(destination.record_key, generation),
@@ -888,6 +950,8 @@ export function ProgressionWorkspace({
         : (active?.overview.attribute?.title ??
           active?.overview.node.label ??
           "Progression"),
+    spellSearch:
+      active?.kind === "requirement" ? active.overview.node.spell_search : undefined,
     attribute: active?.kind === "requirement" ? active.overview.attribute : undefined,
     context:
       active?.kind === "requirement"
@@ -895,9 +959,11 @@ export function ProgressionWorkspace({
         : active?.detail.record.identity && !embedded?.outer
           ? [
               active.detail.record.identity.kind,
-              active.detail.record.level != null
-                ? "Level " + active.detail.record.level
-                : undefined,
+              active.detail.record.identity.spell_rank != null
+                ? "Rank " + active.detail.record.identity.spell_rank
+                : active.detail.record.level != null
+                  ? "Level " + active.detail.record.level
+                  : undefined,
               active.detail.record.identity.source,
             ]
               .filter(Boolean)
@@ -909,6 +975,7 @@ export function ProgressionWorkspace({
         : (active?.overview.node.navigation ?? undefined),
     subject,
     mode: currentMode,
+    focus: active?.focus,
     preparing: !active,
     rules: active?.kind === "record" ? active.rules : undefined,
   };
@@ -938,6 +1005,7 @@ export function ProgressionWorkspace({
           {active.kind === "record" ? (
             <RecordProgressionWorkspace
               key={visit}
+              group={active.group}
               detail={active.detail}
               visit={visit}
               fillPane={!embedded}
@@ -1035,6 +1103,7 @@ function SubjectReferences({
 }
 
 function RecordProgressionWorkspace({
+  group,
   detail,
   fillPane,
   reloadLabel,
@@ -1044,6 +1113,7 @@ function RecordProgressionWorkspace({
   renderLayout,
 }: {
   detail: ProgressionRecordRoot;
+  group?: FocusedGroup;
   fillPane: boolean;
   reloadLabel: string;
   visit: string;
@@ -1055,6 +1125,7 @@ function RecordProgressionWorkspace({
   if (!onReference) return null;
   return (
     <RecordProgression
+      {...group}
       detail={detail}
       onReference={onReference}
       onReload={onReload}
@@ -1172,12 +1243,14 @@ function ProgressionSubjectHeader({
   onBreadcrumb,
   resultsOrigin,
   name,
+  spellSearch,
   attribute,
   context,
   general,
   navigation,
   subject,
   mode,
+  focus,
   viewControl,
   preparing,
   rules,
@@ -1188,6 +1261,7 @@ function ProgressionSubjectHeader({
   onBreadcrumb: () => void;
   resultsOrigin?: ProgressionResultsOrigin;
   name: string;
+  spellSearch?: RequirementOverview["node"]["spell_search"];
   attribute?: RequirementOverview["attribute"];
   context?: string;
   general?: {
@@ -1197,6 +1271,7 @@ function ProgressionSubjectHeader({
   navigation?: RecordNavigationView;
   subject: ProgressionSubject;
   mode?: ProgressionMode;
+  focus?: ProgressionFocus;
   viewControl: ReactNode;
   preparing?: boolean;
   rules?: { title: string; navigation: RecordNavigationView };
@@ -1221,7 +1296,7 @@ function ProgressionSubjectHeader({
     onReference(destination.record_key, event.currentTarget, destination);
   }
   async function copyLink() {
-    const href = destinationHref(progressionDestination(subject, mode));
+    const href = destinationHref(progressionDestination(subject, mode, focus));
     try {
       await navigator.clipboard.writeText(new URL(href, window.location.origin).href);
       void message.success("Link copied");
@@ -1281,6 +1356,11 @@ function ProgressionSubjectHeader({
         </Heading>
         {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}
+        {mode !== "graph" && spellSearch && (
+          <p>
+            <SpellListBrowse action={spellSearch} />
+          </p>
+        )}
         {general && (
           <p>
             {general.missing && (
@@ -1315,7 +1395,7 @@ function ProgressionSubjectHeader({
           {embedded && (
             <PaneIconLink
               outlined
-              href={destinationHref(progressionDestination(subject, mode))}
+              href={destinationHref(progressionDestination(subject, mode, focus))}
               label={
                 embedded.newTab
                   ? "Open full progression in new tab"

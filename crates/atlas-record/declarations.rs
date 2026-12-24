@@ -35,6 +35,8 @@ struct Declaration {
     paired: Option<types::admission::PairedTraining>,
     capability: Option<types::admission::Capability>,
     selection: Option<types::admission::Selection>,
+    spells: Option<types::admission::Spells>,
+    psychic: Option<types::admission::Psychic>,
 }
 
 fn children(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
@@ -64,6 +66,8 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                 lore,
                 capability,
                 selection,
+                psychic,
+                spells,
                 prerequisite,
             } = toml_edit::de::from_str(&fs::read_to_string(&path)?)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -79,7 +83,19 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                 || paired.is_some()
                 || lore.is_some()
                 || capability.is_some()
-                || selection.is_some();
+                || selection.is_some()
+                || spells.is_some()
+                || psychic.is_some();
+            if let Some(review) = &spells
+                && !review.valid(&owner)
+            {
+                return Err(format!("invalid written spell declaration for {owner}").into());
+            }
+            if let Some(entry) = &psychic
+                && !entry.valid(&owner)
+            {
+                return Err(format!("invalid psychic declaration for {owner}").into());
+            }
             if let Some(binding) = &paired
                 && (owner.pack().as_str() != "backgrounds"
                     || training.is_some()
@@ -166,9 +182,25 @@ pub fn load(root: &Path) -> Result<Catalogs, Box<dyn Error>> {
                         lore,
                         capability,
                         selection,
+                        psychic,
+                        spells,
                     },
                 );
             }
+        }
+    }
+    for (owner, entry) in &result.evidence {
+        use types::admission::Psychic;
+        if let Some(Psychic::Development { dedication, .. }) = &entry.psychic
+            && !matches!(
+                result
+                    .evidence
+                    .get(dedication)
+                    .and_then(|r| r.psychic.as_ref()),
+                Some(Psychic::Dedication { .. })
+            )
+        {
+            return Err(format!("invalid psychic dedication for {owner}").into());
         }
     }
     Ok(result)
@@ -359,6 +391,52 @@ fn valid_operand(
     }
 }
 
+impl types::admission::Psychic {
+    fn valid(&self, owner: &RecordKey) -> bool {
+        let (pack, digest) = match self {
+            Self::Dedication { description }
+            | Self::Development { description, .. }
+            | Self::ParallelBreakthrough { description } => ("feats-srd", description),
+            Self::ConsciousMind { description } => ("classfeatures", description),
+            Self::Mind {
+                description,
+                roster,
+            } => {
+                let mut keys = BTreeSet::new();
+                let mut names = BTreeSet::new();
+                let cantrips = roster.standard.iter().chain([
+                    &roster.surface,
+                    &roster.deeper,
+                    &roster.deepest,
+                ]);
+                if cantrips.clone().any(|spell| spell.base_rank.is_some())
+                    || roster.repertoire.iter().enumerate().any(|(i, spell)| {
+                        spell
+                            .base_rank
+                            .is_some_and(|rank| rank == 0 || usize::from(rank) > i)
+                    })
+                {
+                    return false;
+                }
+                for spell in cantrips.chain(&roster.repertoire) {
+                    if spell.target.pack().as_str() != "spells-srd"
+                        || spell.name.is_empty()
+                        || spell.name.trim() != spell.name
+                        || !keys.insert(&spell.target)
+                        || !names.insert(&spell.name)
+                    {
+                        return false;
+                    }
+                }
+                ("classfeatures", description)
+            }
+        };
+        owner.pack().as_str() == pack
+            && digest.len() == 64
+            && digest.bytes().all(|c| c.is_ascii_hexdigit())
+    }
+}
+
 impl types::admission::Selection {
     fn valid(&self, owner: &RecordKey) -> bool {
         use types::admission::Pool::*;
@@ -430,5 +508,39 @@ impl types::admission::Capability {
                     })
             }
         }
+    }
+}
+
+impl types::admission::Spells {
+    fn valid(&self, owner: &RecordKey) -> bool {
+        use types::admission::SpellRule::*;
+        let (pack, count) = match self.kind {
+            DevotionChoice => ("classfeatures", 3),
+            PsychicExpansion => ("feats-srd", 0),
+            Devotion | ArcaneSense | LearnRitual => ("feats-srd", 1),
+        };
+        self.description.len() == 64
+            && self.description.bytes().all(|b| b.is_ascii_hexdigit())
+            && (1..=20).contains(&self.level)
+            && owner.pack().as_str() == pack
+            && self.targets.len() == count
+            && if self.kind == DevotionChoice {
+                use atlas_domain::DivineFont;
+                self.requires_font.len() == 2
+                    && self
+                        .requires_font
+                        .keys()
+                        .all(|key| self.targets.contains(key))
+                    && [DivineFont::Heal, DivineFont::Harm]
+                        .iter()
+                        .all(|font| self.requires_font.values().any(|f| f == font))
+            } else {
+                self.requires_font.is_empty()
+            }
+            && self
+                .targets
+                .iter()
+                .all(|k| k.pack().as_str() == "spells-srd")
+            && self.targets.iter().collect::<BTreeSet<_>>().len() == count
     }
 }

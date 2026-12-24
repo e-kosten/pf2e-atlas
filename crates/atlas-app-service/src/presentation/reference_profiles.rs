@@ -170,7 +170,7 @@ pub(crate) fn item(item: ItemSourceView<'_>) -> Option<RecordBodyView> {
                     domains.and_then(|d| (&d.alternate).into()),
                 ),
                 favored_weapons: labels(s.and_then(|s| (&s.weapons).into())),
-                spells: fact(s.and_then(|s| (&s.spells).into()).map(|spells| {
+                spells: fact(item.deity_spells().map(|spells| {
                     spells
                         .indexed_fields
                         .entries

@@ -10,11 +10,12 @@ use atlas_app_model::{
     AppError, AppErrorCode, ProgressionAccessEntryView, ProgressionAccessMechanismView,
     ProgressionAccessOccurrenceView, ProgressionAccessPageView, ProgressionAccessPoolKind,
     ProgressionAvailableThroughView, ProgressionEntryView, ProgressionGrantView,
-    ProgressionGraphPageView, ProgressionOutcomeSection, ProgressionPageView,
-    ProgressionPathDirection, ProgressionPoolId, ProgressionPoolPageView, ProgressionRead,
-    ProgressionRelatedSubjectView, ProgressionRequirementBody, ProgressionRequirementView,
-    ProgressionResult, ProgressionRouteLevelView, ProgressionRoutePrerequisitePolicy,
-    ProgressionSelectorView, ProgressionSubject, ProgressionView,
+    ProgressionGraphLinkView, ProgressionGraphPageView, ProgressionOutcomeSection,
+    ProgressionPageView, ProgressionPathDirection, ProgressionPoolId, ProgressionPoolPageView,
+    ProgressionRead, ProgressionRelatedSubjectView, ProgressionRequirementBody,
+    ProgressionRequirementView, ProgressionResult, ProgressionRouteLevelView,
+    ProgressionRoutePrerequisitePolicy, ProgressionSelectorView, ProgressionSubject,
+    ProgressionView,
 };
 use atlas_app_service::{ProgressionRecordInput, ReadExecutionContext};
 use atlas_cli_support::{CliPathMode, write_json_data};
@@ -474,6 +475,7 @@ impl Followup<'_> {
             }
             ProgressionResult::Prerequisites { .. }
             | ProgressionResult::GraphRoot { .. }
+            | ProgressionResult::SearchMatches(_)
             | ProgressionResult::Family(_)
             | ProgressionResult::FeatGroups { .. } => {}
             ProgressionResult::RequiredBy { page } => {
@@ -506,8 +508,10 @@ impl Followup<'_> {
 }
 
 fn has_connections(page: &ProgressionGraphPageView) -> bool {
-    !page.source_notes.is_empty()
+    page.casting.is_some()
+        || !page.source_notes.is_empty()
         || !page.grants.is_empty()
+        || !page.contributions.is_empty()
         || !page.links.is_empty()
         || !page.record_routes.is_empty()
         || !page.dependents.is_empty()
@@ -532,10 +536,12 @@ fn connection_heading(direction: ProgressionPathDirection) -> &'static str {
 // first-seen order and collect later evidence even when the preview is full.
 struct Connections<'a> {
     grants: Vec<&'a ProgressionGrantView>,
+    contributions: Vec<Vec<&'a ProgressionGraphLinkView>>,
     neighbors: Vec<Neighbor<'a>>,
 }
 
 struct Neighbor<'a> {
+    spell_search: Option<&'a atlas_app_model::ReferenceFilterActionView>,
     identity: Option<&'a atlas_app_model::ProgressionRecordIdentityView>,
     level: Option<u8>,
     subject: ProgressionSubject,
@@ -632,10 +638,11 @@ impl<'a> Connections<'a> {
         if let Some(i) = self.neighbors.iter().position(|n| &n.subject == subject) {
             return Some(&mut self.neighbors[i]);
         }
-        if self.grants.len() + self.neighbors.len() >= limit {
+        if self.grants.len() + self.contributions.len() + self.neighbors.len() >= limit {
             return None;
         }
         self.neighbors.push(Neighbor {
+            spell_search: None,
             subject: subject.clone(),
             label,
             routes: Vec::new(),
@@ -659,8 +666,15 @@ impl<'a> Connections<'a> {
             .collect();
         let mut rows = Self {
             grants,
+            contributions: vec![],
             neighbors: Vec::new(),
         };
+        for group in decision_groups(&page.contributions) {
+            if rows.grants.len() + rows.contributions.len() >= limit {
+                break;
+            }
+            rows.contributions.push(group);
+        }
         for link in &page.links {
             // A grant owns all its rank destinations, including cells in its table.
             if !incoming
@@ -676,6 +690,7 @@ impl<'a> Connections<'a> {
                 continue;
             };
             row.identity = link.neighbor.identity.as_ref();
+            row.spell_search = link.neighbor.spell_search.as_ref();
             row.level = link.neighbor.level;
             match &link.route {
                 Access(route) => row.add_route(route),
@@ -710,6 +725,197 @@ impl<'a> Connections<'a> {
     }
 }
 
+fn decision_groups(links: &[ProgressionGraphLinkView]) -> Vec<Vec<&ProgressionGraphLinkView>> {
+    let mut groups = Vec::<Vec<&ProgressionGraphLinkView>>::new();
+    let mut ids = std::collections::BTreeMap::new();
+    for link in links {
+        let Some(c) = &link.contribution else {
+            continue;
+        };
+        let idx = *ids.entry(&c.decision_id).or_insert_with(|| {
+            groups.push(vec![]);
+            groups.len() - 1
+        });
+        groups[idx].push(link);
+    }
+    groups
+}
+
+fn contributed_rows(links: &[&ProgressionGraphLinkView], source: bool) {
+    let Some(first) = links.first().and_then(|l| l.contribution.as_ref()) else {
+        return;
+    };
+    if source {
+        line(4, &first.provider.label);
+    }
+    let level = match &links[0].route {
+        atlas_app_model::ProgressionPathAccessView::Relation(r) => r.level,
+        _ => None,
+    };
+    let mut heading = title_at_level(first.instruction.trim_end_matches('.'), level);
+    if let Some(rank) = first.rank {
+        heading.push_str(&format!(" · Rank {rank}"));
+    }
+    line(4, &heading);
+    if !first.guidance.is_empty() {
+        line(4, &first.guidance);
+    }
+    for group in links.chunk_by(|a, b| {
+        a.contribution.as_ref().map(|c| &c.group_id) == b.contribution.as_ref().map(|c| &c.group_id)
+    }) {
+        let Some(input) = &group[0].contribution else {
+            continue;
+        };
+        line(6, &input.input.label);
+        for members in group.chunk_by(|a, b| {
+            let (Some(a), Some(b)) = (&a.contribution, &b.contribution) else {
+                return false;
+            };
+            a.member_label == b.member_label && a.restriction == b.restriction
+        }) {
+            let Some(c) = &members[0].contribution else {
+                continue;
+            };
+            let names = members
+                .iter()
+                .map(|l| l.neighbor.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            if let Some(role) = &c.member_label {
+                line(8, &format!("{role} · {names}"));
+            } else {
+                line(8, &names);
+            }
+            if let Some(rule) = &c.restriction {
+                line(10, rule);
+            }
+        }
+    }
+}
+
+fn rule_command(
+    navigation: &atlas_app_model::RecordNavigationView,
+    followup: &Followup<'_>,
+) -> Option<String> {
+    let mut args = vec![
+        "atlas".into(),
+        "record".into(),
+        "get".into(),
+        "--navigation".into(),
+        super::navigation::Locator::new(followup.generation, navigation)
+            .compact()
+            .to_string(),
+    ];
+    args.extend_from_slice(followup.workspace?);
+    Some(shell_command(&args))
+}
+
+// Keep ranks in columns, including the marked top slot and ranks with no slots.
+fn daily_table(table: &atlas_app_model::ProgressionGrantTableView) -> Vec<String> {
+    let headers = table
+        .columns
+        .iter()
+        .map(|label| label.strip_prefix("Rank ").unwrap_or(label))
+        .collect::<Vec<_>>();
+    let mut widths = headers
+        .iter()
+        .map(|text| text.chars().count())
+        .collect::<Vec<_>>();
+    for row in &table.rows {
+        for (cell, width) in row.cells.iter().zip(&mut widths) {
+            *width = (*width).max(cell.text.chars().count());
+        }
+    }
+    let format = |values: Vec<&str>| {
+        values
+            .iter()
+            .zip(&widths)
+            .map(|(value, width)| format!("{value:>width$}"))
+            .collect::<Vec<_>>()
+            .join("  ")
+    };
+    std::iter::once(format(headers))
+        .chain(
+            table
+                .rows
+                .iter()
+                .map(|row| format(row.cells.iter().map(|cell| cell.text.as_str()).collect())),
+        )
+        .collect()
+}
+
+// Translate only the class reader's editable spell filters. If a new clause
+// cannot be reproduced, skip the command instead of silently widening it.
+fn spell_search_command(
+    filter: &atlas_domain::QueryPredicate,
+    workspace: &[String],
+) -> Option<String> {
+    use atlas_domain::{QueryCompare, QueryExpression as Expr, QueryLiteral as Lit, QuerySetMatch};
+    let Expr::AllOf { children } = &filter.expression else {
+        return None;
+    };
+    let mut args = vec!["atlas".into(), "search".into()];
+    let mut terms = vec![];
+    for clause in children {
+        match &clause.expression {
+            Expr::In { field, values } if field == "kind" && !values.is_empty() => {
+                for value in values {
+                    let Lit::String(kind) = value else {
+                        return None;
+                    };
+                    args.extend(["--kind".into(), kind.clone()]);
+                }
+            }
+            Expr::Compare {
+                field,
+                op: QueryCompare::Eq,
+                value,
+            } if matches!(field.as_str(), "spell.focus" | "rarity") => {
+                terms.push(format!("{field} == {}", json!(value)));
+            }
+            Expr::SetMatch {
+                field,
+                op: QuerySetMatch::IncludesAny,
+                values,
+            } if field == "spell.traditions" && values.len() == 1 => {
+                terms.push(format!("{} in spell.traditions", json!(&values[0])));
+            }
+            _ => return None,
+        }
+    }
+    if terms.is_empty() || args.len() == 2 {
+        return None;
+    }
+    args.extend(["--where".into(), terms.join(" && ")]);
+    args.extend_from_slice(workspace);
+    Some(shell_command(&args))
+}
+
+fn casting_rows(casting: &atlas_app_model::ClassCastingView, followup: &Followup<'_>) {
+    let feature = &casting.feature;
+    if followup.key != feature.record_key {
+        line(
+            2,
+            &record_label(&feature.title, None, None, &feature.record_key),
+        );
+    }
+    for table in &casting.tables {
+        line(4, &format!("{} · Daily slots by rank", table.label));
+        for text in daily_table(table) {
+            line(6, &text);
+        }
+    }
+    for note in &casting.notes {
+        let title = record_label(&note.rule.title, None, None, &note.rule.record_key);
+        line(4, &format!("{title} · {}", note.text));
+    }
+    if let Some(command) = rule_command(&casting.source, followup) {
+        println!("    Read the class table with {command}");
+    } else {
+        line(4, &format!("Class table [{}]", casting.source.record_key));
+    }
+}
+
 fn connection_rows(
     page: &ProgressionGraphPageView,
     direction: ProgressionPathDirection,
@@ -718,6 +924,11 @@ fn connection_rows(
 ) {
     use atlas_app_model::ProgressionOutcomeLayout as Layout;
     let incoming = direction == ProgressionPathDirection::Incoming;
+    if let Some(casting) = &page.casting
+        && limit > 0
+    {
+        casting_rows(casting, followup);
+    }
     let rows = Connections::collect(page, incoming, limit);
     let mut current = None;
     let mut section = |heading: Option<&ProgressionOutcomeSection>| {
@@ -730,6 +941,18 @@ fn connection_rows(
     };
     for grant in rows.grants {
         section(Some(&grant.heading));
+        let members = page
+            .links
+            .iter()
+            .filter(|link| {
+                link.contribution.is_some()
+                    && grant.destinations.iter().any(|id| id == link.route.id())
+            })
+            .collect::<Vec<_>>();
+        if !members.is_empty() && grant.table.is_none() {
+            contributed_rows(&members, false);
+            continue;
+        }
         if let Some(summary) = &grant.summary {
             line(4, summary);
         }
@@ -774,6 +997,13 @@ fn connection_rows(
             )
         {
             line(6, &shell_command(&args));
+        }
+    }
+    if !rows.contributions.is_empty() {
+        section(None);
+        line(2, "Contributes to");
+        for group in &rows.contributions {
+            contributed_rows(group, true);
         }
     }
     let mut seen_notes = std::collections::BTreeSet::new();
@@ -827,6 +1057,36 @@ fn connection_rows(
         let covered = !incoming && neighbor.offer_covers_tree();
         print_routes(neighbor.routes.into_iter(), context, followup, &shared);
         for relation in neighbor.relations {
+            if let Some(c) = page
+                .links
+                .iter()
+                .find(|l| l.route.id() == relation.id)
+                .and_then(|l| l.contribution.as_ref())
+            {
+                let action = match c.role {
+                    atlas_domain::query::ContributionRole::Offers => "Offered by",
+                    atlas_domain::query::ContributionRole::ConditionalGrants => {
+                        "Conditionally granted by"
+                    }
+                };
+                line(
+                    4,
+                    &title_at_level(
+                        &format!("{action} {} with {}", c.provider.label, c.input.label),
+                        relation.level,
+                    ),
+                );
+                line(4, &c.instruction);
+                if let Some(role) = &c.member_label {
+                    line(4, &format!("{role} · {}", c.input_label));
+                } else {
+                    line(4, &c.input_label);
+                }
+                if let Some(restriction) = &c.restriction {
+                    line(4, restriction);
+                }
+                continue;
+            }
             if let atlas_app_model::ProgressionPathAccessKind::CompanionAccess {
                 companion_provider,
             } = &relation.kind
@@ -850,7 +1110,24 @@ fn connection_rows(
                 line(4, &format!("Level {level}"));
             }
             for note in &relation.notes {
-                line(4, note);
+                if !relation
+                    .outcome()
+                    .is_some_and(|o| seen_notes.contains(&(o.presentation.heading.kind, note)))
+                {
+                    line(4, note);
+                }
+            }
+            if let Some(search) = relation
+                .outcome()
+                .and_then(|o| o.spell_search.as_ref())
+                .or(neighbor.spell_search)
+            {
+                line(4, &search.label);
+                if let Some(workspace) = followup.workspace
+                    && let Some(command) = spell_search_command(&search.predicate, workspace)
+                {
+                    println!("      {command}");
+                }
             }
         }
         for connection in neighbor.records {
@@ -934,7 +1211,14 @@ fn route_summary(
     use ProgressionRouteLevelView::*;
     let heading = match route.route_level {
         Some(Offered { level }) => format!("Offered level {level} · {}", route.label),
-        Some(Granted { level }) => format!("Grant level {level} · {}", route.label),
+        Some(Granted { level }) => {
+            let source = route
+                .award
+                .as_ref()
+                .and_then(|award| award.spell_class.as_deref())
+                .unwrap_or("Grant");
+            format!("{source} level {level} · {}", route.label)
+        }
         Some(Required { level }) => format!("Required level {level} · {}", route.label),
         Some(Printed {}) => title_at_level(&route.label, route.printed_level),
         None => route.label.clone(),
@@ -1184,19 +1468,8 @@ fn print_qualification(
         if let Some(navigation) = &evidence.navigation
             && navigation.passage.is_some()
         {
-            if let Some(workspace) = followup.workspace {
-                let selection = super::navigation::Locator::new(followup.generation, navigation)
-                    .compact()
-                    .to_string();
-                let mut args = vec![
-                    "atlas".into(),
-                    "record".into(),
-                    "get".into(),
-                    "--navigation".into(),
-                    selection,
-                ];
-                args.extend_from_slice(workspace);
-                println!("{:indent$}Read rule with {}", "", shell_command(&args));
+            if let Some(command) = rule_command(navigation, followup) {
+                println!("{:indent$}Read rule with {command}", "");
             }
         } else if show_waiver {
             line(indent, &format!("Rule [{}]", evidence.location.record));
@@ -1307,7 +1580,11 @@ fn pool_page(view: &ProgressionPoolPageView, label: &str, followup: &Followup<'_
 }
 
 fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
-    line(0, &title_at_level(&view.record.title, view.record.level));
+    if let Some(rank) = view.record.identity.as_ref().and_then(|i| i.spell_rank) {
+        line(0, &format!("{} · Rank {rank}", view.record.title));
+    } else {
+        line(0, &title_at_level(&view.record.title, view.record.level));
+    }
     if let Some(identity) = &view.record.identity {
         line(0, &format!("{} · {}", identity.kind, identity.source));
     }
@@ -1391,7 +1668,9 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 println!("No progression recorded.");
             }
         }
-        ProgressionResult::Family(_) | ProgressionResult::FeatGroups { .. } => {}
+        ProgressionResult::SearchMatches(_)
+        | ProgressionResult::Family(_)
+        | ProgressionResult::FeatGroups { .. } => {}
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => {
             heading("Prerequisites");
@@ -1448,6 +1727,59 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spell_browse_preserves_filter_scope_and_workspace() {
+        let filter = json!({
+            "kind": "all_of", "children": [
+                {"kind":"in","field":"kind","values":["cantrip"]},
+                {"kind":"compare","field":"spell.focus","op":"eq","value":false},
+                {"kind":"set_match","field":"spell.traditions","op":"includes_any","values":["arcane"]},
+                {"kind":"compare","field":"rarity","op":"eq","value":"common"}
+            ],
+        });
+        let command = |filter| {
+            spell_search_command(
+                &serde_json::from_value(filter).unwrap(),
+                &["--index=/tmp/my index".into()],
+            )
+        };
+        assert_eq!(
+            command(filter.clone()).unwrap(),
+            r#"atlas search --kind cantrip --where 'spell.focus == false && "arcane" in spell.traditions && rarity == "common"' '--index=/tmp/my index'"#
+        );
+        let mut unknown = filter;
+        unknown["children"][3]["field"] = json!("unknown");
+        assert!(command(unknown).is_none());
+    }
+
+    #[test]
+    fn daily_slots_retain_track_marks_and_aligned_rank_columns() {
+        let table: atlas_app_model::ProgressionGrantTableView = serde_json::from_value(json!({
+            "label":"Prepared spells",
+            "columns":["Level","Cantrips","Rank 9","Rank 10"],
+            "rows":[
+                {"cells":[{"text":"1"},{"text":"5"},{"text":"—"},{"text":"—"}]},
+                {"cells":[{"text":"20"},{"text":"5"},{"text":"3"},{"text":"1*†"}]}
+            ]
+        }))
+        .unwrap();
+        let lines = daily_table(&table);
+        assert_eq!(
+            lines[0].split_whitespace().collect::<Vec<_>>(),
+            ["Level", "Cantrips", "9", "10"]
+        );
+        assert_eq!(
+            lines[1].split_whitespace().collect::<Vec<_>>(),
+            ["1", "5", "—", "—"]
+        );
+        assert!(lines[2].ends_with("1*†"));
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.chars().count() == lines[0].chars().count())
+        );
+    }
 
     #[test]
     fn a_single_offer_can_supply_the_exact_witness_remainder() {

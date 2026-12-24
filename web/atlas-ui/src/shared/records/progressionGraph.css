@@ -325,6 +325,14 @@
 .progression-graph__node[data-kind="any_of"] .progression-graph__label {
   font-size: 0.7rem;
 }
+.progression-graph__node[data-kind="decision"] {
+  background: var(--bg);
+  border-color: var(--selection-border);
+  border-inline-start-width: 3px;
+}
+.progression-graph__node[data-kind="decision"] .progression-graph__meta {
+  overflow-wrap: anywhere;
+}
 .progression-graph__node[data-kind="unavailable"] {
   border-style: dashed;
 }
@@ -497,6 +505,9 @@
 }
 .progression-graph__inspector .progression-graph__meta,
 .progression-graph__inspector .record-progression__meta,
+.progression-graph__inspector
+  .progression-decision__heading
+  .record-progression__timing,
 .progression-graph__condition,
 .progression-graph__progress {
   font-size: 0.8125rem;
@@ -505,6 +516,42 @@
 }
 .progression-graph__inspector :is(h4, h5, h6) {
   line-height: 1.4;
+}
+.progression-graph__decision [data-contribution-route]:focus-within {
+  background: var(--selection-bg);
+  border-radius: 4px;
+}
+.progression-graph__decision {
+  display: grid;
+  gap: var(--space-control);
+  padding-block: var(--space-control);
+}
+.progression-graph__decision p {
+  margin: 0;
+}
+.progression-graph__decision:not(.progression-graph__connection-fact)
+  > .progression-decision__heading,
+.progression-graph__decision:not(.progression-graph__connection-fact)
+  > .record-progression__meta {
+  padding-inline: var(--space-control);
+}
+.progression-graph__decision .record-progression__timing {
+  display: block;
+}
+.progression-graph__decision .record-progression__timing::before {
+  content: none;
+}
+.progression-graph__decision .progression-decision__heading + p {
+  padding-block: var(--space-micro) 0;
+}
+.progression-graph__group-body > .progression-decision__heading {
+  padding-block-start: var(--space-control);
+}
+.progression-graph__contribution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-control);
 }
 .progression-graph__branch-rows,
 .progression-graph__level {
@@ -532,12 +579,12 @@
   border-block-start-color: var(--line);
   border-radius: 0;
 }
-.progression-graph__group-header h6 {
+.progression-graph__group-title {
   flex: 1 1 auto;
   margin: 0;
   min-inline-size: 0;
 }
-.progression-graph__group-header h6 .ant-btn {
+.progression-graph__group-title > .ant-btn[data-inspector-action="disclosure"] {
   width: 100%;
   height: auto;
   min-height: 1.875rem;
@@ -556,6 +603,22 @@
   padding-inline-start: var(--space-micro);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+}
+.progression-graph__group-title[data-subject] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-micro);
+  flex: 0 0 100%;
+  font-weight: 600;
+}
+.progression-graph__group-title[data-subject] > .ant-btn {
+  width: 1.5rem;
+  flex: none;
+  justify-content: center;
+}
+.progression-graph__group-header > .progression-graph__progress {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
 }
 .progression-graph__commands,
 .progression-graph__section-actions {

@@ -251,15 +251,17 @@ use atlas_domain::{
     AwardDeclaration, OutcomeTiming, OutcomeTrigger, Receipt, ReceiptLane, ReceiptRole, RecordKey,
 };
 mod parts;
+pub(super) mod spells;
 pub use parts::{GrantPart, attach_receipts};
 use serde::{Deserialize, Serialize};
+pub(super) use spells::spell_award;
 use std::collections::BTreeMap;
 
-/// Receiver checks require the unique pending prompts and the title of a
-/// destination, never its entire record after source collection.
+/// Keep only destination identity, spell facts and pending prompts after collection.
 pub struct ReceiptReceiver {
     name: String,
     character: bool,
+    spell: Option<spells::SpellTarget>,
     choices: BTreeMap<String, Choices>,
 }
 
@@ -272,6 +274,7 @@ impl ReceiptReceiver {
         }
         let mut choices = BTreeMap::new();
         let mut character = false;
+        let spell = spells::SpellTarget::read(record);
         if let SourceNodeView::Item(item) = node {
             character = matches!(
                 (record.key().pack().as_str(), item),
@@ -291,6 +294,7 @@ impl ReceiptReceiver {
         Some(Self {
             name: node.name().value().cloned().unwrap_or_default(),
             character,
+            spell,
             choices,
         })
     }
@@ -317,6 +321,8 @@ pub struct DeclarationProof {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReceiptEvidence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) spell: Option<spells::SpellProof>,
     pub declaration: Option<DeclarationProof>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supporting: Vec<String>,
@@ -378,6 +384,11 @@ impl ReceiptEvidence {
 impl Award {
     pub(super) fn addressed_to(&self, provider: &RecordKey, target: &RecordKey) -> bool {
         self.receipt.target == *target
+            && self
+                .proof
+                .spell
+                .as_ref()
+                .is_none_or(|proof| proof.owner == *provider)
             && self.proof.exception.as_ref().is_none_or(|(_, locator)| {
                 locator.record == *provider
                     && locator.owners.is_empty()
@@ -691,7 +702,8 @@ pub fn prepare_receipts<'a>(
                 lane,
                 role,
                 declaration,
-                earlier: None,
+                spell: None,
+                contributor: None,
                 substitution: pair.map(|p| p.pair.clone()),
             },
             timing,
@@ -762,6 +774,11 @@ pub fn prepare_receipts<'a>(
             Some(pick.declaration),
         );
     }
+    spells::written(provider, links, &mut results, |key, benefit| {
+        receiver(key)
+            .and_then(|r| r.spell.as_ref())
+            .is_some_and(|spell| spell.permits(benefit))
+    });
     // Two independent awards must survive even if their recipients agree.
     let mut endpoints = BTreeMap::<RecordKey, Vec<usize>>::new();
     for (i, receipt) in results.iter().enumerate() {

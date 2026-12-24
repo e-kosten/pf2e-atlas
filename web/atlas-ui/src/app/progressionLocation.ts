@@ -1,6 +1,14 @@
 import type { ProgressionBrowseCategory, ProgressionSubject } from "../generated/atlas";
 import type { AtlasSearchParams } from "./urlState";
 
+export type ProgressionFocus = {
+  provider: string;
+  contributor: string;
+  decision: string;
+  role: "offers" | "conditional_grants";
+  target: string;
+};
+
 export type ProgressionMode = "list" | "graph";
 
 export type ProgressionResults = { text: string; category: ProgressionBrowseCategory };
@@ -42,6 +50,7 @@ export type ProgressionLocation =
   | {
       subject?: ProgressionSubject;
       mode?: ProgressionMode;
+      focus?: ProgressionFocus;
       results?: ProgressionResults;
       invalid?: false;
     }
@@ -61,17 +70,45 @@ function encodeRequirement(key: string) {
 export function progressionSearch(
   subject: ProgressionSubject,
   mode?: ProgressionMode,
+  focus?: ProgressionFocus,
 ): AtlasSearchParams {
   return {
     ...(subject.kind === "record"
       ? { record: subject.record_key }
       : { requirement: encodeRequirement(subject.key) }),
     ...(mode ? { view: mode } : {}),
+    ...(focus && subject.kind === "record" && subject.record_key === focus.provider
+      ? {
+          contributor: focus.contributor,
+          decision: focus.decision,
+          role: focus.role,
+          target: focus.target,
+        }
+      : {}),
   };
 }
 
 export function progressionLocation(search: AtlasSearchParams): ProgressionLocation {
-  const { record, requirement, view } = search;
+  const { record, requirement, view, decision, contributor, role, target } = search;
+  let focus: ProgressionFocus | undefined;
+  if ([decision, contributor, role, target].some((value) => value !== undefined)) {
+    const validKey = (key: unknown): key is string =>
+      typeof key === "string" &&
+      key.length <= subjectByteLimit &&
+      /^[^:/\s]+:[^:/\s]+$/.test(key);
+    if (
+      !validKey(record) ||
+      !validKey(contributor) ||
+      !validKey(target) ||
+      new Set([record, contributor, target]).size !== 3 ||
+      typeof decision !== "string" ||
+      decision.length > subjectByteLimit ||
+      !/^\/[A-Za-z0-9_/-]+$/.test(decision) ||
+      (role !== "offers" && role !== "conditional_grants")
+    )
+      return { invalid: true };
+    focus = { provider: record, contributor, target, decision, role };
+  }
   if (view !== undefined && view !== "graph" && view !== "list")
     return { invalid: true };
   if (record !== undefined) {
@@ -81,7 +118,11 @@ export function progressionLocation(search: AtlasSearchParams): ProgressionLocat
       !/^[^:/\s]+:[^:/\s]+$/.test(record)
     )
       return { invalid: true };
-    return { subject: { kind: "record", record_key: record }, mode: view };
+    return {
+      subject: { kind: "record", record_key: record },
+      mode: view,
+      ...(focus ? { focus } : {}),
+    };
   }
   if (requirement === undefined) return { results: progressionResults(search) };
   if (

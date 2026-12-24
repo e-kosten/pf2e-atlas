@@ -150,6 +150,7 @@ Read the applicable guide when the task reaches its scope:
 | Create/retire a worktree, inspect disk growth, clean development data | [Worktrees and cleanup](docs/development/worktrees-and-cleanup.md) |
 | Run source/artifact developer diagnostics or measure processing | [Developer commands](docs/development/developer-commands.md) |
 | Change source pins/generated models or run corpus/embedding probes | [Source research](docs/development/source-research.md) |
+| Interpret a progression rule or review a declaration | [Progression source review](docs/development/source-research.md#review-progression-declarations) |
 | Prepare nightlies, releases, installers or packaging | [Releases](docs/development/releases.md) |
 | Change documentation or contributor/agent instructions | [Documentation ownership](docs/development/documentation.md) |
 | Change module structure or perform a refactor | [Code guidelines](docs/development/code-guidelines.md) and [architecture overview](docs/architecture/overview.md) |

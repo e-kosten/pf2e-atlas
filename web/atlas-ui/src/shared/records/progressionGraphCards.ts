@@ -1,3 +1,4 @@
+import { cardMetadata } from "./progressionGraphPresentation";
 import { Dom, Markup } from "@antv/x6";
 import type { CardSize } from "./progressionGraphLayout";
 import {
@@ -11,11 +12,6 @@ export function cardLabel(item: GraphItem) {
   if (item.kind === "all_of") return "ALL";
   if (item.kind === "any_of") return "ANY";
   return item.label;
-}
-
-export function cardMetadata(item: GraphItem) {
-  if (item.level != null) return `Level ${item.level}`;
-  if (item.kind === "authored_text") return "Source text";
 }
 
 export async function measureProgressionCards(

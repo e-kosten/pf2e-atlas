@@ -27,10 +27,15 @@ import { progressionNeedsReload } from "./recordExploreQueries";
 import { LoadingStatus, loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { FirstListPage, ListReads, createListReads } from "./progressionListReads";
 import { ProgressionError } from "./ProgressionError";
-import type { ProgressionViewState } from "./progressionVisit";
+import type { ProgressionViewState, ContributionFocus } from "./progressionVisit";
 import type { ProgressionMode } from "../../app/progressionLocation";
 
-export type ListTarget = { section: string; level?: string; explicit: boolean };
+export type ListTarget = {
+  section: string;
+  level?: string;
+  explicit: boolean;
+  focus?: ContributionFocus;
+};
 
 // A new destination replaces the old Graph position only once the switch
 // commits. A cancelled switch must preserve both modes' reading positions.

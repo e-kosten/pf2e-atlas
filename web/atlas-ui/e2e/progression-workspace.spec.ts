@@ -358,6 +358,115 @@ test("opens short browse directories in one step", async ({ page }) => {
   await expect(more).toHaveCount(0);
 });
 
+test("choice timing aligns with the existing List columns in both hosts", async ({
+  page,
+}) => {
+  const psi = encodeURIComponent("feats-srd:HkbP5zbN2meRiP7w");
+  for (const path of [
+    "/characters/progression?record=" + psi + "&view=list",
+    "/records/" + psi + "?record_view=explore&record_tab=progression",
+  ]) {
+    await page.setViewportSize({ width: 1008, height: 900 });
+    await page.goto(path);
+    const regular = page.getByText("Offered at level 6", { exact: true });
+    const timing = page.getByText("Level 6 · Rank 1", { exact: true });
+    await expect(regular).toBeVisible();
+    await expect(timing).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await expect
+      .poll(async () => {
+        const [left, right] = await Promise.all([
+          regular.boundingBox(),
+          timing.boundingBox(),
+        ]);
+        return Math.abs(left!.x - right!.x);
+      })
+      .toBeLessThan(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const choices = page.getByRole("region", { name: "Spell choices", exact: true });
+    await expect(
+      choices.getByRole("link", { name: "Read Imaginary Weapon", exact: true }),
+    ).toBeVisible();
+    expect(
+      await choices.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto(
+    "/characters/progression?record=classfeatures%3AEkNT2EhbClDQJUAG&view=list",
+  );
+  const granted = page.getByRole("region", {
+    name: "Conditional grants from",
+    exact: true,
+  });
+  const contributed = page.getByText("Offered at level 17", { exact: true });
+  await expect(contributed).toBeVisible();
+  for (const level of [11, 18]) {
+    const grant = granted.getByText("Level " + level, { exact: true });
+    await expect(grant).toBeVisible();
+    expect((await grant.boundingBox())!.x).toBeCloseTo(
+      (await contributed.boundingBox())!.x,
+      1,
+    );
+  }
+});
+
+test("Shield has one casting condition from both wordings and its old link", async ({
+  page,
+}) => {
+  const spell = "spells-srd:TVKNbcgTee19PXZR";
+  const feats = ["Barrier Shield", "Cautious Word", "Shield Spell Reinforcement"];
+  const title = "Can cast Shield";
+  const root = "/characters/progression";
+  const condition = (qualification: "cantrip" | null) =>
+    Buffer.from(
+      JSON.stringify({
+        kind: "casting",
+        requirement: { kind: "named_spell", qualification, record_key: spell },
+      }),
+    ).toString("base64url");
+  await page.goto(root + "?record=" + encodeURIComponent(spell));
+  const required = page.getByRole("region", { name: "Required by", exact: true });
+  const headings = required.getByRole("heading", { name: /^Can cast/ });
+  await expect(headings).toHaveText([title]);
+  const href = await headings.getByRole("link").getAttribute("href");
+  expect(new URL(href!, page.url()).searchParams.get("requirement")).toBe(
+    condition(null),
+  );
+  for (const name of feats) {
+    await expect(required.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  await page.getByRole("button", { name: "Draw on graph for Required by" }).click();
+  const nodes = page.locator("[data-graph-node]");
+  for (const feat of feats)
+    await expect(nodes.filter({ hasText: feat })).toHaveCount(1);
+  await expect(nodes.filter({ hasText: /^Can cast/ })).toHaveText([title]);
+
+  await page.goto(root + "?requirement=" + condition("cantrip") + "&view=list");
+  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  for (const name of feats) {
+    await expect(required.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  await expect(nodes.filter({ hasText: title })).toHaveCount(1);
+  await page.reload();
+  await expect(nodes.filter({ hasText: title })).toHaveCount(1);
+
+  await page.goto(root);
+  await page
+    .getByRole("textbox", { name: "Find a progression subject" })
+    .fill("Can cast the Shield cantrip");
+  await expect(
+    page.getByRole("list", { name: "Progression subjects" }).getByRole("link", {
+      name: title,
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+
 test("finds a skill rank directly and preserves the finder and the subject link", async ({
   page,
 }) => {
@@ -2714,3 +2823,61 @@ test("Natural Ambition aligns access rows and keeps the same order in the outlin
   await outline.getByRole("button", { name: "Possible choices" }).click();
   await expect(list.getByRole("heading", { name: "Possible choices" })).toBeFocused();
 });
+
+for (const delayed of ["declared_grants", "outcomes"]) {
+  test(`a focused declared grant stays visible with delayed ${delayed} and keeps its Graph focus`, async ({
+    page,
+  }) => {
+    const release = Promise.withResolvers<void>();
+    const waiting = Promise.withResolvers<void>();
+    const settled = Promise.withResolvers<void>();
+    await page.route("**/api/records/progression", async (route) => {
+      const { read } = route.request().postDataJSON();
+      if (read.kind === "graph" && read.direction === "outgoing") {
+        if (read.scope === delayed) {
+          waiting.resolve();
+          await release.promise;
+        } else if (read.scope === "outcomes" || read.scope === "declared_grants") {
+          const response = await route.fetch();
+          await route.fulfill({ response });
+          settled.resolve();
+          return;
+        }
+      }
+      await route.continue();
+    });
+    try {
+      const params = new URLSearchParams({
+        record: "classfeatures:3JLW5vPshsJf3nCY",
+        view: "list",
+        contributor: "classfeatures:QWXvksGJhOjXbBqi",
+        decision: "/system/rules/2/uuid",
+        role: "conditional_grants",
+        target: "actionspf2e:vO0Y1dVjNfbDyT4S",
+      });
+      await page.goto("/characters/progression?" + params);
+      await Promise.all([waiting.promise, settled.promise]);
+      if (delayed === "outcomes")
+        await expect(
+          page.getByRole("link", { name: "Finish The Job", exact: true }),
+        ).toBeVisible();
+      const grant = page.getByRole("link", { name: "Vital Shot", exact: true });
+      await expect(grant).toBeFocused();
+      release.resolve();
+      await expect(
+        page.getByRole("link", { name: "Finish The Job", exact: true }),
+      ).toBeVisible();
+      await expect(grant).toHaveCount(1);
+      await expect(grant).toBeFocused();
+      const caption = page.getByText("Gain the benefit for your way", { exact: true });
+      await expect(caption).toHaveCount(1);
+      await page.getByText("Graph", { exact: true }).click();
+      await expect(
+        page.getByRole("button", { name: "Draw Vital Shot in graph" }),
+      ).toBeFocused();
+      await expect(caption).toHaveCount(1);
+    } finally {
+      release.resolve();
+    }
+  });
+}

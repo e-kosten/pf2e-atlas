@@ -88,7 +88,8 @@ fn award(guard: Option<Expression>) -> Award {
             target: target(),
             field: "/system/rules/3/uuid".into(),
             occurrence: None,
-            earlier: None,
+            spell: None,
+            contributor: None,
             substitution: None,
             lane: if guard.is_some() {
                 ReceiptLane::Declared
@@ -218,6 +219,29 @@ fn corrupted_waiver_address_cannot_remove_a_requirement() {
         assert_eq!(proof.policy, Policy::Unresolved);
         assert_eq!(proof.residual, requirements(&wanted));
         assert!(proof.proved.is_empty() && proof.waived.is_empty() && proof.normal_entry.is_none());
+    }
+}
+
+#[test]
+fn normal_entry_distinguishes_a_selected_option_from_a_record_requirement() {
+    let key: RecordKey = "classfeatures:ChoiceOption0001".parse().unwrap();
+    let selected = Fact::Test(EntryTest::BuildCondition {
+        condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
+            selector: SelectedClassOption::DruidOrder,
+            option: ConditionReference {
+                record_key: key.clone(),
+            },
+        }),
+        label: "Leaf Order".into(),
+        name_range: None,
+    });
+    let held = record(&key, PrerequisiteEvidence::AuthoredReference);
+    for (premise, needed) in [(held.clone(), selected.clone()), (selected, held)] {
+        assert!(
+            assess(&award(None), &single(premise), &single(needed))
+                .normal_entry
+                .is_none()
+        );
     }
 }
 

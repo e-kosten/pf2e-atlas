@@ -44,6 +44,7 @@ pub(crate) fn compile_has_progression(
                      AND e.kind='prerequisite')
            OR EXISTS(SELECT 1 FROM progression_edges e WHERE e.target_record_id=r.record_id
                      AND e.kind='award')
+           OR EXISTS(SELECT 1 FROM progression_edges e WHERE e.contributor_record_id=r.record_id)
            OR EXISTS(SELECT 1 FROM progression_edges e WHERE e.referenced_record_id=r.record_id
                      AND e.kind='prerequisite')
            OR {explicit_out}

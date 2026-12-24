@@ -2454,6 +2454,25 @@
               "kind"
             ],
             "type": "object"
+          },
+          {
+            "description": "Access to a class spell list, independent of spell slots, cantrips,\nand individual spells learned or prepared from that list.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spell_list"
+                ],
+                "type": "string"
+              },
+              "tradition": {
+                "$ref": "#/components/schemas/SpellTradition"
+              }
+            },
+            "required": [
+              "tradition",
+              "kind"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -2507,6 +2526,29 @@
       },
       "CapabilityGuard": {
         "oneOf": [
+          {
+            "properties": {
+              "class_tradition": {
+                "properties": {
+                  "source": {
+                    "$ref": "#/components/schemas/ClassTraditionSource"
+                  },
+                  "tradition": {
+                    "$ref": "#/components/schemas/SpellTradition"
+                  }
+                },
+                "required": [
+                  "source",
+                  "tradition"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "class_tradition"
+            ],
+            "type": "object"
+          },
           {
             "description": "The enabled alternatives are disjunctive. Otherwise selects the\ncomplementary benefit when none of the alternatives applies.",
             "properties": {
@@ -3639,6 +3681,9 @@
       },
       "ClassAdvancementView": {
         "properties": {
+          "casting": {
+            "$ref": "#/components/schemas/ClassCastingView"
+          },
           "features_state": {
             "$ref": "#/components/schemas/QueryFieldState"
           },
@@ -3666,6 +3711,51 @@
           "unplaced_features",
           "features_state",
           "unavailable_schedules"
+        ],
+        "type": "object"
+      },
+      "ClassCastingNoteView": {
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/RecordTitleLinkView"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "rule"
+        ],
+        "type": "object"
+      },
+      "ClassCastingView": {
+        "description": "Daily totals from the class journal, shared by class and feature visits.\nThey are not additive grants and have no drawable destinations.",
+        "properties": {
+          "feature": {
+            "$ref": "#/components/schemas/RecordTitleLinkView"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/ClassCastingNoteView"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionGrantTableView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "feature",
+          "source",
+          "tables",
+          "notes"
         ],
         "type": "object"
       },
@@ -4046,6 +4136,14 @@
           "traditions"
         ],
         "type": "object"
+      },
+      "ClassTraditionSource": {
+        "enum": [
+          "bloodline",
+          "patron",
+          "eidolon"
+        ],
+        "type": "string"
       },
       "ClassUnavailableScheduleView": {
         "properties": {
@@ -6622,6 +6720,62 @@
         ],
         "type": "object"
       },
+      "ContributionMember": {
+        "enum": [
+          "standard",
+          "surface"
+        ],
+        "type": "string"
+      },
+      "ContributionRole": {
+        "description": "Only direct awards can have a contributing input. Walking those inputs\nwould turn contextual evidence into an ordinary progression path.",
+        "enum": [
+          "offers",
+          "conditional_grants"
+        ],
+        "type": "string"
+      },
+      "Contributor": {
+        "description": "Verified immediate input to one receipt. Provider, target, trigger and\noccurrence belong to the enclosing grant.",
+        "properties": {
+          "member": {
+            "$ref": "#/components/schemas/ContributionMember"
+          },
+          "option": {
+            "description": "Authored actor property or exact feature token consumed by this provider.",
+            "type": "string"
+          },
+          "prior": {
+            "$ref": "#/components/schemas/PriorPrompt",
+            "description": "The mind-hosted prompt is independent of the provider's local selector.\nIt supplies the first pick at dedication and restricts a later pick."
+          },
+          "producer": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "producer_field": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/DeferredGrantScope"
+          },
+          "selector": {
+            "description": "Local ChoiceSet supplying this grant from a pool of earlier contributions.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "producer",
+          "producer_field",
+          "scope",
+          "option",
+          "selector"
+        ],
+        "type": "object"
+      },
       "CoreFallbackReason": {
         "enum": [
           "unmodelled_kind",
@@ -7315,7 +7469,12 @@
           "gunslinger_way",
           "thaumaturge_dedication",
           "thaumaturge_implement",
-          "adept_benefit"
+          "remaining_implement",
+          "third_implement",
+          "adept_benefit",
+          "psychic_first_cantrip",
+          "psychic_dedication",
+          "different_mind"
         ],
         "type": "string"
       },
@@ -8004,6 +8163,13 @@
             "type": "object"
           },
           {
+            "description": "Membership is the ordered Receive occurrences under this slot.",
+            "enum": [
+              "contributed_records"
+            ],
+            "type": "string"
+          },
+          {
             "description": "A missing entry is an unavailable or unverified source option.",
             "properties": {
               "literals": {
@@ -8050,48 +8216,6 @@
           "artifact_generation",
           "current",
           "projected"
-        ],
-        "type": "object"
-      },
-      "EarlierChoice": {
-        "description": "Exact earlier prompt consumed by a receipt. Provider, target, trigger and\noccurrence belong to the enclosing grant.",
-        "properties": {
-          "excludes": {
-            "description": "An option cannot be selected if this feature is already present.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "option": {
-            "description": "Authored actor property or exact feature token consumed by this provider.",
-            "type": "string"
-          },
-          "producer": {
-            "$ref": "#/components/schemas/RecordKey"
-          },
-          "producer_field": {
-            "type": "string"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/DeferredGrantScope"
-          },
-          "selector": {
-            "description": "Local ChoiceSet supplying this grant from a pool of earlier contributions.",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "producer",
-          "producer_field",
-          "scope",
-          "option",
-          "selector",
-          "excludes"
         ],
         "type": "object"
       },
@@ -18834,6 +18958,25 @@
         ],
         "type": "object"
       },
+      "PriorPrompt": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "flag": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/RecordKey"
+          }
+        },
+        "required": [
+          "owner",
+          "field",
+          "flag"
+        ],
+        "type": "object"
+      },
       "ProficiencyChange": {
         "enum": [
           "grant_minimum",
@@ -19853,6 +19996,10 @@
           "receipt": {
             "$ref": "#/components/schemas/Receipt"
           },
+          "spell_class": {
+            "description": "The class whose levels govern this spell award, when applicable.",
+            "type": "string"
+          },
           "timing": {
             "$ref": "#/components/schemas/OutcomeTiming"
           }
@@ -19885,6 +20032,69 @@
           "rank_changes"
         ],
         "type": "string"
+      },
+      "ProgressionContributionView": {
+        "properties": {
+          "decision_id": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "guidance": {
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/ProgressionSubjectView"
+          },
+          "input_condition": {
+            "type": "string"
+          },
+          "input_label": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "junction": {
+            "type": "string"
+          },
+          "member_label": {
+            "type": "string"
+          },
+          "picks": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProgressionSubjectView"
+          },
+          "rank": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "restriction": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ContributionRole"
+          }
+        },
+        "required": [
+          "role",
+          "decision_id",
+          "group_id",
+          "provider",
+          "input",
+          "instruction",
+          "junction",
+          "input_label",
+          "input_condition",
+          "guidance"
+        ],
+        "type": "object"
       },
       "ProgressionDepth": {
         "enum": [
@@ -20608,6 +20818,9 @@
       },
       "ProgressionGraphLinkView": {
         "properties": {
+          "contribution": {
+            "$ref": "#/components/schemas/ProgressionContributionView"
+          },
           "neighbor": {
             "$ref": "#/components/schemas/ProgressionSubjectView"
           },
@@ -20623,6 +20836,16 @@
       },
       "ProgressionGraphPageView": {
         "properties": {
+          "casting": {
+            "$ref": "#/components/schemas/ClassCastingView"
+          },
+          "contributions": {
+            "description": "Outgoing awards of other providers whose immediate input is this record.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionGraphLinkView"
+            },
+            "type": "array"
+          },
           "dependents": {
             "items": {
               "$ref": "#/components/schemas/ProgressionEntryView"
@@ -20789,6 +21012,24 @@
           }
         ]
       },
+      "ProgressionMatchesView": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionSearchAction"
+            },
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/SearchPageView"
+          }
+        },
+        "required": [
+          "page",
+          "actions"
+        ],
+        "type": "object"
+      },
       "ProgressionModifierView": {
         "properties": {
           "key": {
@@ -20892,6 +21133,7 @@
           "conditional_choices",
           "conditional_grants",
           "feature_choices",
+          "spell_choices",
           "granted_features",
           "proficiencies",
           "spellcasting",
@@ -20936,6 +21178,10 @@
           },
           "selection": {
             "$ref": "#/components/schemas/OutcomeSelection"
+          },
+          "spell_search": {
+            "$ref": "#/components/schemas/ReferenceFilterActionView",
+            "description": "Editable browsing only. The spells matched by this predicate are not destinations."
           },
           "timing": {
             "$ref": "#/components/schemas/OutcomeTiming"
@@ -21327,6 +21573,61 @@
             "type": "object"
           },
           {
+            "description": "Page matching paths for one Search result in this reference generation.",
+            "properties": {
+              "filter": {
+                "$ref": "#/components/schemas/QueryPredicateInputSchema"
+              },
+              "kind": {
+                "enum": [
+                  "search_matches"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "filter",
+              "number",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "contributor": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "decision": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "contribution"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              },
+              "target": {
+                "$ref": "#/components/schemas/RecordKey"
+              }
+            },
+            "required": [
+              "contributor",
+              "decision",
+              "target",
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "exclude_archetype_offers": {
                 "type": "boolean"
@@ -21521,6 +21822,12 @@
           },
           "source": {
             "type": "string"
+          },
+          "spell_rank": {
+            "description": "Base rank of the record, independent of acquisition level and list rank.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -22100,6 +22407,27 @@
           {
             "allOf": [
               {
+                "$ref": "#/components/schemas/ProgressionMatchesView"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "search_matches"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
                 "$ref": "#/components/schemas/ProgressionOverviewView"
               },
               {
@@ -22559,6 +22887,53 @@
           }
         ]
       },
+      "ProgressionSearchAction": {
+        "properties": {
+          "clause_id": {
+            "type": "string"
+          },
+          "contributor": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "contributor_label": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/QueryRelationshipDirection"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "provider_label": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ContributionRole"
+          },
+          "target": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "target_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clause_id",
+          "direction",
+          "role",
+          "decision",
+          "provider",
+          "contributor",
+          "target",
+          "provider_label",
+          "contributor_label",
+          "target_label"
+        ],
+        "type": "object"
+      },
       "ProgressionSelectorView": {
         "properties": {
           "authored_notes": {
@@ -22799,7 +23174,12 @@
           "artifact_generation": {
             "type": "string"
           },
+          "canonical_key": {
+            "description": "Set only for a historical key verified against an indexed occurrence.",
+            "type": "string"
+          },
           "key": {
+            "description": "Exact request key, including for links published by older releases.",
             "type": "string"
           },
           "result": {
@@ -22922,6 +23302,10 @@
               }
             ]
           },
+          "spell_search": {
+            "$ref": "#/components/schemas/ReferenceFilterActionView",
+            "description": "Optional editable browse action for a spell list. Its members are not neighbors."
+          },
           "subject": {
             "$ref": "#/components/schemas/ProgressionSubject"
           }
@@ -23034,6 +23418,15 @@
           "domain"
         ],
         "type": "object"
+      },
+      "PsiCantripRole": {
+        "enum": [
+          "standard",
+          "surface",
+          "deeper",
+          "deepest"
+        ],
+        "type": "string"
       },
       "QualifiedCompanionRequirement": {
         "oneOf": [
@@ -23321,6 +23714,49 @@
       },
       "QueryExpression": {
         "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "progression_contributor_anchor"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "contributor": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "kind": {
+                "enum": [
+                  "progression_with"
+                ],
+                "type": "string"
+              },
+              "provider": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              }
+            },
+            "required": [
+              "contributor",
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "description": "Fixed eligibility for the record picker.",
             "properties": {
@@ -23628,6 +24064,49 @@
       },
       "QueryExpressionInputSchema": {
         "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "progression_contributor_anchor"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "contributor": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "kind": {
+                "enum": [
+                  "progression_with"
+                ],
+                "type": "string"
+              },
+              "provider": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ContributionRole"
+              }
+            },
+            "required": [
+              "contributor",
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "description": "Fixed eligibility for the record picker.",
             "properties": {
@@ -24491,11 +24970,11 @@
       },
       "Receipt": {
         "properties": {
+          "contributor": {
+            "$ref": "#/components/schemas/Contributor"
+          },
           "declaration": {
             "$ref": "#/components/schemas/AwardDeclaration"
-          },
-          "earlier": {
-            "$ref": "#/components/schemas/EarlierChoice"
           },
           "field": {
             "type": "string"
@@ -24508,6 +24987,10 @@
           },
           "role": {
             "$ref": "#/components/schemas/ReceiptRole"
+          },
+          "spell": {
+            "$ref": "#/components/schemas/SpellBenefit",
+            "description": "The spell's printed rank and traditions remain properties of the target."
           },
           "substitution": {
             "$ref": "#/components/schemas/FeatSubstitution"
@@ -28179,6 +28662,10 @@
             },
             "type": "array"
           },
+          "progression_matches": {
+            "$ref": "#/components/schemas/ProgressionMatchesView",
+            "description": "First page of distinct focused routes proved by the result filter."
+          },
           "record": {
             "$ref": "#/components/schemas/RecordSummaryView"
           },
@@ -31164,6 +31651,140 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SpellBenefit": {
+        "description": "What this particular route supplies. List access is neither an extra\nspell slot nor a choice of one item from the deity's list.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "psi_cantrip"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/PsiCantripRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "repertoire"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "devotion"
+                ],
+                "type": "string"
+              },
+              "requires_font": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DivineFont"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "requires_font",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "arcane_innate_at_will"
+                ],
+                "type": "string"
+              },
+              "legendary_arcana": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "master_arcana": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
+              "master_arcana",
+              "legendary_arcana",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ritual"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "cleric_list"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
               "kind"
             ],
             "type": "object"

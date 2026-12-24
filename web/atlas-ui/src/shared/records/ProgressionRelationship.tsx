@@ -32,6 +32,23 @@ export function ProgressionDisclosure({
   );
 }
 
+export function ProgressionProviderColumns({
+  count,
+  hasTiming,
+}: {
+  count: number;
+  hasTiming: () => boolean;
+}) {
+  if (count < 3 || count > 8 || !hasTiming()) return null;
+  return (
+    <div className="record-progression__columns" aria-hidden="true">
+      <span>Provider</span>
+      <span>Access</span>
+      <span>Level</span>
+    </div>
+  );
+}
+
 export function ProgressionRelationshipIdentity({
   title,
   className,

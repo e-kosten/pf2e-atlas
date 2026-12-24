@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { SearchResultRow } from "../../generated/atlas";
@@ -8,6 +9,8 @@ import {
 } from "../../test/fixtures";
 import { SearchMatchContext } from "./SearchMatchContext";
 import { ReaderMatchNavigation } from "./ReaderMatchNavigation";
+import { RouterTestContext } from "../../test/router";
+import { progressionLocation } from "../../app/progressionLocation";
 
 const navigation = activityFixture("Breath Fire", "actors:firewyrm").navigation;
 const row: SearchResultRow = {
@@ -35,6 +38,77 @@ function renderMatches(
     onNavigate,
   };
 }
+
+it("links each distinct contributed choice to its focused provider and respects hidden matches", () => {
+  const provider = "feats-srd:HkbP5zbN2meRiP7w";
+  const target = "spells-srd:sUr5KCpeE6AXfvPp";
+  const contributor = "classfeatures:8dAm3ULUqaK4N5a7";
+  const action = {
+    provider,
+    contributor,
+    target,
+    role: "offers" as const,
+    decision: "/system/rules/1",
+    clause_id: "choice",
+    direction: "outgoing" as const,
+    provider_label: "Psi Development",
+    contributor_label: "The Tangible Dream",
+    target_label: "Imaginary Weapon",
+  };
+  const props = {
+    row: {
+      record: summaryFixture(target, "Imaginary Weapon"),
+      relationship_evidence: [],
+      matches: [],
+      progression_matches: {
+        page: {
+          number: 1,
+          size: 3,
+          total: 2,
+          count: 2,
+          has_more: false,
+          next_page: null,
+        },
+        actions: [
+          action,
+          {
+            ...action,
+            provider: "feats-srd:KgD26HpSrKyciB8f",
+            provider_label: "Parallel Breakthrough",
+          },
+        ],
+      },
+    },
+    filter: { kind: "progression_with" as const, role: "offers" as const, contributor },
+    generation: "current",
+  };
+  const client = new QueryClient();
+  const view = render(
+    <RouterTestContext>
+      <QueryClientProvider client={client}>
+        <SearchMatchContext {...props} matchDisplay="sections" />
+      </QueryClientProvider>
+    </RouterTestContext>,
+  );
+  const links = screen.getAllByRole("link", { name: /View choice/ });
+  expect(links).toHaveLength(2);
+  expect(links[0]).toHaveAccessibleName(
+    "View choice for Psi Development with The Tangible Dream",
+  );
+  const params = parseSearchParams(
+    new URL(links[0].getAttribute("href")!, "http://localhost").search,
+  );
+  expect(progressionLocation(params)).toMatchObject({
+    subject: { kind: "record", record_key: provider },
+    focus: { provider, contributor, target, decision: action.decision, role: "offers" },
+  });
+  view.rerender(
+    <RouterTestContext>
+      <SearchMatchContext {...props} matchDisplay="hidden" />
+    </RouterTestContext>,
+  );
+  expect(screen.queryByRole("region", { name: "Matching progression" })).toBeNull();
+});
 
 it("shows named locations and excerpts with exact native destinations and deliberate primary navigation", () => {
   const { onNavigate } = renderMatches({ row, query: "fire" });

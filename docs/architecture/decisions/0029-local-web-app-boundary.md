@@ -280,6 +280,15 @@ The incoming Records page uses a separate scoped read and can recover
 independently. Opening the reader loads record detail and uses its own
 presentation contract.
 
+A spell pool’s `spell_search` action carries an editable predicate.
+A spell list is a shared Progression subject. Its own `spell_search`
+action opens the base list from the subject or the selected graph node.
+Both use the same predicates as the class reader. Only verified named
+awards have record destinations. The class advancement
+and the bound feature expose the same `casting` projection. Scoped feature
+reads include it on the first outgoing Outcomes page. The class uses its
+existing advancement view. A schedule adds no drawable rows.
+
 Browser native ancestry links carry the pool name in the ancestry mechanism.
 Keep distinct pools and notes visible and retain the full pool name in connection
 details. CLI reads keep the existing pool note. The Finder directory supplies

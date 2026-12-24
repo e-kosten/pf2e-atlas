@@ -2,7 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useDesktopTab } from "./DesktopTabContext";
 import type { ProgressionSubject } from "../generated/atlas";
-import type { ProgressionMode, ProgressionResultsOrigin } from "./progressionLocation";
+import type {
+  ProgressionFocus,
+  ProgressionMode,
+  ProgressionResultsOrigin,
+} from "./progressionLocation";
 import { AtlasLink } from "./AtlasLink";
 import {
   charactersDestination,
@@ -19,6 +23,7 @@ export function CharactersMenu({ active }: { active: boolean }) {
   const { data: lastSubject } = useQuery<{
     subject: ProgressionSubject;
     mode?: ProgressionMode;
+    focus?: ProgressionFocus;
     visit: string;
     resultsOrigin?: ProgressionResultsOrigin;
   }>({
@@ -28,7 +33,11 @@ export function CharactersMenu({ active }: { active: boolean }) {
   });
   const progression = lastSubject
     ? {
-        ...progressionDestination(lastSubject.subject, lastSubject.mode),
+        ...progressionDestination(
+          lastSubject.subject,
+          lastSubject.mode,
+          lastSubject.focus,
+        ),
         resetScroll: false,
         state: {
           atlasProgressionVisit: lastSubject.visit,

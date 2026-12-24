@@ -6,7 +6,7 @@ import {
   progressionResultsDestination,
 } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
-import type { ProgressionMode } from "../../app/progressionLocation";
+import type { ProgressionMode, ProgressionFocus } from "../../app/progressionLocation";
 import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 
@@ -18,6 +18,7 @@ export type SubjectActivation = {
   fromResults?: boolean;
   trigger: HTMLElement;
   sourceId: string;
+  focus?: ProgressionFocus;
 };
 
 export const ProgressionActivation = createContext<{
@@ -57,6 +58,7 @@ export function ProgressionSubjectLink({
   finderResult,
   fromResults,
   mode,
+  focus,
   onActivate,
 }: {
   subject: ProgressionSubject;
@@ -67,10 +69,11 @@ export function ProgressionSubjectLink({
   fromResults?: boolean;
   mode?: ProgressionMode;
   onActivate?: () => void;
+  focus?: ProgressionFocus;
 }) {
   const context = useContext(ProgressionActivation);
   const effectiveMode = mode ?? context?.mode;
-  const link = progressionDestination(subject, effectiveMode);
+  const link = progressionDestination(subject, effectiveMode, focus);
   const sourceId = useId();
   const pending = context?.pending;
   const local = pending && pending.sourceId === sourceId;
@@ -89,6 +92,7 @@ export function ProgressionSubjectLink({
             destination: subject,
             label,
             mode: effectiveMode,
+            focus,
             link,
             fromResults,
             trigger: event.currentTarget,

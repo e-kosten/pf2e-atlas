@@ -20,6 +20,11 @@ pub(crate) struct PreparedFilter {
     selections: Vec<(QueryRecordSelection, CheckedRelationshipSelection)>,
 }
 
+pub struct AwardProofPage {
+    pub proofs: Vec<atlas_index::query::AwardProof>,
+    pub page: crate::SearchPageInfo,
+}
+
 impl AtlasRetrievalService {
     pub fn connected_record_keys(
         &self,
@@ -74,29 +79,50 @@ impl AtlasRetrievalService {
         &self,
         predicate: &QueryPredicate,
     ) -> Result<atlas_index::SourceSummaryBatch, SearchError> {
-        fn collect(predicate: &QueryPredicate, keys: &mut Vec<RecordKey>) {
-            if keys.len() >= atlas_domain::QueryLimits::default().relationship_leaves {
+        fn collect(predicate: &QueryPredicate, keys: &mut Vec<RecordKey>, remaining: &mut usize) {
+            // Query validation bounds leaves. Each direct contribution can
+            // supply two distinct keys, including in a negated or unused arm.
+            // The editor also asks for labels before a draft passes validation.
+            if *remaining == 0 {
                 return;
             }
+            let mut add = |key: &RecordKey| {
+                if !keys.contains(key) {
+                    keys.push(key.clone());
+                }
+            };
             match &predicate.expression {
                 QueryExpression::ProgressionFrom { record_key, .. } => {
-                    if !keys.contains(record_key) {
-                        keys.push(record_key.clone());
+                    *remaining -= 1;
+                    add(record_key);
+                }
+                QueryExpression::ProgressionWith {
+                    contributor,
+                    provider,
+                    ..
+                } => {
+                    *remaining -= 1;
+                    add(contributor);
+                    if let Some(key) = provider {
+                        add(key);
                     }
                 }
                 QueryExpression::AllOf { children } | QueryExpression::AnyOf { children } => {
                     for child in children {
-                        collect(child, keys);
+                        collect(child, keys, remaining);
                     }
                 }
                 QueryExpression::Not { predicate }
                 | QueryExpression::Exists { predicate, .. }
-                | QueryExpression::RelatedMatch { predicate, .. } => collect(predicate, keys),
+                | QueryExpression::RelatedMatch { predicate, .. } => {
+                    collect(predicate, keys, remaining)
+                }
                 _ => {}
             }
         }
         let mut keys = Vec::new();
-        collect(predicate, &mut keys);
+        let mut remaining = atlas_domain::QueryLimits::default().relationship_leaves;
+        collect(predicate, &mut keys, &mut remaining);
         Ok(self.index.read_summaries(&keys)?)
     }
 
@@ -203,6 +229,34 @@ impl AtlasRetrievalService {
             selected_name,
         })
     }
+    pub fn award_proofs(
+        &self,
+        filter: &QueryPredicate,
+        keys: &[RecordKey],
+        page: crate::SearchPage,
+    ) -> Result<std::collections::BTreeMap<RecordKey, AwardProofPage>, SearchError> {
+        use atlas_domain::QueryRelationshipDirection;
+        let query = self.validate_filter(filter)?;
+        let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for proof in self
+            .index
+            .award_proofs(&query, keys, page.offset()?, page.size())?
+        {
+            let result = match proof.direction {
+                QueryRelationshipDirection::Incoming => &proof.provider,
+                QueryRelationshipDirection::Outgoing => &proof.target,
+            };
+            groups.entry(result.clone()).or_default().push(proof);
+        }
+        groups
+            .into_iter()
+            .map(|(key, proofs)| {
+                let page = crate::SearchPageInfo::from_page(page, proofs.len(), proofs[0].total)?;
+                Ok((key, AwardProofPage { page, proofs }))
+            })
+            .collect()
+    }
+
     pub fn relationship_proofs(
         &self,
         p: &QueryPredicate,

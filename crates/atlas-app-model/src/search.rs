@@ -236,12 +236,38 @@ pub struct SearchResultRow {
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub similarity: Option<crate::SimilarityEvidenceView>,
     pub relationship_evidence: Vec<RelationshipEvidenceView>,
+    /// First page of distinct focused routes proved by the result filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub progression_matches: Option<ProgressionMatchesView>,
     pub record: RecordSummaryView,
     pub matches: Vec<SearchWitnessView>,
     /// Display destinations coalesced across retrieval lanes; raw witnesses remain above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub matching_sections: Option<Vec<SearchMatchSectionView>>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressionMatchesView {
+    pub page: SearchPageView,
+    pub actions: Vec<ProgressionSearchAction>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressionSearchAction {
+    pub clause_id: String,
+    pub direction: atlas_domain::QueryRelationshipDirection,
+    pub role: atlas_domain::query::ContributionRole,
+    pub decision: String,
+    pub provider: atlas_domain::RecordKey,
+    pub contributor: atlas_domain::RecordKey,
+    pub target: atlas_domain::RecordKey,
+    pub provider_label: String,
+    pub contributor_label: String,
+    pub target_label: String,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

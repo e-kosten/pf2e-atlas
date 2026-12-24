@@ -10,6 +10,8 @@ pub const PROFICIENCY_GRANTS: &str = "proficiency_grants";
 pub const PROGRESSION_EFFECTS: &str = "progression_effects";
 /// Capability tokens and case-sensitive keys for deferred grants.
 pub const PROGRESSION_EFFECT_TARGET: &str = "progression_effects[].target";
+/// Exact key of the record contributing to an addressed award.
+pub const PROGRESSION_EFFECT_CONTRIBUTOR: &str = "progression_effects[].contributor";
 
 /// Root collection of modeled feat skill prerequisites.
 pub const SKILL_PREREQUISITES: &str = "feat.skill_prerequisites";
@@ -117,6 +119,39 @@ impl ProgressionLinkType {
     ];
 }
 
+/// Only direct awards can have a contributing input. Walking those inputs
+/// would turn contextual evidence into an ordinary progression path.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContributionRole {
+    Offers,
+    ConditionalGrants,
+}
+
+impl ContributionRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Offers => "offers",
+            Self::ConditionalGrants => "conditional_grants",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Offers, Self::ConditionalGrants]
+            .into_iter()
+            .find(|role| role.as_str() == value)
+    }
+}
+
+// Omit an unused provider. An explicitly supplied value must be a key,
+// because silently accepting null would widen a two-input predicate.
+fn provider_key<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<crate::RecordKey>, D::Error> {
+    crate::RecordKey::deserialize(deserializer).map(Some)
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueryPredicate {
@@ -131,6 +166,20 @@ pub struct QueryPredicate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum QueryExpression {
+    ProgressionContributorAnchor {
+        role: ContributionRole,
+    },
+    ProgressionWith {
+        contributor: crate::RecordKey,
+        role: ContributionRole,
+        #[serde(
+            default,
+            deserialize_with = "provider_key",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        provider: Option<crate::RecordKey>,
+    },
     /// Fixed eligibility for the record picker.
     ProgressionFromAnchor {
         #[cfg_attr(feature = "openapi", schema(value_type = Vec<ProgressionLinkType>, min_items = 1))]

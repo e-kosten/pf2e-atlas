@@ -104,9 +104,11 @@ pub(super) fn pools(
         result.push(entry);
     }
     if grants.contains(&ProgressionAccessKind::FixedGrant) {
+        let title = super::qualification::spell_class(&record.key)
+            .map(|class| format!("{class} class spells"));
         result.push(pool(
             Pool::FixedGrants,
-            "Granted feats and features",
+            title.as_deref().unwrap_or("Fixed grants"),
             Vec::new(),
         ));
     }
@@ -1013,7 +1015,7 @@ impl<'a> AccessRow<'a> {
         }
         if let Source::Grant(grant) = self.source {
             let witness = self.id.as_str();
-            let (mechanism, route_level, evidence) = occurrence::indexed_facts(
+            let (mechanism, route_level, mut evidence) = occurrence::indexed_facts(
                 grant.access_kind()?,
                 None,
                 Some(&grant.evidence()),
@@ -1022,6 +1024,24 @@ impl<'a> AccessRow<'a> {
                 None,
                 witness,
             )?;
+            if grant.award.receipt.spell.is_some() {
+                let field = atlas_record::progression::access::description();
+                if grant.award.receipt.field == field {
+                    if let Some(proof) = evidence.first_mut() {
+                        proof.occurrence.clone_from(&grant.award.receipt.occurrence);
+                    }
+                } else if grant.award.proof.supporting.iter().any(|f| f == field) {
+                    evidence.push(occurrence::evidence_view(
+                        atlas_app_model::ProgressionRouteEvidenceKind::Grant,
+                        &SourceContentLocator {
+                            record: grant.owner.clone(),
+                            field: field.into(),
+                            owners: vec![],
+                        },
+                        grant.award.receipt.occurrence.as_deref(),
+                    ));
+                }
+            }
             return Some(occurrence::occurrence(
                 &grant.owner,
                 &grant.award.receipt.target,

@@ -160,6 +160,9 @@ impl SqliteIndexReader {
         {
             return Err(invalid());
         }
+        if !schedule.casting_is_bound() {
+            return Err(invalid());
+        }
         Ok(Some(schedule))
     }
 }

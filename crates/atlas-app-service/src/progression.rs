@@ -248,6 +248,46 @@ impl AtlasAppService {
                         limit,
                     )?,
                 },
+                ProgressionRead::SearchMatches { filter, number } => {
+                    let matches = crate::search_pages::progression_matches(
+                        retrieval,
+                        &filter,
+                        std::slice::from_ref(&key),
+                        number,
+                    )?
+                    .remove(&key)
+                    .ok_or_else(|| {
+                        AppServiceError::invalid_request(
+                            "No matching progression paths on this page.",
+                        )
+                    })?;
+                    ProgressionResult::SearchMatches(matches)
+                }
+                ProgressionRead::Contribution {
+                    contributor,
+                    decision,
+                    target,
+                    role,
+                } => {
+                    let paths = retrieval.focused_contribution(
+                        &key,
+                        &contributor,
+                        &decision,
+                        role,
+                        &target,
+                    )?;
+                    let mut page = atlas_app_model::ProgressionGraphPageView::default();
+                    page.links = graph::contribution_links(retrieval, paths, &mut page.prompts)?;
+                    ProgressionResult::Graph {
+                        page,
+                        subject: atlas_app_model::ProgressionSubject::Record {
+                            record_key: key.to_string(),
+                        },
+                        direction: ProgressionPathDirection::Outgoing,
+                        offset: 0,
+                        scope: Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
+                    }
+                }
                 ProgressionRead::Graph {
                     direction,
                     offset,
@@ -689,7 +729,7 @@ fn companion_capabilities(
             add_companion_capabilities(&overview.prerequisites, &mut capabilities);
             page(&overview.required_by, &mut capabilities);
         }
-        ProgressionResult::Family(_) => {}
+        ProgressionResult::Family(_) | ProgressionResult::SearchMatches(_) => {}
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => {
             add_companion_capabilities(prerequisites, &mut capabilities);
@@ -908,6 +948,7 @@ fn record_identity(record: &SourceRecordSummary) -> atlas_app_model::Progression
         _ => Category::Other,
     };
     atlas_app_model::ProgressionRecordIdentityView {
+        spell_rank: spell_rank(record),
         category,
         kind: crate::projection::kind_label(kind),
         source: record
@@ -1119,7 +1160,16 @@ fn finder_requirement_labels(
         .map(|(owner, key, expression)| {
             let mut view = requirement_label(expression, &titles);
             if projected.insert(key) {
-                view.fact = Some(requirement_facts::body(expression));
+                let mut fact = requirement_facts::body(expression);
+                // Finder describes the shared subject. Individual leaves keep
+                // their source qualification and locator in the proof tree.
+                if let ProgressionRequirementBody::Casting {
+                    requirement: CastingRequirement::NamedSpell { qualification, .. },
+                } = &mut fact
+                {
+                    *qualification = None;
+                }
+                view.fact = Some(fact);
             }
             (
                 expression.subject_context(owner).cloned(),
@@ -1301,6 +1351,7 @@ impl<'a> RequirementViews<'a> {
 }
 
 struct RequirementLabel {
+    alias: Option<String>,
     fact: Option<ProgressionRequirementBody>,
     label: String,
     link_suffix: Option<String>,
@@ -1426,7 +1477,25 @@ fn requirement_label(
         }
         record_key.clone()
     });
+    // Use the same title on forward and reverse visits, even when the
+    // first source uses an older name or spells out the intrinsic trait.
+    let alias = if let Expr::Test(EntryTest::Casting {
+        requirement: CastingRequirement::NamedSpell {
+            record_key, access, ..
+        },
+        evidence: CastingEvidence::NamedSpell { name, .. },
+    }) = expression
+    {
+        let title = titles.get(record_key).unwrap_or(name);
+        Some(std::mem::replace(
+            &mut label,
+            named_spell_label(title, *access),
+        ))
+    } else {
+        None
+    };
     RequirementLabel {
+        alias,
         fact: None,
         label,
         link_suffix,
@@ -1655,12 +1724,22 @@ fn record_title(summary: &SourceRecordSummary) -> String {
         .unwrap_or_else(|| "Unnamed record".to_owned())
 }
 
+fn spell_rank(summary: &SourceRecordSummary) -> Option<u8> {
+    (summary.level_basis == Some(atlas_domain::SourceLevelBasis::SpellRank))
+        .then(|| numeric_level(summary))
+        .flatten()
+}
+
 fn display_level(summary: &SourceRecordSummary) -> Option<u8> {
     // Search summaries also expose spell ranks through the numeric level field.
     // Only levels can describe the printed level of a progression subject.
     if summary.level_basis == Some(atlas_domain::SourceLevelBasis::SpellRank) {
         return None;
     }
+    numeric_level(summary)
+}
+
+fn numeric_level(summary: &SourceRecordSummary) -> Option<u8> {
     summary
         .level
         .as_value()
@@ -1674,6 +1753,27 @@ fn proficiency_rank_label(rank: ProficiencyRank) -> &'static str {
         ProficiencyRank::Expert => "Expert",
         ProficiencyRank::Master => "Master",
         ProficiencyRank::Legendary => "Legendary",
+    }
+}
+
+fn named_spell_label(title: &str, access: Option<atlas_domain::NamedSpellAccess>) -> String {
+    use atlas_domain::{NamedSpellAccess, SpellGrant};
+    match access {
+        None => format!("Can cast {title}"),
+        Some(NamedSpellAccess::FromSpellSlot) => format!("Can cast {title} from a spell slot"),
+        Some(NamedSpellAccess::InRepertoire) => format!("{title} in your spell repertoire"),
+        Some(NamedSpellAccess::Granted { grant }) => {
+            let kind = match grant {
+                SpellGrant::Bloodline => "a bloodline",
+                SpellGrant::Curriculum => "a curriculum",
+                SpellGrant::Devotion => "a devotion",
+                SpellGrant::Domain => "a domain",
+                SpellGrant::InitialRevelation => "an initial revelation",
+                SpellGrant::Order => "an order",
+                SpellGrant::Warden => "a warden",
+            };
+            format!("Has {title} as {kind} spell")
+        }
     }
 }
 

@@ -1,8 +1,8 @@
 # Source research and pinned data
 
-Read this guide when changing the source pin, generated models, corpus probes or
-embedding/storage diagnostics. Commands run from the repository root. These
-procedures are separate from ordinary frontend iteration.
+Use this guide to [review progression rules](#review-progression-declarations),
+change the source pin or generated models, or run corpus, embedding and storage
+diagnostics. Run commands from the repository root.
 
 ## Pinned PF2E Data
 
@@ -223,7 +223,8 @@ rank such as legendary could compile in the prerequisite and still be wrong.
    which changed their evidence and which are deliberately deferred.
    Check intentional residual wording and implicit options. Record unresolved
    questions and untraced dependencies. Broaden the review when impact is
-   uncertain. People resolve disputed interpretations against the source.
+   uncertain. [Resolve disputed rules](#resolve-disputed-progression-rules)
+   before encoding a result.
 
 For an independent AI-assisted review, give an authorized read-only reviewer
 the affected owners and both sets of local evidence. Use the same checklist
@@ -236,6 +237,51 @@ test or use Atlas.
 > target identity where relevant. Separate definite mismatches from ambiguity
 > or missing evidence. Give expected and actual behavior for each finding.
 > List the cases reviewed and any gaps. Leave files unchanged.
+
+### Inventory spell grants on a source update
+
+Use Python 3.11 or later. Point `ATLAS_PF2E_SOURCE` at the pinned checkout
+used to prepare the private workspace. Run the [offline inventory](../../scripts/development/spell-inventory.py)
+once for each matching source and workspace pair. Keep the reports local
+because they contain source excerpts. Use distinct output names for each pin.
+
+```sh
+python3 scripts/development/spell-inventory.py snapshot .atlas/workspace.sqlite "$ATLAS_PF2E_SOURCE" --check > .atlas/spell-inventory.json
+python3 scripts/development/spell-inventory.py compare BEFORE.json AFTER.json
+```
+
+Replace `BEFORE.json` and `AFTER.json` with the two report paths. Review
+`issues` first, then the added and removed leads. Check owner, edition,
+field, exact target and conditions against the source. A text match alone
+cannot establish a grant. Prefer verified structured data. For a missing
+written fact, update the owner's declaration and test the case that
+distinguishes it from an example, prerequisite, open pool or another
+recipient’s spell. Recheck both directions after preparing the new source.
+
+### Resolve disputed progression rules
+
+1. Follow clear official rules and applicable errata for the edition under review,
+   even when Foundry differs. See the
+   [Psychic’s rank 10 slots](progression-rulings.md#psychic-rank-10-slots).
+2. If the wording permits multiple readings, adopt Foundry’s interpretation
+   when it fits the rules and gives a coherent result. Check what the automation
+   does in the disputed case. A `ChoiceSet` alone cannot establish that the
+   player gets a choice.
+3. If Foundry offers no reasonable interpretation, make an explicit Atlas
+   decision during source review.
+
+When a rule is ambiguous or sources disagree about an outcome, leave a comment
+beside the declaration or shared logic. If the ruling spans records, put the
+rationale in [progression rulings](progression-rulings.md) and point to it
+in the comment.
+Explain where the readings diverge, which rules, errata and pinned Foundry
+records you checked, what Atlas chose and why. Include a case that distinguishes
+the readings, as in [Second Adept](progression-rulings.md#second-adept).
+Revisit the decision when its sources change.
+
+Preserve the published wording. Encode one interpretation in Progression and
+test the distinguishing case. If evidence is missing or a record’s identity
+is uncertain, leave the link out until you can verify it.
 
 ## Prerequisite mapping review during a source upgrade
 
@@ -313,8 +359,9 @@ For a multiclass selector, verify the class named in its prose and any
 level cap against its `ChoiceSet` and corresponding `GrantItem`. Check
 class-archetype entries against their class restrictions and authored
 dedication slot, including the rule that supplies the exact dedication.
-Retain ambiguous source cases for review with the relevant record or page
-key. After refreshing the reference data, run the index validator and
+Keep the relevant record or page key for unverified references. Follow the
+[rule review procedure](#resolve-disputed-progression-rules) for disputed
+wording. After refreshing the reference data, run the index validator and
 inspect both sides of representative routes in Progression.
 
 For reviewed action mappings, verify the exact title and root action in

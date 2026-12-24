@@ -18,6 +18,7 @@ import { LoadingStatus } from "../ui/LoadingStatus";
 import { CompanionContext } from "./CompanionContext";
 import { ProgressionEntryEvidence } from "./ProgressionEntryEvidence";
 import { ProgressionError } from "./ProgressionError";
+import { graphSubject } from "./progressionGraphModel";
 import type { ConnectionExplanation } from "./progressionGraphInspection";
 import {
   accessRouteNotes,
@@ -30,6 +31,7 @@ import {
 } from "./progressionAccessPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
 import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
+import { ContributionSubject, DecisionHeading } from "./ProgressionContributions";
 import {
   connectionRuleLink,
   distinctRuleLinks,
@@ -145,6 +147,26 @@ export function ProgressionConnectionDetails({
             )}
           </div>
         )}
+        {explanation.contributions?.length && (
+          <div className="progression-graph__connection-fact progression-graph__decision">
+            <ContributionSubject
+              record={explanation.contributions[0].context.provider}
+            />
+            <DecisionHeading
+              context={explanation.contributions[0].context}
+              route={explanation.contributions[0].route}
+              guidance={null}
+            />
+            <div className="progression-graph__contribution">
+              <ContributionSubject
+                record={explanation.contributions[0].context.input}
+              />
+              <span className="record-progression__meta">
+                {explanation.contributions[0].context.input_label}
+              </span>
+            </div>
+          </div>
+        )}
         {prerequisiteSource && (
           <div className="progression-graph__connection-fact">
             <AtlasLink
@@ -171,6 +193,17 @@ export function ProgressionConnectionDetails({
             {routes.length > 0 && (
               <ul className="progression-graph__rows progression-graph__connection-routes">
                 {declarationRows(routes).map(({ route, count }) => {
+                  const contribution = explanation.contributions?.find(
+                    (draw) => draw.route.id === route.id,
+                  );
+                  const result = contribution?.result;
+                  const subject = result && graphSubject(result);
+                  const memberFacts =
+                    contribution &&
+                    [
+                      contribution.context.member_label,
+                      contribution.context.restriction,
+                    ].filter((value): value is string => !!value);
                   const provider =
                     "companion_provider" in route
                       ? route.companion_provider
@@ -195,7 +228,23 @@ export function ProgressionConnectionDetails({
                     !sharedOffer || !showTargetLevel || printed !== targetLevel;
                   return (
                     <li key={route.id} data-inspector-row={route.id}>
-                      {provider ? (
+                      {contribution ? (
+                        result && subject ? (
+                          <ContributionSubject
+                            record={{
+                              label: result.label,
+                              navigation: result.navigation,
+                              subject,
+                            }}
+                            facts={memberFacts}
+                          />
+                        ) : (
+                          <ProgressionRelationshipIdentity
+                            title={<strong>{result?.label ?? description}</strong>}
+                            facts={memberFacts}
+                          />
+                        )
+                      ) : provider ? (
                         <>
                           {provider.level != null && (
                             <div className="progression-graph__meta">
@@ -221,13 +270,14 @@ export function ProgressionConnectionDetails({
                           ]}
                         />
                       )}
-                      {[...accessRouteNotes(route), ...ancestryPoolNotes(route)].map(
-                        (note, index) => (
-                          <div className="progression-graph__meta" key={index}>
-                            {note}
-                          </div>
-                        ),
-                      )}
+                      {!contribution &&
+                        [...accessRouteNotes(route), ...ancestryPoolNotes(route)].map(
+                          (note, index) => (
+                            <div className="progression-graph__meta" key={index}>
+                              {note}
+                            </div>
+                          ),
+                        )}
                       {details && (
                         <>
                           <ProgressionEntryEvidence

@@ -169,6 +169,7 @@ fn spool_input_in(
     )?;
     let mut progression_index = atlas_record::progression::ProgressionIndex::new()
         .map_err(|error| IndexError::Invalid(error.to_owned()))?;
+    let mut access = atlas_record::progression::access::AccessPreparation::default();
     for source in &input.records {
         if crate::reference_pack_applies(
             input.context.reference_preparation.as_ref(),
@@ -176,7 +177,19 @@ fn spool_input_in(
             source.record.key().pack().as_str(),
         ) {
             progression_index.insert(&source.record, &source.source_path);
+            access
+                .observe(
+                    &atlas_record::progression::RuleInputs::read(&source.record),
+                    &source.content_hash,
+                    &source.content,
+                    &source.relationships,
+                )
+                .map_err(IndexError::Invalid)?;
         }
+    }
+    // Match ingest so class choices are present alongside any downstream grants.
+    for route in access.routes()?.0 {
+        spool.feat_access.push(&route)?;
     }
     for source in &input.records {
         let pack = input

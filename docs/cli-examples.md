@@ -443,6 +443,61 @@ by an earlier decision. Each step can use any of the selected types. The indirec
 under those types takes at least two steps. Prerequisites includes a verified
 class selection as one step from the selected option.
 
+Use `progression_with` to find a direct award from a contributor. For
+example, The Tangible Dream supplies the cantrip options for Psi Development.
+The first command finds offers involving that mind. The second limits the
+offers to Psi Development. The third finds the providers that offer Imaginary
+Weapon with The Tangible Dream.
+
+```bash
+atlas search --where 'progression_with("classfeatures:8dAm3ULUqaK4N5a7", "offers")'
+atlas search --where 'progression_with("classfeatures:8dAm3ULUqaK4N5a7", "offers", "feats-srd:HkbP5zbN2meRiP7w")'
+atlas search --where 'progression_effects.exists(e, e.operation == "deferred_grant" && e.selection == "named" && e.target == "spells-srd:sUr5KCpeE6AXfvPp" && e.contributor == "classfeatures:8dAm3ULUqaK4N5a7")'
+```
+
+The arguments are a contributor key, `offers` or `conditional_grants`, and an
+optional provider key. Both records must participate in the same award.
+Use `conditional_grants` for a benefit that applies without a new pick, such
+as Second Adept. Its effect selection is `automatic`. Effects without a
+contributor have `e.availability["contributor"] == "missing"`.
+
+Use `--detail=preview` or `--detail=full` with Search to see the provider,
+contributor and result on each matching path. For Similar, use `--explain`.
+When a result has more than three paths, run its printed `atlas graph
+occurrences --progression` command. JSON output includes the same command
+as `progression_matches.next_args` on that row. It keeps the original filter,
+result key, workspace and reference generation.
+
+Compare Parallel Breakthrough with the spells The Tangible Dream grants
+to a psychic. The first search offers Imaginary Weapon but excludes Astral
+Rain. The second includes both. The last command shows the psychic’s daily
+totals and the rules for its rank 10 slot.
+
+```bash
+atlas search --where 'progression_with("classfeatures:8dAm3ULUqaK4N5a7", "offers", "feats-srd:KgD26HpSrKyciB8f")'
+atlas search --where 'progression_from("classfeatures:8dAm3ULUqaK4N5a7", ["grants"], "direct")'
+atlas record progression classfeatures:iXwqJyBsjJNrKJae --direction outgoing-connections
+```
+
+An offer can also add a spell to the cleric list. For Sarenrae, inspect
+the `cleric_list` benefit and its rank on each receipt. To browse a whole
+tradition, filter the spells themselves.
+
+```bash
+atlas record progression deities:BNycwu3I21dTh4D9 --direction outgoing-connections --json
+atlas search --where 'kind == "cantrip" && "occult" in spell.traditions && spell.focus == false'
+```
+
+Find features that give access to the primal spell list. Use `fixed`
+for Druid Spellcasting and `automatic` for access that depends on a
+bloodline, patron or eidolon. The last query browses the base list.
+
+```bash
+atlas search --where 'progression_effects.exists(e, e.operation == "grant" && e.target == "primal spells" && e.selection == "fixed")'
+atlas search --where 'progression_effects.exists(e, e.operation == "grant" && e.target == "primal spells" && e.selection == "automatic")'
+atlas search --where 'kind in ["cantrip", "spell"] && "primal" in spell.traditions && spell.focus == false'
+```
+
 Use `feat.casting_prerequisites` to find authored casting requirements.
 Match the exact spell key and its access route in one condition. The
 availability checks make absent operands false within that condition, including

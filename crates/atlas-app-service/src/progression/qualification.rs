@@ -1,6 +1,7 @@
 //! Project the requirements of a selected access occurrence without rewriting the feat's own tree.
 mod normal;
 mod predicate;
+mod spells;
 pub(super) use predicate::{choice_labels::label as choice_label, label as option_label};
 
 pub(super) fn outcome_guard(expr: &atlas_domain::ActivationCondition) -> Option<String> {
@@ -74,6 +75,12 @@ pub(super) fn project<'a, 'r>(
                     &provider,
                     receipt.prompts.iter().cloned(),
                 );
+                if receipt.receipt.spell.is_some() {
+                    selection.named.insert(target.clone());
+                    if receipt.receipt.occurrence.is_some() {
+                        passage(&description(&provider));
+                    }
+                }
                 if let Some((locator, _)) = &receipt.proof.passage {
                     passage(locator);
                 }
@@ -165,6 +172,7 @@ pub(super) fn project<'a, 'r>(
         };
         match context {
             Route::Award(receipt) => {
+                spells::describe(route, &receipt.receipt, page.summaries.get(&target));
                 route.award = Some(Box::new(award_view(
                     receipt,
                     &page.summaries,
@@ -288,6 +296,10 @@ fn annotate_selections(
     }
 }
 
+pub(super) fn spell_class(provider: &RecordKey) -> Option<&'static str> {
+    atlas_record::progression::is_psychic_mind(provider).then_some("Psychic")
+}
+
 fn award_view(
     award: &Award,
     records: &BTreeMap<RecordKey, atlas_domain::SourceRecordSummary>,
@@ -327,6 +339,10 @@ fn award_view(
             .and_then(|expr| predicate::description(expr, evaluation))
     };
     ProgressionAwardView {
+        spell_class: receipt
+            .spell
+            .and_then(|_| spell_class(provider))
+            .map(str::to_owned),
         receipt: receipt.clone(),
         timing: award.timing,
         condition,

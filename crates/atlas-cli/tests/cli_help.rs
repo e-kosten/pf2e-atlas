@@ -64,6 +64,7 @@ fn command_surface_uses_catalog_cel_and_retires_normalized_flags() {
         );
     }
     let search = help(&["search"]);
+    assert!(search.contains("progression_with("));
     for flag in [
         "--where",
         "--kind",

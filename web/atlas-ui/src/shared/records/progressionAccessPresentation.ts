@@ -22,6 +22,11 @@ function declarationKey(route: ProgressionAccessOccurrenceView) {
     route.award?.timing,
     route.award?.description,
     route.award?.receipt.occurrence,
+    route.award?.receipt.contributor,
+    route.award?.receipt.spell,
+    // A contributor's condition distinguishes choice paths. Other declarations
+    // already expose their readable conditions in the description and details.
+    route.award?.receipt.contributor ? route.award.condition : undefined,
     route.evidence?.map(({ kind, navigation, occurrence }) => [
       kind,
       navigation,
@@ -125,7 +130,27 @@ export function providerComparison(
   nativeLabel?: string,
 ) {
   const first = routes[0];
-  if (!first || !("mechanism" in first) || first.kind !== "offer") return;
+  if (!first || !("mechanism" in first)) return;
+  // Spell ranks describe the benefit. Character levels belong in the same
+  // timing column as other routes, including when reading from the spell.
+  const spell = first.award?.receipt.spell;
+  if (spell && !first.award?.receipt.contributor && routes.length === 1) {
+    const level = routeLevel(first);
+    const spellClass = first.award?.spell_class;
+    const timing =
+      spellClass && level != null
+        ? spellClass + " level " + level
+        : first.kind === "offer" && level != null
+          ? "Offered at level " + level
+          : routeLevelFact(first);
+    return {
+      role: first.label,
+      timing,
+      notes: [...accessRouteNotes(first)],
+      paired: false,
+    };
+  }
+  if (first.kind !== "offer") return;
   const mechanism = first.mechanism;
   const daily =
     mechanism.kind === "selectable" &&
@@ -269,7 +294,11 @@ export function qualificationDetails(
   const declared = occurrence.mechanism.kind === "declared_grant";
   const receipt = occurrence.award?.receipt;
   const grant =
-    declared && (receipt?.declaration || receipt?.substitution || receipt?.earlier)
+    declared &&
+    (receipt?.declaration ||
+      receipt?.substitution ||
+      receipt?.contributor ||
+      receipt?.spell)
       ? occurrence.award
       : undefined;
   const unresolved = declared && !grant;

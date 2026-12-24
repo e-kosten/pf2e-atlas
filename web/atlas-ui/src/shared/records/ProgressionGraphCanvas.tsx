@@ -41,7 +41,7 @@ import {
   type GraphViewport,
   type PaintedGraph,
 } from "./progressionGraphCamera";
-import { cardLabel, cardMetadata } from "./progressionGraphCards";
+import { cardLabel } from "./progressionGraphCards";
 import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
 import {
   graphDirections,
@@ -49,6 +49,7 @@ import {
   type GraphDirection,
 } from "./progressionGraphModel";
 import {
+  cardMetadata,
   connectionStyles,
   connectionTreatment,
   downstreamConnections,

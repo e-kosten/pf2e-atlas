@@ -18,8 +18,8 @@ pub use rules::RuleInputs;
 mod identity;
 pub use identity::{
     ProgressionSubject, attribute_minimum, capability, capability_key, companion_capability,
-    companion_subject_key, proficiency_rank, selected_class_option, skill_rank,
-    skill_rank_subject_key,
+    companion_subject_key, legacy_subject_candidate, legacy_subject_key, proficiency_rank,
+    selected_class_option, skill_rank, skill_rank_subject_key,
 };
 mod mappings;
 mod outcomes;
@@ -90,6 +90,19 @@ pub const REFERENCE_INPUTS: [&str; 4] = [
     GRANT_EVIDENCE,
     GRANT_REVIEWS,
 ];
+
+/// Identifies a reviewed mind for labeling an existing grant pool. Membership
+/// alone never establishes that the grants survived source verification.
+pub fn is_psychic_mind(key: &RecordKey) -> bool {
+    matches!(
+        outcomes::CATALOG
+            .as_ref()
+            .ok()
+            .and_then(|c| c.get(key))
+            .and_then(|entry| entry.psychic.as_ref()),
+        Some(outcomes::admission::Psychic::Mind { .. })
+    )
+}
 
 /// The compiled catalog used by source preparation and contributor diagnostics.
 pub fn prerequisite_mappings() -> Result<&'static PrerequisiteMappings, &'static str> {

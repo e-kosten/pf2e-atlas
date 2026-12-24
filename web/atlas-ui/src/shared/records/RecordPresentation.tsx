@@ -477,7 +477,7 @@ export function RecordIdentity({
           )}
           {dependentFeatsLink && (
             <div className="record-reference__context">
-              <p>Progression: {dependentFeatsLink}</p>
+              <p>{dependentFeatsLink}</p>
             </div>
           )}
           {canonicalRecord && (

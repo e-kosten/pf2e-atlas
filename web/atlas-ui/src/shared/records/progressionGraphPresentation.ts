@@ -1,9 +1,19 @@
 import type { ProgressionPathAccessView } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
-import type { GraphRelation } from "./progressionGraphModel";
+import type { GraphRelation, GraphItem } from "./progressionGraphModel";
+
+export function cardMetadata(item: GraphItem) {
+  if (item.decision) return "With " + item.decision.input.label;
+  if (item.rank != null) return `Rank ${item.rank}`;
+  if (item.level != null) return `Level ${item.level}`;
+  if (item.kind === "authored_text") return "Source text";
+}
 
 type ConnectionRole =
   | ProgressionPathAccessView["kind"]
+  | "decision"
+  | "contribution"
+  | "conditional_grant"
   | "conditional_access"
   | "prerequisite"
   | "alternative";
@@ -12,6 +22,9 @@ export type ConnectionTreatment = ConnectionRole | "multiple";
 
 export const connectionStyles = {
   prerequisite: { label: "Prerequisite", dash: undefined },
+  decision: { label: "Choice", dash: "6 2 2 2" },
+  contribution: { label: "Contributes to", dash: "2 4" },
+  conditional_grant: { label: "Conditional grant", dash: "8 2 2 2 2 2" },
   conditional_access: { label: "Conditional access", dash: "7 3 2 3" },
   offer: { label: "Offer", dash: "10 4" },
   effect: { label: "Effect", dash: "5 2 3 2" },
@@ -34,13 +47,33 @@ export function connectionRole(route: ProgressionPathAccessView) {
     route.mechanism.selection.kind === "adopted_ancestry_feat"
   )
     return "conditional_access";
-  return route.kind === "effect" && route.outcome.effect.kind === "proficiency"
-    ? "grant"
-    : route.kind;
+  const receipt =
+    route.kind === "declared_grant"
+      ? route.award?.receipt
+      : route.kind === "effect" && route.outcome.effect.kind === "receive"
+        ? route.outcome.effect.value
+        : undefined;
+  if (receipt?.contributor) {
+    if (receipt.role === "offer") return "offer";
+    if (receipt.role === "conditional") return "conditional_grant";
+  }
+  if (route.kind !== "effect") return route.kind;
+  const { effect, selection } = route.outcome;
+  if (effect.kind === "proficiency") return "grant";
+  if (
+    effect.kind === "advancement" &&
+    effect.value.kind === "capability" &&
+    effect.value.value.operation.kind === "grant"
+  ) {
+    return selection === "automatic" ? "conditional_grant" : "grant";
+  }
+  return "effect";
 }
 
 export function connectionRoles(edge: GraphRelation): ConnectionRole[] {
   if (edge.reference) return ["reference"];
+  if (edge.leg === "decision") return ["decision"];
+  if (edge.leg === "input") return ["contribution"];
   const roles = new Set<ConnectionRole>();
   if (!edge.accessOnly) roles.add(edge.alternative ? "alternative" : "prerequisite");
   for (const route of edge.access ?? []) roles.add(connectionRole(route));
@@ -60,8 +93,12 @@ export function accessLabel(route: ProgressionPathAccessView) {
   const level = routeLevel(route);
   const phrase = {
     conditional_access: label,
+    conditional_grant: route.kind === "declared_grant" ? "Conditionally grants" : label,
     effect: label,
-    grant: "Grants",
+    grant:
+      route.kind === "effect" && route.outcome.effect.kind === "advancement"
+        ? label
+        : "Grants",
     declared_grant: "Declares a grant",
     rank_increase: "Standard skill increase",
     companion_choice: label,

@@ -23,12 +23,17 @@ pub struct OutcomePage {
     /// entry. Open and symbolic branches have no individual forward link.
     pub rank_routes: BTreeMap<atlas_domain::EffectAddress, usize>,
     pub entries: Vec<OutcomePath>,
+    pub contributions: Vec<OutcomePath>,
     pub has_more: bool,
     pub diagnostics: Vec<atlas_record::progression::ProficiencyDiagnostic>,
     pub unresolved: Vec<atlas_domain::SpellAdvancement>,
 }
 
 pub struct OutcomePath {
+    /// The declared occurrence is shared by ordinary and contributor reads.
+    pub declaration_support: Vec<String>,
+    /// A focused member retains the terms from its exact decision slot.
+    pub picks: Option<u8>,
     pub inherited_from: Option<RecordKey>,
     pub prompts: Vec<atlas_domain::Prompt>,
     /// Computed over every matching witness of a reverse provider before paging.
@@ -330,7 +335,13 @@ impl SqliteIndexReader {
     ) -> Result<OutcomePage, IndexError> {
         query_limit(limit)?;
         match (record, subject) {
-            (Some(key), None) => self.provider_outcomes(key, offset, limit),
+            (Some(key), None) => {
+                let mut page = self.provider_outcomes(key, offset, limit)?;
+                let (rows, more) = self.contributed_outcomes(key, None, offset, limit)?;
+                page.contributions = rows;
+                page.has_more |= more;
+                Ok(page)
+            }
             (None, Some(key)) => {
                 let (witnesses, has_more) = self.outcome_witnesses(key, false, offset, limit)?;
                 Ok(OutcomePage {
@@ -355,7 +366,7 @@ impl SqliteIndexReader {
         let (neighbor, filter, priority, join) = if forward {
             (
                 "e.target_subject",
-                "r.key=?1 AND e.rank IS NULL",
+                "r.key=?1 AND e.rank IS NULL AND e.operation<>'deferred_grant'",
                 "0",
                 "e.target_subject=p.neighbor",
             )
@@ -383,8 +394,11 @@ impl SqliteIndexReader {
             ORDER BY broad_only,r.level IS NULL,r.level,r.name_lookup_key,stable_key LIMIT ?2 OFFSET ?3
         )
         SELECT r.key,e.ordinal,e.target_subject,e.operation,p.broad_only,e.timing,e.earliest_level,
-               e.grant_part,e.step_index,e.effect_index,e.member_index,e.field_path,e.producer,e.option_index
+               e.grant_part,e.step_index,e.effect_index,e.member_index,e.field_path,e.producer,e.option_index,e.selection,c.key,a.role
         FROM neighbors p JOIN progression_outcomes e ON {join} JOIN records r ON r.record_id=e.owner_record_id
+        LEFT JOIN progression_edges a ON a.kind='award' AND a.owner_record_id=e.owner_record_id AND a.grant_part=e.grant_part
+           AND a.step_index=e.step_index AND a.effect_index=e.effect_index AND a.member_index=e.member_index
+        LEFT JOIN records c ON c.record_id=a.contributor_record_id
         WHERE {filter} AND {scope}
         ORDER BY p.broad_only,p.level IS NULL,p.level,p.name_lookup_key,p.stable_key,e.ordinal",
         stable_key=if forward{"e.target_subject"}else{"r.key"});

@@ -220,6 +220,17 @@ impl ClauseParser<'_> {
         }
         let title = normalize_title(fragment.text);
         let choice = ClassChoice::for_requirement(&title, self.owner_class_traits)?;
+        // A literal title already passed through named_reference, including
+        // its ambiguity checks. The order grammar supports only full names
+        // and the reviewed alternatives in build_selections.
+        if choice.selects_by_title()
+            && group.is_none()
+            && (self.index.candidates.contains_key(&title)
+                || choice.selector
+                    == super::class_choice::Selector::Class(super::SelectedClassOption::DruidOrder))
+        {
+            return None;
+        }
         if self.index.mappings.contains_key(&title) {
             return None;
         }
@@ -463,6 +474,25 @@ impl ClauseParser<'_> {
             .resolve(fragment.text, Qualification::Unqualified)
             && &candidate.key != self.owner
         {
+            // A class feat may name its selected option by the exact feature
+            // title, including inside an alternative. Explicit references,
+            // mappings and qualified possession retain record semantics.
+            if self.owner.pack().as_str() == "feats-srd"
+                && let Some(choice) =
+                    ClassChoice::for_requirement(&normalized, self.owner_class_traits)
+                && choice.selects_by_title()
+                && candidate.class_choices.as_slice() == [choice.selector]
+            {
+                let (bare, qualified) = choice.required_names(fragment.text, true)?;
+                self.index
+                    .resolve_class_choice([&bare, &qualified], choice.selector)?;
+                return Some(Self::selected_option(
+                    candidate,
+                    choice.selector,
+                    fragment,
+                    fragment.text,
+                ));
+            }
             return Some(Expression::Test(EntryTest::Record {
                 record_key: candidate.key.clone(),
                 label: fragment.text.to_owned(),

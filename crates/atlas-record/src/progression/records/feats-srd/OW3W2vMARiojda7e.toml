@@ -1,6 +1,10 @@
 # Psychic Dedication
 owner = "feats-srd:OW3W2vMARiojda7e"
 
+[psychic]
+kind = "dedication"
+description = "d66523af3c42dff896a2b8eefd861647be85b3f24e9749a74a7ba8fa3c09e6e4"
+
 [training]
 digest = "f55cdd6e0b577149e7d3ab7a9cdef09f697dba5cdca96ffb3afa4c34c3ac97a8"
 

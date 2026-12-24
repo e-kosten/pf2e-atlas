@@ -215,6 +215,9 @@ impl Prepared<'_> {
                 .into_iter()
                 .map(GrantPart::from),
         );
+        if let Some(access) = inputs.classes.spell_list_grant(record) {
+            facts.grants.push(GrantPart::from(access));
+        }
         let (spells, unresolved) = inputs.spells.grants(record);
         facts.grants.extend(spells.into_iter().map(GrantPart::from));
         header.unresolved = array(&unresolved)?;
