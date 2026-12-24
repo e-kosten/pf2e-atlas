@@ -655,13 +655,28 @@ mod tests {
         let count = BuildCondition::Selection(Selection::KineticElementCount {
             count: CountRequirement::AtLeast { count: 2 },
         });
-        assert!(super::super::build_condition_key(count.clone(), None).is_err());
-        let key = super::super::build_condition_key(count.clone(), Some(owner.clone())).unwrap();
+        assert!(super::super::build_condition_key(count.clone(), Some(owner.clone())).is_err());
+        let key = super::super::build_condition_key(count.clone(), None).unwrap();
         assert_eq!(
             super::super::build_condition(&key),
-            Some((count, Some(owner.clone())))
+            Some((count.clone(), None))
         );
-        assert!(Target::from_key(&key).is_none());
+        let relative = BuildCondition::Fact(atlas_domain::BuildFact::Count {
+            subjects: atlas_domain::CountedBuildFacts::OtherArchetypeClassFeats {
+                dedication: "feats-srd:Dedication000001".parse().unwrap(),
+                candidate: owner.clone(),
+            },
+            count: CountRequirement::AtLeast { count: 2 },
+        });
+        assert!(super::super::build_condition_key(relative.clone(), None).is_err());
+        let scoped =
+            super::super::build_condition_key(relative.clone(), Some(owner.clone())).unwrap();
+        assert_eq!(
+            super::super::build_condition(&scoped),
+            Some((relative, Some(owner.clone())))
+        );
+        assert_eq!(Target::from_key(&key), Some(Target::Condition(count)));
+        assert!(Target::from_key(&scoped).is_none());
         assert!(super::super::build_condition(&format!(" {key}")).is_none());
         assert!(
             super::super::build_condition_key(

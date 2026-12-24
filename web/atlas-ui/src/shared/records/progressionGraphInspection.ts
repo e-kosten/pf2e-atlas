@@ -874,7 +874,10 @@ export function contributionSections(group: InspectorSection) {
     if (!("choice" in row) || row.choice.kind !== "access") continue;
     const { contribution: context, route } = row.choice;
     if (!context) continue;
-    const key = contributionGroupKey(context);
+    const inputScope = context.input.visit_scope;
+    const key = inputScope
+      ? JSON.stringify([contributionGroupKey(context), inputScope])
+      : contributionGroupKey(context);
     const child: Input = inputs.get(key) ?? {
       ...group,
       route,

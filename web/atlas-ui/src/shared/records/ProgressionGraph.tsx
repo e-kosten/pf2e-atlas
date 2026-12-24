@@ -1804,8 +1804,13 @@ function GraphSection({
     // and keep the draw command available when the row is collapsed.
     const singleMember = context && open && total === 1;
     const scope = { key: group.key, choices };
+    const inputPath = context?.input.visit_scope
+      ? graph.frame?.canvas.items.get(graphNodeId(context.input))?.visitLabel
+      : undefined;
     const label = context
-      ? `${context.provider.label} with ${context.input.label}`
+      ? [context.provider.label + " with " + context.input.label, inputPath]
+          .filter(Boolean)
+          .join(" · ")
       : level
         ? `${section.title}, ${group.title}`
         : group.title;
@@ -1853,6 +1858,7 @@ function GraphSection({
           subject={
             context && (
               <ContributionSubject
+                facts={inputPath ? [inputPath] : undefined}
                 record={
                   group.kind === "contributes_to" ? context.provider : context.input
                 }

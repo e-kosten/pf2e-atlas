@@ -39,7 +39,11 @@ export function ContributionSubject({
   return (
     <ProgressionRelationshipIdentity
       title={
-        <ProgressionSubjectLink subject={record.subject} label={record.label}>
+        <ProgressionSubjectLink
+          subject={record.subject}
+          visitScope={record.visit_scope}
+          label={record.label}
+        >
           {record.label}
         </ProgressionSubjectLink>
       }

@@ -894,6 +894,19 @@ export function retainFocusedGrants(
   }
 }
 
+// A reverse read describes the ordinary witness. Reuse its exact drawn
+// visit instead of offering that same path again on a second input card.
+function contributionWitness(c: DrawnContribution) {
+  return JSON.stringify([
+    c.contribution.decision_id,
+    c.contribution.group_id,
+    c.contribution.provider.subject,
+    c.contribution.input.subject,
+    c.target,
+    c.route.id,
+  ]);
+}
+
 // An inspector can open on the contributor, on either endpoint, or on a
 // local decision. Drawn routes remain usable during a slow first read.
 export function retainContributions(
@@ -902,11 +915,19 @@ export function retainContributions(
   direction: GraphDirection,
   choices: Map<string, GraphChoice>,
 ) {
+  const defaults = new Map<string, string>();
+  for (const choice of choices.values()) {
+    if (choice.kind !== "access" || !choice.contribution) continue;
+    const { contribution } = choice;
+    if (!contribution.input.visit_scope && !contribution.provider.visit_scope)
+      defaults.set(contributionWitness({ ...choice, contribution }), choice.id);
+  }
+  const placed = new Set<string>();
+  const replaced = new Set<string>();
   for (const edge of graph.relations.values()) {
     if (edge.leg !== "result") continue;
     for (const draw of edge.contributions ?? []) {
       const { source, target, contribution } = draw;
-      if (choices.has(draw.id)) continue;
       if (
         direction === "up"
           ? target !== subject
@@ -915,6 +936,10 @@ export function retainContributions(
             edge.source !== subject
       )
         continue;
+      placed.add(draw.id);
+      if (choices.has(draw.id)) continue;
+      const ordinary = defaults.get(contributionWitness(draw));
+      if (ordinary) replaced.add(ordinary);
       const item = graph.items.get(direction === "up" ? source : target)!;
       choices.set(draw.id, {
         ...draw,
@@ -925,6 +950,7 @@ export function retainContributions(
       });
     }
   }
+  for (const id of replaced) if (!placed.has(id)) choices.delete(id);
 }
 
 function referenceWitnesses(id: string, clause: GraphRequirement, target: string) {

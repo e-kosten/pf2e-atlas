@@ -13,6 +13,7 @@ import { accessSection, withOutcomes } from "./progressionSections";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
 import {
   inspectorGroups,
+  contributionSections,
   levelSections,
   sectionOptions,
   needsOfferRequirements,
@@ -43,6 +44,7 @@ import {
   seedPrerequisiteChains,
   witnessId,
   startGraphForItem,
+  retainContributions,
   retainFocusedGrants,
   type GraphChoice,
   type GraphContents,
@@ -2223,10 +2225,49 @@ describe("qualified graph visits", () => {
     expect(drawn.items.get("record:feat")?.optionCount).toBe(18);
     expect(choiceConnector(choiceConnectors(drawn), throughClass)).toBeTruthy();
     expect(choiceConnector(choiceConnectors(drawn), ordinary)).toBeUndefined();
+    const reverse = (contents: GraphContents) => {
+      const links = response.page.contributions!.map((link) => ({
+        ...link,
+        neighbor: node("feat"),
+      }));
+      const spell = contents.items.get("record:spell")!;
+      const candidates = [
+        ...branchChoices(spell, {
+          ...response,
+          subject: node("spell").subject,
+          direction: "incoming",
+          page: { links, dependents: [] },
+        }),
+      ];
+      const choices = new Map(candidates.map((choice) => [choice.id, choice]));
+      retainContributions(contents, "record:spell", "up", choices);
+      const connectors = choiceConnectors(contents);
+      return sectionOptions(
+        [...choices.values()].map((choice) => ({
+          choice,
+          connector: choiceConnector(connectors, choice),
+        })),
+        "up",
+      );
+    };
+    expect(reverse(drawn)).toMatchObject({
+      total: 1,
+      shown: 1,
+      choices: [{ id: throughClass.id }],
+    });
     const both = addGraphChoices(one, general, [ordinary])!;
     const contents = graphContents(both);
     const decisions = [...contents.items.values()].filter((item) => item.decision);
     expect(decisions).toHaveLength(2);
+    const comparison = reverse(contents);
+    expect(comparison).toMatchObject({ total: 2, shown: 2 });
+    const inputs = contributionSections({
+      kind: "contributes_to",
+      title: "Contributes to",
+      key: "awards",
+      rows: comparison.display,
+    });
+    expect(inputs.map(({ rows }) => rows.length)).toEqual([1, 1]);
     const remaining = collapseGraphBranch(
       both,
       "record:spell",

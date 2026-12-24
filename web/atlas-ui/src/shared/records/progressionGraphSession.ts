@@ -973,7 +973,13 @@ export function useProgressionGraph(
             if (!scan.choices.has(choice.id)) scan.choices.set(choice.id, choice);
           }
         }
-        if (inspect) retainContributions(frame.canvas, id, direction, scan.choices);
+        if (
+          inspect ||
+          [...scan.choices.values()].some(
+            (choice) => choice.kind === "access" && choice.contribution,
+          )
+        )
+          retainContributions(frame.canvas, id, direction, scan.choices);
         if (inspect && direction === "down")
           retainFocusedGrants(frame.canvas, id, scan.choices);
         const operation = operations.get(actionKey(id, direction));
