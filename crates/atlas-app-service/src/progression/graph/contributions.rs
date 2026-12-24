@@ -3,20 +3,63 @@ use super::*;
 use atlas_app_model::{ProgressionContributionView, ProgressionGrantView};
 use atlas_domain::{ContributionMember, DeferredGrantScope as Scope, Receipt};
 
-/// A selected mind or implement is evidence only for the path that chose
-/// it. The ordinary record retains all conditional uses, including the
-/// different-mind rule. Individual prerequisites still apply.
-pub(super) fn matches_input(path: &atlas_search::OutcomePath, reduced: bool) -> bool {
-    let Effect::Receive(receipt) = &path.outcome else {
-        return true; // Let contribution_links surface malformed evidence.
-    };
-    match receipt.contributor.as_ref().map(|input| input.scope) {
-        Some(Scope::DifferentMind) => false,
-        Some(
-            Scope::PsychicFirstCantrip | Scope::PsychicDedication | Scope::ThaumaturgeDedication,
-        ) => reduced,
-        Some(_) => !reduced,
-        None => true,
+/// Which verified input was selected on the current path? A general
+/// record has no binding and keeps every conditional use.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::progression) enum Input {
+    ClassMind,
+    DedicationMind,
+    EarlierImplement,
+    ThirdImplement,
+    DedicationImplement,
+    ClassWay,
+    DedicationWay,
+}
+
+impl Input {
+    pub(in crate::progression) fn selected(route: &atlas_search::BuildRoute) -> Option<Self> {
+        use atlas_domain::BuildChoice;
+        use atlas_record::progression::decisions::Terms;
+        Some(match (route.decision.choice?, route.decision.mode) {
+            (BuildChoice::ConsciousMind, Terms::Reduced) => Self::DedicationMind,
+            (BuildChoice::ConsciousMind, Terms::Standard) => Self::ClassMind,
+            (BuildChoice::Way, Terms::Reduced) => Self::DedicationWay,
+            (BuildChoice::Way, Terms::Standard) => Self::ClassWay,
+            (BuildChoice::Implement, Terms::Reduced) => Self::DedicationImplement,
+            // Both later slots say "another". Only this reviewed provider
+            // supplies the third slot consumed by Intense Implement.
+            (BuildChoice::Implement, Terms::Another)
+                if route.provider.to_string() == "classfeatures:zxZzjN2T53wnH4vU" =>
+            {
+                Self::ThirdImplement
+            }
+            (BuildChoice::Implement, Terms::Standard | Terms::Another) => Self::EarlierImplement,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn permits(self, path: &atlas_search::OutcomePath) -> bool {
+        let Effect::Receive(receipt) = &path.outcome else {
+            return true;
+        };
+        let Some(input) = &receipt.contributor else {
+            return true;
+        };
+        match input.scope {
+            Scope::DifferentMind => false,
+            Scope::PsychicFirstCantrip | Scope::PsychicDedication => self == Self::DedicationMind,
+            Scope::ThaumaturgeDedication => self == Self::DedicationImplement,
+            Scope::ThirdImplement => self == Self::ThirdImplement,
+            Scope::RemainingImplement | Scope::ThaumaturgeImplement => {
+                self == Self::EarlierImplement
+            }
+            Scope::GunslingerWay => match input.option.as_str() {
+                "flags.system.gunslinger.slingersReload"
+                | "flags.system.gunslinger.initialDeed" => self == Self::DedicationWay,
+                _ => self == Self::ClassWay,
+            },
+            Scope::ResearchField | Scope::Doctrine | Scope::AdeptBenefit => true,
+        }
     }
 }
 

@@ -211,8 +211,12 @@ impl AtlasAppService {
             );
             access.graph.choices = projection.as_ref().map(|l| &l.catalog);
             if let Some(projection) = &projection {
-                (access.graph.membership_only, access.graph.member_of) =
-                    choices::restrictions(projection, &key, options.visit_scope.as_deref())?;
+                choices::restrictions(
+                    projection,
+                    &key,
+                    options.visit_scope.as_deref(),
+                    &mut access.graph,
+                )?;
             }
             if !options.include_build_choices
                 && (options.visit_scope.is_some()

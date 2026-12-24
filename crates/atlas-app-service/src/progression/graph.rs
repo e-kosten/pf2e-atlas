@@ -21,7 +21,7 @@ use atlas_record::{
     source_content::SourceContentLocator,
 };
 use atlas_search::{AtlasRetrievalService, CompanionAnchor, SourceRelationshipDirection};
-pub(super) use contributions::contribution_links;
+pub(super) use contributions::{Input, contribution_links};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ProgressionSubject::{Record, Requirement};
@@ -129,7 +129,8 @@ fn has_other_rank(
 pub(super) struct Options<'a> {
     pub choices: Option<&'a atlas_search::BuildCatalog>,
     pub membership_only: bool,
-    pub member_of: Option<atlas_domain::BuildChoice>,
+    pub ancestry_only: bool,
+    pub input: Option<Input>,
     pub browse_selections: bool,
     pub native_pools: bool,
 }
@@ -148,7 +149,7 @@ pub(super) fn record_paths(
     }
     let mut response = ProgressionGraphPageView::default();
     let outgoing = direction == ProgressionPathDirection::Outgoing;
-    let ancestry_only = options.member_of == Some(atlas_domain::BuildChoice::Ancestry);
+    let ancestry_only = options.ancestry_only;
     let scope = if ancestry_only && outgoing {
         if scope.is_some_and(|s| s != Scope::NativeAncestry) {
             return Ok(response);
@@ -344,11 +345,7 @@ pub(super) fn record_paths(
     }
     // A reduced member supplies inputs to other providers even when the
     // ordinary benefits of that member do not apply on this path.
-    let joint_input = matches!(
-        options.member_of,
-        Some(atlas_domain::BuildChoice::ConsciousMind | atlas_domain::BuildChoice::Implement)
-    );
-    if (benefits || joint_input) && scope.is_none_or(|scope| scope == Scope::Outcomes) {
+    if (benefits || options.input.is_some()) && scope.is_none_or(|scope| scope == Scope::Outcomes) {
         let incoming = direction == ProgressionPathDirection::Incoming;
         // The scoped class List already receives its totals via ClassAdvancement.
         // Unscoped Graph and CLI visits use this page, as do casting features.
@@ -369,9 +366,10 @@ pub(super) fn record_paths(
         if page.has_more {
             response.next_offset = Some(offset + limit);
         }
-        if joint_input && !incoming {
-            page.contributions
-                .retain(|path| contributions::matches_input(path, options.membership_only));
+        if let Some(input) = options.input
+            && !incoming
+        {
+            page.contributions.retain(|path| input.permits(path));
         }
         response.contributions = contribution_links(
             retrieval,

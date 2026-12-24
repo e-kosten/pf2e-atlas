@@ -801,9 +801,10 @@ pub(super) fn restrictions(
     retrieval: &ChoiceProjection<'_>,
     key: &RecordKey,
     scope: Option<&str>,
-) -> AppServiceResult<(bool, Option<BuildChoice>)> {
+    graph: &mut graph::Options<'_>,
+) -> AppServiceResult<()> {
     let Some(text) = scope else {
-        return Ok((false, None));
+        return Ok(());
     };
     let scope = ChoiceScope::parse(text)?;
     if scope.member.as_ref() != Some(key) {
@@ -811,10 +812,10 @@ pub(super) fn restrictions(
     }
     let route = scope.active(&retrieval.catalog)?;
     super::facts::validate_choice(retrieval, &scope)?;
-    Ok((
-        restricted(&retrieval.catalog, key, Some(route.decision.mode)),
-        Some(scope.choice),
-    ))
+    graph.membership_only = restricted(&retrieval.catalog, key, Some(route.decision.mode));
+    graph.ancestry_only = scope.choice == BuildChoice::Ancestry;
+    graph.input = graph::Input::selected(route);
+    Ok(())
 }
 pub(super) fn record(
     retrieval: &ChoiceProjection<'_>,

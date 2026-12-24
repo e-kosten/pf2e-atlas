@@ -110,16 +110,80 @@ fn audit_progression_view_parity() {
     let dedication = "feats-srd:OW3W2vMARiojda7e";
     let second = "feats-srd:HkbP5zbN2meRiP7w";
     let parallel = "feats-srd:KgD26HpSrKyciB8f";
-    for (source, expected) in [
-        (None, vec![(dedication, 2), (second, 3), (parallel, 3)]),
-        (Some(dedication), vec![(dedication, 2), (second, 3)]),
-        (Some("classes:Inq4gH3P5PYjSQbD"), vec![]),
+    let regalia = "classfeatures:DhdLzrcMvB93Rjmt";
+    let early = vec![
+        ("classfeatures:Obm4ItMIIr0whYeO", 1),
+        ("classfeatures:ZEUxZ4Ta1kDPHiq5", 1),
+    ];
+    let drifter = "classfeatures:a3pSIKkDVTvvNSRO";
+    use BuildChoice::{ConsciousMind, Implement, Way};
+    for (member, choice, source, expected) in [
+        (
+            mind,
+            ConsciousMind,
+            None,
+            vec![(dedication, 2), (second, 3), (parallel, 3)],
+        ),
+        (
+            mind,
+            ConsciousMind,
+            Some(dedication),
+            vec![(dedication, 2), (second, 3)],
+        ),
+        (
+            mind,
+            ConsciousMind,
+            Some("classes:Inq4gH3P5PYjSQbD"),
+            vec![],
+        ),
+        (
+            regalia,
+            Implement,
+            Some("classfeatures:VSQJtzQE6ikKdsnP"),
+            early.clone(),
+        ),
+        (
+            regalia,
+            Implement,
+            Some("classfeatures:Z8WpDAdAXyefLB7Q"),
+            early,
+        ),
+        (
+            regalia,
+            Implement,
+            Some("classfeatures:zxZzjN2T53wnH4vU"),
+            vec![("feats-srd:yRRM1dsY6jakEMaC", 1)],
+        ),
+        (
+            regalia,
+            Implement,
+            Some("feats-srd:gQAQRHxpFKEkNQFs"),
+            vec![("feats-srd:mrM07U3MyElcLEx4", 1)],
+        ),
+        (
+            drifter,
+            Way,
+            Some("feats-srd:USt0jwK8XI5loG4E"),
+            vec![
+                ("feats-srd:6dJokwhIMvjAHL52", 1),
+                ("feats-srd:JxSxCTJOOayIdO4B", 1),
+            ],
+        ),
+        (
+            drifter,
+            Way,
+            Some("classes:Z9li154CPNmun29Q"),
+            vec![
+                ("classfeatures:3JLW5vPshsJf3nCY", 1),
+                ("classfeatures:yc9RuXXxmZ9YidH6", 1),
+            ],
+        ),
     ] {
         let visit = source.map(|owner| {
             ChoiceScope {
-                choice: BuildChoice::ConsciousMind,
+                choice,
                 provider: Some(key(owner)),
-                member: Some(key(mind)),
+                member: Some(key(member)),
                 route: None,
                 prior: None,
                 fact: None,
@@ -129,7 +193,7 @@ fn audit_progression_view_parity() {
         });
         for scope in [None, Some(ProgressionConnectionScope::Outcomes)] {
             let ProgressionResult::Graph { page, .. } = read(
-                mind,
+                member,
                 visit.as_deref(),
                 ProgressionRead::Graph {
                     direction: Outgoing,
@@ -146,7 +210,9 @@ fn audit_progression_view_parity() {
                     unreachable!()
                 };
                 *providers.entry(record_key.as_str()).or_insert(0) += 1;
-                assert!(context.provider.option_count.is_some());
+                if choice == ConsciousMind {
+                    assert!(context.provider.option_count.is_some());
+                }
             }
             assert_eq!(
                 providers,
@@ -370,8 +436,6 @@ fn compare_views(
     scope: Option<&str>,
     expected: Option<&ProgressionAccessEntryView>,
 ) -> ProgressionDecisionsView {
-    let (membership_only, member_of) = restrictions(projection, id, scope).unwrap();
-    let ancestry_only = member_of == Some(BuildChoice::Ancestry);
     let mut access = progression::access::Projection::new(
         projection,
         true,
@@ -386,11 +450,11 @@ fn compare_views(
     );
     access.graph = graph::Options {
         choices: Some(&projection.catalog),
-        membership_only,
-        member_of,
         browse_selections: true,
         ..Default::default()
     };
+    restrictions(projection, id, scope, &mut access.graph).unwrap();
+    let ancestry_only = access.graph.ancestry_only;
     let records = record_summaries(projection, [id]).unwrap();
     let view = progression::overview(&mut access, &records[id], false, true, true, LIST_PAGE_SIZE)
         .unwrap();
