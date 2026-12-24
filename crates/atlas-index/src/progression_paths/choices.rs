@@ -366,6 +366,7 @@ impl SqliteIndexReader {
 
 // Pair precedence applies only to prerequisites. A second, independent
 // elective offer remains visible even when an award supplies the same item.
+// A list addition is an offer for search, but has no choice to count here.
 impl SqliteIndexReader {
     pub fn build_options(
         &self,
@@ -395,7 +396,13 @@ impl SqliteIndexReader {
             UNION ALL SELECT e.referenced_record_id,e.target_record_id,0 FROM wanted w
                 JOIN progression_edges e ON e.referenced_record_id=w.id WHERE e.kind='prerequisite'
             UNION ALL SELECT e.source_record_id,e.target_record_id,iif(e.role='offers',1,-1)
-                FROM wanted w JOIN progression_edges e ON e.source_record_id=w.id WHERE e.kind='award' AND e.role IN ('offers','grants','conditional_grants')
+                FROM wanted w JOIN progression_edges e ON e.source_record_id=w.id
+                WHERE e.kind='award' AND (e.role IN ('grants','conditional_grants') OR
+                  (e.role='offers' AND EXISTS (
+                    SELECT 1 FROM record_progression g
+                    WHERE g.record_id=e.owner_record_id AND g.part=e.grant_part
+                      AND json_type(g.grant_json,'$.choice')='object'
+                  )))
             UNION ALL SELECT w.id,t.record_id,1
              FROM record_progression p, json_each(p.companions_json) c,
                 json_each(c.value,'$[1].paths') path,json_each(path.value) step

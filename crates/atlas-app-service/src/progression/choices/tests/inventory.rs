@@ -26,7 +26,7 @@ fn audit_independent_choice_sets() {
     );
     let pin =
         std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
-    let projection = ListProjection::new(&reader).unwrap();
+    let projection = ChoiceProjection::new(&reader).unwrap();
     let catalog = &projection.catalog;
     let mut deities = BTreeSet::new();
     let mut pantheons = BTreeSet::new();
@@ -145,7 +145,7 @@ fn audit_independent_choice_sets() {
         assert!(!labels(r).is_empty());
         for spell in &r.candidates {
             assert_eq!(spell.pack().as_str(), "spells-srd");
-            let focused = ListProjection::focused(&reader, Some(spell), false).unwrap();
+            let focused = ChoiceProjection::focused(&reader, Some(spell), false).unwrap();
             assert!(
                 focused
                     .catalog
@@ -170,4 +170,217 @@ fn audit_independent_choice_sets() {
         first_air
     );
     assert_eq!(catalog.native[&key("ancestries:PgKmsA2aKdbLU6O0")], elf);
+}
+
+// Reconstruct the full declared domain independently of the index joins.
+// The record audit verifies the source digests. Here the declarations are
+// the provider inventory, not a list recovered from the rendered rows.
+#[test]
+#[ignore = "requires ATLAS_AUDIT_INDEX and ATLAS_PF2E_SOURCE"]
+fn audit_declared_memberships() {
+    use atlas_record::progression::decisions::{DECLARATIONS, FaithKind};
+    let reader = super::super::super::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
+    );
+    let catalog = reader.build_catalog(None, None, true).unwrap();
+    let source = Path::new(&std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
+    let declarations: BTreeMap<String, Value> = serde_json::from_str(DECLARATIONS).unwrap();
+    let mut local = BTreeMap::<String, BTreeSet<RecordKey>>::new();
+    let mut ancestries = BTreeMap::new();
+    let mut collect = |pack: &str, doc: &Value, mode: &str| {
+        local
+            .entry(mode.into())
+            .or_default()
+            .insert(key(&format!("{pack}:{}", doc["_id"].as_str().unwrap())));
+    };
+    visit(&source.join("ancestries"), &mut |doc| {
+        let k = key(&format!("ancestries:{}", doc["_id"].as_str().unwrap()));
+        ancestries.insert(k, doc["system"].clone());
+    });
+    visit(
+        &source.join("heritages"),
+        &mut |doc| match doc["system"]["ancestry"]["slug"].as_str() {
+            Some("surki") => collect("heritages", &doc, "surki"),
+            Some("goblin") => collect("heritages", &doc, "goblin_heritage"),
+            _ => {}
+        },
+    );
+    visit(&source.join("feats"), &mut |doc| {
+        let system = &doc["system"];
+        let has = |name: &str| {
+            system["traits"]["value"]
+                .as_array()
+                .is_some_and(|tags| tags.iter().any(|v| v == name))
+        };
+        let mut offer = |mode: &str| collect("feats-srd", &doc, mode);
+        let level = system["level"]["value"].as_u64().unwrap();
+        let category = system["category"].as_str().unwrap_or_default();
+        if has("lineage") && has("nephilim") {
+            offer("lineage");
+        }
+        if category == "skill" && has("skill") {
+            offer("skill");
+        }
+        if matches!(category, "general" | "skill") && has("general") {
+            offer("officer");
+            if level == 1 {
+                offer("general");
+            }
+            if (1..=7).contains(&level) {
+                offer("advanced_general");
+            }
+        }
+        if category == "ancestry" {
+            for tag in ["goblin", "oread"] {
+                if has(tag) {
+                    offer(tag);
+                }
+            }
+            if level == 1 && has("kashrishi") {
+                offer("kashrishi");
+            }
+        }
+        if category != "class" {
+            return;
+        }
+        if has("dedication") {
+            offer("dedication");
+            if has("multiclass") {
+                offer("multiclass");
+            }
+        }
+        if level == 1 {
+            for tag in ["evolution", "monk", "wizard"] {
+                if has(tag) {
+                    offer(tag);
+                }
+            }
+            if has("wizard") && has("spellshape") {
+                offer("spellshape");
+            }
+            if has("barbarian") && doc["_id"] != "EOmTf95t03y4IGdp" {
+                offer("fury");
+                offer("instinct_ability");
+            }
+        }
+        if level <= 2 {
+            if has("kineticist") {
+                offer("kinetic");
+            }
+            if has("summoner") && !has("tandem") {
+                offer("synergy");
+            }
+        }
+        if has("impulse") && !has("composite") {
+            for tag in ["earth", "air", "fire", "metal", "water", "wood"] {
+                if has(tag) {
+                    offer(&format!("{tag}_impulse"));
+                }
+            }
+        }
+    });
+    let mut n = 0;
+    for (provider, decl) in &declarations {
+        let provider = key(provider);
+        let declared: Vec<Decision> = serde_json::from_value(decl["routes"].clone()).unwrap();
+        for decision in declared {
+            n += 1;
+            let prepared = catalog
+                .from_provider(&provider)
+                .find(|r| r.decision == decision)
+                .unwrap_or_else(|| panic!("missing {provider} {decision:?}"));
+            let mut expected: BTreeSet<_> = match decision.choice {
+                Some(BuildChoice::Ancestry) => ancestries
+                    .iter()
+                    .filter(|(k, doc)| {
+                        if !catalog.native.contains_key(k) {
+                            return false;
+                        }
+                        let rarity = &doc["traits"]["rarity"];
+                        let humanoid = doc["traits"]["value"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|tag| tag == "humanoid");
+                        match decision.mode {
+                            Terms::Adaptive => {
+                                humanoid && rarity == "common" && doc["size"] == "med"
+                            }
+                            Terms::Remnants => {
+                                humanoid && (rarity == "common" || rarity == "uncommon")
+                            }
+                            _ => true,
+                        }
+                    })
+                    .map(|(k, _)| k.clone())
+                    .collect(),
+                Some(family) => catalog
+                    .members
+                    .iter()
+                    .filter(|(k, m)| {
+                        if !m.families.contains(&family) {
+                            return false;
+                        }
+                        if decision.mode == Terms::Patron
+                            && m.faith
+                                .as_ref()
+                                .is_some_and(|f| f.kind == FaithKind::Covenant)
+                        {
+                            return false;
+                        }
+                        if family == BuildChoice::Tactics {
+                            return m
+                                .tactic_tier
+                                .is_some_and(|tier| tier <= decision.level.unwrap_or_default());
+                        }
+                        decision
+                            .level
+                            .is_none_or(|max| catalog.level(k).is_some_and(|n| n <= max))
+                    })
+                    .map(|(k, _)| k.clone())
+                    .collect(),
+                None => match decision.mode {
+                    Terms::Literal => decl["targets"]
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .map(|k| key(k))
+                        .collect(),
+                    Terms::Armor => catalog
+                        .members
+                        .iter()
+                        .filter(|(k, m)| m.armor_modification && catalog.level(k) == Some(1))
+                        .map(|(k, _)| k.clone())
+                        .collect(),
+                    Terms::Specialization => {
+                        let school = decision.via.as_ref().unwrap_or(&provider);
+                        reader
+                            .build_options(&BTreeSet::from([school.clone()]))
+                            .unwrap()
+                            .remove(school)
+                            .unwrap()
+                            .elective
+                    }
+                    Terms::Languages | Terms::Individual => BTreeSet::new(),
+                    mode => local[serde_json::to_value(mode).unwrap().as_str().unwrap()].clone(),
+                },
+            };
+            expected.remove(&provider);
+            let differences = expected
+                .symmetric_difference(&prepared.candidates)
+                .take(8)
+                .collect::<Vec<_>>();
+            assert!(
+                differences.is_empty(),
+                "{provider} {decision:?} {} expected, {} prepared, {differences:?}",
+                expected.len(),
+                prepared.candidates.len()
+            );
+        }
+    }
+    assert_eq!(catalog.routes.len(), n);
+    eprintln!(
+        "{n} verified declarations on {} providers",
+        declarations.len()
+    );
 }

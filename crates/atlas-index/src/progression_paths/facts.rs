@@ -1,5 +1,4 @@
-//! Additional typed List relationships. The dependency graph and Search
-//! continue to use their original directed edges. A condition read never
+//! Additional typed progression relationships. A condition read never
 //! implies that the user has acquired an outcome.
 use crate::{
     BuildCatalog, IndexError, PrerequisiteDependent, ProgressionPage, SqliteIndexReader,

@@ -86,7 +86,7 @@ fn progression_page_limit(read: &ProgressionRead, list_page: bool) -> AppService
 struct PageOptions {
     include_build_choices: bool,
     include_option_counts: bool,
-    list_scope: Option<String>,
+    visit_scope: Option<String>,
     list_page: bool,
     include_prerequisite_branches: bool,
     omit_companion_acquisition: bool,
@@ -109,7 +109,7 @@ impl AtlasAppService {
             PageOptions {
                 include_build_choices: request.include_build_choices,
                 include_option_counts: request.include_option_counts,
-                list_scope: request.list_scope,
+                visit_scope: request.visit_scope,
                 list_page: request.list_page,
                 include_prerequisite_branches: request.include_prerequisite_branches,
                 omit_companion_acquisition: request.omit_companion_acquisition,
@@ -148,9 +148,7 @@ impl AtlasAppService {
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionView> {
         let limit = progression_page_limit(&read, options.list_page)?;
-        if options.include_option_counts && !options.include_build_choices
-            || options.include_build_choices && matches!(read, ProgressionRead::GraphRoot {})
-        {
+        if options.include_option_counts && !options.include_build_choices {
             return Err(AppServiceError::invalid_request(
                 "Invalid progression view options.",
             ));
@@ -193,10 +191,10 @@ impl AtlasAppService {
                         "Progression record not found.",
                     )
                 })?;
-            let list = options
+            let projection = options
                 .include_build_choices
                 .then(|| {
-                    choices::ListProjection::focused(
+                    choices::ChoiceProjection::focused(
                         retrieval,
                         Some(&key),
                         record
@@ -211,13 +209,13 @@ impl AtlasAppService {
                 read.include_entry_requirements(),
                 options.clone(),
             );
-            access.graph.choices = list.as_ref().map(|l| &l.catalog);
-            if let Some(projection) = &list {
-                access.graph.membership_only =
-                    choices::membership_only(projection, &key, options.list_scope.as_deref())?;
+            access.graph.choices = projection.as_ref().map(|l| &l.catalog);
+            if let Some(projection) = &projection {
+                (access.graph.membership_only, access.graph.ancestry_only) =
+                    choices::restrictions(projection, &key, options.visit_scope.as_deref())?;
             }
             if !options.include_build_choices
-                && (options.list_scope.is_some()
+                && (options.visit_scope.is_some()
                     || matches!(read, ProgressionRead::DirectOptions { .. }))
             {
                 return Err(AppServiceError::invalid_request(
@@ -383,14 +381,17 @@ impl AtlasAppService {
                     offset,
                 },
             };
-            if let Some(current) = &list {
+            if let Some(current) = &projection {
                 choices::record(current, &key, &options, &mut result)?;
             }
             let mut prerequisite_branches = include_branches
                 .then(|| prerequisite_branches::project(retrieval, &key, &mut result))
                 .transpose()?;
-            if let (Some(list), Some(branches)) = (&list, &mut prerequisite_branches) {
-                facts::branches(&list.catalog, branches)?
+            if let (Some(projection), Some(branches)) = (&projection, &mut prerequisite_branches) {
+                facts::branches(&projection.catalog, branches)?;
+                if options.include_option_counts {
+                    choices::totals::branches(projection, branches)?;
+                }
             }
             let companion_acquisition = match access.capabilities {
                 Some(collected) => {
@@ -399,7 +400,7 @@ impl AtlasAppService {
                 None => Vec::new(),
             };
             Ok(ProgressionView {
-                list_scope: options.list_scope,
+                visit_scope: options.visit_scope,
                 record: ProgressionRecordView {
                     identity: Some(record_identity(&record)),
                     navigation: navigation(&record.key, retrieval),
@@ -858,7 +859,8 @@ fn workspace_header(
         .map(|navigation| ProgressionRulesView::Archetype { navigation })
     };
     Ok(ProgressionWorkspaceHeaderView {
-        list_only: false,
+        option_count: None,
+        qualifications: vec![],
         has_progression,
         rules,
     })
@@ -946,7 +948,6 @@ pub(crate) fn record_hint(
         None
     };
     Ok(Some(RecordProgressionHintView {
-        list_only: false,
         inline_links,
         archetype_rules,
         has_prerequisite_dependents: retrieval.progression_prerequisite_dependents(source.key())?,
@@ -1116,7 +1117,7 @@ fn render_page(
             inputs.matched_tree(&key, matches)
         };
         entries.push(ProgressionEntryView {
-            list_scope: None,
+            visit_scope: None,
             option_count: None,
             qualifications: Vec::new(),
             facts: Vec::new(),
@@ -1305,6 +1306,7 @@ fn group_requirements(
 ) -> Vec<ProgressionRequirementView> {
     if roots.len() > 1 {
         roots = vec![ProgressionRequirementView {
+            option_count: None,
             destination: None,
             identity: None,
             label_is_summary: false,
@@ -1400,6 +1402,7 @@ impl<'a> RequirementViews<'a> {
             .and_then(|(key, _)| self.projection.branches.get(key))
             .is_some_and(|branch| branch.has_prerequisites);
         ProgressionRequirementView {
+            option_count: None,
             destination: None,
             identity: target
                 .as_ref()
@@ -2105,7 +2108,7 @@ mod tests {
             let view = service
                 .record_progression(
                     ProgressionRequest {
-                        list_scope: None,
+                        visit_scope: None,
                         include_build_choices: false,
                         include_option_counts: false,
                         record_key: format!("feats:progression{index:05}"),
@@ -2195,7 +2198,7 @@ mod tests {
         let list = |read| {
             service.record_progression(
                 ProgressionRequest {
-                    list_scope: None,
+                    visit_scope: None,
                     include_build_choices: false,
                     include_option_counts: false,
                     record_key: key.to_string(),

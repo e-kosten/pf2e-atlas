@@ -1,9 +1,9 @@
-//! List-only facts use the existing requirement identity. Restrictions on a
+//! Choice facts use the existing requirement identity. Restrictions on a
 //! particular occurrence or selected value travel separately and are checked
 //! against the current reference on every read.
 use super::{
     AppServiceError, AppServiceResult,
-    choices::{self, ChoiceScope, ListProjection},
+    choices::{self, ChoiceProjection, ChoiceScope},
     graph, project_matched_page, record_summaries, record_title, workspace,
 };
 use atlas_app_model::*;
@@ -196,16 +196,18 @@ fn requirement_link(
     target: &Target,
     member: Option<&RecordKey>,
     name: Option<&str>,
-) -> AppServiceResult<ProgressionListLinkView> {
+) -> AppServiceResult<ProgressionLinkView> {
     let individual = *target == Target::Individual;
     let subject = if individual {
         key(&follows())?
     } else {
         key(target)?
     };
-    Ok(ProgressionListLinkView {
+    Ok(ProgressionLinkView {
+        witness: format!("fact:{}", key(target)?),
+        role: ProgressionLinkRole::Fact,
         subject: ProgressionSubject::Requirement { key: subject },
-        list_scope: Binding {
+        visit_scope: Binding {
             individual,
             member: member.cloned(),
             skill: None,
@@ -218,7 +220,7 @@ fn requirement_link(
     })
 }
 
-fn member_title(retrieval: &ListProjection<'_>, member: &RecordKey) -> AppServiceResult<String> {
+fn member_title(retrieval: &ChoiceProjection<'_>, member: &RecordKey) -> AppServiceResult<String> {
     Ok(record_title(
         record_summaries(retrieval, [member])?
             .get(member)
@@ -227,7 +229,7 @@ fn member_title(retrieval: &ListProjection<'_>, member: &RecordKey) -> AppServic
 }
 
 fn additional_targets(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     route: &BuildRoute,
 ) -> AppServiceResult<Vec<Target>> {
     if route.decision.mode == Terms::Devotion
@@ -258,7 +260,7 @@ fn member_facts(
     name: &str,
     alternatives: &[Target],
     detail: bool,
-) -> AppServiceResult<Vec<ProgressionListLinkView>> {
+) -> AppServiceResult<Vec<ProgressionLinkView>> {
     let mut links = vec![];
     if !route.candidates.contains(member) {
         return Ok(links);
@@ -330,7 +332,7 @@ fn member_facts(
 }
 
 pub(super) fn candidates(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     scope: &ChoiceScope,
     page: &mut ProgressionAccessPageView,
 ) -> AppServiceResult<()> {
@@ -356,7 +358,7 @@ pub(super) fn candidates(
 }
 
 pub(super) fn choice(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     scope: &ChoiceScope,
     node: &mut ProgressionSubjectView,
 ) -> AppServiceResult<()> {
@@ -449,10 +451,10 @@ fn note(source: &Source, target: &Target) -> String {
 }
 
 fn contributions(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     links: Vec<Contribution>,
     reverse: bool,
-) -> AppServiceResult<Vec<ProgressionListLinkView>> {
+) -> AppServiceResult<Vec<ProgressionLinkView>> {
     let records = if reverse {
         record_summaries(retrieval, links.iter().map(|c| &c.record))?
     } else {
@@ -461,6 +463,19 @@ fn contributions(
     let mut result = vec![];
     for link in links {
         let target = Target::from_key(&link.subject).ok_or_else(invalid)?;
+        let witness = match &link.source {
+            Source::OpenLanguages => "open_languages".into(),
+            Source::CommonLanguage => "common_language".into(),
+            Source::Language { language } => format!("language:{language}"),
+            Source::MultilingualAward {
+                conditional,
+                awards,
+            } => format!("multilingual:{conditional}:{awards}"),
+            Source::Assurance {
+                skills,
+                conditional,
+            } => format!("assurance:{conditional}:{}", skills.join(",")),
+        };
         if !reverse
             && let Source::Assurance {
                 skills,
@@ -469,8 +484,10 @@ fn contributions(
         {
             for skill in skills {
                 let mut pick = requirement_link(&target, None, None)?;
+                pick.witness.clone_from(&witness);
+                pick.role = ProgressionLinkRole::Contribution;
                 pick.title = format!("Assurance in {skill}");
-                pick.list_scope = Binding {
+                pick.visit_scope = Binding {
                     skill: Some(skill.clone()),
                     ..Default::default()
                 }
@@ -490,18 +507,22 @@ fn contributions(
             continue;
         }
         let mut view = if reverse {
-            ProgressionListLinkView {
+            ProgressionLinkView {
+                witness: witness.clone(),
+                role: ProgressionLinkRole::Contribution,
                 subject: ProgressionSubject::Record {
                     record_key: link.record.to_string(),
                 },
                 title: record_title(records.get(&link.record).ok_or_else(invalid)?),
                 qualifications: vec![],
                 option_count: None,
-                list_scope: None,
+                visit_scope: None,
             }
         } else {
             requirement_link(&target, None, None)?
         };
+        view.witness = witness;
+        view.role = ProgressionLinkRole::Contribution;
         view.qualifications.push(note(&link.source, &target));
         if !result.contains(&view) {
             result.push(view)
@@ -510,10 +531,85 @@ fn contributions(
     Ok(result)
 }
 
-pub(super) fn record(
-    retrieval: &ListProjection<'_>,
+pub(super) fn outcomes(
+    retrieval: &ChoiceProjection<'_>,
     key: &RecordKey,
     scope: Option<&ChoiceScope>,
+) -> AppServiceResult<Vec<ProgressionLinkView>> {
+    let catalog = &retrieval.catalog;
+    let mut facts = Vec::new();
+    if let Some(scope) = scope {
+        let route = scope.active(catalog)?;
+        let name = member_title(retrieval, key)?;
+        facts.extend(member_facts(
+            catalog,
+            route,
+            key,
+            &name,
+            &additional_targets(retrieval, route)?,
+            true,
+        )?);
+    } else if catalog.members.contains_key(key) {
+        let name = member_title(retrieval, key)?;
+        let mut offered = std::collections::BTreeSet::new();
+        for route in catalog.routes.iter().filter(|r| r.candidates.contains(key)) {
+            let Some(choice) = route.decision.choice else {
+                continue;
+            };
+            if !matches!(
+                route.decision.mode,
+                Terms::Standard | Terms::Patron | Terms::Devotion | Terms::Champion
+            ) || !offered.insert(choice)
+            {
+                continue;
+            }
+            for mut link in member_facts(
+                catalog,
+                route,
+                key,
+                &name,
+                &additional_targets(retrieval, route)?,
+                true,
+            )? {
+                let ProgressionSubject::Requirement { key: fact } = &link.subject else {
+                    continue;
+                };
+                if matches!(
+                    Target::from_key(fact),
+                    Some(
+                        Target::Trained(_)
+                            | Target::Condition(BuildCondition::Divine(
+                                Divine::IsSanctified { .. } | Divine::HasFont { .. }
+                            ))
+                    )
+                ) {
+                    continue;
+                }
+                link.qualifications.push("When chosen.".into());
+                facts.push(link);
+            }
+        }
+    }
+    if !choices::restricted(
+        catalog,
+        key,
+        scope
+            .map(|s| s.active(catalog))
+            .transpose()?
+            .map(|r| r.decision.mode),
+    ) {
+        facts.extend(contributions(
+            retrieval,
+            retrieval.local_facts(&retrieval.catalog, key)?,
+            false,
+        )?);
+    }
+    Ok(facts)
+}
+
+pub(super) fn record(
+    retrieval: &ChoiceProjection<'_>,
+    key: &RecordKey,
     result: &mut ProgressionResult,
 ) -> AppServiceResult<()> {
     let catalog = &retrieval.catalog;
@@ -531,74 +627,9 @@ pub(super) fn record(
             if let Some(options) = &mut view.direct_options {
                 access(catalog, &mut options.entries)?
             }
-            if let Some(scope) = scope {
-                let route = scope.active(catalog)?;
-                let name = member_title(retrieval, key)?;
-                view.facts.extend(member_facts(
-                    catalog,
-                    route,
-                    key,
-                    &name,
-                    &additional_targets(retrieval, route)?,
-                    true,
-                )?);
-            } else if catalog.members.contains_key(key) {
-                let name = member_title(retrieval, key)?;
-                let mut offered = std::collections::BTreeSet::new();
-                for route in catalog.routes.iter().filter(|r| r.candidates.contains(key)) {
-                    let Some(choice) = route.decision.choice else {
-                        continue;
-                    };
-                    if !matches!(
-                        route.decision.mode,
-                        Terms::Standard | Terms::Patron | Terms::Devotion | Terms::Champion
-                    ) || !offered.insert(choice)
-                    {
-                        continue;
-                    }
-                    for mut link in member_facts(
-                        catalog,
-                        route,
-                        key,
-                        &name,
-                        &additional_targets(retrieval, route)?,
-                        true,
-                    )? {
-                        let ProgressionSubject::Requirement { key: fact } = &link.subject else {
-                            continue;
-                        };
-                        if matches!(
-                            Target::from_key(fact),
-                            Some(
-                                Target::Trained(_)
-                                    | Target::Condition(BuildCondition::Divine(
-                                        Divine::IsSanctified { .. } | Divine::HasFont { .. }
-                                    ))
-                            )
-                        ) {
-                            continue;
-                        }
-                        link.qualifications.push("When chosen.".into());
-                        view.facts.push(link);
-                    }
-                }
-            }
-            if !choices::restricted(
-                catalog,
-                key,
-                scope
-                    .map(|s| s.active(catalog))
-                    .transpose()?
-                    .map(|r| r.decision.mode),
-            ) {
-                view.facts.extend(contributions(
-                    retrieval,
-                    retrieval.local_facts(&retrieval.catalog, key)?,
-                    false,
-                )?);
-            }
         }
-        ProgressionResult::Prerequisites { prerequisites } => {
+        ProgressionResult::GraphRoot { prerequisites, .. }
+        | ProgressionResult::Prerequisites { prerequisites } => {
             annotate(catalog, &key.to_string(), prerequisites, None)?;
         }
         ProgressionResult::RequiredBy { page } => entries(catalog, &mut page.entries, None)?,
@@ -612,14 +643,19 @@ pub(super) fn record(
                 access(catalog, &mut group.entries)?
             }
         }
-        ProgressionResult::Graph { page: p, .. } => page(catalog, p, None)?,
+        ProgressionResult::Graph { page: p, .. } => {
+            page(catalog, p, None)?;
+            if let Some(options) = p.decisions.as_mut().and_then(|d| d.direct_options.as_mut()) {
+                access(catalog, &mut options.entries)?;
+            }
+        }
         _ => {}
     }
     Ok(())
 }
 
 pub(super) fn validate_choice(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     scope: &ChoiceScope,
 ) -> AppServiceResult<()> {
     let Some(fact) = scope.fact.as_deref() else {
@@ -642,7 +678,7 @@ pub(super) fn validate_choice(
     Ok(())
 }
 
-fn font_available(retrieval: &ListProjection<'_>, scope: &ChoiceScope) -> AppServiceResult<bool> {
+fn font_available(retrieval: &ChoiceProjection<'_>, scope: &ChoiceScope) -> AppServiceResult<bool> {
     let providers = choices::providers(retrieval, scope)?;
     for key in &providers {
         if !retrieval.verified_divine_font(key)? {

@@ -208,8 +208,8 @@ copy; failed readiness never triggers an automatic rebuild. Setup can reuse
 compatible saved embeddings. `--binary` may point to `target/debug-full/atlas` for
 full debugger symbols or a release build for indexing/inference performance.
 
-Progression List uses prepared choice data. When moving to
-`record-progression/v15`, refresh the task copy once with the matching
+Progression List and Graph use prepared choice data. When moving to
+`record-progression/v19`, refresh the task copy once with the matching
 backend and load its paired frontend. Setup keeps saved work. If you need
 to compare with an older binary, keep its compatible reference separately.
 An older binary cannot open the refreshed reference. See the

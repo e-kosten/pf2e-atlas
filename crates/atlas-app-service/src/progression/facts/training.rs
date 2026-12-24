@@ -36,11 +36,11 @@ pub(super) fn links(
     catalog: &BuildCatalog,
     route: &BuildRoute,
     member: &RecordKey,
-) -> AppServiceResult<Vec<ProgressionListLinkView>> {
+) -> AppServiceResult<Vec<ProgressionLinkView>> {
     let mut result = vec![];
     for term in atlas_search::facts::training_for(catalog, &route.decision, member) {
         let mut link = requirement_link(&Target::Trained(term.name.clone()), Some(member), None)?;
-        link.list_scope = Binding {
+        link.visit_scope = Binding {
             member: Some(member.clone()),
             provider: Some(route.provider.clone()),
             ..Default::default()
@@ -53,7 +53,7 @@ pub(super) fn links(
 }
 
 pub(super) fn describe(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     target: &Target,
     binding: &Binding,
     node: &mut ProgressionSubjectView,

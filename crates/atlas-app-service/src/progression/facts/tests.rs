@@ -14,7 +14,7 @@ fn id(s: &str) -> RecordKey {
 fn request(target: &Target, binding: Binding) -> ProgressionSubjectRequest {
     ProgressionSubjectRequest {
         key: key(target).unwrap(),
-        list_scope: binding.encode().unwrap(),
+        visit_scope: binding.encode().unwrap(),
         artifact_generation: "test".into(),
         include_build_choices: true,
         include_option_counts: true,
@@ -23,7 +23,7 @@ fn request(target: &Target, binding: Binding) -> ProgressionSubjectRequest {
 }
 
 fn overview(
-    projection: &ListProjection<'_>,
+    projection: &ChoiceProjection<'_>,
     request: &ProgressionSubjectRequest,
 ) -> (
     Box<ProgressionSubjectView>,
@@ -100,7 +100,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             json!({"_id":"OtherPantheon001","type":"deity","name":"Pantheon","system":{}}),
         ),
     ]);
-    let mut projection = ListProjection::new(&reader).unwrap();
+    let mut projection = ChoiceProjection::new(&reader).unwrap();
     let torag = id("deities:sZrdzh0ANQnZGXJb");
     let pantheon = id("deities:OtherPantheon001");
     let owner = id(INDIVIDUAL_OWNER);
@@ -185,8 +185,8 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
     let requirements = row.requirements[0].children();
     assert_eq!(requirements.len(), 2);
     assert_eq!(
-        requirements[0].destination.as_ref().unwrap().list_scope,
-        request.list_scope
+        requirements[0].destination.as_ref().unwrap().visit_scope,
+        request.visit_scope
     );
     let mut moved = requirements[0].clone();
     moved.source_location.as_mut().unwrap().field =
@@ -224,20 +224,20 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
         };
         let worship = &outgoing.dependents[0].requirements[0].children()[0];
         assert_eq!(
-            worship.destination.as_ref().unwrap().list_scope,
-            restricted(None).list_scope
+            worship.destination.as_ref().unwrap().visit_scope,
+            restricted(None).visit_scope
         );
     }
     let named = Target::Condition(BuildCondition::Divine(Divine::Worships {
         deity: ConditionReference { record_key: torag },
     }));
     let (name, up, down) = overview(&projection, &self::request(&named, Binding::default()));
-    assert!(name.list_only);
-    assert_eq!(name.facts[0].list_scope, request.list_scope);
+    assert!(name.navigation.is_none());
+    assert_eq!(name.facts[0].visit_scope, request.visit_scope);
     assert_eq!(up.facts.len(), 1);
     assert!(down.dependents.is_empty());
     let mut forged = general;
-    forged.list_scope = Some("fact-v1:{}".into());
+    forged.visit_scope = Some("fact-v1:{}".into());
     assert!(subject(&projection, &forged).is_err());
 }
 
@@ -249,7 +249,7 @@ fn assurance_options_do_not_share_a_binding_or_assert_mastery() {
             "_id":"W6Gl9ePmItfDHji0","type":"feat","name":"Assurance","system":{"category":"skill"}
         }),
     )]);
-    let projection = ListProjection::new(&reader).unwrap();
+    let projection = ChoiceProjection::new(&reader).unwrap();
     let target = Target::Condition(BuildCondition::Fact(
         BuildFact::AssuranceInRecallKnowledgeSkill {
             assurance: id("feats-srd:W6Gl9ePmItfDHji0"),
@@ -267,9 +267,9 @@ fn assurance_options_do_not_share_a_binding_or_assert_mastery() {
     let forward = contributions(&projection, vec![receipt], false).unwrap();
     assert_eq!(forward.len(), 2);
     assert_eq!(forward[0].subject, forward[1].subject);
-    assert_ne!(forward[0].list_scope, forward[1].list_scope);
+    assert_ne!(forward[0].visit_scope, forward[1].visit_scope);
     for (link, name) in forward.iter().zip(["Arcana", "Nature"]) {
-        let scope = Binding::parse(link.list_scope.as_deref()).unwrap();
+        let scope = Binding::parse(link.visit_scope.as_deref()).unwrap();
         assert_eq!(scope.skill.as_deref(), Some(name));
         assert!(link.qualifications[0].contains(&format!("expert proficiency in {name}")));
         // The local fixture has no verified producer, so even a valid shape is insufficient.
@@ -293,12 +293,14 @@ fn reserved_source_slots_keep_the_rank_step_and_every_outcome_across_pages() {
     let visit = graph::subject_visit(&reader, &key, None).unwrap().unwrap();
     for count in [1, 99, 100, 101] {
         let extra: Vec<_> = (0..count)
-            .map(|n| ProgressionListLinkView {
+            .map(|n| ProgressionLinkView {
+                witness: format!("source:{n}"),
+                role: ProgressionLinkRole::Fact,
                 title: format!("Source {n}"),
                 subject: ProgressionSubject::Record {
                     record_key: format!("feats:feat{n:012}"),
                 },
-                list_scope: None,
+                visit_scope: None,
                 option_count: None,
                 qualifications: vec![],
             })
@@ -346,7 +348,7 @@ fn audit_fact_round_trips() {
     let reader = super::super::qualification_audit::audit_reader(
         std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
     );
-    let projection = ListProjection::new(&reader).unwrap();
+    let projection = ChoiceProjection::new(&reader).unwrap();
     let catalog = &projection.catalog;
     let avenger = id("classfeatures:ONKUKCdsbGwhVoUb");
     let active = catalog
@@ -413,7 +415,7 @@ fn audit_fact_round_trips() {
         );
         let scoped = request(
             &follows(),
-            Binding::parse(individual.list_scope.as_deref()).unwrap(),
+            Binding::parse(individual.visit_scope.as_deref()).unwrap(),
         );
         let (node, incoming, outgoing) = overview(&projection, &scoped);
         assert!(
@@ -430,8 +432,8 @@ fn audit_fact_round_trips() {
         assert!(dependent.qualifications.iter().any(|q| q.contains(skill)));
         let leaves = dependent.requirements[0].children();
         assert_eq!(
-            leaves[0].destination.as_ref().unwrap().list_scope,
-            scoped.list_scope
+            leaves[0].destination.as_ref().unwrap().visit_scope,
+            scoped.visit_scope
         );
         assert_eq!(leaves[1].children().len(), 2);
     }
@@ -531,7 +533,7 @@ fn audit_fact_round_trips() {
     let (_, incoming, _) = overview(&projection, &request(&follows(), herald));
     let read = ProgressionSubjectRequest {
         key: "deity".into(),
-        list_scope: incoming.facts[0].list_scope.clone(),
+        visit_scope: incoming.facts[0].visit_scope.clone(),
         artifact_generation: "test".into(),
         include_build_choices: true,
         include_option_counts: true,
@@ -551,7 +553,7 @@ fn audit_fact_round_trips() {
     }));
     let (_, incoming, _) = overview(&projection, &request(&possession, Binding::default()));
     let read = ProgressionSubjectRequest {
-        list_scope: incoming.facts[0].list_scope.clone(),
+        visit_scope: incoming.facts[0].visit_scope.clone(),
         ..read
     };
     let ProgressionSubjectResult::ChoiceOverview { sources, .. } =
@@ -621,11 +623,11 @@ fn audit_fact_round_trips() {
                     super::contributions(&projection, vec![stargazer.clone()], false).unwrap();
                 assert_eq!(picks.len(), 3);
                 for (skill, pick) in skills.iter().zip(picks) {
-                    let binding = Binding::parse(pick.list_scope.as_deref()).unwrap();
+                    let binding = Binding::parse(pick.visit_scope.as_deref()).unwrap();
                     assert_eq!(binding.skill.as_ref(), Some(skill));
                     let req = request(&Target::from_key(&subject).unwrap(), binding);
                     let (node, incoming, outgoing) = overview(&projection, &req);
-                    assert_eq!(node.list_scope, pick.list_scope);
+                    assert_eq!(node.visit_scope, pick.visit_scope);
                     assert!(incoming.facts.iter().any(|link| link.title == "Stargazer"));
                     assert!(
                         incoming
@@ -639,7 +641,7 @@ fn audit_fact_round_trips() {
                     assert!(automatic.requirements[0].children().iter().any(|leaf| {
                         leaf.destination
                             .as_ref()
-                            .is_some_and(|destination| destination.list_scope == pick.list_scope)
+                            .is_some_and(|destination| destination.visit_scope == pick.visit_scope)
                     }));
                 }
                 let invalid = request(
@@ -662,7 +664,7 @@ fn audit_exemplar_traditions() {
     let reader = super::super::qualification_audit::audit_reader(
         std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
     );
-    let projection = ListProjection::focused(&reader, None, false).unwrap();
+    let projection = ChoiceProjection::focused(&reader, None, false).unwrap();
     let catalog = &projection.catalog;
     let member = id("classfeatures:ZHabYxSgYK0XbjhM");
     assert!(catalog.members[&member].tradition.is_none());
@@ -704,7 +706,7 @@ fn audit_exemplar_traditions() {
         let mut choice = ProgressionSubjectRequest {
             read: ProgressionSubjectRead::ChoiceOverview {},
             key: BuildChoice::Bloodline.id().into(),
-            list_scope: incoming.facts[0].list_scope.clone(),
+            visit_scope: incoming.facts[0].visit_scope.clone(),
             ..req.clone()
         };
         let ProgressionSubjectResult::ChoiceOverview { sources, .. } =
@@ -720,7 +722,7 @@ fn audit_exemplar_traditions() {
         providers.sort();
         assert_eq!(providers, ["Sorcerer", "Sorcerer Dedication"]);
         for source in sources.entries {
-            choice.list_scope = source.choice.list_scope;
+            choice.visit_scope = source.choice.visit_scope;
             let ProgressionSubjectResult::ChoiceOverview {
                 options: Some(options),
                 ..
@@ -745,7 +747,10 @@ fn audit_exemplar_traditions() {
             assert_eq!(matching.len(), 1);
             let link = matching[0];
             assert!(link.qualifications.contains(&note));
-            let scoped = request(&target, Binding::parse(link.list_scope.as_deref()).unwrap());
+            let scoped = request(
+                &target,
+                Binding::parse(link.visit_scope.as_deref()).unwrap(),
+            );
             let (node, incoming, outgoing) = overview(&projection, &scoped);
             assert!(node.qualifications.contains(&note));
             assert!(incoming.facts[0].qualifications.contains(&note));
@@ -766,7 +771,7 @@ fn audit_member_training() {
     let reader = super::super::qualification_audit::audit_reader(
         std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
     );
-    let projection = ListProjection::focused(&reader, None, false).unwrap();
+    let projection = ChoiceProjection::focused(&reader, None, false).unwrap();
     let catalog = &projection.catalog;
     let cases: &[(&str, &str, &[&str])] = &[
         (
@@ -896,7 +901,7 @@ fn audit_member_training() {
             );
         }
         for (name, link) in training_links {
-            let binding = Binding::parse(link.list_scope.as_deref()).unwrap();
+            let binding = Binding::parse(link.visit_scope.as_deref()).unwrap();
             let req = request(&Target::Trained(name), binding);
             let (node, incoming, _) = overview(&projection, &req);
             assert!(
@@ -912,7 +917,7 @@ fn audit_member_training() {
             let req = ProgressionSubjectRequest {
                 read: ProgressionSubjectRead::ChoiceOverview {},
                 key: choice.id().into(),
-                list_scope: upstream.list_scope.clone(),
+                visit_scope: upstream.visit_scope.clone(),
                 ..req
             };
             let ProgressionSubjectResult::ChoiceOverview {

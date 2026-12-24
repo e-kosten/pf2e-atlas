@@ -2,10 +2,10 @@
 use super::*;
 
 fn reverse_choice(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     target: &Target,
     binding: &Binding,
-) -> AppServiceResult<Option<ProgressionListLinkView>> {
+) -> AppServiceResult<Option<ProgressionLinkView>> {
     let Some(choice) = target.choice() else {
         return Ok(None);
     };
@@ -13,11 +13,11 @@ fn reverse_choice(
 }
 
 fn reverse_path(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     target: &Target,
     binding: &Binding,
     choice: BuildChoice,
-) -> AppServiceResult<Option<ProgressionListLinkView>> {
+) -> AppServiceResult<Option<ProgressionLinkView>> {
     let scope = ChoiceScope {
         route: None,
         choice,
@@ -45,12 +45,14 @@ fn reverse_path(
     } else {
         validate_choice(retrieval, &scope)?;
     }
-    Ok(Some(ProgressionListLinkView {
+    Ok(Some(ProgressionLinkView {
+        witness: format!("fact:{}", key(target)?),
+        role: ProgressionLinkRole::Decision,
         subject: ProgressionSubject::Choice {
             key: choice.id().into(),
         },
         title: choices::title(choice),
-        list_scope: Some(scope.encode()?),
+        visit_scope: Some(scope.encode()?),
         qualifications: exemplar_note(&retrieval.catalog, target, scope.member.as_ref())
             .into_iter()
             .collect(),
@@ -81,8 +83,7 @@ fn source_only(
                 fact: Some(ProgressionRequirementBody::Condition {
                     condition: condition.clone(),
                 }),
-                list_only: true,
-                list_scope: None,
+                visit_scope: None,
                 qualifications: vec![],
                 facts: vec![],
                 option_count: None,
@@ -108,7 +109,7 @@ fn source_only(
 }
 
 fn worship_related(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     target: &Target,
     binding: &Binding,
     node: &mut ProgressionSubjectView,
@@ -152,12 +153,13 @@ fn worship_related(
 }
 
 fn describe(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     target: &Target,
     binding: &Binding,
     node: &mut ProgressionSubjectView,
+    source_only: bool,
 ) -> AppServiceResult<()> {
-    node.list_scope = binding.encode()?;
+    node.visit_scope = binding.encode()?;
     if binding.provider.is_some() {
         training::describe(retrieval, target, binding, node)?
     }
@@ -190,15 +192,15 @@ fn describe(
             .push("You still need to become sanctified.".into()),
         _ => {}
     }
-    if node.list_only
-        && let Some(member) = target.member()
-    {
-        node.facts.push(ProgressionListLinkView {
+    if source_only && let Some(member) = target.member() {
+        node.facts.push(ProgressionLinkView {
+            witness: format!("reference:{member}"),
+            role: ProgressionLinkRole::Reference,
             subject: ProgressionSubject::Record {
                 record_key: member.to_string(),
             },
             title: member_title(retrieval, member)?,
-            list_scope: None,
+            visit_scope: None,
             option_count: None,
             qualifications: vec!["Referenced record".into()],
         });
@@ -210,7 +212,7 @@ fn describe(
 /// the ordinary page so that an outcome and all its prompts move together.
 pub(super) fn incoming(
     visit: Option<&graph::SubjectVisit<'_>>,
-    extra: Vec<ProgressionListLinkView>,
+    extra: Vec<ProgressionLinkView>,
     offset: usize,
     page: &mut ProgressionGraphPageView,
 ) -> AppServiceResult<()> {
@@ -249,7 +251,7 @@ pub(super) fn incoming(
 }
 
 fn outgoing(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     subject: &str,
     target: &Target,
     binding: &Binding,
@@ -291,11 +293,11 @@ fn outgoing(
 }
 
 fn sources(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     subject: &str,
-    shared: Vec<ProgressionListLinkView>,
+    shared: Vec<ProgressionLinkView>,
     binding: &Binding,
-) -> AppServiceResult<Vec<ProgressionListLinkView>> {
+) -> AppServiceResult<Vec<ProgressionLinkView>> {
     let mut extra = shared;
     let mut local = retrieval.fact_contributions(&retrieval.catalog, subject)?;
     if let Some(skill) = &binding.skill {
@@ -315,7 +317,7 @@ fn sources(
 }
 
 pub(in crate::progression) fn subject(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     request: &ProgressionSubjectRequest,
 ) -> AppServiceResult<Option<ProgressionSubjectResult>> {
     if request.key.len() > 4096
@@ -327,7 +329,7 @@ pub(in crate::progression) fn subject(
         return Ok(None);
     }
     let Some(mut target) = Target::from_key(&request.key) else {
-        if request.list_scope.is_some() {
+        if request.visit_scope.is_some() {
             return Err(invalid());
         }
         // An unrelated rank can still have a dependent whose other leaf
@@ -347,7 +349,7 @@ pub(in crate::progression) fn subject(
         }
         return Ok(Some(ordinary));
     };
-    let binding = Binding::parse(request.list_scope.as_deref())?;
+    let binding = Binding::parse(request.visit_scope.as_deref())?;
     if binding.provider.is_some()
         && (!matches!(target, Target::Trained(_)) || binding.member.is_none())
     {
@@ -406,7 +408,7 @@ pub(in crate::progression) fn subject(
             outgoing: out_page,
             ..
         } => {
-            describe(retrieval, &target, &binding, node)?;
+            describe(retrieval, &target, &binding, node, visit.is_none())?;
             incoming(
                 visit.as_ref(),
                 sources(retrieval, &request.key, shared, &binding)?,

@@ -1094,7 +1094,8 @@ impl<'a> AccessRow<'a> {
     ) -> ProgressionAccessEntryView {
         let context = context(retrieval, record);
         ProgressionAccessEntryView {
-            list_scope: None,
+            branch_scope: None,
+            visit_scope: None,
             option_count: None,
             qualifications: Vec::new(),
             facts: Vec::new(),

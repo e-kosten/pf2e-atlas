@@ -129,6 +129,7 @@ fn has_other_rank(
 pub(super) struct Options<'a> {
     pub choices: Option<&'a atlas_search::BuildCatalog>,
     pub membership_only: bool,
+    pub ancestry_only: bool,
     pub browse_selections: bool,
     pub native_pools: bool,
 }
@@ -146,6 +147,15 @@ pub(super) fn record_paths(
         return Ok(ProgressionGraphPageView::default());
     }
     let mut response = ProgressionGraphPageView::default();
+    let outgoing = direction == ProgressionPathDirection::Outgoing;
+    let scope = if options.ancestry_only && outgoing {
+        if scope.is_some_and(|s| s != Scope::NativeAncestry) {
+            return Ok(response);
+        }
+        Some(Scope::NativeAncestry)
+    } else {
+        scope
+    };
     let mut selection = super::page::Selection::default();
     if scope == Some(Scope::Requirements) && direction == ProgressionPathDirection::Outgoing {
         let page = dependents(retrieval, key, offset, limit)?;
@@ -182,6 +192,9 @@ pub(super) fn record_paths(
             let Some(record) = records.get(&entry.neighbor) else {
                 continue;
             };
+            if options.ancestry_only && outgoing && entry.feat.is_none() {
+                continue;
+            }
             let neighbor = record_node(retrieval, record);
             let connection = match entry.feat {
                 Some(feat) => {
@@ -718,11 +731,10 @@ pub(super) fn rank_node(
     let name = super::proficiency_subject_label(subject);
     ProgressionSubjectView {
         spell_search: None,
-        list_scope: None,
+        visit_scope: None,
         option_count: None,
         qualifications: Vec::new(),
         facts: Vec::new(),
-        list_only: false,
         identity: None,
         subject: Requirement { key: key.into() },
         label: format!("{} in {name}", proficiency_rank_label(rank)),
@@ -735,11 +747,10 @@ pub(super) fn rank_node(
 pub(super) fn capability_node(key: &str, target: &Capability) -> ProgressionSubjectView {
     ProgressionSubjectView {
         spell_search: crate::presentation::class_reader::spell_search::browse(target),
-        list_scope: None,
+        visit_scope: None,
         option_count: None,
         qualifications: Vec::new(),
         facts: Vec::new(),
-        list_only: false,
         identity: None,
         subject: Requirement { key: key.into() },
         label: super::outcomes::target_label(target),
@@ -956,11 +967,10 @@ pub(super) fn companion_node(
     let key = companion_subject_key(capability).map_err(invalid_artifact)?;
     Ok(ProgressionSubjectView {
         spell_search: None,
-        list_scope: None,
+        visit_scope: None,
         option_count: None,
         qualifications: Vec::new(),
         facts: Vec::new(),
-        list_only: false,
         identity: None,
         subject: Requirement { key },
         label: label.into(),
@@ -1024,11 +1034,10 @@ pub(super) fn record_node(
 ) -> ProgressionSubjectView {
     ProgressionSubjectView {
         spell_search: None,
-        list_scope: None,
+        visit_scope: None,
         option_count: None,
         qualifications: Vec::new(),
         facts: Vec::new(),
-        list_only: false,
         identity: Some(super::record_identity(record)),
         subject: Record {
             record_key: record.key.to_string(),

@@ -17,6 +17,7 @@ fn any(path: &str, children: Vec<Requirement>) -> Requirement {
 }
 fn requirement(path: &str, body: Fact) -> Requirement {
     Requirement {
+        option_count: None,
         destination: None,
         identity: None,
         label_is_summary: false,

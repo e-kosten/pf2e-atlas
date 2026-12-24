@@ -64,6 +64,13 @@ pages. The earlier-awards report checks that an earlier selection and a
 declaration of the same award share one connection in both directions.
 Use separate files for each candidate and keep reports outside version control.
 
+The service audits compare prepared providers and members against the
+checked declarations and source packs. They walk List and Graph relationships
+in both directions, including restricted visits and pages after the first.
+Check the reported membership, binding and contribution totals separately.
+A shared choice can have several providers and multiple qualifying paths. Test the browser separately for count placement before and after
+drawing, view changes, alternative sources and history restoration.
+
 The ignored tests also compare choice captions to the pinned English catalog
 and print SQL and content read counts for representative pages. Compare counts
 on the same pages and generation. Inspect new label keys and changes to parent
@@ -73,7 +80,7 @@ grant separately. Inspect both acquisition contexts for every changed
 qualification. Check for distinct branch passages and compare award counts
 and evidence in both directions, including repeated grants to the same target.
 
-Check List counts and fact links separately from the existing route comparison.
+Check List and Graph counts and fact links separately from the existing route comparison.
 The ignored service tests compare member sets against the source packs and
 walk provider, choice and requirement pages. Check candidates as well as
 totals. For example, Makari Lizardfolk offers two cantrips and has three

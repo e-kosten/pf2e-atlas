@@ -49,12 +49,14 @@ pub(super) fn annotate(
                     leaf.shareable = false;
                     changed = true;
                 } else if leaf.navigation.is_some() && condition.referenced_record().is_some() {
-                    leaf.destination = Some(ProgressionListLinkView {
+                    leaf.destination = Some(ProgressionLinkView {
+                        witness: format!("fact:{subject}"),
+                        role: ProgressionLinkRole::Fact,
                         subject: ProgressionSubject::Requirement {
                             key: subject.to_owned(),
                         },
                         title: leaf.label.clone(),
-                        list_scope: binding
+                        visit_scope: binding
                             .filter(|b| {
                                 b.skill.is_some()
                                     && matches!(

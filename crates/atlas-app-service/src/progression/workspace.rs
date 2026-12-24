@@ -53,7 +53,7 @@ impl AtlasAppService {
                             groups = directory::build(retrieval, category)?;
                             if request.include_option_counts && category == Category::Ancestries {
                                 super::choices::totals::directory(
-                                    &super::choices::ListProjection::focused(
+                                    &super::choices::ChoiceProjection::focused(
                                         retrieval, None, false,
                                     )?,
                                     &mut groups,
@@ -86,6 +86,10 @@ impl AtlasAppService {
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
             let canonical_key = resolve_legacy_key(retrieval, &request.key)?;
+            let mut request = request;
+            let original = canonical_key
+                .as_ref()
+                .map(|key| std::mem::replace(&mut request.key, key.clone()));
             let choice = matches!(
                 request.read,
                 ProgressionSubjectRead::ChoiceOverview {}
@@ -100,7 +104,7 @@ impl AtlasAppService {
             let projection = request
                 .include_build_choices
                 .then(|| {
-                    super::choices::ListProjection::focused(
+                    super::choices::ChoiceProjection::focused(
                         retrieval,
                         None,
                         choice && request.key == atlas_domain::BuildChoice::Ancestry.id(),
@@ -114,16 +118,12 @@ impl AtlasAppService {
             {
                 result
             } else {
-                if request.list_scope.is_some() {
+                if request.visit_scope.is_some() {
                     return Err(AppServiceError::invalid_request(
                         "Invalid requirement context.",
                     ));
                 }
-                let mut current_request = request.clone();
-                if let Some(current) = &canonical_key {
-                    current_request.key.clone_from(current);
-                }
-                subject_result(retrieval, &current_request)?
+                subject_result(retrieval, &request)?
             };
             if request.include_option_counts
                 && let Some(current) = &projection
@@ -131,10 +131,10 @@ impl AtlasAppService {
                 super::choices::totals::subject(current, &mut result)?;
             }
             Ok(ProgressionSubjectResponse {
-                list_scope: request.list_scope,
+                visit_scope: request.visit_scope,
                 artifact_generation: generation,
                 canonical_key,
-                key: request.key,
+                key: original.unwrap_or(request.key),
                 result,
             })
         })
@@ -585,11 +585,10 @@ fn resolve_requirement(
             });
         return Ok(RequirementCandidate::new(ProgressionSubjectView {
             spell_search: None,
-            list_scope: None,
+            visit_scope: None,
             option_count: None,
             qualifications: Vec::new(),
             facts: Vec::new(),
-            list_only: false,
             subject: ProgressionSubject::Requirement { key: key.into() },
             identity: None,
             label: format!("{} {minimum:+}", super::attribute_name(attribute)),
@@ -689,11 +688,10 @@ fn accumulate_requirement<'a>(
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
         let mut candidate = RequirementCandidate::new(ProgressionSubjectView {
             spell_search: None,
-            list_scope: None,
+            visit_scope: None,
             option_count: None,
             qualifications: Vec::new(),
             facts: Vec::new(),
-            list_only: false,
             identity: None,
             subject: ProgressionSubject::Requirement {
                 key: key.to_owned(),

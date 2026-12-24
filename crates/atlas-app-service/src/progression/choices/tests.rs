@@ -1,5 +1,7 @@
 use super::*;
+mod bindings;
 mod inventory;
+mod parity;
 fn key(key: &str) -> RecordKey {
     RecordKey::parse(key).unwrap()
 }
@@ -173,7 +175,7 @@ fn audit_build_choices() {
         4
     );
     let excluded = key("feats-srd:EOmTf95t03y4IGdp");
-    let reverse = ListProjection::focused(&retrieval, Some(&excluded), false).unwrap();
+    let reverse = ChoiceProjection::focused(&retrieval, Some(&excluded), false).unwrap();
     for data in [catalog, &reverse.catalog] {
         let mut checked = 0;
         for r in data
@@ -314,7 +316,7 @@ fn audit_choice_pages_and_measure_batches() {
     );
     reader.reset_read_metrics();
     let start = Instant::now();
-    let projection = ListProjection::new(&reader).unwrap();
+    let projection = ChoiceProjection::new(&reader).unwrap();
     eprintln!("catalog {:?} {:?}", start.elapsed(), reader.read_metrics());
     let catalog = &projection.catalog;
     let mut routes = BTreeSet::new();
@@ -366,7 +368,7 @@ fn audit_choice_pages_and_measure_batches() {
         reader.reset_read_metrics();
         let start = Instant::now();
         let projection =
-            ListProjection::focused(&reader, None, choice == BuildChoice::Ancestry).unwrap();
+            ChoiceProjection::focused(&reader, None, choice == BuildChoice::Ancestry).unwrap();
         let route = scope.active(&projection.catalog).unwrap();
         assert_eq!(scope.active(catalog).unwrap().candidates, route.candidates);
         eprintln!(
@@ -403,9 +405,9 @@ fn audit_choice_pages_and_measure_batches() {
                 }
                 if entry.title == "Elf" {
                     assert_eq!(entry.option_count, Some(50));
-                    assert!(entry.list_scope.is_none())
+                    assert!(entry.visit_scope.is_none())
                 }
-                if let Some(scope) = entry.list_scope {
+                if let Some(scope) = entry.visit_scope {
                     let visit = ChoiceScope::parse(&scope).unwrap();
                     assert_eq!(visit.member, Some(key(&entry.navigation.record_key)));
                     assert_eq!(visit.active(catalog).unwrap().provider, route.provider);

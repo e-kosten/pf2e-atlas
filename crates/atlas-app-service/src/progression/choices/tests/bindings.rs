@@ -1,0 +1,419 @@
+//! Round-trip every distinct binding through the paged source/option reads.
+//! Base route membership is checked against the declarations in inventory.rs.
+use super::*;
+use crate::progression::{facts, qualification_audit};
+use ProgressionPathDirection::{Incoming, Outgoing};
+use atlas_record::progression::facts::{Target, consequences};
+use atlas_search::facts::{OperandFamily, training_for};
+
+#[derive(Default)]
+struct Walk {
+    scopes: BTreeSet<String>,
+    filters: BTreeSet<(usize, Option<String>, Option<RecordKey>)>,
+    visited: BTreeSet<(String, Option<String>)>,
+    evidence: usize,
+}
+
+fn request(
+    key: &str,
+    scope: Option<String>,
+    read: ProgressionSubjectRead,
+) -> ProgressionSubjectRequest {
+    ProgressionSubjectRequest {
+        key: key.to_owned(),
+        visit_scope: scope,
+        artifact_generation: "audit".into(),
+        include_build_choices: true,
+        include_option_counts: true,
+        read,
+    }
+}
+
+// Work from checked facts and deity attributes. The member restricts the
+// available sources. It does not collapse their catalog to one option.
+fn qualified(
+    catalog: &BuildCatalog,
+    route: &BuildRoute,
+    scope: &ChoiceScope,
+    member: &RecordKey,
+) -> bool {
+    if let Some(prior) = &scope.prior {
+        let Some(faith) = catalog.members[prior].faith.as_ref() else {
+            return false;
+        };
+        if !catalog
+            .from_provider(&route.provider)
+            .any(|r| r.decision.mode == Terms::Champion && r.candidates.contains(prior))
+        {
+            return false;
+        }
+        return match catalog.members[member].sanctity.as_deref() {
+            Some("holy") => faith.holy,
+            Some("unholy") => faith.unholy,
+            _ => true,
+        };
+    }
+    scope.fact.as_deref().is_none_or(|fact| {
+        atlas_search::facts::matches(fact, &route.provider, &route.decision, member, catalog)
+    })
+}
+
+impl Walk {
+    fn sources(&mut self, projection: &ChoiceProjection<'_>, scope: ChoiceScope) {
+        let token = scope.encode().unwrap();
+        if !self.scopes.insert(token.clone()) {
+            return;
+        }
+        let catalog = &projection.catalog;
+        let mut expected = BTreeSet::new();
+        for (i, route) in catalog
+            .routes
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.decision.choice == Some(scope.choice))
+        {
+            let carried_by_class = catalog.routes.iter().any(|owner| {
+                owner.decision.choice == Some(scope.choice)
+                    && owner.provider.pack().as_str() == "classes"
+                    && owner.decision.via.as_ref() == Some(&route.provider)
+            });
+            if carried_by_class && scope.provider.as_ref() != Some(&route.provider) {
+                continue;
+            }
+            if scope.member.as_ref().map_or_else(
+                || {
+                    route
+                        .candidates
+                        .iter()
+                        .any(|k| qualified(catalog, route, &scope, k))
+                },
+                |k| route.candidates.contains(k) && qualified(catalog, route, &scope, k),
+            ) {
+                expected.insert(i);
+            }
+        }
+        assert!(!expected.is_empty(), "unwitnessed {token}");
+        let mut offset = 0;
+        loop {
+            let req = request(
+                scope.choice.id(),
+                Some(token.clone()),
+                ProgressionSubjectRead::ChoiceSources { offset },
+            );
+            let ProgressionSubjectResult::ChoiceSources { page, .. } =
+                subject(projection, &req).unwrap_or_else(|e| panic!("{token} {e:?}"))
+            else {
+                unreachable!()
+            };
+            for source in page.entries {
+                let selected =
+                    ChoiceScope::parse(source.choice.visit_scope.as_deref().unwrap()).unwrap();
+                assert_eq!(scope.member, selected.member);
+                assert_eq!(scope.prior, selected.prior);
+                assert_eq!(scope.fact, selected.fact);
+                let active = selected.active(catalog).unwrap();
+                assert_eq!(
+                    source.provider.subject,
+                    ProgressionSubject::Record {
+                        record_key: active.provider.to_string()
+                    }
+                );
+                let i = catalog
+                    .routes
+                    .iter()
+                    .position(|r| std::ptr::eq(r, active))
+                    .unwrap();
+                assert!(expected.remove(&i), "extra or duplicate {i} for {token}");
+                // The provider and actual filter determine the candidate set.
+                // Different arrival members exercise all source permutations above.
+                if self
+                    .filters
+                    .insert((i, scope.fact.clone(), scope.prior.clone()))
+                {
+                    let members = active
+                        .candidates
+                        .iter()
+                        .filter(|k| qualified(catalog, active, &scope, k))
+                        .collect::<BTreeSet<_>>();
+                    assert_eq!(source.choice.option_count, Some(members.len()), "{token}");
+                    if scope.fact.is_some() || scope.prior.is_some() {
+                        let mut seen = BTreeSet::new();
+                        loop {
+                            let req = request(
+                                scope.choice.id(),
+                                source.choice.visit_scope.clone(),
+                                ProgressionSubjectRead::ChoiceOptions { offset: seen.len() },
+                            );
+                            let ProgressionSubjectResult::ChoiceOptions { page, .. } =
+                                subject(projection, &req)
+                                    .unwrap_or_else(|e| panic!("{token} {e:?}"))
+                            else {
+                                unreachable!()
+                            };
+                            for row in page.entries {
+                                let member = key(&row.navigation.record_key);
+                                assert!(
+                                    members.contains(&member) && seen.insert(member.clone()),
+                                    "{token} {member}"
+                                );
+                                let bound = ChoiceScope::parse(
+                                    row.visit_scope
+                                        .as_deref()
+                                        .or(row.branch_scope.as_deref())
+                                        .unwrap(),
+                                )
+                                .unwrap();
+                                assert_eq!(
+                                    bound,
+                                    ChoiceScope {
+                                        member: Some(member),
+                                        ..selected.clone()
+                                    }
+                                );
+                            }
+                            let Some(next) = page.next_offset else { break };
+                            assert_eq!(next, seen.len());
+                        }
+                        assert_eq!(seen.len(), members.len(), "{token}");
+                    }
+                }
+                offset += 1;
+            }
+            let Some(next) = page.next_offset else { break };
+            assert_eq!(offset, next);
+        }
+        assert!(
+            expected.is_empty(),
+            "missing sources for {token}: {expected:?}"
+        );
+    }
+
+    fn fact(&mut self, p: &ChoiceProjection<'_>, link: &ProgressionLinkView) {
+        let ProgressionSubject::Requirement { key } = &link.subject else {
+            return;
+        };
+        if !self.visited.insert((key.clone(), link.visit_scope.clone())) {
+            return;
+        }
+        let read = |read| {
+            facts::subject(p, &request(key, link.visit_scope.clone(), read))
+                .unwrap_or_else(|e| panic!("{link:?}: {e:?}"))
+                .unwrap_or_else(|| panic!("missing {link:?}"))
+        };
+        let ProgressionSubjectResult::Overview {
+            incoming,
+            outgoing,
+            node,
+            ..
+        } = read(ProgressionSubjectRead::Overview {})
+        else {
+            unreachable!()
+        };
+        let mut reverse = false;
+        for (direction, mut page) in [(Incoming, *incoming), (Outgoing, outgoing)] {
+            loop {
+                for item in page.facts {
+                    if let ProgressionSubject::Choice { .. } = item.subject {
+                        let scope =
+                            ChoiceScope::parse(item.visit_scope.as_deref().unwrap()).unwrap();
+                        self.sources(p, scope);
+                        reverse = true;
+                    }
+                }
+                self.evidence += page.dependents.len();
+                let Some(offset) = page.next_offset else {
+                    break;
+                };
+                let ProgressionSubjectResult::Connections { page: next, .. } =
+                    read(ProgressionSubjectRead::Connections {
+                        direction,
+                        offset,
+                        scope: None,
+                    })
+                else {
+                    unreachable!()
+                };
+                assert!(next.next_offset.is_none_or(|n| n > offset));
+                page = next;
+            }
+        }
+        assert!(reverse, "missing reverse decision {link:?}");
+        for follow in &node.facts {
+            if follow.witness == format!("fact:{}", atlas_search::facts::INDIVIDUAL) {
+                self.fact(p, follow);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn audit_restricted_bindings() {
+    let reader =
+        qualification_audit::audit_reader(std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into());
+    let p = ChoiceProjection::new(&reader).unwrap();
+    let catalog = &p.catalog;
+    let mut walk = Walk::default();
+    let traditions = p
+        .fact_operands(OperandFamily::Tradition)
+        .unwrap()
+        .iter()
+        .filter_map(|k| Target::from_key(k))
+        .collect::<Vec<_>>();
+    for route in &catalog.routes {
+        let Some(choice) = route.decision.choice else {
+            continue;
+        };
+        for member in &route.candidates {
+            let scope = ChoiceScope {
+                choice,
+                provider: Some(route.provider.clone()),
+                route: ChoiceScope::discriminator(catalog, route),
+                member: Some(member.clone()),
+                fact: None,
+                prior: None,
+            };
+            walk.sources(&p, scope.clone());
+            if route.decision.mode == Terms::Champion {
+                let prior = ChoiceScope {
+                    choice: BuildChoice::Cause,
+                    prior: Some(member.clone()),
+                    member: None,
+                    route: None,
+                    ..scope.clone()
+                };
+                if catalog.from_provider(&route.provider).any(|r| {
+                    r.decision.choice == Some(BuildChoice::Cause)
+                        && r.candidates
+                            .iter()
+                            .any(|k| qualified(catalog, r, &prior, k))
+                }) {
+                    walk.sources(&p, prior);
+                }
+            }
+            let Some(data) = catalog.members.get(member) else {
+                continue;
+            };
+            let links = facts::outcomes(&p, member, Some(&scope)).unwrap();
+            let mut operands = consequences(
+                &route.provider,
+                &route.decision,
+                member,
+                data,
+                &traditions,
+                catalog.member_training(member),
+            );
+            operands.extend(
+                training_for(catalog, &route.decision, member)
+                    .into_iter()
+                    .map(|term| Target::Trained(term.name)),
+            );
+            for target in operands {
+                let witness = format!("fact:{}", target.key().unwrap());
+                assert!(
+                    links.iter().any(|l| l.witness == witness),
+                    "{scope:?} lacks {witness}"
+                );
+            }
+            for link in &links {
+                if link.role == ProgressionLinkRole::Fact {
+                    walk.fact(&p, link);
+                }
+            }
+        }
+    }
+    eprintln!(
+        "{} bindings, {} source filters, {} fact visits, {} dependent occurrences",
+        walk.scopes.len(),
+        walk.filters.len(),
+        walk.visited.len(),
+        walk.evidence
+    );
+}
+
+// The retrieval service can enumerate typed evidence independently of both
+// renderers. Compare every occurrence, including multiple grants per owner.
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn audit_contribution_witnesses() {
+    let reader =
+        qualification_audit::audit_reader(std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into());
+    let p = ChoiceProjection::new(&reader).unwrap();
+    let mut seen = 0;
+    let mut records = BTreeMap::new();
+    for family in [
+        OperandFamily::Language,
+        OperandFamily::LanguageCount,
+        OperandFamily::Assurance,
+    ] {
+        for key in p.fact_operands(family).unwrap() {
+            let verified = p.fact_contributions(&p.catalog, &key).unwrap();
+            if verified.is_empty() {
+                continue;
+            }
+            let mut expected = BTreeSet::new();
+            for evidence in verified {
+                let links = records
+                    .entry(evidence.record.clone())
+                    .or_insert_with(|| facts::outcomes(&p, &evidence.record, None).unwrap());
+                let mut found = false;
+                for link in links.iter().filter(|link| link.role==ProgressionLinkRole::Contribution &&
+                    matches!(&link.subject,ProgressionSubject::Requirement{key:subject} if *subject==key)){
+                    assert!(!link.qualifications.is_empty(),"{link:?}");
+                    expected.insert((evidence.record.to_string(),link.witness.clone()));
+                    found=true;
+                }
+                assert!(found, "missing contribution {evidence:?}");
+            }
+            let mut offset = 0;
+            loop {
+                let page = match facts::subject(
+                    &p,
+                    &request(
+                        &key,
+                        None,
+                        ProgressionSubjectRead::Connections {
+                            direction: Incoming,
+                            offset,
+                            scope: None,
+                        },
+                    ),
+                )
+                .unwrap()
+                .unwrap()
+                {
+                    ProgressionSubjectResult::Connections { page, .. } => page,
+                    _ => unreachable!(),
+                };
+                for link in page
+                    .facts
+                    .into_iter()
+                    .filter(|l| l.role == ProgressionLinkRole::Contribution)
+                {
+                    let ProgressionSubject::Record { record_key } = link.subject else {
+                        unreachable!()
+                    };
+                    assert!(
+                        expected.remove(&(record_key.clone(), link.witness.clone())),
+                        "unexpected {record_key} {} for {key}",
+                        link.witness
+                    );
+                    assert!(!link.qualifications.is_empty());
+                    seen += 1;
+                }
+                let Some(next) = page.next_offset else { break };
+                assert!(next > offset);
+                offset = next;
+            }
+            assert!(
+                expected.is_empty(),
+                "missing reverse contributions for {key}: {expected:?}"
+            );
+        }
+    }
+    assert!(seen > 0);
+    eprintln!(
+        "{seen} contribution witnesses across {} records",
+        records.len()
+    );
+}

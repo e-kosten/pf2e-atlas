@@ -104,6 +104,50 @@ impl<'a> Rows<'a> {
             self.0.push((key, mode, slot))
         }
     }
+    fn requirements(&mut self, tree: &'a mut [ProgressionRequirementView]) {
+        for leaf in tree {
+            match &mut leaf.body {
+                ProgressionRequirementBody::AllOf { children }
+                | ProgressionRequirementBody::AnyOf { children } => self.requirements(children),
+                ProgressionRequirementBody::Record { .. }
+                    if leaf.destination.is_none() && leaf.subject_key.is_none() =>
+                {
+                    if let Some(nav) = &leaf.navigation {
+                        self.push(&nav.record_key, None, &mut leaf.option_count);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    fn links(&mut self, links: &'a mut [ProgressionLinkView]) {
+        for link in links {
+            if link.role != ProgressionLinkRole::Reference
+                && let ProgressionSubject::Record { record_key } = &link.subject
+            {
+                self.push(record_key, None, &mut link.option_count)
+            }
+        }
+    }
+    fn cards(&mut self, page: &'a mut ProgressionGraphPageView) {
+        self.links(&mut page.facts);
+        if let Some(decisions) = &mut page.decisions {
+            self.links(&mut decisions.choices);
+            self.links(&mut decisions.facts);
+        }
+        for entry in page.dependents.iter_mut().chain(&mut page.record_routes) {
+            self.push(&entry.navigation.record_key, None, &mut entry.option_count);
+            self.requirements(&mut entry.requirements);
+        }
+        for link in page.links.iter_mut().chain(&mut page.contributions) {
+            self.node(&mut link.neighbor);
+        }
+    }
+    fn sources(&mut self, sources: &'a mut ProgressionChoiceSourcesView) {
+        for row in &mut sources.entries {
+            self.node(&mut row.provider);
+        }
+    }
     fn node(&mut self, node: &'a mut ProgressionSubjectView) {
         if let ProgressionSubject::Record { record_key } = &node.subject {
             self.push(record_key, None, &mut node.option_count);
@@ -142,13 +186,13 @@ impl<'a> Rows<'a> {
                 self.push(&row.navigation.record_key, None, &mut row.option_count)
             }
         }
-        for row in &mut page.links {
+        for row in page.links.iter_mut().chain(&mut page.contributions) {
             if selectable(&row.route) {
                 self.node(&mut row.neighbor)
             }
         }
     }
-    fn apply(self, retrieval: &ListProjection<'_>) -> AppServiceResult<()> {
+    fn apply(self, retrieval: &ChoiceProjection<'_>) -> AppServiceResult<()> {
         if self.0.is_empty() {
             return Ok(());
         }
@@ -178,12 +222,18 @@ impl<'a> Rows<'a> {
 fn native(catalog: &BuildCatalog, key: &RecordKey, mode: Option<Terms>) -> bool {
     mode.is_some() && catalog.native.contains_key(key)
 }
+fn elective(receipt: &atlas_domain::Receipt) -> bool {
+    receipt.role == ReceiptRole::Offer
+        && !matches!(
+            receipt.spell,
+            Some(atlas_domain::SpellBenefit::ClericList { .. })
+        )
+}
 pub(super) fn offer(route: &ProgressionAccessOccurrenceView) -> bool {
-    route.kind == ProgressionAccessRole::Offer
-        || route
-            .award
-            .as_ref()
-            .is_some_and(|a| a.receipt.role == ReceiptRole::Offer)
+    route.award.as_ref().map_or_else(
+        || route.kind == ProgressionAccessRole::Offer,
+        |award| elective(&award.receipt),
+    )
 }
 pub(super) fn selectable(route: &ProgressionPathAccessView) -> bool {
     match route {
@@ -192,14 +242,14 @@ pub(super) fn selectable(route: &ProgressionPathAccessView) -> bool {
             ProgressionPathAccessKind::CompanionChoice { .. }
             | ProgressionPathAccessKind::HeritageChoice {} => true,
             ProgressionPathAccessKind::Effect { outcome } => {
-                matches!(&outcome.effect,Effect::Receive(r) if r.role==ReceiptRole::Offer)
+                matches!(&outcome.effect,Effect::Receive(r) if elective(r))
             }
             _ => false,
         },
     }
 }
 pub(super) fn candidates(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     page: &mut ProgressionAccessPageView,
     mode: Terms,
     route: &BuildRoute,
@@ -240,7 +290,7 @@ pub(super) fn candidates(
     rows.apply(retrieval)
 }
 pub(super) fn record(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     result: &mut ProgressionResult,
     browse: bool,
 ) -> AppServiceResult<()> {
@@ -254,6 +304,9 @@ pub(super) fn record(
             }
         }
         ProgressionResult::Overview(view) => {
+            rows.requirements(&mut view.prerequisites);
+            rows.links(&mut view.available_through.choices);
+            rows.links(&mut view.facts);
             rows.entries(&mut view.required_by.entries);
             if let Some(page) = &mut view.outgoing {
                 rows.graph(page)
@@ -262,12 +315,16 @@ pub(super) fn record(
                 rows.pool(&mut pool.page.entries, browse)
             }
         }
-        ProgressionResult::RequiredBy { page } => rows.entries(&mut page.entries),
-        ProgressionResult::Graph {
-            direction: ProgressionPathDirection::Outgoing,
-            page,
-            ..
-        } => rows.graph(page),
+        ProgressionResult::GraphRoot { prerequisites, .. }
+        | ProgressionResult::Prerequisites { prerequisites } => rows.requirements(prerequisites),
+        ProgressionResult::RequiredBy { page } => {
+            for item in &mut page.entries {
+                rows.requirements(&mut item.requirements);
+                rows.push(&item.navigation.record_key, None, &mut item.option_count);
+            }
+        }
+        ProgressionResult::AvailableThrough(view) => rows.links(&mut view.choices),
+        ProgressionResult::Graph { page, .. } => rows.cards(page),
         ProgressionResult::Pool(pool) => rows.pool(&mut pool.page.entries, browse),
         ProgressionResult::FeatGroups { page, .. } => {
             for group in &mut page.groups {
@@ -279,25 +336,33 @@ pub(super) fn record(
     rows.apply(retrieval)
 }
 pub(in crate::progression) fn subject(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     result: &mut ProgressionSubjectResult,
 ) -> AppServiceResult<()> {
     let mut rows = Rows::default();
     match result {
-        ProgressionSubjectResult::Overview { outgoing, .. } => {
-            rows.entries(&mut outgoing.dependents)
+        ProgressionSubjectResult::Overview {
+            incoming, outgoing, ..
+        } => {
+            rows.cards(incoming);
+            rows.cards(outgoing);
         }
-        ProgressionSubjectResult::Connections {
-            direction: ProgressionPathDirection::Outgoing,
-            page,
-            ..
-        } => rows.entries(&mut page.dependents),
-        _ => {}
+        ProgressionSubjectResult::Connections { page, .. } => rows.cards(page),
+        ProgressionSubjectResult::ChoiceOverview {
+            sources, active, ..
+        } => {
+            rows.sources(sources);
+            if let Some(current) = active {
+                rows.node(&mut current.provider);
+            }
+        }
+        ProgressionSubjectResult::ChoiceSources { page, .. } => rows.sources(page),
+        ProgressionSubjectResult::ChoiceOptions { .. } => {}
     }
     rows.apply(retrieval)
 }
 pub(in crate::progression) fn directory(
-    retrieval: &ListProjection<'_>,
+    retrieval: &ChoiceProjection<'_>,
     groups: &mut [ProgressionDirectoryGroupView],
 ) -> AppServiceResult<()> {
     let mut rows = Rows::default();
@@ -311,12 +376,22 @@ pub(in crate::progression) fn directory(
                 && RecordKey::parse(record_key).is_ok_and(|key| available(&retrieval.catalog, &key))
             {
                 entry.explorable = true;
-                entry.node.list_only = true;
             }
             if entry.explorable {
                 rows.node(&mut entry.node)
             }
         }
+    }
+    rows.apply(retrieval)
+}
+
+pub(in crate::progression) fn branches(
+    retrieval: &ChoiceProjection<'_>,
+    branches: &mut [ProgressionPrerequisiteBranchView],
+) -> AppServiceResult<()> {
+    let mut rows = Rows::default();
+    for branch in branches {
+        rows.requirements(&mut branch.prerequisites);
     }
     rows.apply(retrieval)
 }

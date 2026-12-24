@@ -607,7 +607,7 @@ pools retain their own trait identity and source evidence. The browser owns
 section order, selected level and navigation. The embedded reader and CLI
 can discover access through the overview without fetching family details.
 
-List counts distinct next decisions. The index reads the requested record
+List and Graph count distinct next decisions. The index reads the requested record
 keys as a set, combines direct and qualified prerequisite references, removes
 mandatory awards for that pair, then includes independent offers. A selector
 contributes its immediate candidates. A shared decision alongside other
@@ -625,15 +625,27 @@ exemplar selection and retains that condition in either direction.
 
 `atlas-record` checks provider declarations and prepares typed membership
 properties. The reader resolves them under its reference generation and pack
-policy. `atlas-app-service` projects List links in both directions. A shared
+policy. `atlas-app-service` projects links for both views in both directions. A shared
 decision has a stable family key. A character fact uses its canonical
 requirement key. Each can have a separately checked provider, selected member
 or requirement restriction. Matching a fact enables navigation only. A partial
 contribution retains the missing test and a related fact's dependents never
-enter the decision total. Graph, Search and CLI retain their own edge sets.
+enter the decision total. Search and CLI retain their own edge sets.
+
+The first unfiltered record Graph page carries the same decisions and facts
+as the corresponding List overview. A record card carries its own forward
+count even when reached in reverse. The role of the relationship determines
+whether that number belongs on the comparison row. A graph node represents
+a subject on one validated path. Distinct paths to a shared choice may have
+different candidates or effects even when the counts agree. Only the active
+provider connects to that choice on the canvas. Following a different
+source opens its own visit. An inline decision and its direct candidates
+share evidence and a single set of options.
 
 Record Progression List opts into a 72-entry page budget for its
-ordinary bounded reads. Exact class feat levels retain their larger 96-entry
+ordinary bounded reads. Both views read direct candidates, shared candidates
+and sources in separate 72-entry pages. Ordinary Graph pages use 12 entries.
+Exact class feat levels retain their larger 96-entry
 budget and typed requirement directions retain their 100-entry budget. A read
 uses its selected budget for continuation. Both List hosts automatically
 request subsequent pages for the selected level and open branches, with at
@@ -904,7 +916,7 @@ active reference output. Explicit setup overrides update that intent; omitted
 options preserve it. Adding a profile retains already requested profiles.
 
 Runtime composes reference and saved-domain SQL into the release checkpoint and
-one ordered migration ledger. Storage creates new workspaces at schema 59 and
+one ordered migration ledger. Storage creates new workspaces at schema 60 and
 upgrades authenticated schema 42 through 58 workspaces after runtime captures saved
 state in a recovery archive. See
 [release schema and migration admission](decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).

@@ -19544,6 +19544,10 @@
       },
       "ProgressionAccessEntryView": {
         "properties": {
+          "branch_scope": {
+            "description": "A narrower continuation when the ordinary title opens the general record.",
+            "type": "string"
+          },
           "context": {
             "items": {
               "$ref": "#/components/schemas/ProgressionAccessContextView"
@@ -19552,7 +19556,7 @@
           },
           "facts": {
             "items": {
-              "$ref": "#/components/schemas/ProgressionListLinkView"
+              "$ref": "#/components/schemas/ProgressionLinkView"
             },
             "type": "array"
           },
@@ -19573,9 +19577,6 @@
               "integer",
               "null"
             ]
-          },
-          "list_scope": {
-            "type": "string"
           },
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
@@ -19604,6 +19605,9 @@
             "description": "A selector offered by this record. Concrete choices carry their selector on the route."
           },
           "title": {
+            "type": "string"
+          },
+          "visit_scope": {
             "type": "string"
           }
         },
@@ -20022,7 +20026,7 @@
           },
           "choices": {
             "items": {
-              "$ref": "#/components/schemas/ProgressionListLinkView"
+              "$ref": "#/components/schemas/ProgressionLinkView"
             },
             "type": "array"
           }
@@ -20071,7 +20075,7 @@
       "ProgressionChoiceSourceView": {
         "properties": {
           "choice": {
-            "$ref": "#/components/schemas/ProgressionListLinkView"
+            "$ref": "#/components/schemas/ProgressionLinkView"
           },
           "provider": {
             "$ref": "#/components/schemas/ProgressionSubjectView"
@@ -20181,6 +20185,36 @@
           "input_condition",
           "guidance"
         ],
+        "type": "object"
+      },
+      "ProgressionDecisionsView": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
+          },
+          "direct_choice": {
+            "description": "Shared decision whose candidates are shown directly in this section.",
+            "type": "string"
+          },
+          "direct_options": {
+            "$ref": "#/components/schemas/ProgressionAccessPageView"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
+          },
+          "qualifications": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "ProgressionDepth": {
@@ -20304,7 +20338,7 @@
           },
           "facts": {
             "items": {
-              "$ref": "#/components/schemas/ProgressionListLinkView"
+              "$ref": "#/components/schemas/ProgressionLinkView"
             },
             "type": "array"
           },
@@ -20318,9 +20352,6 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
-          },
-          "list_scope": {
-            "type": "string"
           },
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
@@ -20348,6 +20379,9 @@
             "type": "array"
           },
           "title": {
+            "type": "string"
+          },
+          "visit_scope": {
             "type": "string"
           },
           "witnesses": {
@@ -20955,6 +20989,9 @@
             },
             "type": "array"
           },
+          "decisions": {
+            "$ref": "#/components/schemas/ProgressionDecisionsView"
+          },
           "dependents": {
             "items": {
               "$ref": "#/components/schemas/ProgressionEntryView"
@@ -20963,7 +21000,7 @@
           },
           "facts": {
             "items": {
-              "$ref": "#/components/schemas/ProgressionListLinkView"
+              "$ref": "#/components/schemas/ProgressionLinkView"
             },
             "type": "array"
           },
@@ -21064,6 +21101,16 @@
         ],
         "type": "object"
       },
+      "ProgressionLinkRole": {
+        "enum": [
+          "decision",
+          "provider",
+          "fact",
+          "contribution",
+          "reference"
+        ],
+        "type": "string"
+      },
       "ProgressionLinkType": {
         "enum": [
           "prerequisites",
@@ -21074,11 +21121,8 @@
         ],
         "type": "string"
       },
-      "ProgressionListLinkView": {
+      "ProgressionLinkView": {
         "properties": {
-          "list_scope": {
-            "type": "string"
-          },
           "option_count": {
             "minimum": 0,
             "type": "integer"
@@ -21089,14 +21133,26 @@
             },
             "type": "array"
           },
+          "role": {
+            "$ref": "#/components/schemas/ProgressionLinkRole"
+          },
           "subject": {
             "$ref": "#/components/schemas/ProgressionSubject"
           },
           "title": {
             "type": "string"
+          },
+          "visit_scope": {
+            "type": "string"
+          },
+          "witness": {
+            "description": "Stable evidence within a pair of directed endpoints. Shared by both directions.",
+            "type": "string"
           }
         },
         "required": [
+          "witness",
+          "role",
           "subject",
           "title"
         ],
@@ -21357,7 +21413,7 @@
           },
           "choices": {
             "items": {
-              "$ref": "#/components/schemas/ProgressionListLinkView"
+              "$ref": "#/components/schemas/ProgressionLinkView"
             },
             "type": "array"
           },
@@ -21370,7 +21426,7 @@
           },
           "facts": {
             "items": {
-              "$ref": "#/components/schemas/ProgressionListLinkView"
+              "$ref": "#/components/schemas/ProgressionLinkView"
             },
             "type": "array"
           },
@@ -22129,9 +22185,6 @@
           "list_page": {
             "type": "boolean"
           },
-          "list_scope": {
-            "type": "string"
-          },
           "omit_companion_acquisition": {
             "description": "Skip the separate provider directory when the caller follows typed subjects.",
             "type": "boolean"
@@ -22140,6 +22193,9 @@
             "$ref": "#/components/schemas/ProgressionRead"
           },
           "record_key": {
+            "type": "string"
+          },
+          "visit_scope": {
             "type": "string"
           }
         },
@@ -22456,7 +22512,7 @@
             "$ref": "#/components/schemas/ProgressionRequirementBody"
           },
           "destination": {
-            "$ref": "#/components/schemas/ProgressionListLinkView"
+            "$ref": "#/components/schemas/ProgressionLinkView"
           },
           "has_prerequisites": {
             "type": "boolean"
@@ -22477,6 +22533,10 @@
           },
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "option_count": {
+            "minimum": 0,
+            "type": "integer"
           },
           "path": {
             "type": "string"
@@ -23456,11 +23516,11 @@
           "key": {
             "type": "string"
           },
-          "list_scope": {
-            "type": "string"
-          },
           "read": {
             "$ref": "#/components/schemas/ProgressionSubjectRead"
+          },
+          "visit_scope": {
+            "type": "string"
           }
         },
         "required": [
@@ -23483,11 +23543,11 @@
             "description": "Exact request key, including for links published by older releases.",
             "type": "string"
           },
-          "list_scope": {
-            "type": "string"
-          },
           "result": {
             "$ref": "#/components/schemas/ProgressionSubjectResult"
+          },
+          "visit_scope": {
+            "type": "string"
           }
         },
         "required": [
@@ -23658,7 +23718,7 @@
           },
           "facts": {
             "items": {
-              "$ref": "#/components/schemas/ProgressionListLinkView"
+              "$ref": "#/components/schemas/ProgressionLinkView"
             },
             "type": "array"
           },
@@ -23675,12 +23735,6 @@
               "integer",
               "null"
             ]
-          },
-          "list_only": {
-            "type": "boolean"
-          },
-          "list_scope": {
-            "type": "string"
           },
           "navigation": {
             "oneOf": [
@@ -23708,6 +23762,9 @@
           },
           "subject": {
             "$ref": "#/components/schemas/ProgressionSubject"
+          },
+          "visit_scope": {
+            "type": "string"
           }
         },
         "required": [
@@ -23727,9 +23784,6 @@
             },
             "type": "array"
           },
-          "list_scope": {
-            "type": "string"
-          },
           "prerequisite_branches": {
             "description": "Immediate comparable trees only. A root List with fewer than two comparable leaves\nreturns an empty list. Omission means the caller did not request evidence.",
             "items": {
@@ -23742,6 +23796,9 @@
           },
           "result": {
             "$ref": "#/components/schemas/ProgressionResult"
+          },
+          "visit_scope": {
+            "type": "string"
           }
         },
         "required": [
@@ -23775,8 +23832,15 @@
           "has_progression": {
             "type": "boolean"
           },
-          "list_only": {
-            "type": "boolean"
+          "option_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "qualifications": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "rules": {
             "$ref": "#/components/schemas/ProgressionRulesView"
@@ -26138,9 +26202,6 @@
               "$ref": "#/components/schemas/ProgressionInlineLinkView"
             },
             "type": "array"
-          },
-          "list_only": {
-            "type": "boolean"
           }
         },
         "required": [
