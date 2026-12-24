@@ -58,6 +58,68 @@ fn qualified(
     })
 }
 
+// Compare ordered, paged views to the original prerequisite addresses.
+// The individual worship test can be entered through a narrower path than
+// the general "follows a deity" requirement with the same key.
+fn dependents(
+    p: &ChoiceProjection<'_>,
+    link: &ProgressionLinkView,
+    subject: &str,
+) -> BTreeSet<(String, String)> {
+    use atlas_domain::{BuildCondition, DivineRequirement};
+    use atlas_record::progression::facts::{INDIVIDUAL, INDIVIDUAL_LEAF, INDIVIDUAL_OWNER};
+    let binding: serde_json::Value = link
+        .visit_scope
+        .as_deref()
+        .map(|s| serde_json::from_str(s.strip_prefix("fact-v1:").unwrap()).unwrap())
+        .unwrap_or_default();
+    let follows = matches!(
+        Target::from_key(subject),
+        Some(Target::Condition(BuildCondition::Divine(
+            DivineRequirement::FollowsADeity
+        )))
+    );
+    let individual_only = binding["individual"] == true;
+    let permits = binding["member"].as_str().is_none_or(|k| {
+        let member = key(k);
+        p.catalog.routes.iter().any(|r| {
+            r.candidates.contains(&member)
+                && atlas_search::facts::matches(
+                    INDIVIDUAL,
+                    &r.provider,
+                    &r.decision,
+                    &member,
+                    &p.catalog,
+                )
+        })
+    });
+    let mut found = BTreeSet::new();
+    let mut offset = 0;
+    loop {
+        let page = p.read_subject_dependents(subject, offset, 100).unwrap();
+        offset += page.entries.len();
+        for entry in page.entries {
+            let record = entry.record_key.to_string();
+            for path in entry.leaf_paths {
+                if follows
+                    && if record == INDIVIDUAL_OWNER {
+                        !permits || path != INDIVIDUAL_LEAF
+                    } else {
+                        individual_only
+                    }
+                {
+                    continue;
+                }
+                found.insert((record.clone(), path));
+            }
+        }
+        if !page.has_more {
+            break;
+        }
+    }
+    found
+}
+
 impl Walk {
     fn sources(&mut self, projection: &ChoiceProjection<'_>, scope: ChoiceScope) {
         let token = scope.encode().unwrap();
@@ -209,6 +271,7 @@ impl Walk {
         else {
             unreachable!()
         };
+        let mut evidence = dependents(p, link, key);
         let mut reverse = false;
         for (direction, mut page) in [(Incoming, *incoming), (Outgoing, outgoing)] {
             loop {
@@ -220,7 +283,18 @@ impl Walk {
                         reverse = true;
                     }
                 }
-                self.evidence += page.dependents.len();
+                for row in &page.dependents {
+                    assert!(
+                        !row.witnesses.is_empty(),
+                        "{key} lacks witnesses at {}",
+                        row.navigation.record_key
+                    );
+                    for witness in &row.witnesses {
+                        let pair = (row.navigation.record_key.clone(), witness.path.clone());
+                        assert!(evidence.remove(&pair), "unexpected {pair:?} for {link:?}");
+                        self.evidence += 1;
+                    }
+                }
                 let Some(offset) = page.next_offset else {
                     break;
                 };
@@ -237,6 +311,7 @@ impl Walk {
                 page = next;
             }
         }
+        assert!(evidence.is_empty(), "missing {evidence:?} for {link:?}");
         assert!(reverse, "missing reverse decision {link:?}");
         for follow in &node.facts {
             if follow.witness == format!("fact:{}", atlas_search::facts::INDIVIDUAL) {

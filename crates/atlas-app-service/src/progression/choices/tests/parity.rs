@@ -237,6 +237,82 @@ fn project(
     view
 }
 
+// Read prepared route addresses independently of the graph presenters.
+// A member can have both a direct offer and a prerequisite on one row.
+fn verify_records(
+    projection: &ChoiceProjection<'_>,
+    id: &RecordKey,
+    direction: ProgressionPathDirection,
+    offset: usize,
+    page: &ProgressionGraphPageView,
+) {
+    use atlas_search::{ProgressionPathRoute, SourceRelationshipDirection as Direction};
+    let outgoing = direction == Outgoing;
+    let evidence = projection
+        .read_progression_paths(
+            id,
+            if outgoing {
+                Direction::Outgoing
+            } else {
+                Direction::Incoming
+            },
+            offset,
+            progression::PAGE_SIZE,
+            true,
+            Some(&projection.catalog),
+        )
+        .unwrap();
+    assert_eq!(
+        page.record_routes.len(),
+        evidence.entries.len(),
+        "{id} {direction:?} at {offset}"
+    );
+    if evidence.has_more {
+        assert_eq!(page.next_offset, Some(offset + progression::PAGE_SIZE));
+    }
+    for (row, input) in page.record_routes.iter().zip(evidence.entries) {
+        let peer = input.record_key.to_string();
+        assert_eq!(row.navigation.record_key, peer);
+        let mut witnesses = BTreeSet::new();
+        let mut routes = BTreeSet::new();
+        for route in input.routes {
+            match route {
+                ProgressionPathRoute::Prerequisite { occurrence_path } if outgoing => {
+                    witnesses.insert(occurrence_path);
+                }
+                ProgressionPathRoute::Prerequisite { .. } => {}
+                ProgressionPathRoute::Access { id: address, .. } => {
+                    let owner = id.to_string();
+                    let (provider, target) = if outgoing {
+                        (&owner, &peer)
+                    } else {
+                        (&peer, &owner)
+                    };
+                    routes.insert(progression::occurrence::identity(
+                        provider, target, &address,
+                    ));
+                }
+            }
+        }
+        assert_eq!(
+            row.witnesses
+                .iter()
+                .map(|w| w.path.clone())
+                .collect::<BTreeSet<_>>(),
+            witnesses,
+            "{id} {peer}"
+        );
+        assert_eq!(
+            row.routes
+                .iter()
+                .map(|w| w.id.clone())
+                .collect::<BTreeSet<_>>(),
+            routes,
+            "{id} {peer}"
+        );
+    }
+}
+
 fn compare_views(
     projection: &ChoiceProjection<'_>,
     id: &RecordKey,
@@ -302,6 +378,7 @@ fn compare_views(
     let pages = |direction| {
         let mut offset = 0;
         let mut result = None;
+        let mut feats = BTreeSet::new();
         loop {
             let raw = graph::record_paths(
                 projection,
@@ -325,6 +402,24 @@ fn compare_views(
             let ProgressionResult::Graph { page, .. } = project(projection, id, scope, view) else {
                 unreachable!()
             };
+            if ancestry_only && direction == Outgoing {
+                assert!(
+                    page.record_routes.is_empty()
+                        && page.dependents.is_empty()
+                        && page.grants.is_empty()
+                );
+                for link in &page.links {
+                    let ProgressionSubject::Record { record_key } = &link.neighbor.subject else {
+                        panic!("unexpected ancestry link at {id}")
+                    };
+                    assert!(
+                        feats.insert(key(record_key)),
+                        "duplicate {record_key} at {id}"
+                    );
+                }
+            } else {
+                verify_records(projection, id, direction, offset, &page);
+            }
             if offset == 0 {
                 result = page.decisions;
             } else {
@@ -335,6 +430,12 @@ fn compare_views(
             };
             assert!(next > offset);
             offset = next;
+        }
+        if ancestry_only && direction == Outgoing {
+            assert_eq!(
+                feats, projection.catalog.native[id],
+                "ancestry feats only at {id}"
+            );
         }
         *result.unwrap_or_default()
     };
