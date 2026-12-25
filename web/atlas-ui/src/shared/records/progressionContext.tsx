@@ -331,6 +331,7 @@ function PathInput({
 export function ProgressionControls({
   target,
   generation,
+  graph,
 }: Props & { graph?: boolean }) {
   const activation = useContext(ProgressionActivation);
   const id = useId();
@@ -350,7 +351,11 @@ export function ProgressionControls({
   const selected = controls
     ?.flatMap((input) => input.selected.map((option) => option.title))
     .join(" · ");
-  const label = result.data.label === selected ? undefined : result.data.label;
+  // A comparison card still describes the whole offer while the inspector
+  // describes one path. Label the narrower count without repeating each tag.
+  const label =
+    (result.data.label !== selected ? result.data.label : undefined) ??
+    (graph && selected ? "Current path" : undefined);
   if (!label && !controls?.length && !exits?.length && !empty_reason) return null;
   const pending = activation?.pending?.sourceId === id ? activation.pending : undefined;
   const count = optionSummary(option_count);

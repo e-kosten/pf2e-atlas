@@ -49,6 +49,9 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
   const reach = card(page, "Reach Spell");
   const charge = card(page, "Sudden Charge");
   await expect(source).toHaveAccessibleDescription("Leads to 212 options");
+  await expect(
+    currentPath(page).getByText("Current path", { exact: true }),
+  ).toBeVisible();
   await expect(currentPath(page)).toContainText("Leads to 5 options");
   await action(page, "Draw Reach Spell in graph").press("Enter");
   await expect(reach).toHaveCount(1);
