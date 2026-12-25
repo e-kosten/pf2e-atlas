@@ -16,6 +16,12 @@ impl AtlasRetrievalService {
         Ok(self.index.selection_receipts(owner)?)
     }
 
+    pub fn contributed_paths(
+        &self,
+        producer: &RecordKey,
+    ) -> Result<Vec<atlas_index::OutcomePath>, SearchError> {
+        Ok(self.index.contributed_paths(producer)?)
+    }
     pub fn contributed_receipts(
         &self,
         producer: &RecordKey,
@@ -85,10 +91,16 @@ impl AtlasRetrievalService {
     ) -> Result<Vec<SelectionDomain>, SearchError> {
         Ok(self.index.selection_domains(provider)?)
     }
-    pub fn spell_offers(
+    pub fn immediate_spell_offers(
         &self,
         providers: &BTreeSet<RecordKey>,
     ) -> Result<Vec<PoolOffer>, SearchError> {
-        Ok(self.index.spell_offers(providers)?)
+        Ok(self.index.immediate_spell_offers(providers)?)
+    }
+    pub fn immediate_spell_providers(
+        &self,
+        member: &RecordKey,
+    ) -> Result<Vec<PoolOffer>, SearchError> {
+        Ok(self.index.immediate_spell_providers(member)?)
     }
 }

@@ -19,6 +19,17 @@ pub(super) fn destinations<'a>(
     scoped(catalog, key, ordinary, mode, None)
 }
 
+pub(in crate::progression) fn gate_level(
+    catalog: &BuildCatalog,
+    selected: Option<&BuildRoute>,
+) -> Option<u8> {
+    selected
+        .filter(|r| {
+            r.decision.choice == Some(BuildChoice::Gate) && r.decision.mode == Terms::Standard
+        })
+        .map(|r| catalog.level(&r.provider).unwrap_or(1))
+}
+
 pub(super) fn scoped<'a>(
     catalog: &'a BuildCatalog,
     key: &RecordKey,
@@ -26,11 +37,7 @@ pub(super) fn scoped<'a>(
     mode: Option<Terms>,
     selected: Option<&BuildRoute>,
 ) -> Destinations<'a> {
-    let gate_level = selected
-        .filter(|r| {
-            r.decision.choice == Some(BuildChoice::Gate) && r.decision.mode == Terms::Standard
-        })
-        .map(|r| catalog.level(&r.provider).unwrap_or(1));
+    let gate_level = gate_level(catalog, selected);
     let mut shared = BTreeMap::new();
     let mut local = Vec::new();
     let mut direct = BTreeSet::new();
@@ -252,6 +259,27 @@ pub(super) fn selectable(route: &ProgressionPathAccessView) -> bool {
         },
     }
 }
+pub(in crate::progression) fn count(
+    reader: &ChoiceProjection<'_>,
+    key: &RecordKey,
+) -> AppServiceResult<Option<usize>> {
+    let mut value = None;
+    let mut rows = Rows::default();
+    rows.push(&key.to_string(), None, &mut value);
+    rows.apply(reader)?;
+    Ok(value)
+}
+
+pub(in crate::progression) fn pool_page(
+    reader: &ChoiceProjection<'_>,
+    options: &mut ProgressionAccessPageView,
+) -> AppServiceResult<()> {
+    let mut rows = Rows::default();
+    for item in &mut options.entries {
+        rows.push(&item.navigation.record_key, None, &mut item.option_count)
+    }
+    rows.apply(reader)
+}
 pub(super) fn candidates(
     retrieval: &ChoiceProjection<'_>,
     page: &mut ProgressionAccessPageView,
@@ -361,7 +389,9 @@ pub(in crate::progression) fn subject(
             }
         }
         ProgressionSubjectResult::ChoiceSources { page, .. } => rows.sources(page),
-        ProgressionSubjectResult::ChoiceOptions { .. } => {}
+        ProgressionSubjectResult::ChoiceOptions { .. }
+        | ProgressionSubjectResult::PathContext { .. }
+        | ProgressionSubjectResult::InputOptions { .. } => {}
     }
     rows.apply(retrieval)
 }

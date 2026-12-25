@@ -45,6 +45,10 @@ impl Input {
         let Some(input) = &receipt.contributor else {
             return true;
         };
+        self.permits_input(input)
+    }
+
+    pub(in crate::progression) fn permits_input(self, input: &atlas_domain::Contributor) -> bool {
         match input.scope {
             Scope::DifferentMind => false,
             Scope::PsychicFirstCantrip | Scope::PsychicDedication => self == Self::DedicationMind,

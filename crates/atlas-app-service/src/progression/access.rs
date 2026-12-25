@@ -230,13 +230,23 @@ pub(super) fn from_pool(
         return Err(unavailable());
     }
     if kind == Pool::Selectable {
-        let page = retrieval.selection_pool_page(
-            &record.key,
-            offset,
-            limit,
-            projection.graph.browse_selections,
-        )?;
-        if offset == 0 && page.entries.is_empty() {
+        let page = if let Some(allowed) = projection.graph.selection {
+            retrieval.scoped_selection_pool_page(
+                &record.key,
+                offset,
+                limit,
+                projection.graph.browse_selections,
+                allowed,
+            )?
+        } else {
+            retrieval.selection_pool_page(
+                &record.key,
+                offset,
+                limit,
+                projection.graph.browse_selections,
+            )?
+        };
+        if projection.graph.selection.is_none() && offset == 0 && page.entries.is_empty() {
             return Err(unavailable());
         }
         return project_groups(
@@ -1098,8 +1108,7 @@ impl<'a> AccessRow<'a> {
     ) -> ProgressionAccessEntryView {
         let context = context(retrieval, record);
         ProgressionAccessEntryView {
-            branch_scope: None,
-            visit_scope: None,
+            actions: vec![],
             option_count: None,
             qualifications: Vec::new(),
             facts: Vec::new(),

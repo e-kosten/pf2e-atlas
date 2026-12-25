@@ -1,6 +1,7 @@
 use atlas_record::progression::{CastingEvidence, EntryConditionExt, EntryTest};
 mod access;
 pub(crate) mod choices;
+mod collections;
 mod directory;
 mod facts;
 mod graph;
@@ -9,6 +10,7 @@ mod outcomes;
 mod page;
 #[cfg(test)]
 mod page_metrics;
+mod paths;
 mod prerequisite_branches;
 mod qualification;
 #[cfg(test)]
@@ -191,7 +193,7 @@ impl AtlasAppService {
                         "Progression record not found.",
                     )
                 })?;
-            let projection = options
+            let mut projection = options
                 .include_build_choices
                 .then(|| {
                     choices::ChoiceProjection::focused(
@@ -204,11 +206,19 @@ impl AtlasAppService {
                     )
                 })
                 .transpose()?;
+            let mut options = options;
+            let visit_scope = options.visit_scope.clone();
+            let resolution = projection
+                .as_mut()
+                .map(|reader| paths::record(reader, &key, &mut options))
+                .transpose()?;
             let mut access = access::Projection::new(
                 retrieval,
                 read.include_entry_requirements(),
                 options.clone(),
             );
+            access.graph.contributions = resolution.as_ref().map(|r| &r.contributions);
+            access.graph.selection = resolution.as_ref().and_then(|r| r.allowed.as_ref());
             access.graph.choices = projection.as_ref().map(|l| &l.catalog);
             if let Some(projection) = &projection {
                 choices::restrictions(
@@ -320,15 +330,23 @@ impl AtlasAppService {
                     target,
                     role,
                 } => {
-                    let paths = retrieval.focused_contribution(
+                    let mut paths = retrieval.focused_contribution(
                         &key,
                         &contributor,
                         &decision,
                         role,
                         &target,
                     )?;
+                    if let Some(filter) = access.graph.contributions {
+                        paths.retain(|p| filter.permits(&p.outcome));
+                    }
                     let mut page = atlas_app_model::ProgressionGraphPageView::default();
                     page.links = graph::contribution_links(retrieval, paths, &mut page.prompts)?;
+                    if !page.links.iter().any(|link| matches!(&link.neighbor.subject,
+                        atlas_app_model::ProgressionSubject::Record {record_key} if record_key == &target.to_string()
+                    )) {
+                        return Err(AppServiceError::invalid_request("This progression route is unavailable."));
+                    }
                     ProgressionResult::Graph {
                         page,
                         subject: atlas_app_model::ProgressionSubject::Record {
@@ -387,6 +405,11 @@ impl AtlasAppService {
             };
             if let Some(current) = &projection {
                 choices::record(current, &key, &options, &mut result)?;
+                paths::forward::attach(current, &key, &mut result,options.include_option_counts)?;
+                paths::slots::attach(
+                    &mut result,
+                    resolution.as_ref().and_then(|r| r.first.as_ref()),
+                )?;
             }
             let mut prerequisite_branches = include_branches
                 .then(|| prerequisite_branches::project(retrieval, &key, &mut result))
@@ -404,7 +427,7 @@ impl AtlasAppService {
                 None => Vec::new(),
             };
             Ok(ProgressionView {
-                visit_scope: options.visit_scope,
+                visit_scope,
                 record: ProgressionRecordView {
                     identity: Some(record_identity(&record)),
                     navigation: navigation(&record.key, retrieval),
@@ -570,14 +593,28 @@ fn path_page(
         ProgressionPathDirection::Incoming => SourceRelationshipDirection::Incoming,
         ProgressionPathDirection::Outgoing => SourceRelationshipDirection::Outgoing,
     };
-    let page = retrieval.read_progression_paths(
-        key,
-        source_direction,
-        offset,
-        limit,
-        options.browse_selections,
-        options.choices,
-    )?;
+    let page = if let Some(allowed) = options.selection
+        && direction == ProgressionPathDirection::Outgoing
+    {
+        retrieval.scoped_progression_paths(
+            key,
+            source_direction,
+            offset,
+            limit,
+            options.browse_selections,
+            options.choices,
+            allowed,
+        )?
+    } else {
+        retrieval.read_progression_paths(
+            key,
+            source_direction,
+            offset,
+            limit,
+            options.browse_selections,
+            options.choices,
+        )?
+    };
     // Continue after the raw slice, even when every grant on it is excluded.
     let next_offset = page.has_more.then_some(offset + page.entries.len());
     let hide_grants = options.membership_only && direction == ProgressionPathDirection::Outgoing;
@@ -1121,6 +1158,7 @@ fn render_page(
             inputs.matched_tree(&key, matches)
         };
         entries.push(ProgressionEntryView {
+            actions: vec![],
             visit_scope: None,
             option_count: None,
             qualifications: Vec::new(),

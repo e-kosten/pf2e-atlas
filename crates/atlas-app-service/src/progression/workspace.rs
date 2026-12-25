@@ -85,6 +85,15 @@ impl AtlasAppService {
         }
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
+            if let Some(result) = super::paths::subject(retrieval, &request)? {
+                return Ok(ProgressionSubjectResponse {
+                    visit_scope: request.visit_scope,
+                    artifact_generation: generation,
+                    canonical_key: None,
+                    key: request.key,
+                    result,
+                });
+            }
             let canonical_key = resolve_legacy_key(retrieval, &request.key)?;
             let mut request = request;
             let original = canonical_key

@@ -218,13 +218,8 @@ impl Walk {
                                     members.contains(&member) && seen.insert(member.clone()),
                                     "{token} {member}"
                                 );
-                                let bound = ChoiceScope::parse(
-                                    row.visit_scope
-                                        .as_deref()
-                                        .or(row.branch_scope.as_deref())
-                                        .unwrap(),
-                                )
-                                .unwrap();
+                                let bound =
+                                    ChoiceScope::parse(&answer_scope(&row).unwrap()).unwrap();
                                 assert_eq!(
                                     bound,
                                     ChoiceScope {

@@ -46,6 +46,7 @@ fn reverse_path(
         validate_choice(retrieval, &scope)?;
     }
     Ok(Some(ProgressionLinkView {
+        section: None,
         witness: format!("fact:{}", key(target)?),
         role: ProgressionLinkRole::Decision,
         subject: ProgressionSubject::Choice {
@@ -194,6 +195,7 @@ fn describe(
     }
     if source_only && let Some(member) = target.member() {
         node.facts.push(ProgressionLinkView {
+            section: None,
             witness: format!("reference:{member}"),
             role: ProgressionLinkRole::Reference,
             subject: ProgressionSubject::Record {

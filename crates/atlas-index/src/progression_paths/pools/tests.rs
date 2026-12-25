@@ -28,7 +28,7 @@ fn pool_inventory() {
     let wizard_dedication = id("feats-srd:oQ6EZRFXbHWCx08C");
     let bard = id("feats-srd:dIH771mt4PcVTyAs");
     let spells = reader
-        .spell_offers(&[wizard_dedication.clone(), bard.clone()].into())
+        .immediate_spell_offers(&[wizard_dedication.clone(), bard.clone()].into())
         .unwrap();
     assert_eq!(all.pools[&wizard].members.len(), 62);
     assert_eq!(all.pools[&elf].members.len(), 50);
@@ -532,6 +532,7 @@ fn spell_list_search_parity_and_trigger_witnesses() {
         crate::test_support::open_reader(std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap())
             .unwrap();
     let mut selections = 0;
+    let mut immediate = Vec::new();
     let mut ranks = BTreeMap::<_, Vec<_>>::new();
     for tradition in super::spells::TRADITIONS {
         let key = PoolKey::Spells(tradition);
@@ -559,6 +560,35 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                 continue;
             };
             selections += 1;
+            // First and last members cover both directions, including
+            // future-only offers which cannot be reached as present picks.
+            if spelling.is_immediate() {
+                immediate.push(offer.clone());
+            }
+            for member in offer
+                .members
+                .first()
+                .into_iter()
+                .chain(offer.members.last())
+                .chain(offer.conditional_members.first())
+            {
+                let reverse = reader.immediate_spell_providers(member).unwrap();
+                let matched = reverse
+                    .iter()
+                    .filter(|other| {
+                        other.provider == offer.provider && other.source == offer.source
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(matched.len(), usize::from(spelling.is_immediate()));
+                if let [route] = matched.as_slice() {
+                    assert_eq!(route.members, BTreeSet::from([member.clone()]));
+                    assert_eq!(
+                        route.conditional_members.contains(member),
+                        offer.conditional_members.contains(member)
+                    );
+                    assert_eq!(route.spell, offer.spell);
+                }
+            }
             if let Some(trigger) = &spelling.trigger {
                 let Benefit::SpellSlot { rank, .. } = trigger.effect else {
                     panic!("expected rank")
@@ -589,6 +619,14 @@ fn spell_list_search_parity_and_trigger_witnesses() {
         }
     }
     assert_eq!(selections, 20);
+    assert_eq!(immediate.len(), 10);
+    let providers = immediate
+        .iter()
+        .map(|offer| offer.provider.clone())
+        .collect();
+    let forward = reader.immediate_spell_offers(&providers).unwrap();
+    assert_eq!(forward.len(), immediate.len());
+    assert!(immediate.iter().all(|offer| forward.contains(offer)));
     assert_eq!(ranks.len(), 2);
     for provider in ["feats-srd:NSyzjkDdQU2A75mX", "feats-srd:SHUfHzElHZPXJFiP"] {
         let ranks = ranks.get_mut(&id(provider)).unwrap();

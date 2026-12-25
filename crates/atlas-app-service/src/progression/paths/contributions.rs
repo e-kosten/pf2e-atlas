@@ -1,0 +1,330 @@
+//! A contributed receipt identifies the exact role of its input. The same
+//! producer can grant a different result at another stage.
+use super::*;
+use atlas_domain::{
+    ActivationCondition, Condition, ContributionMember, Contributor, DeferredGrantScope as Scope,
+    Effect, GuardTest, Receipt,
+};
+pub(super) type Receipts = Vec<(Receipt, Option<ActivationCondition>)>;
+pub(super) const PRIOR: &str = "first-cantrip";
+
+pub(super) fn role(scope: Scope) -> (&'static str, &'static str, usize) {
+    match scope {
+        Scope::PsychicFirstCantrip | Scope::PsychicDedication => {
+            ("dedication-mind", "Mind at Psychic Dedication", 1)
+        }
+        Scope::DifferentMind => ("class-mind", "Your conscious mind", 1),
+        Scope::GunslingerWay => ("way", "Your way", 1),
+        Scope::Doctrine => ("doctrine", "Your doctrine", 1),
+        Scope::ResearchField => ("research-field", "Your research field", 1),
+        Scope::ThaumaturgeDedication => ("dedication-implement", "Implement at dedication", 1),
+        Scope::ThaumaturgeImplement => ("earlier-implements", "Earlier implements", 2),
+        Scope::RemainingImplement => (
+            "remaining-implement",
+            "Implement without an adept benefit",
+            1,
+        ),
+        Scope::ThirdImplement => ("third-implement", "Third implement", 1),
+        Scope::AdeptBenefit => ("adept-benefit", "Existing adept benefits", 2),
+    }
+}
+
+/// Unknown propagates through negatives. Only a proven contradiction hides
+/// an occurrence. Unrelated operands have no effect on this path.
+fn evaluate(
+    condition: &ActivationCondition,
+    prior: &impl Fn(&GuardTest) -> Option<bool>,
+) -> Option<bool> {
+    match condition {
+        Condition::Test(t) => prior(t),
+        Condition::Not(test) => evaluate(test, prior).map(|v| !v),
+        Condition::All(terms) | Condition::Any(terms) => {
+            let and = matches!(condition, Condition::All(_));
+            let mut result = Some(and);
+            for term in terms {
+                match evaluate(term, prior) {
+                    Some(v) if v != and => return Some(v),
+                    None => result = None,
+                    _ => {}
+                }
+            }
+            result
+        }
+    }
+}
+
+fn prior_guard(input: &Contributor, guard: &GuardTest) -> bool {
+    let GuardTest::PriorSelection {
+        providers, flag, ..
+    } = guard
+    else {
+        return false;
+    };
+    input.prior.as_ref().is_some_and(|p| {
+        p.owner == input.producer
+            && &p.flag == flag
+            && providers.iter().any(|s| s == &p.owner.to_string())
+    })
+}
+
+fn selected(answers: &Answers, input: &Contributor) -> Option<bool> {
+    let key = role(input.scope).0;
+    let contains = answers.get(key)?.contains(&input.producer.to_string());
+    Some(contains != (input.scope == Scope::DifferentMind))
+}
+
+pub(super) fn questions(
+    reader: &ChoiceProjection<'_>,
+    receipts: &Receipts,
+    answers: &Answers,
+    questions: &mut Vec<inputs::Question>,
+) -> AppServiceResult<()> {
+    let mut domains: BTreeMap<_, BTreeSet<RecordKey>> = BTreeMap::new();
+    let mut possible = vec![];
+    for (receipt, guard) in receipts {
+        let Some(input) = &receipt.contributor else {
+            continue;
+        };
+        domains
+            .entry(role(input.scope))
+            .or_default()
+            .insert(input.producer.clone());
+        if input.scope == Scope::PsychicDedication
+            && input.member == Some(ContributionMember::Standard)
+            && selected(answers, input) == Some(true)
+            && guard.as_ref().is_some_and(|g| {
+                evaluate(g, &|t| prior_guard(input, t).then_some(true)) == Some(false)
+            })
+        {
+            possible.push((input, receipt));
+        }
+    }
+    for ((name, label, limit), keys) in domains {
+        let mut question = inputs::Question::new(name, label, "Unknown", limit);
+        question.records(reader, &keys)?;
+        questions.push(question);
+    }
+    // The initial provider can bind the same prompt directly. Its answer
+    // travels to later consumers, but does not remove its own alternatives.
+    let first_choices = receipts
+        .iter()
+        .filter_map(|(r, condition)| {
+            let c = r.contributor.as_ref()?;
+            (c.scope == Scope::PsychicFirstCantrip
+                && condition.is_none()
+                && selected(answers, c) == Some(true))
+            .then(|| r.target.clone())
+        })
+        .collect::<BTreeSet<_>>();
+    if !first_choices.is_empty() {
+        let mut prior = inputs::Question::new(PRIOR, "Cantrip chosen at dedication", "Unknown", 1);
+        prior.records(reader, &first_choices)?;
+        questions.push(prior);
+    } else if let Some((first, _)) = possible.first() {
+        // Rejoin the earlier choices on owner, prompt, receipt and member.
+        // A surface cantrip and a like-named flag from another mind cannot join.
+        let mut keys = BTreeSet::new();
+        for (earlier, guard) in reader.contributed_receipts(&first.producer)? {
+            if guard.is_none()
+                && possible
+                    .iter()
+                    .any(|(_, later)| later.matches_prior_cantrip(&earlier))
+            {
+                keys.insert(earlier.target);
+            }
+        }
+        if !keys.is_empty() {
+            let mut prior =
+                inputs::Question::new(PRIOR, "Cantrip chosen at dedication", "Unknown", 1);
+            prior.records(reader, &keys)?;
+            questions.push(prior);
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+pub(in crate::progression) struct Contributions(Vec<Receipt>);
+impl Contributions {
+    pub(super) fn filter(
+        &mut self,
+        receipts: Receipts,
+        answers: &Answers,
+        excluded: &mut BTreeSet<RecordKey>,
+    ) {
+        let mut surviving = BTreeSet::new();
+        for (receipt, condition) in receipts {
+            let Some(input) = &receipt.contributor else {
+                continue;
+            };
+            let guard = |test: &GuardTest| {
+                if input.scope != Scope::PsychicDedication || !prior_guard(input, test) {
+                    return None;
+                }
+                answers
+                    .get(PRIOR)
+                    .map(|prior| prior.contains(&receipt.target.to_string()))
+            };
+            if selected(answers, input) == Some(false)
+                || condition
+                    .as_ref()
+                    .is_some_and(|g| evaluate(g, &guard) == Some(false))
+            {
+                excluded.insert(receipt.target.clone());
+                self.0.push(receipt);
+            } else {
+                surviving.insert(receipt.target);
+            }
+        }
+        excluded.retain(|key| !surviving.contains(key));
+    }
+    pub(in crate::progression) fn permits_receipt(&self, receipt: &Receipt) -> bool {
+        !self.0.contains(receipt)
+    }
+    pub(in crate::progression) fn permits(&self, effect: &Effect) -> bool {
+        !matches!(effect,Effect::Receive(receipt) if self.0.contains(receipt.as_ref()))
+    }
+}
+
+pub(super) fn origin(
+    reader: &ChoiceProjection<'_>,
+    path: &Path,
+    receipts: &Receipts,
+) -> AppServiceResult<Option<(&'static str, String)>> {
+    let Some(scope) = &path.origin else {
+        return Ok(None);
+    };
+    if path.base.is_some()
+        || path.arrival.is_some()
+        || !matches!(path.target, ProgressionSubject::Record { .. })
+    {
+        return Err(invalid());
+    }
+    let step = scope.active(&reader.catalog)?;
+    let selected = super::super::graph::Input::selected(step).ok_or_else(invalid)?;
+    let member = scope.member.as_ref().ok_or_else(invalid)?;
+    super::super::facts::validate_choice(reader, scope)?;
+    let mut matches = BTreeSet::new();
+    for (receipt, _) in receipts {
+        let Some(input) = &receipt.contributor else {
+            continue;
+        };
+        let role = role(input.scope).0;
+        if &input.producer == member
+            && selected.permits_input(input)
+            && path
+                .answers
+                .get(role)
+                .is_some_and(|v| v.contains(&member.to_string()))
+        {
+            matches.insert(role);
+        }
+    }
+    if matches.len() != 1 {
+        return Err(invalid());
+    }
+    let titles = record_summaries(reader, [&step.provider])?;
+    Ok(Some((
+        matches.into_iter().next().ok_or_else(invalid)?,
+        record_title(titles.get(&step.provider).ok_or_else(invalid)?),
+    )))
+}
+
+/// Only the *forward selection* supplies an editable answer to a later
+/// consumer. Browsing the same feature, or entering via a prerequisite,
+/// deliberately leaves the consumer broad.
+pub(in crate::progression) fn inherit(
+    reader: &ChoiceProjection<'_>,
+    scope: &ChoiceScope,
+    result: &mut ProgressionResult,
+    counts: bool,
+) -> AppServiceResult<()> {
+    let Some(input) = super::super::graph::Input::selected(scope.active(&reader.catalog)?) else {
+        return Ok(());
+    };
+    let Some(page) = (match result {
+        ProgressionResult::Graph {
+            direction: ProgressionPathDirection::Outgoing,
+            page,
+            ..
+        } => Some(page),
+        ProgressionResult::Overview(view) => view.outgoing.as_mut(),
+        _ => None,
+    }) else {
+        return Ok(());
+    };
+    let mut totals = BTreeMap::new();
+    for link in &mut page.contributions {
+        let Some(context) = &mut link.contribution else {
+            continue;
+        };
+        let ProgressionPathAccessView::Relation(relation) = &link.route else {
+            continue;
+        };
+        let ProgressionPathAccessKind::Effect { outcome } = &relation.kind else {
+            continue;
+        };
+        let Effect::Receive(receipt) = &outcome.effect else {
+            continue;
+        };
+        let Some(c) = &receipt.contributor else {
+            continue;
+        };
+        if scope.member.as_ref() != Some(&c.producer) || !input.permits_input(c) {
+            continue;
+        }
+        let role = role(c.scope).0;
+        let node = &mut context.provider;
+        let path = Path {
+            target: node.subject.clone(),
+            base: None,
+            origin: Some(scope.clone()),
+            arrival: None,
+            answers: BTreeMap::from([(role.into(), BTreeSet::from([c.producer.to_string()]))]),
+        };
+        let address = path.encode()?.ok_or_else(invalid)?;
+        if counts {
+            if !totals.contains_key(&address) {
+                let provider = RecordKey::parse(id(&path.target)).map_err(|_| invalid())?;
+                let mut current = ChoiceProjection::focused(reader, Some(&provider), false)?;
+                let mut bound = path.clone();
+                let resolved = resolve(&mut current, &mut bound, None, None)?;
+                current.excluded.insert(provider.clone(), resolved.excluded);
+                totals.insert(
+                    address.clone(),
+                    choices::totals::count(&current, &provider)?,
+                );
+            }
+            node.option_count = totals[&address];
+        }
+        node.visit_scope = Some(address);
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unresolved_terms_are_not_failures() {
+        let unknown = Condition::Test(GuardTest::DifferentPick { producer: 0 });
+        let known = Condition::Test(GuardTest::DifferentPick { producer: 1 });
+        let check = |test: &GuardTest| {
+            matches!(test, GuardTest::DifferentPick { producer: 1 }).then_some(false)
+        };
+        assert_eq!(
+            evaluate(&Condition::Not(Box::new(unknown.clone())), &check),
+            None
+        );
+        assert_eq!(
+            evaluate(
+                &Condition::All(vec![known.clone(), unknown.clone()]),
+                &check
+            ),
+            Some(false)
+        );
+        assert_eq!(
+            evaluate(&Condition::Any(vec![known, unknown]), &check),
+            None
+        );
+    }
+}

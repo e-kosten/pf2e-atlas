@@ -128,6 +128,8 @@ fn has_other_rank(
 #[derive(Clone, Copy, Default)]
 pub(super) struct Options<'a> {
     pub choices: Option<&'a atlas_search::BuildCatalog>,
+    pub contributions: Option<&'a super::paths::Contributions>,
+    pub selection: Option<&'a std::collections::BTreeSet<RecordKey>>,
     pub membership_only: bool,
     pub ancestry_only: bool,
     pub input: Option<Input>,
@@ -277,6 +279,13 @@ pub(super) fn record_paths(
                     continue;
                 };
                 let receipt = &path.award.receipt;
+                if outgoing
+                    && options
+                        .contributions
+                        .is_some_and(|filter| !filter.permits_receipt(receipt))
+                {
+                    continue;
+                }
                 let printed_level = records.get(&receipt.target).and_then(display_level);
                 let mut fields = vec![receipt.field.clone()];
                 fields.extend(path.award.proof.supporting.iter().cloned());
@@ -402,13 +411,24 @@ pub(super) fn record_paths(
                 std::mem::take(&mut grant.prompts),
             );
             if grant.ranks().next().is_none() {
-                response.grants.push(contributions::block(
-                    key,
-                    part,
-                    grant,
-                    &page.entries,
-                    &page.rank_routes,
-                )?);
+                let mut block =
+                    contributions::block(key, part, grant, &page.entries, &page.rank_routes)?;
+                if !incoming && let Some(filter) = options.contributions {
+                    let rejected = page
+                        .entries
+                        .iter()
+                        .filter(|path| !filter.permits(&path.outcome))
+                        .map(outcome_id)
+                        .collect::<BTreeSet<_>>();
+                    block.destinations.retain(|id| !rejected.contains(id));
+                    for step in &mut block.grant.steps {
+                        step.effects.retain(|effect| filter.permits(effect));
+                    }
+                    block.grant.steps.retain(|step| !step.effects.is_empty());
+                }
+                if !block.destinations.is_empty() {
+                    response.grants.push(block);
+                }
                 continue;
             }
             let block = super::outcomes::RankBlock::new(grant, |(s, e)| {
@@ -496,6 +516,13 @@ pub(super) fn record_paths(
             }
         }
         for mut path in entries {
+            if !incoming
+                && options
+                    .contributions
+                    .is_some_and(|filter| !filter.permits(&path.outcome))
+            {
+                continue;
+            }
             super::page::include_prompts(
                 &mut response.prompts,
                 &path.record,
@@ -1090,9 +1117,9 @@ fn link(
         Origin::Pair(anchor) => {
             let other = match &neighbor.subject {
                 Record { record_key } => record_key.as_str(),
-                Requirement { key } | atlas_app_model::ProgressionSubject::Choice { key } => {
-                    key.as_str()
-                }
+                Requirement { key }
+                | atlas_app_model::ProgressionSubject::Pool { key }
+                | atlas_app_model::ProgressionSubject::Choice { key } => key.as_str(),
             };
             let mut pair = [anchor, other];
             pair.sort_unstable();

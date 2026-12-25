@@ -50,6 +50,7 @@ pub(super) fn annotate(
                     changed = true;
                 } else if leaf.navigation.is_some() && condition.referenced_record().is_some() {
                     leaf.destination = Some(ProgressionLinkView {
+                        section: None,
                         witness: format!("fact:{subject}"),
                         role: ProgressionLinkRole::Fact,
                         subject: ProgressionSubject::Requirement {

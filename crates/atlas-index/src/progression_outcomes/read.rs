@@ -261,6 +261,21 @@ impl SqliteIndexReader {
         )>,
         IndexError,
     > {
+        self.receipt_paths(key, column)?
+            .into_iter()
+            .map(|path| match path.outcome {
+                Effect::Receive(receipt) => Ok((*receipt, path.condition)),
+                _ => Err(stale()),
+            })
+            .collect()
+    }
+
+    /// Preserve each consumer when binding a selected input to later offers.
+    pub fn contributed_paths(&self, producer: &RecordKey) -> Result<Vec<OutcomePath>, IndexError> {
+        self.receipt_paths(producer, "a.contributor_record_id")
+    }
+
+    fn receipt_paths(&self, key: &RecordKey, column: &str) -> Result<Vec<OutcomePath>, IndexError> {
         self.count_statement();
         let mut stmt = self.native()?.prepare_cached(&format!(
             "SELECT r.key,o.ordinal,o.target_subject,o.operation,0,o.timing,o.earliest_level,
@@ -276,13 +291,7 @@ impl SqliteIndexReader {
         let rows = stmt
             .query_map(params![key.to_string(), DEFERRED_GRANT], Witness::read)?
             .collect::<Result<Vec<_>, _>>()?;
-        self.resolve_outcomes(rows)?
-            .into_iter()
-            .map(|path| match path.outcome {
-                Effect::Receive(receipt) => Ok((*receipt, path.condition)),
-                _ => Err(stale()),
-            })
-            .collect()
+        self.resolve_outcomes(rows)
     }
 
     /// Page scoped decisions first. No contributor is an additional graph edge.

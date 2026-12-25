@@ -291,7 +291,7 @@ fn audit_progression_view_parity() {
         ),
         (
             "feats-srd:dIH771mt4PcVTyAs",
-            9,
+            49,
             BuildChoice::Muse,
             6,
             "Enigma",
@@ -337,7 +337,9 @@ fn audit_progression_view_parity() {
         };
         assert_eq!(active.choice.visit_scope, visit_scope);
         assert_eq!(node.option_count, Some(expected));
-        if let Some(inline) = decisions.direct_options {
+        if let Some(inline) = decisions.direct_options
+            && decisions.direct_choice.is_some()
+        {
             assert_eq!(inline, page);
         }
         let mut records = BTreeSet::new();
@@ -350,11 +352,8 @@ fn audit_progression_view_parity() {
                     continue;
                 }
                 matched = true;
-                let scope = row
-                    .branch_scope
-                    .as_deref()
-                    .or(row.visit_scope.as_deref())
-                    .unwrap();
+                let binding = answer_scope(&row).unwrap();
+                let scope = binding.as_str();
                 assert_eq!(row.option_count, member_count);
                 check(target, Some(scope), member_count);
                 let reverse = graph(target, Some(scope), Incoming);
@@ -673,7 +672,8 @@ fn check_reverse(
     route: &BuildRoute,
 ) {
     let member = key(&row.navigation.record_key);
-    let scope = row.visit_scope.as_deref().or(row.branch_scope.as_deref());
+    let binding = answer_scope(row);
+    let scope = binding.as_deref();
     compare_views(projection, &member, scope, Some(row));
     let forward = &row.routes[0];
     assert_eq!(forward.target, row.navigation.record_key);
@@ -707,10 +707,34 @@ fn audit_published_choice_relations() {
     );
     let projection = ChoiceProjection::new(&reader).unwrap();
     let catalog = &projection.catalog;
+    // Enumerate checked collection witnesses independently of the focused
+    // immediate read used to render and count the provider's direct rows.
+    let mut spells = BTreeMap::<RecordKey, BTreeSet<RecordKey>>::new();
+    for collection in reader
+        .progression_pools(catalog, atlas_search::PoolQuery::All)
+        .unwrap()
+        .pools
+        .into_values()
+    {
+        for offer in collection.offers {
+            if offer
+                .spell
+                .as_ref()
+                .is_some_and(|spell| spell.is_immediate())
+            {
+                spells
+                    .entry(offer.provider)
+                    .or_default()
+                    .extend(offer.members);
+            }
+        }
+    }
+    assert_eq!(spells.len(), 10);
     let providers = catalog
         .routes
         .iter()
         .map(|r| &r.provider)
+        .chain(spells.keys())
         .collect::<BTreeSet<_>>();
     // Keep each reader on one worker and distribute the largest catalogs.
     let mut work = providers.iter().copied().collect::<Vec<_>>();
@@ -733,7 +757,8 @@ fn audit_published_choice_relations() {
                     .step_by(4)
                     .copied()
                     .collect::<Vec<_>>();
-                threads.spawn(move || check_providers(keys))
+                let spells = &spells;
+                threads.spawn(move || check_providers(keys, spells))
             })
             .collect();
         for worker in workers {
@@ -752,7 +777,10 @@ fn audit_published_choice_relations() {
     assert!(checked > 0);
 }
 
-fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, usize>) {
+fn check_providers(
+    providers: Vec<&RecordKey>,
+    spells: &BTreeMap<RecordKey, BTreeSet<RecordKey>>,
+) -> (usize, BTreeMap<BuildChoice, usize>) {
     let reader = super::super::super::qualification_audit::audit_reader(
         std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
     );
@@ -763,7 +791,7 @@ fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, 
     let generation = reader.artifact_generation().unwrap();
     for provider in providers {
         let projected = compare_views(&projection, provider, None, None);
-        let mut local = BTreeSet::new();
+        let mut local = spells.get(provider).cloned().unwrap_or_default();
         let mut decisions = 0;
         for route in catalog
             .from_provider(provider)
@@ -853,11 +881,22 @@ fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, 
         while let Some(page) = current {
             for row in page.entries {
                 let member = key(&row.navigation.record_key);
-                let route = catalog
+                if let Some(route) = catalog
                     .from_provider(provider)
                     .find(|r| r.decision.choice.is_none() && r.candidates.contains(&member))
-                    .unwrap();
-                check_reverse(&projection, &row, route);
+                {
+                    check_reverse(&projection, &row, route);
+                } else {
+                    assert!(
+                        spells
+                            .get(provider)
+                            .is_some_and(|keys| keys.contains(&member))
+                    );
+                    assert!(row.routes.iter().any(|r| r.provider == provider.to_string()
+                        && r.target == row.navigation.record_key
+                        && !r.evidence.is_empty()));
+                    compare_views(&projection, &member, None, Some(&row));
+                }
                 assert!(seen.insert(member));
                 checked += 1;
             }
@@ -881,4 +920,82 @@ fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, 
         assert_eq!(seen, local, "local options at {provider}");
     }
     (checked, counts)
+}
+
+/// Count the exact same reference with and without the newly concrete
+/// lasting spell alternatives. Existing named awards retain their own role.
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn audit_lasting_spell_totals() {
+    use atlas_search::{PoolKey, PoolQuery};
+    use serde_json::json;
+    let reader = super::super::super::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
+    );
+    let projection = ChoiceProjection::new(&reader).unwrap();
+    let catalog = &projection.catalog;
+    let pools = reader.progression_pools(catalog, PoolQuery::All).unwrap();
+    let mut picks = BTreeMap::<RecordKey, Vec<_>>::new();
+    for (key, pool) in &pools.pools {
+        if !matches!(key, PoolKey::Spells(_)) {
+            continue;
+        }
+        for offer in &pool.offers {
+            if let Some(spell) = &offer.spell
+                && spell.is_selection()
+            {
+                picks
+                    .entry(offer.provider.clone())
+                    .or_default()
+                    .push((offer, spell));
+            }
+        }
+    }
+    assert_eq!(picks.len(), 10);
+    let keys = picks.keys().cloned().collect();
+    let mut before = reader.build_options(&keys).unwrap();
+    let after = projection.build_options(&keys).unwrap();
+    let mut changes = vec![];
+    for (key, offers) in picks {
+        let prior = before.remove(&key).unwrap_or_default();
+        let current = &after[&key];
+        let mut expected = prior.elective.clone();
+        let mut rules = vec![];
+        for (offer, spell) in offers {
+            if spell.is_immediate() {
+                expected.extend(offer.members.iter().cloned());
+            }
+            rules.push(json!({
+                "source":offer.source,"advancement":spell.advancement,"via":spell.via,"trigger":spell.trigger,
+                "condition":spell.condition,"included_now":spell.is_immediate(),
+                "members":offer.members,"conditional_members":offer.conditional_members,
+            }));
+        }
+        assert_eq!(current.elective, expected, "{key}");
+        let old = totals::destinations(catalog, &key, Some(&prior), None);
+        let new = totals::destinations(catalog, &key, Some(current), None);
+        let added = current
+            .elective
+            .difference(&prior.elective)
+            .collect::<Vec<_>>();
+        assert_eq!(old.total + added.len(), new.total, "{key}");
+        assert_eq!(
+            old.shared.keys().collect::<Vec<_>>(),
+            new.shared.keys().collect::<Vec<_>>()
+        );
+        changes.push(json!({
+            "provider":key,"before_total":old.total,"after_total":new.total,
+            "before_members":prior.elective,"after_members":current.elective,"added":added,
+            "shared_decisions":new.shared.keys().collect::<Vec<_>>(),"rules":rules
+        }));
+    }
+    if let Some(path) = std::env::var_os("ATLAS_SPELL_REPORT") {
+        let report = json!({
+            "candidate":std::env::var("ATLAS_AUDIT_CANDIDATE").ok(),
+            "generation":reader.artifact_generation().unwrap(),
+            "source_fingerprint":reader.source_fingerprint(),
+            "changes":changes
+        });
+        serde_json::to_writer_pretty(std::fs::File::create_new(path).unwrap(), &report).unwrap();
+    }
 }

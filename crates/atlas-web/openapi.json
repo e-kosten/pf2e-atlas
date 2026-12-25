@@ -19544,9 +19544,11 @@
       },
       "ProgressionAccessEntryView": {
         "properties": {
-          "branch_scope": {
-            "description": "A narrower continuation when the ordinary title opens the general record.",
-            "type": "string"
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
           },
           "context": {
             "items": {
@@ -19605,9 +19607,6 @@
             "description": "A selector offered by this record. Concrete choices carry their selector on the route."
           },
           "title": {
-            "type": "string"
-          },
-          "visit_scope": {
             "type": "string"
           }
         },
@@ -20333,6 +20332,12 @@
       },
       "ProgressionEntryView": {
         "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
+          },
           "condensable_match": {
             "type": "string"
           },
@@ -21101,8 +21106,99 @@
         ],
         "type": "object"
       },
+      "ProgressionInputEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string"
+          },
+          "operation": {
+            "$ref": "#/components/schemas/ProgressionInputOperation"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "input",
+          "operation"
+        ],
+        "type": "object"
+      },
+      "ProgressionInputOperation": {
+        "enum": [
+          "set",
+          "add",
+          "remove",
+          "clear"
+        ],
+        "type": "string"
+      },
+      "ProgressionInputOptionView": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "ProgressionInputView": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "multiple": {
+            "type": "boolean"
+          },
+          "next_offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionInputOptionView"
+            },
+            "type": "array"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "selected": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionInputOptionView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "placeholder",
+          "multiple",
+          "options",
+          "selected"
+        ],
+        "type": "object"
+      },
       "ProgressionLinkRole": {
         "enum": [
+          "pool",
+          "membership",
           "decision",
           "provider",
           "fact",
@@ -21135,6 +21231,9 @@
           },
           "role": {
             "$ref": "#/components/schemas/ProgressionLinkRole"
+          },
+          "section": {
+            "type": "string"
           },
           "subject": {
             "$ref": "#/components/schemas/ProgressionSubject"
@@ -21622,6 +21721,75 @@
             "$ref": "#/components/schemas/ProgressionRelatedSubjectView"
           }
         ]
+      },
+      "ProgressionPathContextView": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/ProgressionLinkView"
+          },
+          "cleared": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "controls": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionInputView"
+            },
+            "type": "array"
+          },
+          "exits": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "membership_offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memberships": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
+          },
+          "next_membership_offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "option_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pools": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
+          },
+          "recovery": {
+            "$ref": "#/components/schemas/ProgressionLinkView"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ProgressionSubject"
+          },
+          "traced_member": {
+            "type": "string"
+          },
+          "visit_scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
       },
       "ProgressionPathDirection": {
         "enum": [
@@ -23349,6 +23517,24 @@
               },
               "kind": {
                 "enum": [
+                  "pool"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
                   "choice"
                 ],
                 "type": "string"
@@ -23400,6 +23586,62 @@
       },
       "ProgressionSubjectRead": {
         "oneOf": [
+          {
+            "properties": {
+              "edit": {
+                "$ref": "#/components/schemas/ProgressionInputEdit"
+              },
+              "kind": {
+                "enum": [
+                  "path_context"
+                ],
+                "type": "string"
+              },
+              "membership_offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "subject": {
+                "$ref": "#/components/schemas/ProgressionSubject"
+              }
+            },
+            "required": [
+              "subject",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "input": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "input_options"
+                ],
+                "type": "string"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "query": {
+                "type": "string"
+              },
+              "subject": {
+                "$ref": "#/components/schemas/ProgressionSubject"
+              }
+            },
+            "required": [
+              "subject",
+              "input",
+              "query",
+              "offset",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "kind": {
@@ -23559,6 +23801,62 @@
       },
       "ProgressionSubjectResult": {
         "oneOf": [
+          {
+            "properties": {
+              "context": {
+                "$ref": "#/components/schemas/ProgressionPathContextView"
+              },
+              "kind": {
+                "enum": [
+                  "path_context"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "context",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "input": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "input_options"
+                ],
+                "type": "string"
+              },
+              "next_offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "options": {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressionInputOptionView"
+                },
+                "type": "array"
+              },
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "input",
+              "query",
+              "offset",
+              "options",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "active": {

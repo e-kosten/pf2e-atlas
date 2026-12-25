@@ -7507,6 +7507,8 @@ export type ProgressionLinkRole = typeof ProgressionLinkRole[keyof typeof Progre
 
 
 export const ProgressionLinkRole = {
+  pool: 'pool',
+  membership: 'membership',
   decision: 'decision',
   provider: 'provider',
   fact: 'fact',
@@ -7515,6 +7517,9 @@ export const ProgressionLinkRole = {
 } as const;
 
 export type ProgressionSubject = {
+  key: string;
+  kind: 'pool';
+} | {
   key: string;
   kind: 'choice';
 } | {
@@ -7530,6 +7535,7 @@ export interface ProgressionLinkView {
   option_count?: number;
   qualifications?: string[];
   role: ProgressionLinkRole;
+  section?: string;
   subject: ProgressionSubject;
   title: string;
   visit_scope?: string;
@@ -7833,8 +7839,7 @@ export interface ProgressionAccessOccurrenceView {
 }
 
 export interface ProgressionAccessEntryView {
-  /** A narrower continuation when the ordinary title opens the general record. */
-  branch_scope?: string;
+  actions?: ProgressionLinkView[];
   context: ProgressionAccessContextView[];
   facts?: ProgressionLinkView[];
   has_prerequisite_dependents?: boolean;
@@ -7855,7 +7860,6 @@ export interface ProgressionAccessEntryView {
   /** A selector offered by this record. Concrete choices carry their selector on the route. */
   selector?: ProgressionSelectorView;
   title: string;
-  visit_scope?: string;
 }
 
 export interface ProgressionAccessEvidenceView {
@@ -8031,6 +8035,7 @@ export interface ProgressionDirectoryGroupView {
 }
 
 export interface ProgressionEntryView {
+  actions?: ProgressionLinkView[];
   condensable_match?: string;
   facts?: ProgressionLinkView[];
   has_prerequisite_dependents?: boolean;
@@ -8357,6 +8362,39 @@ export interface ProgressionInlineLinkView {
   text: string;
 }
 
+export type ProgressionInputOperation = typeof ProgressionInputOperation[keyof typeof ProgressionInputOperation];
+
+
+export const ProgressionInputOperation = {
+  set: 'set',
+  add: 'add',
+  remove: 'remove',
+  clear: 'clear',
+} as const;
+
+export interface ProgressionInputEdit {
+  input: string;
+  operation: ProgressionInputOperation;
+  value?: string;
+}
+
+export interface ProgressionInputOptionView {
+  key: string;
+  title: string;
+}
+
+export interface ProgressionInputView {
+  key: string;
+  label: string;
+  multiple: boolean;
+  /** @minimum 0 */
+  next_offset?: number;
+  options: ProgressionInputOptionView[];
+  origin?: string;
+  placeholder: string;
+  selected: ProgressionInputOptionView[];
+}
+
 export interface ProgressionSearchAction {
   clause_id: string;
   contributor: RecordKey;
@@ -8455,6 +8493,26 @@ export interface ProgressionOverviewView {
   qualifications?: string[];
   required_by: ProgressionPageView;
   workspace_header?: ProgressionWorkspaceHeaderView;
+}
+
+export interface ProgressionPathContextView {
+  anchor?: ProgressionLinkView;
+  cleared?: string[];
+  controls?: ProgressionInputView[];
+  exits?: ProgressionLinkView[];
+  label?: string;
+  /** @minimum 0 */
+  membership_offset?: number;
+  memberships?: ProgressionLinkView[];
+  /** @minimum 0 */
+  next_membership_offset?: number;
+  /** @minimum 0 */
+  option_count?: number;
+  pools?: ProgressionLinkView[];
+  recovery?: ProgressionLinkView;
+  target: ProgressionSubject;
+  traced_member?: string;
+  visit_scope?: string;
 }
 
 export type ProgressionPathDirection = typeof ProgressionPathDirection[keyof typeof ProgressionPathDirection];
@@ -8617,6 +8675,19 @@ export type ProgressionResult = ProgressionMatchesView & {
 };
 
 export type ProgressionSubjectRead = {
+  edit?: ProgressionInputEdit;
+  kind: 'path_context';
+  /** @minimum 0 */
+  membership_offset?: number;
+  subject: ProgressionSubject;
+} | {
+  input: string;
+  kind: 'input_options';
+  /** @minimum 0 */
+  offset: number;
+  query: string;
+  subject: ProgressionSubject;
+} | {
   kind: 'choice_overview';
 } | {
   kind: 'choice_sources';
@@ -8646,6 +8717,18 @@ export interface ProgressionSubjectRequest {
 }
 
 export type ProgressionSubjectResult = {
+  context: ProgressionPathContextView;
+  kind: 'path_context';
+} | {
+  input: string;
+  kind: 'input_options';
+  /** @minimum 0 */
+  next_offset?: number;
+  /** @minimum 0 */
+  offset: number;
+  options: ProgressionInputOptionView[];
+  query: string;
+} | {
   active?: ProgressionChoiceSourceView;
   kind: 'choice_overview';
   node: ProgressionSubjectView;

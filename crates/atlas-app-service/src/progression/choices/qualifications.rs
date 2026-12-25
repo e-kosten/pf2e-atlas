@@ -3,7 +3,7 @@
 //! ordinary visit to the target never inherits one of these conditions.
 use super::*;
 
-pub(super) fn qualifications(
+pub(in crate::progression) fn qualifications(
     catalog: &BuildCatalog,
     route: &BuildRoute,
     target: &RecordKey,

@@ -2,6 +2,12 @@ use super::*;
 mod bindings;
 mod inventory;
 mod parity;
+fn answer_scope(row: &ProgressionAccessEntryView) -> Option<String> {
+    assert!(row.actions.len() <= 1);
+    row.actions
+        .first()
+        .map(crate::progression::collections::decision_scope)
+}
 fn key(key: &str) -> RecordKey {
     RecordKey::parse(key).unwrap()
 }
@@ -426,9 +432,13 @@ fn audit_choice_pages_and_measure_batches() {
                 }
                 if entry.title == "Elf" {
                     assert_eq!(entry.option_count, Some(50));
-                    assert!(entry.visit_scope.is_none())
+                    assert!(matches!(
+                        entry.actions[0].subject,
+                        ProgressionSubject::Pool { .. }
+                    ));
+                    assert_eq!(entry.actions[0].title, "Elf feats")
                 }
-                if let Some(scope) = entry.visit_scope {
+                if let Some(scope) = answer_scope(&entry) {
                     let visit = ChoiceScope::parse(&scope).unwrap();
                     assert_eq!(visit.member, Some(key(&entry.navigation.record_key)));
                     assert_eq!(visit.active(catalog).unwrap().provider, route.provider);
