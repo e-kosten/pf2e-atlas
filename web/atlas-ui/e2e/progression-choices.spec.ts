@@ -38,6 +38,8 @@ test("a failed choice continuation keeps the first page, then retries its exact 
   await expect(choose.locator("xpath=ancestor::li[1]")).toContainText(
     "Leads to 476 options",
   );
+  await expect(page.getByText("Leads to 476 options", { exact: true })).toHaveCount(1);
+  await expect(link(page, "Deities")).toHaveCount(0);
   await choose.click();
   const first = link(page, "Aakriti");
   const jump = page
@@ -449,6 +451,10 @@ test("Graph compares destinations before drawing, follows a decision and switche
   const decision = panel.getByRole("link", { name: "Choose a deity", exact: true });
   await expect(decision.locator("xpath=ancestor::li[1]")).toContainText(
     "Leads to 476 options",
+  );
+  await expect(panel.getByText("Leads to 476 options", { exact: true })).toHaveCount(1);
+  await expect(panel.getByRole("link", { name: "Deities", exact: true })).toHaveCount(
+    0,
   );
   const original = page.url();
   await page

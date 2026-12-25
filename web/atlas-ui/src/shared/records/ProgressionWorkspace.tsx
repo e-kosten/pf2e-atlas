@@ -1,4 +1,8 @@
-import { progressionContextQuery, sameTarget } from "./progressionContextQueries";
+import {
+  isCollection,
+  progressionContextQuery,
+  sameTarget,
+} from "./progressionContextQueries";
 import { progressionInputElement, readListState } from "./progressionPathVisit";
 import { graphInspectionTarget } from "./progressionGraphVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
@@ -189,15 +193,7 @@ export async function preparePath(
   const context = await client.fetchQuery(
     progressionContextQuery(destination, generation),
   );
-  if (
-    destination.kind === "requirement" &&
-    context.pools?.some(
-      (link) =>
-        link.role === "pool" &&
-        link.subject.kind === "requirement" &&
-        link.subject.key === destination.key,
-    )
-  )
+  if (destination.kind === "requirement" && isCollection(destination, context))
     await client.fetchQuery(
       choiceOverviewQuery(
         destination.key,

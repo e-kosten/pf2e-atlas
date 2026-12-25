@@ -139,7 +139,7 @@ pub(super) struct Resolution {
     pub contributions: Contributions,
     pub allowed: Option<BTreeSet<RecordKey>>,
     pub pools: BTreeSet<PoolKey>,
-    pub excluded: BTreeSet<RecordKey>,
+    excluded: BTreeSet<RecordKey>,
     daily_label: Option<String>,
     exits: Vec<ProgressionLinkView>,
     controls: Vec<ProgressionInputView>,
@@ -270,14 +270,21 @@ fn resolve(
         .filter(receipts, &path.answers, &mut result.excluded);
     result.select(&domains, &path.answers);
     slots::remaining(&domains, &path.answers, &mut result);
-    forward::bind(reader, &owner, &path.answers, &mut result.excluded)?;
+    forward::bind(reader, &owner, &path.answers, &mut result.excluded);
     inputs::restrict(
         reader,
         &owner,
         &questions,
         &path.answers,
         &mut result.excluded,
-    )?;
+    );
+    // Every read of this record, including a reverse provider count, must
+    // exclude the same answers. Other subjects have their own domains.
+    if matches!(path.target, ProgressionSubject::Record { .. }) && !result.excluded.is_empty() {
+        reader
+            .excluded
+            .insert(owner, std::mem::take(&mut result.excluded));
+    }
     Ok(result)
 }
 
@@ -300,7 +307,6 @@ pub(super) fn record(
     let mut path = Path::parse(&target, scope)?;
     let result = resolve(reader, &mut path, None, None)?;
     reader.answers = path.answers;
-    reader.excluded.insert(key.clone(), result.excluded.clone());
     Ok(result)
 }
 
@@ -442,7 +448,7 @@ pub(super) fn context(
     } else {
         None
     };
-    let resolved = resolve(&mut reader, &mut path, edit, query)?;
+    let mut resolved = resolve(&mut reader, &mut path, edit, query)?;
     if let Some((input, query, offset)) = query {
         let view = resolved
             .controls
@@ -477,9 +483,23 @@ pub(super) fn context(
     if let Some(key) = root {
         let titles = record_summaries(&reader, [&key])?;
         let title = record_title(titles.get(&key).ok_or_else(invalid)?);
-        if !context.controls.is_empty() {
-            reader.excluded.insert(key.clone(), resolved.excluded);
-            context.option_count = choices::totals::count(&reader, &key)?;
+        let has_controls = !context.controls.is_empty();
+        if has_controls
+            || reader
+                .catalog
+                .from_provider(&key)
+                .any(|r| r.decision.choice.is_some())
+        {
+            let spells = reader.immediate_spell_offers(&BTreeSet::from([key.clone()]))?;
+            let destinations =
+                reader.record_destinations(&key, resolved.binding.as_ref(), &spells)?;
+            if let Some(choice) = destinations.inline_choice {
+                resolved.pools.insert(PoolKey::Decision(choice));
+            }
+            context.option_count =
+                (has_controls && destinations.total > 0).then_some(destinations.total);
+        }
+        if has_controls {
             if context.option_count.is_none()
                 && !path.answers.is_empty()
                 && (broad.flatten().is_some()
@@ -488,7 +508,8 @@ pub(super) fn context(
                         .from_provider(&key)
                         .any(|r| r.candidates.is_empty()))
             {
-                context.empty_reason=Some("No options match this path. Change or clear an earlier answer to see alternatives.".into());
+                let reason = "No options match this path. Change or clear an earlier answer to see alternatives.";
+                context.empty_reason = Some(reason.into());
             }
             context.anchor = Some(ProgressionLinkView {
                 section: None,

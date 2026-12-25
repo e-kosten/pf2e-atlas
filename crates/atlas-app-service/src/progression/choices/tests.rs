@@ -37,10 +37,12 @@ fn one_shared_decision_collapses_only_when_siblings_remain() {
     let only = totals::destinations(&catalog, &provider, Some(&ordinary), None);
     assert_eq!(only.total, 2);
     assert_eq!(only.direct, choices);
+    assert_eq!(only.inline_choice, Some(BuildChoice::Muse));
     ordinary.elective.extend([key("feats:a"), key("feats:b")]);
     let mixed = totals::destinations(&catalog, &provider, Some(&ordinary), None);
     assert_eq!(mixed.total, 3);
     assert!(mixed.direct.is_empty());
+    assert_eq!(mixed.inline_choice, None);
     assert_eq!(mixed.shared.len(), 1);
 }
 #[test]

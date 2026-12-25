@@ -342,7 +342,7 @@ pub(super) fn restrict(
     questions: &[Question],
     answers: &Answers,
     excluded: &mut BTreeSet<RecordKey>,
-) -> AppServiceResult<()> {
+) {
     let deity = answers
         .get(FAITH)
         .and_then(|s| s.first())
@@ -391,5 +391,4 @@ pub(super) fn restrict(
             true
         });
     }
-    Ok(())
 }

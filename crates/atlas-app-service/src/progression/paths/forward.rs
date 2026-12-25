@@ -24,7 +24,7 @@ pub(super) fn bind(
     owner: &RecordKey,
     answers: &Answers,
     excluded: &mut BTreeSet<RecordKey>,
-) -> AppServiceResult<()> {
+) {
     for route in reader
         .catalog
         .routes
@@ -43,10 +43,9 @@ pub(super) fn bind(
             }
         });
     }
-    Ok(())
 }
 
-pub(super) fn decision(route: &BuildRoute, answers: &Answers) -> Answers {
+fn decision(route: &BuildRoute, answers: &Answers) -> Answers {
     let Some(name) = selected(route, answers) else {
         return Answers::new();
     };
@@ -93,7 +92,7 @@ pub(super) fn start(
 
 /// Project the actual inputs of this provider's decision onto its members.
 /// Keep these separate from the selected record's own local controls.
-fn choice_inputs(route: &BuildRoute, answers: &Answers) -> Answers {
+pub(super) fn choice_inputs(route: &BuildRoute, answers: &Answers) -> Answers {
     let mut values = decision(route, answers);
     if let Some(choice) = route.decision.choice
         && let Some((name, _, _)) = inputs::previous(choice, route.decision.mode)
@@ -319,8 +318,7 @@ impl Destinations {
         let key = RecordKey::parse(key).map_err(|_| invalid())?;
         let count = if counts {
             let mut projection = ChoiceProjection::focused(reader, Some(&key), false)?;
-            let resolved = resolve(&mut projection, &mut path.clone(), None, None)?;
-            projection.excluded.insert(key.clone(), resolved.excluded);
+            resolve(&mut projection, &mut path.clone(), None, None)?;
             choices::totals::count(&projection, &key)?
         } else {
             None

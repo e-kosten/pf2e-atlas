@@ -331,6 +331,22 @@ fn audit_path_visits() {
     let cleric = "feats-srd:smCDaPlpRDA47xjK";
     let ctx = atlas.context(cleric, None, None).unwrap();
     atlas.verify(cleric, &ctx, 7);
+    // A mixed decision owns its collection one step down. Do not repeat
+    // its candidates and condition as another destination on the provider.
+    assert!(!ctx.pools.iter().any(|p| p.title == "Deities"));
+    let decisions = atlas
+        .graph(cleric, None, ProgressionPathDirection::Outgoing)
+        .decisions
+        .unwrap();
+    let deity = decisions
+        .choices
+        .iter()
+        .find(|l| id(&l.subject) == BuildChoice::Deity.id())
+        .unwrap();
+    let choice = atlas.follow(deity);
+    let pool = choice.pools.iter().find(|p| p.title == "Deities").unwrap();
+    assert_eq!(pool.option_count, Some(476));
+    assert_eq!(pool.section.as_deref(), Some("direct_options"));
     let known = atlas
         .context(
             cleric,

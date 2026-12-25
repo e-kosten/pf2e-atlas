@@ -310,8 +310,7 @@ pub(in crate::progression) fn inherit(
                 let provider = RecordKey::parse(id(&path.target)).map_err(|_| invalid())?;
                 let mut current = ChoiceProjection::focused(reader, Some(&provider), false)?;
                 let mut bound = path.clone();
-                let resolved = resolve(&mut current, &mut bound, None, None)?;
-                current.excluded.insert(provider.clone(), resolved.excluded);
+                resolve(&mut current, &mut bound, None, None)?;
                 totals.insert(
                     address.clone(),
                     choices::totals::count(&current, &provider)?,

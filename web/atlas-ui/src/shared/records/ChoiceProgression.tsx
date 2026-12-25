@@ -336,19 +336,18 @@ export function GraphChoiceSources({
       />
     </>
   );
-  return (
+  return active ? (
+    <details
+      className="progression-graph__requirements"
+      key={active.choice.visit_scope}
+    >
+      <summary>Other paths</summary>
+      {paths}
+    </details>
+  ) : (
     <section className="progression-graph__requirements">
-      {active ? (
-        <details key={active.choice.visit_scope}>
-          <summary>Other paths</summary>
-          {paths}
-        </details>
-      ) : (
-        <>
-          <h5>Available through</h5>
-          {paths}
-        </>
-      )}
+      <h5>Available through</h5>
+      {paths}
     </section>
   );
 }

@@ -90,11 +90,6 @@ impl Inputs {
             {
                 result.decision = Some(scope.clone());
             }
-            if let Some(choice) = decision.choice
-                && let Some((key, _, _)) = inputs::previous(choice, decision.mode)
-            {
-                carry(key);
-            }
             if let Some(key) = inputs::local_key(&offer.provider, decision) {
                 carry(key);
             }
@@ -107,16 +102,15 @@ impl Inputs {
             {
                 return Ok(None);
             }
-        }
-        if let PoolSource::Decision(d) = &offer.source
-            && let Some(route) = reader
+            if let Some(route) = reader
                 .catalog
                 .from_provider(&offer.provider)
-                .find(|r| r.decision == *d)
-        {
-            result
-                .answers
-                .extend(forward::decision(route, &reader.answers));
+                .find(|r| r.decision == *decision)
+            {
+                result
+                    .answers
+                    .extend(forward::choice_inputs(route, &reader.answers));
+            }
         }
         Ok(Some(result))
     }

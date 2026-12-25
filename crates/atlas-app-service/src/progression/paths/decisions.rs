@@ -36,7 +36,7 @@ pub(in crate::progression) fn forward_decision(
     scope: &ChoiceScope,
     link: &mut ProgressionLinkView,
 ) -> AppServiceResult<()> {
-    let answers = forward::decision(route, &reader.answers);
+    let answers = forward::choice_inputs(route, &reader.answers);
     if !answers.is_empty() {
         let mut path = Path::parse(&link.subject, link.visit_scope.as_deref())?;
         path.answers = answers;
@@ -48,12 +48,6 @@ pub(in crate::progression) fn forward_decision(
         let mut selected = scope.clone();
         selected.prior = Some(RecordKey::parse(deity).map_err(|_| invalid())?);
         link.visit_scope = Some(selected.encode()?);
-    } else if let Some((key, _, _)) = inputs::previous(scope.choice, route.decision.mode)
-        && let Some(values) = reader.answers.get(key)
-    {
-        let mut path = Path::parse(&link.subject, link.visit_scope.as_deref())?;
-        path.answers.insert(key.into(), values.clone());
-        link.visit_scope = path.encode()?;
     }
     Ok(())
 }

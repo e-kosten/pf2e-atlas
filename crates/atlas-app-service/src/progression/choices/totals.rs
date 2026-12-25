@@ -3,11 +3,12 @@
 use super::*;
 use atlas_domain::{AccessSelection, Effect, ReceiptRole};
 
-pub(super) struct Destinations<'a> {
+pub(in crate::progression) struct Destinations<'a> {
     pub shared: BTreeMap<BuildChoice, Vec<&'a BuildRoute>>,
     pub local: Vec<&'a BuildRoute>,
     pub direct: BTreeSet<RecordKey>,
     pub total: usize,
+    pub inline_choice: Option<BuildChoice>,
     pub continuation: Option<super::super::paths::Continuation>,
 }
 
@@ -52,6 +53,7 @@ pub(super) fn destinations<'a>(
             local,
             direct,
             total: available.len(),
+            inline_choice: None,
             continuation: None,
         };
     }
@@ -81,6 +83,7 @@ pub(super) fn destinations<'a>(
     others.remove(key);
     let continuation =
         selected.and_then(|route| super::super::paths::continuation(catalog, route, key));
+    let mut inline_choice = None;
     let total = if let Some(next) = &continuation {
         if others.is_empty() && shared.is_empty() {
             next.count
@@ -91,6 +94,7 @@ pub(super) fn destinations<'a>(
         && shared.len() == 1
         && let Some([route]) = shared.values().next().map(Vec::as_slice)
     {
+        inline_choice = route.decision.choice;
         direct.clone_from(&route.candidates);
         direct.len()
     } else {
@@ -101,6 +105,7 @@ pub(super) fn destinations<'a>(
         local,
         direct,
         total,
+        inline_choice,
         continuation,
     }
 }

@@ -67,6 +67,26 @@ impl<'a> ChoiceProjection<'a> {
         }
         Ok(ordinary)
     }
+    /// Context shortcuts and record rows must agree on which decision, if
+    /// any, owns the inline options. Counts alone cannot establish that.
+    pub(super) fn record_destinations(
+        &self,
+        key: &RecordKey,
+        binding: Option<&RecordBinding>,
+        spells: &[atlas_search::PoolOffer],
+    ) -> AppServiceResult<totals::Destinations<'_>> {
+        let ordinary = self.options_with_spells(&BTreeSet::from([key.clone()]), spells)?;
+        let mut dest = totals::destinations(
+            &self.catalog,
+            key,
+            ordinary.get(key),
+            binding.map(|b| &b.route),
+        );
+        if !spells.is_empty() {
+            dest.inline_choice = None;
+        }
+        Ok(dest)
+    }
     pub(super) fn focused(
         retrieval: &'a AtlasRetrievalService,
         root: Option<&RecordKey>,
@@ -929,15 +949,7 @@ pub(super) fn record(
     } else {
         vec![]
     };
-    let paths = || -> AppServiceResult<_> {
-        let ordinary = retrieval.options_with_spells(&root, &spells)?;
-        Ok(totals::destinations(
-            catalog,
-            key,
-            ordinary.get(key),
-            selected,
-        ))
-    };
+    let paths = || retrieval.record_destinations(key, binding, &spells);
     let direct = |dest: &totals::Destinations, offset| {
         if !valid_offset(offset) || dest.direct.is_empty() && spells.is_empty() {
             return Err(invalid());
@@ -1093,9 +1105,7 @@ pub(super) fn record(
                 view.qualifications.extend(labels(route))
             }
             view.qualifications.extend(spells::notes(&spells));
-            if spells.is_empty() && dest.local.is_empty() && !dest.direct.is_empty() {
-                view.direct_choice = dest.shared.keys().next().map(|c| c.id().to_owned());
-            }
+            view.direct_choice = dest.inline_choice.map(|c| c.id().to_owned());
             if !spells.is_empty() || !dest.direct.is_empty() {
                 view.direct_options = Some(direct(&dest, 0)?);
             }
