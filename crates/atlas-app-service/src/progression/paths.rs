@@ -87,17 +87,10 @@ impl Path {
         Ok(Some(format!("{PREFIX}{data}")))
     }
     fn owner(&self, reader: &ChoiceProjection<'_>) -> AppServiceResult<Option<RecordKey>> {
-        if let Some(arrival) = &self.arrival {
-            let ProgressionSubject::Record { record_key } = &self.target else {
-                return Err(invalid());
-            };
-            if self.base.is_some() {
-                return Err(invalid());
-            }
-            arrival.validate(
-                reader,
-                &RecordKey::parse(record_key).map_err(|_| invalid())?,
-            )?;
+        if self.arrival.is_some()
+            && (self.base.is_some() || !matches!(self.target, ProgressionSubject::Record { .. }))
+        {
+            return Err(invalid());
         }
         match &self.target {
             ProgressionSubject::Record { record_key } => {
@@ -147,12 +140,16 @@ pub(super) struct Resolution {
     pub allowed: Option<BTreeSet<RecordKey>>,
     pub pools: BTreeSet<PoolKey>,
     pub excluded: BTreeSet<RecordKey>,
+    daily_label: Option<String>,
     exits: Vec<ProgressionLinkView>,
     controls: Vec<ProgressionInputView>,
     cleared: Vec<String>,
 }
 impl Resolution {
     fn label(&self) -> Option<String> {
+        if self.daily_label.is_some() {
+            return self.daily_label.clone();
+        }
         let names = self
             .controls
             .iter()
@@ -224,6 +221,9 @@ fn resolve(
     }
     let domains = reader.selection_domains(&owner)?;
     let mut result = Resolution::default();
+    if let Some(arrival) = &path.arrival {
+        arrival.resolve(reader, &owner, &mut result)?;
+    }
     let receipts = if matches!(path.target, ProgressionSubject::Record { .. })
         || !path.answers.is_empty() && matches!(path.target, ProgressionSubject::Choice { .. })
     {
@@ -553,9 +553,6 @@ pub(super) fn subject(
                 }));
             }
         }
-    }
-    if let Some(arrival) = &path.arrival {
-        arrival.describe(&mut context)?;
     }
     reader.answers = path.answers;
     collections::describe(

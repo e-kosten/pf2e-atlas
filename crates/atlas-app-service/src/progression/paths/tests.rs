@@ -392,6 +392,36 @@ fn audit_path_visits() {
 }
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn single_daily_feat_returns_to_its_only_slot() {
+    let atlas = Atlas::open();
+    let provider = "classfeatures:8g6HzARbhfcgilP8";
+    let source = atlas.context(provider, None, None).unwrap();
+    let [pool] = source.pools.as_slice() else {
+        panic!("expected the single Combat Flexibility pool")
+    };
+    let (_, options) = atlas.pool(pool);
+    let [pick] = options.entries[0].actions.as_slice() else {
+        panic!("expected one daily pick")
+    };
+    let member = atlas.follow(pick);
+    assert!(
+        member
+            .label
+            .as_deref()
+            .unwrap()
+            .contains("Until next daily preparations")
+    );
+    let [back] = member.exits.as_slice() else {
+        panic!("expected only a return to Combat Flexibility")
+    };
+    let returned = atlas.follow(back);
+    assert_eq!(returned.target, source.target);
+    assert_eq!(returned.visit_scope, None);
+    assert!(!back.title.contains("second"));
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn audit_path_slots() {
     let atlas = Atlas::open();
     let source = "classfeatures:W2rwudMNcAxs8VoX";
@@ -435,6 +465,10 @@ fn audit_path_slots() {
             .context(id(&action.subject), action.visit_scope.as_deref(), None)
             .unwrap();
         assert_eq!(ctx.exits.len(), 1);
+        assert_eq!(
+            ctx.exits[0].visit_scope.is_some(),
+            action.title.starts_with("First daily feat")
+        );
         if let Some(scope) = &ctx.exits[0].visit_scope {
             let ctx = atlas.context(source, Some(scope), None).unwrap();
             assert_eq!(ctx.controls[0].selected[0].title, "Sudden Charge");

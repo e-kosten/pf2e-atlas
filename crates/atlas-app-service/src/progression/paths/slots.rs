@@ -50,18 +50,24 @@ pub(in crate::progression) struct Arrival {
     pub(super) prior: Option<String>,
 }
 impl Arrival {
-    fn title(&self) -> String {
+    fn title(&self) -> &'static str {
         if self.pick == 1 {
             "First daily feat"
         } else {
             "Second daily feat"
         }
-        .into()
     }
-    pub(super) fn validate(
+    pub(in crate::progression) fn previous(&self) -> Answers {
+        self.prior
+            .as_ref()
+            .map(|prior| Answers::from([(FIRST.into(), BTreeSet::from([prior.clone()]))]))
+            .unwrap_or_default()
+    }
+    pub(super) fn resolve(
         &self,
         reader: &ChoiceProjection<'_>,
         member: &RecordKey,
+        result: &mut Resolution,
     ) -> AppServiceResult<()> {
         let domains = reader.selection_domains(&self.provider)?;
         if !domains
@@ -78,23 +84,11 @@ impl Arrival {
         {
             return Err(invalid());
         }
-        Ok(())
-    }
-    pub(in crate::progression) fn previous(&self) -> Answers {
-        self.prior
-            .as_ref()
-            .map(|prior| Answers::from([(FIRST.into(), BTreeSet::from([prior.clone()]))]))
-            .unwrap_or_default()
-    }
-    pub(super) fn describe(&self, ctx: &mut ProgressionPathContextView) -> AppServiceResult<()> {
-        let ProgressionSubject::Record { record_key } = &ctx.target else {
-            return Err(invalid());
-        };
         let target = ProgressionSubject::Record {
             record_key: self.provider.to_string(),
         };
         if self.prior.is_some() {
-            ctx.exits.push(ProgressionLinkView {
+            result.exits.push(ProgressionLinkView {
                 section: None,
                 role: ProgressionLinkRole::Decision,
                 title: "Return to second daily feat".into(),
@@ -114,14 +108,18 @@ impl Arrival {
             });
         }
         let mut previous = Answers::new();
-        let title = if self.pick == 1 {
-            previous.insert(FIRST.into(), BTreeSet::from([record_key.clone()]));
+        let paired = first(&domains).is_some();
+        let title = if !paired {
+            "Return to daily feat choices"
+        } else if self.pick == 1 {
+            previous.insert(FIRST.into(), BTreeSet::from([member.to_string()]));
             "Explore the second daily feat"
         } else {
             "View both daily choices"
         };
-        ctx.label = Some(format!("{} · Until next daily preparations", self.title()));
-        ctx.exits.push(ProgressionLinkView {
+        let label = if paired { self.title() } else { "Daily feat" };
+        result.daily_label = Some(format!("{label} · Until next daily preparations"));
+        result.exits.push(ProgressionLinkView {
             section: None,
             role: ProgressionLinkRole::Decision,
             title: title.into(),
@@ -149,7 +147,16 @@ fn actions(
     first: Option<&String>,
 ) -> AppServiceResult<Vec<ProgressionLinkView>> {
     let mut actions = vec![];
-    routes.retain(|r|!matches!(r.mechanism,ProgressionAccessMechanismView::Selectable{selection:AccessSelection::DailyFighterFeat{pick:1,..}} if first.is_some()));
+    if first.is_some() {
+        routes.retain(|route| {
+            !matches!(
+                route.mechanism,
+                ProgressionAccessMechanismView::Selectable {
+                    selection: AccessSelection::DailyFighterFeat { pick: 1, .. }
+                }
+            )
+        });
+    }
     for row in routes {
         let ProgressionAccessMechanismView::Selectable {
             selection:
