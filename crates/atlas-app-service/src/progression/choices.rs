@@ -758,6 +758,7 @@ pub(super) fn candidate_page(
     for entry in &mut page.entries {
         for action in &mut entry.actions {
             action.option_count = entry.option_count;
+            super::paths::forward::member(retrieval, route, action)?;
             if route.decision.choice == Some(BuildChoice::Ancestry) {
                 let member =
                     RecordKey::parse(&entry.navigation.record_key).map_err(|_| invalid())?;

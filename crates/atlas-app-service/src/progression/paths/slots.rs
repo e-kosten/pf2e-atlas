@@ -44,9 +44,9 @@ pub(super) fn remaining(domains: &[SelectionDomain], answers: &Answers, result: 
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Arrival {
-    provider: RecordKey,
-    pick: u8,
+pub(in crate::progression) struct Arrival {
+    pub(in crate::progression) provider: RecordKey,
+    pub(in crate::progression) pick: u8,
     pub(super) prior: Option<String>,
 }
 impl Arrival {
@@ -80,6 +80,12 @@ impl Arrival {
         }
         Ok(())
     }
+    pub(in crate::progression) fn previous(&self) -> Answers {
+        self.prior
+            .as_ref()
+            .map(|prior| Answers::from([(FIRST.into(), BTreeSet::from([prior.clone()]))]))
+            .unwrap_or_default()
+    }
     pub(super) fn describe(&self, ctx: &mut ProgressionPathContextView) -> AppServiceResult<()> {
         let ProgressionSubject::Record { record_key } = &ctx.target else {
             return Err(invalid());
@@ -87,6 +93,25 @@ impl Arrival {
         let target = ProgressionSubject::Record {
             record_key: self.provider.to_string(),
         };
+        if self.prior.is_some() {
+            ctx.exits.push(ProgressionLinkView {
+                section: None,
+                role: ProgressionLinkRole::Decision,
+                title: "Return to second daily feat".into(),
+                witness: "slot:return".into(),
+                subject: target.clone(),
+                visit_scope: Path {
+                    target: target.clone(),
+                    origin: None,
+                    arrival: None,
+                    base: None,
+                    answers: self.previous(),
+                }
+                .encode()?,
+                option_count: None,
+                qualifications: vec![],
+            });
+        }
         let mut previous = Answers::new();
         let title = if self.pick == 1 {
             previous.insert(FIRST.into(), BTreeSet::from([record_key.clone()]));

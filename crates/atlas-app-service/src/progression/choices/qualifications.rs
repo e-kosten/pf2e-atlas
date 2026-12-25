@@ -3,6 +3,89 @@
 //! ordinary visit to the target never inherits one of these conditions.
 use super::*;
 
+// The reviewed provider and exact target revision also identify which
+// earlier answer restricts a local spell. Keep that identity with the
+// displayed qualification so neither path has to interpret a label.
+pub(in crate::progression) const SPEAKER: &str = "feats-srd:Ekk2iEYMAXYT3EK2";
+pub(in crate::progression) const HAG: &str = "feats-srd:t6GBBIwX7hvvxYyV";
+pub(in crate::progression) const MYSTERY: &str = "feats-srd:2HeRmbcHcsRMccir";
+pub(in crate::progression) struct SpellOrigin {
+    pub answer: &'static str,
+    pub title: &'static str,
+    qualification: &'static str,
+}
+pub(in crate::progression) fn spell_origin(provider: &str, target: &str) -> Option<SpellOrigin> {
+    let (answer, title, qualification) = match (provider, target) {
+        (
+            SPEAKER,
+            "spells-srd:E3zIZ4pjlOuWeGRz"
+            | "spells-srd:aSDfGcUOUVGU5m1g"
+            | "spells-srd:dKbv80rlAWVpz83C"
+            | "spells-srd:dR53f0p15EW7D0xC",
+        ) => (
+            "faithspeaker",
+            "Faithspeaker",
+            "Faithspeaker only. Cast as a divine spell.",
+        ),
+        (SPEAKER, "spells-srd:1K6AYGisvo9gqdhs" | "spells-srd:zCcfPS4y5SrZzU2x") => (
+            "greenspeaker",
+            "Greenspeaker",
+            "Greenspeaker only. Cast as a primal spell.",
+        ),
+        (HAG, "spells-srd:Uqj344bezBq3ESdq") => ("cuckoo", "Cuckoo hag", "Cuckoo hag"),
+        (HAG, "spells-srd:gPvtmKMRpg9I9D7H") => ("iron", "Iron hag", "Iron hag"),
+        (HAG, "spells-srd:2qGqa33E4GPUCbMV" | "spells-srd:Seaah9amXg70RKw2") => {
+            ("sea", "Sea hag", "Sea hag")
+        }
+        (HAG, "spells-srd:JyxTmqjYYn63V5LY" | "spells-srd:KSAEhNfZyXMO7Z7V") => {
+            ("sweet", "Sweet hag", "Sweet hag")
+        }
+        (MYSTERY, "spells-srd:d2pi7laQkzlr3wrS" | "spells-srd:J5KrjQKCg2PrF1vz") => (
+            "classfeatures:qvRlih3u7vK3FYUR",
+            "Ancestors",
+            "Ancestors mystery",
+        ),
+        (MYSTERY, "spells-srd:NtzNCW32UlPdY2xS" | "spells-srd:OTd17oXwJH9qb1cS") => {
+            ("classfeatures:g3HTg0z3doXZZzAV", "Ashes", "Ashes mystery")
+        }
+        (MYSTERY, "spells-srd:RpGB961b8FjXbGHi" | "spells-srd:2jWVNdVlbJq84dfT") => {
+            ("classfeatures:gjOGOR30Czpnx3tM", "Battle", "Battle mystery")
+        }
+        (MYSTERY, "spells-srd:DnVTBGCsai6zqMwL" | "spells-srd:CBPcGH1FFDG9vf4Z") => {
+            ("classfeatures:1PHDn7WJFtR3NgTr", "Blight", "Blight mystery")
+        }
+        (MYSTERY, "spells-srd:D6T17BdazhNy3KPm" | "spells-srd:pSNLufPPsReKQtJR") => {
+            ("classfeatures:IaxmCkdsPlA52spu", "Bones", "Bones mystery")
+        }
+        (MYSTERY, "spells-srd:mlNYROcFrUF8nFgk" | "spells-srd:L37RTc7K79OUpZ7X") => {
+            ("classfeatures:RI2EMRBBPNSoTJXu", "Cosmos", "Cosmos mystery")
+        }
+        (MYSTERY, "spells-srd:AspA30tzKCHFWRf0" | "spells-srd:Wi2HcreCfujKiCvW") => {
+            ("classfeatures:GTSvbFb36InvuH0w", "Flames", "Flames mystery")
+        }
+        (MYSTERY, "spells-srd:2gQYrCPwBmwau26O" | "spells-srd:ziHDISWkFSwz3pmn") => {
+            ("classfeatures:o1gGG36wpn9mxeop", "Life", "Life mystery")
+        }
+        (MYSTERY, "spells-srd:k2QrUk7jWMAWozMh" | "spells-srd:LbPLNWlLCxKCo5gF") => {
+            ("classfeatures:tZBb3Kh4nJcNoUFI", "Lore", "Lore mystery")
+        }
+        (MYSTERY, "spells-srd:EzB9i7R6aBRAtJCh" | "spells-srd:LFSwMtQVP05EzlZe") => (
+            "classfeatures:W9cF7wZztLDb1WGY",
+            "Tempest",
+            "Tempest mystery",
+        ),
+        (MYSTERY, "spells-srd:UbHK19RYbxRXWgWX" | "spells-srd:LbqunTurwXB3u9Vp") => {
+            ("classfeatures:EslxR2sbDK9XJaAl", "Time", "Time mystery")
+        }
+        _ => return None,
+    };
+    Some(SpellOrigin {
+        answer,
+        title,
+        qualification,
+    })
+}
+
 pub(in crate::progression) fn qualifications(
     catalog: &BuildCatalog,
     route: &BuildRoute,
@@ -25,15 +108,8 @@ pub(in crate::progression) fn qualifications(
             _ => "",
         },
         Terms::Literal => match (provider.to_string().as_str(), target.as_str()) {
-            ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:E3zIZ4pjlOuWeGRz")
-            | ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:aSDfGcUOUVGU5m1g")
-            | ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:dKbv80rlAWVpz83C")
-            | ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:dR53f0p15EW7D0xC") => {
-                "Faithspeaker only. Cast as a divine spell."
-            }
-            ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:1K6AYGisvo9gqdhs")
-            | ("feats-srd:Ekk2iEYMAXYT3EK2", "spells-srd:zCcfPS4y5SrZzU2x") => {
-                "Greenspeaker only. Cast as a primal spell."
+            (source @ (SPEAKER | HAG | MYSTERY), _) => {
+                spell_origin(source, &target).map_or("", |origin| origin.qualification)
             }
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:TVKNbcgTee19PXZR") => "Abjuration",
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:uZK2BYzPnxUBnDjr") => "Conjuration",
@@ -42,34 +118,6 @@ pub(in crate::progression) fn qualifications(
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:atlgGNI1E1Ox3O3a") => "Illusion",
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:mAMEt4FFbdqoRnkN") => "Necromancy",
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:AUctDF2fqPZN2w4W") => "Transmutation",
-            ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:Uqj344bezBq3ESdq") => "Cuckoo hag",
-            ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:8Umt1AzYfFbC4fui") => "Iron hag",
-            ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:gPvtmKMRpg9I9D7H")
-            | ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:2qGqa33E4GPUCbMV") => "Sea hag",
-            ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:z2mfh3oPnfYqXflY")
-            | ("feats-srd:t6GBBIwX7hvvxYyV", "spells-srd:Seaah9amXg70RKw2") => "Sweet hag",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:d2pi7laQkzlr3wrS")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:J5KrjQKCg2PrF1vz") => "Ancestors mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:NtzNCW32UlPdY2xS")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:OTd17oXwJH9qb1cS") => "Ashes mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:RpGB961b8FjXbGHi")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:2jWVNdVlbJq84dfT") => "Battle mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:DnVTBGCsai6zqMwL")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:CBPcGH1FFDG9vf4Z") => "Blight mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:D6T17BdazhNy3KPm")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:pSNLufPPsReKQtJR") => "Bones mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:mlNYROcFrUF8nFgk")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:L37RTc7K79OUpZ7X") => "Cosmos mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:AspA30tzKCHFWRf0")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:Wi2HcreCfujKiCvW") => "Flames mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:2gQYrCPwBmwau26O")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:ziHDISWkFSwz3pmn") => "Life mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:k2QrUk7jWMAWozMh")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:LbPLNWlLCxKCo5gF") => "Lore mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:EzB9i7R6aBRAtJCh")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:LFSwMtQVP05EzlZe") => "Tempest mystery",
-            ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:UbHK19RYbxRXWgWX")
-            | ("feats-srd:2HeRmbcHcsRMccir", "spells-srd:LbqunTurwXB3u9Vp") => "Time mystery",
             ("classfeatures:78HIjRbGoONMpF31", "classfeatures:svGLZdD4PF7miAKA")
             | ("classfeatures:78HIjRbGoONMpF31", "classfeatures:dsy2w4LfjMIWgy5D")
             | ("classfeatures:78HIjRbGoONMpF31", "classfeatures:xndlv9T3JgYYUtf8")

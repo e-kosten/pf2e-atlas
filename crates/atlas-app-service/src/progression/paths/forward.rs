@@ -91,8 +91,52 @@ pub(super) fn start(
     Ok(None)
 }
 
+/// A selected member can be a neutral step on the way to a consumer.
+/// Retain a prior only when it belongs to this very decision and member.
+pub(in crate::progression) fn member(
+    reader: &ChoiceProjection<'_>,
+    route: &BuildRoute,
+    action: &mut ProgressionLinkView,
+) -> AppServiceResult<()> {
+    let answers = decision(route, &reader.answers);
+    if !answers.contains_key(PRIOR) {
+        return Ok(());
+    }
+    let mut path = Path::parse(&action.subject, action.visit_scope.as_deref())?;
+    let scope = ChoiceScope::parse(path.base.as_deref().ok_or_else(invalid)?)?;
+    path.answers = Destinations::load(reader, &scope, &answers)?.retained;
+    action.visit_scope = path.encode()?;
+    Ok(())
+}
+pub(super) fn retained(reader: &ChoiceProjection<'_>, path: &Path) -> AppServiceResult<bool> {
+    let ProgressionSubject::Record { record_key } = &path.target else {
+        return Ok(false);
+    };
+    let Some(raw) = &path.base else {
+        return Ok(false);
+    };
+    if path.origin.is_some() || path.arrival.is_some() {
+        return Err(invalid());
+    }
+    let scope = ChoiceScope::parse(raw)?;
+    let route = scope.active(&reader.catalog)?;
+    let name = selected(route, &path.answers).ok_or_else(invalid)?;
+    let prior = path.answers.get(PRIOR).ok_or_else(invalid)?;
+    if prior.len() != 1
+        || path.answers.len() != 2
+        || path.answers[name] != BTreeSet::from([record_key.clone()])
+    {
+        return Err(invalid());
+    }
+    let destinations = Destinations::load(reader, &scope, &path.answers)?;
+    Ok(destinations.retained == path.answers)
+}
+
 #[derive(Default)]
-pub(super) struct Destinations(BTreeMap<String, Path>);
+pub(super) struct Destinations {
+    pub(super) visits: BTreeMap<String, Path>,
+    retained: Answers,
+}
 impl Destinations {
     pub(super) fn load(
         reader: &ChoiceProjection<'_>,
@@ -103,7 +147,10 @@ impl Destinations {
         let input = Input::selected(step).ok_or_else(invalid)?;
         let member = origin.member.as_ref().ok_or_else(invalid)?;
         let paths = reader.contributed_paths(member)?;
-        let mut result = BTreeMap::new();
+        let mut dependencies = dependencies::Dependencies::default();
+        let mut supplied = answers.clone();
+        let mut first_picks = BTreeMap::new();
+        let mut consumers = BTreeSet::new();
         for path in &paths {
             let Effect::Receive(receipt) = &path.outcome else {
                 continue;
@@ -115,35 +162,59 @@ impl Destinations {
                 continue;
             }
             let name = role(c.scope).0;
-            let mut carried =
-                Answers::from([(name.to_owned(), BTreeSet::from([member.to_string()]))]);
-            let key = if path.record == step.provider {
-                if c.scope != Scope::PsychicFirstCantrip || path.condition.is_some() {
-                    continue;
+            supplied.insert(name.into(), BTreeSet::from([member.to_string()]));
+            if path.record == step.provider {
+                if c.scope == Scope::PsychicFirstCantrip && path.condition.is_none() {
+                    first_picks.insert(receipt.target.clone(), name);
                 }
-                carried.insert(PRIOR.into(), BTreeSet::from([receipt.target.to_string()]));
-                &receipt.target
-            } else {
-                if let Some(prior) = answers.get(PRIOR)
-                    && paths.iter().any(|earlier| earlier.record == step.provider
-                        && earlier.condition.is_none()
-                        && matches!(&earlier.outcome, Effect::Receive(first) if prior.contains(&first.target.to_string()) && receipt.matches_prior_cantrip(first))) {
-                    carried.insert(PRIOR.into(),prior.clone());
+                continue;
+            }
+            consumers.insert(path.record.clone());
+            dependencies.through(member, &path.record);
+            dependencies.consumes(&path.record, name, member.to_string());
+            // Join to the earlier question by its actual identity. Neither a
+            // matching label nor an unrelated grant of the same spell counts.
+            for earlier in &paths {
+                if earlier.record == step.provider
+                    && earlier.condition.is_none()
+                    && let Effect::Receive(first) = &earlier.outcome
+                    && receipt.matches_prior_cantrip(first)
+                {
+                    dependencies.consumes(&path.record, PRIOR, first.target.to_string());
+                    dependencies.through(&first.target, &path.record);
                 }
-                &path.record
-            };
-            let destination = result.entry(key.to_string()).or_insert_with(|| Path {
-                target: ProgressionSubject::Record {
-                    record_key: key.to_string(),
-                },
-                base: None,
-                origin: Some(origin.clone()),
-                arrival: None,
-                answers: Answers::new(),
-            });
-            destination.answers.extend(carried);
+            }
         }
-        Ok(Self(result))
+        let mut projected = dependencies.project(&supplied);
+        let retained = projected.remove(member).unwrap_or_default();
+        let mut visits = BTreeMap::new();
+        let mut emit = |key: RecordKey, answers: Answers| {
+            visits.insert(
+                key.to_string(),
+                Path {
+                    target: ProgressionSubject::Record {
+                        record_key: key.to_string(),
+                    },
+                    origin: Some(origin.clone()),
+                    arrival: None,
+                    base: None,
+                    answers,
+                },
+            );
+        };
+        for key in consumers {
+            if let Some(values) = projected.remove(&key) {
+                emit(key, values);
+            }
+        }
+        for (key, name) in first_picks {
+            let answers = Answers::from([
+                (name.to_owned(), BTreeSet::from([member.to_string()])),
+                (PRIOR.into(), BTreeSet::from([key.to_string()])),
+            ]);
+            emit(key, answers);
+        }
+        Ok(Self { visits, retained })
     }
 
     fn link(
@@ -152,7 +223,7 @@ impl Destinations {
         key: &str,
         counts: bool,
     ) -> AppServiceResult<Option<(String, Option<usize>)>> {
-        let Some(path) = self.0.get(key) else {
+        let Some(path) = self.visits.get(key) else {
             return Ok(None);
         };
         let key = RecordKey::parse(key).map_err(|_| invalid())?;
@@ -280,7 +351,7 @@ pub(super) fn picked(
     super::super::facts::validate_choice(reader, origin)?;
     let routes = Destinations::load(reader, origin, &path.answers)?;
     if !routes
-        .0
+        .visits
         .get(&owner.to_string())
         .is_some_and(|actual| actual.answers == path.answers)
     {
@@ -288,7 +359,7 @@ pub(super) fn picked(
     }
     let mut result = Resolution::default();
     let mut keys = Vec::new();
-    for (id, child) in &routes.0 {
+    for (id, child) in &routes.visits {
         if id != &owner.to_string() && child.answers.get(PRIOR) == path.answers.get(PRIOR) {
             keys.push(RecordKey::parse(id).map_err(|_| invalid())?);
         }

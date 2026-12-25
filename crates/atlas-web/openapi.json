@@ -21159,6 +21159,10 @@
           "label": {
             "type": "string"
           },
+          "max_selections": {
+            "minimum": 0,
+            "type": "integer"
+          },
           "multiple": {
             "type": "boolean"
           },
@@ -21739,6 +21743,9 @@
               "$ref": "#/components/schemas/ProgressionInputView"
             },
             "type": "array"
+          },
+          "empty_reason": {
+            "type": "string"
           },
           "exits": {
             "items": {

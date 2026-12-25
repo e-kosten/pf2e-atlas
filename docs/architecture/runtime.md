@@ -624,6 +624,19 @@ The prior cantrip for a mind is checked against the producer, prompt,
 option and earlier receipt. A known earlier selection can rule out an
 occurrence. An unknown guard stays conditional. Changing a hypothetical
 answer rechecks dependent answers before projecting the new visit.
+A selection can still matter after a step that has no controls of its
+own. Within a verified offer, the service works back from consumers to
+retain only the answers needed along that route. Visiting a step twice
+with the same input and value adds no new support. A trace from a member
+keeps the specific offer and slot that permitted it, including any prior
+selection that excludes a repeat in a later slot.
+
+Each earlier-choice input has a checked domain and a selection limit.
+A candidate can be excluded by an earlier pick, require a match from
+several inputs, or have no dependency on those inputs. For example,
+Through the Gate filters impulses by the indicated elements and retains
+independent feats. A predicate about equipment or a prerequisite with no
+verified link to an earlier choice remains visible as a condition.
 
 List and Graph count distinct next decisions. The index reads the requested record
 keys as a set, combines direct and qualified prerequisite references, removes

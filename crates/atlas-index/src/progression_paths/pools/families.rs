@@ -3,6 +3,67 @@
 use super::*;
 use atlas_record::progression::AncestryFeatAccess;
 
+impl SqliteIndexReader {
+    /// Map admitted multiclass dedications to their class, never to a class
+    /// merely because it shares feat access. This is the inverse of the
+    /// class slot on a checked multiclass selector.
+    pub fn multiclass_classes(
+        &self,
+        catalog: &BuildCatalog,
+        dedications: &BTreeSet<RecordKey>,
+    ) -> Result<BTreeMap<RecordKey, RecordKey>, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(BTreeMap::new());
+        };
+        let source = admitted_pack("s", "?1");
+        let class = admitted_pack("c", "?1");
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&format!(
+            "SELECT DISTINCT json_extract(e.mechanism_json,'$.dedication'),c.key
+             FROM progression_edges e JOIN records s ON e.source_record_id=s.record_id
+             JOIN records c ON e.target_record_id=c.record_id
+             JOIN record_progression p ON p.record_id=c.record_id AND p.part=0
+             WHERE e.kind='feat_access' AND json_extract(e.mechanism_json,'$.kind')='multiclass_pool'
+               AND p.advancement_json IS NOT NULL AND {source} AND {class}"
+        ))?;
+        let mut rows = stmt.query([packs])?;
+        let mut pairs = BTreeMap::<RecordKey, BTreeSet<RecordKey>>::new();
+        while let Some(row) = rows.next()? {
+            let dedication = indexed_key(row.get(0)?)?;
+            if dedications.contains(&dedication) {
+                pairs
+                    .entry(dedication)
+                    .or_default()
+                    .insert(indexed_key(row.get(1)?)?);
+            }
+        }
+        // Kineticist uses Through the Gate instead of a multiclass selector.
+        // Both sides have their own checked kinetic gate declaration.
+        for route in catalog.routes.iter().filter(|r| {
+            r.decision.choice == Some(BuildChoice::Gate)
+                && r.decision.mode == Terms::Reduced
+                && dedications.contains(&r.provider)
+        }) {
+            for class in catalog.routes.iter().filter(|c| {
+                c.provider.pack().as_str() == "classes"
+                    && c.decision.choice == Some(BuildChoice::Gate)
+                    && c.decision.mode == Terms::Standard
+                    && c.decision.via.is_some()
+            }) {
+                pairs
+                    .entry(route.provider.clone())
+                    .or_default()
+                    .insert(class.provider.clone());
+            }
+        }
+        Ok(pairs
+            .into_iter()
+            .filter(|(_, classes)| classes.len() == 1)
+            .filter_map(|(key, mut classes)| Some((key, classes.pop_first()?)))
+            .collect())
+    }
+}
+
 impl Builder<'_> {
     pub(super) fn classes(&mut self) -> Result<(), IndexError> {
         let policy = admitted_pack("r", "?1");

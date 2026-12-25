@@ -117,6 +117,7 @@ fn visit_link(
     count: usize,
     qualifications: Vec<String>,
 ) -> AppServiceResult<ProgressionLinkView> {
+    let counted = !matches!(key, PoolKey::Spells(_)) || route.source.is_some();
     Ok(ProgressionLinkView {
         section: None,
         role,
@@ -129,7 +130,7 @@ fn visit_link(
             _ => encode("collection:", &(key, route))?,
         },
         visit_scope: route.scope(key)?,
-        option_count: (count > 0).then_some(count),
+        option_count: (counted && count > 0).then_some(count),
         qualifications,
     })
 }
@@ -259,6 +260,14 @@ impl<'a> Visit<'a> {
             .as_ref()
             .unwrap_or_else(|| self.active.map_or(&self.collection.members, |o| &o.members))
     }
+    fn count(&self) -> Option<usize> {
+        let n = self.members().len();
+        let descriptive = matches!(self.key, PoolKey::Spells(_))
+            && !self
+                .active
+                .is_some_and(|o| o.spell.as_ref().is_some_and(|s| s.is_selection()));
+        (!descriptive && n > 0).then_some(n)
+    }
     fn source(
         &self,
         reader: &ChoiceProjection<'_>,
@@ -323,7 +332,12 @@ impl<'a> Visit<'a> {
             link.witness = choices::membership_witness(decision, member);
             return Ok(link);
         }
-        let route = if equivalent
+        let route = if equivalent && matches!(self.key, PoolKey::Spells(_)) {
+            Route {
+                member: self.route.member.clone(),
+                ..Route::default()
+            }
+        } else if equivalent
             && self.route.member.is_none()
             && self.active.is_none()
             && self.choice.is_none()
@@ -618,7 +632,7 @@ pub(super) fn read(
                     facts: vec![],
                     qualifications,
                     spell_search: None,
-                    option_count: (counts && n > 0).then_some(n),
+                    option_count: visit.count().filter(|_| counts),
                 }),
                 active,
                 sources: visit.sources(reader, 0, false)?,
@@ -648,6 +662,7 @@ pub(super) fn describe(
     scope: Option<&str>,
     selected: &BTreeSet<PoolKey>,
     offset: usize,
+    arrival: Option<&super::paths::slots::Arrival>,
 ) -> AppServiceResult<()> {
     match &ctx.target {
         ProgressionSubject::Record { record_key } => {
@@ -681,7 +696,10 @@ pub(super) fn describe(
                 .map(|r| r.decision.mode);
             if !choices::restricted(&reader.catalog, &owner, mode) {
                 for (key, offer) in pools.from_provider(&owner) {
-                    if matches!(key, PoolKey::Decision(BuildChoice::Ancestry))
+                    // The ordinary spellcasting link already owns access to
+                    // a complete list. Only an actual pick needs a shortcut.
+                    if offer.spell.as_ref().is_some_and(|s| !s.is_selection())
+                        || matches!(key, PoolKey::Decision(BuildChoice::Ancestry))
                         || matches!(&offer.source,PoolSource::Decision(d) if d.choice==Some(BuildChoice::Ancestry))
                     {
                         continue;
@@ -756,16 +774,31 @@ pub(super) fn describe(
                 }
             }
             for key in memberships.into_iter().take(MEMBERSHIP_PAGE) {
-                let route = Route {
-                    member: Some(owner.clone()),
-                    ..Route::default()
-                };
+                let mut route = Route::default();
+                let mut count = pools.pools[key].members.len();
+                if let Some(arrival) = arrival
+                    && let Some((offer, inputs)) =
+                        pools.pools[key].offers.iter().find_map(|offer| {
+                            Inputs::trace(arrival, offer).map(|inputs| (offer, inputs))
+                        })
+                {
+                    count = inputs
+                        .members(reader, offer)?
+                        .as_ref()
+                        .unwrap_or(&offer.members)
+                        .len();
+                    route = Route {
+                        inputs,
+                        ..Route::offer(offer)?
+                    };
+                }
+                route.member = Some(owner.clone());
                 let link = visit_link(
                     reader,
                     key,
                     &route,
                     ProgressionLinkRole::Membership,
-                    pools.pools[key].members.len(),
+                    count,
                     vec![],
                 )?;
                 ctx.memberships.push(link);
@@ -812,7 +845,7 @@ pub(super) fn describe(
             let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
             let visit = Visit::bind(reader, &key, &pools, scope)?;
             let n = visit.members().len();
-            ctx.option_count = (n > 0).then_some(n);
+            ctx.option_count = visit.count();
             ctx.traced_member = visit.route.member.as_ref().map(ToString::to_string);
             if let Some(path) = &visit.choice {
                 let member = path.member.as_ref().ok_or_else(invalid)?;
@@ -890,8 +923,7 @@ pub(super) fn spell_subject(
             ..
         } => {
             node.visit_scope.clone_from(&request.visit_scope);
-            let n = visit.members().len();
-            node.option_count = (request.include_option_counts && n > 0).then_some(n);
+            node.option_count = visit.count().filter(|_| request.include_option_counts);
             **incoming = Default::default();
             **outgoing = Default::default();
         }

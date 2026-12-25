@@ -23,6 +23,15 @@ fn daily(offer: &PoolOffer) -> Option<u8> {
     None
 }
 impl Inputs {
+    pub(in crate::progression) fn trace(
+        arrival: &slots::Arrival,
+        offer: &PoolOffer,
+    ) -> Option<Self> {
+        (arrival.provider == offer.provider && daily(offer) == Some(arrival.pick)).then(|| Self {
+            decision: None,
+            answers: arrival.previous(),
+        })
+    }
     pub(in crate::progression) fn empty(&self) -> bool {
         self == &Self::default()
     }
@@ -84,6 +93,9 @@ impl Inputs {
             if let Some(choice) = decision.choice
                 && let Some((key, _, _)) = inputs::previous(choice, decision.mode)
             {
+                carry(key);
+            }
+            if let Some(key) = inputs::local_key(&offer.provider, decision) {
                 carry(key);
             }
             if decision.choice == Some(BuildChoice::Deity)
@@ -183,8 +195,39 @@ impl Inputs {
                     .collect(),
             ));
         }
-        let choice = decision.choice.ok_or_else(invalid)?;
         let mut projection = ChoiceProjection::focused(reader, Some(owner), false)?;
+        if decision.choice.is_none() {
+            // A local selector belongs to its exact record and rule. Rebuild
+            // the unfiltered domain before accepting a prior from a pool URL.
+            let key = inputs::local_key(owner, decision).ok_or_else(invalid)?;
+            if self.decision.is_some() || self.answers.len() != 1 || !self.answers.contains_key(key)
+            {
+                return Err(invalid());
+            }
+            let mut path = Path {
+                target: ProgressionSubject::Record {
+                    record_key: owner.to_string(),
+                },
+                base: None,
+                origin: None,
+                answers: self.answers.clone(),
+                arrival: None,
+            };
+            resolve(&mut projection, &mut path, None, None)?;
+            let local = projection
+                .catalog
+                .from_provider(owner)
+                .find(|r| &r.decision == decision)
+                .ok_or_else(invalid)?;
+            return Ok(Some(
+                offer
+                    .members
+                    .intersection(&local.candidates)
+                    .cloned()
+                    .collect(),
+            ));
+        }
+        let choice = decision.choice.ok_or_else(invalid)?;
         let active = projection
             .catalog
             .from_provider(owner)

@@ -3,6 +3,14 @@ use super::*;
 use atlas_index::{BuildCatalog, PoolCatalog, PoolKey, PoolOffer, PoolQuery, SelectionDomain};
 
 impl AtlasRetrievalService {
+    pub fn multiclass_classes(
+        &self,
+        catalog: &BuildCatalog,
+        dedications: &BTreeSet<RecordKey>,
+    ) -> Result<BTreeMap<RecordKey, RecordKey>, SearchError> {
+        Ok(self.index.multiclass_classes(catalog, dedications)?)
+    }
+
     pub fn selection_receipts(
         &self,
         owner: &RecordKey,

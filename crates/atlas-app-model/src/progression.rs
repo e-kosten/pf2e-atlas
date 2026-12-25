@@ -1754,6 +1754,9 @@ pub struct ProgressionInputView {
     pub label: String,
     pub placeholder: String,
     pub multiple: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub max_selections: Option<usize>,
     pub options: Vec<ProgressionInputOptionView>,
     pub selected: Vec<ProgressionInputOptionView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1768,6 +1771,9 @@ pub struct ProgressionInputView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressionPathContextView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub empty_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub traced_member: Option<String>,

@@ -8386,6 +8386,8 @@ export interface ProgressionInputOptionView {
 export interface ProgressionInputView {
   key: string;
   label: string;
+  /** @minimum 0 */
+  max_selections?: number;
   multiple: boolean;
   /** @minimum 0 */
   next_offset?: number;
@@ -8499,6 +8501,7 @@ export interface ProgressionPathContextView {
   anchor?: ProgressionLinkView;
   cleared?: string[];
   controls?: ProgressionInputView[];
+  empty_reason?: string;
   exits?: ProgressionLinkView[];
   label?: string;
   /** @minimum 0 */

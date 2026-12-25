@@ -80,7 +80,9 @@ fn audit_pool_visits() {
                     .unwrap_or_else(|e| panic!("{key:?} {} {e:?}", offer.provider));
                 assert_eq!(
                     link.option_count,
-                    (!offer.members.is_empty()).then_some(offer.members.len()),
+                    (!offer.members.is_empty()
+                        && offer.spell.as_ref().is_none_or(|s| s.is_selection()))
+                    .then_some(offer.members.len()),
                     "{key:?} {}",
                     offer.provider
                 );

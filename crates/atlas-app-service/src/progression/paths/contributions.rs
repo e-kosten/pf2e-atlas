@@ -254,6 +254,25 @@ pub(in crate::progression) fn inherit(
         return Ok(());
     };
     let mut totals = BTreeMap::new();
+    let destinations = reader
+        .answers
+        .contains_key(PRIOR)
+        .then(|| forward::Destinations::load(reader, scope, &reader.answers))
+        .transpose()?;
+    if let Some(routes) = &destinations {
+        page.contributions.retain(|link| {
+            let Some(context) = &link.contribution else {
+                return true;
+            };
+            let Some(path) = routes.visits.get(id(&context.provider.subject)) else {
+                return true;
+            };
+            !path
+                .answers
+                .get(PRIOR)
+                .is_some_and(|keys| keys.contains(id(&link.neighbor.subject)))
+        });
+    }
     for link in &mut page.contributions {
         let Some(context) = &mut link.contribution else {
             continue;
@@ -275,13 +294,17 @@ pub(in crate::progression) fn inherit(
         }
         let role = role(c.scope).0;
         let node = &mut context.provider;
-        let path = Path {
-            target: node.subject.clone(),
-            base: None,
-            origin: Some(scope.clone()),
-            arrival: None,
-            answers: BTreeMap::from([(role.into(), BTreeSet::from([c.producer.to_string()]))]),
-        };
+        let path = destinations
+            .as_ref()
+            .and_then(|d| d.visits.get(id(&node.subject)))
+            .cloned()
+            .unwrap_or_else(|| Path {
+                target: node.subject.clone(),
+                base: None,
+                origin: Some(scope.clone()),
+                arrival: None,
+                answers: BTreeMap::from([(role.into(), BTreeSet::from([c.producer.to_string()]))]),
+            });
         let address = path.encode()?.ok_or_else(invalid)?;
         if counts {
             if !totals.contains_key(&address) {

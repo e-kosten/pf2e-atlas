@@ -1,5 +1,7 @@
 //! Input domains are attached to rule roles. A name is presentation only.
 use super::*;
+mod local;
+pub(super) use local::local_key;
 const PAGE: usize = 12;
 const CLASS: &str = "own-class";
 const ACCESS: &str = "ancestry-access";
@@ -13,6 +15,7 @@ pub(super) struct Question {
     limit: usize,
     values: BTreeMap<String, String>,
     origin: Option<String>,
+    restriction: Option<local::Restriction>,
 }
 impl Question {
     pub(super) fn new(key: &str, label: &str, placeholder: &str, limit: usize) -> Self {
@@ -23,6 +26,7 @@ impl Question {
             limit,
             values: BTreeMap::new(),
             origin: None,
+            restriction: None,
         }
     }
     pub(super) fn records(
@@ -77,6 +81,7 @@ impl Question {
             label: self.label.clone(),
             placeholder: self.placeholder.clone(),
             multiple: self.limit > 1,
+            max_selections: (self.limit > 1).then_some(self.limit),
             options,
             selected,
             origin: self.origin.clone(),
@@ -107,8 +112,10 @@ pub(super) fn previous(
         (Order, Terms::AdditionalOrder) => Some(("orders", "Orders you already belong to", 16)),
         (Bloodline, Terms::Borrowed) => Some(("bloodline", "Your bloodline", 1)),
         (Implement, Terms::Another) => Some(("implements", "Earlier implements", 2)),
-        (Ikon, Terms::Another) => Some(("ikons", "Earlier ikons", 16)),
-        (Gate, Terms::Another) => Some(("elements", "Earlier elements", 5)),
+        (Ikon, Terms::Another) => Some(("ikons", "Earlier ikons", 3)),
+        (Blessing, Terms::Another) => Some(("first-blessing", "First blessing", 1)),
+        (Gate, Terms::Another) => Some(("elements", "First kinetic element", 1)),
+        (Gate, Terms::Standard) => Some(("elements", "Earlier elements", 5)),
         (Deity, Terms::Secondary) => Some((FAITH, "Current deity", 1)),
         (Tactics, Terms::ExpandedTactics | Terms::HigherTactics) => {
             Some(("tactics", "Tactics you already have", 64))
@@ -175,6 +182,11 @@ pub(super) fn questions(
     }
     for route in reader.catalog.from_provider(owner) {
         let Some(choice) = route.decision.choice else {
+            if matches!(path.target, ProgressionSubject::Record { .. })
+                && let Some(question) = local::question(reader, route)?
+            {
+                questions.push(question);
+            }
             continue;
         };
         if let ProgressionSubject::Choice { key } = &path.target
@@ -194,6 +206,37 @@ pub(super) fn questions(
         if questions.iter().any(|q| q.key == key) {
             continue;
         }
+        let limit = if choice == BuildChoice::Gate && route.decision.mode == Terms::Standard {
+            // Fork the Path adds one *new* element. An initial dual gate and
+            // one previous fork at each earlier threshold bound this input.
+            if route.decision.picks != 1 || route.decision.positions != [3] {
+                continue;
+            }
+            match reader.catalog.level(owner) {
+                Some(level @ (5 | 9 | 13 | 17)) => usize::from(level / 4 + 1),
+                _ => continue,
+            }
+        } else if choice == BuildChoice::Ikon && route.decision.mode == Terms::Another {
+            // The dedication supplies one earlier ikon. The full class
+            // supplies three before the fourth slot opens.
+            match route.decision.positions.as_slice() {
+                [1] => 1,
+                [0] => 3,
+                _ => continue,
+            }
+        } else if choice == BuildChoice::Implement && route.decision.mode == Terms::Another {
+            // The provider decision already distinguishes the third slot for
+            // downstream benefits. Reuse that same checked stage here.
+            if super::super::graph::Input::selected(route)
+                == Some(super::super::graph::Input::ThirdImplement)
+            {
+                2
+            } else {
+                1
+            }
+        } else {
+            limit
+        };
         let mut question = Question::new(key, label, "Unknown", limit);
         let set = reader
             .catalog
@@ -296,6 +339,7 @@ pub(super) fn reconcile(
 pub(super) fn restrict(
     reader: &mut ChoiceProjection<'_>,
     owner: &RecordKey,
+    questions: &[Question],
     answers: &Answers,
     excluded: &mut BTreeSet<RecordKey>,
 ) -> AppServiceResult<()> {
@@ -320,6 +364,7 @@ pub(super) fn restrict(
         .filter(|r| r.provider == *owner)
     {
         let Some(choice) = route.decision.choice else {
+            local::restrict(route, questions, answers, excluded);
             continue;
         };
         let mode = route.decision.mode;

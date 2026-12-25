@@ -1,6 +1,7 @@
 //! Stateless path resolution. Only answers travel in a scoped link. Rebuild
 //! the permitted values and their effects from the admitted reference.
 mod decisions;
+mod dependencies;
 pub(super) mod forward;
 mod inputs;
 pub(super) mod offers;
@@ -192,6 +193,13 @@ fn resolve(
     query: Option<(&str, &str, usize)>,
 ) -> AppServiceResult<Resolution> {
     let Some(owner) = path.owner(reader)? else {
+        if !path.answers.is_empty()
+            && forward::retained(reader, path)?
+            && edit.is_none()
+            && query.is_none()
+        {
+            return Ok(Resolution::default());
+        }
         if path.origin.is_some() || !path.answers.is_empty() || edit.is_some() || query.is_some() {
             return Err(invalid());
         }
@@ -258,7 +266,13 @@ fn resolve(
     result.select(&domains, &path.answers);
     slots::remaining(&domains, &path.answers, &mut result);
     forward::bind(reader, &owner, &path.answers, &mut result.excluded)?;
-    inputs::restrict(reader, &owner, &path.answers, &mut result.excluded)?;
+    inputs::restrict(
+        reader,
+        &owner,
+        &questions,
+        &path.answers,
+        &mut result.excluded,
+    )?;
     Ok(result)
 }
 
@@ -360,6 +374,7 @@ pub(super) fn subject(
             resolve(&mut reader, &mut path, None, None)?;
             let mut inner = request.clone();
             inner.visit_scope = path.base;
+            reader.answers = path.answers;
             let mut result = choices::subject(&reader, &inner)?;
             if request.include_option_counts {
                 choices::totals::subject(&reader, &mut result)?;
@@ -464,6 +479,7 @@ pub(super) fn subject(
     }
     let mut context = ProgressionPathContextView {
         traced_member: None,
+        empty_reason: None,
         target: target.clone(),
         visit_scope: path.encode()?,
         label: resolved.label(),
@@ -484,6 +500,16 @@ pub(super) fn subject(
         if !context.controls.is_empty() {
             reader.excluded.insert(key.clone(), resolved.excluded);
             context.option_count = choices::totals::count(&reader, &key)?;
+            if context.option_count.is_none()
+                && !path.answers.is_empty()
+                && (broad.flatten().is_some()
+                    || reader
+                        .catalog
+                        .from_provider(&key)
+                        .any(|r| r.candidates.is_empty()))
+            {
+                context.empty_reason=Some("No options match this path. Change or clear an earlier answer to see alternatives.".into());
+            }
             context.anchor = Some(ProgressionLinkView {
                 section: None,
                 subject: target.clone(),
@@ -533,6 +559,7 @@ pub(super) fn subject(
         path.base.as_deref(),
         &resolved.pools,
         offset,
+        path.arrival.as_ref(),
     )?;
     Ok(Some(ProgressionSubjectResult::PathContext {
         context: Box::new(context),
