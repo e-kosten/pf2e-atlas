@@ -2324,10 +2324,12 @@ function InspectionRows({
           shared || subgroup?.dedications ? undefined : display.comparison;
         const summary = comparison
           ? []
-          : direction === "up" &&
-              choice?.kind === "access" &&
-              choice.action?.role === "provider"
-            ? facts.filter((note) => !visibleNotes.has(note))
+          : choice?.kind === "access" &&
+              ((direction === "up" &&
+                (choice.action?.role === "provider" ||
+                  choice.action?.role === "decision")) ||
+                (direction === "down" && choice.action?.role === "pool"))
+            ? (shared ?? facts).filter((note) => !visibleNotes.has(note))
             : (shared ?? facts);
         const actionTarget = caption?.disambiguates
           ? label + " (" + caption.text + ")"

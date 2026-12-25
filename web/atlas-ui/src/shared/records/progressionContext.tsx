@@ -72,10 +72,12 @@ function PagedMemberships({
 export function ProgressionPathSections({
   parts,
   context,
+  visibleNotes,
   generation,
   optionsFirst,
 }: {
   parts: readonly ListPart[];
+  visibleNotes?: readonly string[];
   generation: string;
   optionsFirst?: boolean;
   context?: ProgressionPathContextView;
@@ -115,7 +117,9 @@ export function ProgressionPathSections({
     const values = headings.get(key) ?? [];
     // Several collections can explain the same condition as the enclosing
     // selector. Retain every distinct condition once next to that offer.
-    const seen = notesBySection.get(key) ?? new Set(part.notes);
+    const seen =
+      notesBySection.get(key) ??
+      new Set([...(visibleNotes ?? []), ...(part.notes ?? [])]);
     const notes = link.qualifications?.filter((note) => !seen.has(note));
     notes?.forEach((note) => seen.add(note));
     notesBySection.set(key, seen);

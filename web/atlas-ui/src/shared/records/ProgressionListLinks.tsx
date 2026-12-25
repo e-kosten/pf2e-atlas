@@ -67,10 +67,12 @@ export function Qualifications({ notes }: { notes?: readonly string[] }) {
 export function ListLinks({
   links,
   section,
+  visibleNotes,
   partial = false,
 }: {
   links?: readonly ProgressionLinkView[];
   section?: string;
+  visibleNotes?: readonly string[];
   partial?: boolean;
 }) {
   if (!links?.length) return null;
@@ -106,7 +108,11 @@ export function ListLinks({
                 )
               }
             >
-              <Qualifications notes={link.qualifications} />
+              <Qualifications
+                notes={link.qualifications?.filter(
+                  (note) => !visibleNotes?.includes(note),
+                )}
+              />
             </ProgressionRelationshipIdentity>
           </li>
         ))}

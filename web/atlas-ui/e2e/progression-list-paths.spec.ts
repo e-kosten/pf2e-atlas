@@ -402,6 +402,8 @@ test("an earlier class excludes its own dedication across a copied path and both
 }) => {
   await page.goto(list("heritages:Nd9hdX8rdYyRozw8"));
   await total(page, 29);
+  const rule = page.getByText(/^Choose a multiclass dedication for a different class/);
+  await expect(rule).toHaveCount(1);
   await expect(link(page, "Wizard Dedication")).toBeVisible();
   await select(page, "Your class", "Wizard");
   await total(page, 28);
@@ -420,6 +422,7 @@ test("an earlier class excludes its own dedication across a copied path and both
   await expect(
     inspector.getByRole("button", { name: "Draw Wizard Dedication in graph" }),
   ).toHaveCount(0);
+  await expect(rule).toHaveCount(1);
   await select(page, "Your class", "Fighter");
   await expect(
     inspector.getByRole("button", { name: "Draw Wizard Dedication in graph" }),
@@ -450,4 +453,55 @@ test("Through the Gate keeps independent options and both elements on reload", a
   ).toBeVisible();
   await current.getByRole("button", { name: "Remove Water Gate", exact: true }).click();
   await total(page, 11);
+});
+
+test("a copied member restores both earlier implements on the right benefit and the exact choice in reverse", async ({
+  page,
+}) => {
+  await page.goto(list("classfeatures:Z8WpDAdAXyefLB7Q"));
+  await select(page, "Earlier implements", "Amulet");
+  await total(page, 10);
+  await link(page, "Bell").click();
+  await expect(page.getByRole("heading", { name: "Bell", level: 1 })).toBeVisible();
+  const back = link(page, "Choose an implement");
+  await expect(back).toBeVisible();
+  const member = page.url();
+  await page.reload();
+  await expect(
+    page.getByText(/^Choose a different option from the ones you already have/),
+  ).toHaveCount(1);
+  await back.click();
+  await total(page, 10);
+  await expect(link(page, "Amulet")).toHaveCount(0);
+  await expect(link(page, "Bell")).toBeVisible();
+  await page.goto(member);
+  await link(page, "Implement Adept").first().click();
+  await total(page, 2);
+  for (const name of ["Amulet", "Bell"])
+    await expect(link(page, "Adept Benefit (" + name + ")")).toBeVisible();
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  for (const name of ["Amulet", "Bell"])
+    await expect(
+      inspector.getByText("Adept Benefit (" + name + ")", { exact: true }).first(),
+    ).toBeVisible();
+});
+
+test("an adopted ancestry pool can return to the provider's restricted choice", async ({
+  page,
+}) => {
+  await page.goto(list(adopted));
+  await select(page, "Your ancestry", "Human");
+  await expect(link(page, "Human")).toHaveCount(0);
+  await link(page, "Elf").click();
+  const general = link(page, "View full Elf progression");
+  await expect(general).toBeVisible();
+  await page.reload();
+  await expect(general).toBeVisible();
+  await controls(page)
+    .getByRole("link", { name: "Choose an ancestry", exact: true })
+    .click();
+  await expect(controls(page)).toContainText("Human");
+  await expect(link(page, "Elf")).toBeVisible();
+  await expect(link(page, "Human")).toHaveCount(0);
 });

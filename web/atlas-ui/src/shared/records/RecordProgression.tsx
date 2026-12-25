@@ -898,7 +898,11 @@ function ProgressionList({
           ...describeSection("providers"),
           body: (
             <>
-              <ListLinks links={incomingChoices} section="providers" />
+              <ListLinks
+                links={incomingChoices}
+                section="providers"
+                visibleNotes={qualifications}
+              />
               {showAccessProviders && (
                 <>
                   {bothAccessRoutes && <h3>Access routes</h3>}
@@ -1031,6 +1035,7 @@ function ProgressionList({
       <ProgressionPathSections
         generation={context.generation}
         parts={[...fixed, ...connections.parts]}
+        visibleNotes={qualifications}
         context={path.data}
       />
       {(connections.pending || (additionalDependents && extra.isPending)) && (
