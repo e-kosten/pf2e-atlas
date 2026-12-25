@@ -139,6 +139,7 @@ impl Inputs {
                 base: None,
                 origin: None,
                 answers: self.answers.clone(),
+                trace: Answers::new(),
                 arrival: None,
             };
             resolve(&mut current, &mut path, None, None)?;
@@ -211,6 +212,7 @@ impl Inputs {
                 base: None,
                 origin: None,
                 answers: self.answers.clone(),
+                trace: Answers::new(),
                 arrival: None,
             };
             resolve(&mut projection, &mut path, None, None)?;
@@ -254,6 +256,7 @@ impl Inputs {
             base: Some(scope.encode()?),
             answers: self.answers.clone(),
             origin: None,
+            trace: Answers::new(),
             arrival: None,
         };
         resolve(&mut projection, &mut path, None, None)?;

@@ -254,10 +254,8 @@ pub(in crate::progression) fn inherit(
         return Ok(());
     };
     let mut totals = BTreeMap::new();
-    let destinations = reader
-        .answers
-        .contains_key(PRIOR)
-        .then(|| forward::Destinations::load(reader, scope, &reader.answers))
+    let destinations = (!reader.trace.is_empty())
+        .then(|| forward::Destinations::load(reader, scope, &reader.trace))
         .transpose()?;
     if let Some(routes) = &destinations {
         page.contributions.retain(|link| {
@@ -302,6 +300,7 @@ pub(in crate::progression) fn inherit(
                 target: node.subject.clone(),
                 base: None,
                 origin: Some(scope.clone()),
+                trace: Answers::new(),
                 arrival: None,
                 answers: BTreeMap::from([(role.into(), BTreeSet::from([c.producer.to_string()]))]),
             });

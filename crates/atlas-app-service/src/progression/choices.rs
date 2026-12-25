@@ -22,7 +22,8 @@ pub(super) struct ChoiceProjection<'a> {
     retrieval: &'a AtlasRetrievalService,
     pub catalog: BuildCatalog,
     pub pool_titles: std::cell::RefCell<BTreeMap<atlas_search::PoolKey, String>>,
-    pub answers: BTreeMap<String, BTreeSet<String>>,
+    pub answers: super::paths::Answers,
+    pub trace: super::paths::Answers,
     pub excluded: BTreeMap<RecordKey, BTreeSet<RecordKey>>,
 }
 impl<'a> ChoiceProjection<'a> {
@@ -31,6 +32,7 @@ impl<'a> ChoiceProjection<'a> {
         Ok(Self {
             retrieval,
             answers: Default::default(),
+            trace: Default::default(),
             excluded: Default::default(),
             pool_titles: Default::default(),
             catalog: retrieval.build_catalog(None, None, true)?,
@@ -74,6 +76,7 @@ impl<'a> ChoiceProjection<'a> {
         Ok(Self {
             retrieval,
             answers: Default::default(),
+            trace: Default::default(),
             excluded: Default::default(),
             pool_titles: Default::default(),
             catalog: retrieval.build_catalog(Some(&keys), root, ancestry)?,
@@ -976,6 +979,7 @@ pub(super) fn record(
                 counts.then(|| active.candidates(catalog, route).len()),
             )?;
             origin.witness = membership_witness(route, key);
+            super::paths::forward::return_to_choice(retrieval, &mut origin)?;
             return Ok(vec![origin]);
         }
         let mut choices = close_over(catalog, key)?;

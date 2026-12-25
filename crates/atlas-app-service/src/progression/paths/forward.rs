@@ -91,45 +91,117 @@ pub(super) fn start(
     Ok(None)
 }
 
-/// A selected member can be a neutral step on the way to a consumer.
-/// Retain a prior only when it belongs to this very decision and member.
+/// Project the actual inputs of this provider's decision onto its members.
+/// Keep these separate from the selected record's own local controls.
+fn choice_inputs(route: &BuildRoute, answers: &Answers) -> Answers {
+    let mut values = decision(route, answers);
+    if let Some(choice) = route.decision.choice
+        && let Some((name, _, _)) = inputs::previous(choice, route.decision.mode)
+        && let Some(earlier) = answers.get(name)
+    {
+        values.insert(name.into(), earlier.clone());
+    }
+    values
+}
+
 pub(in crate::progression) fn member(
     reader: &ChoiceProjection<'_>,
     route: &BuildRoute,
     action: &mut ProgressionLinkView,
 ) -> AppServiceResult<()> {
-    let answers = decision(route, &reader.answers);
-    if !answers.contains_key(PRIOR) {
-        return Ok(());
+    let trace = choice_inputs(route, &reader.answers);
+    if !trace.is_empty() {
+        let mut path = Path::parse(&action.subject, action.visit_scope.as_deref())?;
+        path.trace = trace;
+        action.visit_scope = path.encode()?;
     }
-    let mut path = Path::parse(&action.subject, action.visit_scope.as_deref())?;
-    let scope = ChoiceScope::parse(path.base.as_deref().ok_or_else(invalid)?)?;
-    path.answers = Destinations::load(reader, &scope, &answers)?.retained;
-    action.visit_scope = path.encode()?;
     Ok(())
 }
-pub(super) fn retained(reader: &ChoiceProjection<'_>, path: &Path) -> AppServiceResult<bool> {
+
+/// Re-evaluate a copied selection exactly as the originating choice. The
+/// trace only exists on a member and cannot itself contain a nested path.
+/// Re-check the selected member after applying all exclusions.
+pub(super) fn restore_trace(
+    reader: &mut ChoiceProjection<'_>,
+    path: &Path,
+) -> AppServiceResult<()> {
     let ProgressionSubject::Record { record_key } = &path.target else {
-        return Ok(false);
-    };
-    let Some(raw) = &path.base else {
-        return Ok(false);
+        return Err(invalid());
     };
     if path.origin.is_some() || path.arrival.is_some() {
         return Err(invalid());
     }
-    let scope = ChoiceScope::parse(raw)?;
+    let scope = ChoiceScope::parse(path.base.as_deref().ok_or_else(invalid)?)?;
     let route = scope.active(&reader.catalog)?;
-    let name = selected(route, &path.answers).ok_or_else(invalid)?;
-    let prior = path.answers.get(PRIOR).ok_or_else(invalid)?;
-    if prior.len() != 1
-        || path.answers.len() != 2
-        || path.answers[name] != BTreeSet::from([record_key.clone()])
+    if scope.member.as_ref().map(ToString::to_string).as_ref() != Some(record_key)
+        || choice_inputs(route, &path.trace) != path.trace
     {
         return Err(invalid());
     }
-    let destinations = Destinations::load(reader, &scope, &path.answers)?;
-    Ok(destinations.retained == path.answers)
+    let mut origin = Path::parse(
+        &ProgressionSubject::Choice {
+            key: scope.choice.id().into(),
+        },
+        path.base.as_deref(),
+    )?;
+    origin.answers.clone_from(&path.trace);
+    resolve(reader, &mut origin, None, None)?;
+    scope.active(&reader.catalog)?;
+    if path.trace.contains_key(PRIOR)
+        && Destinations::load(reader, &scope, &path.trace)?.retained != path.trace
+    {
+        return Err(invalid());
+    }
+    reader.trace.clone_from(&path.trace);
+    Ok(())
+}
+
+/// Some answers open a collection instead of the member's record. Bind
+/// the same checked member and its return link at that boundary as well.
+pub(in crate::progression) fn pool_choice(
+    reader: &ChoiceProjection<'_>,
+    raw: &str,
+    member: &RecordKey,
+) -> AppServiceResult<(ChoiceScope, Option<ProgressionLinkView>)> {
+    let path = Path::parse(
+        &ProgressionSubject::Record {
+            record_key: member.to_string(),
+        },
+        Some(raw),
+    )?;
+    let scope = ChoiceScope::parse(path.base.as_deref().ok_or_else(invalid)?)?;
+    if !path.answers.is_empty()
+        || path.origin.is_some()
+        || path.arrival.is_some()
+        || scope.member.as_ref() != Some(member)
+    {
+        return Err(invalid());
+    }
+    if path.trace.is_empty() {
+        return Ok((scope, None));
+    }
+    let mut original = ChoiceProjection::focused(reader, Some(member), true)?;
+    restore_trace(&mut original, &path)?;
+    let route = scope.active(&original.catalog)?;
+    let mut link = choices::link(
+        &scope,
+        Some(route),
+        Some(scope.candidates(&original.catalog, route).len()),
+    )?;
+    return_to_choice(&original, &mut link)?;
+    Ok((scope, Some(link)))
+}
+
+pub(in crate::progression) fn return_to_choice(
+    reader: &ChoiceProjection<'_>,
+    link: &mut ProgressionLinkView,
+) -> AppServiceResult<()> {
+    if !reader.trace.is_empty() {
+        let mut origin = Path::parse(&link.subject, link.visit_scope.as_deref())?;
+        origin.answers.clone_from(&reader.trace);
+        link.visit_scope = origin.encode()?;
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -162,7 +234,10 @@ impl Destinations {
                 continue;
             }
             let name = role(c.scope).0;
-            supplied.insert(name.into(), BTreeSet::from([member.to_string()]));
+            supplied
+                .entry(name.into())
+                .or_default()
+                .insert(member.to_string());
             if path.record == step.provider {
                 if c.scope == Scope::PsychicFirstCantrip && path.condition.is_none() {
                     first_picks.insert(receipt.target.clone(), name);
@@ -172,6 +247,20 @@ impl Destinations {
             consumers.insert(path.record.clone());
             dependencies.through(member, &path.record);
             dependencies.consumes(&path.record, name, member.to_string());
+            // The second implement completes a pair for additive benefits.
+            // A third or a remaining implement is a separate, singular role.
+            if c.scope == Scope::ThaumaturgeImplement
+                && let Some((earlier, _, _)) = inputs::previous(origin.choice, step.decision.mode)
+                && let Some(prior) = answers.get(earlier)
+            {
+                supplied
+                    .entry(name.into())
+                    .or_default()
+                    .extend(prior.iter().cloned());
+                for value in prior {
+                    dependencies.consumes(&path.record, name, value.clone());
+                }
+            }
             // Join to the earlier question by its actual identity. Neither a
             // matching label nor an unrelated grant of the same spell counts.
             for earlier in &paths {
@@ -196,6 +285,7 @@ impl Destinations {
                         record_key: key.to_string(),
                     },
                     origin: Some(origin.clone()),
+                    trace: Answers::new(),
                     arrival: None,
                     base: None,
                     answers,

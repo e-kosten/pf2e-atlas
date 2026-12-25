@@ -601,6 +601,41 @@ fn audit_path_forward() {
         let options = atlas.pool(chosen).1;
         assert_eq!(options.entries.len(), 1);
         let intermediary = atlas.follow(&options.entries[0].actions[0]);
+        let reverse = atlas
+            .graph(
+                mind,
+                intermediary.visit_scope.as_deref(),
+                ProgressionPathDirection::Incoming,
+            )
+            .decisions
+            .unwrap()
+            .choices
+            .remove(0);
+        assert_eq!(reverse.option_count, Some(1));
+        assert_eq!(
+            atlas.pool(&reverse).1.entries[0].navigation.record_key,
+            mind
+        );
+        let inputs = atlas.follow(&reverse);
+        assert_eq!(
+            inputs
+                .controls
+                .iter()
+                .find(|c| c.key == "dedication-mind")
+                .unwrap()
+                .selected[0]
+                .key,
+            mind
+        );
+        let earlier = inputs
+            .controls
+            .iter()
+            .find(|c| c.key == "first-cantrip")
+            .unwrap();
+        assert_eq!(
+            earlier.selected.first().map(|v| v.key.as_str()),
+            (count == 2).then_some(shield.as_str())
+        );
         let indirect = atlas.graph(
             mind,
             intermediary.visit_scope.as_deref(),
@@ -758,6 +793,51 @@ fn audit_path_shortcuts() {
         .unwrap()
         .actions[0];
     let (sources, _) = atlas.pool(elf);
+    let key = "feats-srd:ihN8gkHSdPG9Trte";
+    let human = options.entries.iter().find(|e| e.title == "Human").unwrap();
+    let previous = atlas
+        .context(
+            key,
+            None,
+            Some(("own-ancestry", Set, &human.navigation.record_key)),
+        )
+        .unwrap();
+    let reduced = atlas
+        .graph(key, previous.visit_scope.as_deref(), Outgoing)
+        .decisions
+        .unwrap()
+        .direct_options
+        .unwrap();
+    assert!(!reduced.entries.iter().any(|e| e.title == "Human"));
+    let scoped = &reduced
+        .entries
+        .iter()
+        .find(|e| e.title == "Elf")
+        .unwrap()
+        .actions[0];
+    let opened = atlas.follow(scoped);
+    assert_eq!(
+        atlas.pool(scoped).1.entries.len(),
+        atlas.pool(elf).1.entries.len()
+    );
+    let reverse = opened
+        .exits
+        .iter()
+        .find(|l| matches!(&l.subject, ProgressionSubject::Choice { .. }))
+        .unwrap();
+    let history = atlas.follow(reverse);
+    assert_eq!(
+        history.controls[0].selected[0].key,
+        human.navigation.record_key
+    );
+    assert!(
+        !atlas
+            .pool(reverse)
+            .1
+            .entries
+            .iter()
+            .any(|e| e.title == "Human")
+    );
     let cultural = sources
         .entries
         .iter()
@@ -1187,6 +1267,7 @@ fn audit_inherited_selection_and_reverse_visits() {
         answers: inputs[&neutral].clone(),
         base: None,
         origin: None,
+        trace: Answers::new(),
         arrival: None,
     }
     .encode()

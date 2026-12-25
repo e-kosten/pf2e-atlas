@@ -31,7 +31,7 @@ pub(super) fn can_exhaust(choice: BuildChoice, mode: Terms) -> bool {
 fn invalid() -> AppServiceError {
     AppServiceError::invalid_request("This path or answer is unavailable.")
 }
-type Answers = BTreeMap<String, BTreeSet<String>>;
+pub(super) type Answers = BTreeMap<String, BTreeSet<String>>;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +39,10 @@ struct Path {
     target: ProgressionSubject,
     base: Option<String>,
     answers: Answers,
+    // The decision that led to this member can have its own earlier
+    // inputs. They are independent of answers on the member itself.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    trace: Answers,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     arrival: Option<slots::Arrival>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -55,6 +59,7 @@ impl Path {
                 base: scope.map(str::to_owned),
                 answers: Answers::new(),
                 origin: None,
+                trace: Answers::new(),
                 arrival: None,
             });
         };
@@ -68,7 +73,11 @@ impl Path {
         Ok(path)
     }
     fn encode(&self) -> AppServiceResult<Option<String>> {
-        if self.answers.is_empty() && self.arrival.is_none() && self.origin.is_none() {
+        if self.answers.is_empty()
+            && self.trace.is_empty()
+            && self.arrival.is_none()
+            && self.origin.is_none()
+        {
             return Ok(self.base.clone());
         }
         let data = serde_json::to_string(self).map_err(|_| invalid())?;
@@ -192,14 +201,10 @@ fn resolve(
     edit: Option<&ProgressionInputEdit>,
     query: Option<(&str, &str, usize)>,
 ) -> AppServiceResult<Resolution> {
+    if !path.trace.is_empty() {
+        forward::restore_trace(reader, path)?;
+    }
     let Some(owner) = path.owner(reader)? else {
-        if !path.answers.is_empty()
-            && forward::retained(reader, path)?
-            && edit.is_none()
-            && query.is_none()
-        {
-            return Ok(Resolution::default());
-        }
         if path.origin.is_some() || !path.answers.is_empty() || edit.is_some() || query.is_some() {
             return Err(invalid());
         }

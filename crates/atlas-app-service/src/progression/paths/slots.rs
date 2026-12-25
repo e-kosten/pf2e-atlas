@@ -103,6 +103,7 @@ impl Arrival {
                 visit_scope: Path {
                     target: target.clone(),
                     origin: None,
+                    trace: Answers::new(),
                     arrival: None,
                     base: None,
                     answers: self.previous(),
@@ -131,6 +132,7 @@ impl Arrival {
                 target,
                 answers: previous,
                 base: None,
+                trace: Answers::new(),
                 arrival: None,
             }
             .encode()?,
@@ -174,6 +176,7 @@ fn actions(
             target: target.clone(),
             base: None,
             answers: Answers::new(),
+            trace: Answers::new(),
             arrival: Some(arrival),
         };
         actions.push(ProgressionLinkView {

@@ -202,6 +202,32 @@ fn prior_on_a_shared_choice_respects_the_actual_slot() {
         let forwarded = atlas.follow(&link);
         assert_eq!(forwarded.controls[0].selected[0].key, *prior);
         let (_, page) = atlas.pool(&link);
+        let action = &page.entries[0].actions[0];
+        let member = atlas.follow(action);
+        let reverse = atlas
+            .graph(
+                id(&action.subject),
+                member.visit_scope.as_deref(),
+                ProgressionPathDirection::Incoming,
+            )
+            .decisions
+            .unwrap()
+            .choices
+            .remove(0);
+        assert_eq!(reverse.option_count, Some(total), "{key}");
+        let reduced_again = atlas.follow(&reverse);
+        assert_eq!(reduced_again.controls[0].selected[0].key, *prior);
+        let (_, back) = atlas.pool(&reverse);
+        assert_eq!(
+            back.entries
+                .iter()
+                .map(|e| &e.navigation.record_key)
+                .collect::<Vec<_>>(),
+            page.entries
+                .iter()
+                .map(|e| &e.navigation.record_key)
+                .collect::<Vec<_>>()
+        );
         assert_eq!(page.entries.len(), total);
         assert!(
             page.entries
@@ -363,5 +389,132 @@ fn earlier_modifications_are_checked_against_the_previous_stage() {
             atlas.context(owner, None, Some((key, op, speed))).is_ok(),
             total != 44
         );
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn traced_member_keeps_earlier_answers_on_the_return_trip_and_additive_benefits() {
+    use ProgressionPathDirection::Incoming;
+    let atlas = Atlas::open();
+    const SECOND: &str = "classfeatures:Z8WpDAdAXyefLB7Q";
+    const BELL: &str = "classfeatures:DK1LCE5pd0YCY11c";
+    const AMULET: &str = "classfeatures:PoclGJ7BCEyIuqJe";
+    const ADEPT: &str = "classfeatures:Obm4ItMIIr0whYeO";
+    for (key, role, old, chosen, limit) in [
+        (SECOND, "implements", AMULET, BELL, 10),
+        (
+            "feats-srd:a898miJnjgD93ZsX",
+            "muses",
+            "classfeatures:4ripp6EfdVpS0d60",
+            "classfeatures:YMBsi4bndRAk5CX4",
+            5,
+        ),
+    ] {
+        let reduced = atlas
+            .context(
+                key,
+                None,
+                Some((role, if key == SECOND { Set } else { Add }, old)),
+            )
+            .unwrap();
+        let decision = atlas
+            .graph(key, reduced.visit_scope.as_deref(), Outgoing)
+            .decisions
+            .unwrap()
+            .choices
+            .remove(0);
+        let (_, page) = atlas.pool(&decision);
+        let pick = &page
+            .entries
+            .iter()
+            .find(|e| e.navigation.record_key == chosen)
+            .unwrap()
+            .actions[0];
+        let context = atlas.follow(pick);
+        let scope = context.visit_scope.as_deref();
+        let inverse = atlas
+            .graph(chosen, scope, Incoming)
+            .decisions
+            .unwrap()
+            .choices
+            .remove(0);
+        assert_eq!(inverse.option_count, Some(limit));
+        let earlier = atlas.follow(&inverse);
+        assert_eq!(earlier.controls[0].selected[0].key, old);
+        let (sources, back) = atlas.pool(&inverse);
+        assert_eq!(back.entries.len(), limit);
+        assert!(!back.entries.iter().any(|e| e.navigation.record_key == old));
+        for source in sources
+            .entries
+            .iter()
+            .filter(|s| id(&s.provider.subject) != key)
+        {
+            assert!(
+                atlas
+                    .follow(&source.choice)
+                    .controls
+                    .iter()
+                    .all(|c| c.selected.is_empty())
+            );
+        }
+        let mut invalid = Path::parse(&pick.subject, scope).unwrap();
+        invalid
+            .trace
+            .insert(role.into(), BTreeSet::from([chosen.to_string()]));
+        assert!(
+            atlas
+                .context(chosen, invalid.encode().unwrap().as_deref(), None)
+                .is_err()
+        );
+        if key != SECOND {
+            continue;
+        }
+        let graph = atlas.graph(chosen, scope, Outgoing);
+        let providers = graph
+            .contributions
+            .iter()
+            .filter_map(|link| link.contribution.as_ref())
+            .map(|c| &c.provider)
+            .collect::<Vec<_>>();
+        let adept = providers.iter().find(|p| id(&p.subject) == ADEPT).unwrap();
+        assert_eq!(adept.option_count, Some(2));
+        let inherited = atlas
+            .context(ADEPT, adept.visit_scope.as_deref(), None)
+            .unwrap();
+        let first = atlas
+            .context(ADEPT, None, Some(("earlier-implements", Add, AMULET)))
+            .unwrap();
+        let manual = atlas
+            .context(
+                ADEPT,
+                first.visit_scope.as_deref(),
+                Some(("earlier-implements", Add, BELL)),
+            )
+            .unwrap();
+        assert_eq!(inherited.option_count, manual.option_count);
+        let values = |c: &ProgressionPathContextView| {
+            c.controls
+                .iter()
+                .find(|v| v.key == "earlier-implements")
+                .unwrap()
+                .selected
+                .iter()
+                .map(|v| v.key.clone())
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(values(&inherited), values(&manual));
+        for provider in providers {
+            let child = atlas
+                .context(id(&provider.subject), provider.visit_scope.as_deref(), None)
+                .unwrap();
+            for field in child
+                .controls
+                .iter()
+                .filter(|c| c.key == "remaining-implement" || c.key == "third-implement")
+            {
+                assert!(field.selected.iter().all(|v| v.key != AMULET));
+            }
+        }
     }
 }

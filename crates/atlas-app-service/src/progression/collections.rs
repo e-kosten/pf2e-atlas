@@ -159,6 +159,7 @@ struct Visit<'a> {
     route: Route,
     active: Option<&'a PoolOffer>,
     choice: Option<ChoiceScope>,
+    return_choice: Option<ProgressionLinkView>,
     qualified: Option<BTreeSet<RecordKey>>,
 }
 impl<'a> Visit<'a> {
@@ -209,11 +210,21 @@ impl<'a> Visit<'a> {
         {
             return Err(invalid());
         }
-        let choice = route
-            .choice
-            .as_deref()
-            .map(ChoiceScope::parse)
-            .transpose()?;
+        let (choice, return_choice) = if let Some(raw) = &route.choice {
+            let PoolKey::Ancestry(slug) = key else {
+                return Err(invalid());
+            };
+            let member = reader
+                .catalog
+                .native_traits
+                .iter()
+                .find_map(|(key, t)| (t == slug).then_some(key))
+                .ok_or_else(invalid)?;
+            let (scope, link) = super::paths::forward::pool_choice(reader, raw, member)?;
+            (Some(scope), link)
+        } else {
+            (None, None)
+        };
         if let Some(path) = &choice {
             let member = path.member.as_ref().ok_or_else(invalid)?;
             if path.choice != BuildChoice::Ancestry
@@ -253,6 +264,7 @@ impl<'a> Visit<'a> {
             active,
             qualified,
             choice,
+            return_choice,
         })
     }
     fn members(&self) -> &BTreeSet<RecordKey> {
@@ -847,6 +859,9 @@ pub(super) fn describe(
             let n = visit.members().len();
             ctx.option_count = visit.count();
             ctx.traced_member = visit.route.member.as_ref().map(ToString::to_string);
+            if let Some(link) = visit.return_choice {
+                ctx.exits.push(link);
+            }
             if let Some(path) = &visit.choice {
                 let member = path.member.as_ref().ok_or_else(invalid)?;
                 let summary = record_summaries(reader, [member])?;
