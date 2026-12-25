@@ -1,8 +1,5 @@
-import {
-  ProgressionControls,
-  progressionContextQuery,
-  ProgressionPathSections,
-} from "./progressionContext";
+import { progressionContextQuery } from "./progressionContextQueries";
+import { ProgressionControls, ProgressionPathSections } from "./progressionContext";
 import { ProgressionWays } from "./ProgressionListLinks";
 import { comparesOptions } from "./progressionRoute";
 import type { ProgressionTarget } from "../../app/progressionLocation";

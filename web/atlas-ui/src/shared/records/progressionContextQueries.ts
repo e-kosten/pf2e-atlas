@@ -25,6 +25,23 @@ export function sameTarget(a: ProgressionTarget, b: ProgressionTarget) {
   );
 }
 
+// A spell list uses one requirement address for its grants and its members.
+// Only merge the two presentations for the exact visit the service identifies.
+export function isCollection(
+  target: ProgressionTarget | undefined,
+  context?: ProgressionPathContextView,
+) {
+  return (
+    target?.kind === "pool" ||
+    (target?.kind === "requirement" &&
+      !!context?.pools?.some(
+        (link) =>
+          link.role === "pool" &&
+          sameTarget(target, { ...link.subject, visit_scope: link.visit_scope }),
+      ))
+  );
+}
+
 // The subject itself has no binding. The outer response echoes the input
 // scope even for an edit that replaces it with a different one.
 function subjectOf(target: ProgressionTarget): ProgressionSubject {

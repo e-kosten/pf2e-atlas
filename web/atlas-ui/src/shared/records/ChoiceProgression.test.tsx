@@ -304,6 +304,36 @@ it("isolates requirement reads across scopes and keeps the typed continuation of
   });
 });
 
+it("offers later paths in the graph inspector without a mounted List", async () => {
+  const view = overview(cleric);
+  if (view.result.kind !== "choice_overview") throw new Error();
+  view.result.sources = {
+    entries: Array.from({ length: 72 }, (_, i) => source("Class" + i, "other" + i)),
+    next_offset: 72,
+  };
+  vi.mocked(getProgressionSubject).mockImplementation(
+    async ({ read, visit_scope, key }) => {
+      if (read.kind === "choice_overview") return view;
+      if (read.kind === "choice_sources" && read.offset === 72)
+        return {
+          key,
+          artifact_generation: generation,
+          visit_scope,
+          result: { ...read, page: { entries: [cleric, avenger], next_offset: null } },
+        };
+      throw new Error("Unexpected subject read");
+    },
+  );
+  setup("one", subject, "graph");
+  (await screen.findByText("Other paths")).click();
+  expect(
+    await screen.findByRole("link", { name: "View options through Avenger" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "View options through Cleric" }),
+  ).toBeNull();
+});
+
 it("keeps a later active source available once and pages candidates only for that source", async () => {
   const view = overview(cleric);
   if (view.result.kind !== "choice_overview" || !view.result.options) throw new Error();
@@ -734,7 +764,7 @@ it.each([undefined, "primal-grant"])(
         result.result.context.exits = [
           {
             subject: spellList,
-            title: "Browse all Primal spells",
+            title: "View full spell list in Progression",
             role: "pool",
             witness: "general",
           },
@@ -775,7 +805,7 @@ it.each([undefined, "primal-grant"])(
     expect(screen.queryByRole("region", { name: "Option pools" })).toBeNull();
     if (scope)
       expect(
-        screen.getByRole("link", { name: "Browse all Primal spells" }),
+        screen.getByRole("link", { name: "View full spell list in Progression" }),
       ).toBeVisible();
     expect(router.state.location.href).toContain("requirement=cHJpbWFs");
     expect(

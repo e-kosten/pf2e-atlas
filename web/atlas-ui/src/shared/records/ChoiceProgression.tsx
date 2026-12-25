@@ -1,4 +1,5 @@
-import { ProgressionPathSections, progressionContextQuery } from "./progressionContext";
+import { ProgressionPathSections } from "./progressionContext";
+import { progressionContextQuery } from "./progressionContextQueries";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import type {
@@ -51,7 +52,7 @@ function SourceRecord({ node }: { node: ProgressionSubjectView }) {
 function SourceRow({
   source,
   active,
-  qualified,
+  visitScope,
   caption,
   notes,
 }: {
@@ -59,7 +60,7 @@ function SourceRow({
   notes?: readonly string[];
   source: ProgressionChoiceSourceView;
   active: boolean;
-  qualified?: boolean;
+  visitScope?: string;
 }) {
   const { provider, via, choice } = source;
   const label = caption?.disambiguates
@@ -94,7 +95,7 @@ function SourceRow({
         <Qualifications notes={notes} />
         {active ? (
           <strong aria-current="true">Current path</strong>
-        ) : choice.visit_scope || qualified ? (
+        ) : choice.visit_scope !== visitScope ? (
           <>
             <ListLink
               link={choice}
@@ -178,7 +179,7 @@ export function ChoiceList({
                       )
                 }
                 active={active === source}
-                qualified={!!target.visit_scope}
+                visitScope={target.visit_scope}
               />
             ))}
           </ul>
@@ -305,7 +306,7 @@ export function GraphChoiceSources({
     node.visit_scope,
   );
   const others = sources.filter(
-    (s) => s !== active && (active || !!s.choice.visit_scope),
+    (s) => s !== active && (active || s.choice.visit_scope !== node.visit_scope),
   );
   if (!others.length && !query.hasNextPage && !query.error) return null;
   const paths = (
@@ -323,7 +324,7 @@ export function GraphChoiceSources({
             caption={captionFor(source.provider)}
             notes={source.choice.qualifications}
             active={false}
-            qualified={!!node.visit_scope}
+            visitScope={node.visit_scope}
           />
         ))}
       </ul>

@@ -326,6 +326,51 @@ test("Explore restores the scoped pool after losing its canvas and keeps both ex
   await expect(transfer).toBeFocused();
 });
 
+test("an option search retries the failed query with pointer or keyboard", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (read.kind !== "input_options" || !["Wizard", "Fighter"].includes(read.query))
+      return route.continue();
+    requests.push(read.query);
+    if (requests.length % 2 === 0) return route.continue();
+    await route.fulfill({
+      status: 503,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+      json: { code: "invalid_request", message: "Could not load options." },
+    });
+  });
+  await page.goto(list(ambition));
+  const field = picker(page, "Your class");
+  const current = page.url();
+  for (const name of ["Wizard", "Fighter"]) {
+    await field.click();
+    await field.fill(name);
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    await expect(page.getByText("No matching options")).toHaveCount(0);
+    if (name === "Wizard") {
+      await retry.click();
+    } else {
+      await field.press("Escape");
+      const inlineRetry = controls(page).getByRole("button", { name: "Retry" });
+      await expect(inlineRetry).toBeVisible();
+      await field.press("Tab");
+      await expect(inlineRetry).toBeFocused();
+      await inlineRetry.press("Enter");
+    }
+    await expect(field).toBeFocused();
+    await expect(options(page).getByText(name, { exact: true })).toBeVisible();
+    await field.press("Escape");
+    await expect(page).toHaveURL(current);
+  }
+  expect(requests).toEqual(["Wizard", "Wizard", "Fighter", "Fighter"]);
+});
+
 test("paging and typing in a picker never commits a hypothetical answer", async ({
   page,
 }) => {

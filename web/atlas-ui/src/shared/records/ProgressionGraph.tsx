@@ -1,3 +1,5 @@
+import { isCollection } from "./progressionContextQueries";
+import { createListReads, ListReads } from "./progressionListReads";
 import { ProgressionControls } from "./progressionContext";
 import { GraphChoiceSources } from "./ChoiceProgression";
 import { Qualifications } from "./ProgressionListLinks";
@@ -351,9 +353,11 @@ function GraphWorkspace({
     enabled: !!needsFamily,
   });
   const upstream = useOpeningInspection(selectionKey, graph.inspection.get("up"));
+  const collection = isCollection(graph.activeTarget, graph.context);
+  const [sourceReads] = useState(createListReads);
   const answerFirst =
     !!graph.context?.controls?.length ||
-    graph.activeTarget?.kind === "pool" ||
+    collection ||
     !!graph.context?.pools?.some((link) => link.section);
   const scanned = graph.inspection.get("down");
   const downstream = useOpeningInspection(
@@ -1159,9 +1163,7 @@ function GraphWorkspace({
   const through = activeProvider && "Through " + activeProvider.provider.label;
   const qualifications = new Set([
     ...(downstream?.qualifications ?? item.qualifications ?? []),
-    ...(activeTarget?.kind === "pool"
-      ? (activeProvider?.choice.qualifications ?? [])
-      : []),
+    ...(collection ? (activeProvider?.choice.qualifications ?? []) : []),
   ]);
   if (through) qualifications.delete(through);
   const jumpToDirection = {
@@ -1622,15 +1624,17 @@ function GraphWorkspace({
             )}
             {!explanation && pathButtons}
             {upstream?.choiceOverview && (
-              <GraphChoiceSources
-                overview={upstream.choiceOverview}
-                generation={
-                  root.kind === "record"
-                    ? root.detail.artifact_generation
-                    : root.generation
-                }
-                onReload={onReload}
-              />
+              <ListReads value={sourceReads}>
+                <GraphChoiceSources
+                  overview={upstream.choiceOverview}
+                  generation={
+                    root.kind === "record"
+                      ? root.detail.artifact_generation
+                      : root.generation
+                  }
+                  onReload={onReload}
+                />
+              </ListReads>
             )}
             {(["up", "down"] as const).map((direction) => {
               const rank = groups[direction].find(rankStep);
@@ -1715,7 +1719,7 @@ function GraphWorkspace({
                   title={title}
                   direction={direction}
                   controlLabel={
-                    direction === "down" && activeTarget?.kind === "pool"
+                    direction === "down" && collection
                       ? "members"
                       : providersOnly
                         ? "access providers"
@@ -2015,7 +2019,7 @@ function GraphSection({
           total={complete && !sameScope && !singleMember ? total : undefined}
           shown={shown}
           drawLabel={
-            direction === "down" && graph.activeTarget?.kind === "pool"
+            direction === "down" && isCollection(graph.activeTarget, graph.context)
               ? "Draw members"
               : undefined
           }

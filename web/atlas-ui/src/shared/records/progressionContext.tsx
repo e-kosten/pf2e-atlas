@@ -31,8 +31,6 @@ import {
   type PathEdit,
 } from "./progressionContextQueries";
 
-export { progressionContextQuery };
-
 type Props = { target: ProgressionTarget; generation: string };
 
 function PagedMemberships({
@@ -186,6 +184,20 @@ function PathInput({
   const more = () => {
     if (pages.hasNextPage && !pages.isFetching) void pages.fetchNextPage();
   };
+  const failure = pages.error && (
+    <div role="presentation" onMouseDown={(event) => event.preventDefault()}>
+      <ProgressionError
+        title="Unable to load options"
+        error={pages.error}
+        onReload={activation?.reload}
+        retry={() => {
+          control.current?.querySelector("input")?.focus({ preventScroll: true });
+          setOpen(true);
+          void (pages.isFetchNextPageError ? pages.fetchNextPage() : pages.refetch());
+        }}
+      />
+    </div>
+  );
   function change(values: string | string[] | null | undefined) {
     const trigger = control.current;
     if (!trigger || disabled) return;
@@ -277,16 +289,25 @@ function PathInput({
         virtual={false}
         loading={loading}
         notFoundContent={
-          pages.isFetching
+          failure ??
+          (pages.isFetching
             ? loading
               ? "Loading options…"
               : null
-            : "No matching options"
+            : "No matching options")
         }
-        showSearch={{ filterOption: false, onSearch: setSearch, searchValue: search }}
+        showSearch={{
+          filterOption: false,
+          searchValue: search,
+          // Select emits an empty search after closing. Keep a failed query
+          // available for the inline Retry when focus leaves the popup.
+          onSearch: (value) => {
+            if (open || value) setSearch(value);
+          },
+        }}
         onOpenChange={(visible) => {
           setOpen(visible);
-          if (!visible) setSearch("");
+          if (!visible && !pages.error) setSearch("");
         }}
         onChange={change}
         onPopupScroll={(event) => {
@@ -296,6 +317,7 @@ function PathInput({
         popupRender={(menu) => (
           <>
             {menu}
+            {!!options.length && failure}
             {pages.hasNextPage && !pages.error && (
               <Button
                 size="small"
@@ -314,16 +336,7 @@ function PathInput({
           {input.origin}
         </span>
       )}
-      {pages.error && (
-        <ProgressionError
-          title="Unable to load options"
-          error={pages.error}
-          onReload={activation?.reload}
-          retry={() =>
-            void (pages.isFetchNextPageError ? pages.fetchNextPage() : pages.refetch())
-          }
-        />
-      )}
+      {!open && failure}
     </div>
   );
 }

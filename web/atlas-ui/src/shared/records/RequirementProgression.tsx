@@ -1,8 +1,5 @@
-import {
-  ProgressionControls,
-  progressionContextQuery,
-  ProgressionPathSections,
-} from "./progressionContext";
+import { isCollection, progressionContextQuery } from "./progressionContextQueries";
+import { ProgressionControls, ProgressionPathSections } from "./progressionContext";
 import { ChoiceList } from "./ChoiceProgression";
 import {
   ListLinks,
@@ -320,14 +317,7 @@ function RequirementList(props: RequirementListProps) {
   const subject = props.overview.node.subject;
   const target = { ...subject, visit_scope: props.visitScope };
   const path = useQuery(progressionContextQuery(target, props.generation));
-  const selfPool =
-    subject.kind === "requirement" &&
-    path.data?.pools?.some(
-      (link) =>
-        link.role === "pool" &&
-        link.subject.kind === "requirement" &&
-        link.subject.key === subject.key,
-    );
+  const selfPool = isCollection(target, path.data);
   const pool = useQuery({
     ...choiceOverviewQuery(
       subject.kind === "requirement" ? subject.key : "",
@@ -335,12 +325,12 @@ function RequirementList(props: RequirementListProps) {
       props.visitScope,
       "requirement",
     ),
-    enabled: !!selfPool,
+    enabled: selfPool,
   });
   // A spell list is a single subject. The collection projects these same
   // providers with their exact terms. Keep the existing list until it arrives.
-  const incoming = useRequirementParts("incoming", props, !!selfPool);
-  const outgoing = useRequirementParts("outgoing", props, !!selfPool);
+  const incoming = useRequirementParts("incoming", props, selfPool);
+  const outgoing = useRequirementParts("outgoing", props, selfPool);
   return (
     <div className="record-progression record-progression__compact-rows">
       <Qualifications notes={props.overview.node.qualifications} />

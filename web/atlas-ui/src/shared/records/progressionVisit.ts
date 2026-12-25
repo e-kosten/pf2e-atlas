@@ -129,8 +129,7 @@ export function isProgressionBackEntry(router: AtlasRouter, entry: string) {
   return forRouter(router).backEntry === entry;
 }
 
-// Keep List bindings in the visit identity even when displaying the
-// unfiltered Graph. The record reader continues to use the real selection.
+// List and Graph share a scoped visit. The record reader keeps its exact selection.
 export function recordVisitSubject({
   selected,
   visitScope,

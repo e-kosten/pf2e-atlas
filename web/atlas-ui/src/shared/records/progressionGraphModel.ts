@@ -62,7 +62,7 @@ export type GraphPath = {
   label?: string;
   shortcut?: boolean;
 };
-export type GraphRoute = ProgressionRoute & { path?: GraphPath };
+type GraphRoute = ProgressionRoute & { path?: GraphPath };
 
 export type GraphRelation = {
   id: string;
@@ -90,7 +90,7 @@ export type GraphContents = {
 };
 
 type Requirements = readonly ProgressionRequirementView[];
-export type DrawnContribution = {
+type DrawnContribution = {
   id: string;
   source: string;
   target: string;
@@ -152,7 +152,7 @@ export type GraphModel = {
   drawnWitnesses?: ReadonlySet<string>;
 };
 
-export function recordId(navigation: RecordNavigationView) {
+function recordId(navigation: RecordNavigationView) {
   return `record:${navigation.record_key}`;
 }
 
@@ -624,7 +624,7 @@ function entryItem(
   };
 }
 
-export function linkItem(link: ProgressionLinkView): GraphItem {
+function linkItem(link: ProgressionLinkView): GraphItem {
   const target = linkedTarget(link);
   return {
     kind: target.kind === "record" ? "record" : "condition",
@@ -649,7 +649,7 @@ export function graphAnchor(item: GraphItem, anchor?: ProgressionLinkView) {
   };
 }
 
-export type GraphOffer = {
+type GraphOffer = {
   owner: ProgressionTarget;
   pooled?: boolean;
   label?: string;

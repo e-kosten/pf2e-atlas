@@ -25,6 +25,7 @@ import type {
 } from "../../generated/atlas";
 import { graphInspectionTarget } from "./progressionGraphVisit";
 import {
+  isCollection,
   membershipPageQuery,
   progressionContextQuery,
 } from "./progressionContextQueries";
@@ -610,13 +611,10 @@ function scanBranch(
       }
     }
   }
-  // A spell-list fact uses its own canonical subject for the member read.
-  // Existing requirement connections continue to own incoming grants.
-  if (
-    direction === "down" &&
-    subject.kind === "requirement" &&
-    context?.pools?.some((link) => subjectId(linkedTarget(link)) === subjectId(subject))
-  ) {
+  // A scoped spell collection owns the provider and its alternatives.
+  // An unbound capability retains the original incoming grant witnesses.
+  const collection = isCollection(subject, context);
+  if (collection && subject.kind === "requirement") {
     const members = cached(
       readBranch(
         choiceOverviewQuery(subject.key, generation, subject.visit_scope, subject.kind),
@@ -624,7 +622,14 @@ function scanBranch(
       0,
     );
     if (members && "kind" in members && members.kind === "choice_overview") {
-      options = members.options ?? undefined;
+      choiceOverview = members;
+      if (direction === "down") {
+        options = members.options ?? undefined;
+        qualifications = [
+          ...(qualifications ?? []),
+          ...(members.node.qualifications ?? []),
+        ];
+      }
       collect(decisionBranch(members, direction));
     }
   }
@@ -656,13 +661,16 @@ function scanBranch(
   // collection. Alternative paths stay available in the source chooser.
   if (
     direction === "up" &&
-    subject.kind === "pool" &&
+    (subject.kind === "pool" ||
+      (subject.kind === "requirement" && subject.visit_scope && collection)) &&
     choiceOverview &&
     !choiceOverview.active
   ) {
     let page: ProgressionChoiceSourcesView | undefined = choiceOverview.sources;
     while (page) {
-      const providers = page.entries.filter((entry) => !entry.choice.visit_scope);
+      const providers = page.entries.filter(
+        (entry) => entry.choice.visit_scope === subject.visit_scope,
+      );
       if (providers.length)
         collect({
           kind: "graph",
