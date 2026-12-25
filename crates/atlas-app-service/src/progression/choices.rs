@@ -513,7 +513,7 @@ pub(super) fn subject(
             retrieval,
             &scope.candidates(catalog, r),
             r,
-            Some(&scope),
+            Some((&scope, &retrieval.answers)),
             offset,
             counts,
         )
@@ -598,10 +598,13 @@ pub(super) fn candidate_page(
     retrieval: &ChoiceProjection<'_>,
     all: &BTreeSet<RecordKey>,
     route: &BuildRoute,
-    scope: Option<&ChoiceScope>,
+    binding: Option<(&ChoiceScope, &super::paths::Answers)>,
     offset: usize,
     counts: bool,
 ) -> AppServiceResult<ProgressionAccessPageView> {
+    // Bind the decision and its validated inputs as one unit. A collection
+    // can share the catalog without sharing the provider's active answers.
+    let scope = binding.map(|(scope, _)| scope);
     let catalog = &retrieval.catalog;
     let neighbors = catalog
         .ordered(all)
@@ -761,7 +764,9 @@ pub(super) fn candidate_page(
     for entry in &mut page.entries {
         for action in &mut entry.actions {
             action.option_count = entry.option_count;
-            super::paths::forward::member(retrieval, route, action)?;
+            if let Some((_, answers)) = binding {
+                super::paths::forward::member(answers, route, action)?;
+            }
             if route.decision.choice == Some(BuildChoice::Ancestry) {
                 let member =
                     RecordKey::parse(&entry.navigation.record_key).map_err(|_| invalid())?;
@@ -951,7 +956,14 @@ pub(super) fn record(
                     fact: None,
                     member: None,
                 });
-            candidate_page(retrieval, keys, route, path.as_ref(), start, counts)
+            candidate_page(
+                retrieval,
+                keys,
+                route,
+                path.as_ref().map(|scope| (scope, &retrieval.answers)),
+                start,
+                counts,
+            )
         };
         if spells.is_empty() {
             ordinary(&dest.direct, offset)

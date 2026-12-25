@@ -518,3 +518,97 @@ fn traced_member_keeps_earlier_answers_on_the_return_trip_and_additive_benefits(
         }
     }
 }
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn qualified_choice_and_collection_issue_the_same_actions_on_every_page() {
+    let atlas = Atlas::open();
+    for (provider, input, op, prior, count) in [
+        (
+            "classfeatures:ZvsiPWL9mVZk5Tz1",
+            "tactics",
+            Add,
+            "actionspf2e:Z0HyZyvCe3Y1Chaa",
+            22,
+        ),
+        (
+            "feats-srd:yVC5pVZaWczYWGTa",
+            "current-deity",
+            Set,
+            "deities:0xCttKr5oqjirGCe",
+            475,
+        ),
+    ] {
+        let reduced = atlas
+            .context(provider, None, Some((input, op, prior)))
+            .unwrap();
+        let decision = atlas
+            .graph(provider, reduced.visit_scope.as_deref(), Outgoing)
+            .decisions
+            .unwrap()
+            .choices
+            .into_iter()
+            .find(|link| link.option_count == Some(count))
+            .expect("reduced decision");
+        let context = atlas.follow(&decision);
+        let pool = context
+            .pools
+            .iter()
+            .chain(&reduced.pools)
+            .find(|link| link.option_count == Some(count))
+            .expect("reduced pool");
+        let load = |link: &ProgressionLinkView, offset: usize| {
+            let ProgressionSubjectResult::ChoiceOptions { page, .. } = atlas
+                .subject(
+                    id(&link.subject),
+                    link.visit_scope.as_deref(),
+                    ProgressionSubjectRead::ChoiceOptions { offset },
+                )
+                .unwrap()
+            else {
+                panic!()
+            };
+            page
+        };
+        let mut seen = BTreeSet::new();
+        let mut offset = 0;
+        loop {
+            let page = load(pool, offset);
+            let direct = load(&decision, offset);
+            assert_eq!(page.next_offset, direct.next_offset);
+            assert_eq!(page.entries.len(), direct.entries.len());
+            for (actual, expected) in page.entries.iter().zip(&direct.entries) {
+                assert_eq!(actual.navigation.record_key, expected.navigation.record_key);
+                assert!(seen.insert(actual.navigation.record_key.clone()));
+                assert_ne!(actual.navigation.record_key, prior);
+                assert_eq!(actual.actions, expected.actions);
+            }
+            let first = &page.entries[0].actions[0];
+            let reverse = atlas
+                .graph(
+                    id(&first.subject),
+                    first.visit_scope.as_deref(),
+                    ProgressionPathDirection::Incoming,
+                )
+                .decisions
+                .unwrap()
+                .choices
+                .remove(0);
+            assert_eq!(reverse.option_count, Some(count));
+            let history = atlas.follow(&reverse);
+            assert_eq!(
+                history
+                    .controls
+                    .iter()
+                    .find(|c| c.key == input)
+                    .unwrap()
+                    .selected[0]
+                    .key,
+                prior
+            );
+            let Some(next) = page.next_offset else { break };
+            offset = next;
+        }
+        assert_eq!(seen.len(), count);
+    }
+}

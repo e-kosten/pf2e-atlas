@@ -485,7 +485,7 @@ impl<'a> Visit<'a> {
                 reader,
                 self.members(),
                 route,
-                Some(&scope),
+                Some((&scope, &self.route.inputs.answers)),
                 offset,
                 counts,
             );

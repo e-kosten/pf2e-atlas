@@ -105,11 +105,11 @@ fn choice_inputs(route: &BuildRoute, answers: &Answers) -> Answers {
 }
 
 pub(in crate::progression) fn member(
-    reader: &ChoiceProjection<'_>,
+    answers: &Answers,
     route: &BuildRoute,
     action: &mut ProgressionLinkView,
 ) -> AppServiceResult<()> {
-    let trace = choice_inputs(route, &reader.answers);
+    let trace = choice_inputs(route, answers);
     if !trace.is_empty() {
         let mut path = Path::parse(&action.subject, action.visit_scope.as_deref())?;
         path.trace = trace;

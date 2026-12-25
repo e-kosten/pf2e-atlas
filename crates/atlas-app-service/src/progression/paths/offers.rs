@@ -9,7 +9,7 @@ pub(in crate::progression) struct Inputs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<ChoiceScope>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    answers: Answers,
+    pub(in crate::progression) answers: Answers,
 }
 fn daily(offer: &PoolOffer) -> Option<u8> {
     if let PoolSource::Selector { mechanism, .. } = &offer.source

@@ -412,7 +412,7 @@ fn audit_choice_pages_and_measure_batches() {
                 &projection,
                 &route.candidates,
                 route,
-                Some(&scope),
+                Some((&scope, &projection.answers)),
                 offset,
                 true,
             )
