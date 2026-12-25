@@ -94,7 +94,7 @@ test("Explore preserves a scoped choice, nested prerequisites and its restricted
   const enigma = link(page, "Enigma");
   const row = enigma.locator("xpath=ancestor::li[1]");
   await expect(row).toContainText("Leads to 8 options");
-  await expect(link(page, "Open full progression")).toHaveAttribute(
+  await expect(link(page, "Open this path in Characters")).toHaveAttribute(
     "href",
     /[?&]choice=.+&scope=.+&view=list/,
   );
@@ -156,9 +156,12 @@ test("Explore preserves a scoped choice, nested prerequisites and its restricted
   await expect(
     page.getByText("Through Bard Dedication", { exact: true }),
   ).toBeVisible();
-  await expect(link(page, "Open full progression")).toHaveAttribute("href", href!);
+  await expect(link(page, "Open this path in Characters")).toHaveAttribute(
+    "href",
+    href!,
+  );
   await page.getByText("Graph", { exact: true }).click();
-  await expect(link(page, "Open full progression")).toHaveAttribute(
+  await expect(link(page, "Open this path in Characters")).toHaveAttribute(
     "href",
     href!.replace("view=list", "view=graph"),
   );
@@ -177,7 +180,10 @@ test("Explore preserves a scoped choice, nested prerequisites and its restricted
   await expect(
     page.getByText("Through Bard Dedication", { exact: true }),
   ).toBeVisible();
-  await expect(link(page, "Open full progression")).toHaveAttribute("href", href!);
+  await expect(link(page, "Open this path in Characters")).toHaveAttribute(
+    "href",
+    href!,
+  );
   await page.goBack();
   await expect(enigma).toBeFocused();
   await expect(
@@ -495,15 +501,19 @@ test("Graph compares destinations before drawing, follows a decision and switche
   ).toContainText("Cleric Dedication");
 });
 
-test("the Elf title and its feat-only path have independent destinations", async ({
+test("the Elf title opens the feat pool and the book reads the ancestry", async ({
   page,
 }) => {
   await page.goto(
     "/characters/progression?record=feats-srd:ihN8gkHSdPG9Trte&view=list",
   );
-  await expect(link(page, "Elf")).not.toHaveAttribute("href", /scope=/);
-  const feats = link(page, "Elf ancestry feats only");
-  await expect(feats).toHaveAttribute("href", /scope=/);
+  const feats = link(page, "Elf");
+  await expect(feats).toHaveAttribute("href", /pool=.+&scope=.+&view=list/);
+  await expect(link(page, "Read Elf")).toHaveAttribute(
+    "href",
+    /^\/records\/ancestries:/,
+  );
+  await expect(link(page, "Elf ancestry feats only")).toHaveCount(0);
   await expect(feats.locator("xpath=ancestor::li[1]")).toContainText(
     "Leads to 50 options",
   );
@@ -515,16 +525,23 @@ test("the Elf title and its feat-only path have independent destinations", async
   );
   await draw.click();
   await panel.getByRole("button", { name: "Follow Elf in graph", exact: true }).click();
+  await expect(
+    panel.getByRole("heading", { name: "Elf feats", exact: true }),
+  ).toBeVisible();
   await expect(panel).toContainText("Through Adopted Ancestry");
-  await expect(panel).toContainText("Ancestry feats");
   await expect(panel).not.toContainText("Heritage choices");
   await link(page, "Explore from here").click();
-  await expect(page).toHaveURL(/record=.+&scope=.+&view=graph/);
+  await expect(page).toHaveURL(/pool=.+&scope=.+&view=graph/);
   await expect(
     page.locator(".progression-graph__card").filter({ hasText: "Elf" }),
   ).toContainText("Leads to 50 options");
-  await link(page, "View general progression").click();
-  await expect(page).not.toHaveURL(/scope=/);
+  await expect(
+    panel.getByRole("link", { name: "Browse all Elf feats", exact: true }),
+  ).toHaveAttribute("href", /pool=[^&]+&view=graph/);
+  await panel
+    .getByRole("link", { name: "View full Elf progression", exact: true })
+    .click();
+  await expect(page).toHaveURL(/record=ancestries[^&]+&view=graph/);
   await expect(panel).toContainText("Heritage choices");
   await expect(panel).not.toContainText("Unable to load");
 });

@@ -5004,7 +5004,9 @@ test("embedded Graph keeps the selected Gnome level through List and full-page h
 
   await level.press("Enter");
   await expect(level).toHaveAttribute("aria-expanded", "true");
-  await page.getByRole("link", { name: "Open full progression", exact: true }).click();
+  await page
+    .getByRole("link", { name: "Open this path in Characters", exact: true })
+    .click();
   await expect(page).toHaveURL(/\/characters\/progression\?/);
   await expect(
     page.locator('.progression-page__detail[data-embedded="false"]'),
@@ -5937,7 +5939,7 @@ test("embedded pivot stays visible while the full progression route loads", asyn
     .click();
   const header = page.locator(".record-workspace .progression-page__subject");
   const subject = header.getByRole("heading", { name: "Medic Dedication" });
-  const full = header.getByRole("link", { name: "Open full progression" });
+  const full = header.getByRole("link", { name: "Open this path in Characters" });
   await expect(subject).toBeFocused();
   await expect(header.getByRole("link", { name: "Read record" })).toHaveAttribute(
     "href",
@@ -5985,7 +5987,7 @@ test("embedded subjects preserve the record, tabs, exact links and independent l
 }) => {
   await page.goto("/records/" + MEDIC + "?record_view=explore&record_tab=progression");
   const explore = page.getByRole("region", { name: "Explore record" });
-  const full = explore.getByRole("link", { name: "Open full progression" });
+  const full = explore.getByRole("link", { name: "Open this path in Characters" });
   const header = explore.locator(".progression-page__subject");
   const origin = page.url();
   const level = page.getByRole("combobox", { name: "Offered feat level" });
@@ -6045,7 +6047,7 @@ test("embedded Graph separates Follow, a new root and a full-page inspection", a
   );
   const origin = page.url();
   const inspector = graphEntry(page);
-  const full = page.getByRole("link", { name: "Open full progression" });
+  const full = page.getByRole("link", { name: "Open this path in Characters" });
   const selected = inspector.getByRole("heading", {
     name: "Battle Medicine",
     exact: true,
@@ -6194,12 +6196,12 @@ test("embedded Fighter hands off displayed pages while another level is pending"
     await feats.getByRole("combobox", { name: "Class feat level" }).click();
     await page.getByRole("option", { name: "Level 20", exact: true }).click();
     await started.promise;
-    await page.getByRole("link", { name: "Open full progression" }).click();
+    await page.getByRole("link", { name: "Open this path in Characters" }).click();
     await expect(page).toHaveURL(/characters\/progression/);
     await expect(rows).toHaveCount(117);
     await page.goBack();
     await expect(
-      page.getByRole("link", { name: "Open full progression" }),
+      page.getByRole("link", { name: "Open this path in Characters" }),
     ).toBeVisible();
     await expect(rows).toHaveCount(117);
   } finally {
@@ -6236,7 +6238,7 @@ test("embedded level selection cancels an unfinished subject change", async ({
     await late;
     await expect(explore.locator('[data-progression-feat-level="6"]')).toBeVisible();
     await expect(
-      explore.getByRole("link", { name: "Open full progression" }),
+      explore.getByRole("link", { name: "Open this path in Characters" }),
     ).toHaveAttribute("href", recordHref(MEDIC));
   } finally {
     release.resolve();

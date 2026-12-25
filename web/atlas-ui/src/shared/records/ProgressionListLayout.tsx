@@ -171,6 +171,13 @@ export function ProgressionListHeading({
   );
 }
 
+export const ProgressionHeadingLinks = createContext<
+  ReadonlyMap<
+    string,
+    { title: string; link: ReactNode; heading: ReactNode; notes: ReactNode }[]
+  >
+>(new Map());
+
 export function ProgressionListSection({
   title,
   titleLink,
@@ -195,10 +202,13 @@ export function ProgressionListSection({
   pages?: string;
 }) {
   const id = useId();
+  const pools = useContext(ProgressionHeadingLinks);
+  const links = sectionKey ? pools.get(sectionKey) : undefined;
+  const headingPool = links && links.length === 1 && !titleLink ? links[0] : undefined;
   const label = (
     <ProgressionListHeading
-      title={title}
-      titleLink={titleLink}
+      title={headingPool?.title ?? title}
+      titleLink={titleLink ?? headingPool?.heading}
       sectionKey={sectionKey}
       id={id}
       heading={heading}
@@ -208,14 +218,16 @@ export function ProgressionListSection({
   );
   return (
     <section aria-labelledby={id} className={className} data-progression-pages={pages}>
-      {controls ? (
+      {controls || (links && !headingPool) ? (
         <div className="record-progression__feat-heading">
           {label}
+          {!headingPool && links?.map((item) => item.link)}
           {controls}
         </div>
       ) : (
         label
       )}
+      {links?.map((item) => item.notes)}
       {children}
     </section>
   );
@@ -225,6 +237,7 @@ export function ProgressionListSection({
 // destination. Keep the read's body keyed independently from the heading.
 export type ListPart = Section & {
   titleLink?: ReactNode;
+  notes?: readonly string[];
   body: ReactNode;
   stream?: string;
   compact?: boolean;
@@ -232,9 +245,15 @@ export type ListPart = Section & {
   navigable?: boolean;
 };
 
-export function ProgressionSections({ parts }: { parts: readonly ListPart[] }) {
+export function ProgressionSections({
+  parts,
+  optionsFirst = false,
+}: {
+  parts: readonly ListPart[];
+  optionsFirst?: boolean;
+}) {
   const sections = new Map<string, ListPart[]>();
-  for (const part of orderSections(parts)) {
+  for (const part of orderSections(parts, optionsFirst)) {
     const peers = sections.get(part.key) ?? [];
     peers.push(part);
     sections.set(part.key, peers);

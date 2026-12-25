@@ -71,6 +71,7 @@ export type InspectedChoice = {
   relatedOffers?: Offer[];
   occurrences?: Offer[];
   represented?: boolean;
+  matchedMember?: boolean;
 };
 export type GraphRelationship =
   | { kind: "connector"; id: string }
@@ -211,7 +212,8 @@ export function inspectorRowPresentation(
         : [];
     }
     if (route.kind === "reference") return [];
-    if (route.kind === "build_link") return route.notes ?? [];
+    if (route.kind === "build_link")
+      return route.notes?.filter((note) => !group?.notes?.includes(note)) ?? [];
     if ("mechanism" in route && route.mechanism.kind === "build_choice")
       return route.notes ?? [];
     if (route.kind === "companion_access" || route.kind === "companion_choice")
@@ -335,16 +337,22 @@ export function inspectorRowPresentation(
       choice?.kind === "prerequisite"
         ? undefined
         : (item.linkTarget ?? graphSubject(item)),
-    branchOnly: item.branchOnly,
     optionCount:
-      direction === "down" && (!accessRoute || routes.some(comparesOptions))
+      direction === "down" &&
+      (!accessRoute ||
+        (choice?.kind === "access" && !!choice.action) ||
+        routes.some(comparesOptions))
         ? item.optionCount
         : undefined,
     id: inspectorRowKey(row),
     identity: choice?.kind === "prerequisite" ? choice.clause.identity : item.identity,
     label: choice?.label ?? item.label,
     navigation:
-      choice?.kind === "prerequisite" ? choice.clause.navigation : item.navigation,
+      choice?.kind === "prerequisite"
+        ? choice.clause.navigation
+        : choice?.kind === "access"
+          ? (choice.read ?? item.navigation)
+          : item.navigation,
     // Incoming prerequisite choices carry the dependent record’s level.
     level:
       choice?.kind === "prerequisite" ||
@@ -373,24 +381,26 @@ export function resolveChoices(
   inspected: readonly InspectedChoice[],
 ): InspectedChoice[] {
   const byPeer = new Map<string, InspectedChoice | null>();
-  const rows = inspected.map(({ choice, connector, via }): InspectedChoice => {
-    const row: InspectedChoice = { choice, connector, via };
-    if (choice.kind === "access" || choice.group) return row;
-    const source = directRecord(choice.clause);
-    if (!source) return row;
-    const target = graphItemId(choice.item)!;
-    if ((direction === "up" ? target : source) !== subject) return row;
-    const peer = direction === "up" ? source : target;
-    if (byPeer.has(peer)) {
-      const prior = byPeer.get(peer);
-      if (prior) prior.direct = undefined;
-      byPeer.set(peer, null);
-    } else {
-      row.direct = { source, target };
-      byPeer.set(peer, row);
-    }
-    return row;
-  });
+  const rows = inspected.map(
+    ({ choice, connector, via, matchedMember }): InspectedChoice => {
+      const row: InspectedChoice = { choice, connector, via, matchedMember };
+      if (choice.kind === "access" || choice.group) return row;
+      const source = directRecord(choice.clause);
+      if (!source) return row;
+      const target = graphItemId(choice.item)!;
+      if ((direction === "up" ? target : source) !== subject) return row;
+      const peer = direction === "up" ? source : target;
+      if (byPeer.has(peer)) {
+        const prior = byPeer.get(peer);
+        if (prior) prior.direct = undefined;
+        byPeer.set(peer, null);
+      } else {
+        row.direct = { source, target };
+        byPeer.set(peer, row);
+      }
+      return row;
+    },
+  );
   for (const row of rows) {
     const { choice } = row;
     if (choice.kind !== "access" || choice.route.kind !== "offer") continue;
@@ -875,9 +885,10 @@ export function contributionSections(group: InspectorSection) {
     const { contribution: context, route } = row.choice;
     if (!context) continue;
     const inputScope = context.input.visit_scope;
-    const key = inputScope
-      ? JSON.stringify([contributionGroupKey(context), inputScope])
-      : contributionGroupKey(context);
+    const key =
+      inputScope || context.binding
+        ? JSON.stringify([contributionGroupKey(context), inputScope, context.binding])
+        : contributionGroupKey(context);
     const child: Input = inputs.get(key) ?? {
       ...group,
       route,
@@ -914,7 +925,14 @@ export function duplicateContributionCommands(
 }
 
 export function levelSections(group: InspectorSection): InspectorSection[] {
+  const members = group.rows.every(
+    (row) =>
+      "choice" in row &&
+      row.choice.kind === "access" &&
+      row.choice.memberLevel !== undefined,
+  );
   if (
+    !members &&
     !["class_feats", "ancestry_feats", "heritage_feats", "archetype_feats"].includes(
       group.kind,
     )
@@ -923,12 +941,13 @@ export function levelSections(group: InspectorSection): InspectorSection[] {
   const levels = new Map<number | null, InspectorRow[]>();
   for (const row of group.rows) {
     if (!("choice" in row) || row.choice.kind !== "access") return [];
-    const level = featLevel(row.choice.route);
+    const level = members ? row.choice.memberLevel : featLevel(row.choice.route);
     if (level === undefined) return [];
     const rows = levels.get(level) ?? [];
     rows.push(row);
     levels.set(level, rows);
   }
+  if (members && levels.size < 2) return [];
   return [...levels]
     .sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))
     .map(([level, rows]) => ({
@@ -944,6 +963,8 @@ export function sectionOptions(
   direction: GraphDirection,
 ) {
   const options = new Map<string, InspectedChoice>();
+  const answers = new Set<string>();
+  const drawn = new Set<string>();
   const display: InspectorRow[] = [];
   const choices = new Map<string, GraphChoice>();
   for (const row of rows) {
@@ -953,6 +974,17 @@ export function sectionOptions(
     }
     const { choice } = row;
     const key = choice.kind === "access" ? optionKey(choice, direction) : choice.id;
+    const answer =
+      choice.kind === "access" && direction === "down"
+        ? (choice.route.path?.answer ?? key)
+        : key;
+    if (!(
+      choice.kind === "access" &&
+      (choice.route.path?.shortcut || choice.inlineDecision)
+    )) {
+      answers.add(answer);
+      if (row.connector || row.matchedMember) drawn.add(answer);
+    }
     const prior = options.get(key);
     if (!prior) {
       const option = { ...row };
@@ -962,10 +994,19 @@ export function sectionOptions(
       (prior.occurrences ??= [prior.choice]).push(choice);
       if (!row.connector) prior.connector = undefined;
     }
-    choices.set(choice.id, choice);
+    if (!row.matchedMember || row.connector) choices.set(choice.id, choice);
   }
-  const shown = [...options.values()].filter((row) => row.connector).length;
-  return { total: options.size, shown, choices: [...choices.values()], display };
+  // Non-choice relationships still report complete coverage of a provider,
+  // including each declared occurrence. Qualified answers count once.
+  for (const [key, option] of options)
+    if (!option.connector && !option.matchedMember && answers.has(key))
+      drawn.delete(key);
+  return {
+    total: answers.size,
+    shown: drawn.size,
+    choices: [...choices.values()],
+    display,
+  };
 }
 
 function optionKey(choice: Offer, direction: GraphDirection) {
@@ -973,6 +1014,7 @@ function optionKey(choice: Offer, direction: GraphDirection) {
   const mechanism = "mechanism" in route ? route.mechanism : undefined;
   return JSON.stringify([
     direction === "up" ? choice.source : choice.target,
+    choice.alternate ? choice.id : undefined,
     route.kind,
     accessSection(route, direction === "up", undefined, choice.fromLink).key,
     mechanism?.kind,

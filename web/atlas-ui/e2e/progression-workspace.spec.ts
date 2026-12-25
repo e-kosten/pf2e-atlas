@@ -1119,7 +1119,7 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   await expect(
     choices.getByRole("link", { name: "Adapted Cantrip", exact: true }),
   ).toHaveCount(0);
-  await expect(elf).not.toHaveAttribute("href", /[?&]scope=/);
+  await expect(elf).toHaveAttribute("href", /[?&]pool=.+&scope=.+&view=list/);
   await choice.press("Enter");
   await expect(page).toHaveURL(/[?&]choice=.+&scope=.+&view=list/);
   const optionsList = page.getByRole("region", { name: "Options", exact: true });
@@ -1150,8 +1150,12 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   await page.goBack();
   await expect(choice).toBeVisible();
   await elf.click();
-  const feats = page.getByRole("region", { name: "Ancestry feats", exact: true });
-  await feats.getByRole("combobox").click();
+  await expect(page).toHaveURL(/[?&]pool=.+&scope=.+&view=list/);
+  await expect(
+    page.getByRole("heading", { name: "Elf feats", exact: true }),
+  ).toBeVisible();
+  const feats = page.getByRole("region", { name: "Options", exact: true });
+  await feats.getByRole("combobox", { name: "Option level" }).click();
   await page.getByRole("option", { name: "Level 1", exact: true }).click();
   const level = feats.getByRole("list", { name: "Level 1", exact: true });
   await expect(level).toHaveAttribute("data-progression-feat-level", "1");
@@ -1182,6 +1186,13 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
     options.getByRole("link", { name: "Choose an ancestry", exact: true }),
   ).toBeVisible();
   await expect(options.getByText(/The GM decides/)).toHaveCount(1);
+  await expect(options.getByRole("link", { name: "Elf", exact: true })).toHaveAttribute(
+    "href",
+    /[?&]pool=.+&scope=.+&view=graph/,
+  );
+  await expect(
+    options.getByRole("link", { name: "Read Elf", exact: true }),
+  ).toHaveAttribute("href", /^\/records\/ancestries/);
   await expect(options).not.toContainText("Adapted Cantrip");
 });
 
@@ -2895,13 +2906,19 @@ test("Natural Ambition aligns access rows and keeps the same order in the outlin
 }) => {
   await page.goto("/characters/progression?record=feats-srd%3APodajLVxqYSAqVox");
   const outline = page.getByRole("navigation", { name: "On this page" });
-  const labels = ["Ancestry access", "Available through", "Possible choices"];
+  const labels = [
+    "Possible choices",
+    "Ancestry access",
+    "Belongs to",
+    "Available through",
+  ];
   const list = page.locator(".progression-list-reading");
   const buttons = outline.getByRole("button");
   await expect(buttons).toHaveText([
-    "Ancestry access1",
-    "Available through2",
     /^Possible choices\d{3,}$/,
+    "Ancestry access1",
+    /^Belongs to[1-9]\d*$/,
+    "Available through2",
   ]);
   await expect(list.locator("[data-list-section]")).toHaveText(labels);
   const peers = list.locator(

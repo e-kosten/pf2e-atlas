@@ -91,7 +91,7 @@ export function ProgressionPage() {
   const finderOpen = !subject || root.isError;
   const unavailablePath =
     !location.invalid &&
-    location.focus &&
+    (location.focus || subject?.visit_scope) &&
     appError(root.error)?.code === "invalid_request";
   const surfaceEntry = finderOpen ? resultsVisit : entry;
   const selectedResults = useRef<ProgressionResults>(undefined);
@@ -251,7 +251,12 @@ export function ProgressionPage() {
                 error={root.error}
                 title="This progression path is no longer available"
                 description={
-                  <AtlasLink {...progressionDestination(subject, currentMode)}>
+                  <AtlasLink
+                    {...progressionDestination(
+                      { ...subject, visit_scope: undefined },
+                      currentMode,
+                    )}
+                  >
                     Open progression without the selected path
                   </AtlasLink>
                 }

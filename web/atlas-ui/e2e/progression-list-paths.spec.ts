@@ -1,0 +1,375 @@
+import { expect, test, type Page } from "@playwright/test";
+import type {
+  ProgressionRequest,
+  ProgressionSubjectRequest,
+} from "../src/generated/atlas";
+
+const paragon = "feats-srd:m7KjpkAAh9PptJsY";
+const ambition = "feats-srd:PodajLVxqYSAqVox";
+const psi = "feats-srd:HkbP5zbN2meRiP7w";
+const adopted = "feats-srd:ihN8gkHSdPG9Trte";
+
+const list = (record: string) =>
+  "/characters/progression?record=" + encodeURIComponent(record) + "&view=list";
+const controls = (page: Page) =>
+  page.getByRole("group", { name: "Current path", exact: true });
+const link = (page: Page, name: string) =>
+  page.getByRole("link", { name, exact: true });
+const picker = (page: Page, name: string) =>
+  controls(page).getByRole("combobox", { name, exact: true });
+const options = (page: Page) => page.locator(".ant-select-dropdown:visible");
+const total = (page: Page, n: number) =>
+  expect(controls(page)).toContainText("Leads to " + n + " options");
+
+async function select(page: Page, input: string, value: string) {
+  const control = picker(page, input);
+  await control.click();
+  await control.fill(value);
+  await options(page).getByText(value, { exact: true }).click();
+}
+
+test("Ancestral Paragon combines named access, restores each visit and clears back to the broad offer", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const input = "Ancestry feat access";
+  await page.goto(list(paragon));
+  await total(page, 531);
+  await select(page, input, "Human");
+  await total(page, 19);
+  await expect(link(page, "Natural Ambition")).toBeVisible();
+  const human = page.url();
+  await select(page, input, "Elf");
+  await total(page, 41);
+  await expect(
+    page.getByText(/Choose an applicable 1st-level ancestry feat/),
+  ).toHaveCount(1);
+  await expect(link(page, "View general progression")).toHaveCount(0);
+  await expect(page.locator("[data-list-section]").first()).toHaveText(
+    /^Possible choices/,
+  );
+  const both = page.url();
+  expect(human).not.toEqual(both);
+  await expect(link(page, "Natural Ambition")).toBeVisible();
+  await expect(link(page, "Elven Lore")).toBeVisible();
+  await controls(page)
+    .getByRole("button", { name: "Remove Human", exact: true })
+    .click();
+  await total(page, 22);
+  await expect(link(page, "Natural Ambition")).toHaveCount(0);
+  const elf = page.url();
+  await page.goBack();
+  await expect(page).toHaveURL(both);
+  await total(page, 41);
+  await page.goForward();
+  await expect(page).toHaveURL(elf);
+  await total(page, 22);
+  await page.reload();
+  await total(page, 22);
+  await controls(page)
+    .getByRole("button", { name: "Clear " + input })
+    .press("Enter");
+  await total(page, 531);
+  await expect(page).not.toHaveURL(/scope=/);
+});
+
+test("a failed edited group leaves the old List and original answer intact through Retry", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const release = Promise.withResolvers<void>();
+  const requests: ProgressionRequest[] = [];
+  await page.route("**/api/records/progression", async (route) => {
+    const request: ProgressionRequest = route.request().postDataJSON();
+    if (
+      request.record_key !== ambition ||
+      !request.visit_scope ||
+      request.read.kind !== "pool" ||
+      request.read.pool.kind !== "access" ||
+      request.read.pool.access_pool !== "selectable"
+    )
+      return route.continue();
+    requests.push(request);
+    if (requests.length !== 1) return route.continue();
+    await release.promise;
+    await route.fulfill({
+      status: 503,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+      json: { code: "invalid_request", message: "Could not load options." },
+    });
+  });
+  await page.goto(list(ambition));
+  const current = page.url();
+  await total(page, 212);
+  try {
+    await select(page, "Your class", "Wizard");
+    await expect(
+      page.getByRole("status").filter({ hasText: "Updating Your class" }),
+    ).toBeVisible();
+    await total(page, 212);
+    await expect(page).toHaveURL(current);
+    await expect(picker(page, "Your class")).toBeEnabled();
+  } finally {
+    release.resolve();
+  }
+  const error = controls(page).getByRole("alert");
+  await expect(error).toContainText("Could not update Your class");
+  await total(page, 212);
+  await error.getByRole("button", { name: "Retry" }).click();
+  await total(page, 5);
+  await expect(picker(page, "Your class")).toBeFocused();
+  await expect(link(page, "Reach Spell")).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  await page.goBack();
+  await expect(page).toHaveURL(current);
+  await total(page, 212);
+});
+
+test("Psychic Dedication carries the selected mind and prior cantrip into the later archetype feat", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto(list("feats-srd:OW3W2vMARiojda7e"));
+  const feats = page.getByRole("region", { name: "Archetype feats", exact: true });
+  const later = feats.getByRole("link", { name: "Psi Development", exact: true });
+  const row = later.locator("xpath=ancestor::li[1]");
+  await expect(row).toContainText("Leads to 18 options");
+  await select(page, "Mind at Psychic Dedication", "The Tangible Dream");
+  await expect(row).toContainText("Leads to 3 options");
+  const mindOnly = await later.getAttribute("href");
+  expect(mindOnly).toMatch(/record=.+&scope=.+&view=list/);
+  await select(page, "Cantrip chosen at dedication", "Shield");
+  await expect(row).toContainText("Leads to 2 options");
+  const destination = await later.getAttribute("href");
+  expect(destination).toMatch(/record=.+&scope=.+&view=list/);
+  expect(destination).not.toBe(mindOnly);
+  const provider = page.url();
+  await later.click();
+  await expect(page).toHaveURL(destination!);
+  await total(page, 2);
+  await expect(controls(page)).toContainText("The Tangible Dream");
+  await expect(controls(page)).toContainText("Shield");
+  await expect(link(page, "Imaginary Weapon")).toBeVisible();
+  await expect(link(page, "Figment")).toBeVisible();
+  await expect(link(page, "Shield")).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(provider);
+  await expect(later).toBeFocused();
+  await feats.getByRole("combobox", { name: "Offered feat level" }).click();
+  await options(page).getByRole("option", { name: "Level 6", exact: true }).click();
+  await expect(feats.getByRole("list", { name: /^Level / })).toHaveCount(1);
+  await expect(later).toHaveAttribute("href", destination!);
+  await expect(row).toContainText("Leads to 2 options");
+  await feats.getByRole("link", { name: "Archetype feats", exact: true }).click();
+  const member = page
+    .getByRole("region", { name: "Options", exact: true })
+    .getByRole("link", { name: "Psi Development", exact: true });
+  await expect(member).toHaveAttribute("href", destination!);
+  await expect(member.locator("xpath=ancestor::li[1]")).toContainText(
+    "Leads to 2 options",
+  );
+});
+
+test("an earlier Psychic Dedication pick narrows the dependent choice and a mind change clears just that answer", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const mind = "Mind at Psychic Dedication",
+    cantrip = "Cantrip chosen at dedication";
+  await page.goto(list(psi));
+  await total(page, 18);
+  await select(page, mind, "The Tangible Dream");
+  await total(page, 3);
+  await picker(page, cantrip).click();
+  await expect(options(page).getByText("Figment", { exact: true })).toBeVisible();
+  await expect(
+    options(page).getByText("Imaginary Weapon", { exact: true }),
+  ).toHaveCount(0);
+  await options(page).getByText("Shield", { exact: true }).click();
+  await total(page, 2);
+  await expect(page.locator("[data-list-section]").first()).toHaveText(
+    /^Spell choices/,
+  );
+  await expect(link(page, "Figment")).toBeVisible();
+  await expect(link(page, "Imaginary Weapon")).toBeVisible();
+  await expect(link(page, "Shield")).toHaveCount(0);
+  await select(page, cantrip, "Figment");
+  await expect(link(page, "Shield")).toBeVisible();
+  await expect(link(page, "Figment")).toHaveCount(0);
+  await select(page, mind, "The Distant Grasp");
+  await total(page, 3);
+  await expect(page.getByRole("status").filter({ hasText: "Figment" })).toBeVisible();
+  await expect(controls(page)).not.toContainText("Figment");
+  await page.goBack();
+  await total(page, 2);
+  await expect(controls(page)).toContainText("Figment");
+});
+
+test("a focused Psi Development link cannot reintroduce an earlier cantrip after reload", async ({
+  page,
+}) => {
+  await page.goto(list(psi));
+  await select(page, "Mind at Psychic Dedication", "The Tangible Dream");
+  await total(page, 3);
+  const shield = link(page, "Shield");
+  const href = await shield.getAttribute("href");
+  const decision = await page
+    .locator("[data-decision]")
+    .filter({ has: shield })
+    .getAttribute("data-decision");
+  expect(decision).toMatch(/^feats-srd:HkbP5zbN2meRiP7w:\//);
+  const focused = new URL(page.url());
+  focused.searchParams.set("decision", decision!.slice(psi.length + 1));
+  focused.searchParams.set("contributor", "classfeatures:8dAm3ULUqaK4N5a7");
+  focused.searchParams.set("role", "offers");
+  focused.searchParams.set(
+    "target",
+    new URL(href!, page.url()).searchParams.get("record")!,
+  );
+  await page.goto(focused.href);
+  await expect(shield).toBeFocused();
+  await select(page, "Cantrip chosen at dedication", "Shield");
+  await total(page, 2);
+  await expect(shield).toHaveCount(0);
+  const scope = new URL(page.url()).searchParams.get("scope");
+  expect(scope).toBeTruthy();
+  focused.searchParams.set("scope", scope!);
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/records/progression") &&
+      r.request().postDataJSON()?.read.kind === "contribution",
+  );
+  await page.goto(focused.href);
+  const unavailable = await response;
+  expect(unavailable.status()).toBe(400);
+  expect(unavailable.request().postDataJSON().visit_scope).toBe(
+    Buffer.from(scope!, "base64url").toString(),
+  );
+  await expect(page.getByRole("alert")).toContainText(
+    "This progression path is no longer available",
+  );
+  await expect(shield).toHaveCount(0);
+  await expect(
+    link(page, "Open progression without the selected path"),
+  ).toHaveAttribute("href", list(psi));
+});
+
+test("Explore restores the scoped pool after losing its canvas and keeps both exits separate", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(
+    "/records/" + adopted + "?record_view=explore&record_tab=progression",
+  );
+  const reader = page.url();
+  const transfer = link(page, "Open this path in Characters");
+  const choice = link(page, "Elf");
+  const path = await choice.getAttribute("href");
+  expect(path).toMatch(/pool=.+&scope=.+&view=list/);
+  await choice.press("Enter");
+  await expect(transfer).toHaveAttribute("href", path!);
+  await expect(page).toHaveURL(reader);
+  await expect(link(page, "Browse all Elf feats")).toHaveAttribute(
+    "href",
+    /pool=[^&]+&view=list/,
+  );
+  await expect(link(page, "View full Elf progression")).toHaveAttribute(
+    "href",
+    /record=ancestries%3A[^&]+&view=list/,
+  );
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(transfer).toHaveAttribute(
+    "href",
+    path!.replace("view=list", "view=graph"),
+  );
+  await page.reload();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Reopened this path" }),
+  ).toBeVisible();
+  await expect(transfer).toHaveAttribute(
+    "href",
+    path!.replace("view=list", "view=graph"),
+  );
+  await page.getByText("List", { exact: true }).click();
+  await expect(transfer).toHaveAttribute("href", path!);
+  await transfer.click();
+  await expect(page).toHaveURL(path!);
+  await page.goBack();
+  await expect(page).toHaveURL(reader);
+  await expect(transfer).toBeFocused();
+});
+
+test("paging and typing in a picker never commits a hypothetical answer", async ({
+  page,
+}) => {
+  const requests: ProgressionSubjectRequest[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/progression/subject")
+      requests.push(request.postDataJSON());
+  });
+  await page.goto(list(paragon));
+  await total(page, 531);
+  const current = page.url();
+  const field = picker(page, "Ancestry feat access");
+  await expect(field).toHaveAttribute("autocomplete", "off");
+  await expect(field).toHaveAttribute("autocorrect", "off");
+  await expect(field).toHaveAttribute("spellcheck", "false");
+  await field.click();
+  await options(page).getByRole("button", { name: "Show more" }).click();
+  await expect
+    .poll(() =>
+      requests.some(({ read }) => read.kind === "input_options" && read.offset === 12),
+    )
+    .toBe(true);
+  await field.fill("Elf");
+  await expect(options(page).getByText("Elf", { exact: true })).toBeVisible();
+  await field.press("Escape");
+  await total(page, 531);
+  await expect(page).toHaveURL(current);
+  expect(requests.some(({ read }) => read.kind === "path_context" && read.edit)).toBe(
+    false,
+  );
+});
+
+test("Shadow Illusion uses its offered level in each archetype collection while retaining its printed level", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto(list("feats-srd:C4m59yjuDmZLnTqu"));
+  const memberships = page.getByRole("region", { name: "Belongs to", exact: true });
+  for (const [name, level] of [
+    ["Shadowcaster", 14],
+    ["Shadowdancer", 12],
+  ] as const) {
+    const path = memberships.getByRole("link", {
+      name: name + " archetype feats",
+      exact: true,
+    });
+    await path.press("Enter");
+    const members = page.getByRole("region", { name: "Options", exact: true });
+    const group = members.getByRole("list", { name: "Level " + level, exact: true });
+    const illusion = group.getByRole("link", { name: "Shadow Illusion", exact: true });
+    await expect(illusion).toBeVisible();
+    const row = illusion.locator("xpath=ancestor::li[1]");
+    await expect(row).toHaveAttribute("aria-current", "true");
+    if (level === 14) {
+      await expect(row).toContainText("Offered level 14");
+      await expect(row).toContainText("Printed level 12");
+    } else {
+      await expect(row).toContainText("Level 12");
+      await expect(row).not.toContainText("Printed level");
+    }
+    await members.getByRole("combobox", { name: "Option level" }).click();
+    await options(page)
+      .getByRole("option", { name: "Level " + level, exact: true })
+      .click();
+    await expect(members.getByRole("list", { name: /^Level / })).toHaveCount(1);
+    await expect(illusion).toBeVisible();
+    await page.goBack();
+    await expect(path).toBeFocused();
+  }
+});

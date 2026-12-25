@@ -80,6 +80,8 @@ export function featLevelLabel(level: number | null) {
 
 export const sectionTitles = {
   choices: "Choices",
+  pools: "Option pools",
+  memberships: "Belongs to",
   direct_options: "Options",
   facts: "Character facts",
   heritage_choice: "Heritage choices",
@@ -152,6 +154,9 @@ export function accessSection(
 ): Section {
   switch (route.kind) {
     case "build_link":
+      if (route.role === "membership")
+        return section(incoming ? "memberships" : "direct_options");
+      if (route.role === "pool" && !incoming) return section("pools");
       if (incoming) return section("providers");
       return section(
         route.role === "decision" || route.role === "provider" ? "choices" : "facts",
@@ -273,6 +278,8 @@ const priority = {
   prerequisites: 20,
   native_ancestry: 30,
   providers: 31,
+  memberships: 30.5,
+  pools: 78.5,
   skill_choices: 32,
   companion_sources: 33,
   granted_by: 34,
@@ -322,7 +329,15 @@ const priority = {
 } satisfies Record<SectionKind | ProgressionOutcomeSectionKind, number>;
 
 type Placement = Pick<Section, "kind" | "outcome">;
-export function orderSections<T extends Placement>(items: readonly T[]) {
+export function orderSections<T extends Placement>(
+  items: readonly T[],
+  optionsFirst = false,
+) {
+  // A path edit changes the offer. Keep the affected sections by their
+  // controls instead of separating them with long reverse relationships.
   const rank = (value: T) => priority[value.outcome ?? value.kind];
-  return [...items].sort((a, b) => rank(a) - rank(b));
+  const offer = (value: T) => optionsFirst && rank(value) >= priority.choices;
+  return [...items].sort(
+    (a, b) => Number(offer(b)) - Number(offer(a)) || rank(a) - rank(b),
+  );
 }

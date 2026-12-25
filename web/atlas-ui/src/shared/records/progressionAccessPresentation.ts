@@ -1,5 +1,6 @@
 import type { ProgressionRoute } from "./progressionRoute";
 import type {
+  ProgressionAccessEntryView,
   ProgressionAccessOccurrenceView,
   ProgressionResidualView,
   ProgressionSelectorView,
@@ -80,6 +81,21 @@ export function routeLevel(route: ProgressionRoute) {
   return route.route_level?.kind === "printed"
     ? route.printed_level
     : route.route_level?.level;
+}
+
+// An offered level belongs to this collection, not the member's record.
+// Only group the whole member under it when all of its offers agree.
+export function poolMemberLevel(entry: ProgressionAccessEntryView): number | null {
+  const offered = entry.routes[0]?.route_level;
+  if (
+    offered?.kind === "offered" &&
+    entry.routes.every(
+      ({ route_level }) =>
+        route_level?.kind === "offered" && route_level.level === offered.level,
+    )
+  )
+    return offered.level;
+  return entry.level ?? null;
 }
 
 export function routeLevelFact(route: ProgressionAccessOccurrenceView) {

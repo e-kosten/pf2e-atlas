@@ -36,6 +36,8 @@ import {
   collapseGraphBranch,
   expandGraphBranch,
   graphContents,
+  graphAnchor,
+  drawnPoolMembers,
   graphItemId,
   subjectId,
   hideOtherBranches,
@@ -1966,7 +1968,16 @@ describe("qualified graph visits", () => {
                 title: "Enigma",
                 context: [],
                 navigation: navigation(to),
-                visit_scope: scope,
+                actions: [
+                  {
+                    subject: { kind: "record", record_key: to },
+                    visit_scope: scope,
+                    witness: "pick:" + scope,
+                    title: "Enigma",
+                    option_count: count,
+                    role: "decision",
+                  },
+                ],
                 option_count: count,
                 requirements: { kind: "included", tree: [], witnesses: [] },
                 routes: [
@@ -2054,7 +2065,7 @@ describe("qualified graph visits", () => {
     const choice = graph.nodes.get(graph.anchor)!;
     const [member] = branchChoices(choice, candidates("Bard", 7));
     const drawn = graphContents(addGraphChoices(graph, choice, [member])!);
-    const [reverse] = branchChoices(member.item, {
+    const [reverse] = branchChoices(drawn.items.get(graphItemId(member.item)!)!, {
       kind: "graph",
       direction: "incoming",
       offset: 0,
@@ -2174,6 +2185,126 @@ describe("qualified graph visits", () => {
       }
     },
   );
+
+  it("keeps earlier cantrip draws separate when the dedication answer changes", () => {
+    const node = (record_key: string) => ({
+      subject: { kind: "record" as const, record_key },
+      label: record_key,
+      navigation: navigation(record_key),
+    });
+    const psi = node("Psi Development");
+    const mind = node("The Tangible Dream");
+    const graph = startGraph(psi.navigation, [], psi.label, undefined, undefined, {
+      optionCount: 18,
+    });
+    const item = graph.nodes.get(graph.anchor)!;
+    const owner = (visit_scope: string) => ({ ...psi.subject, visit_scope });
+    const cantrip = (label: string, spell: string) =>
+      [
+        ...branchChoices(
+          item,
+          {
+            kind: "graph",
+            subject: psi.subject,
+            direction: "outgoing",
+            offset: 0,
+            page: {
+              links: [],
+              dependents: [],
+              contributions: [
+                {
+                  neighbor: node(spell),
+                  route: offer(spell, psi.label, spell),
+                  contribution: {
+                    decision_id: "psi",
+                    group_id: "dream",
+                    input: mind,
+                    provider: psi,
+                    picks: 1,
+                    role: "offers",
+                    instruction: "Choose one",
+                    junction: "Cantrip",
+                    input_label: "Mind",
+                    input_condition: "Selected mind",
+                    guidance: "Other cantrip",
+                  },
+                },
+              ],
+            },
+          },
+          undefined,
+          { owner: owner(label), label },
+        ),
+      ][0];
+
+    const shield = cantrip(mind.label, "Shield");
+    const afterShield = mind.label + " · Shield";
+    const afterFigment = mind.label + " · Figment";
+    const first = cantrip(afterShield, "Imaginary Weapon");
+    const second = cantrip(afterFigment, "Imaginary Weapon");
+    const original = addGraphChoices(graph, item, [shield])!;
+    const offered = new Map(
+      [first, cantrip(afterShield, "Figment")].map((choice) => [choice.id, choice]),
+    );
+    retainContributions(
+      graphContents(original),
+      graph.anchor,
+      "down",
+      offered,
+      subjectId(owner(afterShield)),
+    );
+    expect([...offered.values()].map((c) => c.label)).toEqual([
+      "Imaginary Weapon",
+      "Figment",
+    ]);
+
+    const model = addGraphChoices(original, item, [first, second])!;
+    const contents = graphContents(model);
+    expect(contents.items.get(graph.anchor)?.optionCount).toBe(18);
+    expect([...contents.items.values()].filter((item) => item.decision)).toHaveLength(
+      3,
+    );
+    const connectors = choiceConnectors(contents);
+    const paths = [first, second].map((choice) =>
+      contents.relations.get(choiceConnector(connectors, choice)!)!,
+    );
+    expect(paths[0].id).not.toBe(paths[1].id);
+    expect(paths.map((edge) => edge.access?.[0].path?.label)).toEqual([
+      afterShield,
+      afterFigment,
+    ]);
+    const reverse = new Map<string, GraphChoice>();
+    retainContributions(contents, "record:Imaginary Weapon", "up", reverse);
+    expect(
+      contributionSections({
+        kind: "contributes_to",
+        title: "Contributes to",
+        key: "awards",
+        rows: [...reverse.values()].map((choice) => ({ choice })),
+      }).map(({ rows }) => rows.length),
+    ).toEqual([1, 1]);
+    expect([...reverse.values()].map((choice) => choice.item.linkTarget)).toEqual([
+      owner(afterShield),
+      owner(afterFigment),
+    ]);
+
+    const cut = collapseGraphBranch(
+      model,
+      graph.anchor,
+      "down",
+      contents,
+      canvasProgression(contents),
+      [first],
+    )!;
+    const retained = graphContents(cut);
+    const remaining = choiceConnectors(retained);
+    expect(choiceConnector(remaining, first)).toBeUndefined();
+    expect(choiceConnector(remaining, second)).toBeTruthy();
+    expect(choiceConnector(remaining, shield)).toBeTruthy();
+    expect(retained.items.get("record:Imaginary Weapon")?.visitLabel).toBe(
+      afterFigment,
+    );
+  });
 
   it("uses the drawn mind as a joint input and keeps the other path when removed", () => {
     const node = (record_key: string) => ({
@@ -2344,5 +2475,345 @@ describe("qualified graph visits", () => {
       }),
     );
     expect(contents.items.has("record:muse")).toBe(false);
+  });
+});
+
+describe("qualified offers on a shared drawing", () => {
+  const source = { kind: "record" as const, record_key: "ambition" };
+  const pool = {
+    kind: "pool" as const,
+    key: "wizard-feats",
+    visit_scope: "via-ambition",
+  };
+  const owner = {
+    kind: "record" as const,
+    label: "Natural Ambition",
+    target: source,
+    navigation: navigation("ambition"),
+    optionCount: 212,
+  };
+  const target = { kind: "record" as const, record_key: "reach" };
+  const option = (witness: string) => ({
+    id: "member",
+    title: "Reach Spell",
+    navigation: navigation("reach"),
+    context: [],
+    requirements: { kind: "included" as const, tree: [], witnesses: [] },
+    actions: [
+      { subject: target, title: "Reach Spell", witness, role: "decision" as const },
+    ],
+    routes: [offer(witness, "ambition", "reach")],
+  });
+  function draws(label: string) {
+    const active = { ...source, visit_scope: label };
+    return [
+      ...branchChoices(
+        owner,
+        {
+          kind: "graph",
+          subject: source,
+          direction: "outgoing",
+          offset: 0,
+          page: {
+            links: [],
+            dependents: [],
+            decisions: {
+              choices: [
+                {
+                  subject: pool,
+                  visit_scope: pool.visit_scope,
+                  title: "Wizard feats",
+                  role: "pool",
+                  witness: "heading",
+                  option_count: 5,
+                },
+              ],
+              direct_options: { entries: [option("offer")] },
+            },
+          },
+        },
+        undefined,
+        { owner: active, label },
+      ),
+    ];
+  }
+
+  it("draws a pool shortcut without counting the shortcut, then matches the member across presentations", () => {
+    const [shortcut, direct] = draws("Wizard");
+    const base = startGraphForItem(owner);
+    const drawing = addGraphChoices(base, owner, [shortcut])!;
+    expect(graphContents(drawing).items.size).toBe(2);
+    expect(
+      sectionOptions([{ choice: shortcut }, { choice: direct }], "down").total,
+    ).toBe(1);
+    const [via] = branchChoices(shortcut.item, {
+      kind: "graph",
+      subject: pool,
+      direction: "outgoing",
+      offset: 0,
+      page: {
+        links: [],
+        dependents: [],
+        decisions: { direct_options: { entries: [option("offer")] } },
+      },
+    });
+    const reached = addGraphChoices(drawing, shortcut.item, [via])!;
+    const contents = graphContents(reached);
+    const represented = drawnPoolMembers(contents, base.anchor, {
+      ...source,
+      visit_scope: "Wizard",
+    });
+    expect([...represented]).toEqual(["offer"]);
+    expect(
+      drawnPoolMembers(contents, base.anchor, { ...source, visit_scope: "Fighter" })
+        .size,
+    ).toBe(0);
+    expect(choiceConnector(choiceConnectors(contents), direct)).toBeUndefined();
+    expect(
+      sectionOptions([{ choice: direct, matchedMember: true }], "down"),
+    ).toMatchObject({ total: 1, shown: 1, choices: [] });
+    const both = addGraphChoices(reached, owner, [direct])!;
+    expect(graphContents(both).relations.size).toBe(3);
+    const reduced = collapse(both, "ambition", "down");
+    expect(reduced?.nodes.size).toBe(1);
+  });
+
+  it("keeps a shared ordinary record and both scoped connectors independent across collapse", async () => {
+    const [, wizard] = draws("Wizard");
+    const [, fighter] = draws("Fighter");
+    const model = addGraphChoices(startGraphForItem(owner), owner, [wizard, fighter])!;
+    const contents = graphContents(model);
+    expect(contents.items.size).toBe(2);
+    expect(contents.items.get(model.anchor)?.optionCount).toBe(212);
+    expect(contents.items.get(subjectId(target))?.visitLabel).toBe("Wizard · Fighter");
+    expect(contents.relations.size).toBe(1);
+    expect(choiceConnector(choiceConnectors(contents), fighter)).toBeTruthy();
+    expect(choiceConnector(choiceConnectors(contents), wizard)).toBeTruthy();
+    const provider = (contents: GraphContents) =>
+      [
+        ...branchChoices(contents.items.get(subjectId(target))!, {
+          kind: "graph",
+          direction: "incoming",
+          subject: target,
+          offset: 0,
+          page: {
+            links: [],
+            dependents: [],
+            decisions: {
+              choices: [
+                {
+                  subject: source,
+                  title: "Natural Ambition",
+                  role: "provider",
+                  witness: "offer",
+                },
+              ],
+            },
+          },
+        }),
+      ][0];
+    expect(
+      choiceConnector(choiceConnectors(contents), provider(contents)),
+    ).toBeUndefined();
+    const remaining = collapseGraphBranch(
+      model,
+      model.anchor,
+      "down",
+      contents,
+      canvasProgression(contents),
+      [wizard],
+    )!;
+    const kept = graphContents(remaining);
+    expect(kept.items.get(subjectId(target))?.visitLabel).toBe("Fighter");
+    expect(choiceConnector(choiceConnectors(kept), wizard)).toBeUndefined();
+    expect(choiceConnector(choiceConnectors(kept), fighter)).toBeTruthy();
+    expect(provider(kept)).toMatchObject({
+      id: fighter.id,
+      route: { path: { label: "Fighter" } },
+    });
+    const measured = await layoutProgression(
+      contents,
+      new Map([...contents.items].map(([id, item]) => [id, fixtureSize(item.kind)])),
+      undefined,
+      model.anchor,
+    );
+    expect(measured.edges[0].ariaLabel).toContain("Wizard");
+    expect(measured.edges[0].ariaLabel).toContain("Fighter");
+  });
+
+  it("keeps both slot actions usable after the first satisfies the distinct feat count", () => {
+    const entry = option("first");
+    entry.routes.push(offer("second", "ambition", "reach", 14));
+    entry.actions.push({ ...entry.actions[0], witness: "second" });
+    const actions = [
+      ...branchChoices(owner, {
+        kind: "graph",
+        subject: source,
+        direction: "outgoing",
+        offset: 0,
+        page: {
+          links: [],
+          dependents: [],
+          decisions: { direct_options: { entries: [entry] } },
+        },
+      }),
+    ];
+    expect(actions).toHaveLength(2);
+    const rows = sectionOptions(
+      [{ choice: actions[0], connector: "first" }, { choice: actions[1] }],
+      "down",
+    );
+    expect(rows).toMatchObject({ total: 1, shown: 1 });
+    expect(rows.display).toHaveLength(2);
+    expect(rows.choices.map((choice) => choice.id)).toEqual(actions.map((c) => c.id));
+  });
+
+  it("draws the member's actual pool destination and keeps Read on the original record", () => {
+    const target = { kind: "pool" as const, key: "elf-feats" };
+    const [choice] = branchChoices(owner, {
+      kind: "graph",
+      subject: source,
+      direction: "outgoing",
+      offset: 0,
+      page: {
+        links: [],
+        dependents: [],
+        decisions: {
+          direct_options: {
+            entries: [
+              {
+                ...option("elf"),
+                title: "Elf",
+                navigation: navigation("elf"),
+                actions: [
+                  {
+                    subject: target,
+                    visit_scope: "adopted",
+                    title: "Elf feats",
+                    witness: "elf",
+                    role: "pool",
+                    option_count: 50,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(choice).toMatchObject({
+      label: "Elf",
+      read: navigation("elf"),
+      item: { label: "Elf feats", optionCount: 50 },
+    });
+    expect(choice.item.navigation).toBeUndefined();
+    expect(graphItemId(choice.item)).toBe(
+      subjectId({ ...target, visit_scope: "adopted" }),
+    );
+    expect(sectionOptions([{ choice }], "down").total).toBe(1);
+    const [member, next] = branchChoices(choice.item, {
+      kind: "graph",
+      subject: target,
+      direction: "outgoing",
+      offset: 0,
+      page: {
+        links: [],
+        dependents: [],
+        decisions: {
+          direct_options: {
+            entries: [
+              { ...option("member"), level: 1, routes: [], actions: [] },
+              {
+                ...option("next"),
+                id: "next",
+                level: 5,
+                navigation: navigation("next"),
+                routes: [],
+                actions: [],
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(member).toMatchObject({
+      kind: "access",
+      route: { kind: "build_link", role: "membership" },
+    });
+    expect(
+      levelSections({
+        kind: "direct_options",
+        key: "direct_options",
+        title: "Options",
+        rows: [{ choice: member }, { choice: next }],
+      }).map((group) => group.title),
+    ).toEqual(["Level 1", "Level 5"]);
+  });
+
+  it("groups collection members by offered level while showing their printed level", () => {
+    const shadowcaster = {
+      kind: "condition" as const,
+      target: pool,
+      label: "Shadowcaster feats",
+    };
+    const choices = [
+      ...branchChoices(shadowcaster, {
+        kind: "graph",
+        subject: pool,
+        direction: "outgoing",
+        offset: 0,
+        page: {
+          links: [],
+          dependents: [],
+          decisions: {
+            direct_options: {
+              entries: [
+                { ...option("member"), level: 12, routes: [], actions: [] },
+                {
+                  ...option("shadow"),
+                  title: "Shadow Illusion",
+                  id: "shadow",
+                  level: 12,
+                  navigation: navigation("shadow"),
+                  routes: [offer("shadow", "shadowcaster", "shadow", 14, 12)],
+                  actions: [],
+                },
+              ],
+            },
+          },
+        },
+      }),
+    ];
+    const levels = levelSections({
+      kind: "direct_options",
+      key: "direct_options",
+      title: "Options",
+      rows: choices.map((choice) => ({ choice })),
+    });
+    expect(levels.map((group) => group.title)).toEqual(["Level 12", "Level 14"]);
+    expect(choices[1].item.level).toBe(12);
+    expect(
+      inspectorRowPresentation(levels[1].rows[0], shadowcaster, "down", levels[1])
+        .facts,
+    ).toContain("Printed level 12");
+  });
+
+  it("neutralizes only an explicit anchor without mutating a narrowed input", () => {
+    const scoped = {
+      ...owner,
+      target: { ...source, visit_scope: "Wizard" },
+      optionCount: 5,
+    };
+    expect(graphAnchor(scoped)).toBe(scoped);
+    const broad = graphAnchor(scoped, {
+      subject: source,
+      title: "Natural Ambition",
+      witness: "anchor",
+      role: "provider",
+      option_count: 212,
+    });
+    expect(broad.optionCount).toBe(212);
+    expect(graphItemId(broad)).toBe(subjectId(source));
+    expect(scoped.optionCount).toBe(5);
   });
 });

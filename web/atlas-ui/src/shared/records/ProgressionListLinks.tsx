@@ -92,7 +92,8 @@ export function ListLinks({
             <ProgressionRelationshipIdentity
               title={<ListLink link={link} />}
               optionCount={
-                section !== "providers" && link.role === "decision"
+                section !== "providers" &&
+                (link.role === "decision" || link.role === "pool")
                   ? link.option_count
                   : undefined
               }
@@ -111,5 +112,42 @@ export function ListLinks({
         ))}
       </ul>
     </>
+  );
+}
+
+// One result can be offered on different terms. Each consequence owns a
+// destination and a count, while the surrounding row owns one record Read.
+export function ProgressionWays({
+  actions,
+  title,
+  visibleNotes,
+}: {
+  actions?: ProgressionLinkView[];
+  visibleNotes?: readonly string[];
+  title: string;
+}) {
+  if (!actions || actions.length < 2) return null;
+  return (
+    <ul className="record-progression__relations">
+      {actions.map((action) => (
+        <li
+          key={JSON.stringify([action.witness, action.subject, action.visit_scope])}
+          className="record-progression__relation"
+        >
+          <ProgressionRelationshipIdentity
+            title={
+              <ListLink link={action} accessibleLabel={title + " · " + action.title} />
+            }
+            optionCount={action.option_count}
+          >
+            <Qualifications
+              notes={action.qualifications?.filter(
+                (note) => !visibleNotes?.includes(note),
+              )}
+            />
+          </ProgressionRelationshipIdentity>
+        </li>
+      ))}
+    </ul>
   );
 }

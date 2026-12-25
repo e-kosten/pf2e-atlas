@@ -708,3 +708,48 @@
   a[data-progression-subject] {
   font-weight: inherit;
 }
+
+.progression-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-control) var(--space-group);
+  overflow-wrap: anywhere;
+}
+.progression-list-reading > .progression-path {
+  margin-block-end: var(--space-group);
+}
+.record-progression :is(h2, h3) > a[data-progression-subject] {
+  font: inherit;
+}
+.progression-path__label,
+.progression-path__exits {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-group);
+}
+.progression-path__field {
+  flex: 1 1 14rem;
+  max-inline-size: 28rem;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-micro);
+}
+
+.progression-path__caption,
+.progression-path__selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-control);
+}
+.progression-path__caption {
+  justify-content: space-between;
+}
+.progression-path__selection {
+  padding-inline-start: var(--space-control);
+  overflow-wrap: anywhere;
+}

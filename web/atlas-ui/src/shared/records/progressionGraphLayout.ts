@@ -619,6 +619,11 @@ function renderLayout(
       : (relation.access
           ?.filter((route) => treatment !== "prerequisite" || route.kind !== "offer")
           .map(describe) ?? []);
+    const labels = [
+      ...new Set(
+        relation.access?.flatMap(({ path }) => (path?.label ? [path.label] : [])),
+      ),
+    ];
     const roles = connectionRoles(relation);
     const types =
       treatment === "multiple"
@@ -631,6 +636,7 @@ function renderLayout(
         ? `${target.label} references ${source.label}`
         : [
             ...types,
+            ...labels,
             ...(relation.accessOnly ? [] : [requirement]),
             ...new Set(routes),
           ].join(". "),

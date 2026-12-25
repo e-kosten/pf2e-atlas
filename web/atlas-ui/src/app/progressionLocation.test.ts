@@ -55,12 +55,13 @@ it("preserves one complete provider, contributor and result across canonicalizat
   ).toEqual({ record: focus.target, view: "list" });
 });
 
-it("round-trips an opaque path separately from its record, fact or choice", () => {
+it("round-trips an opaque path separately from its record, fact, pool or choice", () => {
   const visit_scope = 'v1:{"member":"deities:Tórag","fact":"individual"}';
   for (const subject of [
     { kind: "record", record_key: "deities:torag", visit_scope },
     { kind: "requirement", key: "specific worship", visit_scope },
     { kind: "choice", key: "deity", visit_scope },
+    { kind: "pool", key: "pool:deities", visit_scope },
   ] as const) {
     const search = progressionSearch(subject, "graph");
     expect(search.scope).toMatch(/^[A-Za-z0-9_-]+$/);
@@ -71,6 +72,18 @@ it("round-trips an opaque path separately from its record, fact or choice", () =
   }
 });
 it.each([
+  { pool: "YQ", requirement: "Yg" },
+  { pool: "YQ", choice: "Yg" },
+  { pool: "YQ", record: "a:b" },
+  { pool: ["YQ", "Yg"] },
+  {
+    pool: "YQ",
+    contributor: "a:b",
+    decision: "/chosen",
+    role: "offers",
+    target: "c:d",
+  },
+  { pool: "YR" },
   { choice: "YQ", requirement: "Yg" },
   { choice: "YQ", record: "a:b" },
   { choice: ["YQ", "Yg"] },
@@ -80,4 +93,20 @@ it.each([
   { choice: "YQ", scope: "a".repeat(6000) },
 ])("rejects conflicting or damaged paths %j", (search) => {
   expect(progressionLocation(search)).toEqual({ invalid: true });
+});
+
+it("bounds both opaque pool keys and answers in decoded UTF-8 bytes", () => {
+  const longest = "界".repeat(1365) + "a";
+  const target = { kind: "pool", key: longest, visit_scope: longest } as const;
+  const search = canonicalRouteSearch("progression", progressionSearch(target, "list"));
+  expect(progressionLocation(search)).toEqual({ subject: target, mode: "list" });
+  expect(() => progressionSearch({ ...target, key: longest + "x" })).toThrow(
+    RangeError,
+  );
+  expect(() => progressionSearch({ ...target, visit_scope: longest + "x" })).toThrow(
+    RangeError,
+  );
+  expect(progressionLocation({ ...search, pool: btoa("a".repeat(4097)) })).toEqual({
+    invalid: true,
+  });
 });

@@ -51,6 +51,7 @@ export function ProgressionInspectorGroup({
   total,
   shown,
   draw,
+  drawLabel,
   remove,
   toggle,
   highlight,
@@ -64,6 +65,7 @@ export function ProgressionInspectorGroup({
   total?: number;
   shown: number;
   draw?: Command;
+  drawLabel?: string;
   remove?: Command;
   toggle: () => void;
   highlight: (active: boolean) => void;
@@ -124,7 +126,9 @@ export function ProgressionInspectorGroup({
               {draw && (
                 <GraphCommand
                   action="draw"
-                  label={remove || shown ? "Draw remaining" : "Draw on graph"}
+                  label={
+                    remove || shown ? "Draw remaining" : (drawLabel ?? "Draw on graph")
+                  }
                   scope={label}
                   command={draw}
                 />

@@ -60,6 +60,9 @@ type AbilityFrame = {
     identity: string;
     tab?: RecordExploreTab;
     visit?: string;
+    owner?: string;
+    inner?: boolean;
+    bookmark?: import("../../shared/records/embeddedProgressionVisit").EmbeddedBookmark;
     readIndex?: number;
   };
 };
@@ -347,13 +350,15 @@ export function CharacterRuleLinksModal({
     if (mode === "read") {
       readDocument();
     } else if (modalOpen && localFrame && exploreIdentity && !exploring) {
+      const visit = crypto.randomUUID();
       const frame = {
         ...localFrame,
         explore: {
           identity: exploreIdentity,
           tab,
           readIndex: history?.location.state.__TSR_index,
-          visit: crypto.randomUUID(),
+          visit,
+          owner: visit,
         },
       };
       abilityHistory.enter(localFrame, frame);
@@ -442,8 +447,11 @@ export function CharacterRuleLinksModal({
                     active: modalOpen && view?.kind === "read",
                     abilityKey: view?.abilityKey,
                     visit: exploring ? explore?.visit : undefined,
+                    owner: exploring ? explore?.owner : undefined,
+                    inner: explore?.inner,
+                    bookmark: exploring ? explore?.bookmark : undefined,
                     registerNested,
-                    push(visit) {
+                    push(visit, bookmark, replace) {
                       if (
                         !exploring ||
                         !localFrame ||
@@ -451,8 +459,12 @@ export function CharacterRuleLinksModal({
                         currentFrame.current !== localFrame
                       )
                         return;
-                      const next = { ...localFrame, explore: { ...explore, visit } };
-                      abilityHistory.enter(localFrame, next);
+                      const next = {
+                        ...localFrame,
+                        explore: { ...explore, visit, bookmark, inner: true },
+                      };
+                      if (replace) abilityHistory.replaceFrame(next);
+                      else abilityHistory.enter(localFrame, next);
                       showFrame(next);
                     },
                   },

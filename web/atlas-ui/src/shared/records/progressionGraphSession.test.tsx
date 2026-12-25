@@ -2,23 +2,32 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type {
+  ProgressionAccessEntryView,
+  ProgressionChoiceSourceView,
   ProgressionEntryView,
+  ProgressionSubjectRequest,
+  ProgressionSubjectResponse,
   ProgressionRequest,
   ProgressionRequirementView,
   ProgressionView,
 } from "../../generated/atlas";
+import { emptyPathContext, membershipContextPage } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
 import type { GraphContents } from "./progressionGraphModel";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import {
   type BranchInspection,
   useOpeningInspection,
+  transferGraph,
+  type GraphVisitSnapshot,
+  type ProgressionGraphRoot,
   useProgressionGraph,
 } from "./progressionGraphSession";
 import {
   recordProgressionRoot,
   type ProgressionGraphRootRead,
 } from "./recordExploreQueries";
+import { graphInspectionTarget } from "./progressionGraphVisit";
 import { rootNavigation } from "./useReferenceReading";
 
 const tab = vi.hoisted(() => ({ active: true }));
@@ -27,10 +36,12 @@ vi.mock("../../app/DesktopTabContext", async (original) => ({
   useDesktopTab: () => tab,
 }));
 
+const getProgressionSubject = vi.hoisted(() => vi.fn());
 const getProgression = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   getProgression,
+  getProgressionSubject,
 }));
 vi.mock("./progressionGraphCards", () => ({
   measureProgressionCards: async ({ items }: GraphContents) =>
@@ -65,24 +76,22 @@ function graphRoot(prerequisites: ProgressionRequirementView[] = []) {
 }
 
 function runGraph(recordRoot: ProgressionGraphRootRead) {
+  return runGraphRoot({
+    kind: "record",
+    detail: recordProgressionRoot(detail),
+    recordRoot,
+    incomingSettled: true,
+  });
+}
+
+function runGraphRoot(root: ProgressionGraphRoot) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   }
-  const hook = renderHook(
-    () =>
-      useProgressionGraph(
-        {
-          kind: "record",
-          detail: recordProgressionRoot(detail),
-          recordRoot,
-          incomingSettled: true,
-        },
-        "visit",
-        surface,
-      ),
-    { wrapper: Wrapper },
-  );
+  const hook = renderHook(() => useProgressionGraph(root, "visit", surface), {
+    wrapper: Wrapper,
+  });
   return {
     ...hook,
     client,
@@ -113,6 +122,7 @@ function emptyBranch(request: ProgressionRequest) {
 
 beforeEach(() => {
   getProgression.mockReset();
+  getProgressionSubject.mockReset().mockImplementation(emptyPathContext);
 });
 
 it("opens new inspector rows together without hiding drawn rows or restarting on retry", () => {
@@ -166,6 +176,35 @@ it("opens new inspector rows together without hiding drawn rows or restarting on
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("reveals prepared answers immediately while Required by is pending", () => {
+  const branch: BranchInspection = {
+    pending: true,
+    rows: [
+      {
+        choice: {
+          id: "answer",
+          kind: "access",
+          source: "origin",
+          target: "member",
+          label: "Class feat",
+          item: { kind: "record", label: "Class feat", navigation: target },
+          route: {
+            kind: "build_link",
+            id: "answer",
+            role: "membership",
+            label: "Member",
+            level: null,
+            evidence: null,
+          },
+        },
+      },
+    ],
+  };
+  const hook = renderHook(() => useOpeningInspection("active", branch, true));
+  expect(hook.result.current).toBe(branch);
+  hook.unmount();
 });
 
 it("leaves the previous inspector's focus behind when selecting a different card", async () => {
@@ -467,6 +506,215 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
         read: expect.objectContaining({ kind: "prerequisites" }),
       }),
     );
+  } finally {
+    graph.close();
+  }
+});
+
+it("retains the source frame without borrowing another answer's inspector or generation", async () => {
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    emptyBranch(request),
+  );
+  const graph = runGraph(graphRoot());
+  try {
+    await waitFor(() => expect(graph.result.current.frame).toBeDefined());
+    const generation = detail.artifact_generation;
+    const frame = graph.result.current.frame!;
+    const source = { kind: "record" as const, record_key: subject.record_key };
+    const wizard = { ...source, visit_scope: "wizard" };
+    const fighter = { ...source, visit_scope: "fighter" };
+    const anchor = {
+      subject: source,
+      title: "Natural Ambition",
+      witness: "offer",
+      role: "provider" as const,
+      option_count: 212,
+    };
+    const before: GraphVisitSnapshot = {
+      generation,
+      frame,
+      active: { anchor: frame.graph.anchor, target: wizard },
+      disclosures: new Map([["wizard", true]]),
+      bookmark: { entry: { inspectorTop: 41 }, fullscreen: true },
+    };
+    expect(graphInspectionTarget(before)).toEqual(wizard);
+    expect(transferGraph(before, wizard, anchor, generation)).toBe(before);
+    expect(transferGraph(before, wizard, undefined, generation)).toBeUndefined();
+    expect(
+      transferGraph(
+        before,
+        wizard,
+        { ...anchor, visit_scope: "unrelated" },
+        generation,
+      ),
+    ).toBeUndefined();
+    expect(transferGraph(before, fighter, undefined, generation)).toBeUndefined();
+    expect(transferGraph(before, fighter, anchor, "expired")).toBeUndefined();
+    expect(
+      transferGraph(
+        { ...before, staleError: new Error("stale") },
+        fighter,
+        anchor,
+        generation,
+      ),
+    ).toBeUndefined();
+    const after = transferGraph(before, fighter, anchor, generation)!;
+    expect(after.frame).toBe(before.frame);
+    expect(graphInspectionTarget(after)).toEqual(fighter);
+    expect(after.disclosures).toBeUndefined();
+    expect(after.bookmark).toMatchObject({
+      entry: { inspectorTop: 0 },
+      fullscreen: true,
+    });
+    expect(before.bookmark?.entry?.inspectorTop).toBe(41);
+    expect(graphInspectionTarget(before)).toEqual(wizard);
+  } finally {
+    graph.close();
+  }
+});
+
+it("draws confirmed pool members during a delayed continuation and retries only the missing page", async () => {
+  const pool = { kind: "pool" as const, key: "pool:elf" };
+  const member = (
+    title: string,
+    navigation: typeof target,
+  ): ProgressionAccessEntryView => ({
+    id: "member:" + navigation.record_key,
+    title,
+    navigation,
+    requirements: { kind: "included", tree: [], witnesses: [] },
+    context: [],
+    routes: [],
+  });
+  const source = (
+    label: string,
+    navigation: typeof target,
+    visit_scope?: string,
+  ): ProgressionChoiceSourceView => ({
+    provider: {
+      label,
+      navigation,
+      subject: { kind: "record", record_key: navigation.record_key },
+    },
+    choice: {
+      subject: pool,
+      title: "Elf feats",
+      role: "pool",
+      witness: navigation.record_key,
+      visit_scope,
+    },
+  });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let attempts = 0;
+  const reads: ProgressionSubjectRequest["read"][] = [];
+  getProgression.mockImplementation(emptyBranch);
+  getProgressionSubject.mockImplementation(
+    async (request: ProgressionSubjectRequest): Promise<ProgressionSubjectResponse> => {
+      const { read, key, artifact_generation } = request;
+      if (read.kind === "path_context") return emptyPathContext(request);
+      reads.push(read);
+      if (read.kind === "choice_sources")
+        return {
+          key,
+          artifact_generation,
+          result: { ...read, page: { entries: [source("Native", subject)] } },
+        };
+      if (read.kind !== "choice_options") throw new Error("Unexpected subject read");
+      if (++attempts === 1) {
+        await held;
+        throw new Error("member page failed");
+      }
+      return {
+        key,
+        artifact_generation,
+        result: { ...read, page: { entries: [member("Second", prerequisite)] } },
+      };
+    },
+  );
+  const graph = runGraphRoot({
+    kind: "choice",
+    generation: detail.artifact_generation,
+    subject: pool,
+    overview: {
+      kind: "choice_overview",
+      node: { label: "Elf feats", subject: pool, option_count: 2 },
+      sources: { entries: [source("Restricted", target, "adopted")], next_offset: 1 },
+      options: { entries: [member("First", target)], next_offset: 1 },
+    },
+  });
+  const branch = () => graph.result.current.inspection.get("down");
+  try {
+    await waitFor(() =>
+      expect(
+        graph.result.current.inspection.get("up")?.rows.map((r) => r.choice.label),
+      ).toEqual(["Native"]),
+    );
+    expect(branch()?.pending).toBe(true);
+    const first = branch()!.rows[0].choice;
+    act(() =>
+      graph.result.current.operate(
+        graph.result.current.selected,
+        "down",
+        () => {},
+        first,
+      ),
+    );
+    await waitFor(() => expect(branch()?.rows[0].connector).toBeTruthy());
+    release();
+    await waitFor(() => expect(branch()?.error?.message).toBe("member page failed"));
+    expect(branch()?.rows[0].connector).toBeTruthy();
+    act(() => graph.result.current.retryInspection("down"));
+    await waitFor(() =>
+      expect(branch()?.rows.map((r) => r.choice.label)).toEqual(["First", "Second"]),
+    );
+    expect(branch()?.rows[0].connector).toBeTruthy();
+    expect(branch()?.rows[1].connector).toBeUndefined();
+    expect(branch()?.error).toBeUndefined();
+    expect(reads.filter((read) => read.kind === "choice_sources")).toEqual([
+      { kind: "choice_sources", offset: 1 },
+    ]);
+    expect(reads.filter((read) => read.kind === "choice_options")).toEqual([
+      { kind: "choice_options", offset: 1 },
+      { kind: "choice_options", offset: 1 },
+    ]);
+  } finally {
+    release();
+    graph.close();
+  }
+});
+
+it("keeps the first incoming memberships while retrying only their missing page", async () => {
+  const reads: number[] = [];
+  getProgression.mockImplementation(emptyBranch);
+  getProgressionSubject.mockImplementation(
+    async (request: ProgressionSubjectRequest): Promise<ProgressionSubjectResponse> => {
+      if (request.read.kind !== "path_context") throw new Error("Unexpected read");
+      const offset = request.read.membership_offset ?? 0;
+      reads.push(offset);
+      if (offset && reads.length === 2) throw new Error("Membership page failed");
+      return membershipContextPage(request);
+    },
+  );
+  const graph = runGraph(graphRoot());
+  const branch = () => graph.result.current.inspection.get("up");
+  const labels = () => branch()?.rows.map((row) => row.choice.label);
+  try {
+    await waitFor(() =>
+      expect(branch()?.error?.message).toBe("Membership page failed"),
+    );
+    expect(labels()).toHaveLength(12);
+    act(() => graph.result.current.retryInspection("up"));
+    await waitFor(() => expect(labels()).toHaveLength(25));
+    expect(branch()?.rows[24].choice.item.target).toEqual({
+      kind: "pool",
+      key: "pool:25",
+      visit_scope: "membership:25",
+    });
+    expect(branch()?.error).toBeUndefined();
+    expect(reads).toEqual([0, 12, 12, 24]);
   } finally {
     graph.close();
   }

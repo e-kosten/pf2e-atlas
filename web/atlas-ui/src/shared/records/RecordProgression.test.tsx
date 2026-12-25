@@ -30,6 +30,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { RouterTestContext } from "../../test/router";
+import { emptyPathContext, membershipContextPage } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
 import { ContentFields } from "./RecordPresentation";
 import ProgressionGraph from "./ProgressionGraph";
@@ -61,11 +62,15 @@ vi.mock("./ProgressionGraphCanvas", () => ({
   ),
 }));
 
+const pathRead = vi.hoisted(() =>
+  vi.fn<typeof import("../../api/atlasApi").getProgressionSubject>(),
+);
 const getProgression = vi.hoisted(() => vi.fn());
 const getRelatedRecords = vi.hoisted(() => vi.fn());
 const getRecordDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
+  getProgressionSubject: pathRead,
   getProgression: (request: ProgressionRequest, signal: AbortSignal) => {
     if (request.read.kind === "family")
       return Promise.resolve(
@@ -204,6 +209,7 @@ function setup(key: string, onReload?: () => void) {
 }
 
 beforeEach(() => {
+  pathRead.mockReset().mockImplementation(emptyPathContext);
   getProgression.mockReset();
   getRecordDetail.mockReset();
   getRelatedRecords.mockReset();
@@ -1502,7 +1508,19 @@ it("reads only prerequisite branches under Prerequisites and separates subject a
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     if (request.read.kind === "overview")
       return overview(request, {
-        prerequisites: [{ ...buddingSpeaker, has_prerequisites: true }],
+        prerequisites: [
+          {
+            ...buddingSpeaker,
+            has_prerequisites: true,
+            destination: {
+              subject: { kind: "record", record_key: heritage.record_key },
+              role: "reference",
+              title: buddingSpeaker.label,
+              witness: "specific",
+              visit_scope: "qualified",
+            },
+          },
+        ],
       });
     const prerequisites =
       request.record_key === heritage.record_key
@@ -1542,11 +1560,11 @@ it("reads only prerequisite branches under Prerequisites and separates subject a
   expect(
     getProgression.mock.calls
       .filter(([request]) => request.read.kind !== "graph")
-      .map(([request]) => [request.record_key, request.read.kind]),
+      .map(([request]) => [request.record_key, request.read.kind, request.visit_scope]),
   ).toEqual([
-    [speaker.record_key, "overview"],
-    [heritage.record_key, "prerequisites"],
-    [training.record_key, "prerequisites"],
+    [speaker.record_key, "overview", undefined],
+    [heritage.record_key, "prerequisites", "qualified"],
+    [training.record_key, "prerequisites", undefined],
   ]);
 });
 
@@ -1792,7 +1810,16 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
                 level: 1,
                 option_count: 8,
                 has_prerequisite_dependents: true,
-                visit_scope: route,
+                actions: [
+                  {
+                    witness: "training",
+                    role: "decision",
+                    title: "Speaker Training",
+                    subject: { kind: "record", record_key: training.record_key },
+                    visit_scope: route,
+                    option_count: 8,
+                  },
+                ],
                 context: [],
                 requirements: {
                   kind: "included",
@@ -1887,7 +1914,7 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
   fireEvent.click(candidate);
   expect(await screen.findByText("Through Speaker")).toBeVisible();
   expect(screen.getByRole("link", { name: "Starting benefit" })).toBeVisible();
-  const full = () => screen.getByRole("link", { name: "Open full progression" });
+  const full = () => screen.getByRole("link", { name: "Open this path in Characters" });
   expect(full()).toHaveAttribute(
     "href",
     expect.stringMatching(/record=.+&scope=.+&view=list/),
@@ -1959,4 +1986,28 @@ it("rejects a reverse choice without its traced route and a mismatched linked op
     }),
   );
   await expect(read()).rejects.toThrow("Invalid progression response");
+});
+
+it("continues reverse memberships in Explore while keeping the reader and each scoped path", async () => {
+  pathRead.mockImplementation(membershipContextPage);
+  getProgression.mockImplementation(async (request: ProgressionRequest) =>
+    overview(request),
+  );
+  const { router } = setup(speaker.record_key);
+  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
+  const section = await screen.findByRole("region", { name: "Belongs to" });
+  const last = await within(section).findByRole("link", { name: "Collection 25" });
+  expect(last).toHaveAttribute(
+    "href",
+    expect.stringMatching(/pool=.+&scope=.+&view=list/),
+  );
+  expect(within(section).getAllByRole("link")).toHaveLength(25);
+  expect(pathRead.mock.calls.map(([request]) => request.read)).toEqual(
+    [undefined, 12, 24].map((membership_offset) => ({
+      kind: "path_context",
+      subject: { kind: "record", record_key: speaker.record_key },
+      membership_offset,
+    })),
+  );
+  expect(router.latestLocation.pathname).toBe("/records/" + speaker.record_key);
 });

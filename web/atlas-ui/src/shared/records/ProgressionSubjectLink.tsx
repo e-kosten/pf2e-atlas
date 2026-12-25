@@ -8,7 +8,8 @@ import {
 } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import type { ProgressionMode, ProgressionFocus } from "../../app/progressionLocation";
-import type { RecordNavigationView } from "../../generated/atlas";
+import type { PathEdit } from "./progressionContextQueries";
+import type { ProgressionLinkView, RecordNavigationView } from "../../generated/atlas";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 
 export type SubjectActivation = {
@@ -20,6 +21,8 @@ export type SubjectActivation = {
   trigger: HTMLElement;
   sourceId: string;
   focus?: ProgressionFocus;
+  edit?: { change: PathEdit; multiple: boolean };
+  recovery?: ProgressionLinkView;
 };
 
 export const ProgressionActivation = createContext<{
@@ -29,6 +32,7 @@ export const ProgressionActivation = createContext<{
   activate: (intent: SubjectActivation) => void;
   browse: (trigger: HTMLElement) => void;
   retry: () => void;
+  reload?: () => void;
   cancel: () => number;
   revision: number;
   isCurrent: (revision: number) => boolean;
@@ -120,7 +124,10 @@ export function ProgressionSubjectLink({
 
 export function ProgressionPreparationStatus({ message }: { message?: string }) {
   const pending = useContext(ProgressionActivation)?.pending;
-  const text = pending && !pending.failed ? `Opening ${pending.label}…` : message;
+  const text =
+    pending && !pending.failed && !pending.recovery
+      ? `${pending.edit ? "Updating" : "Opening"} ${pending.label}…`
+      : message;
   const visible = useDelayedLoading(Boolean(text), pending);
   return visible && text ? (
     <div className="progression-preparation-status" role="status" title={text}>

@@ -16,7 +16,8 @@ import { recordReadingVisit } from "./recordExploreLocation";
 
 type VisitSubject =
   RecordNavigationView | ProgressionTarget | { kind: "results"; tab: string };
-type VisitFamily = "view" | "expanded" | "graph" | "finder" | "position";
+type VisitFamily =
+  "view" | "expanded" | "graph" | "finder" | "position" | "member-expansion";
 type VisitGroup = ReturnType<typeof visitGroup>;
 export type ProgressionFeatLevel = "any" | number | null;
 
@@ -38,6 +39,7 @@ export type ProgressionOpener = (
   | { modifier?: false; href: string; occurrence: number; header?: boolean }
 ) & {
   full?: boolean;
+  input?: string;
   entry: string;
   scroll?: number;
   offset?: number;
@@ -48,7 +50,12 @@ export type ProgressionOpener = (
   };
   section?: { key: QueryKey; data: InfiniteData<unknown> };
 };
-type VisitOwner = { group: VisitGroup; mounted: number; opener?: ProgressionOpener };
+type VisitOwner = {
+  group: VisitGroup;
+  mounted: number;
+  opener?: ProgressionOpener;
+  stopWatching?: () => void;
+};
 type PendingFollow = { client: QueryClient; source: VisitOwner; cancel: () => void };
 type FollowDestination = {
   client: QueryClient;
@@ -183,7 +190,10 @@ export function retainProgressionVisit(
   }
   const group = visitGroup(visit, generation, selection);
   const key = hashKey(group);
-  const owner = visits.get(key) ?? { group, mounted: 0 };
+  const index = router.history.location.state.__TSR_index;
+  const owner: VisitOwner = visits.get(key) ?? { group, mounted: 0 };
+  owner.stopWatching?.();
+  owner.stopWatching = undefined;
   owner.mounted++;
   visits.delete(key);
   visits.set(key, owner);
@@ -196,9 +206,18 @@ export function retainProgressionVisit(
     // A long-mounted visit just departed. Its bookmark is now the newest inactive one.
     retained.delete(key);
     retained.set(key, owner);
+    // A push after Back discards the old forward entries. Their canvases
+    // and openers must not take up space in the bounded visit history.
+    owner.stopWatching = router.history.subscribe(({ action, location }) => {
+      if (action.type !== "PUSH" || location.state.__TSR_index > index) return;
+      owner.stopWatching?.();
+      retained.delete(key);
+      client.removeQueries({ queryKey: owner.group });
+    });
     const inactive = [...retained].filter(([, visit]) => visit.mounted === 0);
     const excess = Math.max(0, inactive.length - inactiveVisitLimit);
     for (const [oldKey, old] of inactive.slice(0, excess)) {
+      old.stopWatching?.();
       retained.delete(oldKey);
       client.removeQueries({ queryKey: old.group });
     }
@@ -215,7 +234,10 @@ export function discardProgressionVisits(router: AtlasRouter, client: QueryClien
   clients?.delete(client);
   const owners = [...visits.values()];
   visits.clear();
-  for (const { group } of owners) client.removeQueries({ queryKey: group });
+  for (const { group, stopWatching } of owners) {
+    stopWatching?.();
+    client.removeQueries({ queryKey: group });
+  }
 }
 
 export function followProgressionVisit<View, Graph>(

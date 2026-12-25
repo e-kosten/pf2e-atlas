@@ -60,6 +60,8 @@ declare module "@tanstack/react-router" {
     atlasReadingDismissal?: string;
     atlasProgressionFollow?: string;
     atlasEmbeddedProgression?: string;
+    atlasEmbeddedRoot?: string;
+    atlasEmbeddedBookmark?: import("../shared/records/embeddedProgressionVisit").EmbeddedBookmark;
     atlasProgressionVisit?: string;
     atlasProgressionResultsVisit?: string;
     atlasProgressionResultsOrigin?: import("./progressionLocation").ProgressionResultsOrigin;

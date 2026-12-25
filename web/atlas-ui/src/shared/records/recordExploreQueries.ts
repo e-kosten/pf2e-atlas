@@ -1,3 +1,4 @@
+import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
   CancelledError,
   isCancelledError,
@@ -52,6 +53,7 @@ type ProgressionResponse<Kind extends ProgressionReadKind> = ProgressionView & {
 };
 
 export type ProgressionOverview = ProgressionResponse<"overview">;
+export type ProgressionContributionRead = ProgressionResponse<"contribution">;
 export type ProgressionGraphRootRead = ProgressionResponse<"graph_root">;
 
 function changedGeneration() {
@@ -824,6 +826,7 @@ export async function prepareProgressionList(
   rememberedLevel?: ProgressionFeatLevel,
   heritageLevels?: Readonly<Record<string, ProgressionFeatLevel>>,
   visitScope?: string,
+  stageOptions = false,
 ) {
   const queries = progressionListQueries(recordKey, generation, visitScope);
   const cache = client.getQueryCache();
@@ -853,6 +856,17 @@ export async function prepareProgressionList(
   );
   const required: Promise<unknown>[] = [];
   for (const section of selection.sections) {
+    if (stageOptions && section.kind === "access-pool") {
+      const options = progressionAccessQuery(
+        recordKey,
+        generation,
+        { kind: "access", access_pool: section.pool.kind },
+        false,
+        visitScope,
+      );
+      required.push(client.fetchInfiniteQuery(options));
+      track(options.queryKey);
+    }
     if (section.kind !== "feats") continue;
     const options = progressionFeatGroupsQuery(
       recordKey,
@@ -876,16 +890,22 @@ export async function prepareProgressionList(
   }
   for (const section of Object.values(selection.connections)) {
     if (!section.enabled) continue;
-    void client.prefetchInfiniteQuery(
-      progressionConnectionsQuery(
-        client,
-        recordKey,
-        generation,
-        section.direction,
-        section.scope,
-        visitScope,
-      ),
+    const options = progressionConnectionsQuery(
+      client,
+      recordKey,
+      generation,
+      section.direction,
+      section.scope,
+      visitScope,
     );
+    if (
+      stageOptions &&
+      section.direction === "outgoing" &&
+      (section.scope === "outcomes" || section.scope === "declared_grants")
+    ) {
+      required.push(client.fetchInfiniteQuery(options));
+      track(options.queryKey);
+    } else void client.prefetchInfiniteQuery(options);
   }
   await Promise.all(required);
   validate();
@@ -899,7 +919,7 @@ export type RequirementOverview = Extract<
 
 type SubjectContext = { scope?: string };
 
-async function readSubject(
+export async function readSubject(
   key: string,
   generation: string,
   read: ProgressionSubjectRead,
@@ -1112,12 +1132,28 @@ function validOptions(
   );
 }
 
+type ChoiceTarget = Exclude<ProgressionTarget, { kind: "record" }>;
+
+function validPoolMembers(page: ProgressionAccessPageView, offset: number) {
+  return (
+    validPage(page, offset) &&
+    page.entries.every(
+      ({ navigation, requirements, routes }) =>
+        !!navigation.record_key &&
+        requirements?.kind === "included" &&
+        routes.every((route) => route.target === navigation.record_key),
+    )
+  );
+}
+
 function validSource(
-  key: string,
+  owner: ChoiceTarget,
   { choice, provider, via }: ProgressionChoiceSourceView,
 ) {
   return (
-    validChoiceLink(choice, key) &&
+    (owner.kind !== "choice"
+      ? choice.subject.kind === owner.kind && choice.subject.key === owner.key
+      : validChoiceLink(choice, owner.key)) &&
     provider.subject.kind === "record" &&
     provider.subject.record_key === provider.navigation?.record_key &&
     (!via ||
@@ -1126,15 +1162,25 @@ function validSource(
   );
 }
 
-function validSources(key: string, page: ProgressionChoiceSourcesView, offset = 0) {
+function validSources(
+  owner: ChoiceTarget,
+  page: ProgressionChoiceSourcesView,
+  offset = 0,
+) {
   return (
-    validPage(page, offset) && page.entries.every((item) => validSource(key, item))
+    validPage(page, offset) && page.entries.every((item) => validSource(owner, item))
   );
 }
 
-export function choiceOverviewQuery(key: string, generation: string, scope?: string) {
+export function choiceOverviewQuery(
+  key: string,
+  generation: string,
+  scope?: string,
+  kind: ChoiceTarget["kind"] = "choice",
+) {
+  const owner = { kind, key, visit_scope: scope };
   return queryOptions({
-    queryKey: ["progression-choice", generation, key, scope, "overview"],
+    queryKey: ["progression-choice", generation, owner, "overview"],
     meta: boundReferenceMeta(generation),
     staleTime: Infinity,
     retry: false,
@@ -1148,24 +1194,55 @@ export function choiceOverviewQuery(key: string, generation: string, scope?: str
       );
       if (
         result.kind !== "choice_overview" ||
-        result.node.subject.kind !== "choice" ||
+        result.node.subject.kind !== kind ||
         result.node.subject.key !== key ||
-        result.node.navigation != null ||
+        (kind !== "requirement" && result.node.navigation != null) ||
         result.node.visit_scope !== scope ||
         (result.active && result.active.choice.visit_scope !== scope) ||
-        !validSources(key, result.sources) ||
-        Boolean(result.active) !== Boolean(result.options) ||
-        (result.active && (!scope || !validSource(key, result.active))) ||
-        (result.options &&
-          !validOptions(
-            result.options,
-            0,
-            result.active?.provider.navigation?.record_key,
-            key,
-          ))
+        !validSources(owner, result.sources) ||
+        (result.active && (!scope || !validSource(owner, result.active))) ||
+        (kind !== "choice"
+          ? !result.options || !validPoolMembers(result.options, 0)
+          : Boolean(result.active) !== Boolean(result.options) ||
+            (result.options &&
+              !validOptions(
+                result.options,
+                0,
+                result.active?.provider.navigation?.record_key,
+                key,
+              )))
       )
         throw invalidProgressionResponse();
       return result;
+    },
+  });
+}
+
+export function choiceSourcePageQuery(
+  owner: ChoiceTarget,
+  generation: string,
+  offset: number,
+) {
+  return queryOptions({
+    queryKey: ["progression-choice", generation, owner, "source-page", offset],
+    meta: boundReferenceMeta(generation),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { result } = await readSubject(
+        owner.key,
+        generation,
+        { kind: "choice_sources", offset },
+        signal,
+        { scope: owner.visit_scope },
+      );
+      if (
+        result.kind !== "choice_sources" ||
+        result.offset !== offset ||
+        !validSources(owner, result.page, offset)
+      )
+        throw invalidProgressionResponse();
+      return result.page;
     },
   });
 }
@@ -1175,37 +1252,26 @@ export function choiceSourcesQuery(
   generation: string,
   scope: string | undefined,
   first: ProgressionChoiceSourcesView,
+  kind: ChoiceTarget["kind"] = "choice",
 ) {
+  const owner = { kind, key, visit_scope: scope };
   return infiniteQueryOptions({
-    queryKey: ["progression-choice", generation, key, scope, "sources"],
+    queryKey: ["progression-choice", generation, owner, "sources"],
     meta: boundReferenceMeta(generation),
     initialData: { pages: [first], pageParams: [0] },
     initialPageParam: 0,
     staleTime: Infinity,
     retry: false,
-    queryFn: async ({ signal, pageParam: offset }) => {
-      if (!offset) return first;
-      const { result } = await readSubject(
-        key,
-        generation,
-        { kind: "choice_sources", offset },
-        signal,
-        { scope },
-      );
-      if (
-        result.kind !== "choice_sources" ||
-        result.offset !== offset ||
-        !validSources(key, result.page, offset)
-      )
-        throw invalidProgressionResponse();
-      return result.page;
-    },
+    queryFn: ({ client, pageParam: offset }) =>
+      offset
+        ? client.fetchQuery(choiceSourcePageQuery(owner, generation, offset))
+        : first,
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
 }
 
 export function optionPagesQuery(
-  owner: { kind: "record"; record_key: string } | { kind: "choice"; key: string },
+  owner: ProgressionTarget,
   generation: string,
   scope: string | undefined,
   first: ProgressionAccessPageView,
@@ -1215,7 +1281,7 @@ export function optionPagesQuery(
     queryKey:
       owner.kind === "record"
         ? ["progression", generation, owner.record_key, "direct-options", scope]
-        : ["progression-choice", generation, owner.key, scope, "options"],
+        : ["progression-choice", generation, owner.kind, owner.key, scope, "options"],
     meta: boundReferenceMeta(generation),
     initialData: { pages: [first], pageParams: [0] },
     initialPageParam: 0,
@@ -1289,10 +1355,7 @@ export async function prepareProgression(
 }
 
 export function decisionPageQuery(
-  owner: Extract<
-    import("../../app/progressionLocation").ProgressionTarget,
-    { kind: "choice" | "record" }
-  >,
+  owner: ProgressionTarget,
   generation: string,
   first: ProgressionAccessPageView,
   offset: number,
@@ -1308,7 +1371,7 @@ export function decisionPageQuery(
         generation,
         owner.visit_scope,
         first,
-        first.entries[0]?.routes[0].provider,
+        first.entries[0]?.routes[0]?.provider,
         offset,
         signal,
       ),
@@ -1316,7 +1379,7 @@ export function decisionPageQuery(
 }
 
 async function readDecisionPage(
-  owner: { kind: "record"; record_key: string } | { kind: "choice"; key: string },
+  owner: ProgressionTarget,
   generation: string,
   scope: string | undefined,
   first: ProgressionAccessPageView,
@@ -1356,7 +1419,9 @@ async function readDecisionPage(
   if (
     result.kind !== "choice_options" ||
     result.offset !== offset ||
-    !validOptions(result.page, offset, provider, owner.key)
+    (owner.kind !== "choice"
+      ? !validPoolMembers(result.page, offset)
+      : !validOptions(result.page, offset, provider, owner.key))
   )
     throw invalidProgressionResponse();
   return result.page;

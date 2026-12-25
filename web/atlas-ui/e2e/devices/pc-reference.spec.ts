@@ -1865,7 +1865,7 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     });
     await expect(heading).toBeVisible();
     const full = explore.getByRole("link", {
-      name: "Open full progression in new tab",
+      name: "Open this path in Characters in a new tab",
     });
     await expect(full).toHaveAttribute("target", "_blank");
     await expect(full).toHaveAttribute("rel", /noopener/);

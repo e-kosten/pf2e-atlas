@@ -24,6 +24,8 @@ function cardType(item: GraphItem) {
 type ConnectionRole =
   | ProgressionRoute["kind"]
   | "decision"
+  | "membership"
+  | "pool"
   | "conditional_grant"
   | "conditional_access"
   | "prerequisite"
@@ -36,6 +38,8 @@ export type ConnectionTreatment = ConnectionRole | "multiple";
 
 export const connectionStyles = {
   build_link: { label: "Character choice", dash: "6 3" },
+  pool: { label: "Collection", dash: "7 2 1 2" },
+  membership: { label: "Membership", dash: "5 2 1 2" },
   fact: { label: "Character fact", dash: "4 3" },
   factContribution: { label: "Contributes toward", dash: "2 3" },
   prerequisite: { label: "Prerequisite", dash: undefined },
@@ -58,6 +62,11 @@ export const connectionStyles = {
 } satisfies Record<ConnectionTreatment, { label: string; dash: string | undefined }>;
 
 export function connectionRole(route: ProgressionRoute) {
+  if (
+    route.kind === "build_link" &&
+    (route.role === "membership" || route.role === "pool")
+  )
+    return route.role;
   if (
     route.kind === "build_link" &&
     (route.role === "fact" || route.role === "contribution")
@@ -117,6 +126,8 @@ export function accessLabel(route: ProgressionRoute) {
     conditional_access: label,
     conditional_grant: route.kind === "declared_grant" ? "Conditionally grants" : label,
     build_link: label,
+    membership: "Includes",
+    pool: label,
     fact: label,
     factContribution: label,
     effect: label,
