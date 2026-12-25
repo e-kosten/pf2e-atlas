@@ -512,8 +512,7 @@ pub(super) fn subject(
         candidate_page(
             retrieval,
             &scope.candidates(catalog, r),
-            r,
-            Some((&scope, &retrieval.answers)),
+            CandidateSource::Shared(r, &scope, &retrieval.answers),
             offset,
             counts,
         )
@@ -594,17 +593,26 @@ pub(super) fn valid_offset(offset: usize) -> bool {
 const NO_INITIAL_FEAT: &str =
     "No 1st-level feat lists this option as a prerequisite in the current reference.";
 
+/// Only a shared decision issues scoped member links. A local offer
+/// can have several witnesses, and a bonus feat uses the incoming selection.
+pub(super) enum CandidateSource<'a> {
+    Local(&'a [&'a BuildRoute]),
+    Initial(&'a BuildRoute),
+    Shared(&'a BuildRoute, &'a ChoiceScope, &'a super::paths::Answers),
+}
+
 pub(super) fn candidate_page(
     retrieval: &ChoiceProjection<'_>,
     all: &BTreeSet<RecordKey>,
-    route: &BuildRoute,
-    binding: Option<(&ChoiceScope, &super::paths::Answers)>,
+    source: CandidateSource<'_>,
     offset: usize,
     counts: bool,
 ) -> AppServiceResult<ProgressionAccessPageView> {
-    // Bind the decision and its validated inputs as one unit. A collection
-    // can share the catalog without sharing the provider's active answers.
-    let scope = binding.map(|(scope, _)| scope);
+    let binding = match source {
+        CandidateSource::Shared(route, scope, answers) => Some((route, scope, answers)),
+        _ => None,
+    };
+    let scope = binding.map(|(_, scope, _)| scope);
     let catalog = &retrieval.catalog;
     let neighbors = catalog
         .ordered(all)
@@ -618,20 +626,28 @@ pub(super) fn candidate_page(
     };
     let mut inputs = page::SelectedPage::load(retrieval, selection, &BTreeSet::new())?;
     let mut entries = Vec::new();
-    let provider = &route.provider;
     for key in neighbors {
-        let route = if route.decision.choice.is_none() {
-            catalog
-                .from_provider(provider)
-                .find(|r| r.decision.choice.is_none() && r.candidates.contains(&key))
-                .ok_or_else(invalid)?
-        } else {
-            route
+        let support = match source {
+            CandidateSource::Local(routes) => routes
+                .iter()
+                .copied()
+                .filter(|route| route.candidates.contains(&key))
+                .collect::<Vec<_>>(),
+            CandidateSource::Initial(route) | CandidateSource::Shared(route, ..) => vec![route],
         };
+        let route = *support.first().ok_or_else(invalid)?;
+        let provider = &route.provider;
         let requirements = inputs.coverage(&key, provider);
         let record = inputs.summaries.get(&key).ok_or_else(invalid)?;
         let level = display_level(record);
-        let mut qualifications = qualifications::qualifications(catalog, route, &key);
+        let mut qualifications = Vec::new();
+        for witness in &support {
+            for note in qualifications::qualifications(catalog, witness, &key) {
+                if !qualifications.contains(&note) {
+                    qualifications.push(note);
+                }
+            }
+        }
         if let Some(tier) = catalog.members.get(&key).and_then(|m| m.tactic_tier)
             && tier > 0
         {
@@ -670,31 +686,46 @@ pub(super) fn candidate_page(
                 .encode()
             })
             .transpose()?;
-        let id = membership(route, &key);
-        let evidence = route.decision.positions.iter().map(|position| {
-            let source = atlas_record::source_content::SourceContentLocator {
-                record: route
-                    .decision
-                    .via
-                    .clone()
-                    .unwrap_or_else(|| provider.clone()),
-                owners: vec![],
-                field: format!("/system/rules/{position}"),
-            };
-            super::occurrence::evidence_view(ProgressionRouteEvidenceKind::Selection, &source, None)
-        });
-        let occurrence = super::occurrence::occurrence(
-            provider,
-            &key,
-            &id,
-            level,
-            ProgressionAccessMechanismView::BuildChoice {
-                choice: scope.map(|s| s.choice.id().into()),
-                picks: route.decision.picks,
-            },
-            Some(ProgressionRouteLevelView::Printed {}),
-            evidence,
-        );
+        let routes = support
+            .into_iter()
+            .map(|route| {
+                let id = membership(route, &key);
+                let evidence = route.decision.positions.iter().map(|position| {
+                    let source = atlas_record::source_content::SourceContentLocator {
+                        record: route
+                            .decision
+                            .via
+                            .clone()
+                            .unwrap_or_else(|| provider.clone()),
+                        owners: vec![],
+                        field: format!("/system/rules/{position}"),
+                    };
+                    super::occurrence::evidence_view(
+                        ProgressionRouteEvidenceKind::Selection,
+                        &source,
+                        None,
+                    )
+                });
+                super::occurrence::occurrence(
+                    provider,
+                    &key,
+                    &id,
+                    level,
+                    ProgressionAccessMechanismView::BuildChoice {
+                        choice: scope.map(|s| s.choice.id().into()),
+                        picks: route.decision.picks,
+                    },
+                    Some(ProgressionRouteLevelView::Printed {}),
+                    evidence,
+                )
+            })
+            .collect::<Vec<_>>();
+        let id = if let [single] = routes.as_slice() {
+            single.id.clone()
+        } else {
+            serde_json::to_string(&routes.iter().map(|r| &r.id).collect::<Vec<_>>())
+                .map_err(|_| invalid())?
+        };
         entries.push(ProgressionAccessEntryView {
             option_count: None,
             actions: scope_key
@@ -715,7 +746,7 @@ pub(super) fn candidate_page(
             qualifications,
             facts: vec![],
             identity: Some(record_identity(record)),
-            id: membership_witness(route, &key),
+            id,
             navigation: navigation(&key, retrieval),
             title: record_title(record),
             level,
@@ -726,7 +757,7 @@ pub(super) fn candidate_page(
                 .is_some_and(|b| b.has_dependents),
             context: vec![],
             requirements,
-            routes: vec![occurrence],
+            routes,
             selector: None,
         })
     }
@@ -736,47 +767,24 @@ pub(super) fn candidate_page(
         next_offset: (end < all.len()).then_some(end),
         prompts: inputs.prompts,
     };
-    if counts {
-        let mode = if scope.is_none() {
-            Terms::Standard
-        } else {
-            route.decision.mode
-        };
-        totals::candidates(retrieval, &mut page, mode, route)?;
-    }
     if let Some(scope) = scope {
         super::facts::candidates(retrieval, scope, &mut page)?;
-        if route.decision.mode == Terms::Champion {
-            for row in &mut page.entries {
-                let member = RecordKey::parse(&row.navigation.record_key).map_err(|_| invalid())?;
-                if let Some(link) = super::paths::continuation(
-                    catalog,
-                    route,
-                    &member,
-                    &mut row.option_count,
-                    counts,
-                )? {
-                    row.facts.push(link)
-                }
-            }
-        }
     }
+    totals::candidates(
+        retrieval,
+        &mut page,
+        binding.map(|(route, ..)| route),
+        counts,
+    )?;
     for entry in &mut page.entries {
         for action in &mut entry.actions {
             action.option_count = entry.option_count;
-            if let Some((_, answers)) = binding {
+            if let Some((route, _, answers)) = binding {
                 super::paths::forward::member(answers, route, action)?;
             }
-            if route.decision.choice == Some(BuildChoice::Ancestry) {
+            if scope.is_some_and(|s| s.choice == BuildChoice::Ancestry) {
                 let member =
                     RecordKey::parse(&entry.navigation.record_key).map_err(|_| invalid())?;
-                if let Some(members) = catalog.native.get(&member)
-                    && members.contains(provider)
-                    && counts
-                {
-                    entry.option_count = members.len().checked_sub(1).filter(|n| *n > 0);
-                    action.option_count = entry.option_count;
-                }
                 (action.subject, action.visit_scope) = super::collections::ancestry_target(
                     retrieval,
                     &member,
@@ -923,11 +931,10 @@ pub(super) fn record(
     };
     let paths = || -> AppServiceResult<_> {
         let ordinary = retrieval.options_with_spells(&root, &spells)?;
-        Ok(totals::scoped(
+        Ok(totals::destinations(
             catalog,
             key,
             ordinary.get(key),
-            mode,
             selected,
         ))
     };
@@ -936,40 +943,33 @@ pub(super) fn record(
             return Err(invalid());
         }
         let ordinary = |keys: &BTreeSet<RecordKey>, start| {
-            let route = selected
-                .filter(|r| {
-                    matches!(
-                        r.decision.mode,
-                        Terms::AdditionalMuse | Terms::AdditionalOrder
-                    )
-                })
-                .or_else(|| {
-                    dest.local
-                        .first()
-                        .or_else(|| dest.shared.values().flatten().next())
-                        .copied()
-                })
-                .ok_or_else(invalid)?;
-            let path = route
-                .decision
-                .choice
-                .filter(|_| &route.provider == key)
-                .map(|choice| ChoiceScope {
-                    route: None,
+            let scope;
+            let source = if let Some(route) = selected.filter(|r| {
+                matches!(
+                    r.decision.mode,
+                    Terms::AdditionalMuse | Terms::AdditionalOrder
+                )
+            }) {
+                CandidateSource::Initial(route)
+            } else if !dest.local.is_empty() {
+                CandidateSource::Local(&dest.local)
+            } else {
+                let mut shared = dest.shared.values().flatten();
+                let route = shared.next().ok_or_else(invalid)?;
+                if shared.next().is_some() {
+                    return Err(invalid());
+                }
+                scope = ChoiceScope {
+                    route: ChoiceScope::discriminator(catalog, route),
                     prior: None,
-                    choice,
+                    choice: route.decision.choice.ok_or_else(invalid)?,
                     provider: Some(key.clone()),
                     fact: None,
                     member: None,
-                });
-            candidate_page(
-                retrieval,
-                keys,
-                route,
-                path.as_ref().map(|scope| (scope, &retrieval.answers)),
-                start,
-                counts,
-            )
+                };
+                CandidateSource::Shared(route, &scope, &retrieval.answers)
+            };
+            candidate_page(retrieval, keys, source, start, counts)
         };
         if spells.is_empty() {
             ordinary(&dest.direct, offset)
@@ -1059,25 +1059,17 @@ pub(super) fn record(
         if ancestry {
             return Ok(view);
         }
-        if let Some(route) = selected {
-            if matches!(mode, Some(Terms::AdditionalMuse | Terms::AdditionalOrder)) {
-                let dest = paths()?;
-                if !dest.direct.is_empty() {
-                    view.direct_options = Some(direct(&dest, 0)?)
-                } else {
-                    view.qualifications.push(NO_INITIAL_FEAT.into())
-                }
-            }
-            if let Some(choice) =
-                super::paths::continuation(catalog, route, key, &mut None, counts)?
-            {
-                view.choices.push(choice)
-            }
-        }
-        if ordinary
-            && (!spells.is_empty() || catalog.from_provider(key).any(|r| !r.candidates.is_empty()))
-        {
+        let initial = matches!(mode, Some(Terms::AdditionalMuse | Terms::AdditionalOrder));
+        let decisions = ordinary
+            && (!spells.is_empty() || catalog.from_provider(key).any(|r| !r.candidates.is_empty()));
+        if initial || decisions || selected.is_some_and(|r| r.decision.mode == Terms::Champion) {
             let dest = paths()?;
+            if let Some(choice) = &dest.continuation {
+                view.choices.push(choice.link(counts)?);
+            }
+            if initial && dest.direct.is_empty() {
+                view.qualifications.push(NO_INITIAL_FEAT.into());
+            }
             for (&choice, routes) in &dest.shared {
                 for &route in routes {
                     let context = ChoiceScope {
@@ -1190,26 +1182,12 @@ pub(super) fn record(
             }
             workspace_header.qualifications = context()?;
             if counts {
-                let n = if ancestry {
-                    catalog.native.get(key).map_or(0, |members| {
-                        members
-                            .iter()
-                            .filter(|k| selected.is_none_or(|s| s.provider != **k))
-                            .count()
-                    })
+                workspace_header.option_count = if let Some(route) = selected.filter(|_| ancestry) {
+                    totals::ancestry_count(catalog, key, route)
                 } else {
-                    paths()?.total
+                    let n = paths()?.total;
+                    (n > 0).then_some(n)
                 };
-                workspace_header.option_count = (n > 0).then_some(n);
-                if let Some(route) = selected {
-                    super::paths::continuation(
-                        catalog,
-                        route,
-                        key,
-                        &mut workspace_header.option_count,
-                        counts,
-                    )?;
-                }
             }
         }
         ProgressionResult::Graph {

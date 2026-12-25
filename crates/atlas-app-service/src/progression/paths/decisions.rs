@@ -58,20 +58,34 @@ pub(in crate::progression) fn forward_decision(
     Ok(())
 }
 
-/// Resolve a supported dependency once, with the same count boundary as a
-/// shared prompt. Other effects of this record remain independent.
+/// A dependent choice is one next destination alongside other options.
+/// When it is the only decision, show its available members directly.
+pub(in crate::progression) struct Continuation {
+    scope: ChoiceScope,
+    pub count: usize,
+}
+impl Continuation {
+    pub(in crate::progression) fn link(
+        &self,
+        counts: bool,
+    ) -> AppServiceResult<ProgressionLinkView> {
+        let mut link = choices::link(&self.scope, None, counts.then_some(self.count))?;
+        link.qualifications =
+            vec!["Your sanctification determines which causes you can choose.".into()];
+        Ok(link)
+    }
+}
+
 pub(in crate::progression) fn continuation(
     catalog: &BuildCatalog,
     source: &BuildRoute,
     member: &RecordKey,
-    count: &mut Option<usize>,
-    counts: bool,
-) -> AppServiceResult<Option<ProgressionLinkView>> {
+) -> Option<Continuation> {
     if !matches!(
         (source.decision.choice, source.decision.mode),
         (Some(BuildChoice::Deity), Terms::Champion)
     ) {
-        return Ok(None);
+        return None;
     }
     let scope = ChoiceScope {
         route: None,
@@ -81,17 +95,9 @@ pub(in crate::progression) fn continuation(
         choice: BuildChoice::Cause,
         fact: None,
     };
-    let Ok(active) = scope.active(catalog) else {
-        return Ok(None);
-    };
-    let n = counts.then(|| scope.candidates(catalog, active).len());
-    let mut link = choices::link(&scope, Some(active), n)?;
-    link.qualifications =
-        vec!["Your sanctification determines which causes you can choose.".into()];
-    if let Some(n) = n {
-        *count = Some(count.map_or(n, |base| base + 1));
-    }
-    Ok(Some(link))
+    let active = scope.active(catalog).ok()?;
+    let count = scope.candidates(catalog, active).len();
+    Some(Continuation { scope, count })
 }
 
 pub(super) fn cause_input(

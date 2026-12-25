@@ -6,7 +6,7 @@ pub(super) mod forward;
 mod inputs;
 pub(super) mod offers;
 use decisions::cause_input;
-pub(super) use decisions::{compatible_cause, continuation, forward_decision};
+pub(super) use decisions::{Continuation, compatible_cause, continuation, forward_decision};
 pub(super) mod contributions;
 pub(super) mod slots;
 pub(super) use contributions::Contributions;

@@ -190,11 +190,10 @@ fn audit_build_choices() {
     let initial = key("classfeatures:IDBB44egwiQ4qZNh");
     let first = catalog.from_provider(&initial).next().unwrap();
     assert_eq!(
-        totals::scoped(
+        totals::destinations(
             catalog,
             &key("classfeatures:X11Y3T1IzmtNqGMV"),
             None,
-            Some(Terms::Standard),
             Some(first)
         )
         .direct
@@ -221,7 +220,7 @@ fn audit_build_choices() {
         .find(|r| r.decision.choice == Some(BuildChoice::Gate))
         .unwrap();
     for element in &gate.candidates {
-        let filtered = totals::scoped(catalog, element, None, Some(gate.decision.mode), Some(gate));
+        let filtered = totals::destinations(catalog, element, None, Some(gate));
         assert!(!filtered.direct.is_empty());
         assert!(
             filtered
@@ -230,20 +229,15 @@ fn audit_build_choices() {
                 .all(|k| catalog.level(k).unwrap() <= 5)
         );
     }
-    let orders = catalog
-        .from_provider(&key("feats-srd:9onf3uGvZRnNLPR6"))
+    let provider = key("feats-srd:9onf3uGvZRnNLPR6");
+    let order = catalog
+        .from_provider(&provider)
         .find(|r| r.decision.choice == Some(BuildChoice::Order))
-        .unwrap()
-        .candidates
-        .clone();
+        .unwrap();
+    let orders = order.candidates.clone();
     let starts = retrieval.build_options(&orders).unwrap();
     for member in orders {
-        let selections = totals::destinations(
-            catalog,
-            &member,
-            starts.get(&member),
-            Some(Terms::AdditionalOrder),
-        );
+        let selections = totals::destinations(catalog, &member, starts.get(&member), Some(order));
         // Spore and Cultivation ordinarily grant Leshy Familiar,
         // whose prerequisite names Leaf Order only.
         let confirmed = usize::from(!matches!(
@@ -271,7 +265,13 @@ fn audit_build_choices() {
             catalog,
             &enigma,
             ordinary.get(&enigma),
-            Some(Terms::Reduced)
+            Some(
+                catalog
+                    .routes
+                    .iter()
+                    .find(|r| r.decision.mode == Terms::Reduced && r.candidates.contains(&enigma))
+                    .unwrap()
+            )
         )
         .total,
         8
@@ -411,8 +411,7 @@ fn audit_choice_pages_and_measure_batches() {
             let page = candidate_page(
                 &projection,
                 &route.candidates,
-                route,
-                Some((&scope, &projection.answers)),
+                CandidateSource::Shared(route, &scope, &projection.answers),
                 offset,
                 true,
             )
@@ -451,4 +450,39 @@ fn audit_choice_pages_and_measure_batches() {
         assert_eq!(seen.len(), expected);
         assert_eq!(seen, route.candidates);
     }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn overlapping_local_decisions_retain_distinct_evidence_on_one_member() {
+    let reader = super::super::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
+    );
+    let projection = ChoiceProjection::new(&reader).unwrap();
+    let route = projection
+        .catalog
+        .routes
+        .iter()
+        .find(|r| r.decision.choice.is_none() && !r.candidates.is_empty())
+        .unwrap();
+    let member = route.candidates.first().unwrap().clone();
+    let mut additional = route.clone();
+    additional.decision.positions = vec![9999];
+    let page = candidate_page(
+        &projection,
+        &BTreeSet::from([member]),
+        CandidateSource::Local(&[route, &additional]),
+        0,
+        true,
+    )
+    .unwrap();
+    let [row] = page.entries.as_slice() else {
+        panic!("expected one member")
+    };
+    let [first, second] = row.routes.as_slice() else {
+        panic!("expected both decisions")
+    };
+    assert_ne!(first.id, second.id);
+    assert_eq!(second.evidence[0].location.field, "/system/rules/9999");
+    assert_eq!(first.target, second.target);
 }

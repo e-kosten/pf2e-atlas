@@ -173,7 +173,7 @@ fn audit_independent_choice_sets() {
     let air = key("classfeatures:X11Y3T1IzmtNqGMV");
     let route = catalog.from_provider(&gate).next().unwrap();
     assert_eq!(
-        totals::scoped(catalog, &air, None, Some(Terms::Standard), Some(route)).direct,
+        totals::destinations(catalog, &air, None, Some(route)).direct,
         first_air
     );
     assert_eq!(catalog.native[&key("ancestries:PgKmsA2aKdbLU6O0")], elf);

@@ -493,8 +493,7 @@ impl<'a> Visit<'a> {
             return choices::candidate_page(
                 reader,
                 self.members(),
-                route,
-                Some((&scope, &self.route.inputs.answers)),
+                choices::CandidateSource::Shared(route, &scope, &self.route.inputs.answers),
                 offset,
                 counts,
             );
