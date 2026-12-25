@@ -27,9 +27,10 @@ mod progression;
 mod read_metrics;
 pub use atlas_index::{
     BuildCatalog, BuildOptions, BuildRoute, ClassFeatSelection, CompanionAnchor,
-    FeatLevelSelection, IndexedFeatAccess, NativeAncestryFeat, OutcomePath, PrerequisiteBranches,
+    FeatLevelSelection, IndexedFeatAccess, NativeAncestryFeat, OutcomePath, PoolCatalog, PoolKey,
+    PoolMembers, PoolOffer, PoolQuery, PoolSource, PoolSpell, PrerequisiteBranches,
     PrerequisiteDependent, ProgressionAccessKind, ProgressionAward, ProgressionPage,
-    ProgressionPathNeighbor, ProgressionPathRoute, facts,
+    ProgressionPathNeighbor, ProgressionPathRoute, SelectionDomain, facts,
 };
 mod records;
 #[cfg(feature = "search-recovery")]

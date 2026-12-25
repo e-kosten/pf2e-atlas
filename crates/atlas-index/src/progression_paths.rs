@@ -1,6 +1,8 @@
 //! Read-time progression connections shared by graph pages and query membership.
 mod choices;
 pub mod facts;
+mod pools;
+pub use pools::*;
 mod selectable;
 pub(crate) use crate::progression_families::membership_terms;
 use crate::{
@@ -595,6 +597,26 @@ impl SqliteIndexReader {
         browse_selections: bool,
         choices: Option<&BuildCatalog>,
     ) -> Result<ProgressionPage<ProgressionPathNeighbor>, IndexError> {
+        self.scoped_progression_paths(
+            key,
+            direction,
+            (offset, limit),
+            browse_selections,
+            choices,
+            None,
+        )
+    }
+
+    pub fn scoped_progression_paths(
+        &self,
+        key: &RecordKey,
+        direction: SourceRelationshipDirection,
+        window: (usize, usize),
+        browse_selections: bool,
+        choices: Option<&BuildCatalog>,
+        allowed: Option<&BTreeSet<RecordKey>>,
+    ) -> Result<ProgressionPage<ProgressionPathNeighbor>, IndexError> {
+        let (offset, limit) = window;
         let requested = query_limit(limit)?;
         let mut parameters = Vec::new();
         let anchor = parameter(&mut parameters, key.to_string().into());
@@ -629,6 +651,14 @@ impl SqliteIndexReader {
                     "AND NOT ({role} AND {far} IN (SELECT r.record_id FROM json_each({keys}) k JOIN records r ON r.key=k.value))"
                 );
             }
+        }
+        if direction == SourceRelationshipDirection::Outgoing
+            && let Some(keys) = allowed
+        {
+            let keys = parameter(&mut parameters, serde_json::to_string(keys)?.into());
+            represented.push_str(&format!(
+                " AND (kind<>'selectable' OR target IN (SELECT r.record_id FROM json_each({keys}) k JOIN records r ON r.key=k.value))"
+            ));
         }
         let sql = format!(
             "WITH edges AS MATERIALIZED (

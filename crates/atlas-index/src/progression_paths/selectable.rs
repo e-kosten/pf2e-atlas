@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct SelectorTerms {
     pub(super) source: SourceContentLocator,
-    slots: Vec<AccessMechanism>,
+    pub(super) slots: Vec<AccessMechanism>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) decisions: Vec<Decision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,7 +72,7 @@ impl SelectorPreparation {
 }
 
 impl SqliteIndexReader {
-    fn selector_terms(
+    pub(super) fn selector_terms(
         &self,
         provider: Option<&RecordKey>,
     ) -> Result<Vec<SelectorTerms>, IndexError> {
@@ -129,6 +129,22 @@ impl SqliteIndexReader {
         let outgoing = endpoint.and_then(|(key, direction)| {
             (direction == SourceRelationshipDirection::Outgoing).then_some(key)
         });
+        self.selection_terms_sql(
+            packs,
+            self.selector_terms(outgoing)?,
+            parameters,
+            batch,
+            browse_selections,
+        )
+    }
+    pub(super) fn selection_terms_sql(
+        &self,
+        packs: &str,
+        terms: Vec<SelectorTerms>,
+        parameters: &mut Vec<Value>,
+        batch: bool,
+        browse_selections: bool,
+    ) -> Result<Option<String>, IndexError> {
         let mut branches = Vec::new();
         let mut ancestry = String::new();
         let requested = if batch {
@@ -136,7 +152,7 @@ impl SqliteIndexReader {
         } else {
             ""
         };
-        for terms in self.selector_terms(outgoing)? {
+        for terms in terms {
             let source = parameter(parameters, terms.source.record.to_string().into());
             let locator = parameter(parameters, serde_json::to_string(&terms.source)?.into());
             for fact in terms.slots {
@@ -211,6 +227,17 @@ impl SqliteIndexReader {
         limit: usize,
         browse_selections: bool,
     ) -> Result<ProgressionPage<Vec<IndexedFeatAccess>>, IndexError> {
+        self.scoped_selection_pool_page(key, offset, limit, browse_selections, None)
+    }
+
+    pub fn scoped_selection_pool_page(
+        &self,
+        key: &RecordKey,
+        offset: usize,
+        limit: usize,
+        browse_selections: bool,
+        allowed: Option<&BTreeSet<RecordKey>>,
+    ) -> Result<ProgressionPage<Vec<IndexedFeatAccess>>, IndexError> {
         let requested = query_limit(limit)?;
         let empty = || page(Vec::new(), limit);
         if !self.progression_pack_applies(key) {
@@ -238,9 +265,16 @@ impl SqliteIndexReader {
                 .map_err(|_| IndexError::Invalid("invalid selection offset".into()))?
                 .into(),
         );
+        let scope = if let Some(keys) = allowed {
+            let keys = parameter(&mut parameters, serde_json::to_string(keys)?.into());
+            format!("WHERE f.key IN (SELECT value FROM json_each({keys}))")
+        } else {
+            String::new()
+        };
         let sql = format!(
             "WITH edges AS MATERIALIZED ({edges}),
              targets AS (SELECT DISTINCT f.record_id,f.key,f.level,f.name_lookup_key FROM edges e JOIN records f ON f.record_id=e.target
+                {scope}
                 ORDER BY f.level IS NULL,f.level,f.name_lookup_key,f.key LIMIT {requested} OFFSET {offset})
              SELECT t.key,e.witness,e.evidence,e.mechanism FROM targets t JOIN edges e ON e.target=t.record_id
              ORDER BY t.level IS NULL,t.level,t.name_lookup_key,t.key,e.witness");
@@ -293,18 +327,16 @@ fn predicate(pool: Pool, packs: &str, ancestry: &str) -> String {
         ),
         AncestralParagon => format!(
             "{} AND f.traits_state='value' AND NOT {} AND (
-                EXISTS(SELECT 1 FROM record_progression c WHERE c.record_id=f.record_id
-                       AND c.part=0 AND json_extract(c.membership_json,'$.selector.kind')='universal_ancestry')
+                ({universal})
                 OR f.key IN (SELECT t.record_key FROM trait_members t
                     WHERE t.owners_json='[]' AND t.lookup_member=1
                       AND t.value IN (SELECT value FROM json_each({ancestry},'$.traits')
-                        UNION ALL SELECT 'ancestry'
                         UNION ALL SELECT json_extract(c.membership_json,'$.selector.slug')
                         FROM heritage_projection h JOIN record_progression c
                             ON c.record_id=h.root_record_id AND c.part=0
                         WHERE h.versatile=1 AND json_extract(c.membership_json,'$.selector.kind')='heritage_trait'))
             )",
-            ancestry_feat_sql("f"), has("lineage")
+            ancestry_feat_sql("f"), has("lineage"),universal=UNIVERSAL
         ),
         AdoptedAncestry => format!(
             "{} AND f.key IN (SELECT t.record_key FROM trait_members t
@@ -320,6 +352,12 @@ fn predicate(pool: Pool, packs: &str, ancestry: &str) -> String {
         }
     }
 }
+
+pub(super) const UNIVERSAL: &str =
+    "EXISTS(SELECT 1 FROM record_progression c WHERE c.record_id=f.record_id
+    AND c.part=0 AND json_extract(c.membership_json,'$.selector.kind')='universal_ancestry')
+    OR EXISTS(SELECT 1 FROM trait_members t WHERE t.record_key=f.key AND t.value='ancestry'
+        AND t.owners_json='[]' AND t.lookup_member=1)";
 
 #[cfg(test)]
 mod tests {

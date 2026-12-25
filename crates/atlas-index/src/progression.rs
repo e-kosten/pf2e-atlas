@@ -899,6 +899,7 @@ pub(crate) fn validate(
 
 #[cfg(test)]
 mod tests {
+    mod pools;
     mod spells;
     use super::*;
     use crate::foundation_tests::{build, fixture, record, synchronize_fixture_terms};

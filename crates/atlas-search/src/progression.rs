@@ -1,4 +1,5 @@
 mod facts;
+mod pools;
 use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
 use atlas_index::{

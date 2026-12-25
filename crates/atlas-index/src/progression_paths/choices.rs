@@ -23,6 +23,7 @@ pub struct BuildCatalog {
     pub deferred: BTreeSet<RecordKey>,
     pub members: BTreeMap<RecordKey, Member>,
     pub native: BTreeMap<RecordKey, BTreeSet<RecordKey>>,
+    pub native_traits: BTreeMap<RecordKey, String>,
     pub first_level: BTreeMap<RecordKey, usize>,
     order: BTreeMap<RecordKey, (Option<u8>, String)>,
 }
@@ -133,7 +134,7 @@ impl SqliteIndexReader {
             let definitions = native_ancestry_definitions("?1");
             let sql=format!("WITH {definitions}
             SELECT n.ancestry_key,t.key,t.level,r.name_lookup_key,r.rarity,r.size,
-               EXISTS(SELECT 1 FROM trait_members m WHERE m.record_key=r.key AND m.value='humanoid' AND m.owners_json='[]' AND m.lookup_member=1)
+               EXISTS(SELECT 1 FROM trait_members m WHERE m.record_key=r.key AND m.value='humanoid' AND m.owners_json='[]' AND m.lookup_member=1),n.trait
             FROM native_ancestry_feats n JOIN records t ON t.record_id=n.target JOIN records r ON r.record_id=n.source");
             self.count_statement();
             let mut stmt = self.native()?.prepare_cached(&sql)?;
@@ -141,6 +142,7 @@ impl SqliteIndexReader {
             while let Some(row) = rows.next()? {
                 let key = indexed_key(row.get(0)?)?;
                 let target = indexed_key(row.get(1)?)?;
+                catalog.native_traits.insert(key.clone(), row.get(7)?);
                 catalog.order.insert(key.clone(), (None, row.get(3)?));
                 ancestries.insert(
                     key.clone(),
@@ -188,16 +190,13 @@ impl SqliteIndexReader {
             let mut candidates = match decision.choice {
                 Some(BuildChoice::Ancestry) => ancestries
                     .iter()
-                    .filter(|(_, (rarity, size, humanoid))| match decision.mode {
-                        Terms::Adaptive => {
-                            *humanoid
-                                && rarity.as_deref() == Some("common")
-                                && size.as_deref() == Some("med")
-                        }
-                        Terms::Remnants => {
-                            *humanoid && matches!(rarity.as_deref(), Some("common" | "uncommon"))
-                        }
-                        _ => true,
+                    .filter(|(_, (rarity, size, humanoid))| {
+                        allows_ancestry(
+                            decision.mode,
+                            rarity.as_deref(),
+                            size.as_deref(),
+                            *humanoid,
+                        )
                     })
                     .map(|(k, _)| k.clone())
                     .collect(),
@@ -307,46 +306,7 @@ impl SqliteIndexReader {
         } else {
             "AND 0"
         };
-        let sql=format!("WITH {native}, traits AS (
-            SELECT t.record_key,json_group_object(t.value,1) tags FROM trait_members t
-            WHERE t.owners_json='[]' AND t.lookup_member=1 {focus} AND t.value IN
-             ('dedication','multiclass','general','skill','lineage','nephilim','kashrishi','wizard','spellshape','evolution','goblin','oread','impulse','kineticist','summoner','tandem','barbarian','monk','composite','wood','air','earth','water','fire','metal')
-            GROUP BY t.record_key
-        ), feats AS (
-           SELECT r.record_id id,r.key,r.level,a.category c,t.tags t FROM traits t JOIN records r ON r.key=t.record_key
-           JOIN ability_projection a ON a.root_record_id=r.record_id WHERE r.source_type='feat'
-        ), candidates AS (
-          SELECT feats.id,mode.value family FROM feats JOIN json_each(json_array(
-            iif(c='class' AND t->>'dedication' AND t->>'multiclass','multiclass',NULL),
-            iif(c='class' AND t->>'dedication','dedication',NULL),
-            iif(c IN ('general','skill') AND t->>'general' AND level=1,'general',NULL),
-            iif(c IN ('general','skill') AND t->>'general' AND level BETWEEN 1 AND 7,'advanced_general',NULL),
-            iif(c='skill' AND t->>'skill','skill',NULL), iif(c IN ('general','skill') AND t->>'general','officer',NULL),
-            iif(t->>'lineage' AND t->>'nephilim','lineage',NULL),
-            iif(c='ancestry' AND t->>'kashrishi' AND level=1,'kashrishi',NULL),
-            iif(c='class' AND t->>'wizard' AND t->>'spellshape' AND level=1,'spellshape',NULL),
-            iif(c='class' AND t->>'wizard' AND level=1,'wizard',NULL),
-            iif(c='class' AND t->>'summoner' AND t->>'tandem' IS NULL AND level IN (1,2),'synergy',NULL),
-            iif(c='class' AND t->>'evolution' AND level=1,'evolution',NULL),
-            iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','fury',NULL),
-            iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','instinct_ability',NULL),
-            iif(c='class' AND t->>'monk' AND level=1,'monk',NULL),
-            iif(c='class' AND t->>'kineticist' AND level<=2,'kinetic',NULL),
-            iif(c='class' AND t->>'impulse' AND t->>'wood' AND t->>'composite' IS NULL,'wood_impulse',NULL),
-            iif(c='class' AND t->>'impulse' AND t->>'earth' AND t->>'composite' IS NULL,'earth_impulse',NULL),
-            iif(c='class' AND t->>'impulse' AND t->>'air' AND t->>'composite' IS NULL,'air_impulse',NULL),
-            iif(c='class' AND t->>'impulse' AND t->>'water' AND t->>'composite' IS NULL,'water_impulse',NULL),
-            iif(c='class' AND t->>'impulse' AND t->>'metal' AND t->>'composite' IS NULL,'metal_impulse',NULL),
-            iif(c='class' AND t->>'impulse' AND t->>'fire' AND t->>'composite' IS NULL,'fire_impulse',NULL),
-            iif(c='ancestry' AND t->>'goblin','goblin',NULL),
-            iif(c='ancestry' AND t->>'oread','oread',NULL)
-          )) mode WHERE mode.value IS NOT NULL
-          UNION ALL SELECT target,'surki' FROM heritage_choices WHERE slug='surki'
-          UNION ALL SELECT target,'goblin_heritage' FROM heritage_choices WHERE slug='goblin'
-          UNION ALL SELECT e.target_record_id,s.key FROM progression_edges e JOIN records s ON e.source_record_id=s.record_id
-          JOIN record_progression p ON p.record_id=s.record_id AND p.part=0
-          WHERE e.kind='award' AND e.role='offers' AND json_extract(p.selectors_json,'$.decisions[0].mode')='specialization'
-        ) SELECT r.key,r.name_lookup_key,r.level,a.family FROM candidates a JOIN records r ON r.record_id=a.id WHERE {policy}",native=native_ancestry_definitions("?1"));
+        let sql = local_domains_sql(focus, false);
         self.count_statement();
         let mut stmt = self.native()?.prepare_cached(&sql)?;
         let target = reverse.filter(|_| !expand).map(ToString::to_string);
@@ -361,6 +321,78 @@ impl SqliteIndexReader {
             result.entry(row.get(3)?).or_default().insert(key);
         }
         Ok(result)
+    }
+}
+
+// Only this relation defines local category membership. The unqualified
+// facet is independent of the level cap or composite exclusion of a route.
+pub(super) fn local_domains_sql(focus: &str, include_domains: bool) -> String {
+    let policy = admitted_pack("r", "?1");
+    let spellshape = "c='class' AND t->>'wizard' AND t->>'spellshape'";
+    let evolution = "c='class' AND t->>'evolution'";
+    let mut domains = String::new();
+    let mut impulses = String::new();
+    if include_domains {
+        domains = format!(
+            "iif({spellshape},'all_spellshape',NULL),iif({evolution},'all_evolution',NULL),"
+        );
+    }
+    for element in ["wood", "earth", "air", "water", "metal", "fire"] {
+        let member = format!("c='class' AND t->>'impulse' AND t->>'{element}'");
+        if include_domains {
+            domains.push_str(&format!("iif({member},'impulse_{element}',NULL),"));
+        }
+        impulses.push_str(&format!(
+            "iif(({member}) AND t->>'composite' IS NULL,'{element}_impulse',NULL),"
+        ));
+    }
+    format!("WITH {native}, traits AS (
+            SELECT t.record_key,json_group_object(t.value,1) tags FROM trait_members t
+            WHERE t.owners_json='[]' AND t.lookup_member=1 {focus} AND t.value IN
+             ('dedication','multiclass','general','skill','lineage','nephilim','kashrishi','wizard','spellshape','evolution','goblin','oread','impulse','kineticist','summoner','tandem','barbarian','monk','composite','wood','air','earth','water','fire','metal')
+            GROUP BY t.record_key
+        ), feats AS (
+           SELECT r.record_id id,r.key,r.level,a.category c,t.tags t FROM traits t JOIN records r ON r.key=t.record_key
+           JOIN ability_projection a ON a.root_record_id=r.record_id WHERE r.source_type='feat'
+        ), candidates AS (
+          SELECT feats.id,mode.value family FROM feats JOIN json_each(json_array({domains}
+            iif(c='class' AND t->>'dedication' AND t->>'multiclass','multiclass',NULL),
+            iif(c='class' AND t->>'dedication','dedication',NULL),
+            iif(c IN ('general','skill') AND t->>'general' AND level=1,'general',NULL),
+            iif(c IN ('general','skill') AND t->>'general' AND level BETWEEN 1 AND 7,'advanced_general',NULL),
+            iif(c='skill' AND t->>'skill','skill',NULL), iif(c IN ('general','skill') AND t->>'general','officer',NULL),
+            iif(t->>'lineage' AND t->>'nephilim','lineage',NULL),
+            iif(c='ancestry' AND t->>'kashrishi' AND level=1,'kashrishi',NULL),
+            iif(({spellshape}) AND level=1,'spellshape',NULL),
+            iif(c='class' AND t->>'wizard' AND level=1,'wizard',NULL),
+            iif(c='class' AND t->>'summoner' AND t->>'tandem' IS NULL AND level IN (1,2),'synergy',NULL),
+            iif(({evolution}) AND level=1,'evolution',NULL),
+            iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','fury',NULL),
+            iif(c='class' AND t->>'barbarian' AND level=1 AND feats.key<>'feats-srd:EOmTf95t03y4IGdp','instinct_ability',NULL),
+            iif(c='class' AND t->>'monk' AND level=1,'monk',NULL),
+            iif(c='class' AND t->>'kineticist' AND level<=2,'kinetic',NULL),
+            {impulses}
+            iif(c='ancestry' AND t->>'goblin','goblin',NULL),
+            iif(c='ancestry' AND t->>'oread','oread',NULL)
+          )) mode WHERE mode.value IS NOT NULL
+          UNION ALL SELECT target,'surki' FROM heritage_choices WHERE slug='surki'
+          UNION ALL SELECT target,'goblin_heritage' FROM heritage_choices WHERE slug='goblin'
+          UNION ALL SELECT e.target_record_id,s.key FROM progression_edges e JOIN records s ON e.source_record_id=s.record_id
+          JOIN record_progression p ON p.record_id=s.record_id AND p.part=0
+          WHERE e.kind='award' AND e.role='offers' AND json_extract(p.selectors_json,'$.decisions[0].mode')='specialization'
+        ) SELECT r.key,r.name_lookup_key,r.level,a.family FROM candidates a JOIN records r ON r.record_id=a.id WHERE {policy}",native=native_ancestry_definitions("?1"))
+}
+
+pub(super) fn allows_ancestry(
+    mode: Terms,
+    rarity: Option<&str>,
+    size: Option<&str>,
+    humanoid: bool,
+) -> bool {
+    match mode {
+        Terms::Adaptive => humanoid && rarity == Some("common") && size == Some("med"),
+        Terms::Remnants => humanoid && matches!(rarity, Some("common" | "uncommon")),
+        _ => true,
     }
 }
 

@@ -141,7 +141,7 @@ fn route(row: &rusqlite::Row<'_>) -> Result<FeatAccess, IndexError> {
     })
 }
 
-fn read(
+pub(crate) fn read(
     c: &Connection,
     predicate: &str,
     values: &[&dyn rusqlite::ToSql],

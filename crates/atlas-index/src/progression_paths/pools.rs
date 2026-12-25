@@ -1,0 +1,388 @@
+//! A collection denotes a category, never the terms of a particular offer.
+//! Query scopes narrow which *collections* are built. A record visit still
+//! returns their complete domains, including the other routes to a member.
+use super::*;
+use atlas_domain::{
+    ActivationCondition, Advancement, BuildChoice, SpellAdvancement, SpellTradition,
+};
+use atlas_record::progression::{
+    access::selectable::Pool as Selection,
+    decisions::{Decision, Terms},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+mod decisions;
+mod families;
+mod selectors;
+mod spells;
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, PartialEq, Eq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum PoolKey {
+    Ancestry(String),
+    Heritages(RecordKey),
+    Class(RecordKey),
+    Archetype(RecordKey),
+    General,
+    Skill,
+    Dedication,
+    MulticlassDedication,
+    Impulse(String),
+    Lineage(String),
+    Spellshape(RecordKey),
+    Evolution,
+    Armor,
+    Decision(BuildChoice),
+    Spells(SpellTradition),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum PoolSource {
+    Native,
+    Heritage(SourceContentLocator),
+    Decision(Decision),
+    Selector {
+        source: SourceContentLocator,
+        mechanism: Box<AccessMechanism>,
+    },
+    Archetype,
+    Spell {
+        part: usize,
+        step: usize,
+        effect: usize,
+    },
+}
+
+impl PoolSource {
+    /// Stable within the provider and canonical pool. Keep the exact
+    /// declaration or slot, never notes or expanded membership.
+    pub fn identity(&self) -> impl Serialize + '_ {
+        #[derive(Serialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Identity<'a> {
+            Native,
+            Heritage(&'a str),
+            Decision(&'a Decision),
+            Selector(&'a str, Option<Selection>),
+            Archetype,
+            Spell(usize, usize, usize),
+        }
+        match self {
+            Self::Native => Identity::Native,
+            Self::Heritage(source) => Identity::Heritage(&source.field),
+            Self::Decision(d) => Identity::Decision(d),
+            Self::Selector { source, mechanism } => {
+                // A multiclass selector is unique per provider. Reviewed
+                // selectable slots may share a source field, as with the
+                // two daily picks of Improved Flexibility.
+                let slot = match mechanism.as_ref() {
+                    AccessMechanism::Selectable { pool, .. } => Some(*pool),
+                    _ => None,
+                };
+                Identity::Selector(&source.field, slot)
+            }
+            Self::Archetype => Identity::Archetype,
+            Self::Spell { part, step, effect } => Identity::Spell(*part, *step, *effect),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum PoolQuery<'a> {
+    Pool(&'a PoolKey),
+    Record(&'a RecordKey),
+    All,
+}
+
+#[derive(Debug, Default)]
+pub struct PoolCatalog {
+    pub pools: BTreeMap<PoolKey, PoolMembers>,
+}
+
+#[derive(Debug, Default)]
+pub struct PoolMembers {
+    pub members: BTreeSet<RecordKey>,
+    pub offers: Vec<PoolOffer>,
+    /// Verified heritage supplying a native ancestry slug.
+    pub native_evidence: Option<RecordKey>,
+    order: BTreeMap<RecordKey, (Option<u8>, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoolOffer {
+    pub provider: RecordKey,
+    pub source: PoolSource,
+    pub selector: Option<IndexedFeatAccess>,
+    pub ancestry: Option<(String, RecordKey)>,
+    pub heritage_choice: bool,
+    pub members: BTreeSet<RecordKey>,
+    /// Journal routes are per member (including repeated offered levels).
+    pub witnesses: BTreeMap<RecordKey, Vec<IndexedFeatAccess>>,
+    pub spell: Option<PoolSpell>,
+    /// The spell must have been separately learned or discovered.
+    pub conditional_members: BTreeSet<RecordKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoolSpell {
+    pub condition: Option<ActivationCondition>,
+    pub advancement: Advancement,
+    /// Original lasting addition rule when an advanced feat supplies the slot.
+    pub via: Option<RecordKey>,
+    /// A specific, checked award of a new spell rank.
+    pub trigger: Option<SpellAdvancement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectionDomain {
+    pub source: SourceContentLocator,
+    pub mechanism: AccessMechanism,
+    pub members: BTreeSet<RecordKey>,
+    pub pools: BTreeMap<PoolKey, BTreeSet<RecordKey>>,
+    /// One heritage can independently establish multiple named traits.
+    pub providers: BTreeMap<RecordKey, BTreeSet<PoolKey>>,
+    pub universal: BTreeSet<RecordKey>,
+}
+
+impl PoolOffer {
+    fn new(provider: RecordKey, source: PoolSource) -> Self {
+        Self {
+            provider,
+            source,
+            selector: None,
+            ancestry: None,
+            heritage_choice: false,
+            members: BTreeSet::new(),
+            witnesses: BTreeMap::new(),
+            spell: None,
+            conditional_members: BTreeSet::new(),
+        }
+    }
+}
+
+impl PoolMembers {
+    pub fn ordered(&self, keys: &BTreeSet<RecordKey>) -> Vec<RecordKey> {
+        let mut ordered: Vec<_> = keys.intersection(&self.members).collect();
+        ordered.sort_by_key(|k| {
+            let (level, name) = &self.order[*k];
+            (level.is_none(), *level, name, *k)
+        });
+        ordered.into_iter().cloned().collect()
+    }
+    pub fn level(&self, key: &RecordKey) -> Option<u8> {
+        self.order.get(key).and_then(|(level, _)| *level)
+    }
+}
+
+impl PoolCatalog {
+    pub fn from_provider<'a>(
+        &'a self,
+        provider: &'a RecordKey,
+    ) -> impl Iterator<Item = (&'a PoolKey, &'a PoolOffer)> {
+        self.pools.iter().flat_map(move |(key, pool)| {
+            pool.offers
+                .iter()
+                .filter(move |o| &o.provider == provider)
+                .map(move |o| (key, o))
+        })
+    }
+    pub fn memberships<'a>(&'a self, record: &'a RecordKey) -> impl Iterator<Item = &'a PoolKey> {
+        self.pools
+            .iter()
+            .filter(move |(_, p)| p.members.contains(record))
+            .map(|(k, _)| k)
+    }
+}
+
+// The first pass over record anchors only probes candidate keys. It does
+// not open other members, decode other grants or infer access by overlap.
+struct Scope<'a> {
+    pools: Option<&'a BTreeSet<PoolKey>>,
+    records: Option<&'a BTreeSet<RecordKey>>,
+}
+impl Scope<'_> {
+    fn wants(&self, key: &PoolKey) -> bool {
+        self.pools.is_none_or(|keys| keys.contains(key))
+    }
+    fn has(&self, f: impl Fn(&PoolKey) -> bool) -> bool {
+        self.pools.is_none_or(|keys| keys.iter().any(f))
+    }
+    fn includes(&self, key: &RecordKey) -> bool {
+        self.records.is_none_or(|keys| keys.contains(key))
+    }
+}
+
+struct Builder<'a> {
+    reader: &'a SqliteIndexReader,
+    catalog: &'a BuildCatalog,
+    packs: &'a str,
+    scope: Scope<'a>,
+    result: PoolCatalog,
+    classes: BTreeMap<String, RecordKey>,
+    ancestries: BTreeMap<String, RecordKey>,
+    local: BTreeMap<String, BTreeSet<RecordKey>>,
+}
+
+impl<'a> Builder<'a> {
+    fn new(
+        reader: &'a SqliteIndexReader,
+        catalog: &'a BuildCatalog,
+        packs: &'a str,
+        scope: Scope<'a>,
+    ) -> Self {
+        Self {
+            reader,
+            catalog,
+            packs,
+            scope,
+            result: PoolCatalog::default(),
+            classes: BTreeMap::new(),
+            ancestries: BTreeMap::new(),
+            local: BTreeMap::new(),
+        }
+    }
+    fn read(
+        reader: &'a SqliteIndexReader,
+        catalog: &'a BuildCatalog,
+        packs: &'a str,
+        scope: Scope<'a>,
+    ) -> Result<PoolCatalog, IndexError> {
+        let mut b = Self::new(reader, catalog, packs, scope);
+        if b.scope
+            .has(|k| matches!(k, PoolKey::Class(_) | PoolKey::Spellshape(_)))
+        {
+            b.classes()?;
+        }
+        if b.scope
+            .has(|k| matches!(k, PoolKey::Ancestry(_) | PoolKey::Heritages(_)))
+        {
+            b.ancestry()?;
+        }
+        if b.scope.has(|k| matches!(k, PoolKey::Archetype(_))) {
+            b.archetypes()?;
+        }
+        b.facets()?;
+        b.decisions()?;
+        b.selectors()?;
+        if b.scope.has(|k| matches!(k, PoolKey::Spells(_))) {
+            b.spells()?;
+        }
+        if b.scope.records.is_none() {
+            b.order()?;
+        }
+        Ok(b.result)
+    }
+
+    fn order(&mut self) -> Result<(), IndexError> {
+        let keys: BTreeSet<_> = self
+            .result
+            .pools
+            .values()
+            .flat_map(|p| p.members.iter())
+            .collect();
+        if keys.is_empty() {
+            return Ok(());
+        }
+        self.reader.count_statement();
+        let mut stmt=self.reader.native()?.prepare_cached(
+            "SELECT r.key,CASE WHEN r.source_type='spell' THEN s.rank ELSE r.level END,r.name_lookup_key
+             FROM json_each(?1) k JOIN records r ON r.key=k.value LEFT JOIN spell_projection s ON s.root_record_id=r.record_id")?;
+        let mut rows = stmt.query([serde_json::to_string(&keys)?])?;
+        let mut order = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let level = match row.get_ref(1)? {
+                ValueRef::Integer(n) => u8::try_from(n).ok(),
+                _ => None,
+            };
+            order.insert(
+                indexed_key(row.get(0)?)?,
+                (level, row.get::<_, Option<String>>(2)?.unwrap_or_default()),
+            );
+        }
+        if order.len() != keys.len() {
+            return Err(IndexError::Invalid("unavailable collection member".into()));
+        }
+        for pool in self.result.pools.values_mut() {
+            for key in &pool.members {
+                pool.order.insert(key.clone(), order[key].clone());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl SqliteIndexReader {
+    pub fn progression_pools(
+        &self,
+        catalog: &BuildCatalog,
+        query: PoolQuery<'_>,
+    ) -> Result<PoolCatalog, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(PoolCatalog::default());
+        };
+        let wanted = match query {
+            PoolQuery::All => None,
+            PoolQuery::Pool(key) => Some(BTreeSet::from([key.clone()])),
+            PoolQuery::Record(record) => {
+                let roots = BTreeSet::from([record.clone()]);
+                let probe = Builder::read(
+                    self,
+                    catalog,
+                    &packs,
+                    Scope {
+                        pools: None,
+                        records: Some(&roots),
+                    },
+                )?;
+                Some(
+                    probe
+                        .memberships(record)
+                        .cloned()
+                        .chain(probe.from_provider(record).map(|(k, _)| k.clone()))
+                        .collect(),
+                )
+            }
+        };
+        Builder::read(
+            self,
+            catalog,
+            &packs,
+            Scope {
+                pools: wanted.as_ref(),
+                records: None,
+            },
+        )
+    }
+
+    pub fn progression_pool_memberships(
+        &self,
+        catalog: &BuildCatalog,
+        keys: &BTreeSet<RecordKey>,
+    ) -> Result<BTreeMap<RecordKey, BTreeSet<PoolKey>>, IndexError> {
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(BTreeMap::new());
+        };
+        let probe = Builder::read(
+            self,
+            catalog,
+            &packs,
+            Scope {
+                pools: None,
+                records: Some(keys),
+            },
+        )?;
+        let mut result = BTreeMap::<_, BTreeSet<_>>::new();
+        for (key, pool) in probe.pools {
+            for member in pool.members {
+                result.entry(member).or_default().insert(key.clone());
+            }
+        }
+        Ok(result)
+    }
+}

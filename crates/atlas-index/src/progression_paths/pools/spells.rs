@@ -1,0 +1,306 @@
+//! Access to a base spell list does not grant every spell on it. A
+//! lasting pick has a checked benefit and its own qualified subset.
+use super::*;
+use crate::{
+    prepared_progression::bodies,
+    query::{compiler::compile_predicate, validate_query},
+};
+use atlas_domain::{Capability, Effect, SpellAdvancementEffect as Benefit};
+use atlas_record::progression::spell_list_predicate;
+
+impl PoolSpell {
+    pub fn is_selection(&self) -> bool {
+        matches!(self.advancement, Advancement::Spell(_))
+    }
+    pub fn is_immediate(&self) -> bool {
+        self.is_selection()
+            && self.advancement.level().is_none()
+            && self.trigger.as_ref().is_none_or(|s| s.level.is_none())
+    }
+    pub fn tradition(&self) -> SpellTradition {
+        match self.advancement.target() {
+            Capability::SpellList { tradition } | Capability::Spellcasting { tradition } => {
+                tradition
+            }
+            _ => unreachable!("checked spell capability"),
+        }
+    }
+}
+
+pub(super) const TRADITIONS: [SpellTradition; 4] = [
+    SpellTradition::Arcane,
+    SpellTradition::Divine,
+    SpellTradition::Occult,
+    SpellTradition::Primal,
+];
+
+#[derive(Default)]
+struct List {
+    members: BTreeSet<RecordKey>,
+    common: BTreeSet<RecordKey>,
+    ranks: BTreeMap<u8, BTreeSet<RecordKey>>,
+    cantrips: BTreeSet<RecordKey>,
+}
+
+impl SqliteIndexReader {
+    fn list_members(
+        &self,
+        tradition: SpellTradition,
+        keys: Option<&BTreeSet<RecordKey>>,
+        packs: &str,
+        details: bool,
+    ) -> Result<List, IndexError> {
+        let mut result = List::default();
+        // Use the executable-owned eligibility compiler, including root kind,
+        // focus, ritual, membership and missing-state behavior.
+        for scope in [None, Some(false)] {
+            if scope.is_some() && !details {
+                break;
+            }
+            let query = validate_query(&spell_list_predicate(tradition, scope))
+                .map_err(|e| IndexError::Invalid(e.message))?;
+            let compiled = compile_predicate(&query, Some(self))?;
+            let predicate = compiled.expression;
+            let mut params = compiled.parameters;
+            let policy = admitted_pack("r", &parameter(&mut params, packs.to_owned().into()));
+            let from = if let Some(keys) = keys {
+                format!(
+                    "json_each({}) k CROSS JOIN records r ON r.key=k.value
+                    CROSS JOIN spell_projection s ON s.root_record_id=r.record_id WHERE 1",
+                    parameter(&mut params, serde_json::to_string(keys)?.into())
+                )
+            } else {
+                format!(
+                    "spell_traditions t CROSS JOIN spell_projection s ON s.id=t.spell_id
+                    CROSS JOIN records r ON r.record_id=s.root_record_id WHERE t.value={}",
+                    parameter(&mut params, tradition.as_str().to_owned().into())
+                )
+            };
+            let sql = format!(
+                "SELECT r.key,s.rank,coalesce(r.rarity_state='value' AND r.rarity='common',0)
+                 FROM {from} AND {policy} AND ({predicate})"
+            );
+            self.count_statement();
+            let mut stmt = self.native()?.prepare_cached(&sql)?;
+            let mut rows = stmt.query(params_from_iter(params))?;
+            while let Some(row) = rows.next()? {
+                let member = indexed_key(row.get(0)?)?;
+                if scope.is_some() {
+                    result.cantrips.insert(member);
+                    continue;
+                }
+                if details {
+                    if row.get::<_, bool>(2)? {
+                        result.common.insert(member.clone());
+                    }
+                    if let ValueRef::Integer(n) = row.get_ref(1)?
+                        && let Ok(rank) = u8::try_from(n)
+                    {
+                        result.ranks.entry(rank).or_default().insert(member.clone());
+                    }
+                }
+                result.members.insert(member);
+            }
+        }
+        Ok(result)
+    }
+
+    /// Collect only the checked addresses of access, lasting selection and
+    /// trigger effects. Preparation, signature spells and capacity are not
+    /// selectors. No source content or user-edited search is consulted.
+    fn spell_rules(
+        &self,
+        providers: Option<&BTreeSet<RecordKey>>,
+        packs: &str,
+    ) -> Result<Vec<PoolOffer>, IndexError> {
+        let policy = admitted_pack("r", "?1");
+        let filter = if providers.is_some() {
+            "AND (o.operation IN ('spellbook_additions','repertoire_additions') OR o.owner_record_id IN
+                (SELECT r.record_id FROM json_each(?2) k JOIN records r ON r.key=k.value))"
+        } else {
+            ""
+        };
+        let sql=format!("SELECT r.key,o.grant_part,o.step_index,o.effect_index,o.operation
+             FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
+             WHERE o.duration='permanent' AND (o.operation IN ('spellbook_cantrips','repertoire_cantrips','innate_cantrip',
+               'spellbook_additions','repertoire_additions','spell_slot')
+               OR (o.operation='grant' AND json_extract(o.target_subject,'$.target.kind')='spell_list'))
+             {filter} AND {policy} ORDER BY r.name_lookup_key,r.key,o.ordinal");
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&sql)?;
+        let providers_json = serde_json::to_string(&providers)?;
+        let mut rows = stmt.query(params_from_iter(
+            std::iter::once(packs).chain(providers.map(|_| providers_json.as_str())),
+        ))?;
+        let mut addresses = vec![];
+        let mut parts = BTreeSet::new();
+        let mut any = false;
+        while let Some(row) = rows.next()? {
+            let key = (indexed_key(row.get(0)?)?, row.get::<_, usize>(1)?);
+            parts.insert(key.clone());
+            any |= providers.is_none_or(|p| p.contains(&key.0));
+            addresses.push((key, row.get::<_, usize>(2)?, row.get::<_, usize>(3)?));
+        }
+        if !any {
+            return Ok(vec![]);
+        }
+        self.count_statement();
+        let grants = bodies(self.native()?, &parts)?;
+        let mut rules = vec![];
+        let mut additions = vec![];
+        for ((provider, part), step, effect) in addresses {
+            let Some(occurrence) = grants
+                .get(&(provider.clone(), part))
+                .and_then(|body| body.grant.steps.get(step))
+            else {
+                return Err(IndexError::Invalid("missing spell grant".into()));
+            };
+            let Some(Effect::Advancement(change)) = occurrence.effects.get(effect) else {
+                return Err(IndexError::Invalid("missing spell outcome".into()));
+            };
+            match change.as_ref() {
+                Advancement::Capability(c) if matches!(c.target, Capability::SpellList { .. }) => {}
+                Advancement::Spell(s) => match s.effect {
+                    Benefit::RepertoireAdditions { .. } | Benefit::SpellbookAdditions { .. }
+                        if s.archetype.is_some() && occurrence.condition.is_none() =>
+                    {
+                        additions.push((provider, s));
+                        continue;
+                    }
+                    Benefit::SpellSlot { .. }
+                    | Benefit::InnateCantrip { .. }
+                    | Benefit::RepertoireCantrips { .. }
+                    | Benefit::SpellbookCantrips { .. } => {}
+                    _ => continue,
+                },
+                _ => continue,
+            }
+            let mut offer = PoolOffer::new(provider, PoolSource::Spell { part, step, effect });
+            offer.spell = Some(PoolSpell {
+                condition: occurrence.condition.clone(),
+                advancement: *change.clone(),
+                via: None,
+                trigger: None,
+            });
+            rules.push(offer);
+        }
+        // A slot by itself never creates a pick. Match only a unique ongoing
+        // addition for the same archetype, casting mode and tradition.
+        rules.retain_mut(|offer| {
+            let spell = offer.spell.as_mut().expect("spell witness");
+            let Advancement::Spell(slot) = &spell.advancement else {
+                return true;
+            };
+            if !matches!(slot.effect, Benefit::SpellSlot { .. }) {
+                return true;
+            }
+            let mut matched = additions.iter().filter(|(_, s)| {
+                s.archetype == slot.archetype
+                    && s.mode == slot.mode
+                    && s.tradition == slot.tradition
+            });
+            let Some((source, addition)) = matched.next() else {
+                return false;
+            };
+            if matched.next().is_some() {
+                return false;
+            }
+            if source != &offer.provider {
+                spell.via = Some(source.clone())
+            }
+            spell.trigger = Some(slot.clone());
+            spell.advancement = Advancement::Spell((*addition).clone());
+            true
+        });
+        Ok(rules)
+    }
+
+    pub fn spell_offers(
+        &self,
+        providers: &BTreeSet<RecordKey>,
+    ) -> Result<Vec<PoolOffer>, IndexError> {
+        if providers.is_empty() {
+            return Ok(vec![]);
+        }
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(vec![]);
+        };
+        let mut offers = self.spell_rules(Some(providers), &packs)?;
+        let mut lists = BTreeMap::new();
+        for offer in &mut offers {
+            let tradition = offer.spell.as_ref().expect("spell witness").tradition();
+            if let std::collections::btree_map::Entry::Vacant(entry) = lists.entry(tradition) {
+                entry.insert(self.list_members(tradition, None, &packs, true)?);
+            }
+            lists[&tradition].apply(offer);
+        }
+        Ok(offers)
+    }
+}
+
+impl List {
+    fn apply(&self, offer: &mut PoolOffer) {
+        let spell = offer.spell.as_ref().expect("spell witness");
+        let Advancement::Spell(benefit) = &spell.advancement else {
+            offer.members.clone_from(&self.members);
+            return;
+        };
+        let mut candidates = if let Some(trigger) = &spell.trigger
+            && let Benefit::SpellSlot { rank, .. } = trigger.effect
+        {
+            let mut members = self.ranks.get(&rank).cloned().unwrap_or_default();
+            members.retain(|k| !self.cantrips.contains(k));
+            members
+        } else {
+            self.cantrips.clone()
+        };
+        match benefit.effect {
+            Benefit::SpellbookCantrips { .. } | Benefit::SpellbookAdditions { .. } => {
+                candidates.retain(|k| self.common.contains(k))
+            }
+            Benefit::RepertoireAdditions { .. } => {
+                offer.conditional_members = candidates.difference(&self.common).cloned().collect()
+            }
+            Benefit::RepertoireCantrips { .. } if benefit.archetype.is_some() => {
+                offer.conditional_members = candidates.difference(&self.common).cloned().collect()
+            }
+            _ => {}
+        }
+        offer.members = candidates;
+    }
+}
+
+impl Builder<'_> {
+    pub(super) fn spells(&mut self) -> Result<(), IndexError> {
+        let mut offers = BTreeMap::<_, Vec<_>>::new();
+        for offer in self.reader.spell_rules(self.scope.records, self.packs)? {
+            let tradition = offer.spell.as_ref().expect("spell witness").tradition();
+            offers.entry(tradition).or_default().push(offer);
+        }
+        for tradition in TRADITIONS {
+            let key = PoolKey::Spells(tradition);
+            if !self.scope.wants(&key) {
+                continue;
+            }
+            let mut paths = offers.remove(&tradition).unwrap_or_default();
+            let list = self.reader.list_members(
+                tradition,
+                self.scope.records,
+                self.packs,
+                self.scope.records.is_none()
+                    && paths
+                        .iter()
+                        .any(|p| p.spell.as_ref().is_some_and(PoolSpell::is_selection)),
+            )?;
+            if self.scope.records.is_none() {
+                for offer in &mut paths {
+                    list.apply(offer);
+                }
+            }
+            let pool = self.result.pools.entry(key).or_default();
+            pool.members = list.members;
+            pool.offers = paths;
+        }
+        Ok(())
+    }
+}
