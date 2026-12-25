@@ -507,21 +507,40 @@ Cards with known next choices show the same positive count. **2 of 6 on graph** 
 how many of that group's connections you have drawn. Drawing or removing
 connections leaves the option counts unchanged.
 
-The path matters. **Elf** under **Adopted Ancestry** counts Elf feats only.
-Select **Elf ancestry feats only** or draw Elf to explore that path. Open
-the Elf title in List or select **View general progression** from the
-restricted card to see its heritages too. Switching between List and Graph
-keeps the current path. Follow a prerequisite such as
-worshipping a deity to explore ways to meet it and the options that require
-it. Read any remaining conditions before choosing a feat. Atlas does not
-check your character's eligibility.
+Try **Natural Ambition**. Leave **Your class** open to see the possible
+class feats, or choose **Wizard** to compare the five wizard options.
+Check any remaining prerequisites on a feat. Atlas shows possibilities
+without checking your entire character. Access to wizard feats through
+another class doesn't make Wizard your class.
 
-Both entry points use the same List and Graph. In List, select a title to
-explore that subject or the book beside it to read its rules in a drawer.
-In Graph, record titles open the reader. Draw a connection, then select
-**Follow** to inspect its destination on the current graph. **Explore from here**
-makes the selected subject the new starting point. Use **Back** to return to
-your previous subject.
+In **Ancestral Paragon**, add **Human** and **Elf** under **Ancestry feat
+access** to see both sets together. A feat in both counts once. Remove a
+tag to keep the other set. **Clear** returns to the broader list. When a
+path already supplies an answer, you can see where it came from. For example,
+open **Psychic Dedication** and choose **The Tangible Dream**, then **Shield**.
+Follow **Psi Development** to see **Figment** and **Imaginary Weapon**. You
+can also start at **Psi Development** and supply those earlier choices there.
+Changing the mind clears an earlier pick that no longer fits. **Back**
+restores your previous visit.
+
+Try **Elf** under **Adopted Ancestry**. Its title opens **Elf feats** through
+that feat. The book beside it opens the ancestry rules. **Browse all Elf
+feats** leaves the current route. **View full Elf progression** also shows
+heritages, which Adopted Ancestry doesn't give you. To work backwards from a
+feat such as **Reach Spell**, follow a collection under **Belongs to** to
+compare the sources that offer the feat. Other members remain browsable.
+
+List follows one path at a time. In Graph, draw **Reach Spell** from the
+Wizard choices, then try **Fighter**. You can return to the Wizard path and
+keep both branches on the canvas. Drawing a pool adds its card. Draw members
+separately. **Follow** locates a drawn destination and **Explore from here**
+starts a new graph. Changing views keeps your path. Drawing a connection
+leaves your answers unchanged.
+
+A copied progression link includes the answers that qualify that visit.
+Anyone with the link can see those answers. Open it to explore the same
+subject with a fresh canvas. From a record, use **Open this path in Characters**
+to continue in the standalone view.
 
 On **Shield**, the three feats under **Required by** share **Can cast Shield**.
 Follow that condition to compare their other prerequisites. Search the
@@ -530,11 +549,10 @@ requirement to cast it from a spell slot is separate from the general
 ability to cast it. The older name **Animate Dead** also finds the slot
 requirement.
 
-Read from the requirements for a subject to how you can get it, what
-it grants, what depends on it and the choices it opens. For **Natural
-Ambition**, **Ancestry access** shows Human first. **Available through**
-lists other ways to get the feat. **Possible choices** lists the class feats
-you might select with it. Check the conditions alongside each option.
+Read **Ancestry access** on **Natural Ambition** to see its Human source.
+**Available through** lists other ways to get the feat. Follow a requirement
+such as worshipping a deity to compare ways to meet it and the options that
+require it.
 
 A feat’s printed level can differ from the level at which a particular
 archetype offers it. For example, **Combat Grab** is a level 2 feat that

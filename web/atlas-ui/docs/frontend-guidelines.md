@@ -2238,10 +2238,23 @@ Preserve `visit_scope` across links, view switches, history, loading and
 pagination in both hosts. A choice can have different candidates or benefits
 under different sources. **View options** opens that source’s decision
 before drawing its provider. Test Back and delayed changes, including focus
-on the original link. Only an explicit action clears a restriction. When
-`branch_scope` accompanies a general title, give the restricted feat pool
-its own link and use it for Graph drawing. Keep the List **Required by**
-disclosure and the reader action separate from progression navigation.
+on the original link. Bind a row's title and Draw action to the same
+service destination. For multiple ways to take a member keep each action
+and its evidence independently accessible. Keep Read and the List
+**Required by** disclosure separate from progression navigation.
+
+List has one active path. Place controls with the choices they affect.
+Prepare the next visit before committing history, retain the current
+answers through a failed edit and ignore superseded results. Keep the
+embedded reader's outer URL stable. Its bookmark can recover a scoped
+visit even after the in-memory drawing has expired.
+
+Graph can retain several paths through a shared source. Use the service
+anchor and the resolved visit for distinct purposes. Drawing a connection
+records its path and witness. Changing an answer changes the inspector
+without redrawing the canvas. Keep a pool shortcut separate from group
+progress. Test switching views before drawing the alternative, removing
+one path to a shared member and returning with Back.
 
 Register new relationships in `progressionSections.ts` by semantic role and
 direction. Use a stable destination, including the trait key for a heritage

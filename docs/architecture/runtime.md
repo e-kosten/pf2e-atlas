@@ -607,6 +607,24 @@ pools retain their own trait identity and source evidence. The browser owns
 section order, selected level and navigation. The embedded reader and CLI
 can discover access through the overview without fetching family details.
 
+A collection and a decision can share members. The collection is a
+browsable domain such as wizard feats. The decision names what a particular
+source asks the player to choose. `atlas-index` derives domains, offers and
+their reverse memberships from the admitted selectors, class and ancestry
+families, archetype lists, reviewed decisions and spell predicates. A reverse
+trace narrows providers to witnesses for that member while the pool remains
+browsable. A membership alone can enable the browser progression shortcut.
+The ordinary Has progression predicate and CLI keep their existing meaning.
+
+The service checks a path against the same reference on every read. It
+resolves the applicable provider and typed inputs before paging. Class
+identity, access to feats and an ancestry identity are distinct. Multiple
+sources of feat access contribute a union within the selector's limits.
+The prior cantrip for a mind is checked against the producer, prompt,
+option and earlier receipt. A known earlier selection can rule out an
+occurrence. An unknown guard stays conditional. Changing a hypothetical
+answer rechecks dependent answers before projecting the new visit.
+
 List and Graph count distinct next decisions. The index reads the requested record
 keys as a set, combines direct and qualified prerequisite references, removes
 mandatory awards for that pair, then includes independent offers. A selector
@@ -616,7 +634,10 @@ candidates on that path. Displayed levels, pick limits and independent
 qualifications stay on the corresponding route. A member's own count can
 change with its provider.
 
-A lasting spell selection can be a local decision. Bind the provider and
+An immediate lasting spell selection contributes the eligible members
+of its spell list. Later additions retain their slot trigger and rank.
+The base list uses the same spell predicate as editable Search. A slot
+alone supplies no selection. Bind the provider and
 each spell to their reviewed source revisions. Keep restrictions such as
 form, tradition, rank and a different mystery with the pick. A lookup of
 an earlier selection, temporary effect or daily spell preparation adds no

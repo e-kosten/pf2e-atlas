@@ -46,6 +46,8 @@ export ATLAS_PF2E_SOURCE="$ATLAS_AUDIT_SOURCE"
 export ATLAS_PROGRESSION_CORPUS="$ATLAS_AUDIT_INDEX"
 export ATLAS_TRAINING_REPORT="$PWD/.atlas/training.json"
 export ATLAS_AUDIT_CANDIDATE="$(git rev-parse HEAD)"
+export ATLAS_POOL_REPORT="$PWD/.atlas/pool-inventory.json"
+export ATLAS_SPELL_REPORT="$PWD/.atlas/lasting-spell-counts.json"
 export ATLAS_AUDIT_REPORT="$PWD/.atlas/route-qualification.json"
 export ATLAS_AUDIT_EARLIER="$PWD/.atlas/earlier-awards.json"
 
@@ -63,6 +65,12 @@ reverse pages against all matching witnesses, including lookahead and empty
 pages. The earlier-awards report checks that an earlier selection and a
 declaration of the same award share one connection in both directions.
 Use separate files for each candidate and keep reports outside version control.
+The pool inventory records domain members, source occurrences, selector
+limits and dependent receipts. The spell report lists the providers whose
+totals changed, the added alternatives and any learning or timing conditions.
+Compare these with qualified service pages
+and their reverse paths. Include both slots for a repeated member, an empty
+pool, a conditional spell list and an earlier pick that rules out a later one.
 
 The service audits compare prepared providers and members against the
 checked declarations and source packs. They walk List and Graph relationships

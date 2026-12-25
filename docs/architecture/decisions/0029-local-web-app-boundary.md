@@ -273,10 +273,24 @@ silently opening the unscoped subject. Explicit general visits clear it.
 The same bound choice or requirement overview serves both views. A Graph
 connection slice and a visit restriction are independent. A record's first
 unsliced Graph page carries decisions for that direction. The ordinary
-connection cursor never advances a choice collection. For an ancestry
-offered only as a feat pool, `branch_scope` identifies the restricted
-progression link and drawing target. Ordinary title and reader navigation
-keep their own destinations.
+connection cursor never advances a choice collection.
+
+A pool has a canonical key independent of the offer that opens it. A
+spell list retains its requirement key and editable Search action. Both
+use the choice overview, member and source paging contract. A comparison
+row retains its Read destination and can carry separate `actions`. Each
+action binds one progression destination and occurrence to its applicable
+conditions and count. Draw and navigation use that same destination.
+
+`path_context` accepts the current subject and an optional edit. The
+request key must match the subject. The response echoes the requested
+scope. The nested context supplies the resolved destination and scope to
+prepare before switching. A picker uses `input_options` with its own query
+and offset. It never changes a visit. These reads check the generation
+and validate canonical bindings, roles and membership on the server.
+The browser stores no authority to infer a grant. The generated contract
+fingerprint covers the new variants and fields. No workspace state is
+written by exploring a path.
 
 Standalone and embedded Progression share the same subject reads. Record List
 requests the generation-bound Overview with header and reverse ancestry
