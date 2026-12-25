@@ -684,7 +684,9 @@ describe("Progression graph relationships", () => {
     } as const;
     expect([...branchChoices(contents.items.get(id)!, outgoing)]).toEqual([]);
     const edges = [...contents.relations.values()];
-    const [empty] = inspectorGroups(id, "down", contents, edges, [], undefined, [page]);
+    const [empty] = inspectorGroups(id, "down", contents, edges, [], {
+      outcomePages: [page],
+    });
     expect(empty.rows).toEqual([]);
     expect(empty.grants).toEqual(page.grants);
     retainFocusedGrants(contents, id, choices);
@@ -700,8 +702,7 @@ describe("Progression graph relationships", () => {
       contents,
       edges,
       [{ choice, connector }],
-      undefined,
-      [page],
+      { outcomePages: [page] },
     );
     expect(focused.grants).toEqual(page.grants);
     expect(focused.rows).toHaveLength(1);
@@ -773,8 +774,7 @@ describe("Progression graph relationships", () => {
         contents,
         edges,
         [{ choice, connector: connection }],
-        undefined,
-        [inherited],
+        { outcomePages: [inherited] },
       )[0];
     expect(inspect().rows).toEqual([]);
     const connected = inspect(connector);

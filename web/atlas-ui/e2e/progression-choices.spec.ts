@@ -452,6 +452,12 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await expect(decision.locator("xpath=ancestor::li[1]")).toContainText(
     "Leads to 476 options",
   );
+  // Keep the answer affected by Current deity next to the control, ahead of
+  // unrelated grants. Scrolling or drawing should not be needed to spot it.
+  await expect(panel.getByRole("heading", { level: 6 }).first()).toHaveAccessibleName(
+    /^Choices\b/,
+  );
+  await expect(decision).toBeInViewport();
   await expect(panel.getByText("Leads to 476 options", { exact: true })).toHaveCount(1);
   await expect(panel.getByRole("link", { name: "Deities", exact: true })).toHaveCount(
     0,

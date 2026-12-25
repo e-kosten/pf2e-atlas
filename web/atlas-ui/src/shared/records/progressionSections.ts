@@ -48,6 +48,7 @@ export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
 export function withOutcomes<T>(
   groups: (Section & { rows: T[] })[],
   pages: readonly OutcomePage[],
+  optionsFirst = false,
 ): (Section & OutcomeSection & { rows: T[] })[] {
   const grants = pages.flatMap((page) => page.grants ?? []);
   const notes = pages.flatMap((page) => page.source_notes ?? []);
@@ -71,7 +72,7 @@ export function withOutcomes<T>(
     if (!group.notes?.includes(note.text)) (group.notes ??= []).push(note.text);
     map.set(group.key, group);
   }
-  return orderSections([...map.values()]);
+  return orderSections([...map.values()], optionsFirst);
 }
 
 export function featLevelLabel(level: number | null) {

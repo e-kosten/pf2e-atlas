@@ -1214,8 +1214,11 @@ function GraphWorkspace({
       contents,
       layout.edges,
       downstream?.rows.filter((row) => !isHeading(row) && !isPool(row)) ?? [],
-      family.data?.result,
-      downstream?.outcomePages,
+      {
+        family: family.data?.result,
+        outcomePages: downstream?.outcomePages,
+        optionsFirst: !!graph.context?.controls?.length,
+      },
     ).map((section) =>
       downstream && !downstream.pending && !downstream.error
         ? completedInspectorSection(section)

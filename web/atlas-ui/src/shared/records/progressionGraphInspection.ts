@@ -682,8 +682,15 @@ export function inspectorGroups(
   contents: GraphContents,
   painted: readonly GraphRelation[],
   inspected: readonly InspectedChoice[],
-  family?: ProgressionFamilyView,
-  outcomePages: readonly ProgressionGraphPageView[] = [],
+  {
+    family,
+    outcomePages = [],
+    optionsFirst = false,
+  }: {
+    family?: ProgressionFamilyView;
+    outcomePages?: readonly ProgressionGraphPageView[];
+    optionsFirst?: boolean;
+  } = {},
 ) {
   const relationships: InspectorRow[] = [];
   const access: InspectedChoice[] = [];
@@ -833,6 +840,7 @@ export function inspectorGroups(
   return withOutcomes(
     groups.filter(({ rows }) => rows.length),
     outcomePages,
+    optionsFirst,
   );
 }
 
