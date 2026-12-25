@@ -11,6 +11,70 @@ const link = (page: Page, name: string) =>
 const options = (page: Page) =>
   page.getByRole("region", { name: "Options", exact: true });
 
+for (const mode of ["list", "graph", "explore"] as const) {
+  test(
+    "a slow deity edit keeps the picker and the current offer together in " + mode,
+    async ({ page }) => {
+      test.setTimeout(60000);
+      const search = Promise.withResolvers<void>();
+      const update = Promise.withResolvers<void>();
+      const searches: string[] = [];
+      await page.route("**/api/progression/subject", async (route) => {
+        const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+        if (read.kind === "input_options") {
+          searches.push(read.query);
+          await search.promise;
+        }
+        if (read.kind === "path_context" && read.edit) await update.promise;
+        await route.continue();
+      });
+      await page.goto(
+        mode === "explore"
+          ? "/records/" + cleric + "?record_view=explore&record_tab=progression"
+          : "/characters/progression?record=" +
+              encodeURIComponent(cleric) +
+              "&view=" +
+              mode,
+      );
+      const path = page.getByRole("group", { name: "Current path", exact: true });
+      const field = path.getByRole("combobox", { name: "Current deity" });
+      const popup = page.locator(".ant-select-dropdown:visible");
+      await expect(path).toContainText("Select a deity");
+      await field.click();
+      await expect(popup.getByText("No deity", { exact: true })).toBeVisible();
+      const start = await field.boundingBox();
+      await field.fill("Sarenrae");
+      await expect.poll(() => searches).toEqual(["Sarenrae"]);
+      await expect(field).toHaveAttribute("aria-expanded", "true");
+      await expect(popup).toBeVisible();
+      await expect(popup).not.toContainText("No matching options");
+      await field.press("Enter");
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue("Sarenrae");
+      search.resolve();
+      await popup.getByText("Sarenrae", { exact: true }).click();
+      await expect(path).toContainText("Sarenrae…");
+      await expect(path).toContainText("Leads to 7 options");
+      await expect(link(page, "Choose a deity")).toBeVisible();
+      update.resolve();
+      await expect(path).toContainText("Leads to 6 options");
+      await expect(link(page, "Choose a deity")).toHaveCount(0);
+      await expect(field).toBeFocused();
+      await expect(field).toBeInViewport();
+      await expect
+        .poll(async () => Math.abs((await field.boundingBox())!.y - start!.y))
+        .toBeLessThan(8);
+      await field.press("Tab");
+      await expect(
+        path.getByRole("button", { name: "Clear Current deity" }),
+      ).toBeFocused();
+      await page.goBack();
+      await expect(path).toContainText("Select a deity");
+      await expect(field).toBeInViewport();
+    },
+  );
+}
+
 test("a failed choice continuation keeps the first page, then retries its exact scope and restores a later member", async ({
   page,
 }) => {
@@ -452,12 +516,16 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await expect(decision.locator("xpath=ancestor::li[1]")).toContainText(
     "Leads to 476 options",
   );
-  // Keep the answer affected by Current deity next to the control, ahead of
-  // unrelated grants. Scrolling or drawing should not be needed to spot it.
-  await expect(panel.getByRole("heading", { level: 6 }).first()).toHaveAccessibleName(
-    /^Choices\b/,
+  // Keep requirements ahead of outcomes and place the filter with its choices.
+  const field = panel.getByRole("combobox", { name: "Current deity" });
+  await expect(field).toBeVisible();
+  await expect(panel.locator("[data-inspector-direction]").first()).toHaveAttribute(
+    "data-inspector-direction",
+    "up",
   );
-  await expect(decision).toBeInViewport();
+  await expect(
+    field.locator("xpath=ancestor::*[@data-editable][1]/following-sibling::*[1]"),
+  ).toContainText("Choose a deity");
   await expect(panel.getByText("Leads to 476 options", { exact: true })).toHaveCount(1);
   await expect(panel.getByRole("link", { name: "Deities", exact: true })).toHaveCount(
     0,

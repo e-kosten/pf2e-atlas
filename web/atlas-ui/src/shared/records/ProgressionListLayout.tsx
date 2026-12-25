@@ -1,4 +1,4 @@
-import { orderSections, type Section } from "./progressionSections";
+import { isOptionSection, orderSections, type Section } from "./progressionSections";
 import {
   trackProgressionReading,
   progressionScrollBounds,
@@ -219,7 +219,13 @@ export function ProgressionListSection({
   return (
     <section aria-labelledby={id} className={className} data-progression-pages={pages}>
       {controls || (links && !headingPool) ? (
-        <div className="record-progression__feat-heading">
+        <div
+          className={
+            controls
+              ? "record-progression__feat-heading"
+              : "record-progression__pool-heading"
+          }
+        >
           {label}
           {!headingPool && links?.map((item) => item.link)}
           {controls}
@@ -247,9 +253,11 @@ export type ListPart = Section & {
 
 export function ProgressionSections({
   parts,
+  beforeOptions,
   optionsFirst = false,
 }: {
   parts: readonly ListPart[];
+  beforeOptions?: ReactNode;
   optionsFirst?: boolean;
 }) {
   const sections = new Map<string, ListPart[]>();
@@ -258,7 +266,8 @@ export function ProgressionSections({
     peers.push(part);
     sections.set(part.key, peers);
   }
-  return [...sections].map(([key, peers]) => {
+  const ordered = [...sections];
+  const rendered: ReactNode[] = ordered.map(([key, peers]) => {
     const first = peers[0];
     if (peers.every((p) => p.navigable === false && p.body == null)) return null;
     if (first.standalone) return <Fragment key={key}>{first.body}</Fragment>;
@@ -287,6 +296,16 @@ export function ProgressionSections({
       </ProgressionListSection>
     );
   });
+  if (beforeOptions) {
+    // Retain one control group even when an answer removes the last option.
+    const index = ordered.findIndex(([, peers]) => isOptionSection(peers[0]));
+    rendered.splice(
+      index < 0 ? ordered.length : index,
+      0,
+      <Fragment key="path-controls">{beforeOptions}</Fragment>,
+    );
+  }
+  return rendered;
 }
 
 export function ProgressionReadStatus({
@@ -485,7 +504,9 @@ export function ProgressionListLayout({
     focusKey.current = undefined;
     setOpen(false);
     markListTarget(target.node);
-    target.node.scrollIntoView({ block: "start" });
+    const previous = target.node.closest("section")?.previousElementSibling;
+    const destination = previous?.matches(".progression-path") ? previous : target.node;
+    destination.scrollIntoView({ block: "start" });
     target.node.focus({ preventScroll: true });
     setActive(target.node.id);
   }

@@ -437,6 +437,12 @@
 .record-progression__feat-level {
   inline-size: min(100%, 9rem);
 }
+.record-progression__pool-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-control) var(--space-group);
+}
 .record-progression__feat-heading {
   display: flex;
   max-inline-size: 21rem;
@@ -716,9 +722,6 @@
   gap: var(--space-control) var(--space-group);
   overflow-wrap: anywhere;
 }
-.progression-list-reading > .progression-path {
-  margin-block-end: var(--space-group);
-}
 .record-progression :is(h2, h3) > a[data-progression-subject] {
   font: inherit;
 }
@@ -735,21 +738,61 @@
   max-inline-size: 28rem;
   min-inline-size: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--space-micro);
 }
 
-.progression-path__caption,
+.progression-path__field > label {
+  min-block-size: 1.5rem;
+  display: flex;
+  align-items: center;
+}
+.progression-path__field > button {
+  grid-area: 1 / 2;
+}
+.progression-path__field > :not(label, button) {
+  grid-column: 1 / -1;
+}
 .progression-path__selection {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-control);
-}
-.progression-path__caption {
-  justify-content: space-between;
-}
-.progression-path__selection {
   padding-inline-start: var(--space-control);
   overflow-wrap: anywhere;
+}
+
+.progression-path[data-editable] {
+  align-items: center;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.progression-path[data-editable] .progression-path__label {
+  flex: 0 1 auto;
+  color: var(--muted);
+}
+.progression-path__select {
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+.record-progression > .progression-path[data-editable]:not(:last-child) {
+  margin-block-end: calc(var(--space-control) - var(--space-section));
+}
+@container progression-reading (min-width: 34rem) {
+  .progression-path__field {
+    grid-template-columns: fit-content(14rem) minmax(10rem, 17rem) auto;
+    gap: var(--space-micro) var(--space-control);
+    flex: 0 1 auto;
+    max-inline-size: 100%;
+  }
+  .progression-path__field > button {
+    grid-column: 3;
+  }
+  .progression-path__field > .progression-path__select {
+    grid-column: 2;
+  }
+  .progression-path__field > :not(label, button, .progression-path__select) {
+    grid-column: 2 / -1;
+  }
 }

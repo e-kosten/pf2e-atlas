@@ -331,6 +331,10 @@ fn audit_path_visits() {
     let cleric = "feats-srd:smCDaPlpRDA47xjK";
     let ctx = atlas.context(cleric, None, None).unwrap();
     atlas.verify(cleric, &ctx, 7);
+    let current = &ctx.controls[0];
+    assert_eq!(current.placeholder, "Select a deity");
+    assert!(current.selected.is_empty());
+    assert_eq!(current.options[0].title, "No deity");
     // A mixed decision owns its collection one step down. Do not repeat
     // its candidates and condition as another destination on the provider.
     assert!(!ctx.pools.iter().any(|p| p.title == "Deities"));
@@ -359,6 +363,7 @@ fn audit_path_visits() {
         .context(cleric, None, Some(("current-deity", Set, "none")))
         .unwrap();
     atlas.verify(cleric, &absent, 7);
+    assert_eq!(absent.controls[0].selected[0].title, "No deity");
     let mind = "classfeatures:8dAm3ULUqaK4N5a7";
     let scope = ChoiceScope {
         choice: BuildChoice::ConsciousMind,

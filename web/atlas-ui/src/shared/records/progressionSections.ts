@@ -48,7 +48,6 @@ export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
 export function withOutcomes<T>(
   groups: (Section & { rows: T[] })[],
   pages: readonly OutcomePage[],
-  optionsFirst = false,
 ): (Section & OutcomeSection & { rows: T[] })[] {
   const grants = pages.flatMap((page) => page.grants ?? []);
   const notes = pages.flatMap((page) => page.source_notes ?? []);
@@ -72,7 +71,7 @@ export function withOutcomes<T>(
     if (!group.notes?.includes(note.text)) (group.notes ??= []).push(note.text);
     map.set(group.key, group);
   }
-  return orderSections([...map.values()], optionsFirst);
+  return orderSections([...map.values()]);
 }
 
 export function featLevelLabel(level: number | null) {
@@ -330,14 +329,21 @@ const priority = {
 } satisfies Record<SectionKind | ProgressionOutcomeSectionKind, number>;
 
 type Placement = Pick<Section, "kind" | "outcome">;
+function rank(value: Placement) {
+  return priority[value.outcome ?? value.kind];
+}
+
+export function isOptionSection(value: Placement) {
+  return rank(value) >= priority.choices;
+}
+
 export function orderSections<T extends Placement>(
   items: readonly T[],
   optionsFirst = false,
 ) {
-  // A path edit changes the offer. Keep the affected sections by their
-  // controls instead of separating them with long reverse relationships.
-  const rank = (value: T) => priority[value.outcome ?? value.kind];
-  const offer = (value: T) => optionsFirst && rank(value) >= priority.choices;
+  // A scoped collection lists its own members before alternative sources.
+  // Editable records keep the ordinary order, including prerequisites.
+  const offer = (value: T) => optionsFirst && isOptionSection(value);
   return [...items].sort(
     (a, b) => Number(offer(b)) - Number(offer(a)) || rank(a) - rank(b),
   );

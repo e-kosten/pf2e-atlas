@@ -322,12 +322,6 @@ export function inspectorRowPresentation(
   const facts = (summaries[0] ?? []).filter((fact) =>
     summaries.every((summary) => summary.includes(fact)),
   );
-  if (groupKind === "selectable") {
-    for (const route of routes) {
-      const pick = selectionDetails(route, group?.notes)?.pick;
-      if (pick && !facts.includes(pick)) facts.push(pick);
-    }
-  }
   if (occurrences?.length && accessRoute && presentation(accessRoute)) {
     facts.push(occurrences.length + " paths");
   }
@@ -685,11 +679,9 @@ export function inspectorGroups(
   {
     family,
     outcomePages = [],
-    optionsFirst = false,
   }: {
     family?: ProgressionFamilyView;
     outcomePages?: readonly ProgressionGraphPageView[];
-    optionsFirst?: boolean;
   } = {},
 ) {
   const relationships: InspectorRow[] = [];
@@ -840,7 +832,6 @@ export function inspectorGroups(
   return withOutcomes(
     groups.filter(({ rows }) => rows.length),
     outcomePages,
-    optionsFirst,
   );
 }
 

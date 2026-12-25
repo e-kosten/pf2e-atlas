@@ -169,7 +169,7 @@ pub(super) fn question(
     if candidates.is_empty() {
         return Ok(None);
     }
-    let mut input = Question::new(key, "", "Unknown", 1);
+    let mut input = Question::new(key, "", 1);
     let restriction = match key {
         MY_MYSTERY | MY_SPEAKER | MOTHER => spell_rule(reader, route, &mut input)?,
         MODIFICATIONS => modifications(reader, route, &mut input)?,

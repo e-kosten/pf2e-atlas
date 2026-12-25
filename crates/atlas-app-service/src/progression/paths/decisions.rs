@@ -116,7 +116,7 @@ pub(super) fn cause_input(
         }
         return Ok(result);
     }
-    let mut question = inputs::Question::new(FAITH, "Deity", "Unknown", 1);
+    let mut question = inputs::Question::new(FAITH, "Deity", 1);
     question.records(reader, &prior.ok_or_else(invalid)?.candidates)?;
     let mut answers = Answers::new();
     if let Some(earlier) = &scope.prior {

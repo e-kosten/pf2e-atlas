@@ -276,8 +276,13 @@ export function selectionDetails(route: ProgressionRoute, shared?: readonly stri
     return;
   const { selection } = route.mechanism;
   return {
-    pick:
-      selection.kind === "daily_fighter_feat" ? "Choice " + selection.pick : undefined,
+    // Only label separate qualification rows when two offers need telling apart.
+    slot:
+      selection.kind === "daily_fighter_feat"
+        ? selection.pick === 1
+          ? "First daily feat"
+          : "Second daily feat"
+        : undefined,
     notes: route.notes?.filter((note) => !shared.includes(note)) ?? [],
   };
 }

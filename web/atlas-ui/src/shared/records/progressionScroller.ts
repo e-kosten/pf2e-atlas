@@ -76,7 +76,7 @@ export function trackProgressionReading(
     const pointer = event.type === "pointerdown";
     const target =
       pointer && event.target instanceof Element
-        ? event.target.closest("button,a")
+        ? event.target.closest("button,a,[data-progression-input]")
         : doc.activeElement;
     // A jump can focus a still-empty direction. Its first visible row may
     // belong to the opposite direction until the requested page arrives.
@@ -90,7 +90,9 @@ export function trackProgressionReading(
       target &&
       body.contains(target) &&
       visible(target) &&
-      (!inspector || section || target.closest("[data-inspector-row]"))
+      (!inspector ||
+        section ||
+        target.closest("[data-inspector-row], [data-progression-input]"))
         ? target
         : !pointer && pane.scrollTop > 0 && pending()
           ? [

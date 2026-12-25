@@ -61,21 +61,15 @@ pub(super) fn pools(
                 ..
             }
         );
-        let (label, mut notes) = if adopted {
-            ("Ancestry feat access", Vec::new())
+        let label = if adopted {
+            "Ancestry feat access"
         } else {
-            (
-                "Possible choices",
-                vec![
-                    "These are possible choices. Eligibility depends on your character.".to_owned(),
-                ],
-            )
+            "Possible choices"
         };
-        notes.extend(
-            group
-                .iter()
-                .flat_map(|route| access_notes(&route.fact.mechanism)),
-        );
+        let notes = group
+            .iter()
+            .flat_map(|route| access_notes(&route.fact.mechanism))
+            .collect();
         result.push(pool(Pool::Selectable, label, notes));
     }
     let explicit = retrieval.feat_access_from(&record.key)?;

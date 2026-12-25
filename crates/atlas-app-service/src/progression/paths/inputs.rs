@@ -11,18 +11,16 @@ pub(super) const FAITH: &str = "current-deity";
 pub(super) struct Question {
     pub key: String,
     label: String,
-    placeholder: String,
     limit: usize,
     values: BTreeMap<String, String>,
     origin: Option<String>,
     restriction: Option<local::Restriction>,
 }
 impl Question {
-    pub(super) fn new(key: &str, label: &str, placeholder: &str, limit: usize) -> Self {
+    pub(super) fn new(key: &str, label: &str, limit: usize) -> Self {
         Self {
             key: key.into(),
             label: label.into(),
-            placeholder: placeholder.into(),
             limit,
             values: BTreeMap::new(),
             origin: None,
@@ -59,7 +57,9 @@ impl Question {
         if offset > 0 && offset >= values.len() {
             return Err(invalid());
         }
-        values.sort_by_key(|(id, name)| (name.to_lowercase(), *id));
+        // An explicit absence is a possible answer, distinct from leaving
+        // the field open. Keep it reachable before paging through records.
+        values.sort_by_key(|(id, name)| (id.as_str() != "none", name.to_lowercase(), *id));
         let option = |key: &String, title: &String| ProgressionInputOptionView {
             key: key.clone(),
             title: title.clone(),
@@ -79,7 +79,16 @@ impl Question {
         Ok(ProgressionInputView {
             key: self.key.clone(),
             label: self.label.clone(),
-            placeholder: self.placeholder.clone(),
+            placeholder: match self.key.as_str() {
+                ACCESS => "Any ancestry",
+                CLASS => "Any class",
+                OWN => "Select an ancestry",
+                FAITH => "Select a deity",
+                slots::FIRST => "Explore both slots",
+                contributions::PRIOR => "Select a cantrip",
+                _ => "Select…",
+            }
+            .into(),
             multiple: self.limit > 1,
             max_selections: (self.limit > 1).then_some(self.limit),
             options,
@@ -137,9 +146,9 @@ pub(super) fn questions(
             continue;
         };
         let mut input = if key == CLASS {
-            Question::new(key, "Your class", "All classes", 1)
+            Question::new(key, "Your class", 1)
         } else {
-            Question::new(key, "Ancestry feat access", "All ancestry feats", 64)
+            Question::new(key, "Ancestry feat access", 64)
         };
         let mut classes = BTreeSet::new();
         for pool in domain.pools.keys() {
@@ -176,7 +185,7 @@ pub(super) fn questions(
         questions.push(input);
     }
     if let Some(first) = slots::first(domains) {
-        let mut question = Question::new(slots::FIRST, "First daily feat", "Explore both slots", 1);
+        let mut question = Question::new(slots::FIRST, "First daily feat", 1);
         question.records(reader, &first.members)?;
         questions.push(question);
     }
@@ -237,7 +246,7 @@ pub(super) fn questions(
         } else {
             limit
         };
-        let mut question = Question::new(key, label, "Unknown", limit);
+        let mut question = Question::new(key, label, limit);
         let set = reader
             .catalog
             .members

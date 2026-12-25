@@ -1,5 +1,5 @@
 import { progressionContextQuery } from "./progressionContextQueries";
-import { ProgressionControls, ProgressionPathSections } from "./progressionContext";
+import { ProgressionPathSections } from "./progressionContext";
 import { ProgressionWays } from "./ProgressionListLinks";
 import { comparesOptions } from "./progressionRoute";
 import type { ProgressionTarget } from "../../app/progressionLocation";
@@ -1008,33 +1008,34 @@ function ProgressionList({
     });
   return (
     <div className="record-progression">
-      <ProgressionControls target={target} generation={context.generation} />
-      <Qualifications notes={qualifications} />
-      {context.visitScope &&
-        !path.isPending &&
-        !(
-          path.data?.controls?.length &&
-          path.data.anchor &&
-          !path.data.anchor.visit_scope
-        ) && (
-          <p>
-            <ProgressionSubjectLink
-              subject={{ kind: "record", record_key: selection.record_key }}
-              label={data.record.title}
-            >
-              View general progression
-            </ProgressionSubjectLink>
-          </p>
-        )}
-      {connections.providersPending && (
-        <ProgressionListCount section="providers" count={0} partial />
-      )}
       <ProgressionPathSections
         generation={context.generation}
         parts={[...fixed, ...connections.parts]}
+        target={target}
         visibleNotes={qualifications}
         context={path.data}
-      />
+      >
+        <Qualifications notes={qualifications} />
+        {context.visitScope &&
+          !path.isPending &&
+          !(
+            path.data?.controls?.length &&
+            path.data.anchor &&
+            !path.data.anchor.visit_scope
+          ) && (
+            <p>
+              <ProgressionSubjectLink
+                subject={{ kind: "record", record_key: selection.record_key }}
+                label={data.record.title}
+              >
+                View general progression
+              </ProgressionSubjectLink>
+            </p>
+          )}
+        {connections.providersPending && (
+          <ProgressionListCount section="providers" count={0} partial />
+        )}
+      </ProgressionPathSections>
       {(connections.pending || (additionalDependents && extra.isPending)) && (
         <LoadingStatus
           label="Loading relationships…"
@@ -1965,7 +1966,7 @@ function AccessQualifications({
           <li key={route.id}>
             {!paired && (
               <>
-                {details?.pick ?? route.label}
+                {details?.slot ?? route.label}
                 {count > 1 && ` (${count} declarations)`}
                 {level && ` · ${level}`}
               </>
@@ -2088,7 +2089,7 @@ function DirectOptions({
     level !== undefined && level !== "any" && groups.has(level) ? level : "any";
   const value = String(selected ?? "unlisted");
   const shown = selected === "any" ? levels : [selected];
-  return (
+  const body = (
     <>
       <ProgressionListCount
         section="direct_options"
@@ -2096,26 +2097,6 @@ function DirectOptions({
         filtered={selected !== "any"}
         partial={partial}
       />
-      {levels.length > 1 && onLevel && (
-        <ProgressionFeatLevelPicker
-          label="Option level"
-          value={value}
-          requestedValue={value}
-          loading={false}
-          options={[
-            { value: "any", label: "Any level" },
-            ...levels.map((n) => ({
-              value: String(n ?? "unlisted"),
-              label: featLevelLabel(n),
-            })),
-          ]}
-          onChange={(value) =>
-            onLevel(
-              value === "unlisted" ? null : value === "any" ? "any" : Number(value),
-            )
-          }
-        />
-      )}
       {shown.map((groupLevel) => {
         const entries = groups.get(groupLevel) ?? [];
         return (
@@ -2196,6 +2177,37 @@ function DirectOptions({
       />
     </>
   );
+  if (!onLevel) return body;
+  return (
+    <ProgressionListSection
+      title={describeSection("direct_options").title}
+      sectionKey="direct_options"
+      controls={
+        levels.length > 1 && (
+          <ProgressionFeatLevelPicker
+            label="Option level"
+            value={value}
+            requestedValue={value}
+            loading={false}
+            options={[
+              { value: "any", label: "Any level" },
+              ...levels.map((n) => ({
+                value: String(n ?? "unlisted"),
+                label: featLevelLabel(n),
+              })),
+            ]}
+            onChange={(value) =>
+              onLevel(
+                value === "unlisted" ? null : value === "any" ? "any" : Number(value),
+              )
+            }
+          />
+        )
+      }
+    >
+      {body}
+    </ProgressionListSection>
+  );
 }
 
 function AccessEntry({
@@ -2219,7 +2231,21 @@ function AccessEntry({
   kind: "feat" | "fixed_grant" | "access_pool" | "access_providers";
   multiclass?: boolean;
 }) {
-  const route = entry.routes.length === 1 ? entry.routes[0] : undefined;
+  // The individual actions already name each selection. Present identical
+  // timing and qualifications once, keeping different conditions per path.
+  const first = entry.routes[0];
+  const sharedOffer =
+    selectionNotes &&
+    entry.routes.length > 1 &&
+    entry.routes.every(
+      (offer) =>
+        entry.actions?.some((action) => action.witness === offer.id) &&
+        selectionDetails(offer, selectionNotes)?.notes.length === 0 &&
+        !connectionRuleLink(offer) &&
+        routeLevelFact(offer) === routeLevelFact(first) &&
+        JSON.stringify(offer.qualification) === JSON.stringify(first.qualification),
+    );
+  const route = entry.routes.length === 1 || sharedOffer ? first : undefined;
   const selector = multiclass ? undefined : (entry.selector ?? accessSelector(route));
   const levelFact =
     route && kind !== "feat" && distinctPrintedLevel(route) != null
@@ -2355,17 +2381,16 @@ function AccessEntry({
           !group?.dedications &&
           (kind === "access_pool" || kind === "access_providers") &&
           !ancestryPools.length &&
-          route?.mechanism.kind !== "ancestry_feat"
-            ? decision
-              ? decision.pick
-              : route?.label
+          route?.mechanism.kind !== "ancestry_feat" &&
+          !decision
+            ? route?.label
             : undefined
         }
         details={
           <>
             <AccessQualifications
               paired={comparison?.paired}
-              occurrences={entry.routes}
+              occurrences={sharedOffer ? [first] : entry.routes}
               ordinaryRead={entry.navigation}
               incoming={kind === "access_providers"}
               selectionNotes={selectionNotes}

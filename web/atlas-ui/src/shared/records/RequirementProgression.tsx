@@ -1,5 +1,5 @@
 import { isCollection, progressionContextQuery } from "./progressionContextQueries";
-import { ProgressionControls, ProgressionPathSections } from "./progressionContext";
+import { ProgressionPathSections } from "./progressionContext";
 import { ChoiceList } from "./ChoiceProgression";
 import {
   ListLinks,
@@ -200,7 +200,6 @@ export function RequirementProgression({
         <ProgressionListLayout
           queryKey={["progression-subject-list", generation, visitSubject]}
         >
-          <ProgressionControls target={visitSubject} generation={generation} />
           {overview.kind === "choice_overview" ? (
             (visitSubject.kind === "choice" || visitSubject.kind === "pool") && (
               <ChoiceList
@@ -333,23 +332,25 @@ function RequirementList(props: RequirementListProps) {
   const outgoing = useRequirementParts("outgoing", props, selfPool);
   return (
     <div className="record-progression record-progression__compact-rows">
-      <Qualifications notes={props.overview.node.qualifications} />
-      {props.visitScope && !(selfPool && path.data?.exits?.length) && (
-        <p>
-          <ProgressionSubjectLink
-            subject={props.overview.node.subject}
-            label={props.overview.node.label}
-          >
-            View general requirement
-          </ProgressionSubjectLink>
-        </p>
-      )}
-      <ListLinks links={props.overview.node.facts} />
       <ProgressionPathSections
         generation={props.generation}
+        target={target}
         parts={selfPool && pool.data ? outgoing : [...incoming, ...outgoing]}
         context={path.data}
-      />
+      >
+        <Qualifications notes={props.overview.node.qualifications} />
+        {props.visitScope && !(selfPool && path.data?.exits?.length) && (
+          <p>
+            <ProgressionSubjectLink
+              subject={props.overview.node.subject}
+              label={props.overview.node.label}
+            >
+              View general requirement
+            </ProgressionSubjectLink>
+          </p>
+        )}
+        <ListLinks links={props.overview.node.facts} />
+      </ProgressionPathSections>
       {selfPool &&
         target.kind === "requirement" &&
         (pool.data ? (

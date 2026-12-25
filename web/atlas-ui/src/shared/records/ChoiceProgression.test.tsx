@@ -869,7 +869,7 @@ function contextRead(scope?: string, previous?: string): ProgressionSubjectRespo
           {
             key: "class",
             label: "Your class",
-            placeholder: "All classes",
+            placeholder: "Any class",
             multiple: false,
             selected: values.filter((v) => v.key === scope),
             options: values,
@@ -908,9 +908,10 @@ it("stages a resolved edit once, updates options and count together, then restor
   expect(router.state.location.href).toBe(original);
   expect(screen.getByRole("link", { name: broad })).toBeVisible();
   expect(screen.getByText("Leads to 212 options")).toBeVisible();
-  expect(screen.getByRole("group", { name: "Current path" })).not.toHaveTextContent(
-    "Wizard",
+  expect(screen.getByRole("group", { name: "Current path" })).toHaveTextContent(
+    "Wizard…",
   );
+  expect(screen.queryByRole("button", { name: "Clear Your class" })).toBeNull();
   expect(screen.queryByText("Leads to 5 options")).toBeNull();
   expect(pathRead.mock.calls[1][0]).toMatchObject({
     key: pool.key,
@@ -1002,6 +1003,32 @@ it("ignores a late superseded answer and never publishes its stale scope", async
   expect(router.state.location.state.__TSR_index).toBe(1);
 });
 
+it("reselecting the current answer cancels a pending change to the same field", async () => {
+  const late = pendingSubject();
+  pathRead
+    .mockResolvedValueOnce(contextRead())
+    .mockResolvedValueOnce(contextRead("wizard"))
+    .mockReturnValueOnce(late.promise);
+  getProgressionSubject.mockImplementation(async ({ visit_scope }) =>
+    poolView(visit_scope),
+  );
+  const router = setup(undefined, pool);
+  await chooseClass("Wizard");
+  await screen.findByRole("link", { name: restricted });
+  const href = router.state.location.href;
+  await chooseClass("Fighter");
+  const path = screen.getByRole("group", { name: "Current path" });
+  expect(path).toHaveTextContent("Fighter…");
+  await chooseClass("Wizard");
+  expect(path).not.toHaveTextContent("Fighter…");
+  late.resolve(contextRead("fighter", "wizard"));
+  await late.promise;
+  expect(
+    getProgressionSubject.mock.calls.map(([request]) => request.visit_scope),
+  ).toEqual([undefined, "wizard"]);
+  expect(router.state.location.href).toBe(href);
+});
+
 it("names off-page selections and serializes access changes against the last successful response", async () => {
   const first = contextRead();
   const second = contextRead("both");
@@ -1022,7 +1049,7 @@ it("names off-page selections and serializes access changes against the last suc
         multiple: true,
         selected: [...selected],
         options: [elf],
-        placeholder: "All ancestry feats",
+        placeholder: "Any ancestry",
       },
     ];
   }

@@ -201,6 +201,7 @@ export function ChoiceList({
   if (options)
     parts.push({
       ...section("direct_options"),
+      standalone: true,
       body: (
         <ChoiceOptions
           visit={visit}
@@ -215,45 +216,47 @@ export function ChoiceList({
     });
   return (
     <div className="record-progression record-progression__compact-rows">
-      {current ? (
-        <div className="record-progression__path-source">
-          <div aria-current="true">
-            Through <SourceRecord node={current.provider} />
-            {current.via && (
-              <>
-                {" "}
-                via <SourceRecord node={current.via} />
-              </>
-            )}
-          </div>
-          <Qualifications
-            notes={[
-              ...new Set([
-                ...(node.qualifications ?? []),
-                ...(current.choice.qualifications ?? []),
-              ]),
-            ]}
-          />
-        </div>
-      ) : (
-        <Qualifications notes={node.qualifications} />
-      )}
-      {target.kind === "choice" && target.visit_scope && (
-        <p>
-          <ProgressionSubjectLink
-            subject={{ kind: "choice", key: target.key }}
-            label={node.label}
-          >
-            View general choice
-          </ProgressionSubjectLink>
-        </p>
-      )}
       <ProgressionPathSections
         generation={generation}
         parts={parts}
         optionsFirst={!!current}
+        target={target.kind === "requirement" ? undefined : target}
         context={target.kind === "requirement" ? undefined : path.data}
-      />
+      >
+        {current ? (
+          <div className="record-progression__path-source">
+            <div aria-current="true">
+              Through <SourceRecord node={current.provider} />
+              {current.via && (
+                <>
+                  {" "}
+                  via <SourceRecord node={current.via} />
+                </>
+              )}
+            </div>
+            <Qualifications
+              notes={[
+                ...new Set([
+                  ...(node.qualifications ?? []),
+                  ...(current.choice.qualifications ?? []),
+                ]),
+              ]}
+            />
+          </div>
+        ) : (
+          <Qualifications notes={node.qualifications} />
+        )}
+        {target.kind === "choice" && target.visit_scope && (
+          <p>
+            <ProgressionSubjectLink
+              subject={{ kind: "choice", key: target.key }}
+              label={node.label}
+            >
+              View general choice
+            </ProgressionSubjectLink>
+          </p>
+        )}
+      </ProgressionPathSections>
     </div>
   );
 }

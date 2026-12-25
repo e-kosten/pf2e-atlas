@@ -214,9 +214,12 @@ it("keeps daily picks, individual exceptions and reverse instructions distinct",
   const second = pick(2, "Second pick", "One exception");
   const shared = selectionInstructions([first, second, pick(2, "Second pick")]);
   expect(shared).toEqual(["First pick", "Second pick"]);
-  expect(selectionDetails(first, shared)).toEqual({ pick: "Choice 1", notes: [] });
+  expect(selectionDetails(first, shared)).toEqual({
+    slot: "First daily feat",
+    notes: [],
+  });
   expect(selectionDetails(second, shared)).toEqual({
-    pick: "Choice 2",
+    slot: "Second daily feat",
     notes: ["One exception"],
   });
   expect(selectionDetails(first)).toBeUndefined();

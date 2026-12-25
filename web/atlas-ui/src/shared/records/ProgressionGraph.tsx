@@ -146,7 +146,11 @@ import {
   ProgressionActivation,
   ProgressionSubjectLink,
 } from "./ProgressionSubjectLink";
-import { accessSection, needsSectionFamily } from "./progressionSections";
+import {
+  accessSection,
+  isOptionSection,
+  needsSectionFamily,
+} from "./progressionSections";
 import "./progressionGraph.css";
 
 export { prepareProgressionGraph } from "./progressionGraphSession";
@@ -355,7 +359,7 @@ function GraphWorkspace({
   const upstream = useOpeningInspection(selectionKey, graph.inspection.get("up"));
   const collection = isCollection(graph.activeTarget, graph.context);
   const [sourceReads] = useState(createListReads);
-  const answerFirst =
+  const showPreparedAnswers =
     !!graph.context?.controls?.length ||
     collection ||
     !!graph.context?.pools?.some((link) => link.section);
@@ -369,7 +373,7 @@ function GraphWorkspace({
           error: scanned.error ?? family.error ?? undefined,
         }
       : scanned,
-    answerFirst,
+    showPreparedAnswers,
   );
   const relationshipKey = relationship?.id;
   const layoutPending = layoutRequest?.status === "pending";
@@ -1156,9 +1160,7 @@ function GraphWorkspace({
       if (path?.label) paths.set(subjectId(path.owner), path);
     }
   }
-  const directions = answerFirst
-    ? (["down", "up"] as const)
-    : (["up", "down"] as const);
+  const directions = collection ? (["down", "up"] as const) : (["up", "down"] as const);
   const activeProvider = upstream?.choiceOverview?.active;
   const through = activeProvider && "Through " + activeProvider.provider.label;
   const qualifications = new Set([
@@ -1217,7 +1219,6 @@ function GraphWorkspace({
       {
         family: family.data?.result,
         outcomePages: downstream?.outcomePages,
-        optionsFirst: !!graph.context?.controls?.length,
       },
     ).map((section) =>
       downstream && !downstream.pending && !downstream.error
@@ -1225,6 +1226,15 @@ function GraphWorkspace({
         : section,
     ),
   };
+  const controls = activeTarget && (
+    <ProgressionControls
+      key="path-controls"
+      graph
+      target={activeTarget}
+      generation={generation}
+    />
+  );
+  const editable = !!graph.context?.controls?.length;
   const headings = new Map<string, InspectorRow[]>();
   const pools: InspectorRow[] = [];
   for (const row of downstream?.rows ?? []) {
@@ -1618,13 +1628,7 @@ function GraphWorkspace({
                   />
                 </section>
               )}
-            {activeTarget && (
-              <ProgressionControls
-                graph
-                target={activeTarget}
-                generation={generation}
-              />
-            )}
+            {!editable && controls}
             {!explanation && pathButtons}
             {upstream?.choiceOverview && (
               <ListReads value={sourceReads}>
@@ -1669,7 +1673,9 @@ function GraphWorkspace({
               const sections = groups[direction].filter(
                 (section) => !rankStep(section),
               );
+              const withControls = editable && direction === "down";
               if (
+                !withControls &&
                 !sections.length &&
                 groups[direction].length &&
                 !inspection?.pending &&
@@ -1716,6 +1722,15 @@ function GraphWorkspace({
                       ? "Incoming connections"
                       : "Prerequisites"
                     : "Downstream connections";
+              // Keep the picker mounted in this direction, including while
+              // the first group arrives and when an answer removes the last.
+              const rows: React.ReactNode[] = sections.map((section) =>
+                renderSection(section, direction, complete, single, useGroups),
+              );
+              if (withControls) {
+                const index = sections.findIndex(isOptionSection);
+                rows.splice(index < 0 ? rows.length : index, 0, controls);
+              }
               return (
                 <DirectionSection
                   key={direction}
@@ -1735,7 +1750,9 @@ function GraphWorkspace({
                   count={count}
                   sectionKey={single && !useGroups ? sections[0].key : undefined}
                   hasRows={
-                    !!sections.length || (direction === "down" && !!pools.length)
+                    withControls ||
+                    !!sections.length ||
+                    (direction === "down" && !!pools.length)
                   }
                   grouped={useGroups && single}
                   expandAll={bulk}
@@ -1769,10 +1786,7 @@ function GraphWorkspace({
                       />
                     </section>
                   )}
-                  {/* Keep the keyed row mounted when more relationships arrive. */}
-                  {sections.map((section) =>
-                    renderSection(section, direction, complete, single, useGroups),
-                  )}
+                  {rows}
                 </DirectionSection>
               );
             })}

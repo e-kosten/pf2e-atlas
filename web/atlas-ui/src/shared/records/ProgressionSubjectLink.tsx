@@ -21,7 +21,7 @@ export type SubjectActivation = {
   trigger: HTMLElement;
   sourceId: string;
   focus?: ProgressionFocus;
-  edit?: { change: PathEdit; multiple: boolean };
+  edit?: { change: PathEdit; multiple: boolean; requestedTitle?: string };
   recovery?: ProgressionLinkView;
 };
 

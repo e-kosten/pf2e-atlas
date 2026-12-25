@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import type { ProviderDisclosures } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
-import { progressionScroller } from "./progressionScroller";
+import { progressionScroller, progressionScrollBounds } from "./progressionScroller";
 import "./progressionSubject.css";
 import { ProgressionListControls } from "./ProgressionListLayout";
 import { useRouterState } from "@tanstack/react-router";
@@ -475,7 +475,7 @@ export function ProgressionWorkspace({
   });
   const headerTarget = currentMode === "graph" ? (inspected ?? subject) : subject;
   const [cleared, setCleared] = useState<{ visit: string; labels: string[] }>();
-  const requestedInput = useRef<string>(undefined);
+  const requestedInput = useRef<{ key: string; offset?: number }>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const breadcrumb = useRef<HTMLAnchorElement>(null);
   const breadcrumbOpener = useRef<string>(undefined);
@@ -587,9 +587,17 @@ export function ProgressionWorkspace({
       requestedFocus.current = undefined;
       const input = requestedInput.current;
       requestedInput.current = undefined;
-      const field = input && progressionInputElement(content.current, input);
+      const field = input && progressionInputElement(content.current, input.key);
       if (field) {
         field.focus({ preventScroll: true });
+        // A new path can replace entire sections or add a breadcrumb above
+        // the picker. Keep the edited field at its position in its own pane.
+        const pane = progressionScroller(field);
+        if (pane && input.offset != null)
+          pane.scrollTop +=
+            field.getBoundingClientRect().top -
+            progressionScrollBounds(pane).top -
+            input.offset;
         return;
       }
       heading.current?.focus({ preventScroll: true });
@@ -1055,7 +1063,15 @@ export function ProgressionWorkspace({
         edit &&
         owner &&
         active &&
-        readListState(client, scoped, generation, owner, active.subject, destination);
+        readListState(
+          client,
+          scoped,
+          generation,
+          owner,
+          active.subject,
+          destination,
+          mode ?? "list",
+        );
       let seedGraph: ((client: QueryClient, visit: string) => void) | undefined;
       if (mode === "graph") {
         const host = canFocusTabElement(content.current)
@@ -1141,7 +1157,15 @@ export function ProgressionWorkspace({
         );
       }
       requestedFocus.current = identity(next.subject);
-      requestedInput.current = edit?.change.input;
+      const field = edit && intent.trigger.querySelector("input");
+      const pane = field && progressionScroller(field);
+      requestedInput.current = edit && {
+        key: edit.change.input,
+        offset:
+          field && pane
+            ? field.getBoundingClientRect().top - progressionScrollBounds(pane).top
+            : undefined,
+      };
       setCleared(cleared?.length ? { visit: nextVisit, labels: cleared } : undefined);
       setPending(undefined);
       if (embedded) {

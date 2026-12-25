@@ -500,6 +500,9 @@
 .progression-graph__actions {
   border-block-start: 1px solid var(--line);
 }
+.progression-graph__requirements > .progression-path {
+  margin-block: var(--space-control);
+}
 .progression-graph__sections > .progression-path,
 .progression-graph__paths,
 .progression-graph__requirements {

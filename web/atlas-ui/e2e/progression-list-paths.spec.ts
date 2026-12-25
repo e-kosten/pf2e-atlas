@@ -35,6 +35,7 @@ test("Ancestral Paragon combines named access, restores each visit and clears ba
   const input = "Ancestry feat access";
   await page.goto(list(paragon));
   await total(page, 531);
+  await expect(controls(page)).toContainText("Any ancestry");
   await select(page, input, "Human");
   await total(page, 19);
   await expect(link(page, "Natural Ambition")).toBeVisible();
@@ -45,9 +46,9 @@ test("Ancestral Paragon combines named access, restores each visit and clears ba
     page.getByText(/Choose an applicable 1st-level ancestry feat/),
   ).toHaveCount(1);
   await expect(link(page, "View general progression")).toHaveCount(0);
-  await expect(page.locator("[data-list-section]").first()).toHaveText(
-    /^Possible choices/,
-  );
+  await expect(
+    controls(page).locator("xpath=following-sibling::section[1]"),
+  ).toContainText("Possible choices");
   const both = page.url();
   expect(human).not.toEqual(both);
   await expect(link(page, "Natural Ambition")).toBeVisible();
@@ -213,9 +214,9 @@ test("an earlier Psychic Dedication pick narrows the dependent choice and a mind
   ).toHaveCount(0);
   await options(page).getByText("Shield", { exact: true }).click();
   await total(page, 2);
-  await expect(page.locator("[data-list-section]").first()).toHaveText(
-    /^Spell choices/,
-  );
+  await expect(
+    controls(page).locator("xpath=following-sibling::section[1]"),
+  ).toContainText("Spell choices");
   await expect(link(page, "Figment")).toBeVisible();
   await expect(link(page, "Imaginary Weapon")).toBeVisible();
   await expect(link(page, "Shield")).toHaveCount(0);
@@ -403,6 +404,30 @@ test("paging and typing in a picker never commits a hypothetical answer", async 
   );
 });
 
+test("only distinct daily feat paths need labels, and shared conditions appear once", async ({
+  page,
+}) => {
+  await page.goto(list("classfeatures:8g6HzARbhfcgilP8"));
+  const offers = page.getByRole("region", { name: "Possible choices", exact: true });
+  await expect(
+    offers.getByRole("link", { name: "Agile Shield Grip", exact: true }),
+  ).toBeVisible();
+  await expect(offers).toContainText("until your next daily preparations");
+  await expect(offers).not.toContainText(
+    /Choice 1|First daily feat|Eligibility depends/,
+  );
+  await page.goto(list("classfeatures:W2rwudMNcAxs8VoX"));
+  const first = link(page, "Agile Shield Grip · First daily feat · Level 8 or lower");
+  const second = link(
+    page,
+    "Agile Shield Grip · Second daily feat · Level 14 or lower",
+  );
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  expect(await first.getAttribute("href")).not.toBe(await second.getAttribute("href"));
+  await expect(offers).not.toContainText("No additional requirements");
+});
+
 test("Shadow Illusion uses its offered level in each archetype collection while retaining its printed level", async ({
   page,
 }) => {
@@ -431,7 +456,15 @@ test("Shadow Illusion uses its offered level in each archetype collection while 
       await expect(row).toContainText("Level 12");
       await expect(row).not.toContainText("Printed level");
     }
-    await members.getByRole("combobox", { name: "Option level" }).click();
+    const heading = members.getByRole("heading", { name: "Options", exact: true });
+    const filter = members.getByRole("combobox", { name: "Option level" });
+    const title = await heading.boundingBox();
+    const box = await filter.boundingBox();
+    expect(box!.x).toBeGreaterThan(title!.x + title!.width);
+    expect(
+      Math.abs(box!.y + box!.height / 2 - title!.y - title!.height / 2),
+    ).toBeLessThan(6);
+    await filter.click();
     await options(page)
       .getByRole("option", { name: "Level " + level, exact: true })
       .click();

@@ -100,7 +100,7 @@ pub(super) fn questions(
         }
     }
     for ((name, label, limit), keys) in domains {
-        let mut question = inputs::Question::new(name, label, "Unknown", limit);
+        let mut question = inputs::Question::new(name, label, limit);
         question.records(reader, &keys)?;
         questions.push(question);
     }
@@ -117,7 +117,7 @@ pub(super) fn questions(
         })
         .collect::<BTreeSet<_>>();
     if !first_choices.is_empty() {
-        let mut prior = inputs::Question::new(PRIOR, "Cantrip chosen at dedication", "Unknown", 1);
+        let mut prior = inputs::Question::new(PRIOR, "Cantrip chosen at dedication", 1);
         prior.records(reader, &first_choices)?;
         questions.push(prior);
     } else if let Some((first, _)) = possible.first() {
@@ -134,8 +134,7 @@ pub(super) fn questions(
             }
         }
         if !keys.is_empty() {
-            let mut prior =
-                inputs::Question::new(PRIOR, "Cantrip chosen at dedication", "Unknown", 1);
+            let mut prior = inputs::Question::new(PRIOR, "Cantrip chosen at dedication", 1);
             prior.records(reader, &keys)?;
             questions.push(prior);
         }
