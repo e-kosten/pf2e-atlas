@@ -491,9 +491,9 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
             .read_progression_paths(
                 &member,
                 SourceRelationshipDirection::Incoming,
-                0,
-                32,
+                (0, 32),
                 false,
+                None,
                 None,
             )
             .unwrap();
@@ -1725,9 +1725,9 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
         .read_progression_paths(
             &key(first_key),
             SourceRelationshipDirection::Incoming,
-            0,
-            20,
+            (0, 20),
             false,
+            None,
             None,
         )
         .unwrap();

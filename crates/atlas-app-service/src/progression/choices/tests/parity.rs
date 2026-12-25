@@ -425,10 +425,10 @@ fn verify_records(
             } else {
                 Direction::Incoming
             },
-            offset,
-            progression::PAGE_SIZE,
+            (offset, progression::PAGE_SIZE),
             true,
             Some(&projection.catalog),
+            None,
         )
         .unwrap();
     if outgoing && membership_only {

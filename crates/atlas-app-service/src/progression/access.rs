@@ -46,7 +46,7 @@ pub(super) fn pools(
     if !options.membership_only && grants.contains(&ProgressionAccessKind::ScheduledGrant) {
         result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
     }
-    let selections = retrieval.selection_pool_page(&record.key, 0, 1, true)?;
+    let selections = retrieval.selection_pool_page(&record.key, 0, 1, true, None)?;
     if let Some(group) = selections.entries.first()
         && !catalog.is_some_and(|catalog| {
             catalog
@@ -230,22 +230,13 @@ pub(super) fn from_pool(
         return Err(unavailable());
     }
     if kind == Pool::Selectable {
-        let page = if let Some(allowed) = projection.graph.selection {
-            retrieval.scoped_selection_pool_page(
-                &record.key,
-                offset,
-                limit,
-                projection.graph.browse_selections,
-                allowed,
-            )?
-        } else {
-            retrieval.selection_pool_page(
-                &record.key,
-                offset,
-                limit,
-                projection.graph.browse_selections,
-            )?
-        };
+        let page = retrieval.selection_pool_page(
+            &record.key,
+            offset,
+            limit,
+            projection.graph.browse_selections,
+            projection.graph.selection,
+        )?;
         if projection.graph.selection.is_none() && offset == 0 && page.entries.is_empty() {
             return Err(unavailable());
         }

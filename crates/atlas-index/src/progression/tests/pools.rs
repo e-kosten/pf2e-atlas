@@ -98,7 +98,7 @@ fn collections_are_independent_of_offers_and_selector_limits() {
         selection.pools[&dwarf]
     );
     let empty = reader
-        .scoped_selection_pool_page(&origin, 0, 1, true, Some(&BTreeSet::new()))
+        .selection_pool_page(&origin, 0, 1, true, Some(&BTreeSet::new()))
         .unwrap();
     assert!(empty.entries.is_empty() && !empty.has_more);
     assert!(reader.selection_receipts(&origin).unwrap().is_empty());

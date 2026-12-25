@@ -1557,9 +1557,9 @@ mod tests {
                 .read_progression_paths(
                     &ancestry,
                     SourceRelationshipDirection::Outgoing,
-                    0,
-                    12,
+                    (0, 12),
                     false,
+                    None,
                     None
                 )
                 .unwrap()
@@ -1729,9 +1729,9 @@ mod tests {
                     .read_progression_paths(
                         &option,
                         SourceRelationshipDirection::Outgoing,
-                        0,
-                        10,
+                        (0, 10),
                         false,
+                        None,
                         None
                     )
                     .unwrap()
@@ -1892,7 +1892,9 @@ mod tests {
             "['prerequisites','offers','grants','conditional_grants','required_dedications']";
         reader.reset_read_metrics();
         for (provider, target) in &providers {
-            let pool = reader.selection_pool_page(provider, 0, 25, false).unwrap();
+            let pool = reader
+                .selection_pool_page(provider, 0, 25, false, None)
+                .unwrap();
             assert!(
                 pool.entries
                     .iter()
@@ -1939,7 +1941,9 @@ mod tests {
         ] {
             let (_dir, path) = build(&pinned_input(sources, drift));
             let reader = crate::test_support::open_reader(&path).unwrap();
-            let page = reader.selection_pool_page(&provider, 0, 1, false).unwrap();
+            let page = reader
+                .selection_pool_page(&provider, 0, 1, false, None)
+                .unwrap();
             assert!(!page.has_more);
             if expected {
                 let pools = page.entries[0]
@@ -2432,7 +2436,7 @@ mod tests {
             for (start, dir, end) in [(&paragon, Outgoing, &target), (&target, Incoming, &paragon)]
             {
                 let page = reader
-                    .read_progression_paths(start, dir, 0, 20, false, None)
+                    .read_progression_paths(start, dir, (0, 20), false, None, None)
                     .unwrap();
                 assert_eq!(page.entries.iter().any(|e| &e.record_key == end), valid);
             }
@@ -2444,7 +2448,7 @@ mod tests {
             (&slayer, Incoming, &adoption),
         ] {
             let page = reader
-                .read_progression_paths(start, dir, 0, 20, false, None)
+                .read_progression_paths(start, dir, (0, 20), false, None, None)
                 .unwrap();
             let found = page.entries.iter().find(|e| &e.record_key == end).unwrap();
             assert!(
@@ -2515,7 +2519,7 @@ mod tests {
         // Exercise each focused read before materializing the complete pool.
         for (key, allowed) in membership {
             let reverse = reader
-                .read_progression_paths(&key, Incoming, 0, 10, false, None)
+                .read_progression_paths(&key, Incoming, (0, 10), false, None, None)
                 .unwrap();
             assert_eq!(
                 reverse.entries.iter().any(|row| row.record_key == provider),
@@ -2523,7 +2527,7 @@ mod tests {
             );
         }
         let outgoing = reader
-            .read_progression_paths(&provider, Outgoing, 0, 10, false, None)
+            .read_progression_paths(&provider, Outgoing, (0, 10), false, None, None)
             .unwrap();
         assert_eq!(
             outgoing
@@ -2535,7 +2539,7 @@ mod tests {
         );
         for (offset, key) in expected.iter().enumerate() {
             let page = reader
-                .selection_pool_page(&provider, offset, 1, false)
+                .selection_pool_page(&provider, offset, 1, false, None)
                 .unwrap();
             assert_eq!(&page.entries[0][0].fact.target, key);
             assert_eq!(page.has_more, offset == 0);
@@ -2904,9 +2908,9 @@ mod tests {
             .read_progression_paths(
                 &key(0),
                 SourceRelationshipDirection::Outgoing,
-                0,
-                10,
+                (0, 10),
                 false,
+                None,
                 None,
             )
             .unwrap();
@@ -3059,9 +3063,9 @@ mod tests {
             .read_progression_paths(
                 &anchor,
                 SourceRelationshipDirection::Outgoing,
-                0,
-                10,
+                (0, 10),
                 false,
+                None,
                 None,
             )
             .unwrap();

@@ -588,28 +588,17 @@ fn path_page(
         ProgressionPathDirection::Incoming => SourceRelationshipDirection::Incoming,
         ProgressionPathDirection::Outgoing => SourceRelationshipDirection::Outgoing,
     };
-    let page = if let Some(allowed) = options.selection
-        && direction == ProgressionPathDirection::Outgoing
-    {
-        retrieval.scoped_progression_paths(
-            key,
-            source_direction,
-            offset,
-            limit,
-            options.browse_selections,
-            options.choices,
-            allowed,
-        )?
-    } else {
-        retrieval.read_progression_paths(
-            key,
-            source_direction,
-            offset,
-            limit,
-            options.browse_selections,
-            options.choices,
-        )?
-    };
+    let page = retrieval.read_progression_paths(
+        key,
+        source_direction,
+        (offset, limit),
+        options.browse_selections,
+        options.choices,
+        match direction {
+            ProgressionPathDirection::Outgoing => options.selection,
+            ProgressionPathDirection::Incoming => None,
+        },
+    )?;
     // Continue after the raw slice, even when every grant on it is excluded.
     let next_offset = page.has_more.then_some(offset + page.entries.len());
     let hide_grants = options.membership_only && direction == ProgressionPathDirection::Outgoing;

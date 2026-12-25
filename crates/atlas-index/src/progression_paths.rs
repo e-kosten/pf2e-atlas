@@ -592,25 +592,6 @@ impl SqliteIndexReader {
         &self,
         key: &RecordKey,
         direction: SourceRelationshipDirection,
-        offset: usize,
-        limit: usize,
-        browse_selections: bool,
-        choices: Option<&BuildCatalog>,
-    ) -> Result<ProgressionPage<ProgressionPathNeighbor>, IndexError> {
-        self.scoped_progression_paths(
-            key,
-            direction,
-            (offset, limit),
-            browse_selections,
-            choices,
-            None,
-        )
-    }
-
-    pub fn scoped_progression_paths(
-        &self,
-        key: &RecordKey,
-        direction: SourceRelationshipDirection,
         window: (usize, usize),
         browse_selections: bool,
         choices: Option<&BuildCatalog>,

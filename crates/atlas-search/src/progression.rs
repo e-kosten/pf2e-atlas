@@ -163,18 +163,18 @@ impl AtlasRetrievalService {
         &self,
         key: &RecordKey,
         direction: atlas_index::SourceRelationshipDirection,
-        offset: usize,
-        limit: usize,
+        window: (usize, usize),
         browse_selections: bool,
         choices: Option<&atlas_index::BuildCatalog>,
+        allowed: Option<&BTreeSet<RecordKey>>,
     ) -> Result<ProgressionPage<atlas_index::ProgressionPathNeighbor>, SearchError> {
         Ok(self.index.read_progression_paths(
             key,
             direction,
-            offset,
-            limit,
+            window,
             browse_selections,
             choices,
+            allowed,
         )?)
     }
 
@@ -264,10 +264,11 @@ impl AtlasRetrievalService {
         offset: usize,
         limit: usize,
         browse_selections: bool,
+        allowed: Option<&BTreeSet<RecordKey>>,
     ) -> Result<ProgressionPage<Vec<atlas_index::IndexedFeatAccess>>, SearchError> {
         Ok(self
             .index
-            .selection_pool_page(key, offset, limit, browse_selections)?)
+            .selection_pool_page(key, offset, limit, browse_selections, allowed)?)
     }
 
     pub fn feat_access_from(

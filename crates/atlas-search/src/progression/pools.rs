@@ -43,42 +43,6 @@ impl AtlasRetrievalService {
         Ok(self.index.contributed_receipts(producer)?)
     }
 
-    pub fn scoped_selection_pool_page(
-        &self,
-        key: &RecordKey,
-        offset: usize,
-        limit: usize,
-        browse_selections: bool,
-        allowed: &BTreeSet<RecordKey>,
-    ) -> Result<ProgressionPage<Vec<atlas_index::IndexedFeatAccess>>, SearchError> {
-        Ok(self.index.scoped_selection_pool_page(
-            key,
-            offset,
-            limit,
-            browse_selections,
-            Some(allowed),
-        )?)
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub fn scoped_progression_paths(
-        &self,
-        key: &RecordKey,
-        direction: atlas_index::SourceRelationshipDirection,
-        offset: usize,
-        limit: usize,
-        browse_selections: bool,
-        choices: Option<&BuildCatalog>,
-        allowed: &BTreeSet<RecordKey>,
-    ) -> Result<ProgressionPage<atlas_index::ProgressionPathNeighbor>, SearchError> {
-        Ok(self.index.scoped_progression_paths(
-            key,
-            direction,
-            (offset, limit),
-            browse_selections,
-            choices,
-            Some(allowed),
-        )?)
-    }
     pub fn progression_pools(
         &self,
         catalog: &BuildCatalog,

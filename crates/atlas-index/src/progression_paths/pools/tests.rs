@@ -101,13 +101,13 @@ fn pool_inventory() {
     let sudden = id("feats-srd:qQt3CMrhLkUV1wCv");
     let single = BTreeSet::from([sudden.clone()]);
     let page = reader
-        .scoped_selection_pool_page(&flex, 0, 12, true, Some(&single))
+        .selection_pool_page(&flex, 0, 12, true, Some(&single))
         .unwrap();
     assert!(!page.has_more);
     assert_eq!(page.entries.len(), 1);
     assert_eq!(page.entries[0].len(), 2);
     let graph = reader
-        .scoped_progression_paths(
+        .read_progression_paths(
             &flex,
             SourceRelationshipDirection::Outgoing,
             (0, 12),
@@ -128,10 +128,10 @@ fn pool_inventory() {
     );
     let allowed = &ambition.pools[&wizard];
     let first = reader
-        .scoped_selection_pool_page(&natural, 0, 3, true, Some(allowed))
+        .selection_pool_page(&natural, 0, 3, true, Some(allowed))
         .unwrap();
     let last = reader
-        .scoped_selection_pool_page(&natural, 3, 3, true, Some(allowed))
+        .selection_pool_page(&natural, 3, 3, true, Some(allowed))
         .unwrap();
     assert!(first.has_more && !last.has_more);
     assert_eq!(
@@ -501,7 +501,9 @@ fn legacy_catalog_and_selector_evidence() {
         let key = term.source.record;
         let mut expected = vec![];
         for offset in (0..).step_by(72) {
-            let page = reader.selection_pool_page(&key, offset, 72, true).unwrap();
+            let page = reader
+                .selection_pool_page(&key, offset, 72, true, None)
+                .unwrap();
             expected.extend(page.entries.into_iter().flatten());
             if !page.has_more {
                 break;

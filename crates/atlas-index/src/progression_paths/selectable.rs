@@ -226,16 +226,6 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
         browse_selections: bool,
-    ) -> Result<ProgressionPage<Vec<IndexedFeatAccess>>, IndexError> {
-        self.scoped_selection_pool_page(key, offset, limit, browse_selections, None)
-    }
-
-    pub fn scoped_selection_pool_page(
-        &self,
-        key: &RecordKey,
-        offset: usize,
-        limit: usize,
-        browse_selections: bool,
         allowed: Option<&BTreeSet<RecordKey>>,
     ) -> Result<ProgressionPage<Vec<IndexedFeatAccess>>, IndexError> {
         let requested = query_limit(limit)?;
@@ -377,7 +367,7 @@ mod tests {
         reader.reset_read_metrics();
         for offset in (0..).step_by(72) {
             let exact = reader
-                .selection_pool_page(&adoption, offset, 72, false)
+                .selection_pool_page(&adoption, offset, 72, false, None)
                 .unwrap();
             for route in exact.entries.into_iter().flatten() {
                 assert!(targets.insert(route.fact.target));
@@ -388,10 +378,10 @@ mod tests {
         }
         for offset in (0..).step_by(12) {
             let direct = reader
-                .selection_pool_page(&adoption, offset, 12, true)
+                .selection_pool_page(&adoption, offset, 12, true, None)
                 .unwrap();
             let graph = reader
-                .read_progression_paths(&adoption, Outgoing, offset, 12, true, None)
+                .read_progression_paths(&adoption, Outgoing, (offset, 12), true, None, None)
                 .unwrap();
             assert_eq!(direct.has_more, graph.has_more);
             assert!(
@@ -442,7 +432,7 @@ mod tests {
             }
         }
         let reverse = reader
-            .read_progression_paths(&lore, Incoming, 0, 72, true, None)
+            .read_progression_paths(&lore, Incoming, (0, 72), true, None, None)
             .unwrap();
         assert!(reverse.entries.iter().any(|e| e.record_key == adoption));
         eprintln!(
