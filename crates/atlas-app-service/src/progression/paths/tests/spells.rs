@@ -129,6 +129,9 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
         };
         assert_eq!(node.option_count, Some(count));
         assert_eq!(active.choice.qualifications, link.qualifications);
+        if provider == WIZARD {
+            assert_eq!(active.provider.option_count, Some(68));
+        }
         let mut page = view.direct_options.unwrap();
         let mut seen = BTreeSet::new();
         let mut learned = BTreeSet::new();

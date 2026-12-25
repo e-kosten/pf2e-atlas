@@ -135,11 +135,11 @@ fn visit_link(
     })
 }
 
-pub(super) fn ancestry_target(
+fn ancestry_pool(
     reader: &ChoiceProjection<'_>,
     member: &RecordKey,
     scope: &str,
-) -> AppServiceResult<(ProgressionSubject, Option<String>)> {
+) -> AppServiceResult<(PoolKey, Route)> {
     let trait_key = reader
         .catalog
         .native_traits
@@ -150,7 +150,16 @@ pub(super) fn ancestry_target(
         choice: Some(scope.to_owned()),
         ..Route::default()
     };
-    Ok((subject(&key)?, binding.scope(&key)?))
+    Ok((key, binding))
+}
+
+pub(super) fn ancestry_target(
+    reader: &ChoiceProjection<'_>,
+    member: &RecordKey,
+    scope: &str,
+) -> AppServiceResult<(ProgressionSubject, Option<String>)> {
+    let (key, route) = ancestry_pool(reader, member, scope)?;
+    Ok((subject(&key)?, route.scope(&key)?))
 }
 
 struct Visit<'a> {
@@ -610,9 +619,6 @@ pub(super) fn read(
     let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
     let visit = Visit::bind(reader, &key, &pools, request.visit_scope.as_deref())?;
     let counts = request.include_option_counts;
-    let valid = |offset: usize| {
-        offset.is_multiple_of(LIST_PAGE_SIZE) && offset <= u32::MAX as usize - LIST_PAGE_SIZE
-    };
     Ok(match request.read {
         ProgressionSubjectRead::ChoiceOverview {} => {
             let active = visit.chosen_source(reader)?;
@@ -651,13 +657,13 @@ pub(super) fn read(
                 options: Some(visit.options(reader, 0, counts)?),
             }
         }
-        ProgressionSubjectRead::ChoiceSources { offset } if valid(offset) => {
+        ProgressionSubjectRead::ChoiceSources { offset } if choices::valid_offset(offset) => {
             Result::ChoiceSources {
                 offset,
                 page: visit.sources(reader, offset, false)?,
             }
         }
-        ProgressionSubjectRead::ChoiceOptions { offset } if valid(offset) => {
+        ProgressionSubjectRead::ChoiceOptions { offset } if choices::valid_offset(offset) => {
             Result::ChoiceOptions {
                 offset,
                 page: visit.options(reader, offset, counts)?,
@@ -672,6 +678,7 @@ pub(super) fn describe(
     reader: &ChoiceProjection<'_>,
     ctx: &mut ProgressionPathContextView,
     scope: Option<&str>,
+    binding: Option<&choices::RecordBinding>,
     selected: &BTreeSet<PoolKey>,
     offset: usize,
     arrival: Option<&super::paths::slots::Arrival>,
@@ -700,13 +707,21 @@ pub(super) fn describe(
                 .pool_titles
                 .borrow_mut()
                 .extend(catalog::titles(reader, keys)?);
-            let restricted = scope.map(ChoiceScope::parse).transpose()?;
-            let mode = restricted
-                .as_ref()
-                .map(|s| s.active(&reader.catalog))
-                .transpose()?
-                .map(|r| r.decision.mode);
-            if !choices::restricted(&reader.catalog, &owner, mode) {
+            if binding.is_some_and(choices::RecordBinding::ancestry_only) {
+                // A saved record link into an ancestry carries the very same
+                // permission as the current link into its feat collection.
+                let (key, route) = ancestry_pool(
+                    reader,
+                    &owner,
+                    ctx.visit_scope.as_deref().ok_or_else(invalid)?,
+                )?;
+                let scope = route.scope(&key)?;
+                let domain = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
+                let visit = Visit::bind(reader, &key, &domain, scope.as_deref())?;
+                let mut link = visit.chosen_source(reader)?.ok_or_else(invalid)?.choice;
+                link.section = Some("ancestry_feats".into());
+                ctx.pools.push(link);
+            } else if binding.is_none_or(choices::RecordBinding::ordinary) {
                 for (key, offer) in pools.from_provider(&owner) {
                     // The ordinary spellcasting link already owns access to
                     // a complete list. Only an actual pick needs a shortcut.
@@ -749,7 +764,8 @@ pub(super) fn describe(
                         (_, PoolKey::Archetype(_)) => "archetype_feats",
                         _ => "",
                     };
-                    let Some(inputs) = Inputs::from_offer(reader, offer, restricted.as_ref())?
+                    let Some(inputs) =
+                        Inputs::from_offer(reader, offer, binding.map(|b| &b.scope))?
                     else {
                         continue;
                     };
@@ -888,7 +904,11 @@ pub(super) fn describe(
                     visit.collection.members.len(),
                     vec![],
                 )?;
-                all.title = format!("Browse all {}", all.title);
+                all.title = if matches!(key, PoolKey::Spells(_)) {
+                    "View full spell list in Progression".into()
+                } else {
+                    format!("Browse all {}", all.title)
+                };
                 ctx.exits.push(all);
             }
             if matches!(key, PoolKey::Spells(_)) {
@@ -924,11 +944,20 @@ pub(super) fn decision_scope(link: &ProgressionLinkView) -> String {
 /// A qualified visit has its own checked source list through ChoiceSources.
 pub(super) fn spell_subject(
     reader: &ChoiceProjection<'_>,
-    key: &PoolKey,
     request: &ProgressionSubjectRequest,
-) -> AppServiceResult<ProgressionSubjectResult> {
-    let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(key))?;
-    let visit = Visit::bind(reader, key, &pools, request.visit_scope.as_deref())?;
+) -> AppServiceResult<Option<ProgressionSubjectResult>> {
+    if !request
+        .visit_scope
+        .as_deref()
+        .is_some_and(|s| s.starts_with(SCOPE))
+    {
+        return Ok(None);
+    }
+    let Some(key @ PoolKey::Spells(_)) = key(&request.key)? else {
+        return Err(invalid());
+    };
+    let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
+    let visit = Visit::bind(reader, &key, &pools, request.visit_scope.as_deref())?;
     let mut result = super::workspace::subject_result(reader, request)?;
     match &mut result {
         ProgressionSubjectResult::Overview {
@@ -945,5 +974,5 @@ pub(super) fn spell_subject(
         ProgressionSubjectResult::Connections { page, .. } => *page = Default::default(),
         _ => return Err(invalid()),
     }
-    Ok(result)
+    Ok(Some(result))
 }

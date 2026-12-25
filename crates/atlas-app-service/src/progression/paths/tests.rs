@@ -827,6 +827,38 @@ fn audit_path_shortcuts() {
         .unwrap()
         .actions[0];
     let (sources, _) = atlas.pool(elf);
+    let provider = sources
+        .entries
+        .iter()
+        .find(|s| s.provider.label == "Adopted Ancestry")
+        .unwrap();
+    assert_eq!(provider.provider.option_count, Some(54));
+
+    // Older links put the choice binding on the ancestry record itself.
+    // Its shortcuts must honor exactly the same access as the current destination.
+    let elf_key = &options
+        .entries
+        .iter()
+        .find(|e| e.title == "Elf")
+        .unwrap()
+        .navigation
+        .record_key;
+    let ordinary = atlas.context(elf_key, None, None).unwrap();
+    assert!(
+        ordinary
+            .pools
+            .iter()
+            .any(|link| link.title == "Elf heritages")
+    );
+    let legacy = collections::decision_scope(elf);
+    let limited = atlas.context(elf_key, Some(&legacy), None).unwrap();
+    let [feats] = limited.pools.as_slice() else {
+        panic!("an adopted ancestry should only offer its feats")
+    };
+    assert_eq!(feats.subject, elf.subject);
+    assert_eq!(feats.visit_scope, elf.visit_scope);
+    assert_eq!(feats.option_count, Some(50));
+    assert_eq!(atlas.pool(feats).1.entries.len(), 50);
     let key = "feats-srd:ihN8gkHSdPG9Trte";
     let human = options.entries.iter().find(|e| e.title == "Human").unwrap();
     let previous = atlas
@@ -964,6 +996,7 @@ fn audit_path_empty_choice() {
     }
     let ProgressionSubjectResult::ChoiceOverview {
         node,
+        active: Some(active),
         options: Some(page),
         ..
     } = atlas
@@ -978,6 +1011,8 @@ fn audit_path_empty_choice() {
     };
     assert!(page.entries.is_empty() && !node.qualifications.is_empty());
     assert_eq!(node.option_count, None);
+    assert_eq!(active.provider.visit_scope, None);
+    assert_eq!(active.provider.option_count, Some(6));
     assert_eq!(context.controls[0].selected.len(), 6);
     assert!(parent.empty_reason.is_some() && parent.option_count.is_none());
     for (key, limit) in [

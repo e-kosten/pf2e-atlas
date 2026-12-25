@@ -587,7 +587,7 @@ pub(super) fn subject(
         _ => Err(invalid()),
     }
 }
-fn valid_offset(offset: usize) -> bool {
+pub(super) fn valid_offset(offset: usize) -> bool {
     offset.is_multiple_of(LIST_PAGE_SIZE) && offset <= u32::MAX as usize - LIST_PAGE_SIZE
 }
 
@@ -851,54 +851,60 @@ pub(super) fn restricted(catalog: &BuildCatalog, key: &RecordKey, mode: Option<T
     }
 }
 
-fn selected_route<'a>(
-    reader: &'a ChoiceProjection<'_>,
-    key: &RecordKey,
-    scope: &ChoiceScope,
-) -> AppServiceResult<&'a BuildRoute> {
-    if scope.member.as_ref() != Some(key) {
-        return Err(invalid());
-    }
-    super::facts::validate_choice(reader, scope)?;
-    scope.active(&reader.catalog)
+/// Check the incoming offer before applying the selected record's own
+/// answers. Its evidence stays fixed while those answers narrow later routes.
+pub(super) struct RecordBinding {
+    pub scope: ChoiceScope,
+    route: BuildRoute,
+    membership_only: bool,
 }
 
-pub(super) fn restrictions(
-    retrieval: &ChoiceProjection<'_>,
-    key: &RecordKey,
-    scope: Option<&str>,
-    graph: &mut graph::Options<'_>,
-) -> AppServiceResult<()> {
-    let Some(text) = scope else {
-        return Ok(());
-    };
-    let scope = ChoiceScope::parse(text)?;
-    let route = selected_route(retrieval, key, &scope)?;
-    graph.membership_only = restricted(&retrieval.catalog, key, Some(route.decision.mode));
-    graph.ancestry_only = scope.choice == BuildChoice::Ancestry;
-    graph.input = graph::Input::selected(route);
-    Ok(())
+impl RecordBinding {
+    pub(super) fn resolve(
+        reader: &ChoiceProjection<'_>,
+        member: &RecordKey,
+        text: &str,
+    ) -> AppServiceResult<Self> {
+        let scope = ChoiceScope::parse(text)?;
+        if scope.member.as_ref() != Some(member) {
+            return Err(invalid());
+        }
+        super::facts::validate_choice(reader, &scope)?;
+        let route = scope.active(&reader.catalog)?;
+        Ok(Self {
+            scope,
+            membership_only: restricted(&reader.catalog, member, Some(route.decision.mode)),
+            route: route.clone(),
+        })
+    }
+    pub(super) fn ancestry_only(&self) -> bool {
+        self.scope.choice == BuildChoice::Ancestry
+    }
+    pub(super) fn ordinary(&self) -> bool {
+        !self.membership_only && !self.ancestry_only()
+    }
+    pub(super) fn restrict(&self, graph: &mut graph::Options<'_>) {
+        graph.membership_only = self.membership_only;
+        graph.ancestry_only = self.ancestry_only();
+        graph.input = graph::Input::selected(&self.route);
+    }
 }
+
 pub(super) fn record(
     retrieval: &ChoiceProjection<'_>,
     key: &RecordKey,
+    binding: Option<&RecordBinding>,
     options: &super::PageOptions,
     result: &mut ProgressionResult,
 ) -> AppServiceResult<()> {
     let catalog = &retrieval.catalog;
-    let scope = options
-        .visit_scope
-        .as_deref()
-        .map(ChoiceScope::parse)
-        .transpose()?;
-    let selected = scope
-        .as_ref()
-        .map(|s| selected_route(retrieval, key, s))
-        .transpose()?;
+    let scope = binding.map(|b| &b.scope);
+    let selected = binding.map(|b| &b.route);
+    let ordinary = binding.is_none_or(RecordBinding::ordinary);
     let mode = selected.map(|r| r.decision.mode);
     let counts = options.include_option_counts;
     let root = BTreeSet::from([key.clone()]);
-    let spells = if !restricted(catalog, key, mode)
+    let spells = if ordinary
         && matches!(
             result,
             ProgressionResult::Overview(_)
@@ -981,7 +987,7 @@ pub(super) fn record(
     let incoming = || -> AppServiceResult<_> {
         // The selected member leads back to its actual decision. A general
         // visit instead lists every decision family that can supply it.
-        if let (Some(active), Some(route)) = (&scope, selected) {
+        if let (Some(active), Some(route)) = (scope, selected) {
             // Keep the traced member on the reverse visit. Its candidate
             // set still belongs to the active provider, but every alternate
             // provider must actually offer this particular member.
@@ -1026,7 +1032,7 @@ pub(super) fn record(
 
         Ok(choices)
     };
-    let ancestry = selected.is_some_and(|r| r.decision.choice == Some(BuildChoice::Ancestry));
+    let ancestry = binding.is_some_and(RecordBinding::ancestry_only);
     let context = || -> AppServiceResult<Vec<String>> {
         let mut notes = Vec::new();
         if let Some(route) = selected {
@@ -1035,7 +1041,7 @@ pub(super) fn record(
                 "Through {}",
                 record_title(summaries.get(&route.provider).ok_or_else(invalid)?)
             ));
-            if scope.as_ref().is_some_and(|s| s.prior.is_some())
+            if scope.is_some_and(|s| s.prior.is_some())
                 && route.decision.mode == Terms::ExistingDeity
             {
                 notes.push("Gain this cause’s edicts and anathema only.".into());
@@ -1068,7 +1074,7 @@ pub(super) fn record(
                 view.choices.push(choice)
             }
         }
-        if !restricted(catalog, key, mode)
+        if ordinary
             && (!spells.is_empty() || catalog.from_provider(key).any(|r| !r.candidates.is_empty()))
         {
             let dest = paths()?;
@@ -1102,7 +1108,7 @@ pub(super) fn record(
                 view.direct_options = Some(direct(&dest, 0)?);
             }
         }
-        view.facts = super::facts::outcomes(retrieval, key, scope.as_ref())?;
+        view.facts = super::facts::outcomes(retrieval, key, scope)?;
         Ok(view)
     };
     if ancestry {
@@ -1231,7 +1237,7 @@ pub(super) fn record(
     if counts {
         totals::record(retrieval, result, options.graph.browse_selections)?;
     }
-    if let Some(scope) = &scope {
+    if let Some(scope) = scope {
         super::paths::contributions::inherit(retrieval, scope, result, counts)?;
     }
     super::facts::record(retrieval, key, result)

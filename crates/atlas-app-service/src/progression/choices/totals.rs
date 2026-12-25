@@ -393,6 +393,12 @@ pub(in crate::progression) fn subject(
         | ProgressionSubjectResult::PathContext { .. }
         | ProgressionSubjectResult::InputOptions { .. } => {}
     }
+    // A path can narrow the provider's own candidates down to zero.
+    // The source links themselves open the unbound provider.
+    if !rows.0.is_empty() && !retrieval.answers.is_empty() {
+        let general = ChoiceProjection::focused(retrieval, None, false)?;
+        return rows.apply(&general);
+    }
     rows.apply(retrieval)
 }
 pub(in crate::progression) fn directory(

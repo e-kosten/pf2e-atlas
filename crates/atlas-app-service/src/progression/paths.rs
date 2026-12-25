@@ -12,8 +12,8 @@ pub(super) mod slots;
 pub(super) use contributions::Contributions;
 
 use super::{
-    AppServiceError, AppServiceResult, AtlasRetrievalService, PageOptions,
-    choices::{self, ChoiceProjection, ChoiceScope},
+    AppServiceError, AppServiceResult, AtlasRetrievalService,
+    choices::{self, ChoiceProjection, ChoiceScope, RecordBinding},
     collections, record_summaries, record_title,
 };
 use atlas_app_model::*;
@@ -86,7 +86,11 @@ impl Path {
         }
         Ok(Some(format!("{PREFIX}{data}")))
     }
-    fn owner(&self, reader: &ChoiceProjection<'_>) -> AppServiceResult<Option<RecordKey>> {
+    fn owner(
+        &self,
+        reader: &ChoiceProjection<'_>,
+        result: &mut Resolution,
+    ) -> AppServiceResult<Option<RecordKey>> {
         if self.arrival.is_some()
             && (self.base.is_some() || !matches!(self.target, ProgressionSubject::Record { .. }))
         {
@@ -96,15 +100,10 @@ impl Path {
             ProgressionSubject::Record { record_key } => {
                 let key = RecordKey::parse(record_key).map_err(|_| invalid())?;
                 if let Some(scope) = &self.base {
-                    let step = ChoiceScope::parse(scope)?;
-                    if step.member.as_ref() != Some(&key) {
-                        return Err(invalid());
-                    }
-                    let route = step.active(&reader.catalog)?;
-                    super::facts::validate_choice(reader, &step)?;
-                    if choices::restricted(&reader.catalog, &key, Some(route.decision.mode))
-                        || step.choice == BuildChoice::Ancestry
-                    {
+                    let binding = RecordBinding::resolve(reader, &key, scope)?;
+                    let ordinary = binding.ordinary();
+                    result.binding = Some(binding);
+                    if !ordinary {
                         return Ok(None);
                     }
                 }
@@ -135,6 +134,7 @@ impl Path {
 
 #[derive(Default)]
 pub(super) struct Resolution {
+    pub binding: Option<RecordBinding>,
     pub first: Option<String>,
     pub contributions: Contributions,
     pub allowed: Option<BTreeSet<RecordKey>>,
@@ -201,11 +201,12 @@ fn resolve(
     if !path.trace.is_empty() {
         forward::restore_trace(reader, path)?;
     }
-    let Some(owner) = path.owner(reader)? else {
+    let mut result = Resolution::default();
+    let Some(owner) = path.owner(reader, &mut result)? else {
         if path.origin.is_some() || !path.answers.is_empty() || edit.is_some() || query.is_some() {
             return Err(invalid());
         }
-        return Ok(Resolution::default());
+        return Ok(result);
     };
     if let Some(result) = forward::picked(reader, path, &owner)? {
         if edit.is_some() || query.is_some() {
@@ -220,7 +221,6 @@ fn resolve(
         return cause_input(reader, &owner, path, edit, query);
     }
     let domains = reader.selection_domains(&owner)?;
-    let mut result = Resolution::default();
     if let Some(arrival) = &path.arrival {
         arrival.resolve(reader, &owner, &mut result)?;
     }
@@ -284,21 +284,21 @@ fn resolve(
 pub(super) fn record(
     reader: &mut ChoiceProjection<'_>,
     key: &RecordKey,
-    options: &mut PageOptions,
+    scope: Option<&str>,
 ) -> AppServiceResult<Resolution> {
-    if !options
-        .visit_scope
-        .as_deref()
-        .is_some_and(|s| s.starts_with(PREFIX))
-    {
-        return Ok(Resolution::default());
+    if !scope.is_some_and(|s| s.starts_with(PREFIX)) {
+        return Ok(Resolution {
+            binding: scope
+                .map(|text| RecordBinding::resolve(reader, key, text))
+                .transpose()?,
+            ..Resolution::default()
+        });
     }
     let target = ProgressionSubject::Record {
         record_key: key.to_string(),
     };
-    let mut path = Path::parse(&target, options.visit_scope.as_deref())?;
+    let mut path = Path::parse(&target, scope)?;
     let result = resolve(reader, &mut path, None, None)?;
-    options.visit_scope = path.base;
     reader.answers = path.answers;
     reader.excluded.insert(key.clone(), result.excluded.clone());
     Ok(result)
@@ -313,7 +313,57 @@ fn id(subject: &ProgressionSubject) -> &str {
     }
 }
 
-pub(super) fn subject(
+/// Unwrap a qualified decision for the shared choice reader. The provider
+/// itself remains an ordinary destination when drawn in reverse.
+pub(super) fn choice(
+    reader: &mut ChoiceProjection<'_>,
+    request: &ProgressionSubjectRequest,
+) -> AppServiceResult<ProgressionSubjectResult> {
+    if !request
+        .visit_scope
+        .as_deref()
+        .is_some_and(|s| s.starts_with(PREFIX))
+    {
+        return choices::subject(reader, request);
+    }
+    let mut path = Path::parse(
+        &ProgressionSubject::Choice {
+            key: request.key.clone(),
+        },
+        request.visit_scope.as_deref(),
+    )?;
+    resolve(reader, &mut path, None, None)?;
+    let mut inner = request.clone();
+    inner.visit_scope = path.base;
+    reader.answers = path.answers;
+    let mut result = choices::subject(reader, &inner)?;
+    let bind = |row: &mut ProgressionChoiceSourceView| {
+        if row.choice.visit_scope == inner.visit_scope {
+            row.choice.visit_scope.clone_from(&request.visit_scope);
+        }
+    };
+    match &mut result {
+        ProgressionSubjectResult::ChoiceOverview {
+            node,
+            active,
+            sources,
+            ..
+        } => {
+            node.visit_scope.clone_from(&request.visit_scope);
+            if let Some(active) = active {
+                bind(active);
+            }
+            sources.entries.iter_mut().for_each(bind);
+        }
+        ProgressionSubjectResult::ChoiceSources { page, .. } => {
+            page.entries.iter_mut().for_each(bind)
+        }
+        _ => {}
+    }
+    Ok(result)
+}
+
+pub(super) fn context(
     retrieval: &AtlasRetrievalService,
     request: &ProgressionSubjectRequest,
 ) -> AppServiceResult<Option<ProgressionSubjectResult>> {
@@ -347,81 +397,6 @@ pub(super) fn subject(
             None,
             Some((input.as_str(), query.as_str(), *offset)),
         ),
-        Read::ChoiceOverview {} | Read::ChoiceSources { .. } | Read::ChoiceOptions { .. }
-            if request.include_build_choices =>
-        {
-            if let Some(key) = collections::key(&request.key)? {
-                let reader = ChoiceProjection::focused(
-                    retrieval,
-                    None,
-                    matches!(key, PoolKey::Ancestry(_)),
-                )?;
-                return collections::read(&reader, key, request).map(Some);
-            }
-            if !request
-                .visit_scope
-                .as_deref()
-                .is_some_and(|s| s.starts_with(PREFIX))
-            {
-                return Ok(None);
-            }
-            let mut path = Path::parse(
-                &ProgressionSubject::Choice {
-                    key: request.key.clone(),
-                },
-                request.visit_scope.as_deref(),
-            )?;
-            let mut reader = ChoiceProjection::focused(
-                retrieval,
-                None,
-                request.key == BuildChoice::Ancestry.id(),
-            )?;
-            resolve(&mut reader, &mut path, None, None)?;
-            let mut inner = request.clone();
-            inner.visit_scope = path.base;
-            reader.answers = path.answers;
-            let mut result = choices::subject(&reader, &inner)?;
-            if request.include_option_counts {
-                choices::totals::subject(&reader, &mut result)?;
-            }
-            let bind = |row: &mut ProgressionChoiceSourceView| {
-                if row.choice.visit_scope == inner.visit_scope {
-                    row.choice.visit_scope.clone_from(&request.visit_scope);
-                }
-            };
-            match &mut result {
-                ProgressionSubjectResult::ChoiceOverview {
-                    node,
-                    active,
-                    sources,
-                    ..
-                } => {
-                    node.visit_scope.clone_from(&request.visit_scope);
-                    if let Some(active) = active {
-                        bind(active);
-                    }
-                    sources.entries.iter_mut().for_each(bind);
-                }
-                ProgressionSubjectResult::ChoiceSources { page, .. } => {
-                    page.entries.iter_mut().for_each(bind)
-                }
-                _ => {}
-            }
-            return Ok(Some(result));
-        }
-        Read::Overview {} | Read::Connections { .. }
-            if request.include_build_choices
-                && request
-                    .visit_scope
-                    .as_deref()
-                    .is_some_and(|s| s.starts_with("pool-v1:")) =>
-        {
-            let Some(key @ PoolKey::Spells(_)) = collections::key(&request.key)? else {
-                return Err(invalid());
-            };
-            let reader = ChoiceProjection::focused(retrieval, None, false)?;
-            return collections::spell_subject(&reader, &key, request).map(Some);
-        }
         _ => return Ok(None),
     };
     if !request.include_build_choices || id(target) != request.key {
@@ -559,6 +534,7 @@ pub(super) fn subject(
         &reader,
         &mut context,
         path.base.as_deref(),
+        resolved.binding.as_ref(),
         &resolved.pools,
         offset,
         path.arrival.as_ref(),

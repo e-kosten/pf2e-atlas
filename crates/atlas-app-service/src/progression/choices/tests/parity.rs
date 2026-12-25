@@ -399,7 +399,8 @@ fn project(
         },
         ..Default::default()
     };
-    record(projection, id, &options, &mut view)
+    let binding = scope.map(|raw| RecordBinding::resolve(projection, id, raw).unwrap());
+    record(projection, id, binding.as_ref(), &options, &mut view)
         .unwrap_or_else(|e| panic!("projection {id} {scope:?}: {e:?}"));
     view
 }
@@ -518,7 +519,11 @@ fn compare_views(
         browse_selections: true,
         ..Default::default()
     };
-    restrictions(projection, id, scope, &mut access.graph).unwrap();
+    if let Some(raw) = scope {
+        RecordBinding::resolve(projection, id, raw)
+            .unwrap()
+            .restrict(&mut access.graph);
+    }
     let ancestry_only = access.graph.ancestry_only;
     let records = record_summaries(projection, [id]).unwrap();
     let view = progression::overview(&mut access, &records[id], false, true, true, LIST_PAGE_SIZE)

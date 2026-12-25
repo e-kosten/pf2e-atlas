@@ -6,6 +6,7 @@ use atlas_domain::BuildChoice;
 use atlas_record::progression::decisions::{Decision, FaithKind, Member, Terms};
 use std::collections::BTreeMap;
 
+#[derive(Clone)]
 pub struct BuildRoute {
     pub provider: RecordKey,
     pub decision: Decision,

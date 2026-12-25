@@ -206,11 +206,10 @@ impl AtlasAppService {
                     )
                 })
                 .transpose()?;
-            let mut options = options;
             let visit_scope = options.visit_scope.clone();
             let resolution = projection
                 .as_mut()
-                .map(|reader| paths::record(reader, &key, &mut options))
+                .map(|reader| paths::record(reader, &key, options.visit_scope.as_deref()))
                 .transpose()?;
             let mut access = access::Projection::new(
                 retrieval,
@@ -220,13 +219,9 @@ impl AtlasAppService {
             access.graph.contributions = resolution.as_ref().map(|r| &r.contributions);
             access.graph.selection = resolution.as_ref().and_then(|r| r.allowed.as_ref());
             access.graph.choices = projection.as_ref().map(|l| &l.catalog);
-            if let Some(projection) = &projection {
-                choices::restrictions(
-                    projection,
-                    &key,
-                    options.visit_scope.as_deref(),
-                    &mut access.graph,
-                )?;
+            let binding = resolution.as_ref().and_then(|r| r.binding.as_ref());
+            if let Some(binding) = binding {
+                binding.restrict(&mut access.graph);
             }
             if !options.include_build_choices
                 && (options.visit_scope.is_some()
@@ -404,8 +399,8 @@ impl AtlasAppService {
                 },
             };
             if let Some(current) = &projection {
-                choices::record(current, &key, &options, &mut result)?;
-                paths::forward::attach(current, &key, &mut result,options.include_option_counts)?;
+                choices::record(current, &key, binding, &options, &mut result)?;
+                paths::forward::attach(current, &key, &mut result, options.include_option_counts)?;
                 paths::slots::attach(
                     &mut result,
                     resolution.as_ref().and_then(|r| r.first.as_ref()),
