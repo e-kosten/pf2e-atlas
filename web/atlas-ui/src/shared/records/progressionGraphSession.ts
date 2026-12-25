@@ -1013,8 +1013,19 @@ export function useProgressionGraph(
     initialData: initialView,
     enabled: false,
   });
-  const { frame, staleError } = saved;
-  const activeTarget = graphInspectionTarget(saved) ?? target;
+  const { frame, staleError, selected: selectedId, active: binding } = saved;
+  // Saving connector evidence or a bookmark must not start another branch
+  // scan. A prerequisite card may derive its subject from its navigation.
+  const activeTarget = useMemo(
+    () =>
+      graphInspectionTarget({
+        frame,
+        staleError,
+        selected: selectedId,
+        active: binding,
+      }) ?? target,
+    [frame, staleError, selectedId, binding, target],
+  );
   const context = useQuery(progressionContextQuery(activeTarget, generation));
   const initialGraph = useMemo(
     () =>

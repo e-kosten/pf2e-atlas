@@ -94,6 +94,9 @@ test("the primal list connects fixed and conditional providers and owns the brow
   const casting = page.getByRole("region", { name: "Spellcasting", exact: true });
   const list = casting.getByRole("link", { name: "Primal spells", exact: true });
   await expect(list).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Primal spells", exact: true }),
+  ).toHaveCount(1);
   await expect(casting.getByRole("link", { name: "Druid Spellcasting" })).toHaveCount(
     0,
   );

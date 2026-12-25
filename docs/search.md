@@ -523,6 +523,11 @@ can also start at **Psi Development** and supply those earlier choices there.
 Changing the mind clears an earlier pick that no longer fits. **Back**
 restores your previous visit.
 
+For **Ancient Elf**, set **Your class** to **Wizard**. Wizard Dedication
+drops out of the choices. Switching to **Fighter** brings it back and
+removes Fighter Dedication instead. Other conditions, such as meeting a
+feat’s prerequisites, still apply.
+
 Try **Elf** under **Adopted Ancestry**. Its title opens **Elf feats** through
 that feat. The book beside it opens the ancestry rules. **Browse all Elf
 feats** leaves the current route. **View full Elf progression** also shows

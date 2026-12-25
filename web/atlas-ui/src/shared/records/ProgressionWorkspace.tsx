@@ -36,6 +36,7 @@ import {
 } from "react";
 import { AtlasApiError, getReadiness } from "../../api/atlasApi";
 import { AtlasLink } from "../../app/AtlasLink";
+import { contextualGraphVisit } from "../../app/contextualBack";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
 import {
   progressionDestination,
@@ -459,6 +460,8 @@ export function ProgressionWorkspace({
   // A reader can refresh a changed generation independently of directory readiness.
   // Its mounted detail and rejected-generation signal own the active generation.
   const entry = route.state.__TSR_key ?? route.href;
+  const inGraphPreview =
+    currentMode === "graph" && !!contextualGraphVisit(router, route);
   const rejected = useRejectedReferenceGeneration(generation);
   const finderOpen = Boolean(finder?.open);
   const scoped = scopeProgressionVisit(router, visit);
@@ -544,6 +547,9 @@ export function ProgressionWorkspace({
     // On a reader remount, wait for the real toolbar host before consuming
     // this entry's focus restoration. The tab bar registers it during commit.
     if (tab?.active === false || !active || embedded?.toolbar === null) return;
+    // A reference preview adds a same-address history step. Its drawer owns
+    // focus until it returns to the original inspector link on this visit.
+    if (inGraphPreview) return;
     const target = requestedFocus.current;
     const followed = Boolean(route.state.atlasProgressionFollow);
     const lastGraph = lastGraphEntry.current;
@@ -685,6 +691,7 @@ export function ProgressionWorkspace({
     embedded,
     route.href,
     route.state.atlasProgressionFollow,
+    inGraphPreview,
     router,
     tab?.active,
     tabId,

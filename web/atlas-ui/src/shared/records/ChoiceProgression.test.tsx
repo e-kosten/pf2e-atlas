@@ -1031,6 +1031,88 @@ it("names off-page selections and serializes access changes against the last suc
   expect(screen.getByRole("button", { name: "Remove Elf" })).toBeVisible();
 });
 
+it("blocks additions at the selection limit while selected tags remain removable", async () => {
+  const first = contextRead();
+  const second = contextRead("one");
+  const amulet = { title: "Amulet", key: "amulet" };
+  const mirror = { title: "Mirror", key: "mirror" };
+  const wand = { title: "Wand", key: "wand" };
+  for (const [view, selected] of [
+    [first, [amulet, mirror]],
+    [second, [mirror]],
+  ] as const) {
+    if (view.result.kind !== "path_context") throw new Error();
+    view.result.context.controls = [
+      {
+        key: "implements",
+        label: "Earlier implements",
+        multiple: true,
+        max_selections: 2,
+        selected: [...selected],
+        options: [mirror, wand],
+        placeholder: "Choose earlier implements",
+      },
+    ];
+  }
+  pathRead.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+  getProgressionSubject.mockImplementation(async ({ visit_scope }) =>
+    poolView(visit_scope),
+  );
+  setup(undefined, pool);
+  const input = () => screen.getByRole("combobox", { name: "Earlier implements" });
+  const remove = await screen.findByRole("button", { name: "Remove Amulet" });
+  fireEvent.mouseDown(input());
+  const option = await screen.findByRole("option", { name: "Wand" });
+  expect(option).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(option);
+  expect(pathRead).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  fireEvent.keyDown(input(), { key: "Escape", which: 27 });
+  fireEvent.click(remove);
+  await waitFor(() => expect(remove).not.toBeInTheDocument());
+  expect(pathRead.mock.calls[1][0].read).toMatchObject({
+    edit: { input: "implements", operation: "remove", value: "amulet" },
+  });
+  fireEvent.mouseDown(input());
+  expect(await screen.findByRole("option", { name: "Wand" })).toHaveAttribute(
+    "aria-disabled",
+    "false",
+  );
+});
+
+it("explains an exhausted choice once and keeps the prior answers editable", async () => {
+  const view = contextRead();
+  const choices = poolView();
+  if (view.result.kind !== "path_context" || choices.result.kind !== "choice_overview")
+    throw new Error();
+  choices.result.options = { entries: [] };
+  const selected = [{ title: "Enigma", key: "enigma" }];
+  const reason = "You already have all available muses.";
+  view.result.context = {
+    target: pool,
+    option_count: 0,
+    empty_reason: reason,
+    controls: [
+      {
+        key: "muses",
+        label: "Muses you already have",
+        multiple: true,
+        selected,
+        options: selected,
+        placeholder: "All muses",
+      },
+    ],
+  };
+  pathRead.mockResolvedValueOnce(view);
+  getProgressionSubject.mockResolvedValueOnce(choices);
+  setup(undefined, pool);
+  const path = within(await screen.findByRole("group", { name: "Current path" }));
+  expect(path.getByRole("status")).toHaveTextContent(reason);
+  expect(screen.getAllByText(reason)).toHaveLength(1);
+  expect(path.queryByText(/Leads to/)).toBeNull();
+  expect(path.getByRole("button", { name: "Remove Enigma" })).toBeEnabled();
+});
+
 it("rejects answers and picker pages for another target, input, query, offset or generation", async () => {
   const client = new QueryClient();
   const target = { ...pool, visit_scope: "one" };

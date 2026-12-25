@@ -246,6 +246,15 @@ it("leaves the previous inspector's focus behind when selecting a different card
     await waitFor(() => expect(graph.result.current.selected).toBe(other));
     expect(graph.result.current.bookmark?.fullscreen).toBe(true);
     expect(graph.result.current.bookmark?.entry).toEqual({ inspectorTop: 0 });
+    await waitFor(() =>
+      expect(graph.result.current.inspection.get("up")?.pending).toBe(false),
+    );
+    const selectedTarget = graph.result.current.activeTarget;
+    act(() => graph.result.current.rememberBookmark({ entry: { inspectorTop: 56 } }));
+    await waitFor(() =>
+      expect(graph.result.current.bookmark?.entry?.inspectorTop).toBe(56),
+    );
+    expect(graph.result.current.activeTarget).toBe(selectedTarget);
   } finally {
     graph.close();
   }

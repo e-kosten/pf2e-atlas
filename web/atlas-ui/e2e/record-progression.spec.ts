@@ -367,7 +367,18 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
     `/records/${DOCTORS_VISITATION}?record_view=explore&record_tab=progression&record_progression_view=graph`,
   );
   const entry = page.getByRole("complementary", { name: "Selected graph entry" });
-  const retry = entry.getByRole("button", { name: "Retry prerequisites", exact: true });
+  const incoming = entry.getByRole("region", {
+    name: "Incoming connections",
+    exact: true,
+  });
+  const retry = incoming.getByRole("button", {
+    name: "Retry incoming connections",
+    exact: true,
+  });
+  const membership = incoming
+    .getByRole("region", { name: "Belongs to" })
+    .getByRole("link", { name: "Medic archetype feats", exact: true });
+  await expect(membership).toBeVisible();
   await expect(retry).toBeVisible();
   const prerequisite = entry
     .getByRole("region", { name: "Prerequisites" })
@@ -383,6 +394,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
     await retry.click();
     await retryRequested.promise;
     await expect(prerequisite).toBeVisible();
+    await expect(membership).toBeVisible();
     release.resolve();
     await expect(
       entry
@@ -393,6 +405,14 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
         }),
     ).toBeVisible();
     await expect(retry).toBeHidden();
+    await expect(membership).toBeVisible();
+    // Recovery follows the prerequisite. Membership is a separate, deliberate draw.
+    await incoming
+      .getByRole("button", { name: "Draw Medic archetype feats in graph" })
+      .click();
+    await expect(
+      incoming.getByRole("button", { name: "Follow Medic archetype feats in graph" }),
+    ).toBeVisible();
     await expect(
       page.getByRole("button", {
         name: "Expand prerequisites for Doctor's Visitation",
@@ -2574,6 +2594,9 @@ test("inspects an oversized phone branch and returns to the graph after drawing 
     });
     await expect(title).toBeInViewport();
     await expect(inspector.locator('[data-inspector-direction="down"]')).toBeFocused();
+    await expect(
+      inspector.getByRole("heading", { name: "Downstream connections" }),
+    ).toBeInViewport();
     await showGraphRoute(
       inspector.getByRole("region", { name: "Required by" }),
       "Animal Fleetness",
@@ -3038,7 +3061,7 @@ test("retires the graph visit on a late generation mismatch from another card", 
       },
     });
   });
-  await page.route("**/api/related", async (route) => {
+  await page.route(/\/api\/(?:related|progression\/subject)$/, async (route) => {
     const body = route.request().postDataJSON();
     if (body.artifact_generation !== replacementGeneration) return route.continue();
     const response = await route.fetch({
@@ -3110,6 +3133,13 @@ test("retires the graph visit on a late generation mismatch from another card", 
     refreshed = true;
     await reload.click();
     await expect(reload).toHaveCount(0);
+    await expect(page.getByRole("alert")).toContainText(
+      "This progression path is no longer available for this record.",
+    );
+    await expect(page.locator(".progression-graph__viewport")).toHaveCount(0);
+    await page
+      .getByRole("button", { name: "Start from Pathfinder Agent Dedication" })
+      .click();
     const graph = page.getByText("Graph", { exact: true });
     await graph.click();
     await expect(
@@ -5709,27 +5739,26 @@ test("waits for later declared choices before counting providers and keeps true 
   await page.goto("/characters/progression?record=" + RISKY_SURGERY + "&view=list");
   const list = page.locator(".progression-list-reading");
   const providers = list.getByRole("region", { name: /^Available through/ });
+  const outline = page.getByRole("navigation", { name: "On this page" });
+  const jump = outline.getByRole("button", { name: "Available through", exact: true });
   try {
     await expect(
       providers.getByText("General Training", { exact: true }),
     ).toBeVisible();
     await expect(list.getByText("Barber", { exact: true })).toBeVisible();
-    await expect(providers.getByRole("heading").first()).toHaveText(
-      "Available through",
-    );
+    await expect(jump).toBeVisible();
+    await expect(jump).not.toHaveAttribute("aria-description");
   } finally {
     gate.resolve();
   }
-  await expect(providers.getByRole("heading").first()).toHaveText(
-    "Available through (7)",
-  );
+  await expect(jump).toHaveAccessibleDescription("7");
   await expect(
     providers.getByRole("link", { name: "Rogue Dedication", exact: true }),
   ).toBeVisible();
   await expect(providers).toContainText("Granted if you choose Risky Surgery");
-  await expect(list.getByRole("heading", { name: "Declared grants" })).toHaveText(
-    "Declared grants (3)",
-  );
+  await expect(
+    outline.getByRole("button", { name: "Declared grants", exact: true }),
+  ).toHaveAccessibleDescription("3");
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const graph = graphEntry(page);
   const access = graph.getByRole("region", { name: "Available through", exact: true });
@@ -6033,6 +6062,10 @@ test("embedded subjects preserve the record, tabs, exact links and independent l
   await expect(header.getByRole("link", { name: "Read record" })).toHaveCount(0);
   await expect(page).toHaveURL(origin);
   await page.reload();
+  await expect(full).toHaveAttribute("href", href!);
+  await expect(explore.getByText(/Reopened this path/)).toBeVisible();
+  await expect(page).toHaveURL(origin);
+  await page.goBack();
   await expect(full).toHaveAttribute("href", recordHref(MEDIC));
   await expect(explore.getByText("Any level", { exact: true })).toBeVisible();
 });
@@ -6056,7 +6089,7 @@ test("embedded Graph separates Follow, a new root and a full-page inspection", a
     .getByRole("button", { name: "Follow Battle Medicine in graph" })
     .press("Enter");
   await expect(selected).toBeFocused();
-  await expect(full).toHaveAttribute("href", recordHref(MEDIC));
+  await expect(full).toHaveAttribute("href", recordHref(BATTLE_MEDICINE));
   await expect(inspector.getByRole("link", { name: "Read record" })).toHaveAttribute(
     "href",
     recordHref(BATTLE_MEDICINE),
@@ -6064,13 +6097,17 @@ test("embedded Graph separates Follow, a new root and a full-page inspection", a
   const explore = inspector.getByRole("link", { name: "Explore from here" });
   await expect(explore).toHaveAttribute("href", /view=graph/);
   await explore.click();
+  await expect(explore).toHaveCount(0);
+  await expect(selected).toBeVisible();
   await expect(full).toHaveAttribute("href", recordHref(BATTLE_MEDICINE));
   await expect(page).toHaveURL(origin);
   await page.goBack();
-  await expect(full).toHaveAttribute("href", recordHref(MEDIC));
+  await expect(explore).toBeVisible();
+  await expect(full).toHaveAttribute("href", recordHref(BATTLE_MEDICINE));
   await expect(selected).toBeVisible();
   await full.click();
   await expect(page).toHaveURL(/characters\/progression.*view=graph/);
+  await expect(page).toHaveURL(recordHref(BATTLE_MEDICINE));
   await expect(selected).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(origin);

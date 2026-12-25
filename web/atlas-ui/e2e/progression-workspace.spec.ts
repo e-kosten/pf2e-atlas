@@ -1821,7 +1821,9 @@ test("the wide standalone graph fills the page and scrolls long routes inside it
     name: "Heritage choices",
     exact: true,
   });
-  await expect(access.getByRole("listitem")).toHaveCount(7);
+  const pool = page.getByRole("link", { name: "Gnome heritages", exact: true });
+  await expect(access.getByRole("listitem").filter({ has: pool })).toHaveCount(1);
+  await expect(access.getByRole("listitem").filter({ hasNot: pool })).toHaveCount(7);
   const feats = inspector.getByRole("region", { name: "Ancestry feats", exact: true });
   await expect(feats.getByRole("heading").first()).toContainText("(34)");
   await feats

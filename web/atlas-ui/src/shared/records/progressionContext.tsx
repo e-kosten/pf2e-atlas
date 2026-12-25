@@ -175,6 +175,7 @@ function PathInput({
   });
   const loading = useDelayedLoading(pages.isFetching);
   const selected = input.selected.map((option) => option.key);
+  const limit = input.multiple ? input.max_selections : undefined;
   const options =
     pages.data?.pages.flatMap((page) => page.options) ??
     (search.trim() ? [] : input.options);
@@ -185,6 +186,7 @@ function PathInput({
     const trigger = control.current;
     if (!trigger || disabled) return;
     const next = Array.isArray(values) ? values : values ? [values] : [];
+    if (limit != null && next.length > limit) return;
     const added = next.find((key) => !selected.includes(key));
     const removed = selected.find((key) => !next.includes(key));
     if (!next.length && selected.length)
@@ -227,6 +229,7 @@ function PathInput({
         aria-describedby={input.origin ? id + "-origin" : undefined}
         placeholder={input.placeholder}
         mode={input.multiple ? "multiple" : undefined}
+        maxCount={limit}
         value={input.multiple ? selected : (selected[0] ?? null)}
         labelRender={({ value, label }) =>
           input.selected.find((option) => option.key === value)?.title ?? label
@@ -243,6 +246,11 @@ function PathInput({
                 type="text"
                 disabled={disabled}
                 aria-label={"Remove " + tag.title}
+                onKeyDown={(event) => {
+                  // Select handles Enter, Space and Backspace on its container.
+                  // Keep native tag button activation and allow Escape to close.
+                  if (event.key !== "Escape") event.stopPropagation();
+                }}
                 onMouseDown={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
@@ -334,12 +342,12 @@ export function ProgressionControls({
       />
     );
   if (!result.data) return loading ? <div role="status">Loading path…</div> : null;
-  const { controls, option_count, exits } = result.data;
+  const { controls, option_count, exits, empty_reason } = result.data;
   const selected = controls
     ?.flatMap((input) => input.selected.map((option) => option.title))
     .join(" · ");
   const label = result.data.label === selected ? undefined : result.data.label;
-  if (!label && !controls?.length && !exits?.length) return null;
+  if (!label && !controls?.length && !exits?.length && !empty_reason) return null;
   const pending = activation?.pending?.sourceId === id ? activation.pending : undefined;
   const count = optionSummary(option_count);
   return (
@@ -375,6 +383,11 @@ export function ProgressionControls({
           }
         />
       ))}
+      {empty_reason && (
+        <span className="muted" role="status">
+          {empty_reason}
+        </span>
+      )}
       {pending?.recovery && (
         <div role="status">
           This path is no longer available with those answers.{" "}

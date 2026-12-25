@@ -78,11 +78,19 @@ export function trackProgressionReading(
       pointer && event.target instanceof Element
         ? event.target.closest("button,a")
         : doc.activeElement;
+    // A jump can focus a still-empty direction. Its first visible row may
+    // belong to the opposite direction until the requested page arrives.
+    // Keep the section in place while its start is visible, then follow
+    // the reading position normally once the user scrolls past it.
+    const section =
+      inspector &&
+      target?.matches("[data-inspector-direction]") &&
+      target.getBoundingClientRect().top >= top - 1;
     const node =
       target &&
       body.contains(target) &&
       visible(target) &&
-      (!inspector || target.closest("[data-inspector-row]"))
+      (!inspector || section || target.closest("[data-inspector-row]"))
         ? target
         : !pointer && pane.scrollTop > 0 && pending()
           ? [

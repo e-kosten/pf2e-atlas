@@ -73,6 +73,29 @@ test("Ancestral Paragon combines named access, restores each visit and clears ba
   await expect(page).not.toHaveURL(/scope=/);
 });
 
+test("Enter and Space remove only the focused access tag without opening the picker", async ({
+  page,
+}) => {
+  const input = "Ancestry feat access";
+  await page.goto(list(paragon));
+  await select(page, input, "Human");
+  await total(page, 19);
+  await select(page, input, "Elf");
+  await total(page, 41);
+  await controls(page)
+    .getByRole("button", { name: "Remove Human", exact: true })
+    .press("Enter");
+  await total(page, 22);
+  await expect(picker(page, input)).toBeFocused();
+  await expect(picker(page, input)).toHaveAttribute("aria-expanded", "false");
+  await controls(page)
+    .getByRole("button", { name: "Remove Elf", exact: true })
+    .press("Space");
+  await total(page, 531);
+  await expect(picker(page, input)).toHaveAttribute("aria-expanded", "false");
+  await expect(page).not.toHaveURL(/scope=/);
+});
+
 test("a failed edited group leaves the old List and original answer intact through Retry", async ({
   page,
 }) => {
@@ -372,4 +395,59 @@ test("Shadow Illusion uses its offered level in each archetype collection while 
     await page.goBack();
     await expect(path).toBeFocused();
   }
+});
+
+test("an earlier class excludes its own dedication across a copied path and both views", async ({
+  page,
+}) => {
+  await page.goto(list("heritages:Nd9hdX8rdYyRozw8"));
+  await total(page, 29);
+  await expect(link(page, "Wizard Dedication")).toBeVisible();
+  await select(page, "Your class", "Wizard");
+  await total(page, 28);
+  await expect(link(page, "Wizard Dedication")).toHaveCount(0);
+  await expect(link(page, "Fighter Dedication")).toBeVisible();
+  const selected = page.url();
+  await page.goto("about:blank");
+  await page.goto(selected);
+  await total(page, 28);
+  await expect(link(page, "Wizard Dedication")).toHaveCount(0);
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(
+    inspector.getByRole("button", { name: "Draw Fighter Dedication in graph" }),
+  ).toBeVisible();
+  await expect(
+    inspector.getByRole("button", { name: "Draw Wizard Dedication in graph" }),
+  ).toHaveCount(0);
+  await select(page, "Your class", "Fighter");
+  await expect(
+    inspector.getByRole("button", { name: "Draw Wizard Dedication in graph" }),
+  ).toBeVisible();
+  await expect(
+    inspector.getByRole("button", { name: "Draw Fighter Dedication in graph" }),
+  ).toHaveCount(0);
+});
+
+test("Through the Gate keeps independent options and both elements on reload", async ({
+  page,
+}) => {
+  await page.goto(list("feats-srd:6tDIVv2gafdO6GV4"));
+  await total(page, 31);
+  await select(page, "Your kinetic elements", "Air Gate");
+  await total(page, 11);
+  await select(page, "Your kinetic elements", "Water Gate");
+  await total(page, 15);
+  await expect(link(page, "Tidal Hands")).toBeVisible();
+  const current = controls(page);
+  await expect(
+    current.getByRole("button", { name: "Remove Water Gate", exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await total(page, 15);
+  await expect(
+    current.getByRole("button", { name: "Remove Air Gate", exact: true }),
+  ).toBeVisible();
+  await current.getByRole("button", { name: "Remove Water Gate", exact: true }).click();
+  await total(page, 11);
 });
