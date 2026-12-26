@@ -404,6 +404,7 @@ function branchPageSource(
   offset: number,
   family: BranchFamily,
   subject: ProgressionTarget,
+  initialProvider?: string,
 ) {
   const pathDirection = direction === "up" ? "incoming" : "outgoing";
   const generation =
@@ -472,6 +473,9 @@ function branchPageSource(
         : { kind: "required_by", offset },
     false,
     subject.visit_scope,
+    direction === "down" && family === "graph" && subject.visit_scope
+      ? initialProvider
+      : undefined,
   );
   return { kind: "query", read: readBranch(read) } as const;
 }
@@ -701,7 +705,14 @@ function scanBranch(
   for (const family of families) {
     let offset = 0;
     for (;;) {
-      const source = branchPageSource(root, direction, offset, family, subject);
+      const source = branchPageSource(
+        root,
+        direction,
+        offset,
+        family,
+        subject,
+        (arrival ?? item.initial)?.step.provider,
+      );
       let page: GraphBranchPage;
       if (source.kind === "overview") page = source.page;
       else {

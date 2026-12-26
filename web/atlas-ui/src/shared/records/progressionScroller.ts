@@ -128,10 +128,21 @@ export function trackProgressionReading(
   doc.addEventListener("scroll", capture, true);
   doc.addEventListener("pointerdown", capture, true);
   body.addEventListener("focusin", capture);
-  return () => {
+  // A programmatic section jump runs before the browser fires its scroll
+  // event. Rebase immediately so an intervening mutation cannot restore the
+  // previously visible row. Card navigation can leave focus on the canvas.
+  function anchorAt(node: Element) {
+    const pane = owner(body);
+    anchor =
+      pane && pending() && body.contains(node)
+        ? { node, pane, offset: position(node, pane), adjustedTop: pane.scrollTop }
+        : undefined;
+  }
+  function disconnect() {
     observer.disconnect();
     doc.removeEventListener("scroll", capture, true);
     doc.removeEventListener("pointerdown", capture, true);
     body.removeEventListener("focusin", capture);
-  };
+  }
+  return { anchorAt, disconnect };
 }

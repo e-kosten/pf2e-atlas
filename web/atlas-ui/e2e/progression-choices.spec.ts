@@ -799,6 +799,12 @@ test("Graph compares destinations before drawing, follows a decision and switche
     .click();
   await expect(page).toHaveURL(original);
   await expect(
+    panel.getByRole("link", { name: "Aakriti", exact: true }),
+  ).toBeInViewport();
+  await expect(
+    panel.getByRole("button", { name: /^Show Cleric Dedication via Deity/ }),
+  ).toBeInViewport();
+  await expect(
     panel.getByRole("button", {
       name: "Follow Cleric Dedication in graph",
       exact: true,
@@ -1333,3 +1339,57 @@ test("the Graph title and drawn choice card reveal the same offer without moving
   await expect(jump).toBeInViewport();
   await expect(card).toBeFocused();
 });
+
+for (const move of [false, true])
+  test(
+    move
+      ? "mobile Follow respects scrolling while the deity list loads"
+      : "mobile Follow keeps the deity source and first option visible as later pages arrive",
+    async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.setViewportSize({ width: 390, height: 844 });
+      const panel = page.getByRole("complementary", { name: "Selected graph entry" });
+      const release = Promise.withResolvers<void>();
+      await page.route("**/api/progression/subject", async (route) => {
+        const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+        if (read.kind === "choice_options" && read.offset === 144)
+          await release.promise;
+        await route.continue();
+      });
+      await page.goto(
+        "/characters/progression?record=classfeatures%3AehL7mnkqxN5wIkgu&view=graph",
+      );
+      const source = panel.getByRole("button", {
+        name: "Show Deity (Champion) in Available through",
+      });
+      const first = panel.getByRole("link", { name: "Aakriti", exact: true });
+      try {
+        await panel
+          .getByRole("button", { name: "Draw Choose a deity in graph", exact: true })
+          .click();
+        await panel
+          .getByRole("button", { name: "Follow Choose a deity in graph", exact: true })
+          .click();
+        await expect(source).toBeInViewport();
+        await expect(first).toBeInViewport();
+        if (move) {
+          await first.hover();
+          await page.mouse.wheel(0, 880);
+          await expect(first).not.toBeInViewport();
+        }
+      } finally {
+        release.resolve();
+      }
+      await expect(panel.getByRole("link", { name: "Torag", exact: true })).toBeVisible(
+        {
+          timeout: 25000,
+        },
+      );
+      if (move) {
+        await expect(first).not.toBeInViewport();
+      } else {
+        await expect(source).toBeInViewport();
+        await expect(first).toBeInViewport();
+      }
+    },
+  );

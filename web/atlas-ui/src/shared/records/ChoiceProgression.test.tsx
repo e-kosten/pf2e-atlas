@@ -30,6 +30,7 @@ import { RouterTestContext } from "../../test/router";
 import { rootNavigation } from "./useReferenceReading";
 import {
   choiceOverviewQuery,
+  loadProgression,
   optionPagesQuery,
   requirementOverviewQuery,
   requirementListConnectionsQuery,
@@ -556,6 +557,75 @@ it("opens a scoped record directly in Graph without redirecting to List", async 
       .mock.calls.filter(([request]) => request.read.kind === "graph_root"),
   ).toHaveLength(1);
 });
+
+it.each(["overview", "graph"] as const)(
+  "binds the initial pick on a scoped %s to the selected provider",
+  async (kind) => {
+    const owner = "classfeatures:Leaf";
+    const scope = "leaf-from-order-explorer";
+    const provider = "feats-srd:OrderExplorer";
+    const step = {
+      provider,
+      pool: "orders",
+      offer: "additional-order",
+      purpose: "order",
+    };
+    const path = {
+      ...cleric.choice,
+      step,
+      subject: { kind: "choice" as const, key: "order" },
+    };
+    const read =
+      kind === "graph" ? { kind, direction: "outgoing" as const, offset: 0 } : { kind };
+    const fetch = (returned: string) => {
+      const row = candidate("Familiar", cleric);
+      row.routes[0].provider = returned;
+      row.routes[0].mechanism = { kind: "build_choice", picks: 1 };
+      const direct_options = { entries: [row], next_offset: null };
+      vi.mocked(getProgression).mockResolvedValueOnce({
+        record: { title: "Leaf Order", navigation: rootNavigation(owner) },
+        artifact_generation: generation,
+        visit_scope: scope,
+        result:
+          kind === "graph"
+            ? {
+                kind,
+                subject: { kind: "record", record_key: owner },
+                direction: "outgoing",
+                offset: 0,
+                page: { links: [], dependents: [], decisions: { direct_options } },
+              }
+            : {
+                kind,
+                prerequisites: [],
+                required_by: { entries: [] },
+                ancestry_feat_pools: [],
+                access_pools: [],
+                available_through: {
+                  choices: [path],
+                  access_providers: { entries: [] },
+                  ancestry_routes: { entries: [] },
+                },
+                direct_options,
+              },
+      });
+      return loadProgression(
+        owner,
+        generation,
+        read,
+        new AbortController().signal,
+        kind === "overview",
+        scope,
+        kind === "graph" ? provider : undefined,
+      );
+    };
+    await expect(fetch(provider)).resolves.toBeDefined();
+    await expect(fetch(owner)).resolves.toBeDefined();
+    await expect(fetch("classfeatures:Unrelated")).rejects.toThrow(
+      "Invalid progression response",
+    );
+  },
+);
 
 it.each(["deity", "bard-muse", undefined])(
   "only admits local options on a record continuation with choice %s",

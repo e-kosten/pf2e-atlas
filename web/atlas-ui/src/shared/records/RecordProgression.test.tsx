@@ -1765,6 +1765,26 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
             qualifications: [
               request.visit_scope === route ? "Through Speaker" : "Ordinary training",
             ],
+            available_through: request.visit_scope
+              ? {
+                  ...emptyAccess,
+                  choices: [
+                    {
+                      subject: { kind: "choice", key: "training" },
+                      witness: "test:training",
+                      role: "decision",
+                      title: "Choose training",
+                      visit_scope: "training-path",
+                      step: {
+                        provider: speaker.record_key,
+                        purpose: "training",
+                        offer: "speaker",
+                        pool: "training",
+                      },
+                    },
+                  ],
+                }
+              : emptyAccess,
             direct_options: request.visit_scope
               ? {
                   entries: [

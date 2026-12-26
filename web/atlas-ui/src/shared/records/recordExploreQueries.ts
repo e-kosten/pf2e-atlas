@@ -88,6 +88,7 @@ function validChoiceLink(link: ProgressionLinkView, key?: string) {
 function matchesProgressionRead<Read extends ProgressionRead>(
   view: ProgressionView,
   read: Read,
+  initialProvider?: string,
 ): view is ProgressionResponse<Read["kind"]> {
   if (read.kind === "contribution") {
     const result = view.result;
@@ -160,11 +161,12 @@ function matchesProgressionRead<Read extends ProgressionRead>(
     decisions: NonNullable<
       Extract<ProgressionView["result"], { kind: "graph" }>["page"]["decisions"]
     >,
+    selectedProvider?: string,
   ) {
     const { choices, direct_options } = decisions;
     return (
       !choices?.some((link) => !validChoiceLink(link)) &&
-      (!direct_options || validRecordOptions(view, direct_options, 0))
+      (!direct_options || validRecordOptions(view, direct_options, 0, selectedProvider))
     );
   }
   function validSources(links?: ProgressionLinkView[]) {
@@ -186,7 +188,12 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       )
         return false;
       if (result.kind === "overview") {
-        if (!validDecisions(result)) return false;
+        // A scoped member has one bound incoming decision. A general directory
+        // of possible sources cannot authorize another record's initial pick.
+        const incoming = available.choices;
+        const provider =
+          incoming?.length === 1 ? incoming[0].step?.provider : undefined;
+        if (!validDecisions(result, provider)) return false;
       }
       if (!matches(available.access_providers) || !matches(available.ancestry_routes))
         return false;
@@ -201,7 +208,7 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       return (
         read.kind === "direct_options" &&
         result.offset === read.offset &&
-        validRecordOptions(view, result.page, read.offset)
+        validRecordOptions(view, result.page, read.offset, initialProvider)
       );
     case "access_providers":
     case "ancestry_routes":
@@ -250,7 +257,7 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       (read.offset !== 0 ||
         read.scope != null ||
         (read.direction === "outgoing"
-          ? !validDecisions(decisions)
+          ? !validDecisions(decisions, initialProvider)
           : decisions.direct_options || !validSources(decisions.choices)))
     )
       return false;
@@ -293,6 +300,7 @@ export async function loadProgression<Read extends ProgressionRead>(
   signal: AbortSignal,
   listPage = false,
   visitScope?: string,
+  initialProvider?: string,
 ) {
   const view = await getProgression(
     {
@@ -313,7 +321,7 @@ export async function loadProgression<Read extends ProgressionRead>(
   if (
     view.record.navigation.record_key !== recordKey ||
     view.visit_scope !== visitScope ||
-    !matchesProgressionRead(view, read)
+    !matchesProgressionRead(view, read, initialProvider)
   ) {
     throw invalidProgressionResponse();
   }
@@ -326,6 +334,7 @@ export function progressionQuery<Read extends ProgressionRead>(
   read: Read,
   listPage = false,
   visitScope?: string,
+  initialProvider?: string,
 ) {
   return queryOptions({
     meta: boundReferenceMeta(generation),
@@ -336,9 +345,18 @@ export function progressionQuery<Read extends ProgressionRead>(
       read,
       ...(listPage ? ["list", visitScope] : visitScope ? ["scope", visitScope] : []),
       ...(includePrerequisiteBranches(read, listPage) ? ["branches"] : []),
+      ...(initialProvider ? ["initial", initialProvider] : []),
     ],
     queryFn: ({ signal }) =>
-      loadProgression(recordKey, generation, read, signal, listPage, visitScope),
+      loadProgression(
+        recordKey,
+        generation,
+        read,
+        signal,
+        listPage,
+        visitScope,
+        initialProvider,
+      ),
     staleTime: Infinity,
     retry: false,
   });
@@ -1075,18 +1093,16 @@ function validRecordOptions(
   view: ProgressionView,
   page: ProgressionAccessPageView,
   offset: number,
+  initialProvider?: string,
 ) {
-  // A scoped visit can offer a pick from its originating source. For
-  // example, Order Explorer supplies the first-level pick on Leaf Order.
-  const route = page.entries[0]?.routes[0];
-  const provider =
-    view.visit_scope &&
-    route &&
-    route.mechanism.kind === "build_choice" &&
-    !route.mechanism.choice
-      ? route.provider
-      : view.record.navigation.record_key;
-  return validOptions(page, offset, provider);
+  // Order Explorer, for example, supplies a first-level pick on Leaf
+  // Order. Only the verified path can authorize a nonlocal provider.
+  const record = view.record.navigation.record_key;
+  const provider = page.entries[0]?.routes[0]?.provider ?? record;
+  return (
+    (provider === record || (!!view.visit_scope && provider === initialProvider)) &&
+    validOptions(page, offset, provider)
+  );
 }
 
 function validOptions(
@@ -1371,6 +1387,7 @@ async function readDecisionPage(
   signal: AbortSignal,
 ) {
   if (owner.kind === "record") {
+    const initial = first.entries[0]?.routes[0];
     const view = await loadProgression(
       owner.record_key,
       generation,
@@ -1378,8 +1395,8 @@ async function readDecisionPage(
       signal,
       true,
       scope,
+      initial?.provider,
     );
-    const initial = first.entries[0]?.routes[0];
     if (
       initial?.mechanism.kind !== "build_choice" ||
       initial.mechanism.choice !== undefined ||

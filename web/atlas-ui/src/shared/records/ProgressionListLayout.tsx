@@ -402,7 +402,8 @@ export function ProgressionListLayout({
   const layout = useRef<HTMLDivElement>(null);
   const reading = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (reading.current) return trackProgressionReading(reading.current, "list");
+    if (reading.current)
+      return trackProgressionReading(reading.current, "list").disconnect;
   }, []);
   const navigation = useRef<HTMLElement>(null);
   const focusKey = useRef<string | undefined>(undefined);

@@ -8,6 +8,7 @@ import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
   progressionScrollBounds,
   progressionScrollOwner,
+  progressionScroller,
   trackProgressionReading,
 } from "./progressionScroller";
 import { conditionRows } from "./progressionRequirements";
@@ -435,9 +436,15 @@ function GraphWorkspace({
     selected,
     pendingTarget,
   );
+  const entryReading = useRef<ReturnType<typeof trackProgressionReading>>(undefined);
   useLayoutEffect(() => {
-    if (ready && !relationshipKey && entryScroller.current)
-      return trackProgressionReading(entryScroller.current, "inspector");
+    if (!ready || relationshipKey || !entryScroller.current) return;
+    const reading = trackProgressionReading(entryScroller.current, "inspector");
+    entryReading.current = reading;
+    return () => {
+      entryReading.current = undefined;
+      reading.disconnect();
+    };
   }, [ready, selected, relationshipKey, placement.fullscreen, entryScroller]);
   const {
     scroller: detailScroller,
@@ -610,6 +617,7 @@ function GraphWorkspace({
       destination.getBoundingClientRect().bottom > bounds.bottom
     )
       pane.scrollBy(0, targetBounds.top - bounds.top);
+    entryReading.current?.anchorAt(start);
   });
   const focusBeforeChange = useRef<{
     element: HTMLElement;
@@ -793,12 +801,15 @@ function GraphWorkspace({
       { ...options, capture: true },
     );
 
+    // The stacked body grows on every continuation. Only a change in the
+    // space available to the reader should bring a focused control back.
+    const pane = progressionScroller(body);
     let width = body.clientWidth;
-    let height = body.clientHeight;
+    let height = pane?.clientHeight;
     const observer = new ResizeObserver(() => {
-      if (body.clientWidth === width && body.clientHeight === height) return;
+      if (body.clientWidth === width && pane?.clientHeight === height) return;
       width = body.clientWidth;
-      height = body.clientHeight;
+      height = pane?.clientHeight;
       const focused = document.activeElement;
       // The browser may have already cleared focus when the breakpoint hid the button.
       if (
@@ -819,6 +830,7 @@ function GraphWorkspace({
       }
     });
     observer.observe(body);
+    if (pane) observer.observe(pane);
     return () => {
       observer.disconnect();
       listeners.abort();
@@ -859,9 +871,14 @@ function GraphWorkspace({
       graphSubject(item)?.kind === "choice" &&
       [...frame.canvas.relations.values()].some(
         (edge) =>
-          edge.source === selected &&
           edge.target === id &&
-          edge.access?.some((route) => route.path?.evidence?.kind === "offer"),
+          // An authored feature may split the offer into two drawn edges.
+          // The offer still identifies the source that opened it.
+          edge.access?.some(
+            ({ path }) =>
+              path?.evidence?.kind === "offer" &&
+              (edge.source === selected || path.anchor === selected),
+          ),
       )
     );
   }
