@@ -110,24 +110,28 @@ fn pool_inventory() {
     assert!(!page.has_more);
     assert_eq!(page.entries.len(), 1);
     assert_eq!(page.entries[0].len(), 2);
-    let browsed = reader
-        .read_progression_paths(
-            &flex,
-            SourceRelationshipDirection::Outgoing,
-            (0, 12),
-            true,
-            Some(&catalog),
-            Some(&single),
-        )
-        .unwrap();
-    assert!(browsed.entries.iter().all(|e| e.record_key != sudden));
+    // Finder reaches Sudden Charge through the two daily offers. Neither
+    // direction should also expose a direct connection to the source.
+    for (anchor, direction, other) in [
+        (&flex, SourceRelationshipDirection::Outgoing, &sudden),
+        (&sudden, SourceRelationshipDirection::Incoming, &flex),
+    ] {
+        for browse in [false, true] {
+            let page = reader
+                .read_progression_paths(anchor, direction, (0, 72), browse, Some(&catalog), None)
+                .unwrap();
+            assert!(!page.has_more);
+            assert!(page.entries.iter().all(|e| e.record_key != *other));
+        }
+    }
+    // Raw traversal retains both selection witnesses for the same feat.
     let graph = reader
         .read_progression_paths(
             &flex,
             SourceRelationshipDirection::Outgoing,
             (0, 12),
             false,
-            Some(&catalog),
+            None,
             Some(&single),
         )
         .unwrap();
