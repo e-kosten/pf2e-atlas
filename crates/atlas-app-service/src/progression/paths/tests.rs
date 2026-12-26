@@ -1668,7 +1668,18 @@ fn audit_shared_choice_identity() {
         else {
             panic!()
         };
-        assert_eq!(page.step, source.choice.step);
+        // The source link names its intermediate class feature. The
+        // member page and the return link share the underlying offer.
+        let mut expected = source.choice.step.clone().unwrap();
+        let via = expected.via.take();
+        assert_eq!(
+            via.as_ref().map(|v| &v.title),
+            source.via.as_ref().map(|v| &v.label)
+        );
+        if title == "Champion" {
+            assert_eq!(via.unwrap().title, "Deity (Champion)");
+        }
+        assert_eq!(page.step.as_ref(), Some(&expected));
         assert_eq!(page.entries.len(), 1);
         let selection = &page.entries[0].actions[0];
         let outgoing = atlas.graph(
@@ -1693,7 +1704,7 @@ fn audit_shared_choice_identity() {
                 .unwrap()
                 .choices
                 .iter()
-                .any(|c| c.step == source.choice.step)
+                .any(|c| c.step.as_ref() == Some(&expected))
         );
         assert!(read(vec![]).is_err());
         assert!(read(vec![member.into(), member.into()]).is_err());
