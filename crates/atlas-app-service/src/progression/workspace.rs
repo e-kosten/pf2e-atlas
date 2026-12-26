@@ -102,6 +102,7 @@ impl AtlasAppService {
             let choice = matches!(
                 request.read,
                 ProgressionSubjectRead::ChoiceOverview {}
+                    | ProgressionSubjectRead::ChoiceMembers { .. }
                     | ProgressionSubjectRead::ChoiceSources { .. }
                     | ProgressionSubjectRead::ChoiceOptions { .. }
             );
@@ -608,6 +609,7 @@ fn resolve_requirement(
                 minimum,
             });
         return Ok(RequirementCandidate::new(ProgressionSubjectView {
+            related: vec![],
             spell_search: None,
             visit_scope: None,
             option_count: None,
@@ -711,6 +713,7 @@ fn accumulate_requirement<'a>(
     );
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
         let mut candidate = RequirementCandidate::new(ProgressionSubjectView {
+            related: vec![],
             spell_search: None,
             visit_scope: None,
             option_count: None,

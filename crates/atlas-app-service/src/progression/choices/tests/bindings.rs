@@ -308,7 +308,7 @@ impl Walk {
         }
         assert!(evidence.is_empty(), "missing {evidence:?} for {link:?}");
         assert!(reverse, "missing reverse decision {link:?}");
-        for follow in &node.facts {
+        for follow in &node.related {
             if follow.witness == format!("fact:{}", atlas_search::facts::INDIVIDUAL) {
                 self.fact(p, follow);
             }

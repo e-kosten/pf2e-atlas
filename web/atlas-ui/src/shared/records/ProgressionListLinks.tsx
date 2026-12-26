@@ -104,7 +104,9 @@ export function ListLinks({
                 link.subject.kind === "record" && (
                   <ReadRecord
                     navigation={rootNavigation(link.subject.record_key)}
-                    label={"Read " + link.title}
+                    label={
+                      link.role === "reference" ? "Read record" : "Read " + link.title
+                    }
                   />
                 )
               }

@@ -113,7 +113,7 @@ impl Visit<'_> {
             &self.route,
             self.active,
             ProgressionLinkRole::Pool,
-            self.domain().len(),
+            self.domain(),
             vec![],
         )?;
         if let Some(offer) = self.active.filter(|o| o.separate_slot) {
@@ -142,6 +142,9 @@ pub(super) fn label_slot(link: &mut ProgressionLinkView, offer: &PoolOffer) {
             2 => "Second daily feat",
             _ => "Daily feat",
         };
+        if let Some(step) = link.step.as_mut() {
+            step.pool_title = Some(link.title.clone());
+        }
         link.section = Some("feat_slots".into());
         link.qualifications = vec![
             std::mem::replace(&mut link.title, title.into()),

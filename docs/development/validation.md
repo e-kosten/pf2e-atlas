@@ -58,6 +58,14 @@ cargo test --locked -p atlas-cli --test progression -- --include-ignored
 cargo test --locked -p atlas-app-service --lib progression:: -- --ignored --nocapture
 ```
 
+For shared progression choices, compare the service grouping with the
+complete declared domains and check both directions. Draw a member before
+and after adding another source. Verify that a different pool requires a
+separate member draw, including on later pages. Check common and exclusive
+outcomes, failed reads, source removal and Undo. Switch between List and
+Graph on a followed path and on an ambiguous card in both hosts. Verify
+that changing a maximum preserves the other source's browsing settings.
+
 Run these commands in order on the committed candidate. The service compares
 rendered training groups with the report written by the record audit. The
 ingest audit checks the pin against the prepared index. The index audit walks

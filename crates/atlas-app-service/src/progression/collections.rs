@@ -93,6 +93,8 @@ pub(super) fn trace(
         ..Route::default()
     };
     ProgressionLinkView {
+        proposition: None,
+        step: None,
         visit_scope: route.scope(&pool).unwrap(),
         option_count,
         ..link.clone()
@@ -141,11 +143,16 @@ fn visit_link(
     route: &Route,
     offer: Option<&PoolOffer>,
     role: ProgressionLinkRole,
-    count: usize,
+    domain: &BTreeSet<RecordKey>,
     qualifications: Vec<String>,
 ) -> AppServiceResult<ProgressionLinkView> {
     let counted = !matches!(key, PoolKey::Spells(_)) || route.source.is_some();
+    let count = domain.len();
     Ok(ProgressionLinkView {
+        proposition: None,
+        step: offer
+            .map(|o| super::steps::collection(key, o, &route.inputs, domain, levels::maximum(o)))
+            .transpose()?,
         offer_maximum: offer
             .filter(|_| levels::supported(key))
             .and_then(levels::maximum),
@@ -338,7 +345,7 @@ impl<'a> Visit<'a> {
                 &self.route,
                 Some(offer),
                 ProgressionLinkRole::Pool,
-                self.domain().len(),
+                self.domain(),
                 spells::source_notes(offer, self.route.member.as_ref()),
             )?;
             // The active visit echoes the restricted page. Keep its
@@ -396,7 +403,7 @@ impl<'a> Visit<'a> {
                 &route,
                 Some(offer),
                 ProgressionLinkRole::Pool,
-                offer.members.len(),
+                &offer.members,
                 choices::labels(decision),
             )?;
             link.witness = choices::membership_witness(decision, member)?;
@@ -425,7 +432,7 @@ impl<'a> Visit<'a> {
             &route,
             Some(offer),
             ProgressionLinkRole::Pool,
-            offer.members.len(),
+            &offer.members,
             spells::source_notes(offer, self.route.member.as_ref()),
         )
     }
@@ -494,7 +501,7 @@ impl<'a> Visit<'a> {
                 &self.route,
                 self.active,
                 ProgressionLinkRole::Pool,
-                self.members().len(),
+                self.domain(),
                 notes,
             )?;
             choice.witness =
@@ -650,6 +657,19 @@ impl<'a> Visit<'a> {
         }
         let end = offset + entries.len();
         let mut options = ProgressionAccessPageView {
+            member_counts_complete: counts,
+            step: self
+                .active
+                .map(|o| {
+                    super::steps::collection(
+                        self.key,
+                        o,
+                        &self.route.inputs,
+                        self.domain(),
+                        levels::maximum(o),
+                    )
+                })
+                .transpose()?,
             entries,
             next_offset: (end < self.members().len()).then_some(end),
             prompts: inputs.prompts,
@@ -697,6 +717,7 @@ pub(super) fn read(
             }
             Result::ChoiceOverview {
                 node: Box::new(ProgressionSubjectView {
+                    related: vec![],
                     subject: subject(&key)?,
                     visit_scope: request.visit_scope.clone(),
                     label: catalog::title(reader, &key)?,
@@ -718,6 +739,14 @@ pub(super) fn read(
             Result::ChoiceSources {
                 offset,
                 page: visit.sources(reader, offset, false)?,
+            }
+        }
+        ProgressionSubjectRead::ChoiceMembers { ref members } if visit.active.is_some() => {
+            let mut visit = visit;
+            visit.filtered = Some(choices::selected_members(members, visit.domain())?);
+            Result::ChoiceMembers {
+                members: members.clone(),
+                page: visit.options(reader, 0, counts)?,
             }
         }
         ProgressionSubjectRead::ChoiceOptions { offset } if choices::valid_offset(offset) => {
@@ -821,7 +850,7 @@ pub(super) fn describe(
                         &route,
                         Some(offer),
                         ProgressionLinkRole::Pool,
-                        narrowed.as_ref().unwrap_or(&offer.members).len(),
+                        narrowed.as_ref().unwrap_or(&offer.members),
                         catalog::notes(offer),
                     )?;
                     link.section = (!section.is_empty()).then(|| section.to_owned());
@@ -863,7 +892,7 @@ pub(super) fn describe(
                             &route,
                             Some(offer),
                             ProgressionLinkRole::Pool,
-                            narrowed.as_ref().unwrap_or(&offer.members).len(),
+                            narrowed.as_ref().unwrap_or(&offer.members),
                             catalog::notes(offer),
                         )?;
                         link.section = Some("direct_options".into());
@@ -881,7 +910,6 @@ pub(super) fn describe(
                 visit = Visit::bind(reader, &key, &pools, ctx.visit_scope.as_deref())?;
             }
             visit.describe_level(reader, ctx)?;
-            let n = visit.members().len();
             ctx.option_count = visit.count();
             ctx.traced_member = visit.route.member.as_ref().map(ToString::to_string);
             if let Some(link) = visit.return_choice.take() {
@@ -892,6 +920,8 @@ pub(super) fn describe(
                 let summary = record_summaries(reader, [member])?;
                 let name = record_title(summary.get(member).ok_or_else(invalid)?);
                 ctx.exits.push(ProgressionLinkView {
+                    proposition: None,
+                    step: None,
                     offer_maximum: None,
                     section: None,
                     witness: format!("full:{member}"),
@@ -912,7 +942,7 @@ pub(super) fn describe(
                     &Route::default(),
                     None,
                     ProgressionLinkRole::Pool,
-                    visit.collection.members.len(),
+                    &visit.collection.members,
                     vec![],
                 )?;
                 all.title = if matches!(key, PoolKey::Spells(_)) {
@@ -929,7 +959,7 @@ pub(super) fn describe(
                     &visit.route,
                     None,
                     ProgressionLinkRole::Pool,
-                    n,
+                    visit.domain(),
                     vec![],
                 )?);
             }

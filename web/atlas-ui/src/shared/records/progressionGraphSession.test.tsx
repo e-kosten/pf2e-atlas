@@ -659,7 +659,7 @@ it("draws confirmed pool members during a delayed continuation and retries only 
     await waitFor(() =>
       expect(
         graph.result.current.inspection.get("up")?.rows.map((r) => r.choice.label),
-      ).toEqual(["Native"]),
+      ).toEqual(["Restricted", "Native"]),
     );
     expect(branch()?.pending).toBe(true);
     const first = branch()!.rows[0].choice;

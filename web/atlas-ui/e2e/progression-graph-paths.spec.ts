@@ -235,7 +235,9 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
   await action(page, "Draw Sudden Charge in graph").click();
   await expect(card(page, pool)).toContainText("Leads to 117 options");
   await expect(card(page, pool)).not.toContainText("Up to level");
-  await expect(card(page, "Sudden Charge")).toHaveCount(1);
+  // An ordinary browse and the independently assigned second daily feat
+  // have different selection purposes even when they name the same feat.
+  await expect(card(page, "Sudden Charge")).toHaveCount(2);
   await page.goBack();
   await expect(card(page, pool)).toHaveCount(0);
   await expect(card(page, "First daily feat")).toHaveAttribute("aria-pressed", "true");

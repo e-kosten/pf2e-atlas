@@ -350,6 +350,7 @@ function RequirementList(props: RequirementListProps) {
           </p>
         )}
         <ListLinks links={props.overview.node.facts} />
+        <ListLinks links={props.overview.node.related} />
       </ProgressionPathSections>
       {selfPool &&
         target.kind === "requirement" &&

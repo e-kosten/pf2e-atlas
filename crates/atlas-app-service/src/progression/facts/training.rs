@@ -78,6 +78,6 @@ pub(super) fn describe(
         .push(format!("Through {}.", member_title(retrieval, provider)?));
     node.qualifications
         .extend(qualifications(&term, route.decision.mode));
-    node.facts.push(requirement_link(target, None, None)?);
+    node.related.push(requirement_link(target, None, None)?);
     Ok(())
 }

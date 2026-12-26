@@ -7,7 +7,7 @@ export function cardContext(item: GraphItem) {
   return [
     cardType(item),
     item.offerMaximum != null ? "Up to level " + item.offerMaximum : undefined,
-    !item.omitSourceOnCard && item.visitLabel,
+    item.distinction ?? (!item.omitSourceOnCard && item.visitLabel),
   ]
     .filter(Boolean)
     .join(" · ");

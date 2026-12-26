@@ -787,3 +787,11 @@
     grid-column: 2 / -1;
   }
 }
+
+.progression-page__path-choices {
+  display: grid;
+  gap: var(--space-group);
+}
+.progression-page__path-choices .ant-btn-text {
+  justify-content: flex-start;
+}

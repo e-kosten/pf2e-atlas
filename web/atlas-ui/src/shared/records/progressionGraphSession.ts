@@ -23,7 +23,13 @@ import type {
   ProgressionAccessPageView,
   ProgressionRequirementView,
 } from "../../generated/atlas";
-import { graphInspectionTarget } from "./progressionGraphVisit";
+import { mergeConsequences } from "./progressionGraphPaths";
+import {
+  graphInspectionTarget,
+  followVisit,
+  activeArrival,
+  unresolvedVisits,
+} from "./progressionGraphVisit";
 import { isCollection, progressionContextQuery } from "./progressionContextQueries";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 import { useDesktopTab } from "../../app/DesktopTabContext";
@@ -52,6 +58,10 @@ import {
   graphDirections,
   hideOtherBranches,
   graphNodeId,
+  graphItemId,
+  poolCard,
+  selectionCard,
+  type Arrival,
   graphNodeItem,
   startGraphForItem,
   graphSubject,
@@ -99,6 +109,7 @@ import {
   progressionQuery,
   choiceOverviewQuery,
   choiceSourcePageQuery,
+  choiceMembersQuery,
   decisionPageQuery,
   type ChoiceOverview,
   type ProgressionRecordRoot,
@@ -136,8 +147,10 @@ export type GraphBookmark = {
 };
 
 export type GraphVisitSnapshot = {
+  undo?: GraphVisitSnapshot;
   generation?: string;
   active?: {
+    offer?: string;
     anchor: string;
     target: ProgressionTarget;
     path?: string;
@@ -227,7 +240,7 @@ function rememberPool(saved: GraphVisitSnapshot, reopen?: string) {
   const binding = saved.active;
   if (binding?.target.kind === "pool" && !binding.preview) {
     if (subjectId(binding.target) === binding.anchor) visits.delete(binding.anchor);
-    else visits.set(binding.anchor, binding.target);
+    else visits.set(binding.offer ?? binding.anchor, binding.target);
   }
   if (reopen) visits.delete(reopen);
   return visits.size ? visits : undefined;
@@ -244,7 +257,12 @@ export function transferGraph(
   const exact = subjectId(target);
   const selected = saved.frame.canvas.items.has(exact)
     ? exact
-    : anchor && subjectId(linkedTarget(anchor));
+    : ([...saved.frame.canvas.items].find(
+        ([, card]) =>
+          card.arrivals?.some((a) => subjectId(a.target) === exact) ||
+          (graphSubject(card) && subjectId(graphSubject(card)!) === exact),
+      )?.[0] ??
+      (anchor && graphItemId(linkItem(anchor))));
   if (!selected) return;
   // Widening a real offer previews the general collection. Keep both
   // the drawing and its camera intact. Only Draw may add the new source.
@@ -273,7 +291,16 @@ export function transferGraph(
     selected,
     generation,
     poolVisits: rememberPool(saved, selected),
-    active: { anchor: selected, target, preview },
+    active: {
+      anchor: selected,
+      target,
+      preview,
+      offer:
+        anchor?.step?.offer ??
+        saved.frame.canvas.items
+          .get(selected)
+          ?.arrivals?.find((a) => subjectId(a.target) === exact)?.step.offer,
+    },
     bookmark: { fullscreen: saved.bookmark?.fullscreen, entry: { inspectorTop: 0 } },
   };
 }
@@ -453,6 +480,7 @@ export type BranchInspection = {
   focused?: ReadonlySet<string>;
   outcomePages?: ProgressionGraphPageView[];
   choiceOverview?: ChoiceOverview;
+  related?: ProgressionLinkView[];
   qualifications?: string[];
   pending: boolean;
   error?: Error;
@@ -498,16 +526,14 @@ function providerLink(
 ): ProgressionLinkView {
   return {
     ...active.choice,
+    step: undefined,
     offer_maximum: undefined,
     role: "provider",
     subject: active.provider.subject,
     visit_scope: active.provider.visit_scope,
     title: active.provider.label,
     option_count: active.provider.option_count,
-    qualifications: [
-      ...(active.via ? ["Through " + active.via.label] : []),
-      ...(active.choice.qualifications ?? []),
-    ],
+    qualifications: [...(active.choice.qualifications ?? [])],
   };
 }
 
@@ -515,7 +541,7 @@ function decisionBranch(
   overview: ChoiceOverview,
   direction: GraphDirection,
 ): GraphBranchPage {
-  const { node, active, options } = overview;
+  const { node, options } = overview;
   const decisions =
     direction === "down"
       ? {
@@ -524,7 +550,7 @@ function decisionBranch(
           qualifications: node.qualifications,
         }
       : {
-          choices: active ? [providerLink(active)] : [],
+          choices: [],
         };
   return {
     kind: "graph",
@@ -532,6 +558,76 @@ function decisionBranch(
     direction: direction === "down" ? "outgoing" : "incoming",
     offset: 0,
     page: { links: [], dependents: [], decisions },
+  };
+}
+
+function providerChoice(
+  item: GraphItem,
+  row: ProgressionChoiceSourcesView["entries"][number],
+  owner: ProgressionTarget,
+): GraphChoice {
+  const action = providerLink(row);
+  const provider = graphNodeItem(row.provider);
+  const source = graphItemId(provider)!;
+  const step = row.choice.step;
+  const same =
+    step && item.step
+      ? step.pool === item.step.pool
+      : row.choice.visit_scope === owner.visit_scope;
+  const comparison = same
+    ? undefined
+    : { ...linkItem(row.choice), sourceLabel: provider.label };
+  const target = graphItemId(comparison ?? item)!;
+  const drawn =
+    step &&
+    item.origins?.find(
+      ({ path }) =>
+        path.anchor === source &&
+        path.evidence?.kind === "offer" &&
+        path.evidence.step.offer === step.offer,
+    );
+  const id = drawn
+    ? drawn.path.id
+    : step
+      ? JSON.stringify([source, target, step.offer, "offer", action.witness])
+      : JSON.stringify([source, target, action.witness]);
+  return {
+    kind: "access",
+    source,
+    target,
+    item: provider,
+    label: provider.label,
+    id,
+    action,
+    supplier: row,
+    comparison,
+    route: {
+      kind: "build_link",
+      role: "provider",
+      id: action.witness,
+      label: "Available through",
+      level: null,
+      evidence: null,
+      notes: action.qualifications,
+      path: drawn
+        ? drawn.path
+        : step
+          ? {
+              id,
+              anchor: source,
+              via: row.via ? graphNodeItem(row.via) : undefined,
+              owner: linkedTarget(action),
+              witness: action.witness,
+              evidence: {
+                kind: "offer",
+                step,
+                label: provider.label,
+                target: linkedTarget(row.choice),
+                count: row.choice.option_count,
+              },
+            }
+          : undefined,
+    },
   };
 }
 
@@ -544,6 +640,7 @@ function scanBranch(
   families: readonly BranchFamily[] = branchFamilies(item),
   subject = graphSubject(item)!,
   context?: ProgressionPathContextView,
+  arrival?: Arrival,
 ) {
   let prerequisites: readonly ProgressionRequirementView[] | undefined;
   const choices = new Map<string, GraphChoice>();
@@ -556,6 +653,8 @@ function scanBranch(
     root.kind === "record" ? root.detail.artifact_generation : root.generation;
   let choiceOverview: ChoiceOverview | undefined;
   let options: ProgressionAccessPageView | undefined;
+  let inline: ProgressionLinkView | undefined;
+  let related: ProgressionLinkView[] | undefined;
   let qualifications: string[] | undefined;
   function cached(read: BranchRead, offset: number) {
     const query = client.getQueryState<CachedBranch, Error>(read.queryKey);
@@ -585,6 +684,8 @@ function scanBranch(
           context?.anchor && context.maximum_levels?.length
             ? linkedTarget(context.anchor)
             : subject,
+        arrival,
+        providerLabel: choiceOverview?.active?.provider.label,
         label: context?.label,
         pooled: !!context?.pools?.length,
       },
@@ -607,6 +708,7 @@ function scanBranch(
         if (!value) break;
         if ("result" in value) page = value.result;
         else if ("kind" in value && value.kind === "overview") {
+          related = value.node.related;
           const pathDirection = direction === "up" ? "incoming" : "outgoing";
           page = {
             kind: "graph",
@@ -632,7 +734,12 @@ function scanBranch(
       }
       if (page.kind === "prerequisites") prerequisites = page.prerequisites;
       if (page.kind === "graph") {
-        options ??= page.page.decisions?.direct_options;
+        const decisions = page.page.decisions;
+        if (decisions?.direct_options?.step)
+          inline = decisions.choices?.find(
+            (c) => c.step?.offer === decisions.direct_options?.step?.offer,
+          );
+        options ??= decisions?.direct_options;
         qualifications ??= page.page.decisions?.qualifications;
         if (
           inspect &&
@@ -689,34 +796,37 @@ function scanBranch(
         page: { links: [], dependents: [], decisions: { choices: links } },
       });
   }
-  // Only verified providers with an unchanged offer draw into a general
-  // collection. Alternative paths stay available in the source chooser.
+  // A general spell capability already has incoming grant witnesses.
+  // Its provider directory describes the same routes, with different keys.
   if (
     direction === "up" &&
-    (subject.kind === "pool" ||
-      (subject.kind === "requirement" && subject.visit_scope && collection)) &&
     choiceOverview &&
-    !choiceOverview.active
+    (subject.kind === "choice" ||
+      subject.kind === "pool" ||
+      (subject.kind === "requirement" && subject.visit_scope))
   ) {
+    const seen = new Set<string>();
+    const add = (row: ProgressionChoiceSourcesView["entries"][number]) => {
+      const key =
+        row.choice.step?.offer ??
+        JSON.stringify([
+          row.provider.subject,
+          row.choice.witness,
+          row.choice.visit_scope,
+        ]);
+      if (seen.has(key)) return;
+      seen.add(key);
+      const choice = providerChoice(
+        item,
+        row,
+        context?.anchor ? linkedTarget(context.anchor) : subject,
+      );
+      choices.set(choice.id, choice);
+    };
+    if (choiceOverview.active) add(choiceOverview.active);
     let page: ProgressionChoiceSourcesView | undefined = choiceOverview.sources;
     while (page) {
-      const providers = page.entries.filter(
-        (entry) =>
-          entry.choice.visit_scope ===
-          (context?.anchor ? context.anchor.visit_scope : subject.visit_scope),
-      );
-      if (providers.length)
-        collect({
-          kind: "graph",
-          subject,
-          direction: "incoming",
-          offset: 0,
-          page: {
-            links: [],
-            dependents: [],
-            decisions: { choices: providers.map(providerLink) },
-          },
-        });
+      for (const row of page.entries) add(row);
       const offset: number | null | undefined = page.next_offset;
       if (offset == null) break;
       const response = cached(
@@ -747,7 +857,11 @@ function scanBranch(
         subject,
         direction: "outgoing",
         offset,
-        page: { links: [], dependents: [], decisions: { direct_options: page } },
+        page: {
+          links: [],
+          dependents: [],
+          decisions: { direct_options: page, choices: inline ? [inline] : undefined },
+        },
       });
       if (value.next_offset != null && value.next_offset <= offset) {
         error = new Error("Invalid option page continuation.");
@@ -760,6 +874,7 @@ function scanBranch(
     choices,
     outcomePages,
     choiceOverview,
+    related,
     qualifications,
     pending,
     error,
@@ -767,6 +882,188 @@ function scanBranch(
     retries,
     prerequisites,
   };
+}
+
+// Scan visits separately before combining display rows. One failed read must
+// not be interpreted as an absent benefit or an ineligible choice.
+function scanVisits(
+  client: QueryClient,
+  root: ProgressionGraphRoot,
+  item: GraphItem,
+  direction: GraphDirection,
+  inspect: boolean,
+  owner: ProgressionTarget,
+  context?: ProgressionPathContextView,
+) {
+  const arrivals = item.arrivals ?? [];
+  const current = arrivals.find((a) => subjectId(a.target) === subjectId(owner));
+  const scan = scanBranch(
+    client,
+    root,
+    item,
+    direction,
+    inspect,
+    branchFamilies(item),
+    owner,
+    context,
+    current,
+  );
+  if (arrivals.length < 2 || item.step || owner.kind !== "record") return scan;
+  const visited = new Set([subjectId(owner)]);
+  for (const arrival of arrivals) {
+    const address = subjectId(arrival.target);
+    if (visited.has(address) && owner.visit_scope) continue;
+    visited.add(address);
+    const peer = scanBranch(
+      client,
+      root,
+      item,
+      direction,
+      inspect,
+      ["graph"],
+      arrival.target,
+      undefined,
+      arrival,
+    );
+    scan.reads.push(...peer.reads);
+    scan.retries.push(...peer.retries);
+    scan.pending ||= peer.pending;
+    scan.error ??= peer.error;
+    for (const [id, c] of peer.choices)
+      if (!scan.choices.has(id)) scan.choices.set(id, c);
+  }
+  if (direction === "down")
+    scan.choices = mergeConsequences(
+      scan.choices.values(),
+      scan.pending || scan.error ? [] : arrivals,
+    );
+  return scan;
+}
+
+// Validate only the paths that meet at an already drawn edge. Looking at a
+// directory or drawing a separate comparison is never a membership assertion.
+async function reconcilePaths(
+  client: QueryClient,
+  root: ProgressionGraphRoot,
+  graph: GraphModel,
+  generation: string,
+  current: () => boolean,
+) {
+  const contents = graphContents(graph);
+  for (const [id, item] of contents.items) {
+    if (!item.step || !item.arrivals?.length || item.target?.kind === "record")
+      continue;
+    const members = [...contents.relations.values()].filter(
+      (edge) =>
+        edge.source === id &&
+        edge.access?.some((r) => r.path?.answer && r.path.evidence?.kind === "member"),
+    );
+    for (const arrival of item.arrivals) {
+      const owner = arrival.target;
+      if (owner.kind === "record") continue;
+      const missing = new Map<string, string>();
+      for (const edge of members) {
+        if (
+          edge.access?.some((r) => r.path?.evidence?.step.offer === arrival.step.offer)
+        )
+          continue;
+        for (const r of edge.access ?? [])
+          if (r.path?.answer) missing.set(r.path.answer, edge.target);
+      }
+      const ids = [...missing.keys()].sort();
+      for (let i = 0; i < ids.length; i += 72) {
+        if (!current()) return graph;
+        const slice = ids.slice(i, i + 72);
+        const page = await client.fetchQuery(
+          choiceMembersQuery(owner, generation, slice, arrival.step),
+        );
+        const choices = branchChoices(
+          item,
+          {
+            kind: "graph",
+            subject: owner,
+            direction: "outgoing",
+            offset: 0,
+            page: { links: [], dependents: [], decisions: { direct_options: page } },
+          },
+          undefined,
+          { owner, arrival, providerLabel: arrival.label },
+        );
+        const verified = [...choices].filter(
+          (c) =>
+            c.kind === "access" &&
+            c.route.path?.answer &&
+            missing.get(c.route.path.answer) === c.target,
+        );
+        const answers = new Set(
+          verified.flatMap((c) =>
+            c.kind === "access" && c.route.path?.answer ? [c.route.path.answer] : [],
+          ),
+        );
+        if (answers.size !== slice.length)
+          throw new Error(
+            "Could not verify every drawn option. Retry this connection.",
+          );
+        graph = addGraphChoices(graph, item, verified) ?? graph;
+      }
+    }
+  }
+  const joined = graphContents(graph);
+  for (const [id, item] of joined.items) {
+    if (!item.arrivals || item.arrivals.length < 2 || item.target?.kind !== "record")
+      continue;
+    const drawn = new Set(
+      [...joined.relations.values()]
+        .filter(
+          (e) =>
+            e.source === id &&
+            e.access?.some(
+              (r) =>
+                r.path?.evidence?.kind === "consequence" ||
+                r.path?.evidence?.predecessor,
+            ),
+        )
+        .map((e) => e.target),
+    );
+    if (!drawn.size) continue;
+    for (const arrival of item.arrivals) {
+      if (!current()) return graph;
+      let scan = scanBranch(
+        client,
+        root,
+        item,
+        "down",
+        false,
+        ["graph"],
+        arrival.target,
+        undefined,
+        arrival,
+      );
+      for (const read of scan.reads) await read.fetch(client, false);
+      if (scan.reads.length)
+        scan = scanBranch(
+          client,
+          root,
+          item,
+          "down",
+          false,
+          ["graph"],
+          arrival.target,
+          undefined,
+          arrival,
+        );
+      if (scan.error) throw scan.error;
+      const supported = [...scan.choices.values()].filter(
+        (c) =>
+          c.kind === "access" &&
+          (c.route.path?.evidence?.kind === "consequence" ||
+            c.route.path?.evidence?.predecessor) &&
+          drawn.has(c.target),
+      );
+      graph = addGraphChoices(graph, item, supported) ?? graph;
+    }
+  }
+  return graph;
 }
 
 function storeRelationship(
@@ -794,13 +1091,12 @@ function selectEntry(
   const next = storeRelationship(saved);
   if ((saved.selected ?? rootId) === id) return next;
   const poolVisits = rememberPool(saved);
-  const target = poolVisits?.get(id);
   // The old inspector's focus and scroll position belong to its own entry.
   return {
     ...next,
     selected: id,
     poolVisits,
-    active: target && { anchor: id, target },
+    active: followVisit(saved, id),
     bookmark: {
       ...next.bookmark,
       entry: { inspectorTop: 0 },
@@ -944,6 +1240,8 @@ function initialProgressionGraph(
 ) {
   if (root.kind === "record") {
     if (!root.recordRoot || !root.incomingSettled) return;
+    const selection = root.recordRoot.result.workspace_header.selection;
+    const step = selection?.choice.step;
     const base = startGraph(
       root.recordRoot.record.navigation,
       root.recordRoot.result.prerequisites,
@@ -954,6 +1252,18 @@ function initialProgressionGraph(
         {
           kind: "record",
           label: root.detail.record.title,
+          ...(step && selection
+            ? {
+                displayKey: selectionCard(step, root.detail.selected.record_key),
+                sourceLabel: selection.provider.label,
+                initial: {
+                  step,
+                  target: rootTarget(root),
+                  label: selection.provider.label,
+                  count: root.recordRoot.result.workspace_header.option_count,
+                },
+              }
+            : {}),
           navigation: root.recordRoot.record.navigation,
           target: {
             kind: "record",
@@ -981,6 +1291,18 @@ function initialProgressionGraph(
   }
   const item = graphAnchor(graphNodeItem(root.overview.node), context?.anchor);
   if (root.kind === "choice" && root.overview.active) {
+    const { provider, choice } = root.overview.active;
+    if (choice.step) {
+      item.step = choice.step;
+      item.displayKey = poolCard(choice.step);
+      item.sourceLabel = provider.label;
+      item.initial = {
+        step: choice.step,
+        label: provider.label,
+        target: graphSubject(item)!,
+        count: choice.option_count,
+      };
+    }
     item.visitLabel = "Through " + root.overview.active.provider.label;
     item.visitSource = graphNodeId(root.overview.active.provider);
   }
@@ -1035,7 +1357,15 @@ export async function prepareProgressionGraph(
   return (client: QueryClient, visit: string) => {
     client.setQueryData<GraphVisitSnapshot>(
       progressionVisitKey(visit, generation, selection, "graph"),
-      retained ?? { frame, generation, active: { anchor: frame.graph.anchor, target } },
+      retained ?? {
+        frame,
+        generation,
+        active: {
+          anchor: frame.graph.anchor,
+          target,
+          offer: frame.graph.nodes.get(frame.graph.anchor)?.initial?.step.offer,
+        },
+      },
     );
   };
 }
@@ -1177,7 +1507,11 @@ export function useProgressionGraph(
             ...old,
             frame,
             generation,
-            active: { anchor: frame.graph.anchor, target },
+            active: {
+              anchor: frame.graph.anchor,
+              target,
+              offer: frame.graph.nodes.get(frame.graph.anchor)?.initial?.step.offer,
+            },
           }));
         else setInitialError(new GraphClearanceError());
       },
@@ -1233,13 +1567,12 @@ export function useProgressionGraph(
       for (const direction of graphDirections) {
         const inspect = id === selected;
         const owner = inspect ? activeTarget : graphSubject(item)!;
-        const scan = scanBranch(
+        const scan = scanVisits(
           client,
           root,
           item,
           direction,
           inspect,
-          branchFamilies(item),
           owner,
           inspect ? context.data : undefined,
         );
@@ -1325,6 +1658,7 @@ export function useProgressionGraph(
             focused,
             outcomePages: scan.outcomePages,
             choiceOverview: scan.choiceOverview,
+            related: scan.related,
             qualifications: scan.qualifications,
             pending: scan.pending,
             error: scan.error,
@@ -1551,11 +1885,9 @@ export function useProgressionGraph(
       frame,
       generation,
       selected: id,
+      undo: current.undo,
       poolVisits: rememberPool(current, id),
-      active:
-        path?.anchor === id
-          ? { anchor: id, target: path.owner, path: path.id }
-          : undefined,
+      active: followVisit(current, id, path),
       camera: camera && {
         ...camera,
         viewport: revealGraphCard(node, viewport, camera.viewport),
@@ -1831,7 +2163,7 @@ export function useProgressionGraph(
         frame?.canvas.items.get(id) ?? (id === selected ? preview : undefined);
       if (!frame || !target) return;
       const painted = choiceConnectors(frame.canvas);
-      const graph = incoming
+      let graph = incoming
         ? expandGraphBranch(frame.graph, target, [incoming])
         : choices
           ? addGraphChoices(
@@ -1843,6 +2175,10 @@ export function useProgressionGraph(
             )
           : prune(frame, id, action, scope);
       if (!graph) return;
+      if (choices?.some((c) => c.kind === "access" && c.route.path?.evidence)) {
+        graph = await reconcilePaths(client, root, graph, generation, current);
+        if (!current()) return;
+      }
       if (preview && id === selected && !frame.canvas.items.has(id)) {
         graph.comparisonRoots = new Set([
           ...(frame.graph.comparisonRoots ?? [frame.graph.anchor]),
@@ -1881,6 +2217,10 @@ export function useProgressionGraph(
             ));
         const updated = staysSelected ? old : selectEntry(old, nextSelected, rootId);
         const chosen = updated.active?.path;
+        const newCard = next.canvas.items.get(nextSelected);
+        const priorOffer = updated.active?.offer;
+        const supported =
+          !priorOffer || newCard?.arrivals?.some((a) => a.step.offer === priorOffer);
         const retained =
           !chosen ||
           [...next.canvas.relations.values()].some((edge) =>
@@ -1888,18 +2228,24 @@ export function useProgressionGraph(
           );
         return {
           ...updated,
+          undo: { ...old, undo: undefined, camera: currentCamera.current },
           poolVisits:
             updated.poolVisits &&
             new Map(
-              [...updated.poolVisits].filter(([anchor]) =>
-                next.canvas.items.has(anchor),
+              [...updated.poolVisits].filter(
+                ([anchor]) =>
+                  next.canvas.items.has(anchor) ||
+                  [...next.canvas.items.values()].some((card) =>
+                    card.arrivals?.some((a) => a.step.offer === anchor),
+                  ),
               ),
             ),
-          active: !retained
-            ? undefined
-            : updated.active?.preview && next.canvas.items.has(updated.active.anchor)
-              ? { ...updated.active, preview: undefined }
-              : updated.active,
+          active:
+            !retained || !supported
+              ? undefined
+              : updated.active?.preview && next.canvas.items.has(updated.active.anchor)
+                ? { ...updated.active, preview: undefined }
+                : updated.active,
           frame: next,
         };
       });
@@ -1925,7 +2271,38 @@ export function useProgressionGraph(
   return {
     frame,
     rootId,
+    undo:
+      saved.undo && !staleError
+        ? () => {
+            const owner = attachment.current;
+            if (!owner || owner.stale) return;
+            owner.requests.clear();
+            owner.layoutToken = undefined;
+            setOperations(idle);
+            setLayoutRequest(undefined);
+            client.setQueryData<GraphVisitSnapshot>(key, (old) => old?.undo ?? old);
+          }
+        : undefined,
     preview,
+    ambiguous: unresolvedVisits(saved),
+    arrival:
+      frame?.canvas.items.get(selected) &&
+      activeArrival(saved, frame.canvas.items.get(selected)!),
+    chooseArrival: (a: Arrival) =>
+      client.setQueryData<GraphVisitSnapshot>(
+        key,
+        (old) =>
+          old && {
+            ...old,
+            active: {
+              anchor: selected,
+              offer: a.step.offer,
+              target:
+                (a.target.kind === "pool" && old.poolVisits?.get(a.step.offer)) ||
+                a.target,
+            },
+          },
+      ),
     activeTarget:
       preview ||
       (frame?.canvas.items.has(selected) &&

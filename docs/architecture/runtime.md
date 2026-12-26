@@ -687,12 +687,21 @@ enter the decision total. Search and CLI retain their own edge sets.
 The first unfiltered record Graph page carries the same decisions and facts
 as the corresponding List overview. A record card carries its own forward
 count even when reached in reverse. The role of the relationship determines
-whether that number belongs on the comparison row. A graph node represents
-a subject on one validated path. Distinct paths to a shared choice may have
-different candidates or effects even when the counts agree. Only the active
-provider connects to that choice on the canvas. Following a different
-source opens its own visit. An inline decision and its direct candidates
-share evidence and a single set of options.
+whether that number belongs on the comparison row. A card can represent several validated visits.
+The service compares selection purpose, effective constraints and the
+complete member set before paging or filtering by a browsing maximum.
+Independent daily slots keep their identity. Sources with the same offer
+can converge on one card. A selection of the same member for the same
+purpose can also converge across distinct pools.
+
+The browser retains the exact visits on the drawn connections. It checks
+members against each participating offer and reads effects in their
+respective scopes. It combines the resulting evidence for display only.
+Adding a separate pool supplies no support for a member until that
+connection is drawn. Removing the last support retracts dependent effects.
+An inline decision and its expanded question share one selection chain.
+Ordinary record links and related views of a fact are navigation. Actual
+prerequisites, conditional contributions and grants retain their evidence.
 
 Record Progression List opts into a 72-entry page budget for its
 ordinary bounded reads. Both views read direct candidates, shared candidates

@@ -92,7 +92,7 @@ pub(super) fn start(
 
 /// Project the actual inputs of this provider's decision onto its members.
 /// Keep these separate from the selected record's own local controls.
-pub(super) fn choice_inputs(route: &BuildRoute, answers: &Answers) -> Answers {
+pub(in crate::progression) fn choice_inputs(route: &BuildRoute, answers: &Answers) -> Answers {
     decision(route, answers)
 }
 
@@ -318,6 +318,8 @@ impl Destinations {
                     continue;
                 };
                 entry.actions.push(ProgressionLinkView {
+                    proposition: None,
+                    step: None,
                     offer_maximum: None,
                     role: ProgressionLinkRole::Decision,
                     witness: route.id.clone(),
@@ -502,6 +504,8 @@ pub(super) fn picked(
             .link(reader, &key.to_string(), true)?
             .ok_or_else(invalid)?;
         result.exits.push(ProgressionLinkView {
+            proposition: None,
+            step: None,
             offer_maximum: None,
             title: format!(
                 "Continue to {}",

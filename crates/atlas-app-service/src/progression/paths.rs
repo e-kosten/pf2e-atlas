@@ -504,6 +504,8 @@ pub(super) fn context(
                 context.empty_reason = Some(reason.into());
             }
             context.anchor = Some(ProgressionLinkView {
+                proposition: None,
+                step: None,
                 offer_maximum: None,
                 section: None,
                 subject: target.clone(),
@@ -537,6 +539,8 @@ pub(super) fn context(
                 }
             } else if edit.is_some() {
                 context.recovery = Some(ProgressionLinkView {
+                    proposition: None,
+                    step: None,
                     offer_maximum: None,
                     section: None,
                     witness: "earlier".into(),

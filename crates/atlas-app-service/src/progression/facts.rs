@@ -204,6 +204,12 @@ fn requirement_link(
         key(target)?
     };
     Ok(ProgressionLinkView {
+        proposition: Some(format!(
+            "{}:{}",
+            key(target)?,
+            member.map(ToString::to_string).unwrap_or_default()
+        )),
+        step: None,
         offer_maximum: None,
         section: None,
         witness: format!("fact:{}", key(target)?),
@@ -510,6 +516,8 @@ fn contributions(
         }
         let mut view = if reverse {
             ProgressionLinkView {
+                proposition: None,
+                step: None,
                 offer_maximum: None,
                 section: None,
                 witness: witness.clone(),

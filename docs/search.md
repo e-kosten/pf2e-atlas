@@ -499,8 +499,8 @@ and later steps in a chain add nothing to the number.
 
 When a decision appears alongside other options, it counts once. For example,
 **Cleric Dedication** leads to six feats and **Choose a deity**. Open that
-choice to compare sources under **Available through**. Select **View options**
-to see the candidates and conditions for a particular source. If you already
+choice to compare sources under **Available through**. Each source lists
+its conditions and links to the options it offers. If you already
 follow a deity, you can skip this choice.
 
 Open **Choose a cause** from **Champion Dedication** to compare all seven
@@ -545,7 +545,8 @@ that feat. The book beside it opens the ancestry rules. **Browse all Elf
 feats** leaves the current route. **View full Elf progression** also shows
 heritages, which Adopted Ancestry doesn't give you.
 
-In Graph, the downstream arrow on **Improved Flexibility** draws **Ultimate\nFlexibility** and both daily feat choices. Follow **First daily feat** or **Second daily
+In Graph, the downstream arrow on **Improved Flexibility** draws **Ultimate
+Flexibility** and both daily feat choices. Follow **First daily feat** or **Second daily
 feat** to **Fighter class feats**. The maximum starts at 8 for the first
 and 14 for the second. Lower it to compare feats up to a particular level.
 Raise it past the offer or choose **Any level** to browse the ordinary
@@ -559,6 +560,18 @@ keep both branches on the canvas. Drawing a pool adds its card. Draw members
 separately. **Follow** locates a drawn destination and **Explore from here**
 starts a new graph. Changing views keeps your path. Drawing a connection
 leaves your answers unchanged.
+
+Under **Available through**, compare the sources of a choice. For example,
+open **Choose a deity** from **Cleric Dedication**. In List, use **Choose a
+deity through Avenger** to follow that path. In Graph, draw Avenger to see
+its smaller pool alongside the original. Draw Vindicator to see how both
+sources lead to the same smaller pool.
+
+Draw Aminara from either choice, then from the other. Select **Trained in
+Nature** to trace the paths that supply that benefit. A source can offer
+the same deity without granting the same training. Use **Undo graph change**
+to restore the previous drawing. Switching to List follows the path you
+took. If several paths fit, choose the one you want to read.
 
 A copied progression link includes the answers that qualify that visit.
 Anyone with the link can see those answers. Open it to explore the same

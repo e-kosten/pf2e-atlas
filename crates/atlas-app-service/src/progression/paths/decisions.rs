@@ -52,9 +52,14 @@ pub(in crate::progression) struct Continuation {
 impl Continuation {
     pub(in crate::progression) fn link(
         &self,
+        catalog: &BuildCatalog,
         counts: bool,
     ) -> AppServiceResult<ProgressionLinkView> {
         let mut link = choices::link(&self.scope, None, counts.then_some(self.count))?;
+        link.step = Some(
+            self.scope
+                .step(catalog, self.scope.active(catalog)?, &Answers::new())?,
+        );
         link.qualifications =
             vec!["Your sanctification determines which causes you can choose.".into()];
         Ok(link)

@@ -260,7 +260,7 @@ impl<'a> Rows<'a> {
                 notes.push(NO_INITIAL_FEAT.into());
             }
             if let (Some(facts), Some(next)) = (row.facts, dest.continuation) {
-                facts.push(next.link(true)?);
+                facts.push(next.link(catalog, true)?);
             }
         }
         Ok(())
@@ -340,7 +340,7 @@ pub(super) fn candidates(
         } else if let Some(route) = selected
             && let Some(next) = super::super::paths::continuation(&retrieval.catalog, route, &key)
         {
-            item.facts.push(next.link(false)?);
+            item.facts.push(next.link(&retrieval.catalog, false)?);
         }
     }
     rows.apply(retrieval)
@@ -426,7 +426,8 @@ pub(in crate::progression) fn subject(
             }
         }
         ProgressionSubjectResult::ChoiceSources { page, .. } => rows.sources(page),
-        ProgressionSubjectResult::ChoiceOptions { .. }
+        ProgressionSubjectResult::ChoiceMembers { .. }
+        | ProgressionSubjectResult::ChoiceOptions { .. }
         | ProgressionSubjectResult::PathContext { .. }
         | ProgressionSubjectResult::InputOptions { .. } => {}
     }

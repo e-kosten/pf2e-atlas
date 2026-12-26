@@ -4,7 +4,7 @@ import {
   sameTarget,
 } from "./progressionContextQueries";
 import { progressionInputElement, readListState } from "./progressionPathVisit";
-import { graphInspectionTarget } from "./progressionGraphVisit";
+import { graphInspectionTarget, unresolvedVisits } from "./progressionGraphVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import { SpellListBrowse } from "./ProgressionOutcomes";
 import type { ProgressionTarget } from "../../app/progressionLocation";
@@ -25,6 +25,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
+import { GraphPathChooser } from "./GraphPathChooser";
 import { App, Button, Select } from "antd";
 import { ExternalLink, ArrowLeft, BookOpen, FileText, Link } from "lucide-react";
 import {
@@ -466,13 +467,34 @@ export function ProgressionWorkspace({
     owner && generation
       ? progressionVisitKey(scoped, generation, owner, "graph")
       : undefined;
-  const { data: inspected } = useQuery({
+  const { data: graphVisit } = useQuery({
     ...(graphKey ? progressionVisitQueryOptions : {}),
     queryKey: graphKey ?? ["progression-no-graph"],
     enabled: false,
     queryFn: (): GraphVisitSnapshot => ({}),
-    select: graphInspectionTarget,
   });
+  const inspected = graphInspectionTarget(graphVisit);
+  const [choosing, setChoosing] = useState<{
+    entries: NonNullable<ReturnType<typeof unresolvedVisits>>;
+    run: (target: ProgressionTarget) => void;
+    trigger: HTMLElement | null;
+  }>();
+  const paths = currentMode === "graph" ? unresolvedVisits(graphVisit) : undefined;
+  function withPath(run: (target: ProgressionTarget) => void) {
+    if (!paths || !graphKey || !graphVisit) return false;
+    setChoosing({
+      entries: paths,
+      run,
+      trigger:
+        document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    });
+    return true;
+  }
+  const chooser = choosing && paths === choosing.entries;
+  function dismissChooser() {
+    choosing?.trigger?.focus({ preventScroll: true });
+    setChoosing(undefined);
+  }
   const headerTarget = currentMode === "graph" ? (inspected ?? subject) : subject;
   const [cleared, setCleared] = useState<{ visit: string; labels: string[] }>();
   const requestedInput = useRef<{ key: string; offset?: number }>(undefined);
@@ -818,6 +840,7 @@ export function ProgressionWorkspace({
     rememberScroll: () => void,
     prepareList?: () => Promise<unknown>,
     recoveryTrigger?: HTMLElement,
+    resolved?: ProgressionTarget,
   ) {
     if (!active || !generation || rejected || tab?.active === false) return;
     if (mode === (currentMode ?? "list")) {
@@ -825,6 +848,15 @@ export function ProgressionWorkspace({
       return;
     }
     if (openMode?.request.mode === mode && openMode.error == null) return;
+    if (
+      mode === "list" &&
+      !resolved &&
+      withPath((target) =>
+        requestMode(mode, rememberScroll, prepareList, recoveryTrigger, target),
+      )
+    )
+      return;
+    const inspected = resolved ?? graphInspectionTarget(graphVisit);
     const intent = cancelActivation();
     const request: ModeRequest = {
       mode,
@@ -1225,12 +1257,14 @@ export function ProgressionWorkspace({
   }
 
   const subjectHeader = subject && {
+    withPath,
     heading,
     embedded: embedded && {
       ...embedded,
       full: (trigger: HTMLElement) => {
         cancelActivation();
-        embedded.full(trigger, headerTarget);
+        if (!withPath((target) => embedded.full(trigger, target)))
+          embedded.full(trigger, headerTarget);
       },
     },
     breadcrumb,
@@ -1297,7 +1331,49 @@ export function ProgressionWorkspace({
     subjectHeader && (
       <ProgressionSubjectFrame
         header={subjectHeader}
-        viewControl={viewControl}
+        viewControl={
+          <GraphPathChooser
+            open={!!chooser}
+            onDismiss={dismissChooser}
+            content={
+              <>
+                {chooser &&
+                  paths?.map((a) => (
+                    <Button
+                      key={a.step.offer}
+                      type="text"
+                      onClick={() => {
+                        if (!graphKey || !graphVisit?.frame) return;
+                        const target =
+                          (a.target.kind === "pool" &&
+                            graphVisit.poolVisits?.get(a.step.offer)) ||
+                          a.target;
+                        const anchor =
+                          graphVisit.selected ?? graphVisit.frame.graph.anchor;
+                        client.setQueryData<GraphVisitSnapshot>(
+                          graphKey,
+                          (old) =>
+                            old && {
+                              ...old,
+                              active: { anchor, offer: a.step.offer, target },
+                            },
+                        );
+                        dismissChooser();
+                        choosing.run(target);
+                      }}
+                    >
+                      {a.label}
+                    </Button>
+                  ))}
+                <Button size="small" onClick={dismissChooser}>
+                  Cancel
+                </Button>
+              </>
+            }
+          >
+            <div>{viewControl}</div>
+          </GraphPathChooser>
+        }
         body={body}
         content={content}
         viewSwitch={viewSwitch}
@@ -1558,6 +1634,7 @@ function ModifierSelector({
 }
 
 function ProgressionSubjectHeader({
+  withPath,
   heading,
   embedded,
   breadcrumb,
@@ -1577,6 +1654,7 @@ function ProgressionSubjectHeader({
   rules,
 }: {
   embedded?: EmbeddedHost;
+  withPath: (run: (target: ProgressionTarget) => void) => boolean;
   heading: React.RefObject<HTMLHeadingElement | null>;
   breadcrumb: React.RefObject<HTMLAnchorElement | null>;
   onBreadcrumb: () => void;
@@ -1616,8 +1694,8 @@ function ProgressionSubjectHeader({
     event.preventDefault();
     onReference(destination.record_key, event.currentTarget, destination);
   }
-  async function copyLink() {
-    const href = destinationHref(progressionDestination(subject, mode, focus));
+  async function copyLink(target = subject) {
+    const href = destinationHref(progressionDestination(target, mode, focus));
     try {
       await navigator.clipboard.writeText(new URL(href, window.location.origin).href);
       void message.success("Link copied");
@@ -1711,7 +1789,9 @@ function ProgressionSubjectHeader({
             }
             icon={<Link size={16} aria-hidden="true" />}
             disabled={preparing}
-            onClick={() => void copyLink()}
+            onClick={() => {
+              if (!withPath(copyLink)) void copyLink();
+            }}
           />
           {embedded && (
             <PaneIconLink

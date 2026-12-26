@@ -1142,7 +1142,7 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   await page.getByRole("link", { name: "View general choice" }).click();
   await expect(page).toHaveURL(/[?&]choice=[^&]+&view=list/);
   await expect(
-    source.getByRole("link", { name: /View options through Adopted Ancestry/ }),
+    source.getByRole("link", { name: / through Adopted Ancestry/ }),
   ).toBeVisible();
   await expect(optionsList).toHaveCount(0);
   await page.goBack();

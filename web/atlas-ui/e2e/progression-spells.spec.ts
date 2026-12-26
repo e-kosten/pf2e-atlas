@@ -169,14 +169,9 @@ test("a scoped spell list retains its path, provider and alternatives in Graph",
     inspector.getByText("Through Wizard Dedication", { exact: true }),
   ).toBeVisible();
   await expect(inspector.getByText(rule, { exact: true })).toBeVisible();
-  const alternative = inspector.getByText("Other paths", { exact: true });
-  await alternative.click();
   await expect(
-    inspector
-      .getByRole("link", { name: /View options through Basic Wizard Spellcasting/ })
-      .first(),
+    inspector.getByRole("button", { name: /^Draw Basic Wizard Spellcasting/ }).first(),
   ).toBeVisible();
-  await alternative.click();
   await inspector
     .getByRole("button", { name: "Draw Wizard Dedication in graph", exact: true })
     .click();

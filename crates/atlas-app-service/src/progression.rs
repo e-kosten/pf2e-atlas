@@ -16,6 +16,7 @@ mod qualification;
 #[cfg(test)]
 mod qualification_audit;
 mod requirement_facts;
+mod steps;
 mod workspace;
 
 pub(crate) fn starting_option_label(token: &str) -> Option<&str> {
@@ -894,6 +895,7 @@ fn workspace_header(
         .map(|navigation| ProgressionRulesView::Archetype { navigation })
     };
     Ok(ProgressionWorkspaceHeaderView {
+        selection: None,
         option_count: None,
         qualifications: vec![],
         has_progression,

@@ -1426,3 +1426,49 @@ async function readDecisionPage(
     throw invalidProgressionResponse();
   return result.page;
 }
+
+/** Resolve only already drawn members of an equivalent offer. This read is
+ * independent of the active visit's page and editable browsing filters. */
+export function choiceMembersQuery(
+  owner: ChoiceTarget,
+  generation: string,
+  members: string[],
+  expected: NonNullable<ProgressionAccessPageView["step"]>,
+) {
+  return queryOptions({
+    queryKey: [
+      "progression-choice-members",
+      generation,
+      owner,
+      members,
+      expected.offer,
+    ],
+    meta: boundReferenceMeta(generation),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { result } = await readSubject(
+        owner.key,
+        generation,
+        { kind: "choice_members", members },
+        signal,
+        { scope: owner.visit_scope },
+      );
+      if (
+        result.kind !== "choice_members" ||
+        result.page.step?.offer !== expected.offer ||
+        result.page.step.provider !== expected.provider ||
+        result.page.step.pool !== expected.pool ||
+        result.page.step.purpose !== expected.purpose ||
+        result.page.entries.length !== members.length ||
+        new Set(result.page.entries.map((e) => e.navigation.record_key)).size !==
+          members.length ||
+        JSON.stringify(result.members) !== JSON.stringify(members) ||
+        result.page.next_offset != null ||
+        result.page.entries.some((e) => !members.includes(e.navigation.record_key))
+      )
+        throw invalidProgressionResponse();
+      return result.page;
+    },
+  });
+}

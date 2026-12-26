@@ -289,6 +289,17 @@ row retains its Read destination and can carry separate `actions`. Each
 action binds one progression destination and occurrence to its applicable
 conditions and count. Draw and navigation use that same destination.
 
+Within a generation, the service can issue a `step` with opaque comparison
+keys for a selection purpose, effective pool and provider occurrence.
+The `proposition` on a fact link identifies its meaning and bound member.
+These keys serve display comparisons only. Keep the original subjects and
+visit scopes for reads, even after two paths converge. A `choice_members`
+read checks up to 72 distinct record keys against one offer before applying
+a browsing maximum. It echoes the requested keys and returns matching rows
+without a continuation. The browser must check the generation, visit,
+request and offer before attaching that support. A subject's `related`
+links open other views without adding a progression relationship.
+
 `path_context` accepts the current subject and an optional edit. The
 request key must match the subject. The response echoes the requested
 scope. The nested context supplies the resolved destination and scope to

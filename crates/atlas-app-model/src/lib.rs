@@ -128,7 +128,7 @@ pub use progression::{
     ProgressionResult, ProgressionRouteEvidenceKind, ProgressionRouteEvidenceView,
     ProgressionRouteLevelView, ProgressionRoutePrerequisitePolicy,
     ProgressionRouteQualificationView, ProgressionRulesView, ProgressionSelectorView,
-    ProgressionSourceCategory, ProgressionSourceNoteView, ProgressionSubject,
+    ProgressionSourceCategory, ProgressionSourceNoteView, ProgressionStepView, ProgressionSubject,
     ProgressionSubjectRead, ProgressionSubjectRequest, ProgressionSubjectResponse,
     ProgressionSubjectResult, ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
     ProgressionWorkspaceHeaderView, RecordProgressionHintView,

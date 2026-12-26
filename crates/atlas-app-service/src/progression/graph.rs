@@ -764,6 +764,7 @@ pub(super) fn rank_node(
 ) -> ProgressionSubjectView {
     let name = super::proficiency_subject_label(subject);
     ProgressionSubjectView {
+        related: vec![],
         spell_search: None,
         visit_scope: None,
         option_count: None,
@@ -780,6 +781,7 @@ pub(super) fn rank_node(
 
 pub(super) fn capability_node(key: &str, target: &Capability) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        related: vec![],
         spell_search: crate::presentation::class_reader::spell_search::browse(target),
         visit_scope: None,
         option_count: None,
@@ -1000,6 +1002,7 @@ pub(super) fn companion_node(
     };
     let key = companion_subject_key(capability).map_err(invalid_artifact)?;
     Ok(ProgressionSubjectView {
+        related: vec![],
         spell_search: None,
         visit_scope: None,
         option_count: None,
@@ -1067,6 +1070,7 @@ pub(super) fn record_node(
     record: &SourceRecordSummary,
 ) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        related: vec![],
         spell_search: None,
         visit_scope: None,
         option_count: None,

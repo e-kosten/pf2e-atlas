@@ -1,9 +1,9 @@
 import { isCollection } from "./progressionContextQueries";
-import { createListReads, ListReads } from "./progressionListReads";
 import { PoolMaximum } from "./ProgressionLevelPicker";
 import { ProgressionControls } from "./progressionContext";
-import { GraphChoiceSources } from "./ChoiceProgression";
-import { Qualifications } from "./ProgressionListLinks";
+import { supportingPaths } from "./progressionGraphPaths";
+import { SourceRecord } from "./ChoiceProgression";
+import { Qualifications, ListLinks } from "./ProgressionListLinks";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
   progressionScrollBounds,
@@ -23,6 +23,7 @@ import { recordCaptions } from "./progressionRecordIdentity";
 import { requirementChildren } from "./progressionRequirements";
 import { ProgressionRelationshipIdentity, ReadRecord } from "./ProgressionRelationship";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { GraphPathChooser } from "./GraphPathChooser";
 import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
   ArrowDown,
@@ -33,6 +34,7 @@ import {
   LocateFixed,
   Maximize2,
   RotateCw,
+  Undo2,
 } from "lucide-react";
 import {
   useContext,
@@ -360,7 +362,6 @@ function GraphWorkspace({
   });
   const upstream = useOpeningInspection(selectionKey, graph.inspection.get("up"));
   const collection = isCollection(graph.activeTarget, graph.context);
-  const [sourceReads] = useState(createListReads);
   const showPreparedAnswers =
     !!graph.context?.controls?.length ||
     collection ||
@@ -1167,12 +1168,20 @@ function GraphWorkspace({
   }
   const directions = collection ? (["down", "up"] as const) : (["up", "down"] as const);
   const activeProvider = upstream?.choiceOverview?.active;
-  const through = activeProvider && "Through " + activeProvider.provider.label;
+  const sourceName = graph.ambiguous
+    ? undefined
+    : (graph.arrival?.label ?? activeProvider?.provider.label);
+  const through = sourceName && "Through " + sourceName;
   const qualifications = new Set([
     ...(downstream?.qualifications ?? item.qualifications ?? []),
     ...(collection ? (activeProvider?.choice.qualifications ?? []) : []),
   ]);
   if (through) qualifications.delete(through);
+  for (const arrival of item.arrivals ?? [])
+    qualifications.delete("Through " + arrival.label);
+  const countsDiffer =
+    item.arrivals?.some((a) => !!a.count) &&
+    new Set(item.arrivals.map((a) => a.count)).size > 1;
   const jumpToDirection = {
     up: () => focusInspectorSection(inspectorHeading.current, "up"),
     down: () => focusInspectorSection(inspectorHeading.current, "down"),
@@ -1258,18 +1267,6 @@ function GraphWorkspace({
       headings.set(key, rows);
     } else pools.push(row);
   }
-  const showPoolsFirst = !!graph.context?.maximum_levels?.length;
-  const sourceSections = upstream?.choiceOverview && (
-    <ListReads value={sourceReads}>
-      <GraphChoiceSources
-        overview={upstream.choiceOverview}
-        generation={
-          root.kind === "record" ? root.detail.artifact_generation : root.generation
-        }
-        onReload={onReload}
-      />
-    </ListReads>
-  );
   const poolHeading = pools.every(
     (r) =>
       "choice" in r &&
@@ -1281,7 +1278,9 @@ function GraphWorkspace({
   const highlight =
     highlightKey && !relationship
       ? highlightGroup(groups, selected, highlightKey)
-      : undefined;
+      : !relationship
+        ? supportingPaths(frame.canvas, selected)
+        : undefined;
   const { explanation } = graph;
 
   function openRowDetails(
@@ -1331,10 +1330,16 @@ function GraphWorkspace({
         choices: [choice],
       }),
     onRemove: (choice: GraphChoice, trigger: HTMLElement) =>
-      operate(selected, "collapse-down", trigger, choice, {
-        key: choice.id,
-        choices: [choice],
-      }),
+      operate(
+        selected,
+        choice.kind === "access" && choice.supplier ? "collapse-up" : "collapse-down",
+        trigger,
+        choice,
+        {
+          key: choice.id,
+          choices: [choice],
+        },
+      ),
     onFollow: follow,
     onDetails: openRowDetails,
     onReference: showReference,
@@ -1402,6 +1407,13 @@ function GraphWorkspace({
             >
               Jump to details
             </Button>
+            {graph.undo && (
+              <PaneIconButton
+                label="Undo graph change"
+                icon={<Undo2 size={16} />}
+                onClick={graph.undo}
+              />
+            )}
             <PaneIconButton
               ref={relayoutButton}
               label="Re-layout"
@@ -1512,7 +1524,30 @@ function GraphWorkspace({
           </div>
         )}
         {through && <div className="progression-graph__meta">{through}</div>}
+        {(graph.ambiguous || countsDiffer) && (
+          <div
+            className="progression-graph__paths"
+            role="group"
+            aria-label="Drawn paths"
+          >
+            {item.arrivals?.map((a) => (
+              <Button
+                type="link"
+                size="small"
+                key={a.step.offer}
+                aria-pressed={a === graph.arrival}
+                onClick={() => graph.chooseArrival(a)}
+              >
+                {a.label}
+                {countsDiffer && a.count != null
+                  ? " · " + a.count + (a.count === 1 ? " option" : " options")
+                  : ""}
+              </Button>
+            ))}
+          </div>
+        )}
         <Qualifications notes={[...qualifications]} />
+        <ListLinks links={downstream?.related} />
         <div className="progression-graph__identity-actions">
           {!explanation && <SpellListBrowse action={item.spellSearch} />}
           {item.decision && (
@@ -1549,11 +1584,29 @@ function GraphWorkspace({
                   : "View general progression"}
               </ProgressionSubjectLink>
             )}
-          {pivot && (
-            <ProgressionSubjectLink subject={pivot} mode="graph" label={item.label}>
-              Explore from here
-            </ProgressionSubjectLink>
-          )}
+          {pivot &&
+            (graph.ambiguous ? (
+              <GraphPathChooser
+                content={graph.ambiguous.map((a) => (
+                  <ProgressionSubjectLink
+                    key={a.step.offer}
+                    subject={a.target}
+                    mode="graph"
+                    label={item.label}
+                  >
+                    {a.label}
+                  </ProgressionSubjectLink>
+                ))}
+              >
+                <Button size="small" type="link">
+                  Explore from here
+                </Button>
+              </GraphPathChooser>
+            ) : (
+              <ProgressionSubjectLink subject={pivot} mode="graph" label={item.label}>
+                Explore from here
+              </ProgressionSubjectLink>
+            ))}
           {!connector && navigation && !alreadyReading && (
             <AtlasLink
               className="progression-graph__read-record"
@@ -1657,7 +1710,6 @@ function GraphWorkspace({
               )}
             {!editable && controls}
             {!explanation && pathButtons}
-            {!showPoolsFirst && sourceSections}
             {(["up", "down"] as const).map((direction) => {
               const rank = groups[direction].find(rankStep);
               if (!rank) return null;
@@ -1741,7 +1793,28 @@ function GraphWorkspace({
               const rows: React.ReactNode[] = sections.map((section) =>
                 renderSection(section, direction, complete, single, useGroups),
               );
-              if (withControls) {
+              if (withControls && graph.ambiguous) {
+                rows.unshift(
+                  <GraphPathChooser
+                    key="choose"
+                    content={graph.ambiguous.map((a) => (
+                      <Button
+                        type="text"
+                        key={a.step.offer}
+                        onClick={() => graph.chooseArrival(a)}
+                      >
+                        {a.label}
+                      </Button>
+                    ))}
+                  >
+                    <Button size="small" type="link">
+                      {graph.context?.maximum_levels?.length
+                        ? "Change maximum level"
+                        : "Edit path"}
+                    </Button>
+                  </GraphPathChooser>,
+                );
+              } else if (withControls) {
                 const index = sections.findIndex(isOptionSection);
                 rows.splice(
                   index < 0 ? rows.length : index,
@@ -1815,7 +1888,6 @@ function GraphWorkspace({
                 </DirectionSection>
               );
             })}
-            {showPoolsFirst && sourceSections}
           </div>
           {(graph.pruning.has("hide") || hiding) && (
             <div className="progression-graph__actions">
@@ -2011,9 +2083,17 @@ function GraphSection({
         : removing?.status === "failed"
           ? removing.error
           : undefined;
-    const some = group.rows.some((row) => !!row.connector);
+    const some = group.rows.some(
+      (row) =>
+        !!row.connector &&
+        !("choice" in row && row.choice.kind === "access" && row.choice.comparison),
+    );
     const missing = group.rows.some(
-      (row) => "choice" in row && !row.connector && !row.matchedMember,
+      (row) =>
+        "choice" in row &&
+        !row.connector &&
+        !row.matchedMember &&
+        !(row.choice.kind === "access" && row.choice.comparison),
     );
     const canRemove =
       complete &&
@@ -2509,6 +2589,29 @@ function InspectionRows({
                     : description
                 }
               >
+                {access?.supplier?.via && (
+                  <div className="record-progression__meta">
+                    Through <SourceRecord node={access.supplier.via} />
+                  </div>
+                )}
+                {direction === "up" &&
+                  access?.action?.role === "decision" &&
+                  access.item.optionCount != null && (
+                    <div className="record-progression__meta">
+                      {access.item.optionCount} options
+                    </div>
+                  )}
+                {access?.comparison && (
+                  <div className="record-progression__meta">
+                    {access.comparison.label}
+                    {access.comparison.optionCount != null
+                      ? " · " + access.comparison.optionCount + " options"
+                      : ""}
+                  </div>
+                )}
+                {choice?.distinction && (
+                  <div className="record-progression__meta">{choice.distinction}</div>
+                )}
                 {choice?.kind === "access" && choice.route.kind !== "build_link" && (
                   <SpellPoolLink route={choice.route} />
                 )}
@@ -2516,7 +2619,18 @@ function InspectionRows({
               {(node || (choice && !connection)) && (
                 <InlineIconButton
                   className="progression-graph__choice-navigation"
-                  label={`${action} ${actionLabel} in graph`}
+                  label={
+                    !node && access?.comparison
+                      ? action +
+                        " " +
+                        actionLabel +
+                        " and " +
+                        access.comparison.label +
+                        (access.comparison.optionCount != null
+                          ? " (" + access.comparison.optionCount + " options)"
+                          : "")
+                      : `${action} ${actionLabel} in graph`
+                  }
                   title={`${action} in graph`}
                   icon={
                     node ? (
@@ -2546,8 +2660,9 @@ function InspectionRows({
               )}
               {access &&
                 connection &&
-                direction === "down" &&
-                (access.alternate || path?.pool || path?.label) && (
+                (access.supplier ||
+                  (direction === "down" &&
+                    (access.alternate || path?.pool || path?.label))) && (
                   <InlineIconButton
                     label={"Remove " + actionLabel + " from graph"}
                     title="Remove this connection"

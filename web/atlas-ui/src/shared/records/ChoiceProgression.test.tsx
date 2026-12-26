@@ -175,7 +175,7 @@ it("offers routes on a direct visit without inventing a selected path, or a rule
   setup();
   const paths = await screen.findByRole("region", { name: "Available through" });
   expect(
-    within(paths).getAllByRole("link", { name: /View options through/ }),
+    within(paths).getAllByRole("link", { name: /Choose a deity through/ }),
   ).toHaveLength(2);
   expect(screen.queryByRole("region", { name: "Options" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Read record" })).toBeNull();
@@ -204,7 +204,7 @@ it("keeps the current path and rows together while the next route is pending and
   );
   expect(within(options).getByText("Leads to 1 option")).toBeVisible();
   expect(within(options).queryByRole("link", { name: "Worship Torag" })).toBeNull();
-  const opener = screen.getByRole("link", { name: "View options through Avenger" });
+  const opener = screen.getByRole("link", { name: "Choose a deity through Avenger" });
   fireEvent.click(opener);
   await waitFor(() => expect(getProgressionSubject).toHaveBeenCalledTimes(2));
   expect(link).toBeVisible();
@@ -216,7 +216,7 @@ it("keeps the current path and rows together while the next route is pending and
   router.history.back();
   await waitFor(() =>
     expect(
-      screen.getByRole("link", { name: "View options through Avenger" }),
+      screen.getByRole("link", { name: "Choose a deity through Avenger" }),
     ).toHaveFocus(),
   );
   expect(screen.getByRole("link", { name: "Torag" })).toBeVisible();
@@ -322,13 +322,13 @@ it("offers later paths in the graph inspector without a mounted List", async () 
   );
   setup("one", subject, "graph");
   await screen.findByTestId("painted-graph", {}, { timeout: 5000 });
-  (await screen.findByText("Other paths")).click();
   expect(
-    await screen.findByRole("link", { name: "View options through Avenger" }),
+    await screen.findByRole("button", { name: /Draw Avenger and Choose a deity/ }),
   ).toBeVisible();
-  expect(
-    screen.queryByRole("link", { name: "View options through Cleric" }),
-  ).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Draw Cleric in graph" })).toHaveLength(
+    1,
+  );
+  expect(screen.queryByText("Other paths")).toBeNull();
 });
 
 it("keeps a later active source available once and pages candidates only for that source", async () => {
@@ -706,13 +706,13 @@ it("keeps the active offer and its qualifications once above members and other p
   setup("adopted", pool);
   const current = await screen.findByRole("link", { name: "Adopted Ancestry" });
   const options = screen.getByRole("region", { name: "Options" });
-  const others = screen.getByRole("region", { name: "Other paths" });
-  expect(current).toAppearBefore(options);
+  const others = screen.getByRole("region", { name: "Available through" });
+  expect(current.closest("li")).toHaveTextContent("Current path");
   expect(screen.getByText(term)).toAppearBefore(options);
   expect(screen.getByText("Additional condition.")).toAppearBefore(options);
   expect(options).toAppearBefore(others);
   expect(
-    within(others).getByRole("link", { name: "View options through Different offer" }),
+    within(others).getByRole("link", { name: "Elf feats through Different offer" }),
   ).toBeVisible();
 });
 

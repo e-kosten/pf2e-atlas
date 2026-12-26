@@ -32,7 +32,7 @@ type ChoiceProps = PageProps & {
   target: Exclude<ProgressionTarget, { kind: "record" }>;
 };
 
-function SourceRecord({ node }: { node: ProgressionSubjectView }) {
+export function SourceRecord({ node }: { node: ProgressionSubjectView }) {
   return (
     <>
       <ProgressionSubjectLink
@@ -102,10 +102,10 @@ function SourceRow({
             <ListLink
               link={choice}
               accessibleLabel={
-                "View options through " + label + (via ? " via " + via.label : "")
+                choice.title + " through " + label + (via ? " via " + via.label : "")
               }
             >
-              View options
+              {choice.title} through {label}
             </ListLink>
             {!!choice.option_count && (
               <div className="record-progression__meta">
@@ -135,8 +135,7 @@ export function ChoiceList({
     target.visit_scope,
   );
   const path = useQuery(progressionContextQuery(target, generation));
-  const current = target.kind === "choice" ? undefined : active;
-  const providers = current ? sources.filter((row) => row !== current) : sources;
+  const providers = sources;
   const notes = providers[0]?.choice.qualifications;
   const shared =
     !partial &&
@@ -148,7 +147,7 @@ export function ChoiceList({
   const parts: ListPart[] = [];
   if (providers.length || partial)
     parts.push({
-      ...section("providers", current ? "Other paths" : undefined),
+      ...section("providers"),
       stream: JSON.stringify(read.queryKey),
       body: (
         <>
@@ -223,33 +222,13 @@ export function ChoiceList({
       <ProgressionPathSections
         generation={generation}
         parts={parts}
-        optionsFirst={!!current || !!path.data?.maximum_levels?.length}
+        optionsFirst={
+          (!!active && target.kind !== "choice") || !!path.data?.maximum_levels?.length
+        }
         target={target.kind === "requirement" ? undefined : target}
         context={target.kind === "requirement" ? undefined : path.data}
       >
-        {current ? (
-          <div className="record-progression__path-source">
-            <div aria-current="true">
-              Through <SourceRecord node={current.provider} />
-              {current.via && (
-                <>
-                  {" "}
-                  via <SourceRecord node={current.via} />
-                </>
-              )}
-            </div>
-            <Qualifications
-              notes={[
-                ...new Set([
-                  ...(node.qualifications ?? []),
-                  ...(current.choice.qualifications ?? []),
-                ]),
-              ]}
-            />
-          </div>
-        ) : (
-          <Qualifications notes={node.qualifications} />
-        )}
+        <Qualifications notes={node.qualifications} />
         {target.kind === "choice" &&
           target.visit_scope &&
           !path.isPending &&
@@ -292,79 +271,14 @@ function useChoiceSources(
     : active
       ? [
           active,
-          ...loaded.filter(
-            (row) => row.choice.visit_scope !== active.choice.visit_scope,
+          ...loaded.filter((row) =>
+            row.choice.step && active.choice.step
+              ? row.choice.step.offer !== active.choice.step.offer
+              : row.choice.visit_scope !== active.choice.visit_scope,
           ),
         ]
       : loaded;
   const captionFor = recordCaptions(sources.map((row) => row.provider));
   const partial = !!(query.isFetching || query.error || query.hasNextPage);
   return { read, query, sources, captionFor, partial };
-}
-
-// Other sources are navigable, but only the active one owns an edge to this occurrence.
-export function GraphChoiceSources({
-  overview,
-  generation,
-  onReload,
-}: PageProps & { overview: ChoiceOverview }) {
-  const { node, active } = overview;
-  const { query, sources, captionFor } = useChoiceSources(
-    overview,
-    generation,
-    node.subject.kind === "record" ? "" : node.subject.key,
-    node.visit_scope,
-  );
-  const path = useQuery(
-    progressionContextQuery(
-      { ...node.subject, visit_scope: node.visit_scope },
-      generation,
-    ),
-  );
-  const binding = path.data?.anchor ? path.data.anchor.visit_scope : node.visit_scope;
-  const others = sources.filter(
-    (s) => s !== active && (active || s.choice.visit_scope !== binding),
-  );
-  if (!others.length && !query.hasNextPage && !query.error) return null;
-  const paths = (
-    <>
-      {!active && !overview.options && <p>Select a path to view its options.</p>}
-      <ul className="record-progression__relations">
-        {others.map((source) => (
-          <SourceRow
-            key={JSON.stringify([
-              source.choice.witness,
-              source.choice.visit_scope,
-              source.provider.subject,
-            ])}
-            source={source}
-            caption={captionFor(source.provider)}
-            notes={source.choice.qualifications}
-            active={false}
-            visitScope={binding}
-          />
-        ))}
-      </ul>
-      <ProgressionReadStatus
-        error={query.error}
-        retry={() => void query.fetchNextPage()}
-        onReload={onReload}
-        pending={query.hasNextPage}
-      />
-    </>
-  );
-  return active ? (
-    <details
-      className="progression-graph__requirements"
-      key={active.choice.visit_scope}
-    >
-      <summary>Other paths</summary>
-      {paths}
-    </details>
-  ) : (
-    <section className="progression-graph__requirements">
-      <h5>Available through</h5>
-      {paths}
-    </section>
-  );
 }

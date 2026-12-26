@@ -551,6 +551,8 @@ fn audit_path_slots() {
         second.visit_scope
     );
     let lowered_page = ProgressionLinkView {
+        proposition: None,
+        step: None,
         visit_scope: lowered.visit_scope.clone(),
         option_count: lowered.option_count,
         ..second.clone()
@@ -573,6 +575,60 @@ fn audit_path_slots() {
     let combat = atlas.context(single, None, None).unwrap();
     assert_eq!(combat.pools.len(), 1);
     assert_eq!(combat.pools[0].option_count, Some(69));
+    let combat_step = combat.pools[0].step.as_ref().unwrap();
+    let first_step = first.step.as_ref().unwrap();
+    let second_step = second.step.as_ref().unwrap();
+    assert_eq!(combat_step.pool, first_step.pool);
+    assert_ne!(combat_step.offer, first_step.offer);
+    assert_ne!(first_step.pool, second_step.pool);
+    assert_ne!(first_step.purpose, second_step.purpose);
+    let general = atlas
+        .context("feats-srd:D3SuA5MaKucO1flE", None, None)
+        .unwrap();
+    let general = general
+        .pools
+        .iter()
+        .find(|p| p.option_count == Some(99))
+        .unwrap();
+    let (sources, page) = atlas.pool(general);
+    let human = sources
+        .entries
+        .iter()
+        .find(|s| s.provider.label == "Versatile Human")
+        .unwrap();
+    assert_eq!(
+        human.choice.step.as_ref().unwrap().pool,
+        general.step.as_ref().unwrap().pool
+    );
+    assert_eq!(page.step, general.step);
+    let limited = edit(first, Some("4")).unwrap();
+    let key = atlas
+        .pool(first)
+        .1
+        .entries
+        .into_iter()
+        .find(|e| e.level == Some(6))
+        .unwrap()
+        .navigation
+        .record_key;
+    let ProgressionSubjectResult::ChoiceMembers { page, .. } = atlas
+        .subject(
+            id(&first.subject),
+            limited.visit_scope.as_deref(),
+            ProgressionSubjectRead::ChoiceMembers { members: vec![key] },
+        )
+        .unwrap()
+    else {
+        panic!()
+    };
+    // Only a link renamed for a daily slot needs a separate pool title.
+    let mut expected = first_step.clone();
+    assert_eq!(
+        expected.pool_title.take().as_deref(),
+        Some("Fighter class feats")
+    );
+    assert_eq!(page.step, Some(expected));
+    assert_eq!(page.entries.len(), 1);
     assert_eq!(
         atlas
             .graph(single, None, ProgressionPathDirection::Outgoing)
@@ -1079,6 +1135,7 @@ fn audit_path_integrity() {
     assert!(atlas.follow(direct).controls.is_empty());
     assert_eq!(atlas.pool(direct).1.entries.len(), 7);
     let mut kinds = BTreeSet::new();
+    let mut pools = BTreeSet::new();
     for (key, total) in [
         ("deities:BNycwu3I21dTh4D9", 5), // Sarenrae, holy
         ("deities:QRkcFciCOmFoxF1B", 5), // Asmodeus, unholy
@@ -1102,6 +1159,7 @@ fn audit_path_integrity() {
             .collect();
         assert_eq!(names.len(), total);
         assert!(kinds.insert(names));
+        assert!(pools.insert(atlas.pool(&link).1.step.unwrap().pool));
         assert!(
             atlas
                 .subject(
@@ -1390,5 +1448,88 @@ fn audit_inherited_selection_and_reverse_visits() {
             atlas.follow(&source.choice).traced_member.as_ref(),
             Some(later)
         );
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn audit_shared_choice_identity() {
+    let atlas = Atlas::open();
+    let subject = ProgressionSubjectRead::ChoiceOverview {};
+    let ProgressionSubjectResult::ChoiceOverview { sources, .. } =
+        atlas.subject("deity", None, subject).unwrap()
+    else {
+        panic!()
+    };
+    let by = |title: &str| {
+        sources
+            .entries
+            .iter()
+            .find(|s| s.provider.label == title)
+            .unwrap()
+    };
+    let step = |title: &str| by(title).choice.step.as_ref().unwrap();
+    let champion = step("Champion");
+    let cleric = step("Cleric Dedication");
+    let avenger = step("Avenger");
+    let vindicator = step("Vindicator");
+    assert_eq!(champion.pool, cleric.pool);
+    assert_eq!(avenger.pool, vindicator.pool);
+    assert_ne!(avenger.offer, vindicator.offer);
+    assert_ne!(avenger.pool, champion.pool);
+    assert_eq!(avenger.purpose, champion.purpose);
+    assert_ne!(step("Syncretism").purpose, champion.purpose);
+    let member = "deities:JFyAEoCo32fl3b74";
+    for title in [
+        "Champion",
+        "Cleric Dedication",
+        "Avenger",
+        "Vindicator",
+        "Syncretism",
+    ] {
+        let source = by(title);
+        let read = |members| {
+            atlas.subject(
+                "deity",
+                source.choice.visit_scope.as_deref(),
+                ProgressionSubjectRead::ChoiceMembers { members },
+            )
+        };
+        let ProgressionSubjectResult::ChoiceMembers { page, .. } =
+            read(vec![member.into()]).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(page.step, source.choice.step);
+        assert_eq!(page.entries.len(), 1);
+        let selection = &page.entries[0].actions[0];
+        let outgoing = atlas.graph(
+            member,
+            selection.visit_scope.as_deref(),
+            ProgressionPathDirection::Outgoing,
+        );
+        let facts = outgoing.decisions.as_ref().unwrap();
+        assert_eq!(
+            facts.facts.iter().any(|f| f.title == "Trained in Nature"),
+            matches!(title, "Champion" | "Cleric Dedication" | "Avenger"),
+            "{title}"
+        );
+        let incoming = atlas.graph(
+            member,
+            selection.visit_scope.as_deref(),
+            ProgressionPathDirection::Incoming,
+        );
+        assert!(
+            incoming
+                .decisions
+                .unwrap()
+                .choices
+                .iter()
+                .any(|c| c.step == source.choice.step)
+        );
+        assert!(read(vec![]).is_err());
+        assert!(read(vec![member.into(), member.into()]).is_err());
+        assert!(read(vec!["invalid".into()]).is_err());
+        assert!(read(vec![member.into(); 73]).is_err());
     }
 }

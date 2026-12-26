@@ -993,7 +993,11 @@ export function sectionOptions(
       (prior.occurrences ??= [prior.choice]).push(choice);
       if (!row.connector) prior.connector = undefined;
     }
-    if (!row.matchedMember || row.connector) choices.set(choice.id, choice);
+    if (
+      (!row.matchedMember || row.connector) &&
+      !(choice.kind === "access" && choice.comparison)
+    )
+      choices.set(choice.id, choice);
   }
   // Non-choice relationships still report complete coverage of a provider,
   // including each declared occurrence. Qualified answers count once.
@@ -1013,7 +1017,7 @@ function optionKey(choice: Offer, direction: GraphDirection) {
   const mechanism = "mechanism" in route ? route.mechanism : undefined;
   return JSON.stringify([
     direction === "up" ? choice.source : choice.target,
-    choice.alternate ? choice.id : undefined,
+    choice.alternate || choice.supplier ? choice.id : undefined,
     route.kind,
     accessSection(route, direction === "up", undefined, choice.fromLink).key,
     mechanism?.kind,

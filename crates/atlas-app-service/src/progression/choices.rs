@@ -125,6 +125,15 @@ fn invalid() -> AppServiceError {
     AppServiceError::invalid_request("This choice or path is unavailable.")
 }
 impl ChoiceScope {
+    pub(super) fn step(
+        &self,
+        catalog: &BuildCatalog,
+        route: &BuildRoute,
+        answers: &super::paths::Answers,
+    ) -> AppServiceResult<Box<ProgressionStepView>> {
+        super::steps::decision(self, route, answers, &self.candidates(catalog, route))
+    }
+
     pub(super) fn encode(&self) -> AppServiceResult<String> {
         serde_json::to_string(self)
             .map(|value| format!("v1:{value}"))
@@ -414,6 +423,8 @@ pub(super) fn link(
     count: Option<usize>,
 ) -> AppServiceResult<ProgressionLinkView> {
     Ok(ProgressionLinkView {
+        proposition: None,
+        step: None,
         offer_maximum: None,
         section: None,
         witness: format!("decision:{}", scope.choice.id()),
@@ -474,7 +485,12 @@ fn source_page(
         entries.push(ProgressionChoiceSourceView {
             provider: node(&route.provider)?,
             via: route.decision.via.as_ref().map(node).transpose()?,
-            choice: link(&context, Some(route), count)?,
+            choice: {
+                let mut next = link(&context, Some(route), count)?;
+                let answers = super::paths::forward::choice_inputs(route, &retrieval.answers);
+                next.step = Some(context.step(catalog, route, &answers)?);
+                next
+            },
         });
     }
     let end = offset + entries.len();
@@ -552,6 +568,7 @@ pub(super) fn subject(
                 qualifications.push("All options are already selected. Change an earlier answer to see alternatives.".into());
             }
             let mut node = ProgressionSubjectView {
+                related: vec![],
                 spell_search: None,
                 subject: ProgressionSubject::Choice {
                     key: choice.id().into(),
@@ -590,6 +607,21 @@ pub(super) fn subject(
                 page: source_page(retrieval, &scope, &routes, offset, counts)?,
             })
         }
+        ChoiceMembers { ref members } => {
+            let route = active.ok_or_else(invalid)?;
+            let selected = selected_members(members, &scope.candidates(catalog, route))?;
+            let page = candidate_page(
+                retrieval,
+                &selected,
+                CandidateSource::Shared(route, &scope, &retrieval.answers),
+                0,
+                counts,
+            )?;
+            Ok(ProgressionSubjectResult::ChoiceMembers {
+                members: members.clone(),
+                page,
+            })
+        }
         ChoiceOptions { offset } if valid_offset(offset) => {
             Ok(ProgressionSubjectResult::ChoiceOptions {
                 offset,
@@ -598,6 +630,25 @@ pub(super) fn subject(
         }
         _ => Err(invalid()),
     }
+}
+/// Recheck only the already drawn members on a new path, before any browse
+/// filter. An empty intersection is a valid negative answer.
+pub(super) fn selected_members(
+    keys: &[String],
+    domain: &BTreeSet<RecordKey>,
+) -> AppServiceResult<BTreeSet<RecordKey>> {
+    if keys.is_empty() || keys.len() > LIST_PAGE_SIZE {
+        return Err(invalid());
+    }
+    let mut seen = BTreeSet::new();
+    for raw in keys {
+        let key = RecordKey::parse(raw).map_err(|_| invalid())?;
+        if key.to_string() != *raw || !seen.insert(key) {
+            return Err(invalid());
+        }
+    }
+    seen.retain(|k| domain.contains(k));
+    Ok(seen)
 }
 pub(super) fn valid_offset(offset: usize) -> bool {
     offset.is_multiple_of(LIST_PAGE_SIZE) && offset <= u32::MAX as usize - LIST_PAGE_SIZE
@@ -745,6 +796,8 @@ pub(super) fn candidate_page(
             actions: scope_key
                 .map(|visit_scope| -> AppServiceResult<_> {
                     Ok(ProgressionLinkView {
+                        proposition: None,
+                        step: None,
                         offer_maximum: None,
                         section: None,
                         subject: ProgressionSubject::Record {
@@ -776,6 +829,10 @@ pub(super) fn candidate_page(
     }
     let end = offset + entries.len();
     let mut page = ProgressionAccessPageView {
+        member_counts_complete: counts,
+        step: binding
+            .map(|(route, scope, answers)| scope.step(catalog, route, answers))
+            .transpose()?,
         entries,
         next_offset: (end < all.len()).then_some(end),
         prompts: inputs.prompts,
@@ -991,6 +1048,7 @@ pub(super) fn record(
                 counts.then(|| active.candidates(catalog, route).len()),
             )?;
             origin.witness = membership_witness(route, key)?;
+            origin.step = Some(active.step(catalog, route, &retrieval.trace)?);
             super::paths::forward::return_to_choice(retrieval, &mut origin)?;
             return Ok(vec![origin]);
         }
@@ -1008,6 +1066,8 @@ pub(super) fn record(
         let summaries = record_summaries(retrieval, locals.iter().map(|r| &r.provider))?;
         for route in locals {
             choices.push(ProgressionLinkView {
+                proposition: None,
+                step: None,
                 offer_maximum: None,
                 section: None,
                 witness: membership_witness(route, key)?,
@@ -1060,11 +1120,18 @@ pub(super) fn record(
         if initial || decisions || selected.is_some_and(|r| r.decision.mode == Terms::Champion) {
             let dest = paths()?;
             if let Some(choice) = &dest.continuation {
-                view.choices.push(choice.link(counts)?);
+                view.choices.push(choice.link(catalog, counts)?);
             }
             if initial && dest.direct.is_empty() {
                 view.qualifications.push(NO_INITIAL_FEAT.into());
             }
+            let intermediates = record_summaries(
+                retrieval,
+                dest.shared
+                    .values()
+                    .flatten()
+                    .filter_map(|route| route.decision.via.as_ref()),
+            )?;
             for (&choice, routes) in &dest.shared {
                 for &route in routes {
                     let context = ChoiceScope {
@@ -1080,6 +1147,21 @@ pub(super) fn record(
                         Some(route),
                         counts.then_some(route.candidates.len()),
                     )?;
+                    let mut step = context.step(
+                        catalog,
+                        route,
+                        &super::paths::forward::choice_inputs(route, &retrieval.answers),
+                    )?;
+                    if let Some(via) = &route.decision.via {
+                        let record = intermediates.get(via).ok_or_else(invalid)?;
+                        step.via = Some(ProgressionRecordView {
+                            identity: Some(record_identity(record)),
+                            navigation: navigation(via, retrieval),
+                            title: record_title(record),
+                            level: display_level(record),
+                        });
+                    }
+                    next.step = Some(step);
                     super::paths::forward_decision(retrieval, route, &mut next)?;
                     view.choices.push(next);
                 }
@@ -1174,6 +1256,14 @@ pub(super) fn record(
                 workspace_header.has_progression = available(catalog, key);
             }
             workspace_header.qualifications = context()?;
+            if let (Some(active), Some(route)) = (scope, selected) {
+                let mut selection = source_page(retrieval, active, &[route], 0, counts)?
+                    .entries
+                    .pop()
+                    .ok_or_else(invalid)?;
+                selection.choice.step = Some(active.step(catalog, route, &retrieval.trace)?);
+                workspace_header.selection = Some(Box::new(selection));
+            }
             if counts {
                 workspace_header.option_count = if let Some(route) = selected.filter(|_| ancestry) {
                     totals::ancestry_count(catalog, key, route)

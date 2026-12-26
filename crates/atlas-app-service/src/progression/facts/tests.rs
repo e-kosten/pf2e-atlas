@@ -294,6 +294,8 @@ fn reserved_source_slots_keep_the_rank_step_and_every_outcome_across_pages() {
     for count in [1, 99, 100, 101] {
         let extra: Vec<_> = (0..count)
             .map(|n| ProgressionLinkView {
+                proposition: None,
+                step: None,
                 offer_maximum: None,
                 section: None,
                 witness: format!("source:{n}"),

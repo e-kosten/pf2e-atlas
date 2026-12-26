@@ -19918,6 +19918,10 @@
             },
             "type": "array"
           },
+          "member_counts_complete": {
+            "description": "Omitted option counts are zero only after all members have been counted.",
+            "type": "boolean"
+          },
           "next_offset": {
             "minimum": 0,
             "type": [
@@ -19937,6 +19941,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "step": {
+            "$ref": "#/components/schemas/ProgressionStepView"
           }
         },
         "required": [
@@ -21237,6 +21244,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "proposition": {
+            "description": "The proposition, independently of the path supplying its proof.",
+            "type": "string"
+          },
           "qualifications": {
             "items": {
               "type": "string"
@@ -21248,6 +21259,9 @@
           },
           "section": {
             "type": "string"
+          },
+          "step": {
+            "$ref": "#/components/schemas/ProgressionStepView"
           },
           "subject": {
             "$ref": "#/components/schemas/ProgressionSubject"
@@ -23529,6 +23543,44 @@
         ],
         "type": "object"
       },
+      "ProgressionStepView": {
+        "properties": {
+          "independent": {
+            "description": "Independently assigned positions keep their own member occurrences.",
+            "type": "boolean"
+          },
+          "offer": {
+            "description": "One checked source and its relevant inputs, shared in both directions.",
+            "type": "string"
+          },
+          "pool": {
+            "description": "Complete effective domain, before browsing or pagination.",
+            "type": "string"
+          },
+          "pool_title": {
+            "description": "Shared destination name when an individual slot has its own title.",
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "purpose": {
+            "description": "Equal only for the same choice role, independently of its suppliers.",
+            "type": "string"
+          },
+          "via": {
+            "$ref": "#/components/schemas/ProgressionRecordView",
+            "description": "An authored intermediate feature on a provider's outgoing choice."
+          }
+        },
+        "required": [
+          "purpose",
+          "pool",
+          "offer",
+          "provider"
+        ],
+        "type": "object"
+      },
       "ProgressionSubject": {
         "oneOf": [
           {
@@ -23607,6 +23659,28 @@
       },
       "ProgressionSubjectRead": {
         "oneOf": [
+          {
+            "description": "Verify a bounded set of drawn selections on one other offer.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "choice_members"
+                ],
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "members",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "edit": {
@@ -23818,6 +23892,31 @@
       },
       "ProgressionSubjectResult": {
         "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "choice_members"
+                ],
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "page": {
+                "$ref": "#/components/schemas/ProgressionAccessPageView"
+              }
+            },
+            "required": [
+              "members",
+              "page",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "context": {
@@ -24076,6 +24175,13 @@
             },
             "type": "array"
           },
+          "related": {
+            "description": "Non-causal links to a referenced record or another view of a condition.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
+          },
           "spell_search": {
             "$ref": "#/components/schemas/ReferenceFilterActionView",
             "description": "Optional editable browse action for a spell list. Its members are not neighbors."
@@ -24164,6 +24270,10 @@
           },
           "rules": {
             "$ref": "#/components/schemas/ProgressionRulesView"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/ProgressionChoiceSourceView",
+            "description": "Exact incoming selection for a graph opened on a scoped member."
           }
         },
         "required": [

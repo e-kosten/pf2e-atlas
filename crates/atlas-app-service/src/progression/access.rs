@@ -385,6 +385,8 @@ pub(super) fn native_ancestry_feat_page(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries: rows,
             next_offset: page.has_more.then_some(offset + limit),
@@ -431,6 +433,8 @@ pub(super) fn heritage_feat_page(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries,
             next_offset: page.has_more.then_some(offset + limit),
@@ -654,6 +658,8 @@ fn project_groups(
         .collect::<Vec<_>>();
     if keys.is_empty() {
         return Ok(ProgressionAccessPageView {
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries: vec![],
             next_offset,
@@ -708,6 +714,8 @@ fn project_groups(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries,
             next_offset,
@@ -776,6 +784,8 @@ pub(super) fn ancestry_routes(
         entries.push(entry);
     }
     Ok(ProgressionAccessPageView {
+        member_counts_complete: false,
+        step: None,
         prompts: inputs.prompts,
         next_offset: matches.has_more.then_some(offset + entries.len()),
         entries,
@@ -959,6 +969,8 @@ pub(super) fn reverse(
         projection.finish(&record.key, key, entry, &mut inputs);
     }
     Ok(ProgressionAccessPageView {
+        member_counts_complete: false,
+        step: None,
         prompts: inputs.prompts,
         entries,
         next_offset,
@@ -1170,6 +1182,8 @@ fn grant_page<'a>(
     projection.project(
         owner,
         ProgressionAccessPageView {
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries,
             next_offset,
@@ -1275,6 +1289,8 @@ fn class_feat_page(
         record_keys: &page.entries,
     })?;
     let view = ProgressionAccessPageView {
+        member_counts_complete: false,
+        step: None,
         prompts: Default::default(),
         entries: records
             .records

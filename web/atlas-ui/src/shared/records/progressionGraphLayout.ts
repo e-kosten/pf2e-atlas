@@ -644,6 +644,7 @@ function renderLayout(
         ? `${target.label} references ${source.label}`
         : [
             ...types,
+            ...(relation.distinction ? [relation.distinction] : []),
             ...labels,
             ...(relation.accessOnly ? [] : [requirement]),
             ...new Set(routes),

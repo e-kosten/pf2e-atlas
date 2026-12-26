@@ -2236,10 +2236,19 @@ in the accessible name.
 
 Preserve `visit_scope` across links, view switches, history, loading and
 pagination in both hosts. A choice can have different candidates or benefits
-under different sources. **View options** opens that source’s decision
-before drawing its provider. Test Back and delayed changes, including focus
-on the original link. Bind a row's title and Draw action to the same
-service destination. For multiple ways to take a member keep each action
+under different sources. Keep the sources together under **Available
+through**. List names the destination and identifies the current path.
+Graph offers Draw and Follow beside each provider, with an explicit
+comparison action for a different pool. Keep its title and Read link
+separate. Preserve authored intermediate features.
+
+Use the service's comparison keys to share a card while retaining each
+exact read and the steps that support its outcomes. Show a source on the
+first differing outcome. A selection traces only the supporting paths.
+Do not qualify an outcome from incomplete reads. A draw preserves the
+inspected route. Resolve an ambiguous visit when a single path is needed
+for an edit, link or List transfer. Test Back and delayed changes,
+including focus on the original link. For multiple ways to take a member keep each action
 and its evidence independently accessible. Keep option rows flat. Open the
 destination for grants and downstream links. Preserve prerequisite
 disclosures on ordinary record relationships.

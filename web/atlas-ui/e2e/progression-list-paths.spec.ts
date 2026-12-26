@@ -514,7 +514,9 @@ test("only distinct daily feat paths need labels, and shared conditions appear o
       .getByText(cap === 8 ? "Up to level 14" : "Up to level 8", { exact: true })
       .click();
     const through = page
-      .getByText("Through", { exact: false })
+      .getByRole("region", { name: "Available through" })
+      .getByRole("listitem")
+      .filter({ hasText: "Current path" })
       .filter({ has: link(page, "Improved Flexibility") });
     await expect(
       optionsList.locator("ul.record-progression__relations > li"),

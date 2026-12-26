@@ -335,7 +335,7 @@ test("Explore preserves a scoped choice, flat option rows and its restricted Gra
     /^\/records\/classfeatures:/,
   );
   const switchPath = page.getByRole("link", {
-    name: /^View options through Bard via /,
+    name: /^Choose a muse through Bard via /,
   });
   const release = Promise.withResolvers<void>();
   await page.route("**/api/progression/subject", async (route) => {
@@ -615,7 +615,7 @@ test("a scoped requirement keeps its fact and filtered choices across List and G
     page.getByText(/Showing choices for .*Worship an individual deity/),
   ).toBeVisible();
   await expect(options(page)).toHaveCount(0);
-  const avenger = link(page, "View options through Avenger");
+  const avenger = link(page, "Choose a deity through Avenger");
   await avenger.click();
   const count = page
     .getByRole("navigation", { name: "On this page" })
@@ -805,23 +805,23 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await expect(panel.getByRole("link", { name: "Torag", exact: true })).toBeAttached({
     timeout: 25000,
   });
-  await panel.getByText("Other paths", { exact: true }).click();
-  await panel.getByRole("link", { name: "View options through Avenger" }).click();
-  await expect(page).toHaveURL(/choice=.+&scope=.+&view=graph/);
-  await expect(cards.filter({ hasText: "Choose a deity" })).toContainText(
-    "Leads to 458 options",
-  );
+  await expect(panel.getByText("Other paths")).toHaveCount(0);
+  await panel
+    .getByRole("button", { name: "Draw Avenger and Choose a deity (458 options)" })
+    .click();
+  await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(2);
   await expect(
-    panel.getByRole("button", { name: "Draw Avenger in graph" }),
-  ).toBeVisible();
+    cards.filter({ hasText: "458 options" }).filter({ hasText: "Choose a deity" }),
+  ).toHaveCount(1);
   await expect(
-    panel.getByRole("button", { name: "Draw Cleric Dedication in graph" }),
-  ).toHaveCount(0);
-  await page.goBack();
+    cards.filter({ hasText: "476 options" }).filter({ hasText: "Choose a deity" }),
+  ).toHaveCount(1);
+  await expect(cards.filter({ hasText: "Aminara" })).toHaveCount(0);
   await expect(page).toHaveURL(original);
-  await expect(cards.filter({ hasText: "Choose a deity" })).toContainText(
-    "Leads to 476 options",
-  );
+  await panel.getByRole("button", { name: "Remove Avenger from graph" }).click();
+  await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(2);
   await link(page, "Explore from here").click();
   await expect(page).toHaveURL(/choice=.+&scope=.+&view=graph/);
   const route = page.url();
@@ -890,7 +890,7 @@ test("a deity keeps the exact reverse sources and residual requirements on the g
   await expect(
     page.getByText("Showing paths to Good Neighbors.", { exact: true }),
   ).toBeVisible();
-  await expect(link(page, "View options through Avenger")).toHaveCount(0);
+  await expect(link(page, "Choose a deity through Avenger")).toHaveCount(0);
   await page.goto(optionsUrl);
   await link(page, "Torag").click();
   await link(page, "Worship Torag").click();
@@ -948,4 +948,109 @@ test("removing a general Enigma branch preserves the drawn Bard Dedication refer
   await expect(
     page.locator(".progression-graph__card").filter({ hasText: "Ritual Researcher" }),
   ).toHaveCount(1);
+});
+
+test("one deity selection has one chain and ordinary references stay navigable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1580, height: 980 });
+  await page.goto(
+    "/characters/progression?record=classfeatures%3AehL7mnkqxN5wIkgu&view=graph",
+  );
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  const action = (name: string) => inspector.getByRole("button", { name, exact: true });
+  async function follow(name: string) {
+    await action("Draw " + name + " in graph").click();
+    await action("Follow " + name + " in graph").click();
+    await expect(
+      inspector.getByRole("heading", { name, exact: true }).first(),
+    ).toBeVisible();
+  }
+  await follow("Aminara");
+  await action("Draw Choose a deity in graph").click();
+  await expect(
+    page.locator("[data-graph-node]").filter({ hasText: "Choose a deity" }),
+  ).toHaveCount(1);
+  const edges = page
+    .getByRole("list", { name: "Graph connections" })
+    .getByRole("button");
+  await expect(
+    edges.filter({ hasText: /Deity \(Champion\) .* · Choose a deity$/ }),
+  ).toHaveCount(1);
+  await expect(edges.filter({ hasText: /Choose a deity .* · Aminara$/ })).toHaveCount(
+    1,
+  );
+  await expect(
+    edges.filter({ hasText: /Deity \(Champion\) .* · Aminara$/ }),
+  ).toHaveCount(0);
+  await follow("Aminara as your deity");
+  await expect(action("Draw Aminara in graph")).toHaveCount(0);
+  await expect(
+    inspector.getByRole("link", { name: "View Aminara progression", exact: true }),
+  ).toBeVisible();
+});
+
+test("a shared member keeps verified effects, one List path and independently removable sources", async ({
+  page,
+}) => {
+  test.setTimeout(100000);
+  await page.setViewportSize({ width: 1580, height: 980 });
+  await page.goto("/characters/progression?record=" + cleric + "&view=graph");
+  const panel = page.getByRole("complementary", { name: "Selected graph entry" });
+  const action = (name: string) => panel.getByRole("button", { name, exact: true });
+  const cards = page.locator("[data-graph-node]");
+  const card = (name: string) =>
+    cards.filter({ has: page.getByText(name, { exact: true }) });
+  const question = card("Choose a deity");
+  const smaller = question.filter({ hasText: "458 options" });
+  const larger = question.filter({ hasText: "476 options" });
+  const draw = async (name: string) => {
+    await action("Draw " + name + " in graph").click();
+    await action("Follow " + name + " in graph").click();
+    await expect(
+      panel.getByRole("heading", { name, exact: true }).first(),
+    ).toBeVisible();
+  };
+  await draw("Choose a deity");
+  await action("Draw Avenger and Choose a deity (458 options)").click();
+  await expect(smaller).toHaveCount(1);
+  await action("Draw Vindicator and Choose a deity (458 options)").click();
+  await expect(card("Vindicator")).toHaveCount(1);
+  await expect(question).toHaveCount(2);
+  await smaller.click();
+  await draw("Aminara");
+  const nature = action("Draw Trained in Nature in graph");
+  await expect(nature.locator("xpath=ancestor::li[1]")).toContainText(
+    "Through Avenger",
+  );
+  await page.getByText("List", { exact: true }).click();
+  const picker = page.locator(".progression-page__path-choices:visible");
+  await picker.getByRole("button", { name: "Vindicator" }).click();
+  await expect(page).toHaveURL(/view=list/);
+  await expect(page.getByText("Through Vindicator", { exact: true })).toBeVisible();
+  await expect(link(page, "Trained in Nature")).toHaveCount(0);
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(smaller).toHaveCount(1);
+  await expect(larger).toHaveCount(1);
+  await draw("Trained in Nature");
+  await expect(card("Trained in Nature")).toContainText("Through Avenger");
+  await smaller.click();
+  await action("Remove Avenger from graph").click();
+  await expect(card("Trained in Nature")).toHaveCount(0);
+  await expect(card("Aminara")).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(card("Trained in Nature")).toContainText("Through Avenger");
+  await larger.click();
+  await draw("Aminara");
+  await expect(card("Aminara")).toHaveCount(1);
+  await expect(
+    page
+      .locator("[data-graph-connection]")
+      .filter({ hasText: /Choose a deity .* · Aminara$/ }),
+  ).toHaveCount(2);
+  await expect(card("Trained in Nature")).toContainText("Cleric Dedication");
+  await expect(card("Trained in Nature")).not.toContainText("Vindicator");
+  await page.getByText("List", { exact: true }).click();
+  await expect(page).toHaveURL(/view=list/);
+  await expect(link(page, "Trained in Nature")).toBeVisible();
 });
