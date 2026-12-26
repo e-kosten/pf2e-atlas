@@ -93,6 +93,8 @@ impl PoolSource {
 #[derive(Clone, Copy)]
 pub enum PoolQuery<'a> {
     Pool(&'a PoolKey),
+    /// All collections offered by a record, independent of its memberships.
+    Provider(&'a RecordKey),
     Record(&'a RecordKey),
     All,
 }
@@ -113,6 +115,8 @@ pub struct PoolMembers {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PoolOffer {
+    /// Independent selections from a single declaration open separate visits.
+    pub separate_slot: bool,
     pub provider: RecordKey,
     pub source: PoolSource,
     pub selector: Option<IndexedFeatAccess>,
@@ -152,6 +156,7 @@ impl PoolOffer {
         Self {
             provider,
             source,
+            separate_slot: false,
             selector: None,
             ancestry: None,
             heritage_choice: false,
@@ -326,7 +331,7 @@ impl SqliteIndexReader {
         let wanted = match query {
             PoolQuery::All => None,
             PoolQuery::Pool(key) => Some(BTreeSet::from([key.clone()])),
-            PoolQuery::Record(record) => {
+            PoolQuery::Record(record) | PoolQuery::Provider(record) => {
                 let roots = BTreeSet::from([record.clone()]);
                 let probe = Builder::read(
                     self,
@@ -337,13 +342,17 @@ impl SqliteIndexReader {
                         records: Some(&roots),
                     },
                 )?;
-                Some(
-                    probe
-                        .memberships(record)
-                        .cloned()
-                        .chain(probe.from_provider(record).map(|(k, _)| k.clone()))
-                        .collect(),
-                )
+                let mut wanted = probe
+                    .from_provider(record)
+                    .map(|(k, _)| k.clone())
+                    .collect::<BTreeSet<_>>();
+                if matches!(query, PoolQuery::Record(_)) {
+                    wanted.extend(probe.memberships(record).cloned());
+                }
+                if wanted.is_empty() {
+                    return Ok(PoolCatalog::default());
+                }
+                Some(wanted)
             }
         };
         Builder::read(

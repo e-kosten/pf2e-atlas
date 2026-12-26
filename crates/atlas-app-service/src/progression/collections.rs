@@ -1,6 +1,7 @@
 //! Source-independent pools and qualified visits. The URL names an authority,
 //! never the current list of results or the row number of a provider.
 mod catalog;
+mod levels;
 pub(in crate::progression) mod spells;
 #[cfg(test)]
 mod tests;
@@ -64,6 +65,8 @@ pub(super) fn key(text: &str) -> AppServiceResult<Option<PoolKey>> {
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Route {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maximum: Option<u8>,
     #[serde(default, skip_serializing_if = "Inputs::empty")]
     inputs: Inputs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -73,6 +76,29 @@ struct Route {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     choice: Option<String>,
 }
+#[cfg(test)]
+pub(super) fn trace(
+    link: &ProgressionLinkView,
+    member: &str,
+    option_count: Option<usize>,
+) -> ProgressionLinkView {
+    let pool = key(match &link.subject {
+        ProgressionSubject::Pool { key } | ProgressionSubject::Requirement { key } => key,
+        _ => panic!(),
+    })
+    .unwrap()
+    .unwrap();
+    let route = Route {
+        member: Some(RecordKey::parse(member).unwrap()),
+        ..Route::default()
+    };
+    ProgressionLinkView {
+        visit_scope: route.scope(&pool).unwrap(),
+        option_count,
+        ..link.clone()
+    }
+}
+
 impl Route {
     fn offer(offer: &PoolOffer) -> AppServiceResult<Self> {
         Ok(Self {
@@ -123,12 +149,7 @@ fn visit_link(
         role,
         subject: subject(key)?,
         title: catalog::title(reader, key)?,
-        witness: match &route.member {
-            Some(member) if role == ProgressionLinkRole::Membership => {
-                encode("member:", &(key, member))?
-            }
-            _ => encode("collection:", &(key, route))?,
-        },
+        witness: encode("collection:", &(key, route))?,
         visit_scope: route.scope(key)?,
         option_count: (counted && count > 0).then_some(count),
         qualifications,
@@ -163,6 +184,9 @@ pub(super) fn ancestry_target(
 }
 
 struct Visit<'a> {
+    maximum: Option<u8>,
+    ceiling: Option<u8>,
+    filtered: Option<BTreeSet<RecordKey>>,
     key: &'a PoolKey,
     collection: &'a PoolMembers,
     route: Route,
@@ -179,7 +203,8 @@ impl<'a> Visit<'a> {
         scope: Option<&str>,
     ) -> AppServiceResult<Self> {
         let collection = pools.pools.get(key).ok_or_else(invalid)?;
-        let route = Route::parse(key, scope)?;
+        let mut route = Route::parse(key, scope)?;
+        let maximum = route.maximum.take();
         if let Some(member) = &route.member
             && !collection.members.contains(member)
         {
@@ -266,7 +291,10 @@ impl<'a> Visit<'a> {
                 qualified = Some(offer.members.clone());
             }
         }
-        Ok(Self {
+        let mut visit = Self {
+            maximum: None,
+            ceiling: None,
+            filtered: None,
             key,
             collection,
             route,
@@ -274,9 +302,14 @@ impl<'a> Visit<'a> {
             qualified,
             choice,
             return_choice,
-        })
+        };
+        visit.filter(maximum)?;
+        Ok(visit)
     }
     fn members(&self) -> &BTreeSet<RecordKey> {
+        self.filtered.as_ref().unwrap_or_else(|| self.domain())
+    }
+    fn domain(&self) -> &BTreeSet<RecordKey> {
         self.qualified
             .as_ref()
             .unwrap_or_else(|| self.active.map_or(&self.collection.members, |o| &o.members))
@@ -295,14 +328,24 @@ impl<'a> Visit<'a> {
         offer: &PoolOffer,
     ) -> AppServiceResult<ProgressionLinkView> {
         if self.active.is_some_and(|a| std::ptr::eq(a, offer)) {
-            return visit_link(
+            let mut link = visit_link(
                 reader,
                 self.key,
                 &self.route,
                 ProgressionLinkRole::Pool,
-                self.members().len(),
+                self.domain().len(),
                 spells::source_notes(offer, self.route.member.as_ref()),
-            );
+            )?;
+            // The active visit echoes the restricted page. Keep its
+            // occurrence witness and underlying offer count unchanged.
+            if self.filtered.is_some() {
+                link.visit_scope = Route {
+                    maximum: self.maximum,
+                    ..self.route.clone()
+                }
+                .scope(self.key)?;
+            }
+            return Ok(link);
         }
         let equivalent =
             catalog::unrestricted(self.key, offer) && offer.members == self.collection.members;
@@ -514,6 +557,11 @@ impl<'a> Visit<'a> {
             &BTreeSet::new(),
         )?;
         let mut entries = vec![];
+        let shared_notes = self
+            .active
+            .filter(|_| levels::supported(self.key))
+            .map(catalog::notes)
+            .unwrap_or_default();
         for key in &keys {
             let owner = self
                 .active
@@ -537,6 +585,14 @@ impl<'a> Visit<'a> {
             }
             if let Some(offer) = self.active {
                 routes = catalog::occurrences(offer, key, level);
+                // On level-filterable pools, selection happens at the feat's
+                // level. The provider's grant level only describes the offer.
+                if levels::supported(self.key) {
+                    for route in &mut routes {
+                        route.route_level = Some(ProgressionRouteLevelView::Printed {});
+                        route.notes.retain(|note| !shared_notes.contains(note));
+                    }
+                }
                 if let PoolSource::Decision(d) = &offer.source
                     && d.choice.is_none()
                     && let Some(route) = reader
@@ -570,6 +626,7 @@ impl<'a> Visit<'a> {
             }
             let id = encode("member:", &(self.key, key))?;
             entries.push(ProgressionAccessEntryView {
+                has_prerequisite_dependents: false,
                 id,
                 title: record_title(record),
                 navigation: navigation(key, reader),
@@ -583,11 +640,6 @@ impl<'a> Visit<'a> {
                 context: vec![],
                 facts: vec![],
                 selector: None,
-                has_prerequisite_dependents: inputs
-                    .projection
-                    .branches
-                    .get(key)
-                    .is_some_and(|b| b.has_dependents),
             });
         }
         let end = offset + entries.len();
@@ -604,7 +656,7 @@ impl<'a> Visit<'a> {
                 .inputs
                 .downstream(reader, offer, &mut options, counts)?;
         }
-        super::paths::slots::access(&mut options, self.route.inputs.first())?;
+
         Ok(options)
     }
 }
@@ -672,35 +724,21 @@ pub(super) fn read(
     })
 }
 
-pub(super) const MEMBERSHIP_PAGE: usize = 12;
 pub(super) fn describe(
     reader: &ChoiceProjection<'_>,
     ctx: &mut ProgressionPathContextView,
     scope: Option<&str>,
     binding: Option<&choices::RecordBinding>,
     selected: &BTreeSet<PoolKey>,
-    offset: usize,
-    arrival: Option<&super::paths::slots::Arrival>,
+    edit: Option<&ProgressionInputEdit>,
 ) -> AppServiceResult<()> {
     match &ctx.target {
         ProgressionSubject::Record { record_key } => {
             let owner = RecordKey::parse(record_key).map_err(|_| invalid())?;
-            let pools = reader.progression_pools(&reader.catalog, PoolQuery::Record(&owner))?;
-            let memberships = pools
-                .memberships(&owner)
-                .skip(offset)
-                .take(MEMBERSHIP_PAGE + 1)
-                .collect::<Vec<_>>();
-            if offset > 0 && memberships.is_empty() {
-                return Err(invalid());
-            }
-            if memberships.len() > MEMBERSHIP_PAGE {
-                ctx.next_membership_offset = Some(offset + MEMBERSHIP_PAGE);
-            }
+            let pools = reader.progression_pools(&reader.catalog, PoolQuery::Provider(&owner))?;
             let keys = pools
                 .from_provider(&owner)
                 .map(|(k, _)| k)
-                .chain(memberships.iter().take(MEMBERSHIP_PAGE).copied())
                 .collect::<BTreeSet<_>>();
             reader
                 .pool_titles
@@ -784,53 +822,16 @@ pub(super) fn describe(
                         catalog::notes(offer),
                     )?;
                     link.section = (!section.is_empty()).then(|| section.to_owned());
-                    if let PoolSource::Selector { mechanism, .. } = &offer.source
-                        && let AccessMechanism::Selectable {
-                            selection: AccessSelection::DailyFighterFeat { pick, .. },
-                            ..
-                        } = **mechanism
-                    {
-                        let slot = if pick == 1 {
-                            "First daily feat"
-                        } else {
-                            "Second daily feat"
-                        };
-                        link.title = format!("{slot} · {}", link.title);
+                    if offer.separate_slot {
+                        if offer.members.is_empty() {
+                            continue;
+                        }
+                        levels::label_slot(&mut link, offer);
                     }
                     if !ctx.pools.iter().any(|l| l.witness == link.witness) {
                         ctx.pools.push(link);
                     }
                 }
-            }
-            for key in memberships.into_iter().take(MEMBERSHIP_PAGE) {
-                let mut route = Route::default();
-                let mut count = pools.pools[key].members.len();
-                if let Some(arrival) = arrival
-                    && let Some((offer, inputs)) =
-                        pools.pools[key].offers.iter().find_map(|offer| {
-                            Inputs::trace(arrival, offer).map(|inputs| (offer, inputs))
-                        })
-                {
-                    count = inputs
-                        .members(reader, offer)?
-                        .as_ref()
-                        .unwrap_or(&offer.members)
-                        .len();
-                    route = Route {
-                        inputs,
-                        ..Route::offer(offer)?
-                    };
-                }
-                route.member = Some(owner.clone());
-                let link = visit_link(
-                    reader,
-                    key,
-                    &route,
-                    ProgressionLinkRole::Membership,
-                    count,
-                    vec![],
-                )?;
-                ctx.memberships.push(link);
             }
         }
         ProgressionSubject::Choice { .. } => {
@@ -841,7 +842,7 @@ pub(super) fn describe(
                 }
                 let route = s.active(&reader.catalog)?;
                 let pools = reader
-                    .progression_pools(&reader.catalog, PoolQuery::Record(&route.provider))?;
+                    .progression_pools(&reader.catalog, PoolQuery::Provider(&route.provider))?;
                 for (key, offer) in pools.from_provider(&route.provider) {
                     if let PoolSource::Decision(decision) = &offer.source
                         && decision == &route.decision
@@ -872,11 +873,16 @@ pub(super) fn describe(
         ProgressionSubject::Pool { key: text } | ProgressionSubject::Requirement { key: text } => {
             let Some(key) = key(text)? else { return Ok(()) };
             let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
-            let visit = Visit::bind(reader, &key, &pools, scope)?;
+            let mut visit = Visit::bind(reader, &key, &pools, scope)?;
+            if let Some(change) = edit {
+                ctx.visit_scope = visit.edit_maximum(change)?;
+                visit = Visit::bind(reader, &key, &pools, ctx.visit_scope.as_deref())?;
+            }
+            visit.describe_level(reader, ctx)?;
             let n = visit.members().len();
             ctx.option_count = visit.count();
             ctx.traced_member = visit.route.member.as_ref().map(ToString::to_string);
-            if let Some(link) = visit.return_choice {
+            if let Some(link) = visit.return_choice.take() {
                 ctx.exits.push(link);
             }
             if let Some(path) = &visit.choice {
@@ -896,7 +902,7 @@ pub(super) fn describe(
                     qualifications: vec![],
                 });
             }
-            if scope.is_some() {
+            if visit.has_other_restrictions() {
                 let mut all = visit_link(
                     reader,
                     &key,

@@ -1,5 +1,6 @@
 import { isCollection } from "./progressionContextQueries";
 import { createListReads, ListReads } from "./progressionListReads";
+import { PoolMaximum } from "./ProgressionLevelPicker";
 import { ProgressionControls } from "./progressionContext";
 import { GraphChoiceSources } from "./ChoiceProgression";
 import { Qualifications } from "./ProgressionListLinks";
@@ -67,6 +68,7 @@ import {
   contributionSegments,
   contributionEdgeId,
   graphNodeId,
+  isGraphShortcut,
   type GraphChoice,
   type GraphDirection,
   type GraphItem,
@@ -1125,7 +1127,10 @@ function GraphWorkspace({
   }
   const statuses = graph.branches.get(selected);
   const { contents, layout } = frame;
-  const item = contents.items.get(selected) ?? contents.items.get(frame.graph.anchor)!;
+  const item =
+    graph.preview ??
+    contents.items.get(selected) ??
+    contents.items.get(frame.graph.anchor)!;
   const navigation = item.navigation;
   const headerHasRecord =
     !placement.fullscreen &&
@@ -1144,7 +1149,7 @@ function GraphWorkspace({
     activeTarget &&
     anchor &&
     !anchor.visit_scope &&
-    graph.context?.controls?.length &&
+    (graph.context?.controls?.length || graph.context?.maximum_levels?.length) &&
     subjectId(anchor.subject) ===
       subjectId({ ...activeTarget, visit_scope: undefined });
   const paths = new Map<string, GraphPath>();
@@ -1194,7 +1199,7 @@ function GraphWorkspace({
     </div>
   );
   const isPool = (row: InspectorRow) =>
-    "choice" in row && row.choice.kind === "access" && row.choice.route.path?.shortcut;
+    "choice" in row && row.choice.kind === "access" && row.choice.route.path?.pool;
   const hiding = graph.operation("hide");
   const isHeading = (row: InspectorRow) =>
     "choice" in row && row.choice.kind === "access" && row.choice.inlineDecision;
@@ -1234,7 +1239,8 @@ function GraphWorkspace({
       generation={generation}
     />
   );
-  const editable = !!graph.context?.controls?.length;
+  const editable =
+    !!graph.context?.controls?.length || !!graph.context?.maximum_levels?.length;
   const headings = new Map<string, InspectorRow[]>();
   const pools: InspectorRow[] = [];
   for (const row of downstream?.rows ?? []) {
@@ -1252,6 +1258,26 @@ function GraphWorkspace({
       headings.set(key, rows);
     } else pools.push(row);
   }
+  const showPoolsFirst = !!graph.context?.maximum_levels?.length;
+  const sourceSections = upstream?.choiceOverview && (
+    <ListReads value={sourceReads}>
+      <GraphChoiceSources
+        overview={upstream.choiceOverview}
+        generation={
+          root.kind === "record" ? root.detail.artifact_generation : root.generation
+        }
+        onReload={onReload}
+      />
+    </ListReads>
+  );
+  const poolHeading = pools.every(
+    (r) =>
+      "choice" in r &&
+      r.choice.kind === "access" &&
+      r.choice.route.path?.pool === "choice",
+  )
+    ? "Choices"
+    : "Option pools";
   const highlight =
     highlightKey && !relationship
       ? highlightGroup(groups, selected, highlightKey)
@@ -1507,6 +1533,7 @@ function GraphWorkspace({
           {activeTarget?.visit_scope &&
             graph.context &&
             !graph.context.exits?.length &&
+            !graph.context.maximum_levels?.length &&
             !canClearToGeneral && (
               <ProgressionSubjectLink
                 subject={
@@ -1630,19 +1657,7 @@ function GraphWorkspace({
               )}
             {!editable && controls}
             {!explanation && pathButtons}
-            {upstream?.choiceOverview && (
-              <ListReads value={sourceReads}>
-                <GraphChoiceSources
-                  overview={upstream.choiceOverview}
-                  generation={
-                    root.kind === "record"
-                      ? root.detail.artifact_generation
-                      : root.generation
-                  }
-                  onReload={onReload}
-                />
-              </ListReads>
-            )}
+            {!showPoolsFirst && sourceSections}
             {(["up", "down"] as const).map((direction) => {
               const rank = groups[direction].find(rankStep);
               if (!rank) return null;
@@ -1683,7 +1698,8 @@ function GraphWorkspace({
               )
                 return null;
               if (item.decision && direction === "up") return null;
-              const single = sections.length === 1;
+              const single =
+                sections.length === 1 && !(direction === "down" && pools.length);
               const providersOnly =
                 single &&
                 (sections[0].kind === "providers" ||
@@ -1694,14 +1710,13 @@ function GraphWorkspace({
                 direction === "down" &&
                 complete &&
                 inspection.rows.some(
-                  (r) =>
-                    !r.connector && !r.matchedMember && !isHeading(r) && !isPool(r),
+                  (r) => !r.connector && !r.matchedMember && !isGraphShortcut(r.choice),
                 );
               const all: GraphScope = {
                 key: "downstream",
                 choices:
                   inspection?.rows
-                    .filter((r) => !isHeading(r) && !r.matchedMember && !isPool(r))
+                    .filter((r) => !r.matchedMember && !isGraphShortcut(r.choice))
                     .map((r) => r.choice) ?? [],
               };
               const expanding = graph.operation(direction, all);
@@ -1714,14 +1729,13 @@ function GraphWorkspace({
               const count = single
                 ? sectionOptions(sections[0].rows, direction).total
                 : undefined;
-              const title =
-                sections.length === 1
-                  ? sections[0].title
-                  : direction === "up"
-                    ? sections.length > 1
-                      ? "Incoming connections"
-                      : "Prerequisites"
-                    : "Downstream connections";
+              const title = single
+                ? sections[0].title
+                : direction === "up"
+                  ? sections.length > 1
+                    ? "Incoming connections"
+                    : "Prerequisites"
+                  : "Downstream connections";
               // Keep the picker mounted in this direction, including while
               // the first group arrives and when an answer removes the last.
               const rows: React.ReactNode[] = sections.map((section) =>
@@ -1729,7 +1743,18 @@ function GraphWorkspace({
               );
               if (withControls) {
                 const index = sections.findIndex(isOptionSection);
-                rows.splice(index < 0 ? rows.length : index, 0, controls);
+                rows.splice(
+                  index < 0 ? rows.length : index,
+                  0,
+                  controls,
+                  activeTarget && graph.context?.maximum_levels?.length ? (
+                    <PoolMaximum
+                      key="maximum"
+                      target={activeTarget}
+                      context={graph.context}
+                    />
+                  ) : null,
+                );
               }
               return (
                 <DirectionSection
@@ -1776,9 +1801,10 @@ function GraphWorkspace({
                   onReload={onReload}
                   reloadLabel={reloadLabel}
                 >
+                  {rows}
                   {direction === "down" && pools.length > 0 && (
-                    <section aria-label="Option pools">
-                      <h5>Option pools</h5>
+                    <section aria-label={poolHeading}>
+                      <h5>{poolHeading}</h5>
                       <InspectionRows
                         rows={pools}
                         direction={direction}
@@ -1786,10 +1812,10 @@ function GraphWorkspace({
                       />
                     </section>
                   )}
-                  {rows}
                 </DirectionSection>
               );
             })}
+            {showPoolsFirst && sourceSections}
           </div>
           {(graph.pruning.has("hide") || hiding) && (
             <div className="progression-graph__actions">
@@ -2396,7 +2422,7 @@ function InspectionRows({
           ? "Follow"
           : operation?.status === "failed"
             ? "Retry drawing"
-            : path?.shortcut
+            : path?.pool
               ? "Draw pool"
               : "Draw";
         return (
@@ -2521,7 +2547,7 @@ function InspectionRows({
               {access &&
                 connection &&
                 direction === "down" &&
-                (access.alternate || path?.shortcut || path?.label) && (
+                (access.alternate || path?.pool || path?.label) && (
                   <InlineIconButton
                     label={"Remove " + actionLabel + " from graph"}
                     title="Remove this connection"

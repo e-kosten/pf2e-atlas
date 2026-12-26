@@ -124,16 +124,12 @@ pub(in crate::progression) fn direct(
             let requirements = inputs.coverage(key, owner);
             let record = inputs.summaries.get(key).ok_or_else(invalid)?;
             ProgressionAccessEntryView {
+                has_prerequisite_dependents: false,
                 id: encode("pick:", &(owner, key))?,
                 title: record_title(record),
                 navigation: navigation(key, reader),
                 level: display_level(record),
                 identity: Some(record_identity(record)),
-                has_prerequisite_dependents: inputs
-                    .projection
-                    .branches
-                    .get(key)
-                    .is_some_and(|b| b.has_dependents),
                 requirements,
                 actions: vec![],
                 option_count: None,

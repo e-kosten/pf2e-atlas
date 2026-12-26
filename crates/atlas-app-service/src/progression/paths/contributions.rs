@@ -11,7 +11,7 @@ pub(super) const PRIOR: &str = "first-cantrip";
 pub(super) fn role(scope: Scope) -> (&'static str, &'static str, usize) {
     match scope {
         Scope::PsychicFirstCantrip | Scope::PsychicDedication => {
-            ("dedication-mind", "Mind at Psychic Dedication", 1)
+            ("dedication-mind", "Conscious mind", 1)
         }
         Scope::DifferentMind => ("class-mind", "Your conscious mind", 1),
         Scope::GunslingerWay => ("way", "Your way", 1),
@@ -86,7 +86,16 @@ pub(super) fn questions(
             continue;
         };
         domains
-            .entry(role(input.scope))
+            .entry((
+                role(input.scope),
+                !matches!(
+                    input.scope,
+                    Scope::DifferentMind
+                        | Scope::ThaumaturgeImplement
+                        | Scope::RemainingImplement
+                        | Scope::AdeptBenefit
+                ),
+            ))
             .or_default()
             .insert(input.producer.clone());
         if input.scope == Scope::PsychicDedication
@@ -99,28 +108,18 @@ pub(super) fn questions(
             possible.push((input, receipt));
         }
     }
-    for ((name, label, limit), keys) in domains {
+    for (((name, label, limit), editable), keys) in domains {
+        if !editable && !answers.contains_key(name) {
+            continue;
+        }
         let mut question = inputs::Question::new(name, label, limit);
+        question.editable = editable;
         question.records(reader, &keys)?;
         questions.push(question);
     }
-    // The initial provider can bind the same prompt directly. Its answer
-    // travels to later consumers, but does not remove its own alternatives.
-    let first_choices = receipts
-        .iter()
-        .filter_map(|(r, condition)| {
-            let c = r.contributor.as_ref()?;
-            (c.scope == Scope::PsychicFirstCantrip
-                && condition.is_none()
-                && selected(answers, c) == Some(true))
-            .then(|| r.target.clone())
-        })
-        .collect::<BTreeSet<_>>();
-    if !first_choices.is_empty() {
-        let mut prior = inputs::Question::new(PRIOR, "Cantrip chosen at dedication", 1);
-        prior.records(reader, &first_choices)?;
-        questions.push(prior);
-    } else if let Some((first, _)) = possible.first() {
+    if answers.contains_key(PRIOR)
+        && let Some((first, _)) = possible.first()
+    {
         // Rejoin the earlier choices on owner, prompt, receipt and member.
         // A surface cantrip and a like-named flag from another mind cannot join.
         let mut keys = BTreeSet::new();
@@ -134,7 +133,8 @@ pub(super) fn questions(
             }
         }
         if !keys.is_empty() {
-            let mut prior = inputs::Question::new(PRIOR, "Cantrip chosen at dedication", 1);
+            let mut prior = inputs::Question::new(PRIOR, "First cantrip", 1);
+            prior.editable = false;
             prior.records(reader, &keys)?;
             questions.push(prior);
         }
@@ -193,10 +193,7 @@ pub(super) fn origin(
     let Some(scope) = &path.origin else {
         return Ok(None);
     };
-    if path.base.is_some()
-        || path.arrival.is_some()
-        || !matches!(path.target, ProgressionSubject::Record { .. })
-    {
+    if path.base.is_some() || !matches!(path.target, ProgressionSubject::Record { .. }) {
         return Err(invalid());
     }
     let step = scope.active(&reader.catalog)?;
@@ -289,6 +286,19 @@ pub(in crate::progression) fn inherit(
         if scope.member.as_ref() != Some(&c.producer) || !input.permits_input(c) {
             continue;
         }
+        if c.scope == Scope::PsychicFirstCantrip
+            && scope
+                .provider
+                .as_ref()
+                .is_some_and(|p| p.to_string() == id(&context.provider.subject))
+        {
+            forward::bind_pick(
+                reader,
+                scope.provider.as_ref().ok_or_else(invalid)?,
+                &link.route,
+                &mut link.neighbor,
+            )?;
+        }
         let role = role(c.scope).0;
         let node = &mut context.provider;
         let path = destinations
@@ -300,7 +310,6 @@ pub(in crate::progression) fn inherit(
                 base: None,
                 origin: Some(scope.clone()),
                 trace: Answers::new(),
-                arrival: None,
                 answers: BTreeMap::from([(role.into(), BTreeSet::from([c.producer.to_string()]))]),
             });
         let address = path.encode()?.ok_or_else(invalid)?;

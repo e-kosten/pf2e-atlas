@@ -21187,12 +21187,17 @@
               "$ref": "#/components/schemas/ProgressionInputOptionView"
             },
             "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
           "key",
           "label",
           "placeholder",
+          "total",
           "multiple",
           "options",
           "selected"
@@ -21202,7 +21207,6 @@
       "ProgressionLinkRole": {
         "enum": [
           "pool",
-          "membership",
           "decision",
           "provider",
           "fact",
@@ -21756,17 +21760,21 @@
           "label": {
             "type": "string"
           },
-          "membership_offset": {
+          "maximum_level": {
+            "format": "int32",
             "minimum": 0,
             "type": "integer"
           },
-          "memberships": {
+          "maximum_levels": {
             "items": {
-              "$ref": "#/components/schemas/ProgressionLinkView"
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
             },
             "type": "array"
           },
-          "next_membership_offset": {
+          "offer_maximum": {
+            "format": "int32",
             "minimum": 0,
             "type": "integer"
           },
@@ -23604,10 +23612,6 @@
                 ],
                 "type": "string"
               },
-              "membership_offset": {
-                "minimum": 0,
-                "type": "integer"
-              },
               "subject": {
                 "$ref": "#/components/schemas/ProgressionSubject"
               }
@@ -23853,12 +23857,17 @@
               },
               "query": {
                 "type": "string"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
               }
             },
             "required": [
               "input",
               "query",
               "offset",
+              "total",
               "options",
               "kind"
             ],

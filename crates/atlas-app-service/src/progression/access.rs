@@ -46,7 +46,8 @@ pub(super) fn pools(
     if !options.membership_only && grants.contains(&ProgressionAccessKind::ScheduledGrant) {
         result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
     }
-    let selections = retrieval.selection_pool_page(&record.key, 0, 1, true, None)?;
+    let selections =
+        retrieval.selection_pool_page(&record.key, 0, 1, options.browse_selections, None)?;
     if let Some(group) = selections.entries.first()
         && !catalog.is_some_and(|catalog| {
             catalog
@@ -131,6 +132,7 @@ fn pool(kind: Pool, label: &str, notes: Vec<String>) -> ProgressionAccessPoolVie
 pub(super) struct Projection<'a> {
     pub retrieval: &'a AtlasRetrievalService,
     include_entry_requirements: bool,
+    include_access_dependents: bool,
     pub graph: super::graph::Options<'a>,
     pub capabilities: Option<BTreeSet<CompanionCapability>>,
 }
@@ -144,6 +146,7 @@ impl<'a> Projection<'a> {
         Self {
             retrieval,
             include_entry_requirements,
+            include_access_dependents: options.include_access_dependents,
             graph: options.graph,
             capabilities: (!options.omit_companion_acquisition).then(BTreeSet::new),
         }
@@ -151,7 +154,11 @@ impl<'a> Projection<'a> {
 
     fn provider_selection<'k>(&self, keys: impl Iterator<Item = &'k RecordKey>) -> Selection {
         let mut selection = Selection::default();
-        if self.include_entry_requirements || self.capabilities.is_some() {
+        if self.include_entry_requirements
+            || self.include_access_dependents
+            || self.capabilities.is_some()
+        {
+            selection.expandable_neighbors = self.include_access_dependents;
             selection.neighbors = keys.cloned().collect();
         } else {
             selection.named = keys.cloned().collect();
@@ -166,11 +173,13 @@ impl<'a> Projection<'a> {
         entry: &mut ProgressionAccessEntryView,
         inputs: &mut super::page::SelectedPage<'_>,
     ) {
-        entry.has_prerequisite_dependents = inputs
-            .projection
-            .branches
-            .get(key)
-            .is_some_and(|branch| branch.has_dependents);
+        if self.include_access_dependents {
+            entry.has_prerequisite_dependents = inputs
+                .projection
+                .branches
+                .get(key)
+                .is_some_and(|branch| branch.has_dependents);
+        }
         if let Some(capabilities) = &mut self.capabilities {
             super::add_companion_capabilities(inputs.requirements(key), capabilities);
             for route in &entry.routes {
@@ -196,7 +205,8 @@ impl<'a> Projection<'a> {
                     .map_err(super::graph::invalid_artifact)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if self.include_entry_requirements {
+        if self.include_entry_requirements || self.include_access_dependents {
+            selection.expandable_neighbors = self.include_access_dependents;
             selection.neighbors.clone_from(&keys);
         }
         let mut inputs = qualification::project(
@@ -547,7 +557,7 @@ pub(super) fn access_notes(mechanism: &AccessMechanism) -> Vec<String> {
                 Choice::DailyFighterFeat {
                     pick,
                     maximum_level,
-                    may_use_first_pick,
+                    may_use_first_pick: _,
                     expires_at_next_daily_preparations,
                 } => {
                     let lead = if pick == 2 {
@@ -561,9 +571,6 @@ pub(super) fn access_notes(mechanism: &AccessMechanism) -> Vec<String> {
                         "{lead} fighter feat of {} level or lower you qualify for and don’t have.",
                         ordinal(maximum_level)
                     );
-                    if may_use_first_pick {
-                        note.push_str(" Your first choice may help meet its prerequisites.");
-                    }
                     if expires_at_next_daily_preparations {
                         note.push_str(" It lasts until your next daily preparations.");
                     }
@@ -1093,6 +1100,7 @@ impl<'a> AccessRow<'a> {
     ) -> ProgressionAccessEntryView {
         let context = context(retrieval, record);
         ProgressionAccessEntryView {
+            has_prerequisite_dependents: false,
             actions: vec![],
             option_count: None,
             qualifications: Vec::new(),
@@ -1102,7 +1110,6 @@ impl<'a> AccessRow<'a> {
             navigation: context.navigation,
             title: context.title,
             level: display_level(record),
-            has_prerequisite_dependents: false,
             context: Vec::new(),
             requirements: ProgressionRequirementCoverage::Omitted,
             routes: Vec::new(),

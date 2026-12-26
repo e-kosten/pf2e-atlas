@@ -81,7 +81,7 @@ export function featLevelLabel(level: number | null) {
 export const sectionTitles = {
   choices: "Choices",
   pools: "Option pools",
-  memberships: "Belongs to",
+
   direct_options: "Options",
   facts: "Character facts",
   heritage_choice: "Heritage choices",
@@ -155,7 +155,7 @@ export function accessSection(
   switch (route.kind) {
     case "build_link":
       if (route.role === "membership")
-        return section(incoming ? "memberships" : "direct_options");
+        return section(incoming ? "providers" : "direct_options");
       if (route.role === "pool" && !incoming) return section("pools");
       if (incoming) return section("providers");
       return section(
@@ -278,7 +278,7 @@ const priority = {
   prerequisites: 20,
   native_ancestry: 30,
   providers: 31,
-  memberships: 30.5,
+
   pools: 78.5,
   skill_choices: 32,
   companion_sources: 33,

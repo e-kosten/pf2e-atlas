@@ -1182,9 +1182,6 @@ pub enum ProgressionSubjectRead {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "openapi", schema(nullable = false))]
         edit: Option<ProgressionInputEdit>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "openapi", schema(nullable = false))]
-        membership_offset: Option<usize>,
     },
     InputOptions {
         subject: ProgressionSubject,
@@ -1250,6 +1247,7 @@ pub enum ProgressionSubjectResult {
         input: String,
         query: String,
         offset: usize,
+        total: usize,
         options: Vec<ProgressionInputOptionView>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -1709,7 +1707,6 @@ pub struct ProgressionDecisionsView {
 #[serde(rename_all = "snake_case")]
 pub enum ProgressionLinkRole {
     Pool,
-    Membership,
     Decision,
     Provider,
     Fact,
@@ -1753,6 +1750,7 @@ pub struct ProgressionInputView {
     pub key: String,
     pub label: String,
     pub placeholder: String,
+    pub total: usize,
     pub multiple: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -1795,13 +1793,13 @@ pub struct ProgressionPathContextView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pools: Vec<ProgressionLinkView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub memberships: Vec<ProgressionLinkView>,
+    pub maximum_levels: Vec<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub next_membership_offset: Option<usize>,
+    pub maximum_level: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub membership_offset: Option<usize>,
+    pub offer_maximum: Option<u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exits: Vec<ProgressionLinkView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

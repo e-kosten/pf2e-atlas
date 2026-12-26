@@ -38,7 +38,7 @@ const sections = all<SectionKind>()(
   "rank_increase",
   "prerequisites",
   "native_ancestry",
-  "memberships",
+
   "providers",
   "skill_choices",
   "companion_sources",

@@ -71,6 +71,12 @@ totals changed, the added alternatives and any learning or timing conditions.
 Compare these with qualified service pages
 and their reverse paths. Include both slots for a repeated member, an empty
 pool, a conditional spell list and an earlier pick that rules out a later one.
+For Improved Flexibility, compare the two offers and the ordinary Fighter
+class feats page at the same maximum. Check the visible members, original
+limits, drawn connections and Back separately. For Psychic Dedication,
+compare a mind alone, a first cantrip from that mind, and the ordinary
+spell. Verify the continuation only on the selected cantrip. Exercise
+long pickers through scrolling, paging, failed searches and Retry.
 
 The service audits compare prepared providers and members against the
 checked declarations and source packs. They walk List and Graph relationships

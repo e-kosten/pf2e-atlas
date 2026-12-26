@@ -11,6 +11,117 @@ const link = (page: Page, name: string) =>
 const options = (page: Page) =>
   page.getByRole("region", { name: "Options", exact: true });
 
+test("Cleric Dedication keeps the picker in place when it is also visible at the top of a tall List", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1450, height: 995 });
+  await page.goto(
+    "/characters/progression?record=" + encodeURIComponent(cleric) + "&view=list",
+  );
+  const path = page.getByRole("group", { name: "Current path", exact: true });
+  const field = path.getByRole("button", { name: "Current deity", exact: true });
+  await expect(link(page, "Choose a deity")).toBeVisible();
+  await expect(field).toBeInViewport();
+  const pane = page.locator(".progression-page__main");
+  await pane.evaluate((el) => {
+    el.scrollTop = 350;
+  });
+  const before = await field.boundingBox();
+  expect(await pane.evaluate((el) => el.scrollTop)).toBe(350);
+  await field.click();
+  await page
+    .getByRole("button", {
+      name: "Current deity: Abadar, activate to select",
+      exact: true,
+    })
+    .click();
+  await expect(path).toContainText("Leads to 6 options");
+  await expect(field).toBeFocused();
+  await expect(link(page, "Choose a deity")).toHaveCount(0);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  expect(Math.abs((await field.boundingBox())!.y - before!.y)).toBeLessThan(4);
+  await path
+    .getByRole("button", { name: "Remove selected Abadar from Current deity" })
+    .click();
+  await expect(link(page, "Choose a deity")).toBeVisible();
+  await expect(field).toBeFocused();
+  expect(Math.abs((await field.boundingBox())!.y - before!.y)).toBeLessThan(4);
+});
+test("a paged deity picker keeps its position and keyboard focus through search, Retry and removal", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  let reject = true;
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (read.kind !== "input_options" || read.query !== "Abadar" || !reject)
+      return route.continue();
+    reject = false;
+    await route.fulfill({
+      status: 503,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+      json: { code: "invalid_request", message: "Options could not load." },
+    });
+  });
+  await page.goto(
+    "/characters/progression?record=" + encodeURIComponent(cleric) + "&view=list",
+  );
+  const path = page.getByRole("group", { name: "Current path", exact: true });
+  const trigger = path.getByRole("button", { name: "Current deity", exact: true });
+  await trigger.click();
+  const menu = page.getByRole("dialog", { name: "Current deity choices" });
+  const search = menu.getByRole("textbox");
+  await expect(search).toBeFocused();
+  const initial = await menu.boundingBox();
+  const stable = async () =>
+    expect
+      .poll(async () => {
+        const box = await menu.boundingBox();
+        return box
+          ? Math.abs(box.y - initial!.y) + Math.abs(box.height - initial!.height)
+          : Infinity;
+      })
+      .toBeLessThan(3);
+  const next = menu.getByRole("button", { name: "Next", exact: true });
+  for (const num of [2, 3]) {
+    await expect(next).toBeEnabled();
+    await next.press("Enter");
+    await expect(menu).toContainText("Page " + num + " of");
+    await expect(next).toBeFocused();
+    await stable();
+  }
+  await search.fill("nothing-matches-here");
+  await expect(menu).toContainText("No matching options");
+  await stable();
+  await search.fill("Abadar");
+  const retry = menu.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  await stable();
+  await retry.press("Enter");
+  const abadar = menu.getByRole("button", {
+    name: "Current deity: Abadar, activate to select",
+    exact: true,
+  });
+  await expect(abadar).toBeEnabled();
+  await expect(search).toBeFocused();
+  await stable();
+  await abadar.click();
+  await expect(path).toContainText("Leads to 6 options");
+  await trigger.click();
+  await menu
+    .getByRole("button", { name: /Abadar, selected.*activate to remove/ })
+    .press("Enter");
+  await expect(path).toContainText("Select a deity");
+  await expect(path).toContainText("Leads to 7 options");
+});
+
 for (const mode of ["list", "graph", "explore"] as const) {
   test(
     "a slow deity edit keeps the picker and the current offer together in " + mode,
@@ -37,20 +148,23 @@ for (const mode of ["list", "graph", "explore"] as const) {
               mode,
       );
       const path = page.getByRole("group", { name: "Current path", exact: true });
-      const field = path.getByRole("combobox", { name: "Current deity" });
-      const popup = page.locator(".ant-select-dropdown:visible");
+      const field = path.getByRole("button", { name: "Current deity", exact: true });
+      const popup = page.getByRole("dialog", { name: "Current deity choices" });
+      const searchField = popup.getByRole("textbox", {
+        name: "Search current deity choices",
+      });
       await expect(path).toContainText("Select a deity");
       await field.click();
       await expect(popup.getByText("No deity", { exact: true })).toBeVisible();
       const start = await field.boundingBox();
-      await field.fill("Sarenrae");
+      await searchField.fill("Sarenrae");
       await expect.poll(() => searches).toEqual(["Sarenrae"]);
       await expect(field).toHaveAttribute("aria-expanded", "true");
       await expect(popup).toBeVisible();
       await expect(popup).not.toContainText("No matching options");
-      await field.press("Enter");
-      await expect(field).toBeFocused();
-      await expect(field).toHaveValue("Sarenrae");
+      await searchField.press("Enter");
+      await expect(searchField).toBeFocused();
+      await expect(searchField).toHaveValue("Sarenrae");
       search.resolve();
       await popup.getByText("Sarenrae", { exact: true }).click();
       await expect(path).toContainText("Sarenrae…");
@@ -66,7 +180,9 @@ for (const mode of ["list", "graph", "explore"] as const) {
         .toBeLessThan(8);
       await field.press("Tab");
       await expect(
-        path.getByRole("button", { name: "Clear Current deity" }),
+        path.getByRole("button", {
+          name: "Remove selected Sarenrae from Current deity",
+        }),
       ).toBeFocused();
       await page.goBack();
       await expect(path).toContainText("Select a deity");
@@ -152,7 +268,7 @@ test("a failed choice continuation keeps the first page, then retries its exact 
   await expect(current).toContainText("Cleric Dedication");
 });
 
-test("Explore preserves a scoped choice, nested prerequisites and its restricted Graph while switching paths", async ({
+test("Explore preserves a scoped choice, flat option rows and its restricted Graph while switching paths", async ({
   page,
 }) => {
   await page.goto("/records/" + bard + "?record_view=explore&record_tab=progression");
@@ -193,13 +309,12 @@ test("Explore preserves a scoped choice, nested prerequisites and its restricted
   await page.goBack();
   await expect(switchPath).toBeFocused();
   await expect(row).toContainText("Leads to 8 options");
-  await options(page).getByRole("button", { name: "Expand Enigma" }).click();
   await expect(
-    row.getByRole("heading", { name: "Required by", level: 4 }),
-  ).toBeVisible();
-  await expect(
-    row.getByRole("link", { name: "Bardic Lore", exact: true }),
-  ).toBeVisible();
+    options(page).getByRole("button", { name: "Expand Enigma" }),
+  ).toHaveCount(0);
+  await expect(row.getByRole("link", { name: "Bardic Lore", exact: true })).toHaveCount(
+    0,
+  );
   const href = await enigma.getAttribute("href");
   expect(href).toMatch(/[?&]record=.+&scope=.+&view=list/);
   const [newTab] = await Promise.all([
@@ -252,9 +367,9 @@ test("Explore preserves a scoped choice, nested prerequisites and its restricted
   );
   await page.goBack();
   await expect(enigma).toBeFocused();
-  await expect(
-    row.getByRole("link", { name: "Bardic Lore", exact: true }),
-  ).toBeVisible();
+  await expect(row.getByRole("link", { name: "Bardic Lore", exact: true })).toHaveCount(
+    0,
+  );
 });
 
 test.describe("narrow touch navigation", () => {
@@ -517,7 +632,7 @@ test("Graph compares destinations before drawing, follows a decision and switche
     "Leads to 476 options",
   );
   // Keep requirements ahead of outcomes and place the filter with its choices.
-  const field = panel.getByRole("combobox", { name: "Current deity" });
+  const field = panel.getByRole("button", { name: "Current deity", exact: true });
   await expect(field).toBeVisible();
   await expect(panel.locator("[data-inspector-direction]").first()).toHaveAttribute(
     "data-inspector-direction",

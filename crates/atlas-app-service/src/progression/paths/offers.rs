@@ -11,32 +11,9 @@ pub(in crate::progression) struct Inputs {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(in crate::progression) answers: Answers,
 }
-fn daily(offer: &PoolOffer) -> Option<u8> {
-    if let PoolSource::Selector { mechanism, .. } = &offer.source
-        && let AccessMechanism::Selectable {
-            selection: AccessSelection::DailyFighterFeat { pick, .. },
-            ..
-        } = **mechanism
-    {
-        return Some(pick);
-    }
-    None
-}
 impl Inputs {
-    pub(in crate::progression) fn trace(
-        arrival: &slots::Arrival,
-        offer: &PoolOffer,
-    ) -> Option<Self> {
-        (arrival.provider == offer.provider && daily(offer) == Some(arrival.pick)).then(|| Self {
-            decision: None,
-            answers: arrival.previous(),
-        })
-    }
     pub(in crate::progression) fn empty(&self) -> bool {
         self == &Self::default()
-    }
-    pub(in crate::progression) fn first(&self) -> Option<&String> {
-        self.answers.get(slots::FIRST)?.first()
     }
     pub(in crate::progression) fn downstream(
         &self,
@@ -73,12 +50,6 @@ impl Inputs {
                 result.answers.insert(key.into(), answer.clone());
             }
         };
-        if let Some(slot) = daily(offer) {
-            if reader.answers.contains_key(slots::FIRST) && slot == 1 {
-                return Ok(None);
-            }
-            carry(slots::FIRST);
-        }
         if let PoolSource::Decision(decision) = &offer.source {
             if let Some(scope) = bound
                 && (decision.choice == Some(scope.choice)
@@ -134,7 +105,6 @@ impl Inputs {
                 origin: None,
                 answers: self.answers.clone(),
                 trace: Answers::new(),
-                arrival: None,
             };
             resolve(&mut current, &mut path, None, None)?;
             current.answers = self.answers.clone();
@@ -143,26 +113,6 @@ impl Inputs {
                 return Err(invalid());
             }
             return Ok(None);
-        }
-        if let Some(prior) = self.first() {
-            if daily(offer) != Some(2) || self.decision.is_some() || self.answers.len() != 1 {
-                return Err(invalid());
-            }
-            let domains = reader.selection_domains(owner)?;
-            let first = slots::first(&domains).ok_or_else(invalid)?;
-            let earlier = RecordKey::parse(prior).map_err(|_| invalid())?;
-            if self.answers[slots::FIRST].len() != 1 || !first.members.contains(&earlier) {
-                return Err(invalid());
-            }
-            let mut result = Resolution::default();
-            slots::remaining(&domains, &self.answers, &mut result);
-            return Ok(Some(
-                offer
-                    .members
-                    .intersection(&result.allowed.ok_or_else(invalid)?)
-                    .cloned()
-                    .collect(),
-            ));
         }
         let PoolSource::Decision(decision) = &offer.source else {
             return Err(invalid());
@@ -207,7 +157,6 @@ impl Inputs {
                 origin: None,
                 answers: self.answers.clone(),
                 trace: Answers::new(),
-                arrival: None,
             };
             resolve(&mut projection, &mut path, None, None)?;
             let local = projection
@@ -251,7 +200,6 @@ impl Inputs {
             answers: self.answers.clone(),
             origin: None,
             trace: Answers::new(),
-            arrival: None,
         };
         resolve(&mut projection, &mut path, None, None)?;
         let route = projection

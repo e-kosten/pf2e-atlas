@@ -30,7 +30,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { RouterTestContext } from "../../test/router";
-import { emptyPathContext, membershipContextPage } from "../../test/progression";
+import { emptyPathContext } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
 import { ContentFields } from "./RecordPresentation";
 import ProgressionGraph from "./ProgressionGraph";
@@ -1809,7 +1809,6 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
                 navigation: training,
                 level: 1,
                 option_count: 8,
-                has_prerequisite_dependents: true,
                 actions: [
                   {
                     witness: "training",
@@ -1852,20 +1851,6 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
             next_offset: null,
           },
         });
-      case "required_by":
-        return response(request, {
-          kind: "required_by",
-          page: {
-            entries: [
-              {
-                title: "Later training",
-                navigation: ancestryFeat,
-                requirements: [],
-                witnesses: [],
-              },
-            ],
-          },
-        });
       case "graph_root":
         return graphRoot(request);
       case "graph":
@@ -1897,20 +1882,12 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
     "href",
     expect.stringMatching(/choice=.+&scope=/),
   );
-  fireEvent.click(
-    within(direct).getByRole("button", { name: "Expand Speaker Training" }),
+  expect(
+    within(direct).queryByRole("button", { name: "Expand Speaker Training" }),
+  ).toBeNull();
+  expect(getProgression.mock.calls.some(([r]) => r.read.kind === "required_by")).toBe(
+    false,
   );
-  expect(
-    await within(direct).findByRole("link", { name: "Later training" }),
-  ).toBeVisible();
-  expect(
-    within(direct).getByRole("heading", { name: "Required by", level: 4 }),
-  ).toBeVisible();
-  expect(getProgression.mock.lastCall?.[0]).toMatchObject({
-    record_key: training.record_key,
-    visit_scope: route,
-    read: { kind: "required_by", offset: 0 },
-  });
   fireEvent.click(candidate);
   expect(await screen.findByText("Through Speaker")).toBeVisible();
   expect(screen.getByRole("link", { name: "Starting benefit" })).toBeVisible();
@@ -1988,26 +1965,15 @@ it("rejects a reverse choice without its traced route and a mismatched linked op
   await expect(read()).rejects.toThrow("Invalid progression response");
 });
 
-it("continues reverse memberships in Explore while keeping the reader and each scoped path", async () => {
-  pathRead.mockImplementation(membershipContextPage);
+it("opens Explore without requesting a membership directory", async () => {
+  pathRead.mockImplementation(emptyPathContext);
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     overview(request),
   );
   const { router } = setup(speaker.record_key);
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
-  const section = await screen.findByRole("region", { name: "Belongs to" });
-  const last = await within(section).findByRole("link", { name: "Collection 25" });
-  expect(last).toHaveAttribute(
-    "href",
-    expect.stringMatching(/pool=.+&scope=.+&view=list/),
-  );
-  expect(within(section).getAllByRole("link")).toHaveLength(25);
-  expect(pathRead.mock.calls.map(([request]) => request.read)).toEqual(
-    [undefined, 12, 24].map((membership_offset) => ({
-      kind: "path_context",
-      subject: { kind: "record", record_key: speaker.record_key },
-      membership_offset,
-    })),
-  );
+  await waitFor(() => expect(pathRead).toHaveBeenCalled());
+  expect(screen.queryByRole("region", { name: "Belongs to" })).toBeNull();
+  expect(pathRead).toHaveBeenCalledTimes(1);
   expect(router.latestLocation.pathname).toBe("/records/" + speaker.record_key);
 });

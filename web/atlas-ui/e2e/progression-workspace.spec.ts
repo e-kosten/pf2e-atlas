@@ -2908,19 +2908,13 @@ test("Natural Ambition aligns access rows and keeps the same order in the outlin
 }) => {
   await page.goto("/characters/progression?record=feats-srd%3APodajLVxqYSAqVox");
   const outline = page.getByRole("navigation", { name: "On this page" });
-  const labels = [
-    "Possible choices",
-    "Ancestry access",
-    "Belongs to",
-    "Available through",
-  ];
+  const labels = ["Ancestry access", "Available through", "Possible choices"];
   const list = page.locator(".progression-list-reading");
   const buttons = outline.getByRole("button");
   await expect(buttons).toHaveText([
-    /^Possible choices\d{3,}$/,
     "Ancestry access1",
-    /^Belongs to[1-9]\d*$/,
     "Available through2",
+    "Possible choices212",
   ]);
   await expect(list.locator("[data-list-section]")).toHaveText(labels);
   const peers = list.locator(

@@ -8,7 +8,7 @@ pub(super) mod offers;
 use decisions::cause_input;
 pub(super) use decisions::{Continuation, compatible_cause, continuation, forward_decision};
 pub(super) mod contributions;
-pub(super) mod slots;
+
 pub(super) use contributions::Contributions;
 
 use super::{
@@ -25,9 +25,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const PREFIX: &str = "path-v1:";
 const LIMIT: usize = 4096;
-pub(super) fn can_exhaust(choice: BuildChoice, mode: Terms) -> bool {
-    inputs::previous(choice, mode).is_some()
-}
 fn invalid() -> AppServiceError {
     AppServiceError::invalid_request("This path or answer is unavailable.")
 }
@@ -44,8 +41,6 @@ struct Path {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     trace: Answers,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    arrival: Option<slots::Arrival>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     origin: Option<ChoiceScope>,
 }
 impl Path {
@@ -60,7 +55,6 @@ impl Path {
                 answers: Answers::new(),
                 origin: None,
                 trace: Answers::new(),
-                arrival: None,
             });
         };
         let path: Self = serde_json::from_str(raw).map_err(|_| invalid())?;
@@ -73,11 +67,7 @@ impl Path {
         Ok(path)
     }
     fn encode(&self) -> AppServiceResult<Option<String>> {
-        if self.answers.is_empty()
-            && self.trace.is_empty()
-            && self.arrival.is_none()
-            && self.origin.is_none()
-        {
+        if self.answers.is_empty() && self.trace.is_empty() && self.origin.is_none() {
             return Ok(self.base.clone());
         }
         let data = serde_json::to_string(self).map_err(|_| invalid())?;
@@ -91,11 +81,6 @@ impl Path {
         reader: &ChoiceProjection<'_>,
         result: &mut Resolution,
     ) -> AppServiceResult<Option<RecordKey>> {
-        if self.arrival.is_some()
-            && (self.base.is_some() || !matches!(self.target, ProgressionSubject::Record { .. }))
-        {
-            return Err(invalid());
-        }
         match &self.target {
             ProgressionSubject::Record { record_key } => {
                 let key = RecordKey::parse(record_key).map_err(|_| invalid())?;
@@ -135,25 +120,22 @@ impl Path {
 #[derive(Default)]
 pub(super) struct Resolution {
     pub binding: Option<RecordBinding>,
-    pub first: Option<String>,
     pub contributions: Contributions,
     pub allowed: Option<BTreeSet<RecordKey>>,
     pub pools: BTreeSet<PoolKey>,
     excluded: BTreeSet<RecordKey>,
-    daily_label: Option<String>,
     exits: Vec<ProgressionLinkView>,
     controls: Vec<ProgressionInputView>,
     cleared: Vec<String>,
+    inherited: Vec<String>,
 }
 impl Resolution {
     fn label(&self) -> Option<String> {
-        if self.daily_label.is_some() {
-            return self.daily_label.clone();
-        }
         let names = self
             .controls
             .iter()
             .flat_map(|c| c.selected.iter().map(|s| s.title.as_str()))
+            .chain(self.inherited.iter().map(String::as_str))
             .collect::<Vec<_>>();
         (!names.is_empty()).then(|| names.join(" · "))
     }
@@ -221,9 +203,6 @@ fn resolve(
         return cause_input(reader, &owner, path, edit, query);
     }
     let domains = reader.selection_domains(&owner)?;
-    if let Some(arrival) = &path.arrival {
-        arrival.resolve(reader, &owner, &mut result)?;
-    }
     let receipts = if matches!(path.target, ProgressionSubject::Record { .. })
         || !path.answers.is_empty() && matches!(path.target, ProgressionSubject::Choice { .. })
     {
@@ -234,6 +213,18 @@ fn resolve(
     let origin = contributions::origin(reader, path, &receipts)?;
     let questions = inputs::questions(reader, &owner, &domains, &receipts, path)?;
     inputs::validate(&questions, &path.answers)?;
+    // Negative and stage-only operands require an actual producer. A
+    // copied manual exclusion is never evidence for a scoped result.
+    for q in questions.iter().filter(|q| !q.editable) {
+        if let Some(values) = path.answers.get(&q.key)
+            && (values.len() != 1
+                || !origin.as_ref().is_some_and(|(key, _)| {
+                    *key == q.key || (q.key == contributions::PRIOR && *key == "dedication-mind")
+                }))
+        {
+            return Err(invalid());
+        }
+    }
     if let Some(change) = edit {
         inputs::apply(change, &questions, &mut path.answers)?;
         if origin
@@ -241,6 +232,15 @@ fn resolve(
             .is_some_and(|(name, _)| *name == change.input)
         {
             path.origin = None;
+            // Detaching from the producer also removes its dependent evidence,
+            // even if a different producer can offer the same spell.
+            if let Some(picks) = path.answers.remove(contributions::PRIOR) {
+                if let Some(q) = questions.iter().find(|q| q.key == contributions::PRIOR) {
+                    result
+                        .cleared
+                        .extend(picks.iter().map(|v| q.values[v].clone()));
+                }
+            }
         }
     }
     let questions = if edit.is_some() {
@@ -252,6 +252,14 @@ fn resolve(
     };
     inputs::validate(&questions, &path.answers)?;
     for question in &questions {
+        if !question.editable {
+            if let Some(picks) = path.answers.get(&question.key) {
+                result
+                    .inherited
+                    .extend(picks.iter().map(|v| question.values[v].clone()));
+            }
+            continue;
+        }
         let (text, offset) = query
             .filter(|(k, _, _)| *k == question.key)
             .map(|(_, s, o)| (s, o))
@@ -269,7 +277,7 @@ fn resolve(
         .contributions
         .filter(receipts, &path.answers, &mut result.excluded);
     result.select(&domains, &path.answers);
-    slots::remaining(&domains, &path.answers, &mut result);
+
     forward::bind(reader, &owner, &path.answers, &mut result.excluded);
     inputs::restrict(
         reader,
@@ -374,23 +382,6 @@ pub(super) fn context(
     request: &ProgressionSubjectRequest,
 ) -> AppServiceResult<Option<ProgressionSubjectResult>> {
     use ProgressionSubjectRead as Read;
-    let offset = match &request.read {
-        Read::PathContext {
-            subject: ProgressionSubject::Record { .. },
-            edit: None,
-            membership_offset: Some(n),
-        } if *n > 0
-            && n.is_multiple_of(collections::MEMBERSHIP_PAGE)
-            && *n <= u32::MAX as usize =>
-        {
-            *n
-        }
-        Read::PathContext {
-            membership_offset: Some(_),
-            ..
-        } => return Err(invalid()),
-        _ => 0,
-    };
     let (target, edit, query) = match &request.read {
         Read::PathContext { subject, edit, .. } => (subject, edit.as_ref(), None),
         Read::InputOptions {
@@ -448,7 +439,12 @@ pub(super) fn context(
     } else {
         None
     };
-    let mut resolved = resolve(&mut reader, &mut path, edit, query)?;
+    let (input_edit, pool_edit) = if matches!(target, ProgressionSubject::Pool { .. }) {
+        (None, edit)
+    } else {
+        (edit, None)
+    };
+    let mut resolved = resolve(&mut reader, &mut path, input_edit, query)?;
     if let Some((input, query, offset)) = query {
         let view = resolved
             .controls
@@ -459,6 +455,7 @@ pub(super) fn context(
             input: input.into(),
             query: query.into(),
             offset,
+            total: view.total,
             options: view.options,
             next_offset: view.next_offset,
         }));
@@ -473,9 +470,9 @@ pub(super) fn context(
         option_count: None,
         anchor: None,
         pools: vec![],
-        memberships: vec![],
-        next_membership_offset: None,
-        membership_offset: (offset > 0).then_some(offset),
+        maximum_levels: vec![],
+        maximum_level: None,
+        offer_maximum: None,
         exits: resolved.exits,
         cleared: resolved.cleared,
         recovery: None,
@@ -483,8 +480,10 @@ pub(super) fn context(
     if let Some(key) = root {
         let titles = record_summaries(&reader, [&key])?;
         let title = record_title(titles.get(&key).ok_or_else(invalid)?);
-        let has_controls = !context.controls.is_empty();
-        if has_controls
+        // The picked spell owns its scoped continuation. It has no editable
+        // answers of its own and must keep its identity on a cold graph.
+        let contextual = !context.controls.is_empty() || !resolved.inherited.is_empty();
+        if contextual
             || reader
                 .catalog
                 .from_provider(&key)
@@ -497,9 +496,9 @@ pub(super) fn context(
                 resolved.pools.insert(PoolKey::Decision(choice));
             }
             context.option_count =
-                (has_controls && destinations.total > 0).then_some(destinations.total);
+                (contextual && destinations.total > 0).then_some(destinations.total);
         }
-        if has_controls {
+        if contextual {
             if context.option_count.is_none()
                 && !path.answers.is_empty()
                 && (broad.flatten().is_some()
@@ -557,8 +556,7 @@ pub(super) fn context(
         path.base.as_deref(),
         resolved.binding.as_ref(),
         &resolved.pools,
-        offset,
-        path.arrival.as_ref(),
+        pool_edit,
     )?;
     Ok(Some(ProgressionSubjectResult::PathContext {
         context: Box::new(context),

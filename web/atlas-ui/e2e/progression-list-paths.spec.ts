@@ -16,7 +16,10 @@ const controls = (page: Page) =>
 const link = (page: Page, name: string) =>
   page.getByRole("link", { name, exact: true });
 const picker = (page: Page, name: string) =>
-  controls(page).getByRole("combobox", { name, exact: true });
+  controls(page).getByRole(name === "Ancestry feat access" ? "button" : "combobox", {
+    name,
+    exact: true,
+  });
 const options = (page: Page) => page.locator(".ant-select-dropdown:visible");
 const total = (page: Page, n: number) =>
   expect(controls(page)).toContainText("Leads to " + n + " options");
@@ -24,6 +27,18 @@ const total = (page: Page, n: number) =>
 async function select(page: Page, input: string, value: string) {
   const control = picker(page, input);
   await control.click();
+  if (input === "Ancestry feat access") {
+    await page
+      .getByRole("textbox", { name: "Search ancestry feat access choices" })
+      .fill(value);
+    await page
+      .getByRole("button", {
+        name: input + ": " + value + ", activate to select",
+        exact: true,
+      })
+      .click();
+    return;
+  }
   await control.fill(value);
   await options(page).getByText(value, { exact: true }).click();
 }
@@ -54,7 +69,10 @@ test("Ancestral Paragon combines named access, restores each visit and clears ba
   await expect(link(page, "Natural Ambition")).toBeVisible();
   await expect(link(page, "Elven Lore")).toBeVisible();
   await controls(page)
-    .getByRole("button", { name: "Remove Human", exact: true })
+    .getByRole("button", {
+      name: "Remove selected Human from Ancestry feat access",
+      exact: true,
+    })
     .click();
   await total(page, 22);
   await expect(link(page, "Natural Ambition")).toHaveCount(0);
@@ -68,12 +86,48 @@ test("Ancestral Paragon combines named access, restores each visit and clears ba
   await page.reload();
   await total(page, 22);
   await controls(page)
-    .getByRole("button", { name: "Clear " + input })
+    .getByRole("button", { name: "Clear all " + input + " values" })
     .press("Enter");
   await total(page, 531);
   await expect(page).not.toHaveURL(/scope=/);
 });
 
+test("Clear supersedes a pending add without inheriting it", async ({ page }) => {
+  test.setTimeout(60_000);
+  const input = "Ancestry feat access";
+  await page.goto(list(paragon));
+  await select(page, input, "Elf");
+  await total(page, 22);
+  const pending = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (read.kind === "path_context" && read.edit?.operation === "add") {
+      pending.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  await select(page, input, "Human");
+  await pending.promise;
+  try {
+    await expect(
+      controls(page).getByRole("button", {
+        name: "Remove selected Elf from Ancestry feat access",
+      }),
+    ).toBeDisabled();
+    await controls(page)
+      .getByRole("button", { name: "Clear all " + input + " values" })
+      .click();
+    await total(page, 531);
+  } finally {
+    release.resolve();
+  }
+  await expect(page).not.toHaveURL(/scope=/);
+  await expect(controls(page)).toContainText("Any ancestry");
+  await page.goBack();
+  await total(page, 22);
+});
 test("Enter and Space remove only the focused access tag without opening the picker", async ({
   page,
 }) => {
@@ -84,13 +138,19 @@ test("Enter and Space remove only the focused access tag without opening the pic
   await select(page, input, "Elf");
   await total(page, 41);
   await controls(page)
-    .getByRole("button", { name: "Remove Human", exact: true })
+    .getByRole("button", {
+      name: "Remove selected Human from Ancestry feat access",
+      exact: true,
+    })
     .press("Enter");
   await total(page, 22);
   await expect(picker(page, input)).toBeFocused();
   await expect(picker(page, input)).toHaveAttribute("aria-expanded", "false");
   await controls(page)
-    .getByRole("button", { name: "Remove Elf", exact: true })
+    .getByRole("button", {
+      name: "Remove selected Elf from Ancestry feat access",
+      exact: true,
+    })
     .press("Space");
   await total(page, 531);
   await expect(picker(page, input)).toHaveAttribute("aria-expanded", "false");
@@ -152,7 +212,7 @@ test("a failed edited group leaves the old List and original answer intact throu
   await total(page, 212);
 });
 
-test("Psychic Dedication carries the selected mind and prior cantrip into the later archetype feat", async ({
+test("Psychic Dedication carries the selected mind into the later archetype feat", async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -161,24 +221,21 @@ test("Psychic Dedication carries the selected mind and prior cantrip into the la
   const later = feats.getByRole("link", { name: "Psi Development", exact: true });
   const row = later.locator("xpath=ancestor::li[1]");
   await expect(row).toContainText("Leads to 18 options");
-  await select(page, "Mind at Psychic Dedication", "The Tangible Dream");
+  await select(page, "Conscious mind", "The Tangible Dream");
   await expect(row).toContainText("Leads to 3 options");
   const mindOnly = await later.getAttribute("href");
   expect(mindOnly).toMatch(/record=.+&scope=.+&view=list/);
-  await select(page, "Cantrip chosen at dedication", "Shield");
-  await expect(row).toContainText("Leads to 2 options");
-  const destination = await later.getAttribute("href");
-  expect(destination).toMatch(/record=.+&scope=.+&view=list/);
-  expect(destination).not.toBe(mindOnly);
+  await expect(controls(page)).not.toContainText("Cantrip chosen");
+  const destination = mindOnly;
   const provider = page.url();
   await later.click();
   await expect(page).toHaveURL(destination!);
-  await total(page, 2);
+  await total(page, 3);
   await expect(controls(page)).toContainText("The Tangible Dream");
-  await expect(controls(page)).toContainText("Shield");
+  await expect(link(page, "Shield")).toBeVisible();
   await expect(link(page, "Imaginary Weapon")).toBeVisible();
   await expect(link(page, "Figment")).toBeVisible();
-  await expect(link(page, "Shield")).toHaveCount(0);
+
   await page.goBack();
   await expect(page).toHaveURL(provider);
   await expect(later).toBeFocused();
@@ -186,43 +243,46 @@ test("Psychic Dedication carries the selected mind and prior cantrip into the la
   await options(page).getByRole("option", { name: "Level 6", exact: true }).click();
   await expect(feats.getByRole("list", { name: /^Level / })).toHaveCount(1);
   await expect(later).toHaveAttribute("href", destination!);
-  await expect(row).toContainText("Leads to 2 options");
+  await expect(row).toContainText("Leads to 3 options");
   await feats.getByRole("link", { name: "Archetype feats", exact: true }).click();
   const member = page
     .getByRole("region", { name: "Options", exact: true })
     .getByRole("link", { name: "Psi Development", exact: true });
   await expect(member).toHaveAttribute("href", destination!);
   await expect(member.locator("xpath=ancestor::li[1]")).toContainText(
-    "Leads to 2 options",
+    "Leads to 3 options",
   );
 });
 
-test("an earlier Psychic Dedication pick narrows the dependent choice and a mind change clears just that answer", async ({
+async function continueFrom(page: Page, spell: string) {
+  await page.goto(list("feats-srd:OW3W2vMARiojda7e"));
+  await link(page, spell).first().click();
+  await link(page, "Continue to Psi Development").click();
+  await total(page, 2);
+}
+
+test("only a scoped cantrip supplies the prior answer and changing mind clears it", async ({
   page,
 }) => {
   test.setTimeout(60_000);
-  const mind = "Mind at Psychic Dedication",
-    cantrip = "Cantrip chosen at dedication";
-  await page.goto(list(psi));
-  await total(page, 18);
+  const mind = "Conscious mind";
+  await page.goto(list("spells-srd:TVKNbcgTee19PXZR"));
+  await expect(page.getByRole("heading", { name: "Shield", level: 1 })).toBeVisible();
+  await expect(link(page, "Continue to Psi Development")).toHaveCount(0);
+  for (const [pick, other] of [
+    ["Shield", "Figment"],
+    ["Figment", "Shield"],
+  ]) {
+    await continueFrom(page, pick);
+    await expect(controls(page)).toContainText(pick);
+    await expect(controls(page).getByRole("combobox")).toHaveCount(1);
+    await expect(link(page, other)).toBeVisible();
+    await expect(link(page, "Imaginary Weapon")).toBeVisible();
+    await expect(link(page, pick)).toHaveCount(0);
+  }
   await select(page, mind, "The Tangible Dream");
-  await total(page, 3);
-  await picker(page, cantrip).click();
-  await expect(options(page).getByText("Figment", { exact: true })).toBeVisible();
-  await expect(
-    options(page).getByText("Imaginary Weapon", { exact: true }),
-  ).toHaveCount(0);
-  await options(page).getByText("Shield", { exact: true }).click();
   await total(page, 2);
-  await expect(
-    controls(page).locator("xpath=following-sibling::section[1]"),
-  ).toContainText("Spell choices");
-  await expect(link(page, "Figment")).toBeVisible();
-  await expect(link(page, "Imaginary Weapon")).toBeVisible();
-  await expect(link(page, "Shield")).toHaveCount(0);
-  await select(page, cantrip, "Figment");
-  await expect(link(page, "Shield")).toBeVisible();
-  await expect(link(page, "Figment")).toHaveCount(0);
+  await expect(controls(page)).toContainText("Figment");
   await select(page, mind, "The Distant Grasp");
   await total(page, 3);
   await expect(page.getByRole("status").filter({ hasText: "Figment" })).toBeVisible();
@@ -230,13 +290,18 @@ test("an earlier Psychic Dedication pick narrows the dependent choice and a mind
   await page.goBack();
   await total(page, 2);
   await expect(controls(page)).toContainText("Figment");
+  const clear = controls(page).getByRole("button", { name: "Clear Conscious mind" });
+  await expect(clear).toHaveText("");
+  await clear.press("Enter");
+  await total(page, 18);
+  await expect(controls(page)).toContainText("Any conscious mind");
 });
 
 test("a focused Psi Development link cannot reintroduce an earlier cantrip after reload", async ({
   page,
 }) => {
   await page.goto(list(psi));
-  await select(page, "Mind at Psychic Dedication", "The Tangible Dream");
+  await select(page, "Conscious mind", "The Tangible Dream");
   await total(page, 3);
   const shield = link(page, "Shield");
   const href = await shield.getAttribute("href");
@@ -255,7 +320,7 @@ test("a focused Psi Development link cannot reintroduce an earlier cantrip after
   );
   await page.goto(focused.href);
   await expect(shield).toBeFocused();
-  await select(page, "Cantrip chosen at dedication", "Shield");
+  await continueFrom(page, "Shield");
   await total(page, 2);
   await expect(shield).toHaveCount(0);
   const scope = new URL(page.url()).searchParams.get("scope");
@@ -333,7 +398,7 @@ test("an option search retries the failed query with pointer or keyboard", async
   const requests: string[] = [];
   await page.route("**/api/progression/subject", async (route) => {
     const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
-    if (read.kind !== "input_options" || !["Wizard", "Fighter"].includes(read.query))
+    if (read.kind !== "input_options" || !["Human", "Elf"].includes(read.query))
       return route.continue();
     requests.push(read.query);
     if (requests.length % 2 === 0) return route.continue();
@@ -345,31 +410,29 @@ test("an option search retries the failed query with pointer or keyboard", async
       json: { code: "invalid_request", message: "Could not load options." },
     });
   });
-  await page.goto(list(ambition));
-  const field = picker(page, "Your class");
+  await page.goto(list(paragon));
+  const opener = picker(page, "Ancestry feat access");
+  const field = page.getByRole("textbox", {
+    name: "Search ancestry feat access choices",
+  });
   const current = page.url();
-  for (const name of ["Wizard", "Fighter"]) {
-    await field.click();
+  for (const name of ["Human", "Elf"]) {
+    await opener.click();
     await field.fill(name);
     const retry = page.getByRole("button", { name: "Retry", exact: true });
     await expect(retry).toBeVisible();
     await expect(page.getByText("No matching options")).toHaveCount(0);
-    if (name === "Wizard") {
-      await retry.click();
-    } else {
-      await field.press("Escape");
-      const inlineRetry = controls(page).getByRole("button", { name: "Retry" });
-      await expect(inlineRetry).toBeVisible();
-      await field.press("Tab");
-      await expect(inlineRetry).toBeFocused();
-      await inlineRetry.press("Enter");
-    }
-    await expect(field).toBeFocused();
-    await expect(options(page).getByText(name, { exact: true })).toBeVisible();
+    if (name === "Human") await retry.click();
+    else await retry.press("Enter");
+    await expect(
+      page.getByRole("button", {
+        name: "Ancestry feat access: " + name + ", activate to select",
+      }),
+    ).toBeEnabled();
     await field.press("Escape");
     await expect(page).toHaveURL(current);
   }
-  expect(requests).toEqual(["Wizard", "Wizard", "Fighter", "Fighter"]);
+  expect(requests).toEqual(["Human", "Human", "Elf", "Elf"]);
 });
 
 test("paging and typing in a picker never commits a hypothetical answer", async ({
@@ -383,19 +446,29 @@ test("paging and typing in a picker never commits a hypothetical answer", async 
   await page.goto(list(paragon));
   await total(page, 531);
   const current = page.url();
-  const field = picker(page, "Ancestry feat access");
+  await picker(page, "Ancestry feat access").click();
+  const field = page.getByRole("textbox", {
+    name: "Search ancestry feat access choices",
+  });
   await expect(field).toHaveAttribute("autocomplete", "off");
   await expect(field).toHaveAttribute("autocorrect", "off");
   await expect(field).toHaveAttribute("spellcheck", "false");
   await field.click();
-  await options(page).getByRole("button", { name: "Show more" }).click();
+  const last = page.locator(".common-choice-row").last();
+  await expect(page.locator(".common-choice-row")).toHaveCount(40);
+  await last.scrollIntoViewIfNeeded();
+  await expect(page.locator(".common-choice-row")).toHaveCount(40);
+  expect(requests.some(({ read }) => read.kind === "input_options")).toBe(false);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect
     .poll(() =>
-      requests.some(({ read }) => read.kind === "input_options" && read.offset === 12),
+      requests.some(({ read }) => read.kind === "input_options" && read.offset === 40),
     )
     .toBe(true);
   await field.fill("Elf");
-  await expect(options(page).getByText("Elf", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Ancestry feat access: Elf, activate to select" }),
+  ).toBeEnabled();
   await field.press("Escape");
   await total(page, 531);
   await expect(page).toHaveURL(current);
@@ -417,43 +490,75 @@ test("only distinct daily feat paths need labels, and shared conditions appear o
     /Choice 1|First daily feat|Eligibility depends/,
   );
   await page.goto(list("classfeatures:W2rwudMNcAxs8VoX"));
-  const first = link(page, "Agile Shield Grip · First daily feat · Level 8 or lower");
-  const second = link(
-    page,
-    "Agile Shield Grip · Second daily feat · Level 14 or lower",
-  );
-  await expect(first).toBeVisible();
-  await expect(second).toBeVisible();
-  expect(await first.getAttribute("href")).not.toBe(await second.getAttribute("href"));
-  await expect(offers).not.toContainText("No additional requirements");
+  const first = link(page, "First daily feat");
+  const second = link(page, "Second daily feat");
+  await expect(link(page, "Ultimate Flexibility")).toBeVisible();
+  await expect(link(page, "Agile Shield Grip")).toHaveCount(0);
+  for (const [offer, cap, count] of [
+    [first, 8, 69],
+    [second, 14, 102],
+  ] as const) {
+    const row = offer.locator("xpath=ancestor::li[1]");
+    await expect(row).toContainText("Leads to " + count + " options");
+    await expect(row).toContainText("Up to level " + cap);
+    await offer.click();
+    const optionsList = page.getByRole("region", { name: "Options", exact: true });
+    await expect(
+      optionsList.locator(
+        "li.record-progression__relation,ul.record-progression__relations > li",
+      ),
+    ).toHaveCount(count);
+    const level = optionsList.getByRole("combobox", { name: "Maximum level" });
+    await level.click();
+    await options(page)
+      .getByText(cap === 8 ? "Up to level 14" : "Up to level 8", { exact: true })
+      .click();
+    const through = page
+      .getByText("Through", { exact: false })
+      .filter({ has: link(page, "Improved Flexibility") });
+    await expect(
+      optionsList.locator("ul.record-progression__relations > li"),
+    ).toHaveCount(cap === 8 ? 102 : 69);
+    if (cap === 8) await expect(through).toHaveCount(0);
+    else await expect(through).toBeVisible();
+    await level.click();
+    await options(page).getByText("Any level", { exact: true }).click();
+    await expect(
+      optionsList.locator("ul.record-progression__relations > li"),
+    ).toHaveCount(117);
+    await expect(page).not.toHaveURL(/scope=/);
+    await page.goBack();
+    await page.goBack();
+    await expect(
+      optionsList.locator("ul.record-progression__relations > li"),
+    ).toHaveCount(count);
+    await page.goBack();
+    await expect(offer).toBeFocused();
+  }
 });
 
 test("Shadow Illusion uses its offered level in each archetype collection while retaining its printed level", async ({
   page,
 }) => {
   test.setTimeout(60_000);
-  await page.goto(list("feats-srd:C4m59yjuDmZLnTqu"));
-  const memberships = page.getByRole("region", { name: "Belongs to", exact: true });
-  for (const [name, level] of [
-    ["Shadowcaster", 14],
-    ["Shadowdancer", 12],
+  for (const [key, level] of [
+    ["feats-srd:ncrNQcwm4gOQRAA3", 14],
+    ["feats-srd:1AgirzUGkyDdmENy", 12],
   ] as const) {
-    const path = memberships.getByRole("link", {
-      name: name + " archetype feats",
-      exact: true,
-    });
+    await page.goto(list(key));
+    const path = link(page, "Archetype feats");
     await path.press("Enter");
     const members = page.getByRole("region", { name: "Options", exact: true });
     const group = members.getByRole("list", { name: "Level " + level, exact: true });
     const illusion = group.getByRole("link", { name: "Shadow Illusion", exact: true });
     await expect(illusion).toBeVisible();
     const row = illusion.locator("xpath=ancestor::li[1]");
-    await expect(row).toHaveAttribute("aria-current", "true");
+    await expect(row).not.toHaveAttribute("aria-current", "true");
     if (level === 14) {
       await expect(row).toContainText("Offered level 14");
       await expect(row).toContainText("Printed level 12");
     } else {
-      await expect(row).toContainText("Level 12");
+      await expect(group).toHaveAccessibleName("Level 12");
       await expect(row).not.toContainText("Printed level");
     }
     const heading = members.getByRole("heading", { name: "Options", exact: true });
@@ -475,39 +580,20 @@ test("Shadow Illusion uses its offered level in each archetype collection while 
   }
 });
 
-test("an earlier class excludes its own dedication across a copied path and both views", async ({
+test("Ancient Elf explains the class restriction without an inventory question", async ({
   page,
 }) => {
   await page.goto(list("heritages:Nd9hdX8rdYyRozw8"));
-  await total(page, 29);
   const rule = page.getByText(/^Choose a multiclass dedication for a different class/);
   await expect(rule).toHaveCount(1);
   await expect(link(page, "Wizard Dedication")).toBeVisible();
-  await select(page, "Your class", "Wizard");
-  await total(page, 28);
-  await expect(link(page, "Wizard Dedication")).toHaveCount(0);
-  await expect(link(page, "Fighter Dedication")).toBeVisible();
-  const selected = page.url();
-  await page.goto("about:blank");
-  await page.goto(selected);
-  await total(page, 28);
-  await expect(link(page, "Wizard Dedication")).toHaveCount(0);
-  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
-  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(picker(page, "Your class")).toHaveCount(0);
+  await page.getByText("Graph", { exact: true }).click();
   await expect(
-    inspector.getByRole("button", { name: "Draw Fighter Dedication in graph" }),
+    page.getByRole("button", { name: "Draw Wizard Dedication in graph" }),
   ).toBeVisible();
-  await expect(
-    inspector.getByRole("button", { name: "Draw Wizard Dedication in graph" }),
-  ).toHaveCount(0);
   await expect(rule).toHaveCount(1);
-  await select(page, "Your class", "Fighter");
-  await expect(
-    inspector.getByRole("button", { name: "Draw Wizard Dedication in graph" }),
-  ).toBeVisible();
-  await expect(
-    inspector.getByRole("button", { name: "Draw Fighter Dedication in graph" }),
-  ).toHaveCount(0);
+  await expect(picker(page, "Your class")).toHaveCount(0);
 });
 
 test("Through the Gate keeps independent options and both elements on reload", async ({
@@ -533,53 +619,38 @@ test("Through the Gate keeps independent options and both elements on reload", a
   await total(page, 11);
 });
 
-test("a copied member restores both earlier implements on the right benefit and the exact choice in reverse", async ({
+test("Implement benefits retain their requirements without asking for inventory", async ({
   page,
 }) => {
-  await page.goto(list("classfeatures:Z8WpDAdAXyefLB7Q"));
-  await select(page, "Earlier implements", "Amulet");
-  await total(page, 10);
-  await link(page, "Bell").click();
-  await expect(page.getByRole("heading", { name: "Bell", level: 1 })).toBeVisible();
-  const back = link(page, "Choose an implement");
-  await expect(back).toBeVisible();
-  const member = page.url();
-  await page.reload();
-  await expect(
-    page.getByText(/^Choose a different option from the ones you already have/),
-  ).toHaveCount(1);
-  await back.click();
-  await total(page, 10);
-  await expect(link(page, "Amulet")).toHaveCount(0);
-  await expect(link(page, "Bell")).toBeVisible();
-  await page.goto(member);
-  await link(page, "Implement Adept").first().click();
-  await total(page, 2);
-  for (const name of ["Amulet", "Bell"])
-    await expect(link(page, "Adept Benefit (" + name + ")")).toBeVisible();
-  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
-  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-  for (const name of ["Amulet", "Bell"])
-    await expect(
-      inspector.getByText("Adept Benefit (" + name + ")", { exact: true }).first(),
-    ).toBeVisible();
+  for (const [record, requirement] of [
+    ["classfeatures:Obm4ItMIIr0whYeO", "Choose one of your implements to upgrade."],
+    [
+      "classfeatures:ZEUxZ4Ta1kDPHiq5",
+      "Gain the adept benefit of the implement that doesn't yet have one.",
+    ],
+  ]) {
+    await page.goto(list(record));
+    await expect(page.getByText(requirement, { exact: true })).toBeVisible();
+    await expect(controls(page)).toHaveCount(0);
+    for (const name of ["Amulet", "Bell"])
+      await expect(link(page, "Adept Benefit (" + name + ")")).toBeVisible();
+    await page.getByText("Graph", { exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "Selected graph entry" });
+    await expect(panel.getByText(requirement, { exact: true })).toBeVisible();
+    await expect(controls(page)).toHaveCount(0);
+  }
 });
 
-test("an adopted ancestry pool can return to the provider's restricted choice", async ({
+test("Adopted Ancestry opens Elf feats without asserting ancestry or offering heritages", async ({
   page,
 }) => {
   await page.goto(list(adopted));
-  await select(page, "Your ancestry", "Human");
-  await expect(link(page, "Human")).toHaveCount(0);
+  await expect(link(page, "Human")).toBeVisible();
+  await expect(controls(page)).toHaveCount(0);
   await link(page, "Elf").click();
-  const general = link(page, "View full Elf progression");
-  await expect(general).toBeVisible();
+  await expect(link(page, "View full Elf progression")).toBeVisible();
   await page.reload();
-  await expect(general).toBeVisible();
-  await controls(page)
-    .getByRole("link", { name: "Choose an ancestry", exact: true })
-    .click();
-  await expect(controls(page)).toContainText("Human");
-  await expect(link(page, "Elf")).toBeVisible();
-  await expect(link(page, "Human")).toHaveCount(0);
+  await expect(link(page, "View full Elf progression")).toBeVisible();
+  await expect(link(page, "Elf heritages")).toHaveCount(0);
+  await expect(link(page, "Adopted Ancestry").first()).toBeVisible();
 });

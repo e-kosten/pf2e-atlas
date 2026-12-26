@@ -7508,7 +7508,6 @@ export type ProgressionLinkRole = typeof ProgressionLinkRole[keyof typeof Progre
 
 export const ProgressionLinkRole = {
   pool: 'pool',
-  membership: 'membership',
   decision: 'decision',
   provider: 'provider',
   fact: 'fact',
@@ -8395,6 +8394,8 @@ export interface ProgressionInputView {
   origin?: string;
   placeholder: string;
   selected: ProgressionInputOptionView[];
+  /** @minimum 0 */
+  total: number;
 }
 
 export interface ProgressionSearchAction {
@@ -8505,10 +8506,11 @@ export interface ProgressionPathContextView {
   exits?: ProgressionLinkView[];
   label?: string;
   /** @minimum 0 */
-  membership_offset?: number;
-  memberships?: ProgressionLinkView[];
+  maximum_level?: number;
+  /** @items.minimum 0 */
+  maximum_levels?: number[];
   /** @minimum 0 */
-  next_membership_offset?: number;
+  offer_maximum?: number;
   /** @minimum 0 */
   option_count?: number;
   pools?: ProgressionLinkView[];
@@ -8680,8 +8682,6 @@ export type ProgressionResult = ProgressionMatchesView & {
 export type ProgressionSubjectRead = {
   edit?: ProgressionInputEdit;
   kind: 'path_context';
-  /** @minimum 0 */
-  membership_offset?: number;
   subject: ProgressionSubject;
 } | {
   input: string;
@@ -8731,6 +8731,8 @@ export type ProgressionSubjectResult = {
   offset: number;
   options: ProgressionInputOptionView[];
   query: string;
+  /** @minimum 0 */
+  total: number;
 } | {
   active?: ProgressionChoiceSourceView;
   kind: 'choice_overview';

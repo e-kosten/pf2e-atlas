@@ -516,24 +516,31 @@ another class doesn't make Wizard your class.
 In **Ancestral Paragon**, add **Human** and **Elf** under **Ancestry feat
 access** to see both sets together. A feat in both counts once. Remove a
 tag to keep the other set. **Clear** returns to the broader list. When a
-path already supplies an answer, you can see where it came from. For example,
-open **Psychic Dedication** and choose **The Tangible Dream**, then **Shield**.
-Follow **Psi Development** to see **Figment** and **Imaginary Weapon**. You
-can also start at **Psi Development** and supply those earlier choices there.
-Changing the mind clears an earlier pick that no longer fits. **Back**
-restores your previous visit.
+path already supplies an answer, you can see where it came from.
 
-For **Ancient Elf**, set **Your class** to **Wizard**. Wizard Dedication
-drops out of the choices. Switching to **Fighter** brings it back and
-removes Fighter Dedication instead. Other conditions, such as meeting a
-feat’s prerequisites, still apply.
+In **Psychic Dedication**, use **Conscious mind** to filter the cantrips.\nSelect **The Tangible Dream**. Go straight
+to **Psi Development** to compare three cantrips. Or open **Shield** from
+the dedication and follow **Continue to Psi Development**. That leaves
+**Figment** and **Imaginary Weapon**. Opening Shield from Search has no
+effect on the choice. Changing the mind clears an earlier pick that no
+longer fits. **Back** restores the previous visit.
+
+Look for restrictions beside the choices. **Ancient Elf** shows the
+multiclass dedications together and explains that you need a different
+class. You can compare them without entering your current class.
 
 Try **Elf** under **Adopted Ancestry**. Its title opens **Elf feats** through
 that feat. The book beside it opens the ancestry rules. **Browse all Elf
 feats** leaves the current route. **View full Elf progression** also shows
-heritages, which Adopted Ancestry doesn't give you. To work backwards from a
-feat such as **Reach Spell**, follow a collection under **Belongs to** to
-compare the sources that offer the feat. Other members remain browsable.
+heritages, which Adopted Ancestry doesn't give you.
+
+In Graph, the downstream arrow on **Improved Flexibility** draws **Ultimate\nFlexibility** and both daily feat choices. Follow **First daily feat** or **Second daily
+feat** to **Fighter class feats**. The maximum starts at 8 for the first
+and 14 for the second. Lower it to compare feats up to a particular level.
+Raise it past the offer or choose **Any level** to browse the ordinary
+pool. **Back** restores the offer. Class, general and skill feat pools all
+work this way. On a class record, the level filter still selects a single
+level.
 
 List follows one path at a time. In Graph, draw **Reach Spell** from the
 Wizard choices, then try **Fighter**. You can return to the Wizard path and

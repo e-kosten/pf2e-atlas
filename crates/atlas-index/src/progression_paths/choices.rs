@@ -74,6 +74,8 @@ impl BuildCatalog {
 
 #[derive(Default)]
 pub struct BuildOptions {
+    /// Distinct non-empty selector offers that have their own destinations.
+    pub separate_offers: usize,
     pub elective: BTreeSet<RecordKey>,
     /// Dependents suppressed solely by the source's starting award.
     pub automatic: BTreeSet<RecordKey>,
@@ -425,7 +427,7 @@ impl SqliteIndexReader {
           pairs AS (
             SELECT source,target,CASE kind WHEN 'prerequisite' THEN 0 WHEN 'class_archetype_dedication' THEN -2
              WHEN 'fixed_grant' THEN -1 WHEN 'scheduled_grant' THEN -1 ELSE 1 END role
-            FROM connections
+            FROM connections WHERE kind <> 'slot'
             UNION ALL SELECT e.referenced_record_id,e.target_record_id,0 FROM wanted w
                 JOIN progression_edges e ON e.referenced_record_id=w.id WHERE e.kind='prerequisite'
             UNION ALL SELECT e.source_record_id,e.target_record_id,iif(e.role='offers',1,-1)
@@ -447,13 +449,19 @@ impl SqliteIndexReader {
           )
           SELECT s.key,t.key,max(p.role),min(p.role),max(p.role=0),t.level=1 FROM wanted s JOIN pairs p ON p.source=s.id
             JOIN records t ON t.record_id=p.target WHERE p.source<>p.target GROUP BY s.id,t.record_id
-            HAVING max(p.role)=1 OR (max(p.role)=0 AND min(p.role)>-2)");
+            HAVING max(p.role)=1 OR (max(p.role)=0 AND min(p.role)>-2)
+          UNION ALL SELECT s.key,NULL,count(DISTINCT c.witness),0,0,0
+            FROM wanted s JOIN connections c ON c.source=s.id WHERE c.kind='slot' GROUP BY s.id");
         self.count_statement();
         let mut stmt = self.native()?.prepare_cached(&sql)?;
         let mut rows = stmt.query(params_from_iter(args))?;
         let mut map: BTreeMap<RecordKey, BuildOptions> = BTreeMap::new();
         while let Some(row) = rows.next()? {
             let entry = map.entry(indexed_key(row.get(0)?)?).or_default();
+            if matches!(row.get_ref(1)?, rusqlite::types::ValueRef::Null) {
+                entry.separate_offers = row.get(2)?;
+                continue;
+            }
             let target = indexed_key(row.get(1)?)?;
             if row.get::<_, bool>(4)? {
                 entry.dependents.insert(target.clone());

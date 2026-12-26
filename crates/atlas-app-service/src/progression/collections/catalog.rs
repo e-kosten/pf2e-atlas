@@ -53,7 +53,7 @@ pub(super) fn titles<'a>(
         let title = match key {
             PoolKey::Ancestry(t) => format!("{} feats", trait_name(t)),
             PoolKey::Heritages(r) => format!("{} heritages", name(r)?),
-            PoolKey::Class(r) => format!("{} feats", name(r)?),
+            PoolKey::Class(r) => format!("{} class feats", name(r)?),
             PoolKey::Archetype(r) => format!(
                 "{} archetype feats",
                 name(r)?.trim_end_matches(" Dedication")

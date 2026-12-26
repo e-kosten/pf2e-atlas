@@ -201,6 +201,13 @@ attachment exposes the history controls in the workspace header.
 ## Browser/backend compatibility
 
 Progression projects the same prepared decisions into browser and CLI JSON.
+Protocol revision 48 interprets a browsable multi-slot feat offer as
+separate destinations. A path edit can return an ordinary pool when a
+maximum widens past the offer. The response envelope echoes the request
+scope and the returned context identifies the resulting visit. Only
+projected inputs accept manual answers. A stale link that relies on a
+retired manual answer uses the existing unavailable-path response.
+
 Protocol revision 47 ranks exact companion subjects alongside matching records
 in the Progression finder. The browser requests immediate companion relations
 and browsable ancestry choices. Record clients can still request the complete

@@ -368,17 +368,15 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
   );
   const entry = page.getByRole("complementary", { name: "Selected graph entry" });
   const incoming = entry.getByRole("region", {
-    name: "Incoming connections",
+    name: "Prerequisites",
     exact: true,
   });
   const retry = incoming.getByRole("button", {
-    name: "Retry incoming connections",
+    name: "Retry prerequisites",
     exact: true,
   });
-  const membership = incoming
-    .getByRole("region", { name: "Belongs to" })
-    .getByRole("link", { name: "Medic archetype feats", exact: true });
-  await expect(membership).toBeVisible();
+  const membership = entry.getByRole("region", { name: "Belongs to" });
+  await expect(membership).toHaveCount(0);
   await expect(retry).toBeVisible();
   const prerequisite = entry
     .getByRole("region", { name: "Prerequisites" })
@@ -394,7 +392,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
     await retry.click();
     await retryRequested.promise;
     await expect(prerequisite).toBeVisible();
-    await expect(membership).toBeVisible();
+    await expect(membership).toHaveCount(0);
     release.resolve();
     await expect(
       entry
@@ -405,14 +403,10 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
         }),
     ).toBeVisible();
     await expect(retry).toBeHidden();
-    await expect(membership).toBeVisible();
-    // Recovery follows the prerequisite. Membership is a separate, deliberate draw.
-    await incoming
-      .getByRole("button", { name: "Draw Medic archetype feats in graph" })
-      .click();
+    await expect(membership).toHaveCount(0);
     await expect(
-      incoming.getByRole("button", { name: "Follow Medic archetype feats in graph" }),
-    ).toBeVisible();
+      entry.getByRole("button", { name: "Draw Medic archetype feats in graph" }),
+    ).toHaveCount(0);
     await expect(
       page.getByRole("button", {
         name: "Expand prerequisites for Doctor's Visitation",

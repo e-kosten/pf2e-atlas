@@ -7,21 +7,12 @@
 use super::*;
 use atlas_record::progression::decisions::Decision;
 use atlas_search::BuildRoute;
-use choices::qualifications::{self, HAG, MYSTERY, SPEAKER};
+use choices::qualifications::{self, HAG, SPEAKER};
 
-const GOBLIN: &str = "goblin-heritages";
-const SURKI: &str = "surki-heritages";
-const LINEAGE: &str = "nephilim-lineages";
 const ELEMENTS: &str = "kinetic-elements";
 const INSTINCT: &str = "dedication-instinct";
-const MY_MYSTERY: &str = "own-mystery";
 const MY_SPEAKER: &str = "centaur-speaker";
 const MOTHER: &str = "mother-hag";
-const MODIFICATIONS: &str = "earlier-modifications";
-const BREAKTHROUGH: &str = "classfeatures:78HIjRbGoONMpF31";
-const REVOLUTIONARY: &str = "classfeatures:tXbadIT3LzwuSR19";
-const MANIFOLD: &str = "feats-srd:4osf0dNeZ19KBoTb";
-
 pub(in crate::progression::paths) fn local_key(
     owner: &RecordKey,
     decision: &Decision,
@@ -30,17 +21,11 @@ pub(in crate::progression::paths) fn local_key(
         return None;
     }
     match decision.mode {
-        Terms::GoblinHeritage => Some(GOBLIN),
-        Terms::Surki => Some(SURKI),
-        Terms::Lineage => Some(LINEAGE),
-        Terms::Multiclass => Some(CLASS),
         Terms::Kinetic => Some(ELEMENTS),
         Terms::InstinctAbility => Some(INSTINCT),
         Terms::Literal => match owner.to_string().as_str() {
             SPEAKER => Some(MY_SPEAKER),
             HAG => Some(MOTHER),
-            MYSTERY => Some(MY_MYSTERY),
-            BREAKTHROUGH | REVOLUTIONARY | MANIFOLD => Some(MODIFICATIONS),
             _ => None,
         },
         _ => None,
@@ -48,114 +33,39 @@ pub(in crate::progression::paths) fn local_key(
 }
 
 pub(super) enum Restriction {
-    Owned,
-    Different(BTreeMap<RecordKey, String>),
     Requires(BTreeMap<RecordKey, BTreeSet<String>>),
     Only(String),
 }
 impl Restriction {
     fn permits(&self, key: &RecordKey, values: &BTreeSet<String>) -> bool {
         match self {
-            Self::Owned => !values.contains(&key.to_string()),
-            Self::Different(pairs) => pairs.get(key).is_none_or(|k| !values.contains(k)),
             Self::Requires(pairs) => pairs.get(key).is_none_or(|keys| !keys.is_disjoint(values)),
             Self::Only(value) => values.contains(value),
         }
     }
 }
 
-fn spell_rule(
-    reader: &ChoiceProjection<'_>,
-    route: &BuildRoute,
-    input: &mut Question,
-) -> AppServiceResult<Restriction> {
+fn spell_rule(route: &BuildRoute, input: &mut Question) -> AppServiceResult<Restriction> {
     let provider = route.provider.to_string();
     input.label = match provider.as_str() {
         SPEAKER => "Your speaker tradition",
         HAG => "Your mother’s hag type",
-        MYSTERY => "Your mystery",
         _ => return Err(invalid()),
     }
     .into();
-    let mut different = BTreeMap::new();
-    let mut required = BTreeMap::new();
-    let mut mysteries = BTreeSet::new();
+    let mut required = BTreeMap::<RecordKey, BTreeSet<String>>::new();
     for key in &route.candidates {
-        let Some(origin) = qualifications::spell_origin(&provider, &key.to_string()) else {
-            // Common coven spells have no required hag type.
-            continue;
-        };
-        if provider == MYSTERY {
-            let mystery = RecordKey::parse(origin.answer).map_err(|_| invalid())?;
-            if reader
-                .catalog
-                .members
-                .get(&mystery)
-                .is_some_and(|m| m.families.contains(&BuildChoice::Mystery))
-            {
-                mysteries.insert(mystery);
-                different.insert(key.clone(), origin.answer.to_owned());
-            }
-        } else {
+        if let Some(origin) = qualifications::spell_origin(&provider, &key.to_string()) {
             input
                 .values
                 .insert(origin.answer.into(), origin.title.into());
-            required.insert(key.clone(), BTreeSet::from([origin.answer.to_owned()]));
+            required
+                .entry(key.clone())
+                .or_default()
+                .insert(origin.answer.into());
         }
     }
-    if provider == MYSTERY {
-        input.records(reader, &mysteries)?;
-        Ok(Restriction::Different(different))
-    } else {
-        Ok(Restriction::Requires(required))
-    }
-}
-
-fn modifications(
-    reader: &ChoiceProjection<'_>,
-    route: &BuildRoute,
-    input: &mut Question,
-) -> AppServiceResult<Restriction> {
-    let owner = route.provider.to_string();
-    input.label = "Modifications you already have".into();
-    // Initial, breakthrough and Manifold Modifications are distinct slots.
-    // Keep equipment predicates and positive prerequisites as qualifications.
-    input.limit = match owner.as_str() {
-        BREAKTHROUGH => 1,
-        MANIFOLD => 2,
-        REVOLUTIONARY => 3,
-        _ => return Err(invalid()),
-    };
-    let mut prior = BTreeSet::new();
-    for earlier in &reader.catalog.routes {
-        let initial = reader
-            .catalog
-            .members
-            .get(&earlier.provider)
-            .is_some_and(|m| m.families.contains(&BuildChoice::Innovation))
-            && matches!(earlier.decision.mode, Terms::Armor | Terms::Literal);
-        let breakthrough = owner == REVOLUTIONARY
-            && earlier.provider.to_string() == BREAKTHROUGH
-            && earlier.decision.mode == Terms::Literal;
-        if initial || breakthrough {
-            prior.extend(route.candidates.intersection(&earlier.candidates).cloned());
-        }
-    }
-    if owner == REVOLUTIONARY {
-        // Speed Boosters has alternative predicates. Integrated Gauntlet
-        // tests weapon usage, and Tangle Line has a *positive* condition.
-        // None has an unconditional duplicate exclusion for this slot.
-        prior.retain(|key| {
-            !matches!(
-                key.to_string().as_str(),
-                "classfeatures:sTWY6PLqr1X7icgZ"
-                    | "classfeatures:tPL4lrGLCB5XbgeV"
-                    | "classfeatures:WxkZMlETXo165XnC"
-            )
-        });
-    }
-    input.records(reader, &prior)?;
-    Ok(Restriction::Owned)
+    Ok(Restriction::Requires(required))
 }
 
 pub(super) fn question(
@@ -171,30 +81,7 @@ pub(super) fn question(
     }
     let mut input = Question::new(key, "", 1);
     let restriction = match key {
-        MY_MYSTERY | MY_SPEAKER | MOTHER => spell_rule(reader, route, &mut input)?,
-        MODIFICATIONS => modifications(reader, route, &mut input)?,
-        GOBLIN | SURKI | LINEAGE => {
-            input.label = match key {
-                GOBLIN => "Goblin heritages you already have",
-                SURKI => "Surki heritages you already have",
-                _ => "Nephilim lineage feats you already have",
-            }
-            .into();
-            input.limit = candidates.len();
-            input.records(reader, candidates)?;
-            Restriction::Owned
-        }
-        CLASS => {
-            input.label = "Your class".into();
-            let pairs = reader.multiclass_classes(&reader.catalog, candidates)?;
-            input.records(reader, &pairs.values().cloned().collect())?;
-            Restriction::Different(
-                pairs
-                    .into_iter()
-                    .map(|(k, class)| (k, class.to_string()))
-                    .collect(),
-            )
-        }
+        MY_SPEAKER | MOTHER => spell_rule(route, &mut input)?,
         ELEMENTS => {
             // Through the Gate admits every non-impulse plus the impulses
             // of either dedication element. Its level 1–2 domain excludes

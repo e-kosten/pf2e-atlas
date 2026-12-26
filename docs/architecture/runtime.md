@@ -613,8 +613,17 @@ source asks the player to choose. `atlas-index` derives domains, offers and
 their reverse memberships from the admitted selectors, class and ancestry
 families, archetype lists, reviewed decisions and spell predicates. A reverse
 trace narrows providers to witnesses for that member while the pool remains
-browsable. A membership alone can enable the browser progression shortcut.
-The ordinary Has progression predicate and CLI keep their existing meaning.
+browsable. Membership alone does not enable a Progression shortcut or add
+a reverse section. The ordinary Has progression predicate and CLI keep
+their existing meaning.
+
+The provider, source and independent selection slot identify an offer.
+Class, general and skill feat pools accept an optional maximum. The service
+prefills it from the checked selection terms. A lower maximum filters the
+qualified members by printed feat level before paging. A higher maximum or
+clearing a true cap starts an ordinary visit with the requested maximum.
+Only the visit contains this filter. The structural anchor, occurrence and
+underlying count remain stable across filters on the same offer.
 
 The service checks a path against the same reference on every read. It
 resolves the applicable provider and typed inputs before paging. Class
@@ -627,9 +636,14 @@ answer rechecks dependent answers before projecting the new visit.
 A selection can still matter after a step that has no controls of its
 own. Within a verified offer, the service works back from consumers to
 retain only the answers needed along that route. Visiting a step twice
-with the same input and value adds no new support. A trace from a member
-keeps the specific offer and slot that permitted it, including any prior
-selection that excludes a repeat in a later slot.
+with the same input and value adds no new support.
+
+A Finder control identifies a pool, a source of benefits or a condition
+that changes the decision itself. Keep exclusions and prior inventory
+requirements visible without asking the reader to reconstruct a character.
+The receipt of a first cantrip through Psychic Dedication can qualify the
+continuation to Psi Development. Keep that evidence local to the path.
+The ordinary spell and a manually supplied cantrip have no such effect.
 
 Each earlier-choice input has a checked domain and a selection limit.
 A candidate can be excluded by an earlier pick, require a match from
@@ -641,7 +655,11 @@ verified link to an earlier choice remains visible as a condition.
 List and Graph count distinct next decisions. The index reads the requested record
 keys as a set, combines direct and qualified prerequisite references, removes
 mandatory awards for that pair, then includes independent offers. A selector
-contributes its immediate candidates. A shared decision alongside other
+contributes its immediate candidates, except when a declaration offers
+independent slots with separate terms. Count each such offer once, even
+when the pools overlap. Repeated capacity within one offer leaves it a
+single offer. Preserve unrelated routes to the same members.
+A shared decision alongside other
 destinations contributes one link. A sole shared decision shows the distinct
 candidates on that path. Displayed levels, pick limits and independent
 qualifications stay on the corresponding route. A member's own count can

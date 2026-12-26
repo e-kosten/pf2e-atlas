@@ -174,6 +174,11 @@ impl Builder<'_> {
             return Ok(());
         }
         let mut terms = self.reader.selector_terms(None)?;
+        let separate = terms
+            .iter()
+            .filter(|term| term.separate_offers())
+            .map(|term| term.source.record.clone())
+            .collect::<BTreeSet<_>>();
         terms.retain_mut(|term| {
             term.slots.retain(|slot| {
                 selection(slot)
@@ -190,6 +195,7 @@ impl Builder<'_> {
                     mechanism: Box::new(domain.mechanism.clone()),
                 };
                 let mut offer = PoolOffer::new(domain.source.record.clone(), source);
+                offer.separate_slot = separate.contains(&offer.provider);
                 offer.members = members;
                 self.result
                     .pools

@@ -11,7 +11,7 @@ import type {
   ProgressionRequirementView,
   ProgressionView,
 } from "../../generated/atlas";
-import { emptyPathContext, membershipContextPage } from "../../test/progression";
+import { emptyPathContext } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
 import type { GraphContents } from "./progressionGraphModel";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
@@ -691,40 +691,6 @@ it("draws confirmed pool members during a delayed continuation and retries only 
     ]);
   } finally {
     release();
-    graph.close();
-  }
-});
-
-it("keeps the first incoming memberships while retrying only their missing page", async () => {
-  const reads: number[] = [];
-  getProgression.mockImplementation(emptyBranch);
-  getProgressionSubject.mockImplementation(
-    async (request: ProgressionSubjectRequest): Promise<ProgressionSubjectResponse> => {
-      if (request.read.kind !== "path_context") throw new Error("Unexpected read");
-      const offset = request.read.membership_offset ?? 0;
-      reads.push(offset);
-      if (offset && reads.length === 2) throw new Error("Membership page failed");
-      return membershipContextPage(request);
-    },
-  );
-  const graph = runGraph(graphRoot());
-  const branch = () => graph.result.current.inspection.get("up");
-  const labels = () => branch()?.rows.map((row) => row.choice.label);
-  try {
-    await waitFor(() =>
-      expect(branch()?.error?.message).toBe("Membership page failed"),
-    );
-    expect(labels()).toHaveLength(12);
-    act(() => graph.result.current.retryInspection("up"));
-    await waitFor(() => expect(labels()).toHaveLength(25));
-    expect(branch()?.rows[24].choice.item.target).toEqual({
-      kind: "pool",
-      key: "pool:25",
-      visit_scope: "membership:25",
-    });
-    expect(branch()?.error).toBeUndefined();
-    expect(reads).toEqual([0, 12, 12, 24]);
-  } finally {
     graph.close();
   }
 });

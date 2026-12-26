@@ -86,6 +86,8 @@ fn progression_page_limit(read: &ProgressionRead, list_page: bool) -> AppService
 
 #[derive(Default, Clone)]
 struct PageOptions {
+    // CLI access entries expose this flag. Flat Finder candidates don't expand.
+    include_access_dependents: bool,
     include_build_choices: bool,
     include_option_counts: bool,
     visit_scope: Option<String>,
@@ -109,6 +111,7 @@ impl AtlasAppService {
             request.read,
             Some(request.artifact_generation),
             PageOptions {
+                include_access_dependents: false,
                 include_build_choices: request.include_build_choices,
                 include_option_counts: request.include_option_counts,
                 visit_scope: request.visit_scope,
@@ -136,7 +139,10 @@ impl AtlasAppService {
             subject,
             read,
             expected_generation,
-            PageOptions::default(),
+            PageOptions {
+                include_access_dependents: true,
+                ..Default::default()
+            },
             execution,
         )
     }
@@ -401,10 +407,6 @@ impl AtlasAppService {
             if let Some(current) = &projection {
                 choices::record(current, &key, binding, &options, &mut result)?;
                 paths::forward::attach(current, &key, &mut result, options.include_option_counts)?;
-                paths::slots::attach(
-                    &mut result,
-                    resolution.as_ref().and_then(|r| r.first.as_ref()),
-                )?;
             }
             let mut prerequisite_branches = include_branches
                 .then(|| prerequisite_branches::project(retrieval, &key, &mut result))
@@ -1107,6 +1109,7 @@ fn render_page(
     subject: Option<&str>,
     mut selection: page::Selection,
 ) -> AppServiceResult<ProgressionPageView> {
+    selection.expandable_neighbors = true;
     selection.neighbors = members.iter().map(|row| row.key.clone()).collect();
     let mut inputs = qualification::project(
         retrieval,
@@ -1179,7 +1182,14 @@ struct RequirementProjection<'a> {
 
 impl<'a> RequirementProjection<'a> {
     fn load(retrieval: &'a AtlasRetrievalService, keys: &[RecordKey]) -> AppServiceResult<Self> {
-        Ok(Self::load_selected(retrieval, keys, BTreeSet::new(), BTreeMap::new())?.0)
+        Ok(Self::load_selected(
+            retrieval,
+            keys,
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeSet::new(),
+        )?
+        .0)
     }
 
     fn load_selected(
@@ -1187,6 +1197,7 @@ impl<'a> RequirementProjection<'a> {
         keys: &[RecordKey],
         mut named: BTreeSet<RecordKey>,
         mut summaries: BTreeMap<RecordKey, SourceRecordSummary>,
+        expandable: BTreeSet<RecordKey>,
     ) -> AppServiceResult<(Self, BTreeMap<RecordKey, SourceRecordSummary>)> {
         let records = retrieval.read_progressions(keys)?;
         let targets = prerequisite_targets(records.values());
@@ -1203,7 +1214,7 @@ impl<'a> RequirementProjection<'a> {
             .collect();
         let branch_keys = targets
             .into_iter()
-            .chain(keys.iter().cloned())
+            .chain(expandable)
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();

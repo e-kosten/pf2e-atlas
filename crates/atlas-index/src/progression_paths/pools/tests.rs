@@ -100,18 +100,33 @@ fn pool_inventory() {
     assert_eq!(slots[0].members.intersection(&slots[1].members).count(), 69);
     let sudden = id("feats-srd:qQt3CMrhLkUV1wCv");
     let single = BTreeSet::from([sudden.clone()]);
-    let page = reader
+    let flat = reader
         .selection_pool_page(&flex, 0, 12, true, Some(&single))
+        .unwrap();
+    assert!(flat.entries.is_empty());
+    let page = reader
+        .selection_pool_page(&flex, 0, 12, false, Some(&single))
         .unwrap();
     assert!(!page.has_more);
     assert_eq!(page.entries.len(), 1);
     assert_eq!(page.entries[0].len(), 2);
-    let graph = reader
+    let browsed = reader
         .read_progression_paths(
             &flex,
             SourceRelationshipDirection::Outgoing,
             (0, 12),
             true,
+            Some(&catalog),
+            Some(&single),
+        )
+        .unwrap();
+    assert!(browsed.entries.iter().all(|e| e.record_key != sudden));
+    let graph = reader
+        .read_progression_paths(
+            &flex,
+            SourceRelationshipDirection::Outgoing,
+            (0, 12),
+            false,
             Some(&catalog),
             Some(&single),
         )
@@ -226,6 +241,21 @@ fn pool_inventory() {
         );
         assert_eq!(reader.read_metrics().source_body_decodes, 0);
         assert_eq!(actual.pools.keys().collect::<BTreeSet<_>>(), expected);
+        reader.reset_read_metrics();
+        let offered = reader
+            .progression_pools(&focused, PoolQuery::Provider(record))
+            .unwrap();
+        assert_eq!(
+            offered.pools.keys().collect::<BTreeSet<_>>(),
+            all.from_provider(record)
+                .map(|(key, _)| key)
+                .collect::<BTreeSet<_>>()
+        );
+        assert!(
+            reader.read_metrics().sql_statements <= 26,
+            "bounded offer joins for {record}"
+        );
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
         for (key, pool) in &actual.pools {
             assert_eq!(pool.members, all.pools[key].members);
             assert!(pool.offers == all.pools[key].offers, "{key:?} via {record}");
@@ -498,11 +528,14 @@ fn legacy_catalog_and_selector_evidence() {
     let terms = reader.selector_terms(None).unwrap();
     assert_eq!(terms.len(), 8);
     for term in terms {
+        // Multi-slot Finder visits are separate destinations. Compare each
+        // with the underlying candidate relation used by CLI and Search.
+        let browse = !term.separate_offers();
         let key = term.source.record;
         let mut expected = vec![];
         for offset in (0..).step_by(72) {
             let page = reader
-                .selection_pool_page(&key, offset, 72, true, None)
+                .selection_pool_page(&key, offset, 72, browse, None)
                 .unwrap();
             expected.extend(page.entries.into_iter().flatten());
             if !page.has_more {

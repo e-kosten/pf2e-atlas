@@ -36,6 +36,7 @@ import {
   requirementItemId,
   shownDependents,
   witnessId,
+  isGraphShortcut,
   type GraphChoice,
   type GraphContents,
   type GraphDirection,
@@ -809,6 +810,8 @@ export function inspectorGroups(
         !selectedItem?.decision
       )
         return section("contributes_to");
+      if (!incoming && choice.memberLevel !== undefined)
+        return section("direct_options");
       return accessSection(choice.route, incoming, family, choice.fromLink);
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
@@ -977,10 +980,7 @@ export function sectionOptions(
       choice.kind === "access" && direction === "down"
         ? (choice.route.path?.answer ?? key)
         : key;
-    if (!(
-      choice.kind === "access" &&
-      (choice.route.path?.shortcut || choice.inlineDecision)
-    )) {
+    if (!isGraphShortcut(choice)) {
       answers.add(answer);
       if (row.connector || row.matchedMember) drawn.add(answer);
     }

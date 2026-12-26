@@ -236,8 +236,7 @@ impl AtlasAppService {
                             | "background"
                     )
                 })
-                && crate::progression::choices::has_progression(
-                    r,
+                && crate::progression::choices::available(
                     &r.build_catalog(
                         Some(&std::collections::BTreeSet::from([detail
                             .source
@@ -251,7 +250,7 @@ impl AtlasAppService {
                             .is_some_and(|s| s == "ancestry"),
                     )?,
                     detail.source.key(),
-                )?
+                )
             {
                 view.progression = Some(atlas_app_model::RecordProgressionHintView {
                     inline_links: vec![],

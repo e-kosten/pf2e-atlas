@@ -61,6 +61,10 @@ fn collections_are_independent_of_offers_and_selector_limits() {
     let reader = crate::test_support::open_reader(&path).unwrap();
     let catalog = BuildCatalog::default();
     let overlap = key("skillfeatgeneral");
+    let offered = reader
+        .progression_pools(&catalog, PoolQuery::Provider(&overlap))
+        .unwrap();
+    assert!(offered.pools.is_empty());
     let pools = reader
         .progression_pools(&catalog, PoolQuery::Record(&overlap))
         .unwrap();

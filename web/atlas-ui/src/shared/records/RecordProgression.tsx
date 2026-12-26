@@ -41,7 +41,7 @@ import {
 } from "./progressionSections";
 import { ProgressionOutcomes, SpellPoolLink } from "./ProgressionOutcomes";
 import { ProgressionCasting } from "./ProgressionCasting";
-import { Select } from "antd";
+import { ProgressionFeatLevelPicker, PoolMaximum } from "./ProgressionLevelPicker";
 import {
   lazy,
   Suspense,
@@ -86,7 +86,7 @@ import {
   isArtifactGenerationChanged,
   useRejectedReferenceGeneration,
 } from "../queries/referenceQueries";
-import { LoadingStatus, useDelayedLoading } from "../ui/LoadingStatus";
+import { LoadingStatus } from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { connectionRuleLink } from "./progressionRuleLinks";
@@ -1125,46 +1125,6 @@ function useFeatLevelReveal() {
   return [heading, rememberSelection, reveal] as const;
 }
 
-function ProgressionFeatLevelPicker({
-  label,
-  value,
-  options,
-  loading,
-  requestedValue,
-  loadingLabel = "Loading feats…",
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  loading: boolean;
-  requestedValue: string;
-  loadingLabel?: string;
-  onChange: (value: string) => void;
-}) {
-  const request = useMemo(() => ({ requestedValue }), [requestedValue]);
-  const showLoading = useDelayedLoading(loading, request);
-  return (
-    <>
-      <Select<string>
-        aria-label={label}
-        className="record-progression__feat-level"
-        loading={showLoading}
-        listHeight={396}
-        virtual={false}
-        value={value}
-        options={options}
-        onSelect={onChange}
-      />
-      {showLoading && (
-        <span className="sr-only" role="status">
-          {loadingLabel}
-        </span>
-      )}
-    </>
-  );
-}
-
 function FeatLevelSection({
   title,
   pickerLabel,
@@ -1709,7 +1669,9 @@ function connectionParts(
                   >
                     <SpellPoolLink route={route} />
                     <Qualifications notes={neighbor.qualifications} />
-                    <ListLinks links={neighbor.facts} />
+                    {!(direction === "outgoing" && comparesOptions(route)) && (
+                      <ListLinks links={neighbor.facts} />
+                    )}
                     <AccessQualifications
                       occurrences={siblings ?? ("mechanism" in route ? [route] : [])}
                       ordinaryRead={read}
@@ -2026,6 +1988,11 @@ export function ChoiceOptions({
       provider={provider}
       first={first}
       tracedMember={path.data?.traced_member}
+      maximum={
+        path.data?.maximum_levels?.length ? (
+          <PoolMaximum target={owner} context={path.data} />
+        ) : undefined
+      }
       level={view.featLevel}
       onLevel={(featLevel) =>
         client.setQueryData<ProgressionViewState>(viewKey, (prior) => ({
@@ -2056,10 +2023,12 @@ function DirectOptions({
   context,
   first,
   tracedMember,
+  maximum,
   level,
   onLevel,
 }: {
   owner: ProgressionTarget;
+  maximum?: ReactNode;
   tracedMember?: string;
   level?: ProgressionFeatLevel;
   onLevel?: (level: ProgressionFeatLevel) => void;
@@ -2086,7 +2055,9 @@ function DirectOptions({
   }
   const levels = [...groups.keys()].sort((a, b) => (a ?? Infinity) - (b ?? Infinity));
   const selected =
-    level !== undefined && level !== "any" && groups.has(level) ? level : "any";
+    !maximum && level !== undefined && level !== "any" && groups.has(level)
+      ? level
+      : "any";
   const value = String(selected ?? "unlisted");
   const shown = selected === "any" ? levels : [selected];
   const body = (
@@ -2136,7 +2107,11 @@ function DirectOptions({
                           ? "Selected member"
                           : undefined
                       }
-                      level={offered ? undefined : level}
+                      level={
+                        offered || (selected === "any" && levels.length > 1)
+                          ? undefined
+                          : level
+                      }
                       facts={
                         offered
                           ? [
@@ -2145,9 +2120,9 @@ function DirectOptions({
                             ]
                           : undefined
                       }
+                      optionRow
                       result={entry}
                       caption={captionFor({ ...entry, label: title })}
-                      direction={entry.has_prerequisite_dependents ? "down" : undefined}
                       requirements={
                         requirements.kind === "included" ? requirements.tree : undefined
                       }
@@ -2183,7 +2158,8 @@ function DirectOptions({
       title={describeSection("direct_options").title}
       sectionKey="direct_options"
       controls={
-        levels.length > 1 && (
+        maximum ??
+        (levels.length > 1 && (
           <ProgressionFeatLevelPicker
             label="Option level"
             value={value}
@@ -2202,7 +2178,7 @@ function DirectOptions({
               )
             }
           />
-        )
+        ))
       }
     >
       {body}
@@ -2319,6 +2295,7 @@ function AccessEntry({
       <ProgressionReference
         caption={caption}
         result={entry}
+        optionRow={kind === "feat" || kind === "access_pool"}
         visibleNotes={selectionNotes}
         context={rowContext}
         label={entry.title}
@@ -2936,6 +2913,7 @@ type ReferenceProps = {
   metadata?: ReactNode;
   comparison?: Parameters<typeof ProgressionRelationshipIdentity>[0]["comparison"];
   details?: ReactNode;
+  optionRow?: boolean;
   direction?: "up" | "down";
   upstream?: ReactNode;
 };
@@ -2960,6 +2938,7 @@ function ProgressionReference({
   details,
   direction,
   upstream,
+  optionRow,
 }: ReferenceProps) {
   const branchId = useId();
   const key = JSON.stringify([...context.path, direction]);
@@ -3048,7 +3027,7 @@ function ProgressionReference({
             )}
           />
           <ProgressionWays actions={ways} title={label} visibleNotes={visibleNotes} />
-          <ListLinks links={result?.facts} />
+          {!optionRow && <ListLinks links={result?.facts} />}
           {visibleRequirements.length > 0 && (
             <RequirementProse
               entries={visibleRequirements}

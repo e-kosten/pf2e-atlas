@@ -84,13 +84,15 @@ pub(super) fn destinations<'a>(
     let continuation =
         selected.and_then(|route| super::super::paths::continuation(catalog, route, key));
     let mut inline_choice = None;
+    let offers = ordinary.map_or(0, |o| o.separate_offers);
     let total = if let Some(next) = &continuation {
-        if others.is_empty() && shared.is_empty() {
+        if offers == 0 && others.is_empty() && shared.is_empty() {
             next.count
         } else {
             others.len() + shared.len() + 1
         }
-    } else if others.is_empty()
+    } else if offers == 0
+        && others.is_empty()
         && shared.len() == 1
         && let Some([route]) = shared.values().next().map(Vec::as_slice)
     {
@@ -104,7 +106,7 @@ pub(super) fn destinations<'a>(
         shared,
         local,
         direct,
-        total,
+        total: total + offers,
         inline_choice,
         continuation,
     }

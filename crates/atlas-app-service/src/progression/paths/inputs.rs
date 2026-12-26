@@ -2,17 +2,18 @@
 use super::*;
 mod local;
 pub(super) use local::local_key;
-const PAGE: usize = 12;
+const PAGE: usize = 40;
 const CLASS: &str = "own-class";
 const ACCESS: &str = "ancestry-access";
-const OWN: &str = "own-ancestry";
+
 pub(super) const FAITH: &str = "current-deity";
 
 pub(super) struct Question {
     pub key: String,
+    pub(super) editable: bool,
     label: String,
     limit: usize,
-    values: BTreeMap<String, String>,
+    pub(super) values: BTreeMap<String, String>,
     origin: Option<String>,
     restriction: Option<local::Restriction>,
 }
@@ -20,6 +21,7 @@ impl Question {
     pub(super) fn new(key: &str, label: &str, limit: usize) -> Self {
         Self {
             key: key.into(),
+            editable: true,
             label: label.into(),
             limit,
             values: BTreeMap::new(),
@@ -82,13 +84,12 @@ impl Question {
             placeholder: match self.key.as_str() {
                 ACCESS => "Any ancestry",
                 CLASS => "Any class",
-                OWN => "Select an ancestry",
                 FAITH => "Select a deity",
-                slots::FIRST => "Explore both slots",
-                contributions::PRIOR => "Select a cantrip",
+                "dedication-mind" => "Any conscious mind",
                 _ => "Select…",
             }
             .into(),
+            total: values.len(),
             multiple: self.limit > 1,
             max_selections: (self.limit > 1).then_some(self.limit),
             options,
@@ -106,29 +107,6 @@ pub(super) fn selector(domain: &SelectionDomain) -> Option<&'static str> {
     match selection {
         AccessSelection::OwnClassFeat { .. } => Some(CLASS),
         AccessSelection::ApplicableAncestryFeat { .. } => Some(ACCESS),
-        _ => None,
-    }
-}
-
-pub(super) fn previous(
-    choice: BuildChoice,
-    mode: Terms,
-) -> Option<(&'static str, &'static str, usize)> {
-    use BuildChoice::*;
-    match (choice, mode) {
-        (Ancestry, Terms::Adopted) => Some((OWN, "Your ancestry", 1)),
-        (Muse, Terms::AdditionalMuse) => Some(("muses", "Muses you already have", 16)),
-        (Order, Terms::AdditionalOrder) => Some(("orders", "Orders you already belong to", 16)),
-        (Bloodline, Terms::Borrowed) => Some(("bloodline", "Your bloodline", 1)),
-        (Implement, Terms::Another) => Some(("implements", "Earlier implements", 2)),
-        (Ikon, Terms::Another) => Some(("ikons", "Earlier ikons", 3)),
-        (Blessing, Terms::Another) => Some(("first-blessing", "First blessing", 1)),
-        (Gate, Terms::Another) => Some(("elements", "First kinetic element", 1)),
-        (Gate, Terms::Standard) => Some(("elements", "Earlier elements", 5)),
-        (Deity, Terms::Secondary) => Some((FAITH, "Current deity", 1)),
-        (Tactics, Terms::ExpandedTactics | Terms::HigherTactics) => {
-            Some(("tactics", "Tactics you already have", 64))
-        }
         _ => None,
     }
 }
@@ -184,11 +162,6 @@ pub(super) fn questions(
         }
         questions.push(input);
     }
-    if let Some(first) = slots::first(domains) {
-        let mut question = Question::new(slots::FIRST, "First daily feat", 1);
-        question.records(reader, &first.members)?;
-        questions.push(question);
-    }
     for route in reader.catalog.from_provider(owner) {
         let Some(choice) = route.decision.choice else {
             if matches!(path.target, ProgressionSubject::Record { .. })
@@ -207,46 +180,10 @@ pub(super) fn questions(
             && choice == BuildChoice::Deity
             && matches!(route.decision.mode, Terms::Champion | Terms::Devotion)
             && owner.pack().as_str() == "feats-srd";
-        let Some((key, label, limit)) = previous(choice, route.decision.mode)
-            .or_else(|| conditional.then_some((FAITH, "Current deity", 1)))
-        else {
-            continue;
-        };
-        if questions.iter().any(|q| q.key == key) {
+        if !conditional || questions.iter().any(|q| q.key == FAITH) {
             continue;
         }
-        let limit = if choice == BuildChoice::Gate && route.decision.mode == Terms::Standard {
-            // Fork the Path adds one *new* element. An initial dual gate and
-            // one previous fork at each earlier threshold bound this input.
-            if route.decision.picks != 1 || route.decision.positions != [3] {
-                continue;
-            }
-            match reader.catalog.level(owner) {
-                Some(level @ (5 | 9 | 13 | 17)) => usize::from(level / 4 + 1),
-                _ => continue,
-            }
-        } else if choice == BuildChoice::Ikon && route.decision.mode == Terms::Another {
-            // The dedication supplies one earlier ikon. The full class
-            // supplies three before the fourth slot opens.
-            match route.decision.positions.as_slice() {
-                [1] => 1,
-                [0] => 3,
-                _ => continue,
-            }
-        } else if choice == BuildChoice::Implement && route.decision.mode == Terms::Another {
-            // The provider decision already distinguishes the third slot for
-            // downstream benefits. Reuse that same checked stage here.
-            if super::super::graph::Input::selected(route)
-                == Some(super::super::graph::Input::ThirdImplement)
-            {
-                2
-            } else {
-                1
-            }
-        } else {
-            limit
-        };
-        let mut question = Question::new(key, label, limit);
+        let mut question = Question::new(FAITH, "Current deity", 1);
         let set = reader
             .catalog
             .members
@@ -256,9 +193,7 @@ pub(super) fn questions(
             .chain(route.candidates.iter().cloned())
             .collect();
         question.records(reader, &set)?;
-        if conditional {
-            question.values.insert("none".into(), "No deity".into());
-        }
+        question.values.insert("none".into(), "No deity".into());
         questions.push(question);
     }
     contributions::questions(reader, receipts, &path.answers, &mut questions)?;
@@ -288,7 +223,7 @@ pub(super) fn apply(
     use ProgressionInputOperation::*;
     let question = questions
         .iter()
-        .find(|q| q.key == edit.input)
+        .find(|q| q.editable && q.key == edit.input)
         .ok_or_else(invalid)?;
     let key = &question.key;
     let value = edit.value.as_ref();
@@ -387,13 +322,9 @@ pub(super) fn restrict(
         };
         let no_existing =
             mode == Terms::ExistingDeity && answers.get(FAITH).is_some_and(|s| s.contains("none"));
-        let earlier = previous(choice, mode).and_then(|(name, _, _)| answers.get(name));
+
         route.candidates.retain(|key| {
-            if inactive
-                || no_existing
-                || compatible.is_some_and(|s| !s.contains(key))
-                || earlier.is_some_and(|s| s.contains(&key.to_string()))
-            {
+            if inactive || no_existing || compatible.is_some_and(|s| !s.contains(key)) {
                 excluded.insert(key.clone());
                 return false;
             }

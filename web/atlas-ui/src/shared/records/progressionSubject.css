@@ -738,7 +738,7 @@
   max-inline-size: 28rem;
   min-inline-size: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: var(--space-micro);
 }
@@ -747,12 +747,6 @@
   min-block-size: 1.5rem;
   display: flex;
   align-items: center;
-}
-.progression-path__field > button {
-  grid-area: 1 / 2;
-}
-.progression-path__field > :not(label, button) {
-  grid-column: 1 / -1;
 }
 .progression-path__selection {
   display: flex;
@@ -781,18 +775,15 @@
 }
 @container progression-reading (min-width: 34rem) {
   .progression-path__field {
-    grid-template-columns: fit-content(14rem) minmax(10rem, 17rem) auto;
+    grid-template-columns: fit-content(14rem) minmax(10rem, 17rem);
     gap: var(--space-micro) var(--space-control);
     flex: 0 1 auto;
     max-inline-size: 100%;
   }
-  .progression-path__field > button {
-    grid-column: 3;
-  }
   .progression-path__field > .progression-path__select {
     grid-column: 2;
   }
-  .progression-path__field > :not(label, button, .progression-path__select) {
+  .progression-path__field > :not(label, .progression-path__select) {
     grid-column: 2 / -1;
   }
 }

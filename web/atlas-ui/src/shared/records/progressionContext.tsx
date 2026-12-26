@@ -1,6 +1,8 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Button, Select } from "antd";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Button, Select, Space, Typography, type InputRef } from "antd";
 import { X } from "lucide-react";
+import { searchableSelectProps } from "../ui/pickers/searchableSelectProps";
+import { ChoicePicker } from "../ui/pickers/ChoicePicker";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { progressionDestination } from "../../app/destinations";
 import type { ProgressionTarget } from "../../app/progressionLocation";
@@ -8,16 +10,12 @@ import type {
   ProgressionInputView,
   ProgressionPathContextView,
 } from "../../generated/atlas";
-import { isArtifactGenerationChanged } from "../queries/referenceQueries";
-import { useCompleteList } from "./progressionListReads";
 import { useDelayedLoading } from "../ui/LoadingStatus";
-import { searchableSelectProps } from "../ui/pickers/searchableSelectProps";
 import { ProgressionError } from "./ProgressionError";
 import { ListLink, ListLinks, Qualifications } from "./ProgressionListLinks";
 import {
   ProgressionHeadingLinks,
   ProgressionSections,
-  ProgressionReadStatus,
   type ListPart,
 } from "./ProgressionListLayout";
 import {
@@ -28,47 +26,12 @@ import { optionSummary } from "./ProgressionRelationship";
 import { section } from "./progressionSections";
 import {
   inputOptionsQuery,
-  membershipPagesQuery,
   progressionContextQuery,
   sameTarget,
   type PathEdit,
 } from "./progressionContextQueries";
 
 type Props = { target: ProgressionTarget; generation: string };
-
-function PagedMemberships({
-  first,
-  generation,
-}: {
-  first: ProgressionPathContextView;
-  generation: string;
-}) {
-  const activation = useContext(ProgressionActivation);
-  const read = membershipPagesQuery(first, generation);
-  const query = useInfiniteQuery(read);
-  useCompleteList(read.queryKey, query);
-  const links = isArtifactGenerationChanged(query.error)
-    ? []
-    : query.data.pages.flatMap((page) => page.memberships ?? []);
-  return (
-    <div
-      data-progression-pages={JSON.stringify(read.queryKey)}
-      className="record-progression__contribution"
-    >
-      <ListLinks
-        links={links}
-        section="memberships"
-        partial={query.hasNextPage || query.isFetching || !!query.error}
-      />
-      <ProgressionReadStatus
-        error={query.error}
-        retry={() => void query.fetchNextPage()}
-        onReload={activation?.reload}
-        pending={query.hasNextPage}
-      />
-    </div>
-  );
-}
 
 export function ProgressionPathSections({
   parts,
@@ -88,16 +51,6 @@ export function ProgressionPathSections({
   context?: ProgressionPathContextView;
 }) {
   const sections = [...parts];
-  if (context?.memberships?.length)
-    sections.push({
-      ...section("memberships"),
-      body:
-        context.next_membership_offset != null ? (
-          <PagedMemberships first={context} generation={generation} />
-        ) : (
-          <ListLinks links={context.memberships} section="memberships" />
-        ),
-    });
   const headings = new Map<
     string,
     {
@@ -143,7 +96,10 @@ export function ProgressionPathSections({
   });
   if (pools?.length)
     sections.push({
-      ...section("pools"),
+      ...section(
+        "pools",
+        pools.every((l) => l.section === "feat_slots") ? "Choices" : undefined,
+      ),
       body: <ListLinks links={pools} section="pools" />,
     });
   // A summary introduces the path. Editable fields accompany the options
@@ -187,6 +143,7 @@ function PathInput({
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const control = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<InputRef>(null);
   const id = useId();
   const activation = useContext(ProgressionActivation);
   const text = search.trim();
@@ -196,217 +153,240 @@ function PathInput({
     return () => clearTimeout(timer);
   }, [text]);
   const waiting = !!text && text !== settled;
-  const pages = useInfiniteQuery({
-    ...inputOptionsQuery(target, generation, input, text),
-    enabled: open && !waiting,
+  const [offset, setOffset] = useState(0);
+  const searchable = input.next_offset != null;
+  const page = useQuery({
+    ...inputOptionsQuery(target, generation, input, text, offset),
+    enabled: searchable && open && !waiting,
     placeholderData: keepPreviousData,
   });
-  const stale = pages.isPlaceholderData || (waiting && !pages.data);
-  const loading = useDelayedLoading(open && (stale || pages.isFetching));
-  const requestedTitle = pendingEdit?.requestedTitle;
+  const stale = waiting || page.isPlaceholderData || page.isFetching;
+  const loading = useDelayedLoading(open && stale);
+  const selected = input.selected.map((o) => o.key);
+  const current = page.data ?? (!offset && !text ? input : undefined);
+  const options = current?.options ?? [];
+  const choices = options.map(({ key, title }) => ({ value: key, label: title }));
   const pending = useDelayedLoading(!!pendingEdit);
-  const selected = input.selected.map((option) => option.key);
-  const limit = input.multiple ? input.max_selections : undefined;
-  // The current page belongs to the same visit, field and generation. Keep
-  // matching answers usable while searching the rest of the catalog.
-  const loaded =
-    pages.data?.pages.flatMap((page) => page.options) ?? (text ? [] : input.options);
-  const matches = stale
-    ? loaded.filter((option) => option.title.toLowerCase().includes(text.toLowerCase()))
-    : loaded;
-  const retaining = stale && !matches.length;
-  const options = retaining ? loaded : matches;
-  const more = () => {
-    if (!stale && pages.hasNextPage && !pages.isFetching) void pages.fetchNextPage();
-  };
-  const failure = pages.error && (
-    <div role="presentation" onMouseDown={(event) => event.preventDefault()}>
-      <ProgressionError
-        title="Unable to load options"
-        error={pages.error}
-        onReload={activation?.reload}
-        retry={() => {
-          control.current?.querySelector("input")?.focus({ preventScroll: true });
-          setOpen(true);
-          void (pages.isFetchNextPageError ? pages.fetchNextPage() : pages.refetch());
-        }}
-      />
-    </div>
-  );
-  function change(values: string | string[] | null | undefined) {
-    const trigger = control.current;
-    if (!trigger || disabled || (open && retaining && values)) return;
-    const next = Array.isArray(values) ? values : values ? [values] : [];
-    if (limit != null && next.length > limit) return;
-    const added = next.find((key) => !selected.includes(key));
-    const removed = selected.find((key) => !next.includes(key));
-    if (!next.length && selected.length)
-      edit({ input: input.key, operation: "clear" }, trigger);
-    else if (added)
-      edit(
-        { input: input.key, operation: input.multiple ? "add" : "set", value: added },
-        trigger,
-        input.multiple
-          ? undefined
-          : options.find((option) => option.key === added)?.title,
-      );
-    else if (removed)
-      edit({ input: input.key, operation: "remove", value: removed }, trigger);
-    setSearch("");
-    setOpen(false);
+  const requestedTitle = pendingEdit?.requestedTitle;
+  const titleFor = (key: string) =>
+    input.selected.find((o) => o.key === key)?.title ??
+    options.find((o) => o.key === key)?.title ??
+    key;
+  const full =
+    input.multiple &&
+    input.max_selections != null &&
+    selected.length >= input.max_selections;
+  function change(value?: string) {
+    // A clear always applies to the whole field and can supersede an
+    // in-flight add. Incremental changes need the committed selection.
+    if ((disabled && value !== undefined) || !control.current) return;
+    if (value === undefined) {
+      if (selected.length)
+        edit({ input: input.key, operation: "clear" }, control.current);
+      else activation?.cancel();
+      return;
+    }
+    const exists = selected.includes(value);
+    if (!input.multiple && exists) {
+      if (pendingEdit) activation?.cancel();
+      else if (searchable)
+        edit({ input: input.key, operation: "clear" }, control.current);
+      return;
+    }
+    if (!exists && full) return;
+    edit(
+      {
+        input: input.key,
+        value,
+        operation: input.multiple ? (exists ? "remove" : "add") : "set",
+      },
+      control.current,
+      input.multiple ? undefined : titleFor(value),
+    );
   }
+  const failure = page.error ? (
+    <ProgressionError
+      title="Unable to load options"
+      error={page.error}
+      onReload={activation?.reload}
+      retry={() => {
+        searchRef.current?.focus();
+        void page.refetch();
+      }}
+    />
+  ) : undefined;
+  const size = input.next_offset ?? input.options.length;
+  const total = current?.total ?? 0;
+  const label =
+    requestedTitle && !open
+      ? requestedTitle + "…"
+      : (input.selected[0]?.title ?? input.placeholder);
   return (
     <div
       className="progression-path__field"
       ref={control}
       data-progression-input={input.key}
-      onKeyDownCapture={(event) => {
-        // Select otherwise closes and clears the search on Enter even
-        // when all retained results are disabled.
-        if (
-          open &&
-          retaining &&
-          event.key === "Enter" &&
-          event.target instanceof HTMLInputElement &&
-          !event.nativeEvent.isComposing
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }}
     >
       <label htmlFor={id}>{input.label}</label>
-      <Select<string | string[] | null>
-        {...searchableSelectProps}
-        className="progression-path__select"
-        components={inputComponents}
-        id={id}
-        aria-label={input.label}
-        aria-describedby={input.origin ? id + "-origin" : undefined}
-        placeholder={requestedTitle && !open ? requestedTitle + "…" : input.placeholder}
-        aria-busy={!!pendingEdit || (open && stale)}
-        mode={input.multiple ? "multiple" : undefined}
-        maxCount={limit}
-        value={input.multiple ? selected : (selected[0] ?? null)}
-        labelRender={({ value, label }) =>
-          requestedTitle && !open ? (
-            <span className="muted">{requestedTitle}…</span>
-          ) : (
-            (input.selected.find((option) => option.key === value)?.title ?? label)
-          )
-        }
-        options={options.map((option) => ({
-          value: option.key,
-          label: option.title,
-          disabled: retaining,
-        }))}
-        tagRender={({ value }) => {
-          const tag = input.selected.find((option) => option.key === value);
-          if (!tag) return <></>;
-          return (
-            <span className="progression-path__selection">
-              {tag.title}
-              <Button
-                size="small"
-                type="text"
-                disabled={disabled}
-                aria-label={"Remove " + tag.title}
-                onKeyDown={(event) => {
-                  // Select handles Enter, Space and Backspace on its container.
-                  // Keep native tag button activation and allow Escape to close.
-                  if (event.key !== "Escape") event.stopPropagation();
-                }}
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                }}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (control.current)
-                    edit(
-                      { input: input.key, operation: "remove", value: tag.key },
-                      control.current,
-                    );
-                }}
-                icon={<X size={14} aria-hidden />}
-              />
-            </span>
-          );
-        }}
-        open={open && !disabled}
-        disabled={disabled}
-        virtual={false}
-        loading={loading || pending}
-        notFoundContent={
-          failure ??
-          (stale || pages.isFetching ? (
-            <span role="status">{loading ? "Loading options…" : null}</span>
-          ) : (
-            "No matching options"
-          ))
-        }
-        showSearch={{
-          filterOption: false,
-          searchValue: search,
-          // Select emits an empty search after closing. Keep a failed query
-          // available for the inline Retry when focus leaves the popup.
-          onSearch: (value) => {
-            if (open || value) setSearch(value);
-          },
-        }}
-        onOpenChange={(visible) => {
-          setOpen(visible);
-          if (!visible && !pages.error) setSearch("");
-        }}
-        onChange={change}
-        onSelect={(value) => {
-          // Selecting the committed answer again does not fire onChange.
-          // It still supersedes an in-flight replacement or clear.
-          if (pendingEdit && !input.multiple && value === selected[0])
-            activation?.cancel();
-        }}
-        onPopupScroll={(event) => {
-          const menu = event.currentTarget;
-          if (menu.scrollHeight - menu.scrollTop - menu.clientHeight < 80) more();
-        }}
-        popupRender={(menu) => (
-          <>
-            {menu}
-            {!!options.length && failure}
-            {(pages.hasNextPage ||
-              (retaining &&
-                pages.data?.pages[pages.data.pages.length - 1]?.next_offset != null)) &&
-              !pages.error && (
+      {searchable ? (
+        <div className="progression-path__select" aria-busy={!!pendingEdit}>
+          <ChoicePicker
+            id={id}
+            label={input.label}
+            disabled={disabled}
+            choices={choices}
+            visibleChoices={failure ? [] : choices}
+            paged={{ error: failure, searchRef }}
+            selected={selected}
+            stateOf={(key) => (selected.includes(key) ? "include" : "neutral")}
+            labelForValue={titleFor}
+            open={open}
+            onOpenChange={setOpen}
+            text={search}
+            onTextChange={(value) => {
+              setOffset(0);
+              setSearch(value);
+            }}
+            filterChoices={false}
+            loading={stale}
+            loadingLabel={loading ? "Loading options…" : undefined}
+            searchPending={stale}
+            emptyMessage={failure || stale ? "" : "No matching options"}
+            pageKey={JSON.stringify([text, offset])}
+            valueEditing={{
+              scalar: !input.multiple,
+              triggerText: input.multiple ? input.placeholder : label,
+              onClear: () => change(),
+              triggerLabel: input.label,
+              unavailable: (key) =>
+                stale || !!page.error || (full && !selected.includes(key)),
+            }}
+            onChange={(value, state) => {
+              if (stale && state === "include") return;
+              change(value);
+              return "close";
+            }}
+          >
+            <div className="common-choice-footer">
+              <div className="common-choice-progress">
+                <Typography.Text type="secondary" role="status">
+                  {loading
+                    ? "Loading options…"
+                    : current && total > 0
+                      ? `${total} ${total === 1 ? "option" : "options"}` +
+                        (total > size
+                          ? ` · Page ${Math.floor((current && "offset" in current ? current.offset : 0) / size) + 1} of ${Math.ceil(total / size)}`
+                          : "")
+                      : null}
+                </Typography.Text>
+              </div>
+              <Space size="small">
                 <Button
                   size="small"
-                  type="link"
-                  onMouseDown={(event) => event.preventDefault()}
-                  disabled={stale || pages.isFetchingNextPage}
-                  onClick={more}
+                  aria-disabled={stale || !offset}
+                  onClick={() => {
+                    if (!stale && offset) setOffset(Math.max(0, offset - size));
+                  }}
                 >
-                  Show more
+                  Previous
                 </Button>
-              )}
-          </>
-        )}
-      />
-      {!!selected.length && (
-        <Button
-          type="link"
-          size="small"
+                <Button
+                  size="small"
+                  aria-disabled={stale || current?.next_offset == null}
+                  onClick={() => {
+                    if (!stale && current?.next_offset != null)
+                      setOffset(current.next_offset);
+                  }}
+                >
+                  Next
+                </Button>
+              </Space>
+            </div>
+          </ChoicePicker>
+        </div>
+      ) : (
+        <Select<string | string[]>
+          {...searchableSelectProps}
+          components={inputComponents}
+          allowClear={
+            selected.length ? { label: "Clear " + input.label, tabIndex: 0 } : false
+          }
+          onClear={() => {
+            change();
+            setOpen(false);
+          }}
+          showSearch={{ optionFilterProp: "label" }}
+          aria-busy={!!pendingEdit}
+          aria-describedby={input.origin ? id + "-origin" : undefined}
+          labelRender={({ value, label }) =>
+            requestedTitle && !open ? (
+              <span className="muted">{requestedTitle}…</span>
+            ) : (
+              (input.selected.find((option) => option.key === value)?.title ?? label)
+            )
+          }
+          tagRender={({ value }) => {
+            const tag = input.selected.find((option) => option.key === value);
+            if (!tag) return <></>;
+            return (
+              <span className="progression-path__selection">
+                {tag.title}
+                <Button
+                  size="small"
+                  type="text"
+                  disabled={disabled}
+                  aria-label={"Remove " + tag.title}
+                  onKeyDown={(event) => {
+                    // Select handles Enter, Space and Backspace on its container.
+                    // Keep native tag button activation and allow Escape to close.
+                    if (event.key !== "Escape") event.stopPropagation();
+                  }}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (control.current)
+                      edit(
+                        { input: input.key, operation: "remove", value: tag.key },
+                        control.current,
+                      );
+                  }}
+                  icon={<X size={14} aria-hidden />}
+                />
+              </span>
+            );
+          }}
+
+          id={id}
+          aria-label={input.label}
+          className="progression-path__select"
           disabled={disabled}
-          aria-label={"Clear " + input.label}
-          onClick={() => change(undefined)}
-        >
-          Clear
-        </Button>
+          loading={pending}
+          open={open}
+          onOpenChange={setOpen}
+          virtual={false}
+          mode={input.multiple ? "multiple" : undefined}
+          maxCount={input.max_selections}
+          placeholder={requestedTitle && !open ? label : input.placeholder}
+          value={input.multiple ? selected : (selected[0] ?? null)}
+          options={choices.map((o) => ({
+            ...o,
+            disabled: full && !selected.includes(o.value),
+          }))}
+          onSelect={(value) => {
+            change(String(value));
+            setOpen(false);
+          }}
+          onDeselect={(value) => change(String(value))}
+        />
       )}
       {input.origin && (
-        <span className="muted" id={id + "-origin"}>
+        <span id={id + "-origin"} className="muted">
           {input.origin}
         </span>
       )}
-      {!open && failure}
     </div>
   );
 }
@@ -483,7 +463,7 @@ export function ProgressionControls({
       ))}
       {(label || count) && (
         <div className="progression-path__label">
-          {label && <strong>{label}</strong>}
+          {label && <span className="record-progression__meta">{label}</span>}
           {count && <span>{count}</span>}
         </div>
       )}

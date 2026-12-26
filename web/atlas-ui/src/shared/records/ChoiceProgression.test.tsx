@@ -6,10 +6,9 @@ import {
 import { createMemoryHistory } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getProgression } from "../../api/atlasApi";
-import { emptyPathContext, membershipContextPage } from "../../test/progression";
+import { emptyPathContext } from "../../test/progression";
 import {
   inputOptionsQuery,
-  membershipPageQuery,
   progressionContextQuery,
 } from "./progressionContextQueries";
 const { getProgressionSubject, pathRead } = vi.hoisted(() => ({
@@ -204,10 +203,7 @@ it("keeps the current path and rows together while the next route is pending and
     "/records/deities:Torag",
   );
   expect(within(options).getByText("Leads to 1 option")).toBeVisible();
-  expect(within(options).getByRole("link", { name: "Worship Torag" })).toHaveAttribute(
-    "href",
-    expect.stringMatching(/requirement=.+&scope=/),
-  );
+  expect(within(options).queryByRole("link", { name: "Worship Torag" })).toBeNull();
   const opener = screen.getByRole("link", { name: "View options through Avenger" });
   fireEvent.click(opener);
   await waitFor(() => expect(getProgressionSubject).toHaveBeenCalledTimes(2));
@@ -407,42 +403,18 @@ it("rejects candidates attributed to a different provider", async () => {
   ).rejects.toThrow("Invalid progression response");
 });
 
-it("opens only the candidate’s own scoped Required by branch in the shared List", async () => {
+it("keeps scoped candidates flat even when they have downstream dependents", async () => {
   const view = overview(cleric);
   if (view.result.kind !== "choice_overview" || !view.result.options) throw new Error();
-  view.result.options.entries[0].has_prerequisite_dependents = true;
+  view.result.options.entries[0].option_count = 2;
   vi.mocked(getProgressionSubject).mockResolvedValueOnce(view);
-  vi.mocked(getProgression).mockResolvedValueOnce({
-    artifact_generation: generation,
-    visit_scope: "member:Torag",
-    record: { title: "Torag", navigation: rootNavigation("deities:Torag") },
-    result: {
-      kind: "required_by",
-      page: {
-        entries: [
-          {
-            title: "Later feat",
-            navigation: rootNavigation("feats:Later"),
-            witnesses: [],
-            requirements: [],
-          },
-        ],
-      },
-    },
-  });
   setup("one");
-  fireEvent.click(await screen.findByRole("button", { name: "Expand Torag" }));
-  expect(await screen.findByRole("link", { name: "Later feat" })).toBeVisible();
-  expect(
-    screen.getByRole("heading", { name: "Required by", level: 4 }),
-  ).not.toHaveAttribute("data-list-section");
-  expect(getProgression).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(getProgression).mock.calls[0][0]).toMatchObject({
-    record_key: "deities:Torag",
-    visit_scope: "member:Torag",
-    read: { kind: "required_by", offset: 0 },
-    include_option_counts: true,
-  });
+  expect(await screen.findByRole("link", { name: "Torag" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("scope="),
+  );
+  expect(screen.queryByRole("button", { name: "Expand Torag" })).toBeNull();
+  expect(getProgression).not.toHaveBeenCalled();
 });
 
 it("keeps the scoped fact overview across Graph and List", async () => {
@@ -868,6 +840,7 @@ function contextRead(scope?: string, previous?: string): ProgressionSubjectRespo
         controls: [
           {
             key: "class",
+            total: values.length,
             label: "Your class",
             placeholder: "Any class",
             multiple: false,
@@ -1045,6 +1018,7 @@ it("names off-page selections and serializes access changes against the last suc
     view.result.context.controls = [
       {
         key: "access",
+        total: 1,
         label: "Ancestry feat access",
         multiple: true,
         selected: [...selected],
@@ -1101,6 +1075,7 @@ it("blocks additions at the selection limit while selected tags remain removable
     if (view.result.kind !== "path_context") throw new Error();
     view.result.context.controls = [
       {
+        total: 2,
         key: "implements",
         label: "Earlier implements",
         multiple: true,
@@ -1151,6 +1126,7 @@ it("explains an exhausted choice once and keeps the prior answers editable", asy
     empty_reason: reason,
     controls: [
       {
+        total: selected.length,
         key: "muses",
         label: "Muses you already have",
         multiple: true,
@@ -1189,10 +1165,12 @@ it("rejects answers and picker pages for another target, input, query, offset or
     generation,
     view.result.context.controls[0],
     "  Fi  ",
+    0,
   );
   const result = {
     kind: "input_options",
     query: "Fi",
+    total: 1,
     input: "class",
     offset: 0,
     options: [values[1]],
@@ -1207,7 +1185,7 @@ it("rejects answers and picker pages for another target, input, query, offset or
       ...view,
       result: { ...result, ...change, options: [...result.options] },
     });
-    await expect(client.fetchInfiniteQuery(read)).rejects.toThrow(
+    await expect(client.fetchQuery(read)).rejects.toThrow(
       "Invalid progression response",
     );
   }
@@ -1287,122 +1265,5 @@ it.each([
         }),
       ),
     ).rejects.toThrow("Invalid progression response");
-  },
-);
-
-it("keeps earlier memberships on a failed continuation, then completes the exact scoped page and count", async () => {
-  const target = mockScopedRecord();
-  const wait = pendingSubject();
-  pathRead
-    .mockImplementationOnce(membershipContextPage)
-    .mockReturnValueOnce(wait.promise)
-    .mockImplementation(membershipContextPage);
-  setup("member:Torag", target);
-  const region = await screen.findByRole("region", { name: "Belongs to" });
-  const heading = within(region).getByRole("heading", { name: "Belongs to" });
-  await waitFor(() => expect(pathRead).toHaveBeenCalledTimes(2));
-  expect(within(region).getAllByRole("link")).toHaveLength(12);
-  expect(heading).not.toHaveAttribute("aria-description");
-  const request = pathRead.mock.calls[1][0];
-  expect(request).toMatchObject({
-    key: target.record_key,
-    artifact_generation: generation,
-    visit_scope: "member:Torag",
-    read: { kind: "path_context", subject: target, membership_offset: 12 },
-  });
-  const wrong = await membershipContextPage(request);
-  if (wrong.result.kind !== "path_context") throw new Error();
-  wrong.result.context.membership_offset = 0;
-  wait.resolve(wrong);
-  const retry = await within(region).findByRole("button", { name: "Retry" });
-  expect(within(region).getAllByRole("link")).toHaveLength(12);
-  expect(heading).not.toHaveAttribute("aria-description");
-  fireEvent.click(retry);
-  expect(
-    await within(region).findByRole("link", { name: "Collection 25" }),
-  ).toBeVisible();
-  expect(within(region).getAllByRole("link")).toHaveLength(25);
-  expect(heading).toHaveAttribute("aria-description", "25");
-  expect(pathRead.mock.calls[2][0]).toEqual(request);
-  expect(pathRead.mock.calls[3][0]).toEqual({
-    ...request,
-    read: { ...request.read, membership_offset: 24 },
-  });
-});
-
-it("rejects an inconsistent reverse membership continuation before appending or following it", async () => {
-  const target = { kind: "record", record_key: "feats:one" } as const;
-  const client = new QueryClient();
-  for (const bad of [
-    { next_membership_offset: 12 },
-    { next_membership_offset: 25 },
-    { memberships: [], next_membership_offset: undefined },
-    { visit_scope: "other" },
-    { target: { kind: "record", record_key: "feats:other" } as const },
-  ]) {
-    const view = await membershipContextPage({
-      key: target.record_key,
-      artifact_generation: generation,
-      read: { kind: "path_context", subject: target, membership_offset: 12 },
-    });
-    if (view.result.kind !== "path_context") throw new Error();
-    Object.assign(view.result.context, bad);
-    pathRead.mockResolvedValueOnce(view);
-    await expect(
-      client.fetchQuery(membershipPageQuery(target, generation, 12)),
-    ).rejects.toThrow("Invalid progression response");
-  }
-});
-
-it.each([
-  ["Shadowcaster", 14],
-  ["Shadowdancer", 12],
-] as const)(
-  "groups and filters Shadow Illusion by its offer in %s, preserving printed level 12",
-  async (provider, offered) => {
-    const subject = { kind: "pool", key: "pool:" + provider } as const;
-    const response = poolView();
-    if (response.result.kind !== "choice_overview" || !response.result.options)
-      throw new Error();
-    response.key = subject.key;
-    response.result.node = { subject, label: provider + " feats" };
-    const entry = response.result.options.entries[0];
-    const target = "feats:shadow-illusion";
-    response.result.options.entries.push({
-      ...entry,
-      id: target,
-      title: "Shadow Illusion",
-      level: 12,
-      navigation: rootNavigation(target),
-      routes: [
-        {
-          kind: "offer",
-          id: provider,
-          label: "Archetype feat",
-          provider,
-          target,
-          route_level: { kind: "offered", level: offered },
-          printed_level: 12,
-          mechanism: { kind: "archetype_feat", skill_feat: false },
-        },
-      ],
-    });
-    getProgressionSubject.mockResolvedValue(response);
-    setup(undefined, subject);
-    const group = await screen.findByRole("list", { name: "Level " + offered });
-    const feat = within(group).getByRole("link", { name: "Shadow Illusion" });
-    expect(feat).toBeVisible();
-    if (offered !== 12) {
-      expect(group).toHaveTextContent("Offered level 14");
-      expect(group).toHaveTextContent("Printed level 12");
-      expect(screen.queryByRole("list", { name: "Level 12" })).toBeNull();
-    } else {
-      expect(group).toHaveTextContent("Level 12");
-      expect(group).not.toHaveTextContent("Printed level");
-    }
-    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Option level" }));
-    fireEvent.click(await screen.findByRole("option", { name: "Level " + offered }));
-    await waitFor(() => expect(screen.queryByRole("link", { name: broad })).toBeNull());
-    expect(screen.getByRole("link", { name: "Shadow Illusion" })).toBeVisible();
   },
 );

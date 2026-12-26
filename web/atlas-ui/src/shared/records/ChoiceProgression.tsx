@@ -94,7 +94,9 @@ function SourceRow({
         )}
         <Qualifications notes={notes} />
         {active ? (
-          <strong aria-current="true">Current path</strong>
+          <div className="record-progression__meta" aria-current="true">
+            Current path
+          </div>
         ) : choice.visit_scope !== visitScope ? (
           <>
             <ListLink
@@ -179,7 +181,9 @@ export function ChoiceList({
                       )
                 }
                 active={active === source}
-                visitScope={target.visit_scope}
+                visitScope={
+                  path.data?.anchor ? path.data.anchor.visit_scope : target.visit_scope
+                }
               />
             ))}
           </ul>
@@ -219,7 +223,7 @@ export function ChoiceList({
       <ProgressionPathSections
         generation={generation}
         parts={parts}
-        optionsFirst={!!current}
+        optionsFirst={!!current || !!path.data?.maximum_levels?.length}
         target={target.kind === "requirement" ? undefined : target}
         context={target.kind === "requirement" ? undefined : path.data}
       >
@@ -308,8 +312,15 @@ export function GraphChoiceSources({
     node.subject.kind === "record" ? "" : node.subject.key,
     node.visit_scope,
   );
+  const path = useQuery(
+    progressionContextQuery(
+      { ...node.subject, visit_scope: node.visit_scope },
+      generation,
+    ),
+  );
+  const binding = path.data?.anchor ? path.data.anchor.visit_scope : node.visit_scope;
   const others = sources.filter(
-    (s) => s !== active && (active || s.choice.visit_scope !== node.visit_scope),
+    (s) => s !== active && (active || s.choice.visit_scope !== binding),
   );
   if (!others.length && !query.hasNextPage && !query.error) return null;
   const paths = (
@@ -327,7 +338,7 @@ export function GraphChoiceSources({
             caption={captionFor(source.provider)}
             notes={source.choice.qualifications}
             active={false}
-            visitScope={node.visit_scope}
+            visitScope={binding}
           />
         ))}
       </ul>

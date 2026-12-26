@@ -589,7 +589,6 @@ export function ProgressionWorkspace({
       requestedInput.current = undefined;
       const field = input && progressionInputElement(content.current, input.key);
       if (field) {
-        field.focus({ preventScroll: true });
         // A new path can replace entire sections or add a breadcrumb above
         // the picker. Keep the edited field at its position in its own pane.
         const pane = progressionScroller(field);
@@ -598,6 +597,9 @@ export function ProgressionWorkspace({
             field.getBoundingClientRect().top -
             progressionScrollBounds(pane).top -
             input.offset;
+        // The reading tracker records the field's position on focus. Focus
+        // after scrolling so later rows cannot restore its pre-edit position.
+        field.focus({ preventScroll: true });
         return;
       }
       heading.current?.focus({ preventScroll: true });
@@ -1157,7 +1159,9 @@ export function ProgressionWorkspace({
         );
       }
       requestedFocus.current = identity(next.subject);
-      const field = edit && intent.trigger.querySelector("input");
+      const field =
+        edit &&
+        intent.trigger.querySelector<HTMLElement>("input, button[aria-haspopup]");
       const pane = field && progressionScroller(field);
       requestedInput.current = edit && {
         key: edit.change.input,

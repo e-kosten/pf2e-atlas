@@ -24,11 +24,7 @@ import type {
   ProgressionRequirementView,
 } from "../../generated/atlas";
 import { graphInspectionTarget } from "./progressionGraphVisit";
-import {
-  isCollection,
-  membershipPageQuery,
-  progressionContextQuery,
-} from "./progressionContextQueries";
+import { isCollection, progressionContextQuery } from "./progressionContextQueries";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 import { useDesktopTab } from "../../app/DesktopTabContext";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
@@ -61,12 +57,14 @@ import {
   graphAnchor,
   drawnPoolMembers,
   linkedTarget,
+  linkItem,
   type GraphPath,
   startGraph,
   seedPrerequisiteChains,
   subjectId,
   type GraphBranchPage,
   type GraphContents,
+  isGraphShortcut,
   type GraphChoice,
   type GraphDirection,
   type GraphItem,
@@ -138,7 +136,13 @@ export type GraphBookmark = {
 
 export type GraphVisitSnapshot = {
   generation?: string;
-  active?: { anchor: string; target: ProgressionTarget; path?: string };
+  active?: {
+    anchor: string;
+    target: ProgressionTarget;
+    path?: string;
+    preview?: GraphItem;
+  };
+  poolVisits?: ReadonlyMap<string, ProgressionTarget>;
   disclosures?: ReadonlyMap<string, boolean>;
   frame?: Frame;
   selected?: string;
@@ -215,6 +219,19 @@ function rootTarget(root: ProgressionGraphRoot): ProgressionTarget {
 
 /** A comparison shares only the immutable frame and camera. Its inspector
  * state belongs to the old evaluated target, including pending disclosures. */
+// A card identifies its offer. Remember an inspected subset separately so
+// selecting a sibling does not reset the level or alter the drawn evidence.
+function rememberPool(saved: GraphVisitSnapshot, reopen?: string) {
+  const visits = new Map(saved.poolVisits);
+  const binding = saved.active;
+  if (binding?.target.kind === "pool" && !binding.preview) {
+    if (subjectId(binding.target) === binding.anchor) visits.delete(binding.anchor);
+    else visits.set(binding.anchor, binding.target);
+  }
+  if (reopen) visits.delete(reopen);
+  return visits.size ? visits : undefined;
+}
+
 export function transferGraph(
   saved: GraphVisitSnapshot | undefined,
   target: ProgressionTarget,
@@ -227,7 +244,22 @@ export function transferGraph(
   const selected = saved.frame.canvas.items.has(exact)
     ? exact
     : anchor && subjectId(linkedTarget(anchor));
-  if (!selected || !saved.frame.canvas.items.has(selected)) return;
+  if (!selected) return;
+  // Widening a real offer previews the general collection. Keep both
+  // the drawing and its camera intact. Only Draw may add the new source.
+  let preview: GraphItem | undefined;
+  if (!saved.frame.canvas.items.has(selected)) {
+    if (
+      !anchor ||
+      anchor.visit_scope ||
+      target.kind !== "pool" ||
+      prior?.kind !== "pool" ||
+      prior.key !== target.key ||
+      subjectId(anchor.subject) !== subjectId({ kind: "pool", key: target.key })
+    )
+      return;
+    preview = linkItem(anchor);
+  }
   if (
     prior &&
     subjectId(prior) === exact &&
@@ -239,7 +271,8 @@ export function transferGraph(
     camera: saved.camera,
     selected,
     generation,
-    active: { anchor: selected, target },
+    poolVisits: rememberPool(saved, selected),
+    active: { anchor: selected, target, preview },
     bookmark: { fullscreen: saved.bookmark?.fullscreen, entry: { inspectorTop: 0 } },
   };
 }
@@ -443,7 +476,7 @@ export function useOpeningInspection(
     !(
       showAnswers &&
       branch.rows.some(
-        ({ choice }) => choice.kind === "access" && !choice.route.path?.shortcut,
+        ({ choice }) => choice.kind === "access" && !isGraphShortcut(choice),
       )
     );
   const expired = useDelayedLoading(opening, selection);
@@ -544,7 +577,15 @@ function scanBranch(
       page,
       (owner) =>
         rootSubjectScope(root, owner) ? undefined : knownPrerequisites(root, owner),
-      { owner: subject, label: context?.label, pooled: !!context?.pools?.length },
+      {
+        // A level filter changes the visible set, never the member witness.
+        owner:
+          context?.anchor && context.maximum_levels?.length
+            ? linkedTarget(context.anchor)
+            : subject,
+        label: context?.label,
+        pooled: !!context?.pools?.length,
+      },
     )) {
       const existing = choices.get(choice.id);
       if (existing?.kind === "access" && existing.optionRequirements !== undefined)
@@ -633,29 +674,18 @@ function scanBranch(
       collect(decisionBranch(members, direction));
     }
   }
-  let path = context;
-  while (path) {
-    const links =
-      direction === "up"
-        ? path.memberships
-        : path.pools?.filter(
-            (link) => subjectId(linkedTarget(link)) !== subjectId(subject),
-          );
+  if (direction === "down") {
+    const links = context?.pools?.filter(
+      (link) => subjectId(linkedTarget(link)) !== subjectId(subject),
+    );
     if (links?.length)
       collect({
         kind: "graph",
         subject,
-        direction: direction === "up" ? "incoming" : "outgoing",
-        offset: path.membership_offset ?? 0,
+        direction: "outgoing",
+        offset: 0,
         page: { links: [], dependents: [], decisions: { choices: links } },
       });
-    const offset: number | undefined = path.next_membership_offset;
-    if (direction !== "up" || offset == null) break;
-    const response = cached(
-      readBranch(membershipPageQuery(subject, generation, offset)),
-      offset,
-    );
-    path = response && "target" in response ? response : undefined;
   }
   // Only verified providers with an unchanged offer draw into a general
   // collection. Alternative paths stay available in the source chooser.
@@ -669,7 +699,9 @@ function scanBranch(
     let page: ProgressionChoiceSourcesView | undefined = choiceOverview.sources;
     while (page) {
       const providers = page.entries.filter(
-        (entry) => entry.choice.visit_scope === subject.visit_scope,
+        (entry) =>
+          entry.choice.visit_scope ===
+          (context?.anchor ? context.anchor.visit_scope : subject.visit_scope),
       );
       if (providers.length)
         collect({
@@ -759,11 +791,14 @@ function selectEntry(
 ): GraphVisitSnapshot {
   const next = storeRelationship(saved);
   if ((saved.selected ?? rootId) === id) return next;
+  const poolVisits = rememberPool(saved);
+  const target = poolVisits?.get(id);
   // The old inspector's focus and scroll position belong to its own entry.
   return {
     ...next,
     selected: id,
-    active: undefined,
+    poolVisits,
+    active: target && { anchor: id, target },
     bookmark: {
       ...next.bookmark,
       entry: { inspectorTop: 0 },
@@ -1042,6 +1077,10 @@ export function useProgressionGraph(
   );
   const rootId = frame?.graph.anchor ?? initialGraph?.anchor ?? subjectId(target);
   const selected = saved.selected ?? rootId;
+  const preview =
+    binding?.anchor === selected && !frame?.canvas.items.has(selected)
+      ? binding.preview
+      : undefined;
   const evaluatedId = subjectId(activeTarget);
   const selection = saved.relationship;
   const connector =
@@ -1160,7 +1199,8 @@ export function useProgressionGraph(
     const painted = choiceConnectors(frame.canvas);
     const priority = new Set([selected, ...visible]);
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
-      const item = frame.canvas.items.get(id);
+      const item =
+        frame.canvas.items.get(id) ?? (id === selected ? preview : undefined);
       if (item?.decision && id === selected) {
         const choices = new Map<string, GraphChoice>();
         retainContributions(frame.canvas, id, "down", choices);
@@ -1267,10 +1307,7 @@ export function useProgressionGraph(
               !represented &&
               !matchedMember &&
               !via &&
-              !(
-                choice.kind === "access" &&
-                (choice.inlineDecision || choice.route.path?.shortcut)
-              ),
+              !isGraphShortcut(choice),
           )
           .map(({ choice }) => choice);
         if (inspect) {
@@ -1318,6 +1355,7 @@ export function useProgressionGraph(
     staleError,
     visible,
     initialPage,
+    preview,
     rootId,
     activeTarget,
     context.data,
@@ -1464,7 +1502,7 @@ export function useProgressionGraph(
   }, [frame, selected, evaluatedId, inspection]);
   const pruning = useMemo(() => {
     const actions = new Set<GraphAction>();
-    if (frame) {
+    if (frame && !preview) {
       for (const action of ["collapse-up", "collapse-down", "hide"] as const) {
         if (
           prune(
@@ -1478,7 +1516,7 @@ export function useProgressionGraph(
       }
     }
     return actions;
-  }, [frame, selected, activeCut]);
+  }, [frame, selected, activeCut, preview]);
 
   function select(id: string) {
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
@@ -1504,6 +1542,7 @@ export function useProgressionGraph(
       frame,
       generation,
       selected: id,
+      poolVisits: rememberPool(current, id),
       active:
         path?.anchor === id
           ? { anchor: id, target: path.owner, path: path.id }
@@ -1561,6 +1600,7 @@ export function useProgressionGraph(
         return selected;
       return {
         ...selected,
+        poolVisits: rememberPool(old),
         selected: path.anchor,
         active: {
           anchor: path.anchor,
@@ -1579,7 +1619,7 @@ export function useProgressionGraph(
         !old ||
         old.staleError ||
         (old.selected ?? rootId) !== selected ||
-        !old.frame?.canvas.items.has(selected)
+        (!old.frame?.canvas.items.has(selected) && !preview)
       )
         return old;
       return storeRelationship(old, {
@@ -1778,7 +1818,8 @@ export function useProgressionGraph(
     const commit = owner.queue.then(async () => {
       if (!current()) return;
       const frame = client.getQueryData<GraphVisitSnapshot>(key)?.frame;
-      const target = frame?.canvas.items.get(id);
+      const target =
+        frame?.canvas.items.get(id) ?? (id === selected ? preview : undefined);
       if (!frame || !target) return;
       const painted = choiceConnectors(frame.canvas);
       const graph = incoming
@@ -1793,6 +1834,12 @@ export function useProgressionGraph(
             )
           : prune(frame, id, action, scope);
       if (!graph) return;
+      if (preview && id === selected && !frame.canvas.items.has(id)) {
+        graph.comparisonRoots = new Set([
+          ...(frame.graph.comparisonRoots ?? [frame.graph.anchor]),
+          id,
+        ]);
+      }
       const next = await arrange(
         graph,
         surface.current ?? document.body,
@@ -1807,11 +1854,13 @@ export function useProgressionGraph(
       client.setQueryData<GraphVisitSnapshot>(key, (old) => {
         if (!old) return old;
         const selected = old.selected ?? rootId;
-        const nextSelected = next.canvas.items.has(selected)
-          ? selected
-          : next.canvas.items.has(id)
-            ? id
-            : graph.anchor;
+        const nextSelected =
+          next.canvas.items.has(selected) ||
+          (old.active?.preview && !old.frame?.canvas.items.has(selected))
+            ? selected
+            : next.canvas.items.has(id)
+              ? id
+              : graph.anchor;
         const relationship = old.relationship;
         const staysSelected =
           nextSelected === selected &&
@@ -1830,7 +1879,18 @@ export function useProgressionGraph(
           );
         return {
           ...updated,
-          active: retained ? updated.active : undefined,
+          poolVisits:
+            updated.poolVisits &&
+            new Map(
+              [...updated.poolVisits].filter(([anchor]) =>
+                next.canvas.items.has(anchor),
+              ),
+            ),
+          active: !retained
+            ? undefined
+            : updated.active?.preview && next.canvas.items.has(updated.active.anchor)
+              ? { ...updated.active, preview: undefined }
+              : updated.active,
           frame: next,
         };
       });
@@ -1856,9 +1916,11 @@ export function useProgressionGraph(
   return {
     frame,
     rootId,
+    preview,
     activeTarget:
-      frame?.canvas.items.has(selected) &&
-      graphSubject(frame.canvas.items.get(selected)!)
+      preview ||
+      (frame?.canvas.items.has(selected) &&
+        graphSubject(frame.canvas.items.get(selected)!))
         ? activeTarget
         : undefined,
     context: context.data,

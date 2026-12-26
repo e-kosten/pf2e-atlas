@@ -93,14 +93,7 @@ pub(super) fn start(
 /// Project the actual inputs of this provider's decision onto its members.
 /// Keep these separate from the selected record's own local controls.
 pub(super) fn choice_inputs(route: &BuildRoute, answers: &Answers) -> Answers {
-    let mut values = decision(route, answers);
-    if let Some(choice) = route.decision.choice
-        && let Some((name, _, _)) = inputs::previous(choice, route.decision.mode)
-        && let Some(earlier) = answers.get(name)
-    {
-        values.insert(name.into(), earlier.clone());
-    }
-    values
+    decision(route, answers)
 }
 
 pub(in crate::progression) fn member(
@@ -127,7 +120,7 @@ pub(super) fn restore_trace(
     let ProgressionSubject::Record { record_key } = &path.target else {
         return Err(invalid());
     };
-    if path.origin.is_some() || path.arrival.is_some() {
+    if path.origin.is_some() {
         return Err(invalid());
     }
     let scope = ChoiceScope::parse(path.base.as_deref().ok_or_else(invalid)?)?;
@@ -169,11 +162,7 @@ pub(in crate::progression) fn pool_choice(
         Some(raw),
     )?;
     let scope = ChoiceScope::parse(path.base.as_deref().ok_or_else(invalid)?)?;
-    if !path.answers.is_empty()
-        || path.origin.is_some()
-        || path.arrival.is_some()
-        || scope.member.as_ref() != Some(member)
-    {
+    if !path.answers.is_empty() || path.origin.is_some() || scope.member.as_ref() != Some(member) {
         return Err(invalid());
     }
     if path.trace.is_empty() {
@@ -220,7 +209,7 @@ impl Destinations {
         let paths = reader.contributed_paths(member)?;
         let mut dependencies = dependencies::Dependencies::default();
         let mut supplied = answers.clone();
-        let mut first_picks = BTreeMap::new();
+        let mut first_picks = BTreeSet::new();
         let mut consumers = BTreeSet::new();
         for path in &paths {
             let Effect::Receive(receipt) = &path.outcome else {
@@ -239,27 +228,13 @@ impl Destinations {
                 .insert(member.to_string());
             if path.record == step.provider {
                 if c.scope == Scope::PsychicFirstCantrip && path.condition.is_none() {
-                    first_picks.insert(receipt.target.clone(), name);
+                    first_picks.insert(receipt.target.clone());
                 }
                 continue;
             }
             consumers.insert(path.record.clone());
             dependencies.through(member, &path.record);
             dependencies.consumes(&path.record, name, member.to_string());
-            // The second implement completes a pair for additive benefits.
-            // A third or a remaining implement is a separate, singular role.
-            if c.scope == Scope::ThaumaturgeImplement
-                && let Some((earlier, _, _)) = inputs::previous(origin.choice, step.decision.mode)
-                && let Some(prior) = answers.get(earlier)
-            {
-                supplied
-                    .entry(name.into())
-                    .or_default()
-                    .extend(prior.iter().cloned());
-                for value in prior {
-                    dependencies.consumes(&path.record, name, value.clone());
-                }
-            }
             // Join to the earlier question by its actual identity. Neither a
             // matching label nor an unrelated grant of the same spell counts.
             for earlier in &paths {
@@ -285,7 +260,6 @@ impl Destinations {
                     },
                     origin: Some(origin.clone()),
                     trace: Answers::new(),
-                    arrival: None,
                     base: None,
                     answers,
                 },
@@ -296,12 +270,8 @@ impl Destinations {
                 emit(key, values);
             }
         }
-        for (key, name) in first_picks {
-            let answers = Answers::from([
-                (name.to_owned(), BTreeSet::from([member.to_string()])),
-                (PRIOR.into(), BTreeSet::from([key.to_string()])),
-            ]);
-            emit(key, answers);
+        for key in first_picks {
+            visits.insert(key.to_string(), first_pick(origin, member, &key));
         }
         Ok(Self { visits, retained })
     }
@@ -315,6 +285,15 @@ impl Destinations {
         let Some(path) = self.visits.get(key) else {
             return Ok(None);
         };
+        // A first pick must be reached through its own receipt. A link to
+        // the same record in another section is only a reference.
+        if path
+            .answers
+            .get(PRIOR)
+            .is_some_and(|values| values.contains(key))
+        {
+            return Ok(None);
+        }
         let key = RecordKey::parse(key).map_err(|_| invalid())?;
         let count = if counts {
             let mut projection = ChoiceProjection::focused(reader, Some(&key), false)?;
@@ -356,16 +335,79 @@ impl Destinations {
     }
 }
 
+fn first_pick(origin: &ChoiceScope, member: &RecordKey, spell: &RecordKey) -> Path {
+    Path {
+        target: ProgressionSubject::Record {
+            record_key: spell.to_string(),
+        },
+        origin: Some(origin.clone()),
+        trace: Answers::new(),
+        base: None,
+        answers: Answers::from([
+            (
+                role(Scope::PsychicFirstCantrip).0.into(),
+                BTreeSet::from([member.to_string()]),
+            ),
+            (PRIOR.into(), BTreeSet::from([spell.to_string()])),
+        ]),
+    }
+}
+
+/// The outcome identifies its producer even when the provider wasn't
+/// narrowed first. Never infer a decision from the destination alone.
+pub(super) fn bind_pick(
+    reader: &ChoiceProjection<'_>,
+    provider: &RecordKey,
+    access: &ProgressionPathAccessView,
+    neighbor: &mut ProgressionSubjectView,
+) -> AppServiceResult<()> {
+    if let ProgressionPathAccessView::Relation(relation) = access
+        && let ProgressionPathAccessKind::Effect { outcome } = &relation.kind
+        && let Effect::Receive(receipt) = &outcome.effect
+        && let Some(c) = &receipt.contributor
+        && c.scope == Scope::PsychicFirstCantrip
+        && receipt.target.to_string() == id(&neighbor.subject)
+    {
+        let mut routes = reader.catalog.from_provider(provider).filter(|route| {
+            matches!(Input::selected(route), Some(Input::DedicationMind))
+                && route.candidates.contains(&c.producer)
+        });
+        let Some(route) = routes.next() else {
+            return Ok(());
+        };
+        if routes.next().is_some() {
+            return Err(invalid());
+        }
+        let origin = ChoiceScope {
+            provider: Some(provider.clone()),
+            member: Some(c.producer.clone()),
+            fact: None,
+            prior: None,
+            choice: route.decision.choice.ok_or_else(invalid)?,
+            route: ChoiceScope::discriminator(&reader.catalog, route),
+        };
+        neighbor.visit_scope = first_pick(&origin, &c.producer, &receipt.target).encode()?;
+    }
+    Ok(())
+}
+
 pub(in crate::progression) fn attach(
     reader: &ChoiceProjection<'_>,
     owner: &RecordKey,
     result: &mut ProgressionResult,
     counts: bool,
 ) -> AppServiceResult<()> {
-    let Some((origin, answers)) = start(reader, owner)? else {
-        return Ok(());
+    let routes = match start(reader, owner)? {
+        Some((origin, answers)) => Destinations::load(reader, &origin, &answers)?,
+        None if reader
+            .catalog
+            .from_provider(owner)
+            .any(|r| matches!(Input::selected(r), Some(Input::DedicationMind))) =>
+        {
+            Destinations::default()
+        }
+        None => return Ok(()),
     };
-    let routes = Destinations::load(reader, &origin, &answers)?;
     let entries = |rows: &mut [ProgressionEntryView]| -> AppServiceResult<()> {
         for row in rows {
             if let Some((scope, count)) = routes.link(reader, &row.navigation.record_key, counts)? {
@@ -379,6 +421,7 @@ pub(in crate::progression) fn attach(
         entries(&mut page.record_routes)?;
         entries(&mut page.dependents)?;
         for link in &mut page.links {
+            bind_pick(reader, owner, &link.route, &mut link.neighbor)?;
             let node = &mut link.neighbor;
             if let ProgressionSubject::Record { record_key } = &node.subject
                 && let Some((scope, count)) = routes.link(reader, record_key, counts)?
@@ -433,7 +476,7 @@ pub(super) fn picked(
     {
         return Ok(None);
     }
-    if path.base.is_some() || path.arrival.is_some() {
+    if path.base.is_some() {
         return Err(invalid());
     }
     super::super::facts::validate_choice(reader, origin)?;

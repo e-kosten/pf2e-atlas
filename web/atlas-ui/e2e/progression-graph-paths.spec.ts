@@ -6,7 +6,7 @@ import type {
 } from "../src/generated/atlas";
 
 const ambition = "feats-srd:PodajLVxqYSAqVox";
-const psi = "feats-srd:HkbP5zbN2meRiP7w";
+const psychic = "feats-srd:OW3W2vMARiojda7e";
 const adopted = "feats-srd:ihN8gkHSdPG9Trte";
 const inspector = (page: Page) =>
   page.getByRole("complementary", { name: "Selected graph entry" });
@@ -82,62 +82,179 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
   await expect(source).toHaveCount(1);
 });
 
-test("Psi Development keeps earlier drawings separate when the dedication cantrip changes", async ({
+test("following each first cantrip carries just that decision through the graph", async ({
   page,
 }) => {
-  test.setTimeout(75_000);
+  test.setTimeout(60_000);
   await page.goto(
-    "/characters/progression?record=" + encodeURIComponent(psi) + "&view=graph",
+    "/characters/progression?record=" + encodeURIComponent(psychic) + "&view=graph",
   );
-  const mind = "The Tangible Dream";
-  const prior = "Cantrip chosen at dedication";
-  const shield = card(page, "Shield");
-  const weapon = card(page, "Imaginary Weapon");
-  const paths = inspector(page).getByRole("group", { name: "Drawn paths" });
-  const previousShield = paths.getByRole("button", { name: /Shield/ });
-  const previousFigment = paths.getByRole("button", { name: /Figment/ });
-  const drawWeapon = action(page, "Draw Imaginary Weapon in graph");
-  const followWeapon = action(page, "Follow Imaginary Weapon in graph");
-  const candidates = inspector(page).locator("[data-contribution-route]");
+  await selectInput(page, "Conscious mind", "The Tangible Dream");
+  await expect(currentPath(page)).toContainText("Leads to 9 options");
+  const visit = page.url();
+  for (const spell of ["Shield", "Figment"]) {
+    await action(page, "Draw " + spell + " in graph").click();
+    await expect(action(page, "Follow " + spell + " in graph")).toBeVisible();
+  }
+  for (const [pick, other] of [
+    ["Shield", "Figment"],
+    ["Figment", "Shield"],
+  ]) {
+    await action(page, "Follow " + pick + " in graph").click();
+    const follow = inspector(page).getByRole("link", {
+      name: "Continue to Psi Development",
+    });
+    await follow.click();
+    await expect(currentPath(page)).toContainText("Leads to 2 options");
+    await expect(currentPath(page)).toContainText(pick);
+    await expect(action(page, "Draw " + other + " in graph")).toBeVisible();
+    await expect(action(page, "Draw " + pick + " in graph")).toHaveCount(0);
+    await expect(action(page, "Draw Imaginary Weapon in graph")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(visit);
+    await expect(card(page, "Shield")).toHaveCount(1);
+    await expect(card(page, "Figment")).toHaveCount(1);
+    if (pick === "Shield") {
+      await card(page, "Psychic Dedication").click();
+      await inspector(page)
+        .getByRole("group", { name: "Drawn paths" })
+        .getByRole("button", { name: "The Tangible Dream", exact: true })
+        .click();
+    }
+  }
+});
 
-  await selectInput(page, "Mind at Psychic Dedication", mind);
-  await expect(currentPath(page)).toContainText("Leads to 3 options");
-  await action(page, "Draw Shield in graph").press("Enter");
-  await expect(shield).toHaveCount(1);
-  await selectInput(page, prior, "Shield");
-  await expect(currentPath(page)).toContainText("Leads to 2 options");
-  await expect(action(page, "Draw Figment in graph")).toBeVisible();
-  await expect(candidates.filter({ hasText: "Shield" })).toHaveCount(0);
-  await expect(shield).toHaveCount(1);
-  await drawWeapon.press("Enter");
-  await expect(followWeapon).toBeVisible();
-  await expect(previousShield).toHaveAttribute("aria-pressed", "true");
+for (const control of ["card", "inspector"]) {
+  test(
+    "Improved Flexibility draws all three immediate destinations from the " + control,
+    async ({ page }) => {
+      await page.goto(
+        "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
+      );
+      const expand =
+        control === "card"
+          ? page.getByRole("button", {
+              name: "Expand downstream connections for Improved Flexibility",
+              exact: true,
+            })
+          : action(page, "Draw downstream connections on graph");
+      await expand.click();
+      for (const name of [
+        "First daily feat",
+        "Second daily feat",
+        "Ultimate Flexibility",
+      ]) {
+        await expect(card(page, name)).toHaveCount(1);
+      }
+      await expect(card(page, "Sudden Charge")).toHaveCount(0);
+      await expect(page.locator("[data-graph-node]")).toHaveCount(5);
+    },
+  );
+}
 
-  await selectInput(page, prior, "Figment");
-  await expect(currentPath(page)).toContainText("Figment");
-  await expect(action(page, "Draw Shield in graph")).toBeVisible();
-  await expect(candidates.filter({ hasText: "Figment" })).toHaveCount(0);
-  await drawWeapon.press("Enter");
-  await expect(followWeapon).toBeVisible();
-  await expect(previousFigment).toHaveAttribute("aria-pressed", "true");
-  await expect(weapon).toHaveCount(1);
-  await expect(weapon).toContainText("Figment");
-  await expect(weapon).toContainText("Shield");
+test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto(
+    "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
+  );
+  await expect(card(page, "Improved Flexibility")).toContainText("Leads to 3 options");
+  const pool = "Fighter class feats";
+  const maximum = inspector(page).getByRole("combobox", { name: "Maximum level" });
+  const limit = async (label: string) => {
+    await maximum.click();
+    await page
+      .locator(".ant-select-dropdown:visible")
+      .getByText(label, { exact: true })
+      .click();
+    await expect(
+      inspector(page)
+        .getByText(label, { exact: true })
+        .filter({ visible: true })
+        .first(),
+    ).toBeVisible();
+  };
+  for (const [name, count] of [
+    ["First daily feat", 69],
+    ["Second daily feat", 102],
+  ] as const) {
+    await action(page, "Draw pool " + name + " in graph").click();
+    await expect(card(page, name)).toContainText("Leads to " + count + " options");
+  }
+  await action(page, "Follow Second daily feat in graph").click();
+  await limit("Up to level 8");
+  await expect(action(page, "Options, Level 10")).toHaveCount(0);
+  await expect(card(page, "Second daily feat")).toContainText("Leads to 102 options");
+  await card(page, "First daily feat").click();
+  await limit("Up to level 4");
+  await card(page, "Second daily feat").click();
+  await expect(
+    inspector(page)
+      .getByText("Up to level 8", { exact: true })
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
+  await expect(action(page, "Options, Level 8")).toBeVisible();
+  await action(page, "Options, Level 1").click();
+  await action(page, "Draw Sudden Charge in graph").click();
+  await expect(card(page, "Sudden Charge")).toHaveCount(1);
+  await limit("Up to level 14");
+  await expect(action(page, "Options, Level 14")).toBeVisible();
+  await action(page, "Options, Level 1").click();
+  await expect(action(page, "Follow Sudden Charge in graph")).toBeVisible();
+  await card(page, "First daily feat").click();
+  await expect(
+    inspector(page)
+      .getByText("Up to level 4", { exact: true })
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
+  await limit("Up to level 16");
+  await expect(action(page, "Options, Level 16")).toBeVisible();
+  await expect(card(page, pool)).toHaveCount(0);
+  await expect(card(page, "First daily feat")).toHaveCount(1);
+  await expect(card(page, "Second daily feat")).toHaveCount(1);
+  await action(page, "Options, Level 1").click();
+  await action(page, "Draw Sudden Charge in graph").click();
+  await expect(card(page, pool)).toContainText("Leads to 117 options");
+  await expect(card(page, "Sudden Charge")).toHaveCount(1);
+  await page.goBack();
+  await expect(card(page, pool)).toHaveCount(0);
+  await expect(card(page, "First daily feat")).toHaveAttribute("aria-pressed", "true");
+});
 
-  await previousShield.press("Enter");
-  await expect(currentPath(page)).toContainText("Shield");
-  await expect(action(page, "Draw Figment in graph")).toBeVisible();
-  await action(page, "Remove Imaginary Weapon from graph").press("Enter");
-  await expect(drawWeapon).toBeVisible();
-  await expect(weapon).toHaveCount(1);
-  await expect(weapon).not.toContainText("Shield");
-  await expect(shield).toHaveCount(1);
-  await previousFigment.press("Enter");
-  await expect(followWeapon).toBeVisible();
-  await paths.getByRole("button", { name: mind, exact: true }).press("Enter");
-  await expect(currentPath(page)).toContainText("Leads to 3 options");
-  await expect(action(page, "Follow Shield in graph")).toBeVisible();
-  await expect(drawWeapon).toBeVisible();
+test("a widened pool and its original offer support independent drawing and removal", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto(
+    "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
+  );
+  await action(page, "Draw pool First daily feat in graph").click();
+  await action(page, "Follow First daily feat in graph").click();
+  await inspector(page).getByRole("combobox", { name: "Maximum level" }).click();
+  await page
+    .locator(".ant-select-dropdown:visible")
+    .getByText("Up to level 16", { exact: true })
+    .click();
+  await expect(action(page, "Options, Level 16")).toBeVisible();
+  await action(page, "Options, Level 1").click();
+  for (const feat of ["Sudden Charge", "Agile Shield Grip"]) {
+    await action(page, "Draw " + feat + " in graph").click();
+    await expect(card(page, feat)).toHaveCount(1);
+  }
+  await action(page, "Remove from graph for Options, Level 1").click();
+  await expect(card(page, "Agile Shield Grip")).toHaveCount(0);
+  await expect(card(page, "Sudden Charge")).toHaveCount(0);
+  await action(page, "Draw Sudden Charge in graph").click();
+  await expect(card(page, "Sudden Charge")).toHaveCount(1);
+  await expect(card(page, "First daily feat")).toHaveCount(1);
+  await card(page, "Improved Flexibility").click();
+  await action(page, "Remove First daily feat from graph").click();
+  await expect(card(page, "First daily feat")).toHaveCount(0);
+  await expect(card(page, "Fighter class feats")).toHaveCount(1);
+  await expect(card(page, "Sudden Charge")).toHaveCount(1);
 });
 
 test("a direct member and the same member via its pool stay independently removable", async ({
@@ -149,14 +266,14 @@ test("a direct member and the same member via its pool stay independently remova
   );
   await chooseClass(page, "Wizard", 5);
   const reach = card(page, "Reach Spell");
-  const pool = card(page, "Wizard feats");
+  const pool = card(page, "Wizard class feats");
   const group = action(page, "Possible choices");
   await action(page, "Draw Reach Spell in graph").click();
   await expect(reach).toHaveCount(1);
-  await action(page, "Draw pool Wizard feats in graph").click();
+  await action(page, "Draw pool Wizard class feats in graph").click();
   await expect(pool).toHaveCount(1);
   await expect(group).toHaveAttribute("aria-description", "1 of 5 on graph");
-  await action(page, "Follow Wizard feats in graph").click();
+  await action(page, "Follow Wizard class feats in graph").click();
   await action(page, "Draw Reach Spell in graph").click();
   await expect(action(page, "Follow Reach Spell in graph")).toBeVisible();
   await expect(reach).toHaveCount(1);
@@ -167,7 +284,7 @@ test("a direct member and the same member via its pool stay independently remova
   await expect(action(page, "Draw Reach Spell in graph")).toBeVisible();
   await expect(reach).toHaveCount(1);
   await expect(group).toHaveAttribute("aria-description", "1 of 5 on graph");
-  await action(page, "Remove Wizard feats from graph").click();
+  await action(page, "Remove Wizard class feats from graph").click();
   await expect(pool).toHaveCount(0);
   await expect(reach).toHaveCount(0);
 });

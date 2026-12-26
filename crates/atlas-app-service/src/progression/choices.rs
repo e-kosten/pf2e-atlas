@@ -184,15 +184,10 @@ impl ChoiceScope {
                         }))
                     && self.member.as_ref().map_or_else(
                         || {
-                            (route.candidates.is_empty()
-                                && self.provider.as_ref() == Some(&route.provider)
-                                && self.prior.is_none()
-                                && self.fact.is_none()
-                                && super::paths::can_exhaust(self.choice, route.decision.mode))
-                                || route
-                                    .candidates
-                                    .iter()
-                                    .any(|k| self.matches(catalog, route, k))
+                            route
+                                .candidates
+                                .iter()
+                                .any(|k| self.matches(catalog, route, k))
                         },
                         |k| self.matches(catalog, route, k),
                     )
@@ -747,6 +742,7 @@ pub(super) fn candidate_page(
                 .map_err(|_| invalid())?
         };
         entries.push(ProgressionAccessEntryView {
+            has_prerequisite_dependents: false,
             option_count: None,
             actions: scope_key
                 .map(|visit_scope| ProgressionLinkView {
@@ -770,11 +766,6 @@ pub(super) fn candidate_page(
             navigation: navigation(&key, retrieval),
             title: record_title(record),
             level,
-            has_prerequisite_dependents: inputs
-                .projection
-                .branches
-                .get(&key)
-                .is_some_and(|b| b.has_dependents),
             context: vec![],
             requirements,
             routes,
@@ -841,17 +832,6 @@ fn close_over(
             link(&scope, None, None)
         })
         .collect()
-}
-pub(crate) fn has_progression(
-    reader: &AtlasRetrievalService,
-    catalog: &BuildCatalog,
-    key: &RecordKey,
-) -> AppServiceResult<bool> {
-    Ok(available(catalog, key)
-        || reader
-            .progression_pool_memberships(catalog, &BTreeSet::from([key.clone()]))?
-            .get(key)
-            .is_some_and(|p| !p.is_empty()))
 }
 pub(crate) fn available(catalog: &BuildCatalog, key: &RecordKey) -> bool {
     catalog
@@ -1173,7 +1153,7 @@ pub(super) fn record(
             view.available_through.choices = incoming()?;
             if let Some(header) = &mut view.workspace_header
                 && !header.has_progression
-                && has_progression(retrieval, catalog, key)?
+                && available(catalog, key)
             {
                 header.has_progression = true;
             }
@@ -1188,7 +1168,7 @@ pub(super) fn record(
             workspace_header, ..
         } => {
             if !workspace_header.has_progression {
-                workspace_header.has_progression = has_progression(retrieval, catalog, key)?;
+                workspace_header.has_progression = available(catalog, key);
             }
             workspace_header.qualifications = context()?;
             if counts {

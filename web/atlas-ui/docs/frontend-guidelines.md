@@ -2240,8 +2240,14 @@ under different sources. **View options** opens that source’s decision
 before drawing its provider. Test Back and delayed changes, including focus
 on the original link. Bind a row's title and Draw action to the same
 service destination. For multiple ways to take a member keep each action
-and its evidence independently accessible. Keep Read and the List
-**Required by** disclosure separate from progression navigation.
+and its evidence independently accessible. Keep option rows flat. Open the
+destination for grants and downstream links. Preserve prerequisite
+disclosures on ordinary record relationships.
+
+Use the shared choice picker with explicit pages for long path inputs.
+Scrolling inside a page leaves the result set unchanged. Keep the short
+selector for finite sets. Place the service's maximum control beside the
+pool heading and keep ordinary record level filters independent.
 
 List has one active path. Place controls with the choices they affect.
 Prepare the next visit before committing history, retain the current
@@ -2252,9 +2258,13 @@ visit even after the in-memory drawing has expired.
 Graph can retain several paths through a shared source. Use the service
 anchor and the resolved visit for distinct purposes. Drawing a connection
 records its path and witness. Changing an answer changes the inspector
-without redrawing the canvas. Keep a pool shortcut separate from group
-progress. Test switching views before drawing the alternative, removing
-one path to a shared member and returning with Back.
+without redrawing the canvas. A pool shortcut repeats options already on
+the page. Exclude it from group progress and bulk drawing. A slot that opens
+a pool is its own choice. Include it in the card arrow and Draw all, leaving
+members for a separate action. Test switching views before drawing the alternative, removing
+one path to a shared member and returning with Back. A maximum edit can
+move the inspector from an offer to an undrawn general pool. Keep the
+existing frame and camera. Draw adds that origin only when needed.
 
 Register new relationships in `progressionSections.ts` by semantic role and
 direction. Use a stable destination, including the trait key for a heritage

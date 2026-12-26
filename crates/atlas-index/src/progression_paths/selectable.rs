@@ -24,6 +24,14 @@ pub(crate) struct SelectorPreparation {
     checked: BTreeMap<RecordKey, (Pool, u8)>,
 }
 
+impl SelectorTerms {
+    // One declaration may provide distinct slots. Multiple picks or
+    // multiple classes within one slot do not split a decision.
+    pub(super) fn separate_offers(&self) -> bool {
+        self.slots.len() > 1
+    }
+}
+
 impl SelectorPreparation {
     pub(crate) fn observe(&mut self, rules: &RuleInputs<'_>, hash: &str) {
         self.decisions.observe(rules, hash);
@@ -129,13 +137,13 @@ impl SqliteIndexReader {
         let outgoing = endpoint.and_then(|(key, direction)| {
             (direction == SourceRelationshipDirection::Outgoing).then_some(key)
         });
-        self.selection_terms_sql(
-            packs,
-            self.selector_terms(outgoing)?,
-            parameters,
-            batch,
-            browse_selections,
-        )
+        let mut terms = self.selector_terms(outgoing)?;
+        if browse_selections && !batch {
+            // Each independently declared slot has its own pool link.
+            // Reverse access and the pool evaluator still need every member.
+            terms.retain(|t| !t.separate_offers());
+        }
+        self.selection_terms_sql(packs, terms, parameters, batch, browse_selections)
     }
     pub(super) fn selection_terms_sql(
         &self,
@@ -153,6 +161,11 @@ impl SqliteIndexReader {
             ""
         };
         for terms in terms {
+            let relation = if batch && terms.separate_offers() {
+                "slot"
+            } else {
+                "selectable"
+            };
             let source = parameter(parameters, terms.source.record.to_string().into());
             let locator = parameter(parameters, serde_json::to_string(&terms.source)?.into());
             for fact in terms.slots {
@@ -171,7 +184,7 @@ impl SqliteIndexReader {
                     // Search and reverse feat discovery keep the expanded relation.
                     let bindings = native_ancestry_definitions(packs);
                     branches.push(format!(
-                        "SELECT p.record_id AS source,a.source AS target,'selectable' AS kind,
+                        "SELECT p.record_id AS source,a.source AS target,'{relation}' AS kind,
                          'choice:'||json_extract({mechanism},'$.pool') AS witness,
                          {locator} AS evidence,NULL AS occurrence_path,
                          {mechanism} AS mechanism,NULL AS ancestry_trait,a.source AS authored_target
@@ -207,7 +220,7 @@ impl SqliteIndexReader {
                     )
                 });
                 branches.push(format!(
-                    "SELECT p.record_id AS source,f.record_id AS target,'selectable' AS kind,
+                    "SELECT p.record_id AS source,f.record_id AS target,'{relation}' AS kind,
                   'choice:'||json_extract({mechanism},'$.pool') AS witness,
                   {locator} AS evidence,NULL AS occurrence_path,
                   {mechanism} AS mechanism,NULL AS ancestry_trait,f.record_id AS authored_target

@@ -8,7 +8,7 @@ export function progressionInputElement(pane: HTMLElement | null, input: string)
   const field = [
     ...(pane?.querySelectorAll<HTMLElement>("[data-progression-input]") ?? []),
   ].find((element) => element.dataset.progressionInput === input);
-  return field?.querySelector<HTMLInputElement>("input");
+  return field?.querySelector<HTMLElement>("input, button[aria-haspopup]");
 }
 
 // A new binding invalidates read cursors and query results. Only preserve the

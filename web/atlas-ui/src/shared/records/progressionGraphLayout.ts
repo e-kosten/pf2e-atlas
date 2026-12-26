@@ -245,6 +245,14 @@ export async function layoutProgression(
   }
   if (best) return best.layout;
 
+  // A separate comparison may occupy all the space beside the pinned
+  // card. Let ELK pack the components together before giving up.
+  if (component.size < graph.items.size) {
+    const packed = await elkPositions(graph, sizes);
+    alignPositions(packed, anchor, pinned);
+    return renderLayout(graph, packed, previousBoxes);
+  }
+
   // If ELK cannot fit a legal candidate, leave the prior frame usable on retry.
   throw new Error("Unable to arrange this progression branch.");
 }

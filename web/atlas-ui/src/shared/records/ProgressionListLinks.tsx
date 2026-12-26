@@ -93,6 +93,7 @@ export function ListLinks({
           >
             <ProgressionRelationshipIdentity
               title={<ListLink link={link} />}
+              facts={link.section === "feat_slots" ? link.qualifications : undefined}
               optionCount={
                 section !== "providers" &&
                 (link.role === "decision" || link.role === "pool")
@@ -109,9 +110,13 @@ export function ListLinks({
               }
             >
               <Qualifications
-                notes={link.qualifications?.filter(
-                  (note) => !visibleNotes?.includes(note),
-                )}
+                notes={
+                  link.section === "feat_slots"
+                    ? undefined
+                    : link.qualifications?.filter(
+                        (note) => !visibleNotes?.includes(note),
+                      )
+                }
               />
             </ProgressionRelationshipIdentity>
           </li>

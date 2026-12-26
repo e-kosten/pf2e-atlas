@@ -9,7 +9,7 @@ export type ProgressionRoute =
   | ProgressionPathAccessView
   | {
       kind: "build_link";
-      role: ProgressionLinkView["role"];
+      role: ProgressionLinkView["role"] | "membership";
       id: string;
       label: string;
       notes?: string[];

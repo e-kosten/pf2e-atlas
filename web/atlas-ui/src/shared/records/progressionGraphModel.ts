@@ -60,7 +60,7 @@ export type GraphPath = {
   witness: string;
   answer?: string;
   label?: string;
-  shortcut?: boolean;
+  pool?: "shortcut" | "choice";
 };
 type GraphRoute = ProgressionRoute & { path?: GraphPath };
 
@@ -141,11 +141,22 @@ export type GraphBranchPage = Extract<
   { kind: "prerequisites" | "required_by" | "graph" }
 >;
 
+/** A pool that restates visible members has no separate answer. A slot
+ * which opens the pool is itself an immediate destination. */
+export function isGraphShortcut(choice: GraphChoice) {
+  return (
+    choice.kind === "access" &&
+    (choice.inlineDecision || choice.route.path?.pool === "shortcut")
+  );
+}
+
 export type GraphDirection = "up" | "down";
 export const graphDirections = ["up", "down"] as const;
 
 export type GraphModel = {
   anchor: string;
+  /** Independently drawn origins may share members or be disconnected. */
+  comparisonRoots?: ReadonlySet<string>;
   nodes: Map<string, GraphItem>;
   requirements: Map<string, Requirements>;
   access: Map<string, GraphAccess>;
@@ -457,6 +468,7 @@ export function contributionEdgeId(from: string, to: string, leg: string) {
 
 export function graphContents(graph: GraphModel): GraphContents {
   const items = new Map([[graph.anchor, graph.nodes.get(graph.anchor)!]]);
+  for (const id of graph.comparisonRoots ?? []) items.set(id, graph.nodes.get(id)!);
   const relations = new Map<string, GraphRelation>();
   const references: { source: string; target: string }[] = [];
   for (const [owner, entries] of graph.requirements) {
@@ -624,7 +636,7 @@ function entryItem(
   };
 }
 
-function linkItem(link: ProgressionLinkView): GraphItem {
+export function linkItem(link: ProgressionLinkView): GraphItem {
   const target = linkedTarget(link);
   return {
     kind: target.kind === "record" ? "record" : "condition",
@@ -829,7 +841,12 @@ export function* branchChoices(
         ? other
         : id;
     const target = incoming ? id : other;
-    const shortcut = action?.role === "pool" && !answer;
+    const pool =
+      action?.role === "pool" && !answer
+        ? action.section === "feat_slots"
+          ? "choice"
+          : "shortcut"
+        : undefined;
     const bound =
       !incoming &&
       ((answer &&
@@ -851,7 +868,7 @@ export function* branchChoices(
           witness,
           answer,
           label: offer?.label,
-          shortcut,
+          pool,
         }
       : undefined;
     return {
@@ -990,7 +1007,7 @@ export function* branchChoices(
           decision: "Choice",
           provider: "Available through",
           pool: "Collection",
-          membership: "Member of",
+
           fact: "Character fact",
           contribution: "Contributes toward",
           reference: "Referenced record",
@@ -1226,7 +1243,8 @@ export function drawnPoolMembers(
     if (edge.source !== anchor) continue;
     if (
       edge.access?.some(
-        ({ path }) => path?.shortcut && subjectId(path.owner) === subjectId(owner),
+        ({ path }) =>
+          path?.pool === "shortcut" && subjectId(path.owner) === subjectId(owner),
       )
     )
       pools.add(edge.target);
@@ -1502,7 +1520,7 @@ export function collapseGraphBranch(
   }
   if (!removePrerequisites && !cutsDependent && !cutsAccess) return;
   const anchor = selected.decision ? graphNodeId(selected.decision.provider) : id;
-  const reachable = new Set([anchor]);
+  const reachable = new Set([anchor, ...(graph.comparisonRoots ?? [])]);
   for (const owner of reachable) {
     for (const neighbor of adjacency.get(owner) ?? []) reachable.add(neighbor);
   }
@@ -1517,6 +1535,7 @@ export function collapseGraphBranch(
         ([, { source, target }]) => reachable.has(source) && reachable.has(target),
       ),
     ),
+    graph.comparisonRoots,
   );
 }
 
@@ -1559,6 +1578,7 @@ function pruneGraph(
   anchor: string,
   retained: Iterable<string>,
   access: Map<string, GraphAccess>,
+  comparisonRoots?: ReadonlySet<string>,
 ) {
   const requirements = new Map(
     [...retained].flatMap((owner) => {
@@ -1570,6 +1590,10 @@ function pruneGraph(
   const keepNode = (id: string) =>
     next.nodes.set(id, graph.nodes.get(id) ?? contents.items.get(id)!);
   keepNode(anchor);
+  if (comparisonRoots) {
+    next.comparisonRoots = comparisonRoots;
+    for (const root of comparisonRoots) keepNode(root);
+  }
   for (const [owner, entries] of requirements) {
     keepNode(owner);
     for (const node of walkProgressionRequirements(entries)) {
