@@ -155,7 +155,7 @@ fn worship_related(
             .push(requirement_link(&follows(), member, None)?);
     }
     node.qualifications
-        .push("You can also worship voluntarily, without gaining class benefits.".into());
+        .push("You can worship a deity without gaining class benefits.".into());
     Ok(())
 }
 

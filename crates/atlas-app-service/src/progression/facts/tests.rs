@@ -152,7 +152,11 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             },
         );
     }
-    let (_, _, all) = overview(&projection, &general);
+    let (general_worship, _, all) = overview(&projection, &general);
+    assert_eq!(
+        general_worship.qualifications,
+        ["You can worship a deity without gaining class benefits."]
+    );
     assert_eq!(all.dependents.len(), 2);
     assert!(subject(&projection, &restricted(Some(pantheon.clone()))).is_err());
     let (_, _, broad) = overview(
@@ -174,7 +178,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
     assert!(
         node.qualifications
             .iter()
-            .any(|n| n.contains("voluntarily"))
+            .any(|n| n == "You can worship a deity without gaining class benefits.")
     );
     assert_eq!(incoming.facts.len(), 1);
     assert_eq!(outgoing.dependents.len(), 1);
@@ -427,7 +431,7 @@ fn audit_fact_round_trips() {
         assert!(
             node.qualifications
                 .iter()
-                .any(|s| s.contains("voluntarily"))
+                .any(|s| s == "You can worship a deity without gaining class benefits.")
         );
         assert_eq!(incoming.facts.len(), 1);
         assert_eq!(incoming.facts[0].title, "Choose a deity");

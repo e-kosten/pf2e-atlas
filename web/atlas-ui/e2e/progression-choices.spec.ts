@@ -605,13 +605,12 @@ test("a scoped requirement keeps its fact and filtered choices across List and G
   expect(url).toMatch(/[?&]requirement=.+&scope=.+&view=list/);
   const provider = link(page, "Choose a deity");
   await expect(provider).toBeVisible();
-  await expect(page.getByText(/can also worship voluntarily/)).toBeVisible();
+  const rule = "You can worship a deity without gaining class benefits.";
+  await expect(page.getByText(rule, { exact: true })).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
   await expect(page).toHaveURL(url.replace("view=list", "view=graph"));
   await expect(provider).toHaveAttribute("href", /choice=.+&scope=.+&view=graph/);
-  await expect(page.locator(".progression-graph__inspector")).toContainText(
-    /can also worship voluntarily/,
-  );
+  await expect(page.locator(".progression-graph__inspector")).toContainText(rule);
   await page.getByText("List", { exact: true }).click();
   await expect(page).toHaveURL(url);
   await expect(title).toBeVisible();
