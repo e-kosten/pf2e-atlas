@@ -109,9 +109,10 @@
       "feedback actions" / minmax(0, 1fr) auto;
   }
 }
-@container progression-canvas (max-width: 18rem) {
+@container progression-canvas (max-width: 21rem) {
   .progression-graph__toolbar-actions .progression-graph__inspector-jump {
-    inline-size: 5.5rem;
+    inline-size: 3.25rem;
+    margin-inline-end: 0;
     padding-inline: 0;
   }
 }
@@ -201,6 +202,9 @@
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--line);
+}
+.progression-graph__toolbar-actions .pane-toggle:disabled {
+  opacity: 0.5;
 }
 .progression-graph--fullscreen {
   display: grid;

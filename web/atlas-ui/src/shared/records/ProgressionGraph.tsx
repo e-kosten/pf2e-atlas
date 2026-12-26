@@ -1494,13 +1494,12 @@ function GraphWorkspace({
             >
               Jump to details
             </Button>
-            {graph.undo && (
-              <PaneIconButton
-                label="Undo graph change"
-                icon={<Undo2 size={16} />}
-                onClick={graph.undo}
-              />
-            )}
+            <PaneIconButton
+              label="Undo graph change"
+              icon={<Undo2 size={16} />}
+              disabled={!graph.undo}
+              onClick={() => graph.undo?.()}
+            />
             <PaneIconButton
               ref={relayoutButton}
               label="Re-layout"

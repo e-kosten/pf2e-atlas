@@ -3019,12 +3019,15 @@ test("keeps fullscreen framing steady when expansion adds a connector style", as
   });
   await expect(expand).toBeInViewport({ ratio: 1 });
   const anchor = canvas.getByRole("button", { name: "Fireball, Rank 3", exact: true });
+  const undo = dialog.getByRole("button", { name: "Undo graph change" });
+  await expect(undo).toBeDisabled();
   const before = (await anchor.boundingBox())!;
   const camera = await graphCamera(canvas);
   await expand.click();
   await expect(
     dialog.getByRole("status").filter({ hasText: "More entries off screen" }),
   ).toBeVisible();
+  await expect(undo).toBeEnabled();
   expect(await graphCamera(canvas)).toEqual(camera);
   const after = (await anchor.boundingBox())!;
   expect(after.x).toBeCloseTo(before.x);
@@ -5599,65 +5602,95 @@ test("keeps a special familiar restriction on both ends of the connection", asyn
   await expect(inspector).toContainText(restriction);
 });
 
-test("compares Enhanced Familiar offers and jumps to the downstream feats", async ({
+test("compares Enhanced Familiar offers through the class pool and jumps to downstream feats", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1728, height: 1450 });
   await page.goto(
     "/characters/progression?record=feats-srd:N7dTFxpjXGn4ddq8&view=list",
   );
   const list = page.locator(".progression-list-reading");
-  // The collapsed list fits this viewport but the expanded one needs to scroll.
-  await page.setViewportSize({ width: 1728, height: 1450 });
   const jump = page
     .getByRole("navigation", { name: "On this page" })
     .getByRole("button", { name: "Required by", exact: true });
   await expect(jump).toHaveAttribute("aria-description", "3");
   await expect(jump).toBeInViewport();
-  await expect(list.getByText("Classes (7) · Offered at level 2")).toBeVisible();
-  const more = list.getByRole("button", { name: /14 options from 7 dedications/ });
-  await expect(more).toHaveAttribute("aria-expanded", "false");
+  const providers = page.getByRole("region", { name: "Available through" });
+  await expect(
+    providers.getByRole("link", { name: / class feats · Through / }),
+  ).toHaveCount(21);
+  await expect(providers.getByText("Offered at level 2", { exact: true })).toHaveCount(
+    7,
+  );
+  await expect(
+    providers.getByText(/Excludes feats with the wandering trait/),
+  ).toBeVisible();
+  const basic = providers.getByRole("link", {
+    name: "Wizard class feats · Through Basic Arcana",
+  });
+  const advanced = providers.getByRole("link", {
+    name: "Wizard class feats · Through Advanced Arcana",
+  });
+  await expect(basic).toHaveAttribute("href", /[?&]pool=/);
+  await expect(advanced).toHaveAttribute("href", /[?&]pool=/);
+  expect(await advanced.getAttribute("href")).not.toBe(
+    await basic.getAttribute("href"),
+  );
   const heading = page.locator(".progression-page__subject");
   const rect = () =>
     heading.evaluate((node) => [node.getBoundingClientRect().x, node.clientWidth]);
   const before = await rect();
-  await expect(list.getByText(/Excludes feats with the wandering trait/)).toBeVisible();
-  await more.press("Enter");
-  const wizard = list
-    .locator("[data-dedication]")
-    .filter({ hasText: "Wizard Dedication" });
-  await expect(wizard).toHaveCount(1);
-  const basic = list.locator("[data-dedication]").filter({ hasText: "Basic Arcana" });
-  await expect(basic).toContainText("Level 4");
-  await expect(basic).toContainText("Choose a feat of level 2 or lower");
-  const advanced = list
-    .locator("[data-dedication]")
-    .filter({ hasText: "Advanced Arcana" });
-  await expect(advanced).toContainText("Level 6");
-  await expect(advanced).toContainText(/half your character level/i);
-  await expect(advanced).toContainText("Can be selected more than once");
-  expect(await rect()).toEqual(before);
-  await expect(
-    list.getByRole("link", { name: "Basic Arcana", exact: true }),
-  ).toBeVisible();
-  await expect(
-    list.getByRole("link", { name: "Advanced Arcana", exact: true }),
-  ).toBeVisible();
   await jump.press("Enter");
   await expect(
     list.getByRole("heading", { name: "Required by", exact: true }),
   ).toBeFocused();
+  expect(await rect()).toEqual(before);
+  await basic.click();
+  await expect(page.getByRole("heading", { name: "Wizard class feats" })).toBeVisible();
+  await expect(catalogOptions(page)).toContainText("Choose a feat of level 2 or lower");
+  const row = (name: string) =>
+    providers.getByRole("listitem").filter({
+      has: page.getByRole("link", { name, exact: true }),
+    });
+  await expect(row("Basic Arcana")).toContainText("Level 4");
+  await expect(row("Advanced Arcana")).toContainText("Level 6");
+  await expect(row("Advanced Arcana")).toContainText(/half your character level/i);
+  await expect(row("Advanced Arcana")).toContainText("Can be selected more than once");
+  await providers.getByRole("link", { name: "Basic Arcana", exact: true }).click();
+  await expect(
+    list.getByRole("link", { name: "Wizard Dedication", exact: true }),
+  ).toBeVisible();
 });
 
-test("names the dedication for selector pairs in Graph", async ({ page }) => {
+test("traces both Enhanced Familiar selector paths through their Wizard pools in Graph", async ({
+  page,
+}) => {
   await page.goto(
     "/characters/progression?record=feats-srd:N7dTFxpjXGn4ddq8&view=graph",
   );
-  await page.getByRole("button", { name: /14 options from 7 dedications/ }).click();
-  await expect(page.locator(".progression-dedication")).toHaveCount(7);
+  const entry = graphEntry(page);
+  const providers = entry.getByRole("region", { name: "Available through" });
   await expect(
-    page
-      .locator(".progression-dedication")
-      .getByText("Wizard Dedication", { exact: true }),
+    providers.getByRole("link", { name: / class feats · Offers at level 2$/ }),
+  ).toHaveCount(7);
+  await expect(
+    providers.getByRole("link", { name: / class feats · Through / }),
+  ).toHaveCount(14);
+  const action = (name: string) => providers.getByRole("button", { name, exact: true });
+  await action("Draw Wizard class feats · Through Basic Arcana in graph").click();
+  await action("Follow Wizard class feats · Through Basic Arcana in graph").click();
+  await expect(providers).toContainText("Current path · Up to level 2");
+  await action("Draw Advanced Arcana and Wizard class feats (62 options)").click();
+  const pools = page
+    .locator("[data-graph-node]")
+    .filter({ hasText: "Wizard class feats" });
+  await expect(pools).toHaveCount(2);
+  await expect(pools.filter({ hasText: "11 options" })).toContainText("Up to level 2");
+  await expect(pools.filter({ hasText: "62 options" })).toBeVisible();
+  await action("Draw Basic Arcana · Up to level 2 in graph").click();
+  await action("Follow Basic Arcana · Up to level 2 in graph").click();
+  await expect(
+    entry.getByRole("link", { name: "Wizard Dedication", exact: true }),
   ).toBeVisible();
 });
 
